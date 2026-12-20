@@ -411,7 +411,7 @@ mod tests {
     #[test]
     fn rendered_items_read_marked_names_in_the_definition_edition() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut tokens = TokenStream::new_in(alloc);
             let caller = Ctx::root(blaze_expand::Edition::E2024);
             let site = DefSite { krate: CrateItemKey(ContentId([7; 32])), module: None };
@@ -456,7 +456,7 @@ mod tests {
     #[test]
     fn rendered_identifier_needs_an_origin_for_every_byte() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let text = "fn foo(){}";
             let tokens = blaze_expand::lex(text, blaze_expand::Edition::E2021, alloc)
                 .map_err(|_| "lex rendered item")?;
@@ -483,7 +483,7 @@ mod tests {
     #[test]
     fn direct_parser_folds_a_paired_root_and_splits_a_signed_literal() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let edition = blaze_expand::Edition::E2021;
             let root = Ctx::root(edition);
             let mut tokens = TokenStream::new_in(alloc);
@@ -525,7 +525,7 @@ mod tests {
     #[test]
     fn rendered_items_map_split_dollar_crate_merged_lifetime_and_hole() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let edition = blaze_expand::Edition::E2021;
             let mut tokens = TokenStream::new_in(alloc);
             let root = Ctx::root(edition);
@@ -602,7 +602,7 @@ mod tests {
     #[test]
     fn expansion_keeps_word_edition_context_origin_and_opaque_hole() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut tokens = TokenStream::new_in(alloc);
             let edition = blaze_expand::Edition::E2021;
             let root = Ctx::root(edition);

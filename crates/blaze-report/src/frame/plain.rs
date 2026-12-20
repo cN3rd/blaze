@@ -213,7 +213,7 @@ impl<'a> PlainReport<'a> {
         // Insertions sort before replacements sharing their start.
         order.sort_unstable_by_key(|(_, edit, _)| (edit.start, edit.end));
         let checked = check_edits(&self.plain, order.iter().copied(), |i, edit| {
-            with alloc = alloc {
+            {
                 patches.push((i, edit));
             }
         })?;

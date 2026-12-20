@@ -1859,7 +1859,7 @@ pub fn to_path<'t, 'a>(abs: bool, segments: &[&'t str], krate: CrateItemKey, all
 pub fn to_path_marked<'t, 'a>(abs: bool, segments: &[&'t str], first_mark: Option<blaze_expand::origin_column::TextMark>, krate: CrateItemKey, alloc: Alloc<'a>) -> Path<'a, &'t str> {
     let (kind, taken) = to_path_head(abs, segments, first_mark, krate);
     let rest = segments.iter().skip(taken);
-    with alloc = alloc { Path::from_segments(kind, rest.copied()) }
+    { Path::from_segments(kind, rest.copied()) }
 }
 
 /// The kind of the path of `segments` as written in the crate `krate`, and how many of its
@@ -1990,7 +1990,7 @@ fn parse_path_marked_with<'t, 'a>(
         false => to_path_head(abs, &segments, first_mark, krate),
     };
     let rest = segments.get(taken..)?;
-    Some(with alloc = alloc { Path::from_segments(kind, rest.iter().copied()) })
+    Some({ Path::from_segments(kind, rest.iter().copied()) })
 }
 
 /// One leaf of a `use` tree.
@@ -2010,7 +2010,7 @@ pub fn use_leaves<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Option<GuardedVec<
         base: usize,
         abs: bool,
     }
-    let tokens = with alloc = alloc { path_tokens(text) }?;
+    let tokens = { path_tokens(text) }?;
     let t = tokens.0.as_slice();
     let mut out = GuardedVec::new_in(alloc);
     let mut segments: GuardedVec<'a, &'t str> = GuardedVec::new_in(alloc);
@@ -3342,7 +3342,7 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'o, 's, 'a: 't, W: Walked + ?Sized>(
         && !exports_entry(cx.cfg, fragment.outline, fragment.text, scratch);
     let harness = cx.harness && fragment.items.is_none() && fragment.members_of.is_none();
     let mut tools = guard(Set::new(), scratch);
-    with alloc = scratch {
+    { let alloc = scratch;
         for &tool in cx.tools {
             tools.0.insert(tool);
         }
@@ -3431,7 +3431,7 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'o, 's, 'a: 't, W: Walked + ?Sized>(
             low.proc_macro(*export);
         }
     }
-    with alloc = scratch {
+    { let alloc = scratch;
         // Body readers reconstruct each generated key at index zero. Reserve just those
         // sibling slots before any identically named user module can claim one.
         if !fragment.synthetic_blocks.is_empty() {
@@ -3544,7 +3544,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
     /// under two `#[cfg]`s): an item added, removed or moved changes no other item's key, so
     /// no record that names one changes with it (rule 71: positions are never in a key).
     fn key(&mut self, owner: ItemKey, tag: &'t str, name: &'t str) -> ItemKey {
-        with alloc = self.scratch {
+        { let alloc = self.scratch;
             let n = self.seen.0.entry((owner, tag, name)).or_insert(0);
             let key = key_of(self.krate, owner, tag, name, *n);
             *n += 1;
@@ -3626,7 +3626,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
         let mut pending = GuardedVec::new_in(self.scratch);
         pending.push(whole);
         while let Some(text) = pending.pop() {
-            let nested = with alloc = self.scratch { scan(text) };
+            let nested = { let alloc = self.scratch; scan(text) };
             if nested.end != NestedEnd::Whole {
                 let at = crate::expansion_origins::offset_in(self.text, text).unwrap_or(item_start);
                 self.note(LowerNoteKind::ItemNotRead, at, "incomplete block scan while checking wildcard imports");
@@ -3695,7 +3695,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
 
     fn failed_import(&mut self, mut path: Path<'a, &'t str>, at: u32) {
         let pos = self.next_pos();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             path.segments.push("*");
             self.out.decls.0.uses.push(UseDecl {
                 path,
@@ -3729,7 +3729,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
         for &path in checks {
             let d = &self.out.decls.0;
             let span = d.macro_rules.len() + d.mods.len() + d.calls.len() - self.checks_sent;
-            let first = with alloc = self.scratch {
+            let first = { let alloc = self.scratch;
                 self.checked.0.insert((path, span))
             };
             if !first {
@@ -3741,7 +3741,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
             };
             let call = self.key(self.owner, "attr check", path);
             let pos = self.next_pos();
-            with alloc = self.alloc { self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
+            { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
             // No input: a check is never `Called`, so never expanded; only its place is read
             // (an error's location, blaze-cli names.rs).
             let src = CallSrc { module: self.module, owner: None, name: path, input: "", kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, implicit: false, place: None, tokens: crate::nested_input::CallTokens::Text, answered: 0, on: None };
@@ -3823,7 +3823,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
     }
 
     fn declare(&mut self, name: &'t str, ns: Namespace, key: ItemKey, kind: DefKind, vis: WrittenVis<Path<'a, &'t str>>) {
-        with alloc = self.alloc { self.out.decls.0.items.push(DeclaredItem { name, ns, def: Def { key, kind }, vis }); }
+        { let alloc = self.alloc; self.out.decls.0.items.push(DeclaredItem { name, ns, def: Def { key, kind }, vis }); }
     }
 
     /// The macro the function `function` exports (the Reference, "Procedural Macros"): bound
@@ -3918,7 +3918,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                 return false;
             };
             let pos = self.next_pos();
-            with alloc = self.alloc { self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
+            { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
             let place = self.call_in_text(idx, item, whole);
             let tokens = self.call_tokens(whole, crate::nested_input::InputCut::Whole);
         let src = CallSrc { module: self.module, owner: None, name: path, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, implicit, place, tokens, answered: 0, on: None };
@@ -4111,7 +4111,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                         loc,
                     });
                     let vis = self.vis(item);
-                    with alloc = self.alloc { self.out.decls.0.mods.push(ChildModDecl { name, module: key, vis, macro_use: attrs.macro_use, pos }); }
+                    { let alloc = self.alloc; self.out.decls.0.mods.push(ChildModDecl { name, module: key, vis, macro_use: attrs.macro_use, pos }); }
                     return false;
                 }
                 let module = key_of(self.krate, self.module, "mod", name, 0);
@@ -4122,7 +4122,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                 let pos = self.next_pos();
                 let vis = self.vis(item);
                 let macro_use = attrs.macro_use || self.walked.macro_use(module);
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.out.decls.0.mods.push(ChildModDecl { name, module, vis, macro_use, pos });
                 }
             }
@@ -4163,7 +4163,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                     let first_mark = leaf.segments.first().and_then(|s| self.mark_of(s));
                     let path = to_path_marked(leaf.abs, &leaf.segments, first_mark, self.krate, self.alloc);
                     let vis = self.vis(item);
-                    with alloc = self.alloc { self.out.decls.0.uses.push(UseDecl { path, leaf: leaf.form, vis, pos }); }
+                    { let alloc = self.alloc; self.out.decls.0.uses.push(UseDecl { path, leaf: leaf.form, vis, pos }); }
                     let loc = self.loc(at);
                     self.out.use_locs.push(loc);
                 }
@@ -4198,7 +4198,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                     }
                 }
                 let vis = self.vis(item);
-                with alloc = self.alloc { self.out.decls.0.extern_crates.push(ExternCrateDecl { target, rename, vis, macro_use, pos }); }
+                { let alloc = self.alloc; self.out.decls.0.extern_crates.push(ExternCrateDecl { target, rename, vis, macro_use, pos }); }
             }
             ItemDetail::ExternBlock { .. } => return true,
             ItemDetail::MacroRules { exported } => {
@@ -4223,7 +4223,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                 let pos = self.next_pos();
                 let export = exported || attrs.macro_export;
                 let shapes = if attrs.builtin { MacroShapes::FN_LIKE } else { rules_shapes(body, self.edition, self.scratch) };
-                with alloc = self.alloc { self.out.decls.0.macro_rules.push(MacroRulesDecl { name, def: key, pos, export, shapes }); }
+                { let alloc = self.alloc; self.out.decls.0.macro_rules.push(MacroRulesDecl { name, def: key, pos, export, shapes }); }
                 let body = if attrs.builtin { MacroBody::BuiltinFn(attrs.builtin_name.unwrap_or(name)) } else { MacroBody::Rules(body) };
                 let src = MacroSrc { name, body, module: self.module, export, local_inner: attrs.local_inner, dollar_crate };
                 self.out.macros.push((key, src));
@@ -4330,7 +4330,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
             return;
         };
         let pos = self.next_pos();
-        with alloc = self.alloc { self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::FnLike, pos, item: None, role: CallRole::Call }); }
+        { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::FnLike, pos, item: None, role: CallRole::Call }); }
         let tokens = self.call_tokens(inside(item.text(text, input)), crate::nested_input::InputCut::Inside);
         let src = CallSrc {
             tokens,
@@ -4394,7 +4394,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                     continue;
                 };
                 let pos = self.next_pos();
-                with alloc = self.alloc { self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
+                { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
                 let place = self.call_in_text(idx, item, whole);
                 let tokens = self.call_tokens(whole, crate::nested_input::InputCut::Whole);
                 let src = CallSrc { module: self.module, owner: Some(parent_key), name: path, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, implicit: false, place, tokens, answered: 0, on: None };
@@ -4627,7 +4627,7 @@ pub fn crate_root<'t, 'a>(
         recursion_limit: attrs.recursion_limit.and_then(Result::ok).unwrap_or(u32::from(crate::RECURSION_LIMIT)),
         prelude,
     };
-    with alloc = alloc {
+    {
         let mut cr = CrateRootBuilder::new(head, alloc);
         // The root's language features plus any edition defaults (deduplicated; the record sorts them).
         cr.features.extend_from_slice(&attrs.features);

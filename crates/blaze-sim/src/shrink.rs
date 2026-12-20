@@ -269,7 +269,7 @@ impl<A: Allocator + Clone> ShrinkerIn<A> {
             #[cfg(test)]
             plant: Plant::None,
         };
-        with alloc = handle(&shrinker.alloc) {
+        { let alloc = handle(&shrinker.alloc);
             record.values_cap(&mut shrinker.best);
         }
         shrinker.take_spans(record);
@@ -324,7 +324,7 @@ impl<A: Allocator> ShrinkerIn<A> {
         record.check_replay(self.candidate())?;
         self.waiting = false;
         self.runs += 1;
-        with alloc = handle(&self.alloc) {
+        { let alloc = handle(&self.alloc);
             record.values_cap(&mut self.values);
         }
         let fate = self.keeps(fails);
@@ -464,7 +464,7 @@ impl<A: Allocator> ShrinkerIn<A> {
     #[blaze::nonblocking(trusted = "Inserting a fingerprint shifts u128 words in usize RawParts using the shrinker's allocator for growth")]
     fn remember(&mut self, print: u128) -> bool {
         let Err(at) = cap_slice(&self.seen).binary_search(&print) else { return false };
-        with alloc = handle(&self.alloc) {
+        { let alloc = handle(&self.alloc);
             self.seen.insert_shift(at, print);
         }
         true
@@ -474,7 +474,7 @@ impl<A: Allocator> ShrinkerIn<A> {
     #[blaze::pure(trusted = "slice::sort_unstable_by on Span with a pure comparator never blocks, suspends, or mutates ambient state")]
     fn take_spans<B: Allocator>(&mut self, record: &RecordIn<B>) {
         self.spans.clear();
-        with alloc = handle(&self.alloc) {
+        { let alloc = handle(&self.alloc);
             self.spans.extend_from_slice(&record.spans);
         }
         self.spans.sort_unstable_by(|a, b| {
@@ -534,7 +534,7 @@ impl<A: Allocator> ShrinkerIn<A> {
     }
 
     fn copy_best(&mut self) -> &mut [u64] {
-        with alloc = handle(&self.alloc) {
+        { let alloc = handle(&self.alloc);
             rebuild(&mut self.candidate, cap_slice(&self.best), &[])
         }
     }
@@ -608,7 +608,7 @@ impl<A: Allocator> ShrinkerIn<A> {
         let (Some(left), Some(right)) = (best.get(..cut.start), best.get(cut.end..)) else {
             return Built::PassOver;
         };
-        with alloc = handle(&self.alloc) {
+        { let alloc = handle(&self.alloc);
             rebuild(&mut self.candidate, left, right);
         }
         Built::Candidate

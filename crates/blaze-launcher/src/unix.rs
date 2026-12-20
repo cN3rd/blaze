@@ -68,7 +68,7 @@ fn report_error(why: &str) {
     let alloc = SharedAlloc::global().local();
     let caps = if std::io::stderr().is_terminal() {
         let mut vars = LinearGuard::new(blaze_own::cap::Vec::new(), |vars| vars.drop_with(alloc));
-        with alloc = alloc {
+        {
             vars.extend_from_iter(std::env::vars_os());
         }
         let var = |key: &str| vars.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.to_str());
@@ -82,7 +82,7 @@ fn report_error(why: &str) {
         Caps::LINES
     };
     let mut out = LinearGuard::new(String::new(), |text| text.drop_with(alloc));
-    with alloc = alloc {
+    {
         frame::message(&mut out, blaze_report::Severity::Error, why, &[], caps);
     }
     say(&[out.as_bytes()]);
@@ -524,7 +524,7 @@ fn exec_jit_built(blaze: &Path, exe: &Path, raw_manifest: &str) -> ! {
     let alloc = SharedAlloc::global().local();
     let mut args = LinearGuard::new(CapVec::new(), |args| args.drop_with(alloc));
     let mut argv = LinearGuard::new(CapVec::new(), |argv| argv.drop_with(alloc));
-    with alloc = alloc {
+    {
         args.push(blaze_c.clone());
         args.push(to_cstr("subcommand", b"jit-exec".to_vec()));
         args.push(to_cstr("executable flag", b"--exe".to_vec()));

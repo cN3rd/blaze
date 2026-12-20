@@ -180,7 +180,7 @@ pub fn check_typed_map_err_sites<W: World>(
         let discards = if matches!(pat, Pat::Bind { sub: None, .. }) {
             for expr in locals.by_ref() {
                 if let Expr::Local(id) = expr {
-                    with alloc = alloc { used.value_mut().try_insert(*id) }
+                    ({ used.value_mut().try_insert(*id) })
                         .map_err(|r| table_alloc(r.why))?;
                 }
             }
@@ -215,7 +215,7 @@ pub fn check_typed_map_err_sites<W: World>(
                 at: body.method_name_range(call).map_or_else(|| body.expr_range(call), |at| at),
                 detail: SemanticLintDetail::MapErr { source, target },
             };
-            with alloc = alloc { out.try_push(finding) }.map_err(|r| table_alloc(r.why))?;
+            ({ out.try_push(finding) }).map_err(|r| table_alloc(r.why))?;
         }
     }
     Ok(())
@@ -257,16 +257,16 @@ fn mark_layout(
                 continue;
             }
         }
-        with alloc = alloc { work.try_push(root) }.map_err(|r| table_alloc(r.why))?;
+        ({ work.try_push(root) }).map_err(|r| table_alloc(r.why))?;
         while let Some(ty) = work.pop() {
-            let fresh = with alloc = alloc { seen.value_mut().try_insert(ty) }
+            let fresh = { seen.value_mut().try_insert(ty) }
                 .map_err(|r| table_alloc(r.why))?;
             if fresh {
                 let node = types.node(ty)?;
                 if let PNode::Param(index) = node {
-                    with alloc = alloc { layout.try_insert(index) }.map_err(|r| table_alloc(r.why))?;
+                    ({ layout.try_insert(index) }).map_err(|r| table_alloc(r.why))?;
                 }
-                with alloc = alloc { types.collect_children(node, &mut work) }?;
+                ({ types.collect_children(node, &mut work) })?;
             }
         }
     }
@@ -312,7 +312,7 @@ pub fn check_generic_capability_params<W: World>(
             continue;
         }
         if Some(trait_) == copy {
-            with alloc = alloc { layout.value_mut().try_insert(index) }.map_err(|r| table_alloc(r.why))?;
+            ({ layout.value_mut().try_insert(index) }).map_err(|r| table_alloc(r.why))?;
             continue;
         }
         let listed = if scan {
@@ -320,13 +320,13 @@ pub fn check_generic_capability_params<W: World>(
         } else {
             if capabilities.is_empty() {
                 for &key in capability_traits {
-                    with alloc = alloc { capabilities.value_mut().try_insert(key) }.map_err(|r| table_alloc(r.why))?;
+                    ({ capabilities.value_mut().try_insert(key) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
             capabilities.contains(&trait_)
         };
         if listed || reads.attrs(trait_)?.is_capability() {
-            with alloc = alloc { bounds.try_push((index, trait_)) }.map_err(|r| table_alloc(r.why))?;
+            ({ bounds.try_push((index, trait_)) }).map_err(|r| table_alloc(r.why))?;
         }
     }
     if bounds.is_empty() {
@@ -348,9 +348,9 @@ pub fn check_generic_capability_params<W: World>(
                 at,
                 detail: SemanticLintDetail::Capability { param_index: index, trait_bound, role },
             };
-            with alloc = alloc { out.try_push(finding) }.map_err(|r| table_alloc(r.why))?;
+            ({ out.try_push(finding) }).map_err(|r| table_alloc(r.why))?;
             // Additional bounds on the same parameter need no second finding.
-            with alloc = alloc { layout.value_mut().try_insert(index) }.map_err(|r| table_alloc(r.why))?;
+            ({ layout.value_mut().try_insert(index) }).map_err(|r| table_alloc(r.why))?;
         }
     }
     Ok(())

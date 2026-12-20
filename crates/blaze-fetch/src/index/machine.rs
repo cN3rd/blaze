@@ -334,7 +334,7 @@ pub struct Index<'a> {
 
 impl Drop for Index<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.files.clear_and_free();
             self.asks.clear_and_free();
             self.ask_files.clear_and_free();
@@ -406,7 +406,7 @@ impl<'a> Index<'a> {
             rebuilt: 0,
             alloc,
         };
-        with alloc = alloc {
+        {
             index.asks.try_reserve_exact(asks.len()).map_err(Refused::Alloc)?;
             index.ask_files.try_reserve_exact(asks.len()).map_err(Refused::Alloc)?;
         }
@@ -456,9 +456,9 @@ impl<'a> Index<'a> {
                     }
                 };
                 // Different combos differ at a separator, so a single ask never repeats a file.
-                with alloc = alloc { index.ask_files.try_push(file) }.map_err(|error| Refused::Alloc(error.why))?;
+                ({ index.ask_files.try_push(file) }).map_err(|error| Refused::Alloc(error.why))?;
             }
-            with alloc = alloc { index.asks.push((first, spellings)); }
+            { index.asks.push((first, spellings)); }
         }
         Ok(index)
     }
@@ -471,7 +471,7 @@ impl<'a> Index<'a> {
         if path.len() > request::MAX_URL_BYTES - self.base.len() {
             return Err(Refused::Url);
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.files.try_push(File {
                 spelling: String::try_from_str_in(spelling, self.alloc).map_err(Refused::Alloc)?,
                 path,
@@ -496,7 +496,7 @@ impl<'a> Index<'a> {
             self.files.get_mut(file.widen_to::<usize>())?.phase = Phase::Reading;
             return Some(IndexEffect::Read { file });
         }
-        let write = with alloc = self.alloc { self.writes.pop_front() };
+        let write = { let alloc = self.alloc; self.writes.pop_front() };
         if let Some((file, record)) = write {
             let alloc = self.alloc;
             let record = LinearGuard::new(record, move |bytes| bytes.drop_with(alloc));
@@ -565,7 +565,7 @@ impl<'a> Index<'a> {
             self.fail(file, IndexWhy::Net { failure: NetFailure::Refused });
             return;
         }
-        let queued = with alloc = self.alloc { self.ready.try_push_back(file) };
+        let queued = { let alloc = self.alloc; self.ready.try_push_back(file) };
         if let Err(error) = queued {
             self.fail_alloc(file, error.why);
         }
@@ -645,7 +645,7 @@ impl<'a> Index<'a> {
                 match line::parse_in(spelling, bytes, validator, self.file_limits, self.alloc) {
                     Ok(record) => {
                         let entry = (file, LinearGuard::dismiss(record));
-                        let queued = with alloc = self.alloc { self.writes.try_push_back(entry) };
+                        let queued = { let alloc = self.alloc; self.writes.try_push_back(entry) };
                         match queued {
                             Ok(()) => state.phase = Phase::WriteQueued,
                             Err(error) => {

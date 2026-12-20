@@ -79,7 +79,7 @@ impl<'a> PackagePath<'a> {
             let rest = file.iter().skip(common);
             let len = rest.clone().fold(up.saturating_mul(3), |n, s| n.saturating_add(s.len()).saturating_add(1)).saturating_sub(1);
             let bump = alloc;
-            with alloc = bump.alloc() {
+            { let alloc = bump.alloc();
                 let mut out = guard(String::with_capacity(len), alloc);
                 for segment in core::iter::repeat("..").take(up).chain(rest.copied()) {
                     if !out.0.is_empty() {
@@ -91,14 +91,14 @@ impl<'a> PackagePath<'a> {
             }
         };
         if let (Some(file_rest), Some(pkg_rest)) = (strip_checkout_tree(path), strip_checkout_tree(package)) {
-            let ((file_up, file), (pkg_up, pkg)) = with alloc = alloc.alloc() {
+            let ((file_up, file), (pkg_up, pkg)) = { let alloc = alloc.alloc();
                 (segments_with_up(file_rest), segments_with_up(pkg_rest))
             };
             if file_up >= pkg_up {
                 return relative(&file.0, &pkg.0, file_up - pkg_up);
             }
         }
-        let ((_, file), (_, dir)) = with alloc = alloc.alloc() {
+        let ((_, file), (_, dir)) = { let alloc = alloc.alloc();
             (segments_with_up(path), segments_with_up(package))
         };
         relative(&file.0, &dir.0, 0)
@@ -115,14 +115,14 @@ impl<'a> PackagePath<'a> {
     /// segments above the workspace root are preserved as `/0/../../<tail>`).
     pub fn in_package<'b>(self, package: &str, alloc: Alloc<'b>) -> Option<GuardedString<'b>> {
         if let Some(pkg_rest) = strip_checkout_tree(package) {
-            let (mut up, mut at) = with alloc = alloc { segments_with_up(pkg_rest) };
+            let (mut up, mut at) = { segments_with_up(pkg_rest) };
             for segment in self.0.split('/').filter(|s| !s.is_empty()) {
                 if segment == ".." {
                     if at.0.pop().is_none() {
                         up = up.checked_add(1)?;
                     }
                 } else {
-                    with alloc = alloc { at.0.push(segment) }
+                    { at.0.push(segment) }
                 }
             }
             let mut out = GuardedString::new_in(alloc);
@@ -136,12 +136,12 @@ impl<'a> PackagePath<'a> {
             }
             return Some(out);
         }
-        let (_, mut at) = with alloc = alloc { segments_with_up(package) };
+        let (_, mut at) = { segments_with_up(package) };
         for segment in self.0.split('/').filter(|s| !s.is_empty()) {
             if segment == ".." {
                 at.0.pop()?;
             } else {
-                with alloc = alloc { at.0.push(segment) }
+                { at.0.push(segment) }
             }
         }
         let mut out = GuardedString::new_in(alloc);

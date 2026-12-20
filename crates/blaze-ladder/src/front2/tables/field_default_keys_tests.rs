@@ -56,7 +56,7 @@ fn a_frozen_adt_s_field_defaults_lower_in_the_store_it_is_filed_into() {
         let mut seeded_keys = Keys::new_in(a());
         file_frozen(names, Want::Adt(lib), frozen, &seeded, &seeded_keys, a()).unwrap_or_else(|e| panic!("file `{adt}`: {e}"));
         let alloc = a();
-        let (made, filed) = with alloc = alloc {
+        let (made, filed) = {
             let mut made = Covariant::new(Vec::new(), alloc);
             made.extend_from_iter(crate::must_some(maker.field_defaults.get(&checker_of(lib)), "the maker's defaults").iter().flatten().copied());
             let mut filed = Covariant::new(Vec::new(), alloc);

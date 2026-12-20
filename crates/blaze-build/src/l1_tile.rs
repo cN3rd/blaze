@@ -79,7 +79,7 @@ impl Default for L1TileArena {
                 layout: Layout::new::<()>(),
                 used: Cell::new(0),
             }),
-            overflow: with alloc = heap.handle() { RefCell::new(Vec::new()) },
+            overflow: { let alloc = heap.handle(); RefCell::new(Vec::new()) },
         }
     }
 }
@@ -102,7 +102,7 @@ impl L1TileArena {
         let block = slab.take(layout).ok_or(AllocError)?;
         // Metadata must live outside the arena it describes, even across resets.
         let heap = Erased::new(Global);
-        with alloc = heap.handle() {
+        { let alloc = heap.handle();
             slabs.try_push(slab).map_err(|_| AllocError)?;
         }
         Ok(block)
@@ -112,7 +112,7 @@ impl L1TileArena {
     pub fn reset(&mut self) {
         self.primary.used.set(0);
         let heap = Erased::new(Global);
-        with alloc = heap.handle() {
+        { let alloc = heap.handle();
             self.overflow.get_mut().clear();
         }
     }
@@ -121,7 +121,7 @@ impl L1TileArena {
 impl Drop for L1TileArena {
     fn drop(&mut self) {
         let heap = Erased::new(Global);
-        with alloc = heap.handle() {
+        { let alloc = heap.handle();
             self.overflow.get_mut().clear_and_free();
         }
     }

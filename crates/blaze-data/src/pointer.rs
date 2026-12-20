@@ -672,7 +672,7 @@ pub fn merge_patch<A: Allocator + Copy>(
     };
     let storage = alloc;
     let erased = Erased::new(&storage);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         merge_maps(root_target_map, root_patch_map, max_depth, storage)
     }
 }
@@ -792,7 +792,7 @@ pub fn query<'a, A: Allocator + Copy>(
 ) -> Result<Vec<&'a Value<A>, A>, PointerError> {
     let erased = Erased::new(&out_alloc);
     let scratch = erased.handle();
-    with alloc = scratch {
+    { let alloc = scratch;
         let mut steps = LinearGuard::new(CapVec::new(), move |v| v.drop_with(scratch));
         parse_jsonpath_into(expr, limits.most_segments, &mut steps)?;
         eval_parsed_path(root, steps.as_slice(), expr, limits, out_alloc)

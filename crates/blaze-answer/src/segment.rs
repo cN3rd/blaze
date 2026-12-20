@@ -485,7 +485,7 @@ impl<'a> DictView<'a> {
 #[test]
 fn a_dictionary_filter_cannot_hide_a_stored_task() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut dict = DictBuilder::new(0, 0);
         let name = Name { kind: Kind::FileItems, subject: ContentId([9; 32]) };
         dict.push_task(name);
@@ -1394,7 +1394,7 @@ mod tests {
     #[test]
     fn owed_cells_require_zero_padding_and_a_past_or_current_movement() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let kind = SegmentKind::OwedCells;
             let mut bytes = must_ok(encode_cells(kind, &[(0, 1)], Serial(1)), "encode owed cells");
             assert!(CellsView::open(&bytes, kind, 0).is_ok());
@@ -1460,7 +1460,7 @@ mod tests {
     #[test]
     fn run_cannot_hide_a_key_in_an_empty_group() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut entries = [(1, 0, 1), (2, 1, 1)];
             let bytes = encode_run(SegmentKind::Run, &mut entries, RunSums::Request, Plant::None, Serial(1));
             let mut bytes = must_some(must_ok(bytes, "encode postings"), "nonempty run");

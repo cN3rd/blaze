@@ -137,7 +137,7 @@ pub fn fmt_delta_pct(prev: u64, cur: u64) -> String {
 /// Display columns after removing CSI and OSC sequences.
 pub fn visible_width(text: &str) -> usize {
     let heap = blaze_own::Erased::new(std::alloc::Global);
-    with alloc = heap.handle() {
+    { let alloc = heap.handle();
         crate::frame::text::columns(text)
     }
 }
@@ -148,7 +148,7 @@ pub fn visible_width(text: &str) -> usize {
 /// row, put the label on its own rows and omit any full-width continuation indent.
 pub fn wrap_words(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: &str) -> String {
     let heap = blaze_own::Erased::new(std::alloc::Global);
-    with alloc = heap.handle() {
+    { let alloc = heap.handle();
         wrap_in(text, max_cols, first_prefix, hang_prefix)
     }
 }

@@ -218,7 +218,7 @@ pub fn analyze_in<A: Allocator + Clone>(
     let old = |row: &WaitRow| now_ns.saturating_sub(row.since_ns) >= threshold_ns;
     let output = alloc;
     let scratch = Erased::new(&output);
-    with alloc = scratch.handle() {
+    { let alloc = scratch.handle();
         let mut path = cap::Vec::<&(Cell<Visit<'_>>, &WaitRow)>::try_with_capacity(n)
             .map_err(refused)?;
         for row in waits {
@@ -396,7 +396,7 @@ mod tests {
 
     #[test]
     fn long_tail_never_enters_or_duplicates_the_cycle() -> Result<(), StallError> {
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             let mut rows = cap::Vec::<WaitRow>::new();
             for thread in 1..4096 {
                 rows.push(row(thread, 0, Some(thread + 1)));

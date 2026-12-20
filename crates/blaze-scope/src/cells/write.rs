@@ -234,7 +234,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         };
         let path = |i: ItemId| {
             let it = &self.items[idx(i)];
-            with alloc = alloc { Path::from_segments(it.kind, it.segments.iter().copied()) }
+            { Path::from_segments(it.kind, it.segments.iter().copied()) }
         };
         if let Some(rows) = ix.diagnostics.get(&m) {
             for &name in rows.bad_extern.iter() {

@@ -1007,7 +1007,7 @@ pub struct PlantedInflate<A: Allocator, P> {
 
 impl<A: Allocator, P> Drop for PlantedInflate<A, P> {
     fn drop(&mut self) {
-        with alloc = self.storage.handle() {
+        { let alloc = self.storage.handle();
             replace_linear(&mut self.window, cap::Vec::new()).free();
             let ended = Error::new(Format::Deflate, 0, Why::Truncated);
             if let Ok(core) = replace_linear(&mut self.core, Err(ended)) {
@@ -1031,7 +1031,7 @@ impl<A: Allocator, P: Planted<DeflatePlant>> PlantedInflate<A, P> {
     /// [`Inflate::new_in`] with its plant seam: `plant` is a control's [`DeflatePlant`].
     pub fn new_planted(limits: Limits, alloc: A, plant: P) -> PlantedInflate<A, P> {
         let storage = Erased::new(alloc);
-        let (core, window) = with alloc = storage.handle() {
+        let (core, window) = { let alloc = storage.handle();
             match cap::Box::try_new(Core::new(limits, Path::Careful, plant)) {
                 Err(refused) => (Err(Error::new(Format::Deflate, 0, Why::Alloc(refused.why))), cap::Vec::new()),
                 Ok(core) => match cap::Vec::try_from_elem(0u8, WINDOW) {

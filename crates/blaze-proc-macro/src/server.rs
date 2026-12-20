@@ -552,7 +552,7 @@ impl Server {
             return Err(ServerError::Limit(ProcLimit::Output));
         }
         let written = |stream: &TokenStream<'_>| {
-            with alloc = scratch {
+            { let alloc = scratch;
                 let mut out = guard(CapVec::with_capacity(stream.tokens().len()), scratch);
                 for token in stream.tokens() {
                     out.0.push(token.ctx.root_edition().is_some());
@@ -738,7 +738,7 @@ impl Server {
                     let (kind, sym) = match kind {
                         LitKind::DocStrRaw(_) => {
                             let mut escaped = guard(CapString::new(), self.scratch);
-                            with alloc = self.scratch {
+                            { let alloc = self.scratch;
                                 for ch in body.escape_debug() {
                                     if ch.len_utf8() > self.limits.text - self.text.len() - escaped.0.len() {
                                         return Err(ServerError::Limit(ProcLimit::Output));
@@ -1437,7 +1437,7 @@ impl Server {
             None => GuardedVec::new_in(self.scratch),
         };
         toks.iter().try_fold(self.limits.text, Self::bound_text).map_err(ProduceError::Server)?;
-        let mut out = with alloc = alloc { record::new_produced(TokenStream::new_in(alloc), reads) };
+        let mut out = { record::new_produced(TokenStream::new_in(alloc), reads) };
         let Produced { tokens, origins, text, diagnostics, .. } = &mut out;
         let ctx = Ctx::root(self.edition);
         let origin = |span| self.span_data(Method::TsDrop, span).map(|data| data.hygiene).map_err(ProduceError::Server);
@@ -1447,7 +1447,7 @@ impl Server {
                 Tok::Open { delim, open, close, .. } => {
                     tokens.open(delim, ctx).map_err(ProduceError::Stream)?;
                     origins.push(origin(open)?);
-                    with alloc = alloc { closes.0.push((delim, close, at)) };
+                    { closes.0.push((delim, close, at)) };
                 }
                 Tok::Close { delim } => {
                     let Some((expected, close, _)) = closes.0.pop() else {
@@ -1482,7 +1482,7 @@ impl Server {
                         }
                     }
                     let suffix = suffix.map_or("", |it| self.sym_text(it));
-                    let text = with alloc = alloc {
+                    let text = {
                         let mut text = guard(CapString::with_capacity(body.len() + suffix.len()), alloc);
                         text.0.push_str(body);
                         text.0.push_str(suffix);
@@ -1955,7 +1955,7 @@ mod tests {
 
         // Collect (LitKind, body) for every literal imported into the proc-macro server stream.
         let mut lits = super::guard(super::CapVec::new(), alloc);
-        with alloc = alloc {
+        {
             for tok in &server.input {
                 if let Tok::Literal { kind, sym, suffix, .. } = *tok {
                     assert!(suffix.is_none());

@@ -455,7 +455,7 @@ impl<'a> Terms<'a> {
         let alloc = self.cx.tys.allocator();
         let mut work = crate::scratch_vec(alloc);
         let mut seen = blaze_hash::HashSet::new_in(alloc);
-        with alloc = alloc { work.push(t); }
+        { work.push(t); }
         while let Some(term) = work.pop() {
             if !seen.insert(term.0) {
                 continue;
@@ -467,23 +467,23 @@ impl<'a> Terms<'a> {
             // Solver constants omit the arena's value type.
             if let Some(c) = n.as_const() {
                 if let ConstKind::Value(ty, _) = self.cx.tys.const_kind(c) {
-                    with alloc = alloc { work.push(STy(ty.node().bits())); }
+                    { work.push(STy(ty.node().bits())); }
                 }
             }
             let children = s::children(self.kind(term));
             match children {
                 Children::None => {}
-                Children::One(x) => with alloc = alloc { work.push(x); },
+                Children::One(x) => { work.push(x); },
                 Children::Two(x, y) => {
-                    with alloc = alloc { work.push(x); }
-                    with alloc = alloc { work.push(y); }
+                    { work.push(x); }
+                    { work.push(y); }
                 }
                 Children::List(l) | Children::ListThen(l, _) => {
                     for i in 0..l.len {
-                        with alloc = alloc { work.push(self.list_get(l, i)); }
+                        { work.push(self.list_get(l, i)); }
                     }
                     if let Children::ListThen(_, x) = children {
-                        with alloc = alloc { work.push(x); }
+                        { work.push(x); }
                     }
                 }
             }
@@ -588,7 +588,7 @@ impl<'a> Terms<'a> {
             let limit = || SolveError::Limit(blaze_solve::error::Limit::Walk);
             let mut fuel = blaze_solve::fold::MAX_WALK.checked_sub(crate::u32_to_usize(sig.len)).ok_or_else(limit)?;
             for i in 0..sig.len {
-                with alloc = alloc { work.push((self.list_get(sig, i), 0u32)); }
+                { work.push((self.list_get(sig, i), 0u32)); }
             }
             while let Some((t, depth)) = work.pop() {
                 if !self.cx.tys.node_flags(self.node(t)?).escapes(depth) || !seen.insert((t.0, depth)) {
@@ -613,21 +613,21 @@ impl<'a> Terms<'a> {
                     Children::None => {}
                     Children::One(x) => {
                         fuel = fuel.checked_sub(1).ok_or_else(limit)?;
-                        with alloc = alloc { work.push((x, next)); }
+                        { work.push((x, next)); }
                     }
                     Children::Two(x, y) => {
                         fuel = fuel.checked_sub(2).ok_or_else(limit)?;
-                        with alloc = alloc { work.push((x, next)); }
-                        with alloc = alloc { work.push((y, next)); }
+                        { work.push((x, next)); }
+                        { work.push((y, next)); }
                     }
                     Children::List(l) | Children::ListThen(l, _) => {
                         fuel = fuel.checked_sub(crate::u32_to_usize(l.len)).ok_or_else(limit)?;
                         for i in 0..l.len {
-                            with alloc = alloc { work.push((self.list_get(l, i), next)); }
+                            { work.push((self.list_get(l, i), next)); }
                         }
                         if let Children::ListThen(_, x) = children {
                             fuel = fuel.checked_sub(1).ok_or_else(limit)?;
-                            with alloc = alloc { work.push((x, next)); }
+                            { work.push((x, next)); }
                         }
                     }
                 }

@@ -265,8 +265,7 @@ pub(crate) fn lower_checked_direct<A: Allocator + Copy>(
     let erased = Erased::new(&alloc);
     let arena = erased.handle();
     let backing = alloc;
-    with alloc = arena
-    {
+    { let alloc = arena;
         let mut cx = Lower::new(body, checked, subst, adts, backing, arena);
         // Outlines retain body.owner but have a synthetic entry signature.
         cx.owner_sig = source_entry.then_some(sig);
@@ -318,8 +317,7 @@ pub(crate) fn lower_closure_direct<A: Allocator + Copy>(
     let erased = Erased::new(&alloc);
     let arena = erased.handle();
     let backing = alloc;
-    with alloc = arena
-    {
+    { let alloc = arena;
         let mut cx = Lower::new(body, checked, subst, adts, backing, arena);
         cx.owner_sig = owner_sig;
         #[cfg(test)]
@@ -375,8 +373,7 @@ pub(crate) fn lower_ready_coroutine<A: Allocator + Copy>(
     let checked = exec.checked();
     let erased = Erased::new(backing);
     let arena = erased.handle();
-    with alloc = arena
-    {
+    { let alloc = arena;
         let mut cx = Lower::new(body, checked, subst, adts, backing, arena);
         cx.track_identities = true;
         let entry = cx.block(BlockKind::Normal)?;
@@ -1002,7 +999,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         backing: A,
         arena: Alloc<'a>,
     ) -> Self {
-        let bindings = with alloc = arena {
+        let bindings = { let alloc = arena;
             CapVec::from_elem(None, body.pats.len())
         };
         Self {
@@ -1391,7 +1388,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             }
             StmtKind::Assign { value, .. } => {
                 if let Value::Aggregate { kind: AggregateKind::Array, ty, .. } = value {
-                    with alloc = self.array_tys.1 {
+                    { let alloc = self.array_tys.1;
                         mark_array_ty(&mut self.array_tys.0, ty);
                     }
                 }
@@ -1654,7 +1651,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         let word = idx / 64;
         let bit = idx % 64;
         if word >= self.work.0.field_expanded_words.len() {
-            with alloc = self.air.1 {
+            { let alloc = self.air.1;
                 self.work.0.field_expanded_words.resize(word + 1, 0);
             }
         }
@@ -1792,7 +1789,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         if writes.last().is_some_and(|last| last.block == block && last.place == place) {
             return;
         }
-        with alloc = self.air.1 {
+        { let alloc = self.air.1;
             writes.push(LoopWrite { loop_id: target.loop_id, block, place });
         }
     }
@@ -1807,7 +1804,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
                 return Ok(());
             }
             let len = place.index().checked_add(1).ok_or(malformed("an AIR provider index overflow"))?;
-            with alloc = self.air.1 { regions.resize(len, None); }
+            { let alloc = self.air.1; regions.resize(len, None); }
         }
         *regions.get_mut(place.index()).ok_or(malformed("a missing AIR provider"))? = region;
         Ok(())
@@ -2008,7 +2005,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         let region = self.fresh_alloc_region()?;
         self.set_provider_region(source, Some(region))?;
         self.set_provider_region(place, Some(region))?;
-        with alloc = self.air.1 {
+        { let alloc = self.air.1;
             self.work.0.scoped_regions.push(region);
             self.work.0.alloc_scopes.push(AllocScope { region, source, place, live_index });
         }
@@ -2053,7 +2050,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         let origins = &mut self.work.0.origin_regions;
         if origins.len() <= place.index() {
             let len = place.index().checked_add(1).ok_or(malformed("an AIR origin index overflow"))?;
-            with alloc = self.air.1 {
+            { let alloc = self.air.1;
                 origins.resize(len, OriginRegion::Unwritten);
             }
         }
@@ -2123,7 +2120,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
     }
 
     fn unresolved_drop(&mut self, place: PlaceId, reason: DropRefusal) -> DropAction {
-        with alloc = self.air.1 {
+        { let alloc = self.air.1;
             self.work.0.unresolved.push((place, reason));
         }
         DropAction::Unresolved
@@ -2304,14 +2301,14 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             self.emit(StmtKind::StorageLive(self.place_row(place)?.local), span)?;
         }
         self.remember_drop(place, drop)?;
-        with alloc = self.air.1 {
+        { let alloc = self.air.1;
             self.work.0.live.push(Live { place, drop, storage, cleanup: None, super_block: None });
         }
         Ok(())
     }
 
     fn remember_drop(&mut self, place: PlaceId, drop: DropAction) -> Result<(), BuildError> {
-        with alloc = self.air.1 {
+        { let alloc = self.air.1;
             let actions = &mut self.work.0.scheduled;
             if actions.len() <= place.index() {
                 actions.resize(place.index().checked_add(1).ok_or(malformed("an AIR place index overflow"))?, None);
@@ -2340,7 +2337,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
     fn block(&mut self, kind: BlockKind) -> Result<Block, BuildError> {
         let id = Block(ix(self.work.0.blocks.len())?);
         self.facts.0.has_landing |= kind != BlockKind::Normal;
-        with alloc = self.air.1 {
+        { let alloc = self.air.1;
             self.work.0.blocks.push(PendingBlock {
                 kind, first: None, last: None, incoming: false, incoming_goto: false,
             });
@@ -2395,7 +2392,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         self.record_statement(block, kind, span)?;
         let arena = self.air.1;
         let work = &mut self.work.0;
-        with alloc = arena {
+        { let alloc = arena;
             self.air.0.statements.push(Statement { kind, span });
             work.stmt_next.push(NO_STMT);
         }
@@ -2654,7 +2651,7 @@ mod contract_erasure_tests {
         };
         assert!(checked.diags.is_empty(), "{:?}", checked.diags);
 
-        let projected = with alloc = alloc { blaze_typeck::project_exec(&view, &checked) };
+        let projected = { blaze_typeck::project_exec(&view, &checked) };
         let exec = match projected {
             Ok(Some(exec)) => exec,
             Ok(None) => panic!("runtime function"),

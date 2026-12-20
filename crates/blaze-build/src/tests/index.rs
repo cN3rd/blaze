@@ -27,7 +27,7 @@ fn scoped_unsafe_bounds_requires_a_checked_index_proof() {
     body.blaze_edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
     let xs = body.bind("xs");
     let i = body.bind("i");
-    with alloc = alloc { body.params.0.extend_from_slice(&[xs, i]); }
+    { body.params.0.extend_from_slice(&[xs, i]); }
     let base = body.local(xs);
     let offset = body.local(i);
     let index = body.index(base, offset);
@@ -124,7 +124,7 @@ fn widget_lit(b: &mut BodyBuf) -> ExprId {
     let zero = b.int(0, None);
     let path = b.path("Widget");
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.field_inits.0.push(FieldInit { name: Name::of("data"), expr: data });
         b.field_inits.0.push(FieldInit { name: Name::of("calls"), expr: zero });
     }
@@ -165,7 +165,7 @@ fn an_overloaded_index_calls_index_once_per_use_and_a_raw_borrow_is_the_address(
     w.bounds_fn();
     let array = w.array(U64, 4);
     w.strukt(10, "Widget", &[("data", array), ("calls", U64)]);
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         w.reprs.0.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let widget = PNode::Adt(WIDGET, List::EMPTY);
@@ -300,7 +300,7 @@ fn a_mutable_overloaded_index_calls_index_mut_once_per_use() {
     w.bounds_fn();
     let array = w.array(U64, 4);
     w.strukt(10, "Widget", &[("data", array), ("calls", U64), ("writes", U64)]);
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         w.reprs.0.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let widget = PNode::Adt(WIDGET, List::EMPTY);
@@ -320,7 +320,7 @@ fn a_mutable_overloaded_index_calls_index_mut_once_per_use() {
     let (zero_a, zero_b) = (b.int(0, None), b.int(0, None));
     let path = b.path("Widget");
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.field_inits.0.push(FieldInit { name: Name::of("data"), expr: data });
         b.field_inits.0.push(FieldInit { name: Name::of("calls"), expr: zero_a });
         b.field_inits.0.push(FieldInit { name: Name::of("writes"), expr: zero_b });
@@ -432,7 +432,7 @@ fn lit(b: &mut BodyBuf, name: &str, fields: &[(&str, ExprId)]) -> ExprId {
     let path = b.path(name);
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
     for &(f, expr) in fields {
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             b.field_inits.0.push(FieldInit { name: Name::of(f), expr });
         }
     }
@@ -448,7 +448,7 @@ fn rows_world(w: &mut TestWorld, row: PNode) {
     w.bounds_fn();
     let rows = w.array(row, 2);
     w.strukt(10, "Rows", &[("rows", rows), ("calls", U64), ("writes", U64)]);
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         w.reprs.0.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let rows_ty = PNode::Adt(WIDGET, List::EMPTY);
@@ -571,7 +571,7 @@ fn a_nested_index_through_index_mut_writes_its_element() {
 fn a_field_and_a_mut_self_method_of_an_element_go_through_index_mut() {
     let mut w = TestWorld::new();
     w.strukt(16, "Cell", &[("v", U64), ("pad", U64)]);
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         w.reprs.0.push((CELL, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let cell = PNode::Adt(CELL, List::EMPTY);
@@ -638,7 +638,7 @@ fn an_overloaded_index_lowers_coerced_index_argument_adjustments() {
     w.func(1, "main", &[], U64);
     let array = w.array(U64, 4);
     w.strukt(10, "Widget", &[("data", array), ("calls", U64)]);
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         w.reprs.0.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let widget = PNode::Adt(WIDGET, List::EMPTY);

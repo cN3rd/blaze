@@ -296,7 +296,7 @@ fn order<'b>(n: usize, key: impl Fn(usize) -> ItemKey, table: &'static str, allo
 /// The record of `parts`, its working buffers and its bytes in `alloc`.
 pub(crate) fn write<'b>(parts: &Parts<'_>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, BuildError> {
     let mut scratch = guard(Vec::new(), alloc);
-    with alloc = alloc {
+    {
         assemble(parts, |i| {
             let m = &parts.modules[i];
             scope_export_bloom(m.key, m.scope, &mut scratch.0)
@@ -310,7 +310,7 @@ pub(crate) fn write_with_blooms<'b>(parts: &Parts<'_>, blooms: &[u128], declarat
     if parts.modules.len() != blooms.len() {
         return Err(BuildError::Disagrees { table: "CrateScope modules", what: "export bloom count" });
     }
-    with alloc = alloc { assemble(parts, |i| blooms[i], declarations) }
+    { assemble(parts, |i| blooms[i], declarations) }
 }
 
 fn assemble<'b>(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declarations: Option<&[u8]>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, BuildError> {
@@ -1473,11 +1473,11 @@ mod bzcs_v12_export_bloom_tests {
         let check = |scope: Builder<'_>, expected: u128| {
             let record = encoded(root, scope, scope.write(alloc).expect("encode scope"));
             let mut scratch = guard(Vec::new(), alloc);
-            let actual = with alloc = alloc { scope_export_bloom(root, &record.bytes, &mut scratch.0) };
+            let actual = { scope_export_bloom(root, &record.bytes, &mut scratch.0) };
             assert_eq!(record.bloom, actual);
             assert_eq!(record.bloom, expected);
         };
-        with alloc = alloc {
+        {
             scope.globs.push(GlobEdge { source: Def::module(key("sub")), vis: Visibility::Restricted(root), expansion: 0 });
             scope.macro_exports.push(TextualDef { name: "made", def: key("made"), expansion: 1, shapes: crate::MacroShapes::FN_LIKE });
         }
@@ -1487,7 +1487,7 @@ mod bzcs_v12_export_bloom_tests {
         scope.globs.clear();
         for why in [blaze_surface::RefusedWhy::BuildScriptOutputs, blaze_surface::RefusedWhy::UnknownEnv, blaze_surface::RefusedWhy::Expansion] {
             scope.errors.clear();
-            with alloc = alloc {
+            {
                 scope.errors.push(ScopeError::Refused { call: key("call"), name: "made", why });
             }
             check(scope, u128::MAX);
@@ -1519,7 +1519,7 @@ mod bzcs_v12_export_bloom_tests {
                 let vis = if is_pub { Visibility::Public } else { Visibility::Restricted(root) };
                 let def = Def { key: key(NAMES[(i + 1) % NAMES.len()]), kind: DefKind::Other };
                 if !sb_root.bindings.iter().any(|e| e.ns == ns && e.name == name) {
-                    with alloc = alloc {
+                    {
                         sb_root.bindings.push(ScopeEntry {
                             ns,
                             name,
@@ -1534,7 +1534,7 @@ mod bzcs_v12_export_bloom_tests {
             sb_root.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
             let has_glob = tape.bool("glob");
             if has_glob {
-                with alloc = alloc {
+                {
                     sb_root.globs.push(GlobEdge { source: Def::module(sub), vis: Visibility::Public, expansion: 0 });
                 }
             }
@@ -1597,7 +1597,7 @@ mod bzcs_v12_export_bloom_tests {
         let krate = CrateItemKey(ContentId([0x55; 32]));
         let root = key("corrupt_root");
         let mut sb = guard(ScopeBuilder::new(root), alloc);
-        with alloc = alloc {
+        {
             sb.0.bindings.push(ScopeEntry {
                 ns: Namespace::Values,
                 name: "pub_fn",

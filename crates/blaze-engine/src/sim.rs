@@ -32,7 +32,7 @@ pub(crate) fn alloc() -> SharedAlloc<'static> {
 
 pub(crate) fn scope_prints(answer: &Answer<'_>, scope: &impl Scope) -> Result<StdVec<(Name, u32)>, crate::LastError> {
     let heap = alloc().local();
-    let rows = crate::last::guard_column(with alloc = heap { answer.prints(scope)? }, heap);
+    let rows = crate::last::guard_column({ let alloc = heap; answer.prints(scope)? }, heap);
     Ok(rows.as_slice().to_vec())
 }
 

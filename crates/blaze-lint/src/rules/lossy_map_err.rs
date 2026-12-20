@@ -142,7 +142,7 @@ impl<'u> Bindings<'u> {
                 if let Some(name) = binding {
                     // Formatting and token macros share the same identity import rule.
                     if !MacroSet::Formatting.canonical_import(path, binding) {
-                        with alloc = alloc { self.shadow_macro(name, scope_end); }
+                        { self.shadow_macro(name, scope_end); }
                     }
                 }
             });
@@ -301,7 +301,7 @@ impl<'u> Bindings<'u> {
         self.header_end = body;
         each_pattern_name(v, pattern.start, pattern.end, |at| {
             if let Some(name) = v.path_ident(at) {
-                with alloc = alloc { self.bind(name, body, End::Token(close), Some(index)); }
+                { self.bind(name, body, End::Token(close), Some(index)); }
             }
         });
     }
@@ -587,7 +587,7 @@ impl<'u> Bindings<'u> {
                     previous = Some(end);
                     if v.is_ident(to, "if") {
                         if let Some(arrow) = super::string_dispatch::find_top_level_arrow(v, to + 1, end) {
-                            with alloc = alloc {
+                            {
                                 record_growth(&mut self.refused, self.controls.try_insert(arrow, Control::GuardEnd(body)));
                             }
                         }
@@ -598,7 +598,7 @@ impl<'u> Bindings<'u> {
                 } else {
                     None
                 };
-                with alloc = alloc {
+                {
                     let control = Control::Pattern { to, start, end, arm };
                     record_growth(&mut self.refused, self.controls.try_insert(from, control));
                 }
@@ -614,7 +614,7 @@ impl<'u> Bindings<'u> {
             }
             each_pattern_name(v, i + 1, top_colon(v, i + 1, eq).unwrap_or(eq), |at| {
                 if let Some(name) = v.path_ident(at).filter(|name| self.names.get(*name).is_some()) {
-                    with alloc = alloc {
+                    {
                         record_growth(&mut self.refused, self.locals.try_push((self.depth, Statement::Local(name))));
                     }
                 }
@@ -684,7 +684,7 @@ impl<'u> Bindings<'u> {
                 } else {
                     from
                 };
-                with alloc = alloc {
+                {
                     if at + 1 == to {
                         if let Some(name) = v.path_ident(at) {
                             record_growth(&mut self.refused, self.skipped_names.try_insert(at));
@@ -705,7 +705,7 @@ impl<'u> Bindings<'u> {
     ) {
         self.header_end = body;
         each_part(v, open + 1, close, |from, to| {
-            with alloc = alloc {
+            {
                 self.shadow(v, from, top_colon(v, from, to).unwrap_or(to), body, end);
             }
         });
@@ -714,7 +714,7 @@ impl<'u> Bindings<'u> {
     fn shadow(&mut self, v: &View<'u, '_>, from: usize, to: usize, start: usize, end: usize, alloc: Alloc<'_>) {
         each_pattern_name(v, from, to, |at| {
             if let Some(name) = v.path_ident(at).filter(|name| self.names.get(*name).is_some()) {
-                with alloc = alloc { self.bind(name, start, End::Token(end), None); }
+                { self.bind(name, start, End::Token(end), None); }
             }
         });
     }
@@ -1095,7 +1095,7 @@ fn shadows_alloc_failure<'u>(
             });
             if binds {
                 let end = end.unwrap_or_else(|| blocks.last().map_or(v.len(), |&(_, close, _)| close));
-                with alloc = alloc {
+                {
                     record_growth(refused, shadows.try_push(AllocFailureShadow { owner: None, scope: start..end }));
                 }
             }
@@ -1259,12 +1259,12 @@ fn body_start(v: &View<'_, '_>, at: usize, close: usize) -> Option<usize> {
 pub(crate) fn captures_without_space(literal: &str) -> Result<bool, LintError> {
     let empty = blaze_own::Inline::<0>::new();
     let decoder = blaze_own::Erased::new(&empty);
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let mut bindings = Bindings::new();
         let check = Check { span: Span::new(0, 1), template: Template::LossyMapErr, kind: 0, used: false };
         record_growth(&mut bindings.refused, bindings.checks.try_push(check));
         bindings.bind("e", 0, End::Token(1), Some(0));
-        with alloc = decoder.handle() { bindings.literal_captures(literal, 0); }
+        { let alloc = decoder.handle(); bindings.literal_captures(literal, 0); }
         let mut findings = Vec::new();
         let result = bindings.finish(&mut findings);
         let captured = findings.is_empty();
@@ -1354,7 +1354,7 @@ mod tests {
     fn binding_growth_refusal_reaches_finish() {
         let empty = blaze_own::Inline::<0>::new();
         let storage = blaze_own::Erased::new(&empty);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let mut bindings = super::Bindings::new();
             bindings.bind("e", 0, super::End::Token(1), None);
             let mut findings = blaze_own::cap::Vec::new();

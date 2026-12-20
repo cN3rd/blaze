@@ -38,7 +38,7 @@ pub fn build_do_machine_body<A: Allocator + Copy>(
     )?;
     let mut air = LinearGuard::new(air, |air| air.drop_with(arena));
     let backing = alloc;
-    with alloc = arena {
+    { let alloc = arena;
         let coroutine = prepare(&mut air, subst, adts, grace_max_steps, backing)?;
         build_pre_split_machine(&mut air, subst, adts, coroutine, backing)
     }
@@ -325,8 +325,7 @@ pub(crate) fn add_witness_params<A: Allocator + Copy>(
     let empty = subst.ground.intern_list(&[]).map_err(BuildError::Erasure)?;
     let unit = subst.ground.intern(PNode::Tuple(empty)).map_err(BuildError::Erasure)?;
     let ptr = subst.ground.intern(PNode::Ptr(Mutbl::Not, unit)).map_err(BuildError::Erasure)?;
-    with alloc = arena
-    {
+    { let alloc = arena;
         air_column_start(air.builder.tys.view().len(), 2)?;
         let unit = abi_type(air, unit, PortableTy::Unit);
         let pointer = abi_type(air, ptr, PortableTy::RawConst(unit));
@@ -500,7 +499,7 @@ mod tests {
         let mut root_places = CapVec::new();
         let mut ground_types = Vec::new_in(alloc);
         let mut air_types = crate::instance::PtyMap::new_in(alloc);
-        with alloc = alloc {
+        {
             for (ground, portable, kind) in [
                 (unit, PortableTy::Unit, LocalKind::Return),
                 (param, ty, LocalKind::Param(0)),
@@ -552,7 +551,7 @@ mod tests {
     ) -> DirectAirLowering<Alloc<'_>> {
         let mut air = test_air(unit, receiver, PortableTy::RawMut(AirTy(0)), alloc);
         let body = &mut air.builder;
-        with alloc = alloc {
+        {
             let Ok(index) = u32::try_from(body.callees.len()) else {
                 panic!("callee index exceeds u32");
             };
@@ -600,7 +599,7 @@ mod tests {
         let span = Span { lo: 2, hi: 3 };
         let place = PlaceId(1);
         let kind = BorrowKind::Shared;
-        with alloc = alloc {
+        {
             air.stmt_order = Some(CapVec::from_slice(&[2, 0, 3, 1]));
             let body = &mut air.builder;
             body.origins = 1;
@@ -638,7 +637,7 @@ mod tests {
         assert!(air.facts.has_drop && air.facts.has_suspend && !air.facts.has_landing);
         assert_eq!(air.facts.first_suspend_span, Some(span));
         let mut expected = crate::guarded::scratch(CapVec::new(), alloc);
-        with alloc = alloc {
+        {
             for index in 0..view.stmt_len() {
                 expected.push(*view.statement_at(index));
             }

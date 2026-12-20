@@ -144,7 +144,7 @@ fn any_connect(asked: &[Io<'static>]) -> bool {
 /// the way; one whose chunk size is not hex fails naming the step and the host.
 #[test]
 fn a_chunked_body_is_read_whole_however_it_is_cut() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let answer_bytes = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n\
             4;ext=1\r\nWiki\r\n6\r\npedia \r\nE\r\nin \r\n\r\nchunks.\r\n0\r\nX-Checksum: x\r\n\r\n";
         for cut in 1..=answer_bytes.len() {
@@ -177,7 +177,7 @@ fn a_chunked_body_is_read_whole_however_it_is_cut() {
 /// been idle for `IDLE_FOR`, not before.
 #[test]
 fn a_kept_alive_connection_is_reused_until_it_idles_out() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let mut client = client();
         let (conn, written) = open(&mut client, 1, get("http://example.test/a?x=1"));
         assert_eq!(
@@ -224,7 +224,7 @@ fn a_kept_alive_connection_is_reused_until_it_idles_out() {
 
 #[test]
 fn surplus_bytes_close_and_an_unfinished_chunk_never_reenters_the_pool() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         for response in [
             &b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nxextra"[..],
             &b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n0\r\n\r"[..],
@@ -253,7 +253,7 @@ fn surplus_bytes_close_and_an_unfinished_chunk_never_reenters_the_pool() {
 
 #[test]
 fn a_response_before_send_completion_cannot_release_the_socket_for_reuse() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let mut client = client();
         let mut post = Request { method: Method::Post, ..get("http://example.test/a") };
         post.body.extend_from_slice(b"still sending");
@@ -277,7 +277,7 @@ fn a_response_before_send_completion_cannot_release_the_socket_for_reuse() {
 
 #[test]
 fn zero_idle_time_closes_on_completion() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let mut client = Client::new(Config { idle_for: Duration::ZERO, ..config(no_roots()) });
         let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"));
         received(&mut client, conn, b"HTTP/1.1 204 No Content\r\n\r\n");
@@ -306,7 +306,7 @@ fn on_a_pooled_connection(request: Request<'static>, alloc: Alloc<'_>) -> (Clien
 /// connection out of the pool.
 #[test]
 fn a_request_its_pooled_connection_closed_under_is_asked_again() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let (mut client, first, written) = on_a_pooled_connection(get("http://example.test/b"));
         assert!(written.starts_with(b"GET /b HTTP/1.1\r\n"));
         assert_eq!(client.retries().idempotent, 0);
@@ -333,7 +333,7 @@ fn a_request_its_pooled_connection_closed_under_is_asked_again() {
 /// there, counted once.
 #[test]
 fn a_get_is_retried_once_and_counted() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let (mut client, first, _flight) = on_a_pooled_connection(get("http://example.test/b"));
         received(&mut client, first, b"");
         let asked = ios(&mut client);
@@ -360,7 +360,7 @@ fn a_get_is_retried_once_and_counted() {
 /// it, with no new connection, and nothing is counted.
 #[test]
 fn a_post_its_pooled_connection_closed_under_is_not_asked_again() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let mut post = Request { method: Method::Post, ..get("http://example.test/b") };
         post.body.extend_from_slice(b"x");
         let (mut client, first, written) = on_a_pooled_connection(post);
@@ -383,7 +383,7 @@ fn a_post_its_pooled_connection_closed_under_is_not_asked_again() {
 /// and the redirect's connection reads its body to the end and is kept for its origin.
 #[test]
 fn a_redirect_is_followed_and_its_connection_kept() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let mut client = client();
         let (one, _flight) = open(&mut client, 1, get("http://one.test/a"));
         received(&mut client, one, b"HTTP/1.1 302 Found\r\nLocation: http://two.test/b?sig=1\r\nContent-Length: 5\r\n\r\nmoved");
@@ -412,7 +412,7 @@ fn a_redirect_is_followed_and_its_connection_kept() {
 
 #[test]
 fn conflicting_locations_fail_without_following_either_target() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let mut client = client();
         let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"));
         received(&mut client, conn, b"HTTP/1.1 302 Found\r\nLocation: /b\r\nlOcAtIoN: /c\r\nContent-Length: 0\r\n\r\n");
@@ -429,7 +429,7 @@ fn conflicting_locations_fail_without_following_either_target() {
 
 #[test]
 fn post_redirects_rewrite_only_for_301_302_and_303() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         for status in [301, 302, 303, 307, 308] {
             let mut client = client();
             let mut post = Request { method: Method::Post, ..get("http://example.test/a") };
@@ -466,7 +466,7 @@ fn post_redirects_rewrite_only_for_301_302_and_303() {
 
 #[test]
 fn self_redirects_and_cycles_stop_at_the_hard_limit() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         for cycle in [false, true] {
             let mut client = Client::new(Config { redirects: usize::MAX, ..config(no_roots()) });
             let (conn, _flight) = open(&mut client, 1, get("http://one.test/a"));
@@ -511,7 +511,7 @@ fn debug_omits_credentials_urls_and_wire_bytes() {
 
 #[test]
 fn a_port_change_strips_credentials_and_see_other_drops_the_post_body() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let mut client = client();
         let mut post = Request { method: Method::Post, ..get("http://example.test/a") };
         post.body.extend_from_slice(b"private-data");
@@ -539,7 +539,7 @@ fn a_port_change_strips_credentials_and_see_other_drops_the_post_body() {
 
 #[test]
 fn bodyless_answers_do_not_decode_or_bound_the_selected_representation() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         for (method, status, length) in [(Method::Head, 200, 900), (Method::Get, 304, 900), (Method::Get, 205, 0)] {
             let mut client = client();
             let request = Request { method, most: 0, ..get("http://example.test/a") };
@@ -559,7 +559,7 @@ fn bodyless_answers_do_not_decode_or_bound_the_selected_representation() {
 
 #[test]
 fn repeated_content_encodings_are_not_decoded_as_one_gzip_layer() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let mut client = client();
         let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"));
         received(&mut client, conn, b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\ncontent-encoding: br\r\nContent-Length: 3\r\n\r\nraw");
@@ -571,7 +571,7 @@ fn repeated_content_encodings_are_not_decoded_as_one_gzip_layer() {
 /// More redirects than the client follows fail the request, naming how many.
 #[test]
 fn a_request_past_its_redirects_fails() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let mut client = Client::new(Config { redirects: 1, ..config(no_roots()) });
         let (one, _flight) = open(&mut client, 1, get("http://one.test/a"));
         received(&mut client, one, b"HTTP/1.1 301 Moved\r\nLocation: /b\r\nContent-Length: 0\r\n\r\n");
@@ -613,7 +613,7 @@ fn an_https_redirect_to_plain_http_is_always_refused() {
 /// that stops coming fails as stalled; both close their connections.
 #[test]
 fn a_request_with_no_answer_fails_at_its_deadline() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let mut client = client();
         let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"));
         assert_eq!(client.next_deadline(), Some(TIMEOUT));
@@ -651,7 +651,7 @@ fn a_request_with_no_answer_fails_at_its_deadline() {
 /// and is not asked again (bytes of it came).
 #[test]
 fn a_malformed_answer_fails_naming_the_host_and_step() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let mut client = client();
         let (conn, _flight) = open(&mut client, 1, get("http://example.test/a"));
         received(&mut client, conn, b"HTTP/1.1 2x0 OK\r\n\r\n");
@@ -674,7 +674,7 @@ fn a_malformed_answer_fails_naming_the_host_and_step() {
 /// of the body is read.
 #[test]
 fn gzip_is_decoded_where_asked_and_bodies_are_held_to_their_bound() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let mut plain = Vec::new();
         for _ in 0..100 {
             plain.extend_from_slice(b"hello ");
@@ -726,7 +726,7 @@ fn gzip_is_decoded_where_asked_and_bodies_are_held_to_their_bound() {
 
 #[test]
 fn gzip_requires_an_exact_and_valid_trailer_before_reuse() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         // The deflate encoder requires an allocator-backed output vector.
         let mut zipped = blaze_own::Vec::new_in(shared());
         must_ok(blaze_deflate::gzip(b"payload", blaze_deflate::Level::Default, shared(), &mut zipped), "gzip payload");
@@ -763,7 +763,7 @@ fn gzip_requires_an_exact_and_valid_trailer_before_reuse() {
 /// clock stops with it, until the asker takes some.
 #[test]
 fn a_slow_asker_holds_the_transfer_back() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let mut client = client();
         let (conn, _flight) = open(&mut client, 1, get("http://example.test/big"));
         let mut piece = Vec::new();
@@ -898,7 +898,7 @@ fn tls_response(
 
 #[test]
 fn https_accepts_omitted_alpn() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let (got, asked) = tls_response("https://localhost/secret", true, false, None);
         assert!(asked.starts_with(b"GET /secret HTTP/1.1\r\n"));
         assert_answer(&got, 200, b"secret");
@@ -907,7 +907,7 @@ fn https_accepts_omitted_alpn() {
 
 #[test]
 fn h2_only_server_rejects_client_hello_before_http11_request() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let (key, der) = throwaway_root();
         let mut server_cfg = must_ok(blaze_tls::TlsServerConfig::new(&der, &key), "server config");
         assert!(server_cfg.alpn.push(b"h2"));
@@ -935,7 +935,7 @@ fn h2_only_server_rejects_client_hello_before_http11_request() {
 
 #[test]
 fn close_delimited_https_requires_authenticated_eof() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let (got, _asked) = tls_response("https://localhost/secret", true, true, Some(true));
         assert_answer(&got, 200, b"secret");
         let (got, _asked) = tls_response("https://localhost/secret", true, true, Some(false));
@@ -952,7 +952,7 @@ fn close_delimited_https_requires_authenticated_eof() {
 /// TLS step, naming the host.
 #[test]
 fn tls_is_spoken_through_blaze_tls_sans_io() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let (got, asked) = tls_exchange("https://localhost/secret");
         assert!(asked.starts_with(b"GET /secret HTTP/1.1\r\nHost: localhost\r\n"), "{}", text(&asked));
         assert_answer(&got, 200, b"secret");
@@ -971,7 +971,7 @@ fn tls_is_spoken_through_blaze_tls_sans_io() {
 /// refused before any connection.
 #[test]
 fn only_the_roots_given_are_trusted() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let (got, _asked) = tls_exchange_trusting("https://localhost/secret", true);
         assert_answer(&got, 200, b"secret");
         let (got, _asked) = tls_exchange_trusting("https://localhost/secret", false);
@@ -1048,7 +1048,7 @@ fn connected(client: &mut Client<'static>, host: &str, port: u16, alloc: Alloc<'
 
 #[test]
 fn redirects_reselect_the_proxy_by_port_and_strip_caller_credentials() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let proxies = must_ok(from_vars(&[("http_proxy", "http://proxy.test:3128"),
             ("NO_PROXY", "two.test:8080")], false), "proxy settings");
         let mut client = proxied(proxies);
@@ -1078,7 +1078,7 @@ fn redirects_reselect_the_proxy_by_port_and_strip_caller_credentials() {
 /// proxy's credentials and the origin's `Host`; no tunnel is opened.
 #[test]
 fn an_http_origin_through_an_http_proxy_is_asked_in_absolute_form() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let through = proxy(ProxyKind::Http, "proxy.test", 3128, Some(("u", "p")));
         let mut client = proxied(Proxies { http: Some(through), ..Proxies::none(shared()) });
         must_ok(client.request(RequestId(1), get("http://example.test/a?x=1#frag")), "submit request");
@@ -1102,7 +1102,7 @@ fn an_http_origin_through_an_http_proxy_is_asked_in_absolute_form() {
 /// other than http and https, and plain http where HTTPS only is asked.
 #[test]
 fn an_address_the_client_does_not_ask_fails_by_name_before_any_io() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let mut client = client();
         fn refused(client: &mut Client<'static>, request: Request<'static>, alloc: Alloc<'_>) -> Error<'static> {
             must_ok(client.request(RequestId(1), request), "submit request");
@@ -1126,7 +1126,7 @@ fn an_address_the_client_does_not_ask_fails_by_name_before_any_io() {
 
 #[test]
 fn control_bytes_are_refused_before_a_request_or_tunnel_is_written() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let socks = Proxy {
             kind: ProxyKind::Socks4 { remote_dns: true },
             auth: Some(Credentials { user: s("a\0b"), password: None }),
@@ -1172,7 +1172,7 @@ fn connect_preserves_tunnel_bytes_after_the_final_head() {
 /// the proxy and its status.
 #[test]
 fn an_https_origin_tunnels_through_connect() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let through = proxy(ProxyKind::Http, "proxy.test", 3128, None);
         let mut client = proxied(Proxies { https: Some(through.clone()), ..Proxies::none(shared()) });
         must_ok(client.request(RequestId(1), get("https://example.test/a")), "submit request");
@@ -1207,7 +1207,7 @@ fn an_https_origin_tunnels_through_connect() {
 /// go direct.
 #[test]
 fn socks5_opens_a_tunnel_by_name_or_by_address() {
-    with alloc = shared().local() {
+    { let alloc = shared().local();
         let through = proxy(ProxyKind::Socks5 { remote_dns: true }, "127.0.0.1", 1080, Some(("u", "p")));
         let mut client = proxied(Proxies { http: Some(through), ..Proxies::none(shared()) });
         must_ok(client.request(RequestId(1), get("http://example.test/a")), "submit request");

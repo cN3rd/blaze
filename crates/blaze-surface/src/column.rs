@@ -201,7 +201,7 @@ impl<'a> Strings<'a> {
         let at = count(self.text.0.len(), table)?;
         let len = count(text.len(), table)?;
         at.checked_add(len).ok_or(BuildError::TooLarge { table })?;
-        with alloc = self.text.1 {
+        { let alloc = self.text.1;
             self.text.0.push_str(text);
         }
         Ok(Text { at, len })

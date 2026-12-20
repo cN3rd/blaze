@@ -24,7 +24,7 @@ pub fn encode_cache_in<'a>(
     alloc: Alloc<'a>,
 ) -> LinearGuard<String, impl FnOnce(String) + 'a> {
     let mut out = LinearGuard::new(String::new(), move |s| s.drop_with(alloc));
-    with alloc = alloc {
+    {
         // Never publish a partial header as a valid cache record.
         let Some(header) = cache_header(bin_mtime, bin_len) else { return out };
         // Sanitizing identity fields could turn one command into another.
@@ -105,7 +105,7 @@ pub fn decode_cache_in<'a>(
         }
     }
     let mut spec = CliSpec::empty_in(command, source, alloc);
-    with alloc = alloc {
+    {
         for line in lines {
             // Only separators may contain control characters.
             if line.chars().any(|ch| ch.is_control() && ch != '\t') {

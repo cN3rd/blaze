@@ -317,7 +317,7 @@ impl<'k> SetEntry<'k> {
     /// The expansion, decoded once from the set's columns into `alloc`: equal to the one that
     /// was kept. A byte this crate does not write is a [`RecordError`] naming the column.
     pub fn expansion<'a>(&self, alloc: Alloc<'a>) -> Result<Expansion<'a>, RecordError> {
-        with alloc = alloc {
+        {
             self.expansion_in()
         }
     }
@@ -664,7 +664,7 @@ fn put_leb(out: &mut CapVec<u8>, value: u64, alloc: Alloc<'_>) -> Result<(), Kep
 /// entries were made in. Two entries of one key with one value are one; with different values,
 /// [`KeptError::TwoValues`].
 pub fn write_set<'b>(entries: &mut [(CallKey, SetSource<'_>)], alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, KeptError> {
-    with alloc = alloc {
+    {
         write_set_planted(entries, SetPlant::None)
     }
 }

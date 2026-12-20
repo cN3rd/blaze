@@ -681,7 +681,7 @@ impl ScriptRuntime {
 
         let mut saw_rustc = false;
         let mut env_pairs = guard(CapVec::new(), alloc);
-        with alloc = alloc { env_pairs.0.try_reserve_exact(script.env.len().saturating_add(3)) }
+        ({ env_pairs.0.try_reserve_exact(script.env.len().saturating_add(3)) })
             .map_err(|e| named(ScriptWhy::Limit(ScriptLimit::Memory, format!("script environment: {e}"))))?;
         for (k, v) in &script.env {
             let mapped = if k == "CARGO_MANIFEST_DIR" {
@@ -696,14 +696,14 @@ impl ScriptRuntime {
             } else {
                 v.as_str()
             };
-            with alloc = alloc { env_pairs.0.push((k.as_str(), mapped)); }
+            { env_pairs.0.push((k.as_str(), mapped)); }
         }
         if !saw_rustc {
-            with alloc = alloc { env_pairs.0.push(("RUSTC", pinned_rustc_str.as_str())); }
+            { env_pairs.0.push(("RUSTC", pinned_rustc_str.as_str())); }
         }
         for (name, value) in [("HOST", &script.host), ("TARGET", &script.target)] {
             if !script.env.iter().any(|(key, _)| key == name) {
-                with alloc = alloc { env_pairs.0.push((name, value.as_str())); }
+                { env_pairs.0.push((name, value.as_str())); }
             }
         }
 
@@ -712,7 +712,7 @@ impl ScriptRuntime {
             Tree::Mem { .. } => Ok(GuardedVec::new_in(alloc)),
         };
         let before = snapshot()?;
-        let ran = with alloc = alloc {
+        let ran = {
             run_native_build_script_in(
                 &self.fs_root,
                 &loaded.program,
@@ -951,7 +951,7 @@ fn run_native_build_script(
     env_vars: &[(&str, &str)],
     deadline_dur: Duration,
 ) -> Result<NativeScriptOutput<'static>, String> {
-    with alloc = Alloc::global() {
+    { let alloc = Alloc::global();
         run_native_build_script_in(fs_root, binary, expected, manifest_dir, out_dir, extra_read_dirs, env_vars, deadline_dur)
     }
 }
@@ -1429,7 +1429,7 @@ pub(crate) fn answer_rustc_print<'e>(
             if !print_targets(alloc)?.contains_key(eff_target) {
                 return Err(format!("no pinned target features for {eff_target}"));
             }
-            let features = with alloc = alloc { probe::target_features(eff_target) };
+            let features = { probe::target_features(eff_target) };
             features.map(|text| text.as_str().to_owned())
                 .ok_or_else(|| format!("unsupported target for --print=target-features: {eff_target}"))
         }

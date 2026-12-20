@@ -1889,7 +1889,7 @@ pub(crate) fn const_path<'n>(
         let at = view.site(range)?;
         let offset = blaze_scope::expansion_origins::offset_in(source, trimmed)
             .ok_or(Refused::Form { what: "const path outside its argument", range: at })?;
-        let mut mark = with alloc = alloc { view.marks_in(range) }?.iter()
+        let mut mark = { view.marks_in(range) }?.iter()
             .find(|(start, _)| *start == offset).map(|&(_, mark)| mark);
         if mark.is_none() && !range.in_expansion() {
             if let Some(marks) = ctx.text_marks() {
@@ -4067,7 +4067,7 @@ pub(crate) fn parse_float_bits(raw: &str, ty: PNode, scratch: Alloc<'_>) -> Opti
     if !single && cleaned.len() < 128 {
         return Some(u128::from(cleaned.parse::<f64>().ok()?.to_bits()));
     }
-    let bits = with alloc = scratch { decimal_bits(cleaned.as_bytes(), single) }?;
+    let bits = { let alloc = scratch; decimal_bits(cleaned.as_bytes(), single) }?;
     Some(u128::from(bits))
 }
 

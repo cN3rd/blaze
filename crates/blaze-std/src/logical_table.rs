@@ -905,7 +905,7 @@ mod tests {
         let scratch = Inline::<4096>::new();
         let erased = Erased::new(&scratch);
         let handle = erased.handle();
-        with alloc = handle {
+        { let alloc = handle;
             let mut tbl = Table::<Entity>::with_capacity(4);
             let a = tbl.push(Entity { hp: 100, x: 1, y: 2, team: 0 });
             let b = tbl.push(Entity { hp: 80, x: 5, y: 6, team: 1 });

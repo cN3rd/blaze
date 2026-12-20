@@ -423,7 +423,7 @@ pub(super) fn place_data_rows<'a>(
                 }
                 start = start.checked_add(padding).ok_or_else(|| data_too_large(size_error))?;
             }
-            with alloc = alloc {
+            {
                 for _ in cur..start {
                     bytes.push(0);
                 }
@@ -438,7 +438,7 @@ pub(super) fn place_data_rows<'a>(
             *slot = Some(start);
 
             if !direct {
-                with alloc = alloc { out.place_positions(tables, row, start)?; }
+                { out.place_positions(tables, row, start)?; }
             }
             for r in relocs {
                 let at = start.checked_add(r.offset).ok_or_else(|| data_too_large("relro word offset"))?;
@@ -481,10 +481,10 @@ pub(super) fn place_data_rows<'a>(
                         targets.intern_outside(of, space, allow_c, names, inst)
                     }
                 }.map_err(Tier)?;
-                with alloc = alloc { out.push_word(Word { at, target, addend: r.addend }); }
+                { out.push_word(Word { at, target, addend: r.addend }); }
             }
             if direct {
-                with alloc = alloc { out.place_positions(tables, row, start)?; }
+                { out.place_positions(tables, row, start)?; }
             }
         }
         for &(at, row, addend) in pending.iter() {
@@ -492,7 +492,7 @@ pub(super) fn place_data_rows<'a>(
                 .ok_or(Unsupported("missing data relro offset"))?;
             // Match the record placer's wrapping address arithmetic in every tier.
             let addend = i64::from(off).wrapping_add(addend);
-            with alloc = alloc { out.push_word(Word { at, target: OWN_RELRO, addend }); }
+            { out.push_word(Word { at, target: OWN_RELRO, addend }); }
         }
         offsets.get(root.index()).copied().flatten().ok_or(Unsupported(
             if direct { "data placement failed" } else { "missing root data relro offset" },

@@ -21,7 +21,7 @@ fn body(n: u64) -> CodeId {
 
 fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut tests = Tests::new();
         tests.plant = plant;
         let mut model: BTreeMap<TestId, BTreeSet<CodeId>> = BTreeMap::new();
@@ -75,7 +75,7 @@ fn affected_is_exactly_the_tests_that_entered_a_changed_body() {
 #[test]
 fn reverse_declarations_and_replacements_keep_only_unrecorded_and_changed_tests() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut tests = Tests::new();
         let id = |n: u8| TestId([n; 32]);
         for n in (0..=255u8).rev() {
@@ -123,7 +123,7 @@ fn entered_reads_the_bitmaps_and_what_optimized_bodies_inlined() {
             .collect();
         let alloc = blaze_own::testing::heap().alloc();
         let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<CodeId>| ids.drop_with(alloc));
-        with alloc = alloc { entered(&marked, &ids, |slot: SlotId| inlined[slot.index()].as_slice(), &mut got); }
+        { entered(&marked, &ids, |slot: SlotId| inlined[slot.index()].as_slice(), &mut got); }
         let mut want = BTreeSet::new();
         for at in 0..slots {
             if bitmaps.iter().any(|bitmap| bitmap[at] != 0) {
@@ -142,7 +142,7 @@ fn threads_marking_the_same_slot_expand_its_inlined_bodies_once() {
     let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<CodeId>| ids.drop_with(alloc));
     let calls = core::cell::Cell::new(0);
     let inlined = [body(1), body(2)];
-    with alloc = alloc {
+    {
         entered(&[SlotId(0); 128], &[body(0)], |_| {
             calls.set(calls.get() + 1);
             inlined.as_slice()

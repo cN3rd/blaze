@@ -1574,12 +1574,12 @@ fn target_and_macro_side_member_units_get_distinct_views_and_walk_without_clash(
     let alloc = heap.alloc();
 
     let encode_list = |specs: &[MemberRowSpec<'_>]| -> crate::guarded::Scratch<'_, u8> {
-        with alloc = alloc {
+        {
             let mut str_heap = crate::guarded::Scratch::new();
             let mut put_str = |s: &str| -> [u8; 8] {
                 let off = u32::try_from(str_heap.len()).unwrap();
                 let len = u32::try_from(s.len()).unwrap();
-                with alloc = alloc {
+                {
                     str_heap.extend_from_slice(s.as_bytes());
                 }
                 let mut out = [0u8; 8];

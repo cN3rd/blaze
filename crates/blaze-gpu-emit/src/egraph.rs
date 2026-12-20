@@ -2731,7 +2731,7 @@ fn prefix_budget_does_not_clip_the_required_operator_count() -> Result<(), Prefi
 
     let erased = Erased::new(&TestHeap);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
         let mut pool = LinearGuard::new(AbstractExprPool::new(), |p| p.drop_with(handle));
         let input = pool.var(0).ok_or(PrefixTestError::InternInput)?;
         let mut target = input;
@@ -2759,7 +2759,7 @@ fn abstract_walk_rejects_missing_children_and_releases_scratch() -> Result<(), &
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
         let mut pool = LinearGuard::new(AbstractExprPool::new(), |p| p.drop_with(handle));
         let input = pool.var(3).ok_or("intern input")?;
         let sum = pool.add(input, input).ok_or("intern shared expression")?;

@@ -1613,7 +1613,7 @@ mod tests {
     fn cfg_growth_preserves_the_allocator_refusal() {
         let failing = blaze_own::testing::FailAt::at(blaze_own::testing::heap().alloc(), 0);
         let erased = Erased::new(failing);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             match plan_cfg_matrix(&[], &CfgConstraints::EMPTY, 100) {
                 Err(CfgMatrixError::Allocation(AllocFailure::Refused { layout, .. })) => {
                     assert!(layout.size() >= core::mem::size_of::<u32>());
@@ -1636,7 +1636,7 @@ mod tests {
         };
         let events = blaze_own::testing::every_failure(&blaze_own::testing::heap().alloc(), |failing| {
             let erased = Erased::new(failing);
-            with alloc = erased.handle() {
+            { let alloc = erased.handle();
                 let plan = plan_cfg_matrix(&atoms, &constraints, 100_000)?;
                 plan.free();
                 Ok::<(), CfgMatrixError>(())
@@ -1648,7 +1648,7 @@ mod tests {
     #[test]
     fn variable_limit_reports_the_exact_distinct_count() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let names = crate::Scratch::from_iter(
                 (0..MAX_VARS + 2).rev().map(|i| crate::format_cap(alloc, format_args!("v{i}"))),
             );
@@ -1667,7 +1667,7 @@ mod tests {
     #[test]
     fn full_sized_decoded_value_leaves_room_for_branch_ops() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let expr = crate::format_cap(alloc, format_args!(r#"key = "{:x<16383}\n""#, ""));
             let nested = crate::format_cap(alloc, format_args!(r#"all(true,not(false),any(false,key = "{:x<16384}\n"))"#, ""));
             let decoded = crate::format_cap(alloc, format_args!("{:x<16384}\n", ""));
@@ -1688,7 +1688,7 @@ mod tests {
     fn decoded_branch_atoms_survive_reusing_the_parse_arena() {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        with alloc = alloc {
+        {
             let branches = [
                 r#"key = "a\"b""#,
                 r##"key = r#"a"b"#"##,
@@ -1717,7 +1717,7 @@ mod tests {
     fn escaped_atoms_share_constraints_with_explicit_values() {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        with alloc = alloc {
+        {
             let key = CfgAtomSpec::pair("key", "a\"b");
             let required = CfgAtomSpec::flag("required");
             let implications = [CfgImplication::new(key, required)];
@@ -1754,7 +1754,7 @@ mod tests {
     fn target_os_test_and_three_features_collapse_without_impossible_slices() {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        with alloc = alloc {
+        {
             let linux = CfgAtomSpec::target_os("linux");
             let macos = CfgAtomSpec::target_os("macos");
             let windows = CfgAtomSpec::target_os("windows");
@@ -1816,7 +1816,7 @@ mod tests {
     fn unsatisfiable_unix_and_windows_is_flagged_in_unreachable_cfgs() {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        with alloc = alloc {
+        {
             let atoms = [
                 CfgAtomSpec::target_os("linux"),
                 CfgAtomSpec::target_os("macos"),
@@ -1872,7 +1872,7 @@ mod tests {
     fn deterministic_output_and_fuel_bound() {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        with alloc = alloc {
+        {
             let a1 = [
                 CfgAtomSpec::target_os("linux"),
                 CfgAtomSpec::target_os("macos"),

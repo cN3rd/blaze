@@ -72,7 +72,7 @@ fn run<'a>(
         | BuiltinFn::FormatArgs
         | BuiltinFn::FormatArgsNl
         | BuiltinFn::ConstFormatArgs => {
-            return with alloc = out.alloc { eager(which, out, rec) };
+            return { let alloc = out.alloc; eager(which, out, rec) };
         }
         BuiltinFn::Stringify => stringify(out)?,
         BuiltinFn::Cfg => cfg(out, rec)?,
@@ -313,7 +313,7 @@ fn arguments<'b>(
     args: &Args<'_>,
     out: &mut Out<'_, 'b>,
 ) -> Result<Option<Guarded<'b, Vec<core::ops::Range<usize>>>>, ExpandError> {
-    let split = with alloc = out.alloc { args.split() };
+    let split = { let alloc = out.alloc; args.split() };
     match split {
         Ok(pieces) => Ok(Some(pieces)),
         Err(error) => {
@@ -421,7 +421,7 @@ fn concat_bytes(
     args: &Args<'_>,
     out: &mut Out<'_, '_>,
 ) -> Result<(), ExpandError> {
-    with alloc = out.alloc {
+    { let alloc = out.alloc;
         concat_bytes_in(args, out)
     }
 }
@@ -1114,7 +1114,7 @@ pub(crate) fn stringified(
                     (Delim::Paren, _) => "(",
                     (Delim::Invisible, _) => "",
                 })?;
-                with alloc = alloc {
+                {
                     levels.0.try_reserve(1).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
                     levels.0.push(spaced);
                 }

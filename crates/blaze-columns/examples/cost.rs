@@ -129,7 +129,7 @@ fn ints_column(name: &str, values: &[u64], heap: &'static blaze_own::Heap) {
     for (label, policy) in rows {
         let mut bytes = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap.alloc()));
         let start = Instant::now();
-        let result = with alloc = heap.alloc() { encode_ints(values, policy, &mut bytes) };
+        let result = { let alloc = heap.alloc(); encode_ints(values, policy, &mut bytes) };
         let choice = match result {
             Ok(choice) => choice,
             Err(e) => {
@@ -227,7 +227,7 @@ fn strs_column(name: &str, strs: &[&[u8]], heap: &'static blaze_own::Heap) {
     for (label, policy) in rows {
         let mut bytes = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap.alloc()));
         let start = Instant::now();
-        let result = with alloc = heap.alloc() { encode_strs(strs, policy, &mut bytes) };
+        let result = { let alloc = heap.alloc(); encode_strs(strs, policy, &mut bytes) };
         let choice = match result {
             Ok(choice) => choice,
             Err(e) => {
@@ -332,7 +332,7 @@ fn scope_ids(heap: &'static blaze_own::Heap) {
         for (defs, vis) in &records {
             let rows = if pick == 0 { defs } else { vis };
             let mut bytes = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(heap.alloc()));
-            let result = with alloc = heap.alloc() { encode_ids(rows, &mut bytes) };
+            let result = { let alloc = heap.alloc(); encode_ids(rows, &mut bytes) };
             if let Err(e) = result {
                 println!("  {label:<14} refused: {e}");
                 return;

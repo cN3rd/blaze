@@ -583,7 +583,7 @@ fn make_module_record(base: &Path, key: &str, dylib_src: &Path, safety_marker: O
 
 fn make_package(escape_path: &Path) -> Arc<Package> {
     let alloc = blaze_own::testing::heap().alloc();
-    let req_hex = with alloc = alloc {
+    let req_hex = {
         let mut framed = LinearGuard::new(cap::Vec::new(), |bytes| bytes.drop_with(alloc));
         write_call(
             &ComptimeCall::Look { path: b"/package/hello.txt", want: ComptimeWant::Read },

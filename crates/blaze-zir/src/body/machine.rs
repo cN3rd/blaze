@@ -1222,8 +1222,8 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         };
         if matches!(mode, Mode::Body | Mode::AnonConst) {
             // The body's outermost scope: its parameters' and its module's.
-            with alloc = alloc { m.out.buffers.0.scopes.push(Scope { parent: None, items: List { start: 0, len: 0 } }.encode()) };
-            with alloc = m.scratch { m.buffers.0.scopes.push(0) };
+            { m.out.buffers.0.scopes.push(Scope { parent: None, items: List { start: 0, len: 0 } }.encode()) };
+            { let alloc = m.scratch; m.buffers.0.scopes.push(0) };
         }
         m
     }
@@ -1376,7 +1376,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             return;
         }
         for (start, mark) in marks {
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 let columns = &mut self.out.buffers.0;
                 columns.mark_starts.reserve(1);
                 columns.mark_bytes.reserve(blaze_expand::origin_column::MARK);
@@ -1434,7 +1434,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         let alloc = self.alloc;
         let item = self.text;
         let grown = self.grown.get_or_insert_with(|| {
-            guard(with alloc = alloc { cap::String::from_str(item) }, alloc)
+            guard({ cap::String::from_str(item) }, alloc)
         });
         // Reserve the related columns before publishing any part of this expansion.
         let expansion = idx(self.out.buffers.0.expansion_calls.len());
@@ -1469,7 +1469,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             return guard(cap::Vec::<Range>::new(), self.scratch);
         };
         let additional = total.saturating_sub(grown.len());
-        with alloc = alloc {
+        {
             grown.reserve(additional);
             let columns = &mut self.out.buffers.0;
             columns.expansion_calls.reserve(1);
@@ -1479,12 +1479,12 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             columns.mark_bytes.reserve(marks.saturating_mul(blaze_expand::origin_column::MARK));
         }
         let mut ranges = guard(cap::Vec::<Range>::new(), self.scratch);
-        with alloc = self.scratch {
+        { let alloc = self.scratch;
             ranges.reserve(word_count);
             self.buffers.0.words.reserve(word_count);
             self.buffers.0.template_sites.reserve(sites);
         }
-        with alloc = alloc {
+        {
             self.out.buffers.0.expansion_calls.push(request.range);
             self.out.buffers.0.expansion_keys.push(out.key);
             self.out.buffers.0.expansion_starts.push(offset);
@@ -1493,22 +1493,22 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             // A space before each word that may take one: two words lex again as they were
             // (`a b` stays two, `::` stays one), as `format_args!` reads its input's text.
             if w.space_before {
-                with alloc = alloc { grown.push(' ') };
+                { grown.push(' ') };
             }
             let start = idx(grown.len());
-            with alloc = alloc { grown.push_str(out.words.text.get(u32_to_usize(w.text.0)..u32_to_usize(w.text.1)).unwrap_or("")) };
+            { grown.push_str(out.words.text.get(u32_to_usize(w.text.0)..u32_to_usize(w.text.1)).unwrap_or("")) };
             let end = idx(grown.len());
             let text = Range::new(start, end);
-            with alloc = self.scratch { ranges.push(text) };
+            { let alloc = self.scratch; ranges.push(text) };
             // The word's mark beside the text (drive.md, "A token keeps its mark"): starts
             // ascend, as the words are appended in order.
             if let Some(mark) = w.mark {
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.out.buffers.0.mark_starts.push(start);
                     self.out.buffers.0.mark_bytes.extend_from_slice(&mark.to_bytes());
                 }
             }
-            with alloc = self.scratch { self.buffers.0.words.push(ExpWord { text, hygiene: w.hygiene, expansion, token: w.token, end: w.end }) };
+            { let alloc = self.scratch; self.buffers.0.words.push(ExpWord { text, hygiene: w.hygiene, expansion, token: w.token, end: w.end }) };
         }
         self.note_templates(local, &out.words.words);
         ranges
@@ -1538,7 +1538,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
 
     pub(crate) fn finish(mut self) -> Result<ZirBody<'a, 't>, Need<'a>> {
         if let Some(grown) = &self.grown {
-            with alloc = self.alloc { self.out.buffers.0.expanded.extend_from_slice(grown.as_bytes().get(self.text.len()..).unwrap_or_default()) };
+            { let alloc = self.alloc; self.out.buffers.0.expanded.extend_from_slice(grown.as_bytes().get(self.text.len()..).unwrap_or_default()) };
         }
         self.settle_patterns();
         if !self.needs.atoms.is_empty() {
@@ -1569,7 +1569,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     /// those, is [`DiagKind::PatternShadows`] at the name (E0530). Run once, at the end, when
     /// every block's items are known; one pass over the patterns, one over what names a binding.
     fn settle_patterns(&mut self) {
-        with alloc = self.scratch { self.settle_patterns_in() }
+        { let alloc = self.scratch; self.settle_patterns_in() }
     }
 
     fn settle_patterns_in(&mut self, alloc: Alloc<'_>) {
@@ -1625,13 +1625,13 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             self.parse_error();
             return;
         }
-        with alloc = self.alloc { self.out.buffers.0.value_reads.extend_from_slice(&reads) };
+        { let alloc = self.alloc; self.out.buffers.0.value_reads.extend_from_slice(&reads) };
         // (pattern made a path, the binding it hid), in pattern order.
         let mut moved = crate::scratch::vector::<(u32, Option<PatId>)>(alloc);
         for &(pat, name, scope, answer) in settled.iter() {
             let Some(&at) = self.out.buffers.0.name_ranges.get(u32_to_usize(name)) else { self.parse_error(); return };
             if answer == ValueName::Need {
-                with alloc = self.alloc { self.needs.atoms.value_mut().push(at) };
+                { let alloc = self.alloc; self.needs.atoms.value_mut().push(at) };
                 continue;
             }
             if !answer.is_path() || scope == NONE {
@@ -1740,7 +1740,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 (false, false) => condition,
             },
         };
-        with alloc = self.scratch { self.buffers.0.frames.push(frame) };
+        { let alloc = self.scratch; self.buffers.0.frames.push(frame) };
         if too_deep {
             self.parse_error();
             self.set_frame_flags(F_DEAD);
@@ -1813,7 +1813,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         {
             self.bind_ensures_ret(range);
         }
-        with alloc = self.scratch { self.vals.0.push(Val::of(V::Tok(kind), NONE, range)) };
+        { let alloc = self.scratch; self.vals.0.push(Val::of(V::Tok(kind), NONE, range)) };
     }
 
     pub(crate) fn exit(&mut self) {
@@ -1835,7 +1835,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 let mut node = Node::of(0);
                 node.a = self.skip_name.start;
                 node.b = self.skip_name.end;
-                with alloc = self.scratch { self.vals.0.push(Val { v: V::Skipped(top.kind), id: NONE, node, range }) };
+                { let alloc = self.scratch; self.vals.0.push(Val { v: V::Skipped(top.kind), id: NONE, node, range }) };
                 // A `macro` item is in scope in its whole block (path-based scope, the
                 // Reference's "Macros By Example", Scoping), a `macro_rules!` from here on; the
                 // events come in text order, so a call written above a `macro` of its block is
@@ -1845,7 +1845,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                     let (locals, entries) = (idx(self.buffers.0.locals.len()), idx(self.buffers.0.entries.len()));
                     let macro2 = top.kind == MACRO_DEF;
                     if let Some(body) = self.macro_body(self.skip_name, range, macro2) {
-                        with alloc = self.scratch {
+                        { let alloc = self.scratch;
                             self.buffers.0.local_macros.push(LocalMacroAt { name: self.skip_name, body, depth, locals, entries, macro2 });
                         }
                     } else {
@@ -1888,7 +1888,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         let mut val = Val::of(V::Skipped(kind), NONE, range);
         val.node.a = NONE;
         val.node.b = NONE;
-        with alloc = self.scratch { self.vals.0.push(val) };
+        { let alloc = self.scratch; self.vals.0.push(val) };
     }
 
     pub(crate) fn parse_error(&mut self) {
@@ -1911,7 +1911,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             return;
         }
         let at = self.last_end;
-        with alloc = self.alloc { self.out.buffers.0.diags.push(Diag { kind: DiagKind::Syntax, range: BodyRange::building(Range::new(at, at)) }.encode()) };
+        { let alloc = self.alloc; self.out.buffers.0.diags.push(Diag { kind: DiagKind::Syntax, range: BodyRange::building(Range::new(at, at)) }.encode()) };
     }
 
     fn range_of(&self, f: &Frame) -> Range {
@@ -2015,21 +2015,21 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 let saved = self.barrier;
                 self.barrier = barrier;
                 self.push_entry(Jk::Barrier, 0);
-                with alloc = self.scratch { self.buffers.0.coros.push(NOT_CORO) };
+                { let alloc = self.scratch; self.buffers.0.coros.push(NOT_CORO) };
                 let Some(top) = self.buffers.0.frames.last_mut() else { return };
                 top.saved_barrier = saved;
                 top.flags = (top.flags & !F_SEMI) | F_BARRIER | F_LOOP | F_CORO;
             }
             ScopeNode::Block if kind == STMT_LIST => {
                 if p.flags & (F_ASYNC | F_GEN) != 0 {
-                    with alloc = self.scratch { self.buffers.0.coros.push(p.flags & (F_ASYNC | F_GEN)) };
+                    { let alloc = self.scratch; self.buffers.0.coros.push(p.flags & (F_ASYNC | F_GEN)) };
                     self.push_entry(Jk::Barrier, 0);
                     self.set_frame_flags(F_CORO | F_LOOP);
                 } else if p.flags & F_CONST != 0 {
                     let saved = self.barrier;
                     self.barrier = idx(self.buffers.0.locals.len());
                     self.push_entry(Jk::Barrier, 0);
-                    with alloc = self.scratch { self.buffers.0.coros.push(NOT_CORO) };
+                    { let alloc = self.scratch; self.buffers.0.coros.push(NOT_CORO) };
                     let Some(top) = self.buffers.0.frames.last_mut() else { return };
                     top.saved_barrier = saved;
                     top.flags |= F_BARRIER | F_LOOP | F_CORO;
@@ -2043,7 +2043,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 && kind == BLOCK_EXPR
                 && p.flags & (F_ASYNC | F_GEN) != 0 =>
             {
-                with alloc = self.scratch { self.buffers.0.coros.push(p.flags & (F_ASYNC | F_GEN)) };
+                { let alloc = self.scratch; self.buffers.0.coros.push(p.flags & (F_ASYNC | F_GEN)) };
                 self.set_frame_flags(F_CORO);
             }
             ScopeNode::With if kind == BLOCK_EXPR => {
@@ -2061,8 +2061,8 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             ScopeNode::Statements | ScopeNode::With => {
                 let parent = self.buffers.0.scopes.last().copied();
                 let id = idx(self.out.buffers.0.scopes.len());
-                with alloc = self.alloc { self.out.buffers.0.scopes.push(Scope { parent: parent.map(ScopeId), items: List { start: 0, len: 0 } }.encode()) };
-                with alloc = self.scratch { self.buffers.0.scopes.push(id) };
+                { let alloc = self.alloc; self.out.buffers.0.scopes.push(Scope { parent: parent.map(ScopeId), items: List { start: 0, len: 0 } }.encode()) };
+                { let alloc = self.scratch; self.buffers.0.scopes.push(id) };
                 self.set_frame_flags(F_SCOPE | F_LOCALS);
             }
             ScopeNode::Arm | ScopeNode::If | ScopeNode::For | ScopeNode::Spec => self.set_frame_flags(F_LOCALS),
@@ -2265,8 +2265,8 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             row.c = local.pat;
         }
         let at = idx(self.buffers.0.locals.len());
-        with alloc = self.scratch { self.buffers.0.locals.push(Local { name, pat, prev }) };
-        with alloc = self.scratch { self.buffers.0.top.insert(name, at) };
+        { let alloc = self.scratch; self.buffers.0.locals.push(Local { name, pat, prev }) };
+        { let alloc = self.scratch; self.buffers.0.top.insert(name, at) };
     }
 
     fn pop_locals(&mut self, to: u32) {
@@ -2275,21 +2275,21 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             if l.prev == NONE {
                 self.buffers.0.top.remove(&l.name);
             } else {
-                with alloc = self.scratch { self.buffers.0.top.insert(l.name, l.prev) };
+                { let alloc = self.scratch; self.buffers.0.top.insert(l.name, l.prev) };
             }
         }
     }
 
     pub(crate) fn push_pending(&mut self, name: u64, pat: PatId) {
-        with alloc = self.scratch { self.buffers.0.pending.push((name, pat.0)) };
+        { let alloc = self.scratch; self.buffers.0.pending.push((name, pat.0)) };
     }
 
     fn push_entry(&mut self, kind: Jk, label: u64) {
         let jumps = idx(self.buffers.0.jumps.len());
         let scope_depth = idx(self.buffers.0.scopes.len());
-        with alloc = self.scratch { self.buffers.0.entries.push(Entry { kind, label, jumps, scope_depth }) };
+        { let alloc = self.scratch; self.buffers.0.entries.push(Entry { kind, label, jumps, scope_depth }) };
         if kind == Jk::Barrier {
-            with alloc = self.scratch { self.buffers.0.errdefers.push((scope_depth, PatId(NONE))) };
+            { let alloc = self.scratch; self.buffers.0.errdefers.push((scope_depth, PatId(NONE))) };
         }
     }
 
@@ -2367,7 +2367,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     }
 
     pub(crate) fn add_jump(&mut self, entry: usize, expr: ExprId) {
-        with alloc = self.scratch { self.buffers.0.jumps.push((idx(entry), expr.0)) };
+        { let alloc = self.scratch; self.buffers.0.jumps.push((idx(entry), expr.0)) };
     }
 
     pub(crate) fn scope(&self) -> ScopeId {
@@ -2379,7 +2379,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
 
     pub(crate) fn put_expr(&mut self, e: Expr, r: Range) -> ExprId {
         let id = idx(self.out.buffers.0.exprs.len());
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.out.buffers.0.exprs.push(e.encode());
             self.out.buffers.0.expr_ranges.push(r);
         }
@@ -2388,7 +2388,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
 
     pub(crate) fn put_pat(&mut self, p: Pat, r: Range) -> PatId {
         let id = idx(self.out.buffers.0.pats.len());
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.out.buffers.0.pats.push(p.encode());
             self.out.buffers.0.pat_ranges.push(r);
         }
@@ -2397,7 +2397,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
 
     pub(crate) fn put_stmt(&mut self, s: Stmt) -> StmtId {
         let id = idx(self.out.buffers.0.stmts.len());
-        with alloc = self.alloc { self.out.buffers.0.stmts.push(s.encode()) };
+        { let alloc = self.alloc; self.out.buffers.0.stmts.push(s.encode()) };
         StmtId(id)
     }
 
@@ -2414,7 +2414,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         } else {
             NONE
         };
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.out.buffers.0.types.push(node);
             self.out.buffers.0.type_ranges.push(r);
             self.out.buffers.0.type_scopes.push(scope);
@@ -2424,11 +2424,11 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
 
     pub(crate) fn put_path(&mut self, p: PathRef, r: Range) -> PathIdx {
         let id = idx(self.out.buffers.0.paths.len());
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.out.buffers.0.paths.reserve(1);
             self.out.buffers.0.path_ranges.reserve(1);
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.out.buffers.0.paths.push(p.encode());
             self.out.buffers.0.path_ranges.push(r);
         }
@@ -2437,7 +2437,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
 
     pub(crate) fn put_row(&mut self, n: Node, r: Range) -> RowIdx {
         let id = idx(self.out.buffers.0.rows.len());
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.out.buffers.0.rows.push(n);
             self.out.buffers.0.row_ranges.push(r);
         }
@@ -2447,12 +2447,12 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     pub(crate) fn put_rows_of(&mut self, nodes: &[(Node, Range)]) -> List {
         let start = idx(self.out.buffers.0.rows.len());
         // One growth for the list, not one per doubling the rows pass on the way.
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.out.buffers.0.rows.reserve(nodes.len());
             self.out.buffers.0.row_ranges.reserve(nodes.len());
         }
         for (n, r) in nodes {
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 self.out.buffers.0.rows.push(*n);
                 self.out.buffers.0.row_ranges.push(*r);
             }
@@ -2462,7 +2462,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
 
     pub(crate) fn put_ids_of(&mut self, ids: &[u32]) -> List {
         let start = idx(self.out.buffers.0.ids.len());
-        with alloc = self.alloc { self.out.buffers.0.ids.extend_from_slice(ids) };
+        { let alloc = self.alloc; self.out.buffers.0.ids.extend_from_slice(ids) };
         List { start, len: idx(ids.len()) }
     }
 
@@ -2471,7 +2471,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         let start = idx(self.out.buffers.0.ids.len());
         for value in self.vals.0.iter().skip(u32_to_usize(f.base)) {
             if value.v == v {
-                with alloc = self.alloc { self.out.buffers.0.ids.push(value.id) };
+                { let alloc = self.alloc; self.out.buffers.0.ids.push(value.id) };
             }
         }
         List { start, len: idx(self.out.buffers.0.ids.len()).saturating_sub(start) }
@@ -2481,14 +2481,14 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     fn put_rows(&mut self, f: &Frame, tag: u16) -> List {
         let start = idx(self.out.buffers.0.rows.len());
         let count = self.vals.0.get(u32_to_usize(f.base)..).unwrap_or_default().iter().filter(|v| v.v == V::Row(tag)).count();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.out.buffers.0.rows.reserve(count);
             self.out.buffers.0.row_ranges.reserve(count);
         }
         for i in u32_to_usize(f.base)..self.vals.0.len() {
             let Some(&v) = self.vals.0.get(i) else { break };
             if v.v == V::Row(tag) {
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.out.buffers.0.rows.push(v.node);
                     self.out.buffers.0.row_ranges.push(v.range);
                 }
@@ -2502,7 +2502,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         let text = text.strip_prefix("r#").unwrap_or(text);
         let name = Name::of(text).0;
         let id = idx(self.out.buffers.0.names.len());
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.out.buffers.0.names.push(name);
             self.out.buffers.0.name_ranges.push(r);
         }
@@ -2511,7 +2511,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
 
     pub(crate) fn synth_name(&mut self, text: &str, r: Range) -> NameIdx {
         let id = idx(self.out.buffers.0.names.len());
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.out.buffers.0.names.push(Name::of(text).0);
             self.out.buffers.0.name_ranges.push(Range::new(r.start, r.start));
             let start = self.out.buffers.0.synthetic_text.len();
@@ -2559,7 +2559,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         for i in u32_to_usize(f.base)..self.vals.0.len() {
             let Some(&v) = self.vals.0.get(i) else { break };
             if v.v == V::Type {
-                with alloc = self.alloc { self.out.buffers.0.ids.push(v.id) };
+                { let alloc = self.alloc; self.out.buffers.0.ids.push(v.id) };
                 position = position.saturating_add(1);
             } else if v.v == V::Row(ROW_UNION_LITERAL) {
                 self.put_row(Node { c: position, ..v.node }, v.range);
@@ -2576,19 +2576,19 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     }
 
     pub(crate) fn unhandled(&mut self, kind: SyntaxKind, r: Range, why: Why) {
-        with alloc = self.alloc { self.out.buffers.0.unhandled.push(Unhandled { syntax: u16::from(kind), range: BodyRange::building(r), why }.encode()) };
+        { let alloc = self.alloc; self.out.buffers.0.unhandled.push(Unhandled { syntax: u16::from(kind), range: BodyRange::building(r), why }.encode()) };
     }
 
     pub(crate) fn diag(&mut self, kind: DiagKind, r: Range) {
-        with alloc = self.alloc { self.out.buffers.0.diags.push(Diag { kind, range: BodyRange::building(r) }.encode()) };
+        { let alloc = self.alloc; self.out.buffers.0.diags.push(Diag { kind, range: BodyRange::building(r) }.encode()) };
     }
 
     fn push(&mut self, v: V, id: u32, r: Range) {
-        with alloc = self.scratch { self.vals.0.push(Val::of(v, id, r)) };
+        { let alloc = self.scratch; self.vals.0.push(Val::of(v, id, r)) };
     }
 
     fn push_node(&mut self, v: V, node: Node, r: Range) {
-        with alloc = self.scratch { self.vals.0.push(Val { v, id: NONE, node, range: r }) };
+        { let alloc = self.scratch; self.vals.0.push(Val { v, id: NONE, node, range: r }) };
     }
 
     fn done(&mut self, f: &Frame) {
@@ -2630,7 +2630,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     // Handlers
 
     fn lower(&mut self, f: &Frame, r: Range) {
-        with alloc = self.scratch { self.lower_in(f, r) }
+        { let alloc = self.scratch; self.lower_in(f, r) }
     }
 
     fn lower_in(&mut self, f: &Frame, r: Range, alloc: Alloc<'_>) {
@@ -2734,14 +2734,14 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 let mut node = Node::of(0);
                 node.a = l.len;
                 node.b = 1;
-                with alloc = self.scratch { self.vals.0.push(Val { v: V::List(L::GArgs), id: l.start, node, range: r }) };
+                { let alloc = self.scratch; self.vals.0.push(Val { v: V::List(L::GArgs), id: l.start, node, range: r }) };
             }
             NodeDispatch::ReturnTypeSyntax => {
                 self.done(f);
                 let mut node = Node::of(0);
                 node.a = 0;
                 node.b = 2;
-                with alloc = self.scratch { self.vals.0.push(Val { v: V::List(L::GArgs), id: idx(self.out.buffers.0.rows.len()), node, range: r }) };
+                { let alloc = self.scratch; self.vals.0.push(Val { v: V::List(L::GArgs), id: idx(self.out.buffers.0.rows.len()), node, range: r }) };
             }
             NodeDispatch::RetType => {
                 let t = self.first(f, V::Type);
@@ -2787,7 +2787,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                     if let Some((kind, l)) = clause {
                         let mut node = Node::of(0);
                         node.a = l.len;
-                        with alloc = self.scratch { self.vals.0.push(Val { v: kind, id: l.start, node, range: r }) };
+                        { let alloc = self.scratch; self.vals.0.push(Val { v: kind, id: l.start, node, range: r }) };
                     }
                 }
             }
@@ -3064,7 +3064,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 self.done(f);
                 let mut node = Node::of(0);
                 node.a = u32::from(s.is_some());
-                with alloc = self.scratch { self.vals.0.push(Val { v: V::Abi, id: NONE, node, range: s.map_or(r, |s| s.range) }) };
+                { let alloc = self.scratch; self.vals.0.push(Val { v: V::Abi, id: NONE, node, range: s.map_or(r, |s| s.range) }) };
             }
             // Bounds and generics.
             NodeDispatch::TypeBoundList => {
@@ -3078,7 +3078,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 for i in u32_to_usize(f.base)..self.vals.0.len() {
                     let Some(&v) = self.vals.0.get(i) else { break };
                     if matches!(v.v, V::Lifetime | V::NameRef(_)) {
-                        with alloc = self.alloc { self.out.buffers.0.ids.push(v.id) };
+                        { let alloc = self.alloc; self.out.buffers.0.ids.push(v.id) };
                     }
                 }
                 let l = List { start, len: idx(self.out.buffers.0.ids.len()).saturating_sub(start) };
@@ -3097,7 +3097,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                     if let (true, Some(param), Some(container)) = (is_fields, param, container) {
                         let mut node = Node::of(0);
                         node.a = container.id;
-                        with alloc = self.scratch { self.vals.0.push(Val { v: V::ForFields, id: param.id, node, range: r }) };
+                        { let alloc = self.scratch; self.vals.0.push(Val { v: V::ForFields, id: param.id, node, range: r }) };
                     } else {
                         self.diag(DiagKind::Syntax, r);
                     }
@@ -3422,7 +3422,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             NodeDispatch::AssocItemList => {
                 let start = idx(self.out.buffers.0.rows.len());
                 let count = self.count(f, |v| matches!(v, V::Skipped(_)));
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.out.buffers.0.rows.reserve(count);
                     self.out.buffers.0.row_ranges.reserve(count);
                 }
@@ -3634,7 +3634,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                         // removed from the source code"). `stmt_list` makes the last expression
                         // with nothing after it the tail and every other one a
                         // `Stmt::Expr { semi: false }`.
-                        with alloc = self.scratch { self.vals.0.push(e) };
+                        { let alloc = self.scratch; self.vals.0.push(e) };
                     }
                 }
             }
@@ -3710,13 +3710,13 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 for i in u32_to_usize(f.base)..self.vals.0.len() {
                     let Some(&v) = self.vals.0.get(i) else { break };
                     if v.v == V::Expr {
-                        with alloc = self.alloc { self.out.buffers.0.ids.push(v.id) };
+                        { let alloc = self.alloc; self.out.buffers.0.ids.push(v.id) };
                     } else if v.v == V::Row(ROW_FIELD_INIT) {
                         match FieldInit::decode(v.node) {
                             Ok(init) => {
                                 let arg_index = idx(self.out.buffers.0.ids.len()).saturating_sub(start);
                                 labels.push((CallArgLabel { arg_index, name: init.name }.encode(), v.range));
-                                with alloc = self.alloc { self.out.buffers.0.ids.push(init.expr.0) };
+                                { let alloc = self.alloc; self.out.buffers.0.ids.push(init.expr.0) };
                             }
                             Err(_) => self.parse_error(),
                         }
@@ -3726,7 +3726,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 if !labels.is_empty() {
                     let rows = self.put_rows_of(&labels);
                     // A labelled list always appends at least one id, so keys strictly increase.
-                    with alloc = self.alloc { self.out.buffers.0.call_arg_labels.push((start, rows)) };
+                    { let alloc = self.alloc; self.out.buffers.0.call_arg_labels.push((start, rows)) };
                 }
                 self.done(f);
                 self.push_list(L::Exprs, l, r);
@@ -3929,9 +3929,9 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                                     first_spread = Some(id);
                                 } else {
                                     if let (1, Some(first_id)) = (spread_count, first_spread) {
-                                        with alloc = self.alloc { self.out.buffers.0.ids.push(first_id) };
+                                        { let alloc = self.alloc; self.out.buffers.0.ids.push(first_id) };
                                     }
-                                    with alloc = self.alloc { self.out.buffers.0.ids.push(id) };
+                                    { let alloc = self.alloc; self.out.buffers.0.ids.push(id) };
                                 }
                                 spread_count = spread_count.saturating_add(1);
                             }
@@ -3955,7 +3955,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 } else {
                     (0, NONE, 0)
                 };
-                with alloc = self.scratch { self.vals.0.push(Val { v: V::List(L::Inits), id: l.start, node, range: r }) };
+                { let alloc = self.scratch; self.vals.0.push(Val { v: V::List(L::Inits), id: l.start, node, range: r }) };
                 return;
             }
             ExprNode::RecordExprField => {
@@ -4201,7 +4201,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 let is_block = self.out.buffers.0.exprs.get(body.ix()).is_some_and(|&row| matches!(Expr::decode(row), Ok(Expr::Block { .. })));
                 let (armed, init_stmt, defer_stmt) = self.errdefer_arm(body, is_block, r);
                 let scope_depth = idx(self.buffers.0.scopes.len());
-                with alloc = self.scratch { self.buffers.0.errdefers.push((scope_depth, armed)) };
+                { let alloc = self.scratch; self.buffers.0.errdefers.push((scope_depth, armed)) };
                 self.push(V::Stmt, init_stmt.0, r);
                 self.push(V::Stmt, defer_stmt.0, r);
                 return;
@@ -4264,12 +4264,12 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                                     let dot = idx(dot);
                                     let a = self.name(Range::new(nr.start, nr.start.saturating_add(dot)));
                                     let b = self.name(Range::new(nr.start.saturating_add(dot).saturating_add(1), nr.end));
-                                    with alloc = self.alloc { self.out.buffers.0.ids.extend_from_slice(&[a.0, b.0]) };
+                                    { let alloc = self.alloc; self.out.buffers.0.ids.extend_from_slice(&[a.0, b.0]) };
                                 }
-                                None => with alloc = self.alloc { self.out.buffers.0.ids.push(v.id) },
+                                None => { let alloc = self.alloc; self.out.buffers.0.ids.push(v.id) },
                             }
                         }
-                        V::NameRef(_) => with alloc = self.alloc { self.out.buffers.0.ids.push(v.id) },
+                        V::NameRef(_) => { let alloc = self.alloc; self.out.buffers.0.ids.push(v.id) },
                         V::Tok(_) | V::Expr | V::Pat | V::Type | V::Stmt | V::Name | V::Lifetime | V::Lit | V::Seg
                         | V::Path | V::Row(_) | V::List(_) | V::Skipped(_) | V::CfgFalse | V::Pred(_) | V::CfgStr
                         | V::CfgBad | V::Ret | V::Abi | V::Vis | V::Else | V::Guard | V::StmtList | V::ForFields
@@ -4320,7 +4320,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 // is a constant, a unit struct or a unit variant becomes a path pattern.
                 let bare = !by_ref && !mutable && sub.is_none() && ty.is_none();
                 let scope = self.scope().0;
-                with alloc = self.scratch { self.buffers.0.idents.push(Ident { pat: p.0, scope, bare }) };
+                { let alloc = self.scratch; self.buffers.0.idents.push(Ident { pat: p.0, scope, bare }) };
                 let hash = self.local_key(name);
                 self.push_pending(hash, p);
                 self.push(V::Pat, p.0, r);
@@ -4456,7 +4456,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 let mut node = Node::of(0);
                 node.a = l.len;
                 node.b = u32::from(rest);
-                with alloc = self.scratch { self.vals.0.push(Val { v: V::List(L::PatFields), id: l.start, node, range: r }) };
+                { let alloc = self.scratch; self.vals.0.push(Val { v: V::List(L::PatFields), id: l.start, node, range: r }) };
                 return;
             }
             PatNode::RecordPatField => {
@@ -4503,7 +4503,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                     if is_rest {
                         rest = Some(idx(self.out.buffers.0.ids.len()).saturating_sub(start));
                     }
-                    with alloc = self.alloc { self.out.buffers.0.ids.push(v.id) };
+                    { let alloc = self.alloc; self.out.buffers.0.ids.push(v.id) };
                 }
                 let elems = List { start, len: idx(self.out.buffers.0.ids.len()).saturating_sub(start) };
                 self.done(f);
@@ -4561,7 +4561,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     fn push_list(&mut self, l: L, list: List, r: Range) {
         let mut node = Node::of(0);
         node.a = list.len;
-        with alloc = self.scratch { self.vals.0.push(Val { v: V::List(l), id: list.start, node, range: r }) };
+        { let alloc = self.scratch; self.vals.0.push(Val { v: V::List(l), id: list.start, node, range: r }) };
     }
 
     /// Compacts just the suffix from `base`, preserving the order of retained values.
@@ -4592,7 +4592,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
 
     pub(crate) fn put_const(&mut self, range: Range) -> ConstIdx {
         let id = idx(self.out.buffers.0.consts.len());
-        with alloc = self.alloc { self.out.buffers.0.consts.push(range) };
+        { let alloc = self.alloc; self.out.buffers.0.consts.push(range) };
         ConstIdx(id)
     }
 
@@ -4635,7 +4635,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             if self.out.buffers.0.pats.get(u32_to_usize(v.id)).is_some_and(|&row| Pat::decode(row) == Ok(Pat::Rest)) {
                 rest = Some(idx(self.out.buffers.0.ids.len()).saturating_sub(start));
             } else {
-                with alloc = self.alloc { self.out.buffers.0.ids.push(v.id) };
+                { let alloc = self.alloc; self.out.buffers.0.ids.push(v.id) };
             }
         }
         (List { start, len: idx(self.out.buffers.0.ids.len()).saturating_sub(start) }, rest)
@@ -4646,7 +4646,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         self.done(f);
         if self.parent_kind() == Some(CFG_ATOM) {
             if let Some(t) = t {
-                with alloc = self.scratch { self.vals.0.push(t) };
+                { let alloc = self.scratch; self.vals.0.push(t) };
             }
             return;
         }
@@ -4686,7 +4686,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         if let Some(anchor) = self.first(f, V::Seg) {
             // `<T as Trait>`: the anchor is the segment.
             self.done(f);
-            with alloc = self.scratch { self.vals.0.push(anchor) };
+            { let alloc = self.scratch; self.vals.0.push(anchor) };
             return;
         }
         let absolute = self.vals.0.get(u32_to_usize(f.base)).is_some_and(|v| v.v == V::Tok(COLON2));
@@ -4716,7 +4716,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         node.f = opt(effects);
         // Keep the temporary path qualifier off the persistent segment row.
         let segment = Val { v: V::Seg, id: u32::from(absolute), node, range: r };
-        with alloc = self.scratch { self.vals.0.push(segment) };
+        { let alloc = self.scratch; self.vals.0.push(segment) };
     }
 
     fn path(&mut self, f: &Frame, r: Range) {
@@ -4734,7 +4734,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         }
         let absolute = self.first(f, V::Seg).is_some_and(|s| s.id == 1);
         let segments = self.vals.0.get(u32_to_usize(f.base)..).unwrap_or_default().iter().filter(|v| v.v == V::Seg).count();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.out.buffers.0.rows.reserve(segments);
             self.out.buffers.0.row_ranges.reserve(segments);
         }
@@ -4742,7 +4742,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         for i in u32_to_usize(f.base)..self.vals.0.len() {
             let Some(&v) = self.vals.0.get(i) else { break };
             if v.v == V::Seg {
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.out.buffers.0.rows.push(v.node);
                     self.out.buffers.0.row_ranges.push(v.range);
                 }
@@ -4776,7 +4776,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             aux: self.last_end,
             flags: 0,
         };
-        with alloc = self.scratch { self.buffers.0.frames.push(frame) };
+        { let alloc = self.scratch; self.buffers.0.frames.push(frame) };
         base
     }
 
@@ -4815,7 +4815,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     }
 
     fn generic_args(&mut self, f: &Frame, r: Range) {
-        with alloc = self.scratch { self.generic_args_in(f, r) }
+        { let alloc = self.scratch; self.generic_args_in(f, r) }
     }
 
     fn generic_args_in(&mut self, f: &Frame, r: Range, alloc: Alloc<'_>) {
@@ -4891,7 +4891,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 // A plain closure is no coroutine: `.await` and `yield` in it are refused, as
                 // rustc does, though it sits in one.
                 let kind = parent.map_or(0, |p| p.flags & (F_ASYNC | F_GEN));
-                with alloc = self.scratch { self.buffers.0.coros.push(if kind != 0 { kind } else { NOT_CORO }) };
+                { let alloc = self.scratch; self.buffers.0.coros.push(if kind != 0 { kind } else { NOT_CORO }) };
                 self.set_frame_flags(F_CORO);
             }
             // The root fn's own parameters (the root's frame is still open above this list).
@@ -4926,7 +4926,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     /// `&mut {pos} self`, `&{vel} Body`, `&{vel} other: &Body`) from frame `f`'s child values,
     /// writing `ViewField` rows and one `ViewClause` row.
     fn extract_view(&mut self, f: &Frame) -> Option<RowIdx> {
-        with alloc = self.scratch { self.extract_view_in(f) }
+        { let alloc = self.scratch; self.extract_view_in(f) }
     }
 
     fn extract_view_in(&mut self, f: &Frame, alloc: Alloc<'_>) -> Option<RowIdx> {
@@ -5146,7 +5146,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 // Copied out of the text, which an expansion lowered here may have grown.
                 let alloc = self.alloc;
                 let name = guard(
-                    with alloc = alloc { cap::String::from_str(name_range.get(self.text()).unwrap_or("")) },
+                    { cap::String::from_str(name_range.get(self.text()).unwrap_or("")) },
                     alloc,
                 );
                 let mut value_buf = crate::scratch::string(alloc);
@@ -5170,8 +5170,8 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                     answer: answer == CfgAnswer::Yes,
                 };
                 match answer {
-                    CfgAnswer::Need => with alloc = self.alloc { self.needs.atoms.value_mut().push(r) },
-                    CfgAnswer::Yes | CfgAnswer::No => with alloc = self.alloc { self.out.buffers.0.cfg.push(read.encode()) },
+                    CfgAnswer::Need => { let alloc = self.alloc; self.needs.atoms.value_mut().push(r) },
+                    CfgAnswer::Yes | CfgAnswer::No => { let alloc = self.alloc; self.out.buffers.0.cfg.push(read.encode()) },
                 }
                 self.push(V::Pred(answer), NONE, r);
             }
@@ -5271,7 +5271,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     fn defer_condition(&mut self, op: Condition, r: Range) {
         let mut node = Node::of(0);
         node.a = idx(self.buffers.0.condition_tests.len());
-        with alloc = self.scratch { self.buffers.0.condition_tests.push((op, r)) };
+        { let alloc = self.scratch; self.buffers.0.condition_tests.push((op, r)) };
         self.push_node(V::Expr, node, r);
     }
 
@@ -5350,7 +5350,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         for local in active.get(u32_to_usize(locals)..).unwrap_or_default() {
             let prev = active.get(u32_to_usize(local.prev)).map_or(NONE, |p| p.pat);
             let original = hidden.get(&prev).copied().unwrap_or(prev);
-            with alloc = self.scratch { hidden.insert(local.pat, original) };
+            { let alloc = self.scratch; hidden.insert(local.pat, original) };
             first_pat = first_pat.min(local.pat);
         }
         if first_pat != NONE {
@@ -5448,7 +5448,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     }
 
     fn stmt_list(&mut self, f: &Frame, r: Range) {
-        with alloc = self.scratch { self.stmt_list_in(f, r) }
+        { let alloc = self.scratch; self.stmt_list_in(f, r) }
     }
 
     fn stmt_list_in(&mut self, f: &Frame, r: Range, alloc: Alloc<'_>) {
@@ -5493,12 +5493,12 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 V::Expr if Some(i) == last_stmt => tail = Some(ExprId(v.id)),
                 V::Expr => {
                     let id = idx(self.out.buffers.0.stmts.len());
-                    with alloc = self.alloc { self.out.buffers.0.stmts.push(Stmt::Expr { expr: ExprId(v.id), semi: false }.encode()) };
+                    { let alloc = self.alloc; self.out.buffers.0.stmts.push(Stmt::Expr { expr: ExprId(v.id), semi: false }.encode()) };
                     ids.push(id);
                 }
                 V::Skipped(k) if is_item(k) => {
                     let id = idx(self.out.buffers.0.stmts.len());
-                    with alloc = self.alloc { self.out.buffers.0.stmts.push(Stmt::Item { row: RowIdx(item_rows.start.saturating_add(item_at)) }.encode()) };
+                    { let alloc = self.alloc; self.out.buffers.0.stmts.push(Stmt::Item { row: RowIdx(item_rows.start.saturating_add(item_at)) }.encode()) };
                     item_at = item_at.saturating_add(1);
                     ids.push(id);
                 }
@@ -5899,7 +5899,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     }
 
     fn signature_root(&mut self, f: &Frame, item: ItemKind) {
-        with alloc = self.scratch { self.signature_root_in(f, item) }
+        { let alloc = self.scratch; self.signature_root_in(f, item) }
     }
 
     fn signature_root_in(&mut self, f: &Frame, item: ItemKind, alloc: Alloc<'_>) {
@@ -5966,7 +5966,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
                 // Both source lists stay serialized, even when already adjacent.
                 let start = idx(self.out.buffers.0.rows.len());
                 let Some(len) = p.len.checked_add(u.len) else { self.parse_error(); return };
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.out.buffers.0.rows.reserve(u32_to_usize(len));
                     self.out.buffers.0.row_ranges.reserve(u32_to_usize(len));
                 }
@@ -6152,7 +6152,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
     }
 
     fn body_root(&mut self, f: &Frame, r: Range, item: ItemKind) {
-        with alloc = self.scratch { self.body_root_in(f, r, item) }
+        { let alloc = self.scratch; self.body_root_in(f, r, item) }
     }
 
     fn body_root_in(&mut self, f: &Frame, r: Range, item: ItemKind, alloc: Alloc<'_>) {
@@ -6475,7 +6475,7 @@ mod verification_tests {
             ("pub(crate) proof fn f() {}", VISIBILITY),
             ("impl(in super::m) proof fn f() {}", IMPL_RESTRICTION),
         ] {
-            let mut file = guard(with alloc = alloc { ZirFile::parse(source) }.map_err(|_| "parse")?, alloc);
+            let mut file = guard({ ZirFile::parse(source) }.map_err(|_| "parse")?, alloc);
             {
                 let signature = file.lower_item_signature(0, &mut Verify, alloc).map_err(|_| "signature")?;
                 let body = file.lower_item_body(0, &mut Verify, &mut NoModule, alloc).map_err(|_| "body")?;
@@ -6520,7 +6520,7 @@ mod verification_tests {
             ("unsafe(bounds) proof fn f() {}", PROOF_KW, IDENT),
             ("unsafe(bad) proof fn f() {}", PROOF_KW, IDENT),
         ] {
-            let mut file = guard(with alloc = alloc {
+            let mut file = guard({
                 lower_file(source.as_bytes(), parser::Edition::CURRENT, parser::Extensions::BLAZE_2027)
             }.map_err(|_| "parse")?, alloc);
             let row = file.data.iter().position(|&data| data == u64::from(u16::from(original)))
@@ -6568,7 +6568,7 @@ mod verification_tests {
             extern "C" { safe fn foreign(); }
             #[attr(ghost)] fn outer() { #[attr(fn)] spec fn inner() {} }
         "#;
-        let file = guard(with alloc = alloc { ZirFile::parse(source) }.map_err(|_| "parse")?, alloc);
+        let file = guard({ ZirFile::parse(source) }.map_err(|_| "parse")?, alloc);
         for (name, mode) in [
             ("read", FnMode::Spec),
             ("check", FnMode::Proof),
@@ -6662,7 +6662,7 @@ mod verification_tests {
                 matches!(v.expr(id), Ok(Expr::Block { kind, .. }) if kind == expected)
             }));
         }
-        with alloc = alloc {
+        {
             let lets = crate::scratch::guard(ghost_lets(&v), alloc);
             assert_eq!(&lets[..], &[StmtId(0)]);
         }

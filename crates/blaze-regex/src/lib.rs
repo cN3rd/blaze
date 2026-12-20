@@ -406,7 +406,7 @@ impl<A: Allocator> Regex<A> {
     {
         let mut ast = parse::parse_pattern_internal(pattern, limits, options, storage, plant)?;
         let erased = Erased::new(&storage);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let nfa = nfa::compile_ast(&mut ast, limits, storage, plant)?;
             Ok(Self {
                 nfa,

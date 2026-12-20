@@ -21,7 +21,7 @@ mod spectre {
         use blaze_lir::tenant_cert::SpectrePolicy;
 
         let heap = Erased::new(TestHeap);
-        with alloc = Alloc::of(&heap) {
+        { let alloc = Alloc::of(&heap);
             // 1. SpectrePolicy::Off emits 0 barrier bytes everywhere.
             let mut off_buf = scratch_vec(cap::Vec::new());
             assert_eq!(emit_indirect_target_pad(&mut off_buf.0, SpectrePolicy::Off), 0);
@@ -80,7 +80,7 @@ mod spectre {
         assert!(SpectreMitigationMode::Uxtw4GiB.requires_4gib_guard_region());
 
         let heap = Erased::new(TestHeap);
-        with alloc = Alloc::of(&heap) {
+        { let alloc = Alloc::of(&heap);
             // 1. LFI `Uxtw4GiB`: 0 extra mask instructions; all widths + `ldur`/`stur` pass verifier.
             let mut uxtw_buf = scratch_vec(cap::Vec::new());
             assert_eq!(

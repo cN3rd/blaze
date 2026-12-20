@@ -23,7 +23,7 @@ pub fn format_expr<A: Allocator + Copy>(
 ) -> Result<OwnString<A>, AlgebraError> {
     let n = g.root_len(root)?;
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         let mut seen = filled_table(n, false)?;
         // A tree never spends this budget. Charge repeated nodes, including
         // the bytes copied for variable names, even when an operand is empty.
@@ -172,7 +172,7 @@ pub fn emit_rust_fn<A: Allocator + Copy>(
     root: ExprId,
 ) -> Result<OwnString<A>, AlgebraError> {
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() { emit_ssa_body(g, fn_name, &[root], false) }
+    { let alloc = storage.handle(); emit_ssa_body(g, fn_name, &[root], false) }
 }
 
 /// Emit a zero-allocation, multi-output CSE-shared SSA Rust function returning `[f64; K]`
@@ -184,7 +184,7 @@ pub fn emit_rust_multi_fn<A: Allocator + Copy>(
     roots: &[ExprId],
 ) -> Result<OwnString<A>, AlgebraError> {
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() { emit_ssa_body(g, fn_name, roots, true) }
+    { let alloc = storage.handle(); emit_ssa_body(g, fn_name, roots, true) }
 }
 
 fn emit_ssa_body<A: Allocator + Copy>(

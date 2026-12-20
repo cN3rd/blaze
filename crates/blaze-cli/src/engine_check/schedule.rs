@@ -108,7 +108,7 @@ impl Tasks {
             return Err(CliError::Text { what: "non-contiguous check schedule node" });
         }
         self.ids.insert(name, id);
-        with alloc = self.rows.1 { self.rows.0.push(Row { name, stage, bytes, longest_body: 0, order: None }); }
+        { let alloc = self.rows.1; self.rows.0.push(Row { name, stage, bytes, longest_body: 0, order: None }); }
         Ok(())
     }
 
@@ -224,12 +224,12 @@ impl Schedule {
         let mut roots = Vec::new_in(frame);
         let mut tasks = Tasks {
             ids: HashMap::with_capacity_in(planned.len(), alloc),
-            rows: with alloc = alloc { guard(CapVec::with_capacity(planned.len()), alloc) },
+            rows: { guard(CapVec::with_capacity(planned.len()), alloc) },
             owners: HashMap::with_capacity_in(index.file_members_index.len(), alloc),
-            producers: with alloc = alloc { guard(CapVec::with_capacity(index.file_members_flat.len()), alloc) },
+            producers: { guard(CapVec::with_capacity(index.file_members_flat.len()), alloc) },
             list: *list,
             view_index: None,
-            views: with alloc = alloc { guard(CapVec::from_elem(None, index.scope_names.len()), alloc) },
+            views: { guard(CapVec::from_elem(None, index.scope_names.len()), alloc) },
         };
         let count = index.scope_names.len();
         let mut bytes = Vec::from_elem_in(1u64, count, frame);
@@ -292,7 +292,7 @@ impl Schedule {
             let start = tasks.producers.0.len();
             for &c in index.file_members_at(fi) {
                 let &(scope, table) = units.get(idx(c)).ok_or_else(|| CliError::Text { what: "invalid schedule file member" })?;
-                with alloc = tasks.producers.1 { tasks.producers.0.push((scope, table, idx(c))); }
+                { let alloc = tasks.producers.1; tasks.producers.0.push((scope, table, idx(c))); }
             }
             tasks.owners.insert(file, start..tasks.producers.0.len());
         }
@@ -375,7 +375,7 @@ impl Schedule {
         while let Some(id) = self.scheduler.poll_ready() {
             self.tasks.rows.0.get_mut(idx(id.0)).ok_or_else(|| CliError::Text { what: "invalid ready schedule node" })?.order = Some(self.next);
             self.next = self.next.checked_add(1).ok_or_else(|| CliError::Text { what: "schedule order exceeds u32" })?;
-            with alloc = self.claimed.1 { self.claimed.0.push(id); }
+            { let alloc = self.claimed.1; self.claimed.0.push(id); }
         }
         Ok(())
     }
@@ -562,7 +562,7 @@ impl<T> BodyEmitScheduler<T> {
         if self.jobs.0.len() >= self.width || row >= self.through {
             return Err(CliError::Text { what: "job outside body emission window" });
         }
-        with alloc = self.jobs.1 { self.jobs.0.push((needs_body, weight, core::cmp::Reverse(row), job)); }
+        { let alloc = self.jobs.1; self.jobs.0.push((needs_body, weight, core::cmp::Reverse(row), job)); }
         self.dirty = true;
         Ok(())
     }

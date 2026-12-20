@@ -328,7 +328,7 @@ fn canonicalize_offsets(offsets: &mut Vec<MemberOffset>) {
 
 impl<'w> Writer<'w> {
     pub fn new(header: &Header, alloc: Alloc<'w>) -> Writer<'w> {
-        with alloc = alloc {
+        {
             Writer {
                 header: *header,
                 payloads: Scratch::new(),
@@ -343,7 +343,7 @@ impl<'w> Writer<'w> {
     /// One member, after every member before it in the crate list.
     pub fn member(&mut self, m: &Member<'_>) {
         let alloc = self.alloc;
-        with alloc = alloc {
+        {
             self.write_member(m);
         }
     }
@@ -431,7 +431,7 @@ impl<'w> Writer<'w> {
         let member_count = u32::try_from(self.dir.len()).unwrap_or(u32::MAX);
         let index_count = u32::try_from(self.offsets.len()).unwrap_or(u32::MAX);
 
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut out = Scratch::with_capacity(payload_start.saturating_add(self.payloads.len()));
             out.extend_from_slice(&MAGIC);
             out.extend_from_slice(&self.header.graph_out.0);
@@ -764,7 +764,7 @@ impl<'r> IndexedView<'r> {
         let needle = encode_name_bytes(key);
         let index_bytes = self.index_bytes();
         let start = lower_bound_index(index_bytes, self.index_count, &needle);
-        let mut out = with alloc = alloc { Scratch::new() };
+        let mut out = { Scratch::new() };
         let mut idx = start;
         while idx < self.index_count {
             let off = idx.saturating_mul(MEMBER_OFFSET_ENTRY);
@@ -772,7 +772,7 @@ impl<'r> IndexedView<'r> {
             if raw_key != &needle[..] {
                 break;
             }
-            with alloc = alloc { out.push(decode_member_offset_entry(index_bytes, idx, self.index_start)?); }
+            { out.push(decode_member_offset_entry(index_bytes, idx, self.index_start)?); }
             idx += 1;
         }
         Ok(out)
@@ -787,7 +787,7 @@ impl<'r> IndexedView<'r> {
         }
         let slice = self.bytes.get(start..end).ok_or(MembersRefused::IndexBounds { at: self.index_start })?;
         let mut c = Cursor { bytes: slice, at: 0, base: start };
-        let member = with alloc = alloc { decode_one_member(&mut c)? };
+        let member = { decode_one_member(&mut c)? };
         if member.at != expected_at {
             return Err(MembersRefused::IndexBounds { at: start });
         }
@@ -818,9 +818,9 @@ impl<'r> IndexedView<'r> {
     /// matching member slices (handles multi-holder files cleanly).
     pub fn lookup_members_by_key(&self, key: Name, alloc: Alloc<'r>) -> Result<Scratch<'r, Member<'r>>, MembersRefused> {
         let offsets = self.lookup_offsets_by_key(key, alloc)?;
-        let mut out = with alloc = alloc { Scratch::with_capacity(offsets.len()) };
+        let mut out = { Scratch::with_capacity(offsets.len()) };
         for entry in offsets.iter() {
-            with alloc = alloc { out.push(self.decode_slice(entry.offset, entry.len, entry.at, alloc)?); }
+            { out.push(self.decode_slice(entry.offset, entry.len, entry.at, alloc)?); }
         }
         Ok(out)
     }
@@ -828,7 +828,7 @@ impl<'r> IndexedView<'r> {
     /// Batch `O(k log I)` lookup for `k` edited file or unit keys: locates all owning members via
     /// binary search, deduplicates by `at`, and decodes ONLY those distinct affected members.
     pub fn lookup_members_by_keys(&self, keys: &[Name], alloc: Alloc<'r>) -> Result<Scratch<'r, Member<'r>>, MembersRefused> {
-        let mut spans = with alloc = alloc { Scratch::new() };
+        let mut spans = { Scratch::new() };
         let index_bytes = self.index_bytes();
         for &key in keys {
             let needle = encode_name_bytes(key);
@@ -839,13 +839,13 @@ impl<'r> IndexedView<'r> {
                     break;
                 }
                 let entry = decode_member_offset_entry(index_bytes, idx, self.index_start)?;
-                with alloc = alloc { spans.push((entry.at, entry.offset, entry.len)); }
+                { spans.push((entry.at, entry.offset, entry.len)); }
                 idx += 1;
             }
         }
         spans.sort_unstable();
         dedup_sorted(&mut spans);
-        with alloc = alloc {
+        {
             let mut out = Scratch::with_capacity(spans.len());
             for &(at, offset, len) in spans.iter() {
                 out.push(self.decode_slice(offset, len, at, alloc)?);
@@ -905,10 +905,10 @@ impl<'r> View<'r> {
         let dir_bytes = indexed.dir_bytes();
         let index_bytes = indexed.index_bytes();
 
-        let mut members = with alloc = alloc {
+        let mut members = {
             Covariant::new(Vec::with_capacity(indexed.member_count), alloc)
         };
-        let mut expected = with alloc = alloc { Scratch::new() };
+        let mut expected = { Scratch::new() };
 
         // Validate and decode the member directory: strictly ascending `at`, contiguous spans covering
         //    `payload_start..bytes.len()`.
@@ -933,7 +933,7 @@ impl<'r> View<'r> {
                 return Err(MembersRefused::IndexBounds { at: entry_pos });
             }
             let member = indexed.decode_slice(offset, len, at, alloc)?;
-            with alloc = alloc {
+            {
                 index_member(&mut expected, &member, (offset, len));
                 members.push(member);
             }
@@ -992,7 +992,7 @@ impl<'r> View<'r> {
     pub fn lookup_members_by_key<'a>(&self, key: Name, alloc: Alloc<'a>) -> Scratch<'a, &Member<'r>> {
         let needle = encode_name_bytes(key);
         let mut idx = lower_bound_index(self.index_bytes, self.index_count, &needle);
-        let mut out = with alloc = alloc { Scratch::new() };
+        let mut out = { Scratch::new() };
         while idx < self.index_count {
             let off = idx.saturating_mul(MEMBER_OFFSET_ENTRY);
             if self.index_bytes.get(off..off.saturating_add(NAME_LEN)) != Some(&needle[..]) {
@@ -1000,7 +1000,7 @@ impl<'r> View<'r> {
             }
             if let Ok(entry) = decode_member_offset_entry(self.index_bytes, idx, self.index_start) {
                 if let Some(m) = self.member(entry.at) {
-                    with alloc = alloc { out.push(m); }
+                    { out.push(m); }
                 }
             }
             idx += 1;
@@ -1012,14 +1012,14 @@ impl<'r> View<'r> {
     pub fn lookup_offsets_by_key<'a>(&self, key: Name, alloc: Alloc<'a>) -> Scratch<'a, MemberOffset> {
         let needle = encode_name_bytes(key);
         let mut idx = lower_bound_index(self.index_bytes, self.index_count, &needle);
-        let mut out = with alloc = alloc { Scratch::new() };
+        let mut out = { Scratch::new() };
         while idx < self.index_count {
             let off = idx.saturating_mul(MEMBER_OFFSET_ENTRY);
             if self.index_bytes.get(off..off.saturating_add(NAME_LEN)) != Some(&needle[..]) {
                 break;
             }
             if let Ok(entry) = decode_member_offset_entry(self.index_bytes, idx, self.index_start) {
-                with alloc = alloc { out.push(entry); }
+                { out.push(entry); }
             }
             idx += 1;
         }
@@ -1141,11 +1141,11 @@ mod tests {
         let kind = blaze_drive::Kind::FileItems;
         let (held_slot, reached, other) = (name(kind, 10), name(kind, 11), name(kind, 12));
         let mut named = Covariant::new(Vec::new(), alloc);
-        with alloc = alloc { named.push("a body a macro wrote"); }
+        { named.push("a body a macro wrote"); }
         let mut held = Covariant::new(Vec::new(), alloc);
-        with alloc = alloc { held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries: ContentId([4; 32]) }); }
-        let mut not_held = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { not_held.push(reached); }
+        { held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries: ContentId([4; 32]) }); }
+        let mut not_held = { Scratch::new() };
+        { not_held.push(reached); }
         let unit = Unit { name: name(blaze_drive::Kind::CrateScope, 5), prefix: [6; 8], test: false };
         let names = name(blaze_drive::Kind::CrateScope, 7);
         let names_out = ContentId([9; 32]);
@@ -1176,8 +1176,8 @@ mod tests {
         assert!(matches!(View::open(&bytes[..bytes.len() - 1], alloc), Err(MembersRefused::IndexBounds { .. })), "CONTROL: a cut byte");
         // A cut in the header is short of its field.
         assert!(matches!(View::open(&bytes[..COUNT_AT + 2], alloc), Err(MembersRefused::Short { what: "members", need: 2, .. })), "CONTROL: a cut header");
-        let mut old = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { old.extend_from_slice(&bytes); }
+        let mut old = { Scratch::new() };
+        { old.extend_from_slice(&bytes); }
         old[7] = 3;
         assert!(matches!(View::open(&old, alloc), Err(MembersRefused::Magic)), "CONTROL: v3 version refused");
     }
@@ -1191,9 +1191,9 @@ mod tests {
         let kind = blaze_drive::Kind::FileItems;
         let (held_slot, reached, other) = (name(kind, 30), name(kind, 31), name(kind, 32));
         let mut held = Covariant::new(Vec::new(), alloc);
-        with alloc = alloc { held.push(Held { file: 0, slot: held_slot, path: b"b/src/lib.rs", entries: ContentId([7; 32]) }); }
-        let mut not_held = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { not_held.push(reached); }
+        { held.push(Held { file: 0, slot: held_slot, path: b"b/src/lib.rs", entries: ContentId([7; 32]) }); }
+        let mut not_held = { Scratch::new() };
+        { not_held.push(reached); }
         let unit = Unit { name: name(blaze_drive::Kind::CrateScope, 11), prefix: [12; 8], test: false };
         let own_names = name(blaze_drive::Kind::CrateScope, 11);
         let own_out = ContentId([13; 32]);
@@ -1238,12 +1238,12 @@ mod tests {
         let kind = blaze_drive::Kind::FileItems;
         let (f0, f1, f2, other) = (name(kind, 20), name(kind, 21), name(kind, 22), name(kind, 23));
         let unit = |b: u8| Unit { name: name(blaze_drive::Kind::CrateScope, b), prefix: [b; 8], test: false };
-        let mut r0 = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { r0.push(f0); }
-        let mut r1 = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { r1.push(f1); }
-        let mut r2 = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { r2.push(f2); }
+        let mut r0 = { Scratch::new() };
+        { r0.push(f0); }
+        let mut r1 = { Scratch::new() };
+        { r1.push(f1); }
+        let mut r2 = { Scratch::new() };
+        { r2.push(f2); }
         let m0 = Member { at: 0, unit: unit(1), state: MemberState::Refused(RefusedWhy::ScopeFailed), not_held: r0 };
         let m1 = Member { at: 1, unit: unit(2), state: MemberState::Refused(RefusedWhy::NoNamesTask), not_held: r1 };
         let m2 = Member { at: 2, unit: unit(3), state: MemberState::Refused(RefusedWhy::Unstood), not_held: r2 };
@@ -1274,8 +1274,8 @@ mod tests {
         again.member(g2);
         assert_eq!(&again.finish()[..], &bytes[..], "refused members round-trip byte-for-byte");
         // Corrupt state tag byte is refused with `MembersRefused::State`.
-        let mut bad = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { bad.extend_from_slice(&bytes); }
+        let mut bad = { Scratch::new() };
+        { bad.extend_from_slice(&bytes); }
         let indexed = IndexedView::open(&bytes).unwrap_or_else(|e| panic!("v4 header opens: {e}"));
         let first_state_tag = indexed.payload_start + 4 + 33 + 8 + 1;
         bad[first_state_tag] = 99;
@@ -1293,9 +1293,9 @@ mod tests {
         let (held_slot, reached, other) = (name(kind, 10), name(kind, 11), name(kind, 12));
         let entries = ContentId([4; 32]);
         let mut held = Covariant::new(Vec::new(), alloc);
-        with alloc = alloc { held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries }); }
-        let mut not_held = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { not_held.push(reached); }
+        { held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries }); }
+        let mut not_held = { Scratch::new() };
+        { not_held.push(reached); }
         let unit = Unit { name: name(blaze_drive::Kind::CrateScope, 5), prefix: [6; 8], test: true };
         let member = Member {
             at: 3,
@@ -1335,7 +1335,7 @@ mod tests {
         let (held_slot, other) = (name(kind, 40), name(kind, 41));
         let entries = ContentId([11; 32]);
         let mut held = Covariant::new(Vec::new(), alloc);
-        with alloc = alloc { held.push(Held { file: 0, slot: held_slot, path: b"c/src/lib.rs", entries }); }
+        { held.push(Held { file: 0, slot: held_slot, path: b"c/src/lib.rs", entries }); }
         let member = Member {
             at: 0,
             unit: Unit { name: name(blaze_drive::Kind::CrateScope, 1), prefix: [1; 8], test: false },
@@ -1347,7 +1347,7 @@ mod tests {
                 named: Covariant::new(Vec::new(), alloc),
                 held,
             }),
-            not_held: with alloc = alloc { Scratch::new() },
+            not_held: { Scratch::new() },
         };
         let mut writer = Writer::new(&header(CONTENT_STABLE_SERIAL), alloc);
         writer.member(&member);
@@ -1382,17 +1382,17 @@ mod tests {
 
         let total_members: u32 = 256;
         let mut writer = Writer::new(&header(CONTENT_STABLE_SERIAL), alloc);
-        let mut unique_files: Scratch<'_, Name> = with alloc = alloc { Scratch::with_capacity(usize::try_from(total_members).unwrap_or(0)) };
-        let mut unit_names: Scratch<'_, Name> = with alloc = alloc { Scratch::with_capacity(usize::try_from(total_members).unwrap_or(0)) };
+        let mut unique_files: Scratch<'_, Name> = { Scratch::with_capacity(usize::try_from(total_members).unwrap_or(0)) };
+        let mut unit_names: Scratch<'_, Name> = { Scratch::with_capacity(usize::try_from(total_members).unwrap_or(0)) };
 
         for m in 0..total_members {
             let file_name = Name::new(file_kind, ContentId::of("test member file", &m.to_le_bytes()));
             let unit_name = Name::new(scope_kind, ContentId::of("test member unit", &m.to_le_bytes()));
-            with alloc = alloc { unique_files.push(file_name); }
-            with alloc = alloc { unit_names.push(unit_name); }
+            { unique_files.push(file_name); }
+            { unit_names.push(unit_name); }
 
             let mut held = Covariant::new(Vec::new(), alloc);
-            with alloc = alloc {
+            {
                 held.push(Held {
                     file: 0,
                     slot: file_name,
@@ -1402,7 +1402,7 @@ mod tests {
             }
             // Members 17 and 211 both hold `shared_file` (multi-holder file).
             if m == 17 || m == 211 {
-                with alloc = alloc {
+                {
                     held.push(Held {
                         file: 1,
                         slot: shared_file,
@@ -1411,9 +1411,9 @@ mod tests {
                     });
                 }
             }
-            let mut not_held = with alloc = alloc { Scratch::new() };
+            let mut not_held = { Scratch::new() };
             if m == 99 {
-                with alloc = alloc { not_held.push(reached_file); }
+                { not_held.push(reached_file); }
             }
             let mut prefix = [0u8; 8];
             prefix[..4].copy_from_slice(&m.to_le_bytes());
@@ -1486,8 +1486,8 @@ mod tests {
 
         // CONTROL (rule 23): corrupt member 5's state tag byte. Full `View::open` catches it,
         // while `IndexedView::lookup_member_by_key` for member 193's file NEVER decodes member 5.
-        let mut damaged = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { damaged.extend_from_slice(&bytes); }
+        let mut damaged = { Scratch::new() };
+        { damaged.extend_from_slice(&bytes); }
         let m5_offsets = indexed.lookup_offsets_by_key(unit_names[5], alloc).unwrap_or_else(|e| panic!("m5 offset: {e}"));
         assert_eq!(m5_offsets.len(), 1);
         let m5_state_tag = usize::try_from(m5_offsets[0].offset).unwrap_or(0) + 4 + 33 + 8 + 1;
@@ -1515,7 +1515,7 @@ mod tests {
         let mut writer = Writer::new(&header(1), alloc);
         for m in 0..2u32 {
             let mut held = Covariant::new(Vec::new(), alloc);
-            with alloc = alloc {
+            {
                 held.push(Held {
                     file: 0,
                     slot: name(file_kind, u8::try_from(10 + m).unwrap_or(0)),
@@ -1534,7 +1534,7 @@ mod tests {
                     named: Covariant::new(Vec::new(), alloc),
                     held,
                 }),
-                not_held: with alloc = alloc { Scratch::new() },
+                not_held: { Scratch::new() },
             });
         }
         let bytes = writer.finish();
@@ -1542,15 +1542,15 @@ mod tests {
         assert!(indexed.index_len() >= 4);
 
         // 1. Corrupt `payload_start` -> refused with `IndexBounds`.
-        let mut bad_start = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { bad_start.extend_from_slice(&bytes); }
+        let mut bad_start = { Scratch::new() };
+        { bad_start.extend_from_slice(&bytes); }
         let wrong_start = u32::try_from(indexed.payload_start + 1).unwrap_or(u32::MAX);
         bad_start[88..92].copy_from_slice(&wrong_start.to_le_bytes());
         assert!(matches!(IndexedView::open(&bad_start), Err(MembersRefused::IndexBounds { .. })));
 
         // 2. Swap first two sorted `MemberOffset` entries -> refused with `Order` by `View::open`.
-        let mut bad_order = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { bad_order.extend_from_slice(&bytes); }
+        let mut bad_order = { Scratch::new() };
+        { bad_order.extend_from_slice(&bytes); }
         let a0 = indexed.index_start;
         let a1 = a0 + MEMBER_OFFSET_ENTRY;
         let a2 = a1 + MEMBER_OFFSET_ENTRY;
@@ -1561,15 +1561,15 @@ mod tests {
         assert!(matches!(View::open(&bad_order, alloc), Err(MembersRefused::Order { .. })));
 
         // 3. Corrupt an index entry's offset -> refused with `IndexBounds`.
-        let mut bad_off = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { bad_off.extend_from_slice(&bytes); }
+        let mut bad_off = { Scratch::new() };
+        { bad_off.extend_from_slice(&bytes); }
         let off_field = a0 + NAME_LEN + 4;
         bad_off[off_field..off_field + 4].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(matches!(View::open(&bad_off, alloc), Err(MembersRefused::IndexBounds { .. })));
 
         // An invented first key still sorts before its peers and points to a real member.
-        let mut invented = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { invented.extend_from_slice(&bytes); }
+        let mut invented = { Scratch::new() };
+        { invented.extend_from_slice(&bytes); }
         if let Some(subject) = invented.get_mut(a0 + 1..a0 + NAME_LEN) {
             subject.fill(0);
         }
@@ -1586,8 +1586,8 @@ mod tests {
         assert!(IndexedView::open(&bytes).is_ok(), "control: current BLZMEMB v4 header opens");
         assert!(View::open(&bytes, alloc).is_ok(), "control: current BLZMEMB v4 record opens");
 
-        let mut old = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { old.extend_from_slice(&bytes); }
+        let mut old = { Scratch::new() };
+        { old.extend_from_slice(&bytes); }
         assert_eq!(&old[..8], b"BLZMEMB\x04".as_slice());
         old[..8].copy_from_slice(b"BLZMEMB\x03");
         assert_eq!(IndexedView::open(&old).err(), Some(MembersRefused::Magic));

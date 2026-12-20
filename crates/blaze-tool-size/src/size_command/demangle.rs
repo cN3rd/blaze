@@ -9,7 +9,7 @@ const MAX_MANGLED_BYTES: usize = 4096;
 const MAX_PATH_DEPTH: usize = 64;
 
 pub(super) fn demangle<'a>(name: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
-    with alloc = alloc {
+    {
         let mut out = guard(String::new(), alloc);
         decode(name, &mut out.0);
         out

@@ -293,7 +293,7 @@ fn collect_with_boundary<'a, S: ObjectStore<'a> + ?Sized>(
 // The dependency's pkt-line codec writes into a stored-allocator vector. Keep that
 // buffer local to framing and drain sideband packets as we go, even for large packs.
 fn append_wire(out: &mut Vec<u8>, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), GitError> {
-    with alloc = alloc { out.try_extend_from_slice(bytes) }
+    ({ out.try_extend_from_slice(bytes) })
         .map_err(|why| packet_error(out.len(), PktWhy::Alloc(why)))
 }
 
@@ -329,7 +329,7 @@ fn advertised_refs<'a, S: RepoStore<'a> + ?Sized>(
     alloc: Alloc<'a>,
 ) -> Result<Scratch<'a, RefEntry<'a>>, GitError> {
     let mut refs = Scratch::new_in(alloc);
-    with alloc = alloc { store.list_refs_into("", &mut refs) }?;
+    ({ store.list_refs_into("", &mut refs) })?;
     if refs.len() > WireLimits::SHIPPED.most_commands {
         return Err(wire_budget(0));
     }
@@ -360,7 +360,7 @@ fn packet_error(at: usize, why: PktWhy) -> GitError {
 }
 
 fn owned_wire_text<'a>(text: &str, alloc: Alloc<'a>) -> Result<Text<'a>, GitError> {
-    let value = with alloc = alloc { blaze_own::cap::String::try_from_str(text) }
+    let value = { blaze_own::cap::String::try_from_str(text) }
         .map_err(|why| GitError::allocation(GitFile::Wire, 0, why))?;
     Ok(Text::from_guard(guard(value, alloc)))
 }
@@ -471,7 +471,7 @@ impl UploadPackServer {
             }
         }
 
-        with alloc = alloc {
+        {
             match command {
                 Some(b"ls-refs") => {
                     let mut symrefs = false;
@@ -685,7 +685,7 @@ impl UploadPackServer {
             let Some(oid) = resolved_oid else {
                 continue;
             };
-            let line = with alloc = alloc {
+            let line = {
                 let mut line = Scratch::new();
                 let symbolic_len = match &r.target {
                     RefTarget::Symbolic(sym) => sym.len(),
@@ -819,7 +819,7 @@ impl ReceivePackServer {
         out.clear();
         let limits = limits.bounded();
         let mut lines = Lines::new(request);
-        with alloc = alloc {
+        {
             let mut updates = Scratch::new();
             let mut names = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
             let mut want_report_status = false;
@@ -1338,7 +1338,7 @@ impl WireClient {
         let mut packets = CodecVec::new_in(alloc);
         let out = &mut packets;
         let limits = limits.bounded();
-        with alloc = alloc {
+        {
             let mut caps = Scratch::new();
             caps.try_reserve(64 + SERVER_AGENT.len()).map_err(|why| GitError::allocation(GitFile::Wire, 0, why))?;
             if advert.report_status {

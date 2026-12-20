@@ -500,13 +500,13 @@ mod tests {
     fn eof_discovery_rejects_bad_bounds_and_digest() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut launcher = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-        with alloc = alloc {
+        {
             launcher.reserve_exact(64);
             launcher.extend_from_slice(b"\x7fELF native launcher");
             launcher.extend_from_slice(&BUNDLE_LAUNCHER_MARKER);
         }
         let payload = b"BZEX01 payload";
-        let bytes = with alloc = alloc { must_ok(assemble(&launcher, payload), "assemble EOF trailer") };
+        let bytes = { must_ok(assemble(&launcher, payload), "assemble EOF trailer") };
         let mut file = LinearGuard::new(bytes, move |v| v.drop_with(alloc));
         assert_eq!(must_ok(locate_bytes(&launcher, false), "inspect launcher"), None);
         assert_eq!(file[launcher.len() - 1], BUNDLE_REQUIRED_BYTE);
@@ -541,7 +541,7 @@ mod tests {
         let linkoff = usize::try_from(macho::PAGE)?;
         let old_limit = linkoff + 16;
         let old_signature_len = usize::try_from(sign::len("launcher", usize_to_u64(old_limit)))?;
-        let bytes = with alloc = alloc { Vec::from_elem(0u8, old_limit + old_signature_len) };
+        let bytes = { Vec::from_elem(0u8, old_limit + old_signature_len) };
         let mut launcher = LinearGuard::new(bytes, move |v| v.drop_with(alloc));
         bytes::set32(&mut launcher, 0, macho::MH_MAGIC_64);
         bytes::set32(&mut launcher, 4, macho::CPU_TYPE_ARM64);
@@ -571,12 +571,12 @@ mod tests {
         must_ok(signed, "sign launcher");
         assert_eq!(must_ok(locate_bytes(&launcher, false), "inspect launcher"), None);
 
-        let payload = with alloc = alloc { Vec::from_elem(0x51u8, linkoff + 1) };
+        let payload = { Vec::from_elem(0x51u8, linkoff + 1) };
         let payload = LinearGuard::new(payload, move |v| v.drop_with(alloc));
         bytes::set64(&mut launcher, link_cmd + 24, 0);
         assert!(matches!(locate_bytes(&launcher, true), Err(LocateError::Format(BundleError::MachoCommands))));
         bytes::set64(&mut launcher, link_cmd + 24, macho::PAGE);
-        let bytes = with alloc = alloc { must_ok(assemble(&launcher, &payload), "replace signature") };
+        let bytes = { must_ok(assemble(&launcher, &payload), "replace signature") };
         let mut file = LinearGuard::new(bytes, move |v| v.drop_with(alloc));
         let code_limit = usize::try_from(bytes::get32(&file, sig_cmd + 8))?;
         let sig_len = usize::try_from(bytes::get32(&file, sig_cmd + 12))?;
@@ -609,7 +609,7 @@ mod tests {
             assert_eq!(&directory[at..at + sign::HASH], &sign::page_digest(page));
         }
 
-        with alloc = alloc { file.push(0); }
+        { file.push(0); }
         assert!(matches!(locate_bytes(&file, true), Err(LocateError::Format(BundleError::MachoSignature))));
         assert_eq!(file.pop(), Some(0));
         bytes::set64(&mut file, trailer_at + 8, 1);

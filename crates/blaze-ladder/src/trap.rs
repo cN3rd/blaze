@@ -516,7 +516,7 @@ impl Trap {
     pub fn new(code: TrapCode, slot: u32, offset: u64, callers: &Callers, paths: &[Box<str>], alloc: SharedAlloc<'static>) -> Trap {
         let mut function = trap_text(alloc);
         let mut line = trap_text(alloc);
-        with alloc = Alloc::from(alloc) {
+        { let alloc = Alloc::from(alloc);
             name_slot(&mut function.0, paths, slot);
             format_into(&mut line.0, format_args!("the program trapped ({code}) in `{}` +{offset:#x}", function.0.as_str()));
             for (n, frame) in callers.frames().iter().enumerate() {

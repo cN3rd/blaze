@@ -518,9 +518,9 @@ pub(super) fn try_reassociate_with_laws<A: Allocator + Copy>(
     let invalid = || SimplifyError::Refused { inst: 0, what: "invalid reassociation tree" };
     {
         let cfg = CfgAnalysis::build(&view, alloc);
-        with alloc = scratch {
+        ({ let alloc = scratch;
             plan(&view, laws, &cfg.rpo, &mut nodes, &mut leaves, &mut leaf_starts)
-        }.ok_or_else(invalid)?;
+        }).ok_or_else(invalid)?;
     }
     if leaves.is_empty() && !nodes.iter().any(|n| matches!(n.role, Role::Alias(_))) {
         return Ok(None);

@@ -73,7 +73,7 @@ struct WriteText<'s, 'a> {
 
 impl fmt::Write for WriteText<'_, '_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        let result = with alloc = self.alloc { self.text.try_push_str(text) };
+        let result = { let alloc = self.alloc; self.text.try_push_str(text) };
         result.map_err(|error| {
             self.refusal = Some(error);
             fmt::Error
@@ -359,7 +359,7 @@ fn timed(cx: &Cx, clock: &Clock, files: &[File], one: bool, work: &(dyn Fn(&File
 fn lint_file(file: &File, heap: Heap, rules: &RuleSet) -> Result<usize, Error> {
     let alloc = heap.alloc();
     let mut out = Findings::new_in(alloc);
-    with alloc = alloc { file.lint_all(rules, &mut out, |_, _, _, _, _| Ok(()))?.free(); }
+    { file.lint_all(rules, &mut out, |_, _, _, _, _| Ok(()))?.free(); }
     Ok(out.list.len())
 }
 
@@ -375,7 +375,7 @@ impl core::fmt::Display for Ms {
 #[bstd::main(root = dir("."))]
 fn main(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWrite>) -> Result<(), Error> {
     let alloc = heap.alloc();
-    with alloc = alloc { run(cx, out, args, clock, heap, root) }
+    { run(cx, out, args, clock, heap, root) }
 }
 
 fn mark_test_modules(files: &mut [File], none: &RuleSet, alloc: Alloc<'_>) -> Result<(), Error> {
@@ -386,8 +386,8 @@ fn mark_test_modules(files: &mut [File], none: &RuleSet, alloc: Alloc<'_>) -> Re
         tests.push(file.test);
     }
 
-    let mut marked = LinearGuard::new(Set::new(), move |s: Set<usize>| with alloc = alloc { s.free() });
-    let mut test_mods = LinearGuard::new(Set::new(), move |s: Set<usize>| with alloc = alloc { s.free() });
+    let mut marked = LinearGuard::new(Set::new(), move |s: Set<usize>| { s.free() });
+    let mut test_mods = LinearGuard::new(Set::new(), move |s: Set<usize>| { s.free() });
     let mut found = Findings::new_in(alloc);
     // Every non-final round marks at least one previously unmarked file.
     for _round in 0..=files.len() {
@@ -461,7 +461,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
     let mut dump = LinearGuard::new(dump_to.map(|_| String::new()), move |dump| dump.drop_with(alloc));
     let mut per_kind = LinearGuard::new(BTreeMap::new(), move |kinds: BTreeMap<(u16, &str, &str), (usize, usize)>| kinds.drop_with(alloc));
     let mut seen_lines = LinearGuard::new(Set::new(), move |s: Set<((u16, &str, &str), usize)>| {
-        with alloc = alloc { s.free() }
+        { s.free() }
     });
     let (mut units, mut fixes, mut bytes) = (0usize, 0usize, 0usize);
     for file in files.iter() {

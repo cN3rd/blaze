@@ -113,7 +113,7 @@ pub(crate) fn test_air_body(bits: u128, alloc: blaze_own::Alloc<'_>) -> std::vec
     };
     use blaze_own::{DropWith, LinearGuard};
 
-    with alloc = alloc {
+    {
         let mut types = PortableTys::new();
         let ty = types.push(PortableTy::U8);
         let mut body = AirBodyBuilder::new(types);
@@ -241,8 +241,8 @@ impl<'h> TypedFrom<'h> {
         StoreTyped {
             from: self,
             ids,
-            kept_program: with alloc = self.alloc { Scratch::new() },
-            kept_toolchain: with alloc = self.alloc { Scratch::new() },
+            kept_program: { let alloc = self.alloc; Scratch::new() },
+            kept_toolchain: { let alloc = self.alloc; Scratch::new() },
             persist_error: None,
         }
     }
@@ -591,10 +591,10 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
             },
             |dep_key, class| match class {
                 blaze_ladder::code_records::CodeClass::Program => {
-                    with alloc = self.from.alloc { kept_program.push(blaze_cas::Key(dep_key.0)); }
+                    { let alloc = self.from.alloc; kept_program.push(blaze_cas::Key(dep_key.0)); }
                 }
                 blaze_ladder::code_records::CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => {
-                    with alloc = self.from.alloc { kept_toolchain.push(blaze_cas::Key(dep_key.0)); }
+                    { let alloc = self.from.alloc; kept_toolchain.push(blaze_cas::Key(dep_key.0)); }
                 }
                 blaze_ladder::code_records::CodeClass::Toolchain => {}
             },
@@ -619,8 +619,8 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
         match self.from.lent.tag_of(&cas_key) {
             Ok(Some(_)) => {
                 match class {
-                    CodeClass::Program => with alloc = self.from.alloc { self.kept_program.push(cas_key) },
-                    CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => with alloc = self.from.alloc { self.kept_toolchain.push(cas_key) },
+                    CodeClass::Program => { let alloc = self.from.alloc; self.kept_program.push(cas_key) },
+                    CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => { let alloc = self.from.alloc; self.kept_toolchain.push(cas_key) },
                     CodeClass::Toolchain => {}
                 }
                 return;
@@ -644,8 +644,8 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
         };
         match put_dep_typed_if_absent(self.from.lent, dep_key, class, encoded.as_slice()) {
             Ok(wrote) => match class {
-                CodeClass::Program => with alloc = self.from.alloc { self.kept_program.push(cas_key) },
-                CodeClass::Toolchain if wrote || crate::store::TRUSTED_BUILDER => with alloc = self.from.alloc { self.kept_toolchain.push(cas_key) },
+                CodeClass::Program => { let alloc = self.from.alloc; self.kept_program.push(cas_key) },
+                CodeClass::Toolchain if wrote || crate::store::TRUSTED_BUILDER => { let alloc = self.from.alloc; self.kept_toolchain.push(cas_key) },
                 CodeClass::Toolchain => {}
             },
             Err(why) => self.keep_persist_error(why),

@@ -206,9 +206,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         let alloc = self.alloc;
         let mut callees = crate::scratch_vec::<(ExprId, ItemKey)>(alloc);
-        with alloc = alloc { callees.try_reserve(self.callees.len().min(super::MAX_INITIAL_CAPACITY)) }.map_err(table_alloc)?;
+        ({ callees.try_reserve(self.callees.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(table_alloc)?;
         for &(e, k, _) in &self.callees {
-            with alloc = alloc { callees.try_push((e, k)) }.map_err(|r| table_alloc(r.why))?;
+            ({ callees.try_push((e, k)) }).map_err(|r| table_alloc(r.why))?;
         }
         callees.sort_unstable_by_key(|&pair| pair);
 
@@ -216,7 +216,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut stack = crate::scratch_vec::<Visit>(alloc);
         let mut kids = crate::scratch_vec::<ExprId>(alloc);
 
-        with alloc = alloc { stack.try_push(Visit { e: body.root, time_depth: 0, space_depth: 0 }) }.map_err(|r| table_alloc(r.why))?;
+        ({ stack.try_push(Visit { e: body.root, time_depth: 0, space_depth: 0 }) }).map_err(|r| table_alloc(r.why))?;
         let mut remaining = body.exprs.len().saturating_mul(4).saturating_add(64);
         while let Some(Visit { e, time_depth, space_depth }) = stack.pop() {
             remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
@@ -357,10 +357,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if kids.len() > remaining.saturating_sub(stack.len()) {
                 return Err(CheckError::Limit(Limit::Steps).into());
             }
-            with alloc = alloc { stack.try_reserve(kids.len()) }.map_err(table_alloc)?;
+            ({ stack.try_reserve(kids.len()) }).map_err(table_alloc)?;
             for &k in kids.iter().rev() {
                 let value = Visit { e: k, time_depth: next_time, space_depth: next_space };
-                with alloc = alloc { stack.try_push(value) }.map_err(|r| table_alloc(r.why))?;
+                ({ stack.try_push(value) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         Ok(())
@@ -375,7 +375,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(c);
         }
         let c = self.reads.attrs(callee)?.cost();
-        with alloc = self.alloc { cache.try_push((callee, c)) }.map_err(|r| table_alloc(r.why))?;
+        ({ let alloc = self.alloc; cache.try_push((callee, c)) }).map_err(|r| table_alloc(r.why))?;
         Ok(c)
     }
 

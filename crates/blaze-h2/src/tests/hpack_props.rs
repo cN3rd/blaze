@@ -76,7 +76,7 @@ fn round_trip(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         let fields: Vec<Field<'_>> =
             drawn.iter().map(|d| Field { name: &d.name, value: &d.value, sensitive: d.sensitive }).collect();
         let mut got = Fields::new_in(alloc());
-        with alloc = alloc() {
+        { let alloc = alloc();
             let mut block = cap::Vec::new();
             encoder.encode(fields.iter().copied(), &mut block)
                 .map_err(|e| Broke::Harness(format!("encode: {e}")))?;

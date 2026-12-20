@@ -32,7 +32,7 @@ fn read<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Value<Alloc<'a>> {
 }
 
 fn refused(text: &str, alloc: Alloc<'_>) -> Error {
-    with alloc = alloc {
+    {
         let bytes = hex(text);
         match read_in(&bytes, Limits::DEFAULT, alloc) {
             Ok(value) => panic!("{text} read as {value:?}"),
@@ -113,7 +113,7 @@ fn appendix_a_reads_and_writes_back() {
         ("826161a161626163", ["a".to_value(alloc), map_value(alloc, [("b", "c".to_value(alloc))])].to_value(alloc)),
         ("a56161614161626142616361436164614461656145", map_value(alloc, [("a", "A"), ("b", "B"), ("c", "C"), ("d", "D"), ("e", "E")].map(|(k, v)| (k, v.to_value(alloc))))),
     ];
-    with alloc = alloc {
+    {
         for (text, value) in ints {
             let bytes = hex(text);
             assert_eq!(read(&bytes, alloc), *value, "{text}");
@@ -258,7 +258,7 @@ fn check_agrees_with_the_reader() {
         "f7", "3bffffffffffffffff", "0000", "", "9affffffff00", "a2616100", "62c3", "61ff", "1903",
         "a16161",
     ];
-    with alloc = alloc {
+    {
         for limits in [Limits::DEFAULT, Limits { most_depth: 1, most_bytes: 4 }] {
             for text in inputs {
                 let bytes = hex(text);
@@ -292,7 +292,7 @@ fn deep_nesting_reads_writes_copies_and_drops() {
     let frame = must_ok(Frame::with_reserve(4usize << 30, Tag::Codegen), "reserve frame");
     let erased = Erased::new(&frame);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         for (n, limits) in [(128, Limits::DEFAULT), (1_000_000, Limits { most_depth: 1_000_000, ..Limits::DEFAULT })] {
             let bytes = nested(n);
             let value = must_ok(read_in(&bytes, limits, alloc), "read nested value");
@@ -354,7 +354,7 @@ fn dense_containers_share_one_value_budget() {
     let erased = Erased::new(&frame);
     let alloc = erased.handle();
     let most = Limits::MOST_VALUES;
-    with alloc = alloc {
+    {
         let mut bytes = cap::Vec::with_capacity(most + 16);
         // The root itself takes one slot. Every remaining byte is a complete item.
         for item in [0x00, 0x80] {
@@ -464,7 +464,7 @@ fn rejected_values_do_not_advance_the_stream() {
         ("a2 60 41 00 60", 2, 2, why::BYTES_PAST_INPUT),
         ("82 58 18 0001020304050607 08090a0b0c0d0e0f 1011121314151617", 1, 1, why::BYTES_PAST_INPUT),
     ] {
-        with alloc = alloc {
+        {
             let bytes = hex(text);
             let error = Error { at, why };
             assert_eq!(crate::check(&bytes, Limits::DEFAULT, alloc), Err(error));
@@ -530,7 +530,7 @@ fn events_stream_both_ways() {
     let frame = must_ok(Frame::with_reserve(4usize << 30, Tag::Codegen), "reserve frame");
     let erased = Erased::new(&frame);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let bytes = [0xa2, 0x61, 0x61, 0x01, 0x61, 0x62, 0x82, 0xf6, 0x43, 0x01, 0x02, 0x03];
         let mut decoder = must_ok(Decoder::new_in(&bytes, Limits::DEFAULT, alloc), "create decoder");
         let mut events = cap::Vec::new();
@@ -624,10 +624,10 @@ fn draw_value<'a>(tape: &Tape, depth: u32, alloc: Alloc<'a>) -> Value<Alloc<'a>>
 /// the decoder's events through the encoder give the same bytes.
 fn round_trip<'a>(tape: &Tape, alloc: Alloc<'a>, plant: impl Planted<CborPlant>) -> Result<(), Broken<TripBroken<'a>>> {
     let v = draw_value(tape, 3, alloc);
-    with alloc = alloc {
+    {
         let mut bytes = cap::Vec::new();
         write_into_planted(&v, alloc, plant, |head, payload| {
-            with alloc = alloc {
+            {
                 bytes.reserve(head.as_bytes().len().saturating_add(payload.len()));
                 bytes.extend_from_slice(head.as_bytes());
                 bytes.extend_from_slice(payload);

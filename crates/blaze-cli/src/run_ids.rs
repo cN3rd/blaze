@@ -374,7 +374,7 @@ impl<'a> BodyScratch<'a> {
 
     pub(crate) fn extend_covers(&mut self, keys: impl IntoIterator<Item = ItemKey>) {
         let owner = self.covers.get().1;
-        with alloc = owner { self.covers.extend_from_iter(keys); }
+        { let alloc = owner; self.covers.extend_from_iter(keys); }
     }
 
     pub(crate) fn clear(&mut self) {
@@ -634,7 +634,7 @@ impl<'a> ProofSlots<'a> {
             }
         }
         let slot: &'a Slot = self.bump.alloc_val(Slot { fact, check, proof: core::cell::OnceCell::new() });
-        with alloc = self.bump.alloc() {
+        { let alloc = self.bump.alloc();
             self.by_check.borrow_mut().0.insert(check, slot);
             self.by_fact.borrow_mut().0.insert(fact, slot);
         }
@@ -688,10 +688,10 @@ impl<'a> ProofSlotLookup for ProofSlots<'a> {
 /// `existing`, sorted by `fact`. Called only on a cold `BodyIds::today`
 /// lookup for a check that `proof_of` has not touched yet.
 fn slots_of_reusing<'a>(shards: &dyn ShardLookup, existing: &Map<Name, &'a Slot, BuildKeyHasher>, bump: Bump<'a>) -> &'a [&'a Slot] {
-    let mut checks: Scratch<'a, Name> = with alloc = bump.alloc() { Scratch::new() };
+    let mut checks: Scratch<'a, Name> = { let alloc = bump.alloc(); Scratch::new() };
     shards.for_each_body_bytes(&mut |b| {
         if let Some(check) = lookup_row(row_check(b, 0)) {
-            with alloc = bump.alloc() { checks.push(check); }
+            { let alloc = bump.alloc(); checks.push(check); }
         }
     });
     checks.sort_unstable();
@@ -979,7 +979,7 @@ impl PartialOrd for UnitRoot {
 /// are returned. A member whose root is not a checkout path (`/0/...`) is refused by name
 /// ([`RunIdsError::UnitRootOutside`]), never given another file.
 pub(crate) fn unit_roots_scoped<'n, 'a>(list: &CrateList<'n>, scoped: Option<&crate::engine_check::ScopedUnits>, alloc: Alloc<'a>) -> Result<Scratch<'a, UnitRoot>, RunIdsError<'n>> {
-    let mut units: Scratch<'a, UnitRoot> = with alloc = alloc { Scratch::new() };
+    let mut units: Scratch<'a, UnitRoot> = { Scratch::new() };
     for at in 0..CrateGraph::len(list) {
         if !list.member(at) || scoped.map_or(false, |s| !s.allows(at)) {
             continue;
@@ -987,7 +987,7 @@ pub(crate) fn unit_roots_scoped<'n, 'a>(list: &CrateList<'n>, scoped: Option<&cr
         let root = list.root(at);
         let Some(path) = root.strip_prefix("/0/") else { return Err(RunIdsError::UnitRootOutside { krate: CrateGraph::name(list, at), root }) };
         let key = list.key(at);
-        with alloc = alloc {
+        {
             units.push(UnitRoot {
                 root: Name::file(path.as_bytes()),
                 view: crate::engine_body_plan::unit_view(list, at),
@@ -1010,7 +1010,7 @@ fn scoped_prefixes<'a>(from: WalkFrom, units: &[UnitRoot], alloc: Alloc<'a>) -> 
     if from == WalkFrom::Workspace {
         return guard(Set::new(), alloc);
     }
-    with alloc = alloc {
+    {
         let mut prefixes = guard(Set::with_capacity(units.len()), alloc);
         for unit in units {
             prefixes.0.insert(unit.prefix);
@@ -1070,7 +1070,7 @@ fn parts_of(edges: &[Edge], parent: Name) -> impl Iterator<Item = Name> + '_ {
 ///
 /// Sorted, one each, in `alloc`.
 fn views_of_for<'a>(edges: &[Edge], units: &[UnitRoot], from: WalkFrom, alloc: Alloc<'a>) -> Scratch<'a, (Name, [u8; 8])> {
-    with alloc = alloc {
+    {
         let mut asks = Scratch::new();
         if units.is_empty() {
             return asks;
@@ -1152,11 +1152,11 @@ struct FileCutInfo<'a> {
 
 impl<'a> CutCache<'a> {
     fn new(edges: &[Edge], alloc: Alloc<'a>) -> Self {
-        let mut parents: Scratch<'a, (Name, Name)> = with alloc = alloc { Scratch::new() };
+        let mut parents: Scratch<'a, (Name, Name)> = { Scratch::new() };
         for edge in edges.iter().copied() {
             if let Edge::Part { parent, child } = edge {
                 if parent.kind == Kind::FileItems && matches!(child.kind, Kind::BodyCheck | Kind::FileItems) {
-                    with alloc = alloc { parents.push((child, parent)); }
+                    { parents.push((child, parent)); }
                 }
             }
         }
@@ -1180,15 +1180,15 @@ impl<'a> CutCache<'a> {
             return Ok(());
         }
         let alloc = self.alloc;
-        let mut body_places: Scratch<'a, (Name, u32)> = with alloc = alloc { Scratch::new() };
-        let mut file_parts: Scratch<'a, (Name, u32)> = with alloc = alloc { Scratch::new() };
+        let mut body_places: Scratch<'a, (Name, u32)> = { Scratch::new() };
+        let mut file_parts: Scratch<'a, (Name, u32)> = { Scratch::new() };
         let mut cuts: Option<crate::engine_plan_cfg::FileCuts<'a>> = None;
         let known = opener.open_file(file, &mut |seen| {
             match seen {
                 Seen::Part(part) => match part.name.kind {
-                    Kind::BodyCheck => with alloc = alloc { body_places.push((part.name, part.place)); },
+                    Kind::BodyCheck => { body_places.push((part.name, part.place)); },
                     Kind::FileItems if !matches!(part.locate, blaze_drive::Locate::File { edition: blaze_drive::record::DATA_FILE }) => {
-                        with alloc = alloc { file_parts.push((part.name, part.place)); }
+                        { file_parts.push((part.name, part.place)); }
                     }
                     Kind::Units | Kind::FileItems | Kind::Signature
                     | Kind::UnitGraph | Kind::Fetch | Kind::ModuleScope | Kind::Group | Kind::Expansion
@@ -1210,7 +1210,7 @@ impl<'a> CutCache<'a> {
         dedup_sorted(&mut body_places);
         file_parts.sort_unstable();
         dedup_sorted(&mut file_parts);
-        with alloc = alloc { self.files.0.insert(file, FileCutInfo { cuts, body_places, file_parts }); }
+        { self.files.0.insert(file, FileCutInfo { cuts, body_places, file_parts }); }
         Ok(())
     }
 
@@ -1223,10 +1223,10 @@ impl<'a> CutCache<'a> {
         ancestors: &Set<Name, BuildKeyHasher>,
     ) -> Result<bool, O::Error> {
         let mut seen = guard(Set::with_hasher(BuildKeyHasher::default()), self.alloc);
-        let mut stack: Scratch<'a, Name> = with alloc = self.alloc { Scratch::new() };
-        with alloc = self.alloc { stack.push(root); }
+        let mut stack: Scratch<'a, Name> = { let alloc = self.alloc; Scratch::new() };
+        { let alloc = self.alloc; stack.push(root); }
         while let Some(cur) = stack.pop() {
-            let fresh = with alloc = self.alloc { seen.0.insert(cur) };
+            let fresh = { let alloc = self.alloc; seen.0.insert(cur) };
             if !fresh { continue; }
             self.load_with(cur, opener)?;
             let Some(info) = self.files.0.get(&cur) else { continue };
@@ -1240,7 +1240,7 @@ impl<'a> CutCache<'a> {
                 if ancestors.contains(&child)
                     && !info.cuts.as_ref().map_or(false, |c| c.of(place).cuts(test_atom))
                 {
-                    with alloc = self.alloc { stack.push(child); }
+                    { let alloc = self.alloc; stack.push(child); }
                 }
             }
         }
@@ -1256,14 +1256,14 @@ impl<'a> CutCache<'a> {
         if units.is_empty() || check.kind != Kind::BodyCheck {
             return Ok(false);
         }
-        let mut check_parents: Scratch<'a, Name> = with alloc = self.alloc { Scratch::new() };
-        with alloc = self.alloc { check_parents.extend_from_iter(self.parents_of(check)); }
+        let mut check_parents: Scratch<'a, Name> = { let alloc = self.alloc; Scratch::new() };
+        { let alloc = self.alloc; check_parents.extend_from_iter(self.parents_of(check)); }
         if check_parents.is_empty() {
             return Ok(false);
         }
-        let mut body_cuts: Scratch<'a, crate::engine_plan_cfg::Cut> = with alloc = self.alloc { Scratch::new() };
+        let mut body_cuts: Scratch<'a, crate::engine_plan_cfg::Cut> = { let alloc = self.alloc; Scratch::new() };
         let mut ancestors = guard(Set::with_hasher(BuildKeyHasher::default()), self.alloc);
-        let mut queue: Scratch<'a, Name> = with alloc = self.alloc { Scratch::new() };
+        let mut queue: Scratch<'a, Name> = { let alloc = self.alloc; Scratch::new() };
         for file in check_parents.iter().copied() {
             self.load_with(file, opener)?;
             body_cuts.clear();
@@ -1273,7 +1273,7 @@ impl<'a> CutCache<'a> {
                 let from = info.body_places.partition_point(|&(n, _)| n < check);
                 let to = info.body_places.partition_point(|&(n, _)| n <= check);
                 for &(_, place) in info.body_places.get(from..to).unwrap_or(&[]) {
-                    with alloc = self.alloc { body_cuts.push(cuts.of(place)); }
+                    { let alloc = self.alloc; body_cuts.push(cuts.of(place)); }
                 }
             }
             if body_cuts.is_empty() {
@@ -1285,13 +1285,13 @@ impl<'a> CutCache<'a> {
             }
             ancestors.0.clear();
             queue.clear();
-            with alloc = self.alloc { queue.push(file); }
+            { let alloc = self.alloc; queue.push(file); }
             while let Some(cur) = queue.pop() {
-                let fresh = with alloc = self.alloc { ancestors.0.insert(cur) };
+                let fresh = { let alloc = self.alloc; ancestors.0.insert(cur) };
                 if !fresh { continue; }
                 for parent in self.parents_of(cur) {
                     if parent.kind == Kind::FileItems {
-                        with alloc = self.alloc { queue.push(parent); }
+                        { let alloc = self.alloc; queue.push(parent); }
                     }
                 }
             }
@@ -1445,38 +1445,38 @@ pub(crate) fn workspace_of<'a>(cx: &Cx, answer: &mut dyn Answer, tool: Tool, uni
 
 pub(crate) fn workspace_of_scoped<'a>(cx: &Cx, answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], from: WalkFrom, previous: Option<&RunIds<'_>>, alloc: Alloc<'a>) -> Result<Walked<'a>, RunIdsError<'static>> {
     let _cx = cx.span("run ids: the workspace bodies of the answer");
-    let mut edges: Scratch<'a, Edge> = with alloc = alloc { Scratch::new() };
+    let mut edges: Scratch<'a, Edge> = { Scratch::new() };
     let mut visited = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
-    let mut frontier: Scratch<'a, Name> = with alloc = alloc { Scratch::new() };
-    let mut next: Scratch<'a, Name> = with alloc = alloc { Scratch::new() };
-    let mut checks: Scratch<'a, Name> = with alloc = alloc { Scratch::new() };
-    with alloc = alloc {
+    let mut frontier: Scratch<'a, Name> = { Scratch::new() };
+    let mut next: Scratch<'a, Name> = { Scratch::new() };
+    let mut checks: Scratch<'a, Name> = { Scratch::new() };
+    {
         match from {
             WalkFrom::Workspace => frontier.push(Name::units()),
             WalkFrom::UnitRoots => frontier.extend_from_iter(units.iter().map(|unit| unit.root)),
         }
     }
     while !frontier.is_empty() {
-        with alloc = alloc {
+        {
             prepare_frontier(&mut frontier, &mut visited.0, |name| answer.skipped(name));
         }
         if visited.0.len() > MOST_WALKED {
             return Err(RunIdsError::TooManyWalked { most: MOST_WALKED });
         }
         for parent in frontier.iter().copied() {
-            with alloc = alloc { edges.push(Edge::Walked(parent)); }
+            { edges.push(Edge::Walked(parent)); }
             // A record that lists itself as a part is the walked mark again (one row), never a
             // part: a `Units` that named itself would loop, and `visited` already holds it.
             let mut child = |name: Name, edges: &mut Scratch<'a, Edge>| match name.kind {
                 Kind::Units | Kind::FileItems => {
-                    with alloc = alloc {
+                    {
                         edges.push(Edge::of_pair((parent, name)));
                         next.push(name);
                     }
                 }
                 // A head task is a check too: its covers are its ADTs' constructors (the doc).
                 Kind::BodyCheck | Kind::Signature => {
-                    with alloc = alloc {
+                    {
                         edges.push(Edge::of_pair((parent, name)));
                         checks.push(name);
                     }
@@ -1511,8 +1511,8 @@ pub(crate) fn workspace_of_scoped<'a>(cx: &Cx, answer: &mut dyn Answer, tool: To
 
     // Each check's rows: its payload's keys, or `previous`'s rows of it.
     let prefixes = scoped_prefixes(from, units, alloc);
-    let mut bodies: Scratch<'a, WorkspaceBody> = with alloc = alloc { Scratch::new() };
-    let mut facts: Scratch<'a, (ContentId, Checked)> = with alloc = alloc { Scratch::new() };
+    let mut bodies: Scratch<'a, WorkspaceBody> = { Scratch::new() };
+    let mut facts: Scratch<'a, (ContentId, Checked)> = { Scratch::new() };
     let mut carried: Option<Scratch<'a, BodyRow>> = None;
     let mut cut_cache: Option<CutCache<'a>> = None;
     let mut scratch = BodyScratch::new(alloc);
@@ -1525,7 +1525,7 @@ pub(crate) fn workspace_of_scoped<'a>(cx: &Cx, answer: &mut dyn Answer, tool: To
                     // running `blaze test --bin`); skip keys outside the active member units.
                     continue;
                 }
-                with alloc = alloc {
+                {
                     bodies.push(WorkspaceBody { item, check, text: held.text, file: held.file });
                     facts.push((held.key, held.checked));
                 }
@@ -1560,7 +1560,7 @@ pub(crate) fn workspace_of_scoped<'a>(cx: &Cx, answer: &mut dyn Answer, tool: To
         let hi = by_check.partition_point(|row| row.check <= check);
         if let Some(slice) = by_check.get(lo..hi) {
             for row in slice {
-                with alloc = alloc {
+                {
                     bodies.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file });
                     facts.push((row.key, row.checked));
                 }
@@ -1576,7 +1576,7 @@ pub(crate) fn workspace_of_scoped<'a>(cx: &Cx, answer: &mut dyn Answer, tool: To
                 if covered != prefix {
                     return Err(RunIdsError::ViewOfAnotherUnit { check: view, unit: prefix, covered });
                 }
-                with alloc = alloc {
+                {
                     bodies.push(WorkspaceBody { item, check: view, text: held.text, file: held.file });
                     facts.push((held.key, held.checked));
                 }
@@ -1594,7 +1594,7 @@ pub(crate) fn workspace_of_scoped<'a>(cx: &Cx, answer: &mut dyn Answer, tool: To
         let hi = by_check.partition_point(|row| row.check <= view);
         if let Some(slice) = by_check.get(lo..hi) {
             for row in slice {
-                with alloc = alloc {
+                {
                     bodies.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file });
                     facts.push((row.key, row.checked));
                 }
@@ -1621,12 +1621,12 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
 
     let _cx = cx.span("run ids: parallel workspace bodies of the answer");
     let workers = NonZeroU32::new(cx.workers()).unwrap_or(NonZeroU32::MIN);
-    let mut edges: Scratch<'a, Edge> = with alloc = alloc { Scratch::new() };
+    let mut edges: Scratch<'a, Edge> = { Scratch::new() };
     let mut visited = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
-    let mut frontier: Scratch<'a, Name> = with alloc = alloc { Scratch::new() };
-    let mut next: Scratch<'a, Name> = with alloc = alloc { Scratch::new() };
-    let mut checks: Scratch<'a, Name> = with alloc = alloc { Scratch::new() };
-    with alloc = alloc {
+    let mut frontier: Scratch<'a, Name> = { Scratch::new() };
+    let mut next: Scratch<'a, Name> = { Scratch::new() };
+    let mut checks: Scratch<'a, Name> = { Scratch::new() };
+    {
         match from {
             WalkFrom::Workspace => frontier.push(Name::units()),
             WalkFrom::UnitRoots => frontier.extend_from_iter(units.iter().map(|unit| unit.root)),
@@ -1642,7 +1642,7 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
     }
 
     while !frontier.is_empty() {
-        with alloc = alloc {
+        {
             prepare_frontier(&mut frontier, &mut visited.0, |name| answer.skipped(name));
         }
         if visited.0.len() > MOST_WALKED {
@@ -1707,7 +1707,7 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
             )
             .map_err(SyncWalkError::into_run_ids)?;
             for chunk in chunks.iter() {
-                with alloc = alloc {
+                {
                     edges.extend_from_slice(chunk.edges.as_slice());
                     next.extend_from_slice(chunk.next.as_slice());
                     checks.extend_from_slice(chunk.checks.as_slice());
@@ -1715,20 +1715,20 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
             }
         } else {
             for parent in frontier.iter().copied() {
-                with alloc = alloc { edges.push(Edge::Walked(parent)); }
+                { edges.push(Edge::Walked(parent)); }
                 let known = answer
                     .open(parent, &mut |seen| {
                         if let Seen::Part(part) = seen {
                             if !matches!(part.locate, blaze_drive::Locate::File { edition: blaze_drive::record::DATA_FILE }) {
                                 match part.name.kind {
                                     Kind::Units | Kind::FileItems => {
-                                        with alloc = alloc {
+                                        {
                                             edges.push(Edge::of_pair((parent, part.name)));
                                             next.push(part.name);
                                         }
                                     }
                                     Kind::BodyCheck | Kind::Signature => {
-                                        with alloc = alloc {
+                                        {
                                             edges.push(Edge::of_pair((parent, part.name)));
                                             checks.push(part.name);
                                         }
@@ -1765,8 +1765,8 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
     let prefixes = scoped_prefixes(from, units, alloc);
     // Only the immutable table crosses worker boundaries, never its allocator.
     let active = &prefixes.0;
-    let mut bodies: Scratch<'a, WorkspaceBody> = with alloc = alloc { Scratch::with_capacity(checks.len()) };
-    let mut facts: Scratch<'a, (ContentId, Checked)> = with alloc = alloc { Scratch::with_capacity(checks.len()) };
+    let mut bodies: Scratch<'a, WorkspaceBody> = { Scratch::with_capacity(checks.len()) };
+    let mut facts: Scratch<'a, (ContentId, Checked)> = { Scratch::with_capacity(checks.len()) };
     let mut cut_cache: Option<CutCache<'a>> = None;
 
     if workers.get() > 1 && checks.len() >= BODY_PAR_MIN {
@@ -1835,25 +1835,25 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
                 }
             }
             for &(body, key, checked) in chunk.rows.iter() {
-                with alloc = alloc {
+                {
                     bodies.push(body);
                     facts.push((key, checked));
                 }
             }
         }
     } else {
-        let mut covers: Scratch<'a, ItemKey> = with alloc = alloc { Scratch::new() };
+        let mut covers: Scratch<'a, ItemKey> = { Scratch::new() };
         for check in checks.iter().copied() {
             covers.clear();
             if let Some(held) = answer
-                .body(check, tool, &mut |item| with alloc = alloc { covers.push(item) })
+                .body(check, tool, &mut |item| { covers.push(item) })
                 .map_err(SyncWalkError::into_run_ids)?
             {
                 for item in covers.iter().copied() {
                     if from == WalkFrom::UnitRoots && !active.contains(&prefix_of(item)) {
                         continue;
                     }
-                    with alloc = alloc {
+                    {
                         bodies.push(WorkspaceBody { item, check, text: held.text, file: held.file });
                         facts.push((held.key, held.checked));
                     }
@@ -1930,18 +1930,18 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
 
         for chunk in chunks.iter() {
             for &(body, key, checked) in chunk.rows.iter() {
-                with alloc = alloc {
+                {
                     bodies.push(body);
                     facts.push((key, checked));
                 }
             }
         }
     } else {
-        let mut covers: Scratch<'a, ItemKey> = with alloc = alloc { Scratch::new() };
+        let mut covers: Scratch<'a, ItemKey> = { Scratch::new() };
         for (view, prefix) in views.iter().copied() {
             covers.clear();
             if let Some(held) = answer
-                .body(view, tool, &mut |item| with alloc = alloc { covers.push(item) })
+                .body(view, tool, &mut |item| { covers.push(item) })
                 .map_err(SyncWalkError::into_run_ids)?
             {
                 for item in covers.iter().copied() {
@@ -1949,7 +1949,7 @@ pub(crate) fn workspace_of_scoped_sync<'a>(
                     if covered != prefix {
                         return Err(RunIdsError::ViewOfAnotherUnit { check: view, unit: prefix, covered });
                     }
-                    with alloc = alloc {
+                    {
                         bodies.push(WorkspaceBody { item, check: view, text: held.text, file: held.file });
                         facts.push((held.key, held.checked));
                     }
@@ -1985,35 +1985,35 @@ pub(crate) fn workspace_of_delta<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Walked<'a>, RunIdsError<'static>> {
     let _cx = cx.span("run ids: incremental workspace bodies delta");
-    let mut edges: Scratch<'a, Edge> = with alloc = alloc { Scratch::new() };
+    let mut edges: Scratch<'a, Edge> = { Scratch::new() };
     let mut visited = guard(Set::with_hasher(BuildKeyHasher::default()), alloc);
-    let mut frontier: Scratch<'a, Name> = with alloc = alloc { Scratch::new() };
-    let mut next: Scratch<'a, Name> = with alloc = alloc { Scratch::new() };
-    let mut checks: Scratch<'a, Name> = with alloc = alloc { Scratch::new() };
-    with alloc = alloc {
+    let mut frontier: Scratch<'a, Name> = { Scratch::new() };
+    let mut next: Scratch<'a, Name> = { Scratch::new() };
+    let mut checks: Scratch<'a, Name> = { Scratch::new() };
+    {
         match from {
             WalkFrom::Workspace => frontier.push(Name::units()),
             WalkFrom::UnitRoots => frontier.extend_from_iter(units.iter().map(|unit| unit.root)),
         }
     }
     while !frontier.is_empty() {
-        with alloc = alloc {
+        {
             prepare_frontier(&mut frontier, &mut visited.0, |name| answer.skipped(name));
         }
         if visited.0.len() > MOST_WALKED {
             return Err(RunIdsError::TooManyWalked { most: MOST_WALKED });
         }
         for parent in frontier.iter().copied() {
-            with alloc = alloc { edges.push(Edge::Walked(parent)); }
+            { edges.push(Edge::Walked(parent)); }
             let mut child = |name: Name, edges: &mut Scratch<'a, Edge>| match name.kind {
                 Kind::Units | Kind::FileItems => {
-                    with alloc = alloc {
+                    {
                         edges.push(Edge::of_pair((parent, name)));
                         next.push(name);
                     }
                 }
                 Kind::BodyCheck | Kind::Signature => {
-                    with alloc = alloc {
+                    {
                         edges.push(Edge::of_pair((parent, name)));
                         checks.push(name);
                     }
@@ -2053,8 +2053,8 @@ pub(crate) fn workspace_of_delta<'a>(
     let views = views_of_for(&edges, units, from, alloc);
     let same_edges = previous.edges_equal(edges.as_slice());
     let prefixes = scoped_prefixes(from, units, alloc);
-    let mut bodies: Scratch<'a, WorkspaceBody> = with alloc = alloc { Scratch::with_capacity(idx(previous.rows()).min(4096)) };
-    let mut facts: Scratch<'a, (ContentId, Checked)> = with alloc = alloc { Scratch::with_capacity(idx(previous.rows()).min(4096)) };
+    let mut bodies: Scratch<'a, WorkspaceBody> = { Scratch::with_capacity(idx(previous.rows()).min(4096)) };
+    let mut facts: Scratch<'a, (ContentId, Checked)> = { Scratch::with_capacity(idx(previous.rows()).min(4096)) };
     let mut cut_cache: Option<CutCache<'a>> = None;
     let mut scratch = BodyScratch::new(alloc);
 
@@ -2071,7 +2071,7 @@ pub(crate) fn workspace_of_delta<'a>(
                     if from == WalkFrom::UnitRoots && !prefixes.0.contains(&prefix_of(item)) {
                         continue;
                     }
-                    with alloc = alloc {
+                    {
                         bodies.push(WorkspaceBody { item, check, text: held.text, file: held.file });
                         facts.push((held.key, held.checked));
                     }
@@ -2098,7 +2098,7 @@ pub(crate) fn workspace_of_delta<'a>(
                     if covered != prefix {
                         return Err(RunIdsError::ViewOfAnotherUnit { check: view, unit: prefix, covered });
                     }
-                    with alloc = alloc {
+                    {
                         bodies.push(WorkspaceBody { item, check: view, text: held.text, file: held.file });
                         facts.push((held.key, held.checked));
                     }
@@ -2109,7 +2109,7 @@ pub(crate) fn workspace_of_delta<'a>(
             if reuse.unchanged(row.check)
                 && (from != WalkFrom::UnitRoots || prefixes.0.contains(&prefix_of(row.item)))
             {
-                with alloc = alloc {
+                {
                     bodies.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file });
                     facts.push((row.key, row.checked));
                 }
@@ -2120,22 +2120,22 @@ pub(crate) fn workspace_of_delta<'a>(
         // only when BOTH `reuse.unchanged(check)` AND `previous` actually walked that exact check
         // or `(view, prefix)`.
         let prev_edges = previous.all_edges(alloc);
-        let mut prev_plain_checks: Scratch<'a, Name> = with alloc = alloc { Scratch::new() };
+        let mut prev_plain_checks: Scratch<'a, Name> = { Scratch::new() };
         for edge in prev_edges.iter().copied() {
             if let Edge::Part { child, .. } = edge {
                 if matches!(child.kind, Kind::BodyCheck | Kind::Signature) {
-                    with alloc = alloc { prev_plain_checks.push(child); }
+                    { prev_plain_checks.push(child); }
                 }
             }
         }
         prev_plain_checks.sort_unstable();
         dedup_sorted(&mut prev_plain_checks);
         let prev_views = views_of_for(prev_edges.as_slice(), units, from, alloc);
-        let mut reused_checks: Scratch<'a, Name> = with alloc = alloc { Scratch::new() };
+        let mut reused_checks: Scratch<'a, Name> = { Scratch::new() };
 
         for check in checks.iter().copied() {
             if reuse.unchanged(check) && prev_plain_checks.binary_search(&check).is_ok() {
-                with alloc = alloc { reused_checks.push(check); }
+                { reused_checks.push(check); }
                 continue;
             }
             if let Some(held) = answer.body(cx, check, tool, None, &mut scratch)? {
@@ -2143,7 +2143,7 @@ pub(crate) fn workspace_of_delta<'a>(
                     if from == WalkFrom::UnitRoots && !prefixes.0.contains(&prefix_of(item)) {
                         continue;
                     }
-                    with alloc = alloc {
+                    {
                         bodies.push(WorkspaceBody { item, check, text: held.text, file: held.file });
                         facts.push((held.key, held.checked));
                     }
@@ -2162,7 +2162,7 @@ pub(crate) fn workspace_of_delta<'a>(
         }
         for (view, prefix) in views.iter().copied() {
             if reuse.unchanged(view) && prev_views.binary_search(&(view, prefix)).is_ok() {
-                with alloc = alloc { reused_checks.push(view); }
+                { reused_checks.push(view); }
                 continue;
             }
             if let Some(held) = answer.body(cx, view, tool, None, &mut scratch)? {
@@ -2171,7 +2171,7 @@ pub(crate) fn workspace_of_delta<'a>(
                     if covered != prefix {
                         return Err(RunIdsError::ViewOfAnotherUnit { check: view, unit: prefix, covered });
                     }
-                    with alloc = alloc {
+                    {
                         bodies.push(WorkspaceBody { item, check: view, text: held.text, file: held.file });
                         facts.push((held.key, held.checked));
                     }
@@ -2185,7 +2185,7 @@ pub(crate) fn workspace_of_delta<'a>(
                 if reused_checks.binary_search(&row.check).is_ok()
                     && (from != WalkFrom::UnitRoots || prefixes.0.contains(&prefix_of(row.item)))
                 {
-                    with alloc = alloc {
+                    {
                         bodies.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file });
                         facts.push((row.key, row.checked));
                     }
@@ -3725,7 +3725,7 @@ fn partition_into_shards<'a>(
     let workers = NonZeroU32::new(cx.workers()).unwrap_or(NonZeroU32::MIN);
 
     let mut dir: Vec<ShardDirRow, Bump<'a>> = Vec::with_capacity_in(non_empty, bump);
-    let mut verified: Scratch<'a, VerifiedShard<'a>> = with alloc = alloc { Scratch::with_capacity(non_empty) };
+    let mut verified: Scratch<'a, VerifiedShard<'a>> = { Scratch::with_capacity(non_empty) };
     let mut dirty_mask = [0u64; 4];
 
     if workers.get() > 1 && non_empty > 1 {
@@ -3862,19 +3862,19 @@ fn partition_into_shards<'a>(
                 set_bucket_bit(&mut dirty_mask, w.bucket);
             }
             dir.push(w.dir);
-            with alloc = alloc { verified.push(v); }
+            { verified.push(v); }
         }
     } else {
         // Bucketize bodies and edges inline (single worker or <= 1 non-empty shard).
         let mut body_buckets = LinearGuard::new(
-            with alloc = alloc { CapVec::<CapVec<BodyRow>>::with_capacity(SHARD_COUNT) },
+            { CapVec::<CapVec<BodyRow>>::with_capacity(SHARD_COUNT) },
             move |buckets| buckets.drop_with_alloc_elems(alloc),
         );
         let mut edge_buckets = LinearGuard::new(
-            with alloc = alloc { CapVec::<CapVec<Edge>>::with_capacity(SHARD_COUNT) },
+            { CapVec::<CapVec<Edge>>::with_capacity(SHARD_COUNT) },
             move |buckets| buckets.drop_with_alloc_elems(alloc),
         );
-        with alloc = alloc {
+        {
             for b in 0..SHARD_COUNT {
                 body_buckets.push(CapVec::with_capacity(body_counts[b]));
                 edge_buckets.push(CapVec::with_capacity(edge_counts[b]));
@@ -3913,7 +3913,7 @@ fn partition_into_shards<'a>(
                 set_bucket_bit(&mut dirty_mask, bucket);
             }
             dir.push(d);
-            with alloc = alloc { verified.push(v); }
+            { verified.push(v); }
         }
     }
 
@@ -4280,10 +4280,10 @@ impl<'a> RunIds<'a> {
             if roots_unchanged {
                 let mut intersecting = [false; SHARD_COUNT];
                 let mut tree_changed = false;
-                let mut changed_plain: Scratch<'a, Name> = with alloc = alloc { Scratch::new() };
-                let mut changed_views: Scratch<'a, (Name, [u8; 8])> = with alloc = alloc { Scratch::new() };
+                let mut changed_plain: Scratch<'a, Name> = { Scratch::new() };
+                let mut changed_views: Scratch<'a, (Name, [u8; 8])> = { Scratch::new() };
                 let mut views_by_prefix = None;
-                let index_views = || with alloc = alloc {
+                let index_views = || {
                     let mut index = Scratch::with_capacity(units.len());
                     index.extend_from_iter(units.iter().map(|unit| (unit.prefix, unit.view)));
                     index.sort_unstable();
@@ -4310,7 +4310,7 @@ impl<'a> RunIds<'a> {
                             }
                             Edge::Part { child, .. } => {
                                 if matches!(child.kind, Kind::BodyCheck | Kind::Signature) && !reuse.unchanged(child) {
-                                    with alloc = alloc { changed_plain.push(child); }
+                                    { changed_plain.push(child); }
                                 }
                                 // A formerly empty view has no body row in the old shard.
                                 // Probe its derived name too, even when the base is unchanged.
@@ -4318,7 +4318,7 @@ impl<'a> RunIds<'a> {
                                     for u in units {
                                         let v = at_view(child, UnitView::At(u.view));
                                         if !reuse.unchanged(v) {
-                                            with alloc = alloc { changed_views.push((v, u.prefix)); }
+                                            { changed_views.push((v, u.prefix)); }
                                         }
                                     }
                                 }
@@ -4340,9 +4340,9 @@ impl<'a> RunIds<'a> {
                             let end = index.partition_point(|&(prefix, _)| prefix <= pref);
                             if index[start..end].iter().any(|&(_, view)| at_view(chk, UnitView::At(view)) != chk) {
                                 // `chk` may be a plain check or view check; deduplicate cleanly below.
-                                with alloc = alloc { changed_views.push((chk, pref)); }
+                                { changed_views.push((chk, pref)); }
                             }
-                            with alloc = alloc { changed_plain.push(chk); }
+                            { changed_plain.push(chk); }
                         }
                     }
                 }
@@ -4360,7 +4360,7 @@ impl<'a> RunIds<'a> {
                     // Remove any view entries that are actually plain checks (not view-qualified),
                     // and avoid querying the same check twice: check whether each `chk` is a plain
                     // edge child in the intersecting buckets.
-                    let mut plain_edge_checks: Scratch<'a, Name> = with alloc = alloc { Scratch::new() };
+                    let mut plain_edge_checks: Scratch<'a, Name> = { Scratch::new() };
                     for (slot_idx, dir) in previous.shards.dir().iter().enumerate() {
                         if !intersecting[usize::from(dir.bucket)] {
                             continue;
@@ -4369,7 +4369,7 @@ impl<'a> RunIds<'a> {
                         for (at, e_bytes) in shard.edges.chunks_exact(EDGE).enumerate() {
                             if let Edge::Part { child, .. } = edge(e_bytes, at).map_err(RunIdsError::Table)? {
                                 if matches!(child.kind, Kind::BodyCheck | Kind::Signature) {
-                                    with alloc = alloc { plain_edge_checks.push(child); }
+                                    { plain_edge_checks.push(child); }
                                 }
                             }
                         }
@@ -4377,16 +4377,16 @@ impl<'a> RunIds<'a> {
                     plain_edge_checks.sort_unstable();
                     dedup_sorted(&mut plain_edge_checks);
 
-                    let mut pure_plain: Scratch<'a, Name> = with alloc = alloc { Scratch::new() };
-                    let mut pure_views: Scratch<'a, (Name, [u8; 8])> = with alloc = alloc { Scratch::new() };
+                    let mut pure_plain: Scratch<'a, Name> = { Scratch::new() };
+                    let mut pure_views: Scratch<'a, (Name, [u8; 8])> = { Scratch::new() };
                     for &chk in changed_plain.iter() {
                         if plain_edge_checks.binary_search(&chk).is_ok() {
-                            with alloc = alloc { pure_plain.push(chk); }
+                            { pure_plain.push(chk); }
                         }
                     }
                     for &(chk, pref) in changed_views.iter() {
                         if plain_edge_checks.binary_search(&chk).is_err() {
-                            with alloc = alloc { pure_views.push((chk, pref)); }
+                            { pure_views.push((chk, pref)); }
                         }
                     }
                     pure_views.sort_unstable();
@@ -4396,11 +4396,11 @@ impl<'a> RunIds<'a> {
                     let mut scratch = BodyScratch::new(alloc);
                     let mut cut_cache: Option<CutCache<'a>> = None;
                     let mut new_rows_by_bucket = LinearGuard::new(
-                        with alloc = alloc { CapVec::<CapVec<BodyRow>>::with_capacity(SHARD_COUNT) },
+                        { CapVec::<CapVec<BodyRow>>::with_capacity(SHARD_COUNT) },
                         move |buckets| buckets.drop_with_alloc_elems(alloc),
                     );
                     for _ in 0..SHARD_COUNT {
-                        with alloc = alloc { new_rows_by_bucket.push(CapVec::new()); }
+                        { new_rows_by_bucket.push(CapVec::new()); }
                     }
                     let mut affected_buckets = [false; SHARD_COUNT];
 
@@ -4420,7 +4420,7 @@ impl<'a> RunIds<'a> {
                                 }
                                 let b = usize::from(body_bucket(item));
                                 affected_buckets[b] = true;
-                                with alloc = alloc { new_rows_by_bucket[b].push(BodyRow { item, key: held.key, checked: held.checked, check: chk, text: held.text, file: held.file }); }
+                                { new_rows_by_bucket[b].push(BodyRow { item, key: held.key, checked: held.checked, check: chk, text: held.text, file: held.file }); }
                             }
                             continue;
                         }
@@ -4452,7 +4452,7 @@ impl<'a> RunIds<'a> {
                                 }
                                 let b = usize::from(body_bucket(item));
                                 affected_buckets[b] = true;
-                                with alloc = alloc { new_rows_by_bucket[b].push(BodyRow { item, key: held.key, checked: held.checked, check: view, text: held.text, file: held.file }); }
+                                { new_rows_by_bucket[b].push(BodyRow { item, key: held.key, checked: held.checked, check: view, text: held.text, file: held.file }); }
                             }
                         }
                     }
@@ -4477,8 +4477,8 @@ impl<'a> RunIds<'a> {
                     crate_digests.extend_from_slice(previous.crate_digests);
 
                     let mut new_dir: Vec<ShardDirRow, Bump<'a>> = Vec::new_in(bump);
-                    let mut pre_verified: Scratch<'a, Option<VerifiedShard<'a>>> = with alloc = alloc { Scratch::new() };
-                    let mut mem_slices: Scratch<'a, &'a [u8]> = with alloc = alloc { Scratch::new() };
+                    let mut pre_verified: Scratch<'a, Option<VerifiedShard<'a>>> = { Scratch::new() };
+                    let mut mem_slices: Scratch<'a, &'a [u8]> = { Scratch::new() };
                     let mut dirty_mask = [0u64; 4];
                     let mut total_bodies: u64 = 0;
                     let mut total_edges: u64 = 0;
@@ -4492,7 +4492,7 @@ impl<'a> RunIds<'a> {
                                 total_edges = total_edges.saturating_add(u64::from(d.edge_count));
                                 new_dir.push(d);
                                 if snapshot.is_some() {
-                                    with alloc = alloc { pre_verified.push(None); }
+                                    { pre_verified.push(None); }
                                 } else {
                                     // No external snapshot provided: copy raw shard bytes into `bump` (no re-encoding).
                                     let prev_slot = previous.shards.slot_index(d.bucket)
@@ -4500,7 +4500,7 @@ impl<'a> RunIds<'a> {
                                     let shard = previous.shards.mount_slot(prev_slot).map_err(RunIdsError::Table)?;
                                     let copied: &'a [u8] = bump.alloc_slice_copy(shard.raw);
                                     let v = verify_shard(copied, &d).map_err(RunIdsError::Table)?;
-                                    with alloc = alloc {
+                                    {
                                         pre_verified.push(Some(v));
                                         mem_slices.push(copied);
                                     }
@@ -4510,14 +4510,14 @@ impl<'a> RunIds<'a> {
                         }
 
                         // DIRTY BUCKET: merge standing rows of `previous` with newly queried rows.
-                        let mut merged_bodies: Scratch<'a, BodyRow> = with alloc = alloc { Scratch::new() };
-                        let mut kept_edges: Scratch<'a, Edge> = with alloc = alloc { Scratch::new() };
+                        let mut merged_bodies: Scratch<'a, BodyRow> = { Scratch::new() };
+                        let mut kept_edges: Scratch<'a, Edge> = { Scratch::new() };
                         if let Some(prev_slot) = previous.shards.slot_index(bucket) {
                             let shard = previous.shards.mount_slot(prev_slot).map_err(RunIdsError::Table)?;
                             for (at, row_bytes) in shard.bodies.chunks_exact(BODY_ROW).enumerate() {
                                 let row = decode_body(row_bytes, at).map_err(RunIdsError::Table)?;
                                 if reuse.unchanged(row.check) {
-                                    with alloc = alloc { merged_bodies.push(row); }
+                                    { merged_bodies.push(row); }
                                 } else {
                                     let pref = prefix_of(row.item);
                                     if let Ok(at) = crate_digests.binary_search_by_key(&pref, |r| r.prefix) {
@@ -4526,11 +4526,11 @@ impl<'a> RunIds<'a> {
                                 }
                             }
                             for (at, e_bytes) in shard.edges.chunks_exact(EDGE).enumerate() {
-                                with alloc = alloc { kept_edges.push(edge(e_bytes, at).map_err(RunIdsError::Table)?); }
+                                { kept_edges.push(edge(e_bytes, at).map_err(RunIdsError::Table)?); }
                             }
                         }
                         for &row in new_rows_by_bucket[b].iter() {
-                            with alloc = alloc { merged_bodies.push(row); }
+                            { merged_bodies.push(row); }
                         }
                         merged_bodies.sort_unstable_by_key(|r| r.item);
                         if let Some(pair) = merged_bodies.windows(2).find(|p| p[0].item == p[1].item) {
@@ -4557,9 +4557,9 @@ impl<'a> RunIds<'a> {
                         total_bodies = total_bodies.saturating_add(u64::from(d.body_count));
                         total_edges = total_edges.saturating_add(u64::from(d.edge_count));
                         new_dir.push(d);
-                        with alloc = alloc { pre_verified.push(Some(v)); }
+                        { pre_verified.push(Some(v)); }
                         if snapshot.is_none() {
-                            with alloc = alloc { mem_slices.push(v.raw); }
+                            { mem_slices.push(v.raw); }
                         }
                     }
 
@@ -4672,8 +4672,8 @@ impl<'a> RunIds<'a> {
         // The cap, before any row is made (rule 18): the crate with the most rows is named.
         let max_bodies = usize::try_from(most.bodies).unwrap_or(usize::MAX);
         if workspace.len() > max_bodies {
-            let mut per: Scratch<'a, usize> = with alloc = alloc { Scratch::with_capacity(rows.len()) };
-            with alloc = alloc { per.resize(rows.len(), 0); }
+            let mut per: Scratch<'a, usize> = { Scratch::with_capacity(rows.len()) };
+            { per.resize(rows.len(), 0); }
             for body in workspace {
                 if let Ok(at) = rows.binary_search_by_key(&prefix_of(body.item), |row| row.prefix) {
                     if let Some(slot) = per.get_mut(at) {
@@ -4687,7 +4687,7 @@ impl<'a> RunIds<'a> {
         }
 
         let tool = tools[Kind::BodyCheck.index()];
-        let mut bodies: Scratch<'a, BodyRow> = with alloc = alloc { Scratch::with_capacity(workspace.len()) };
+        let mut bodies: Scratch<'a, BodyRow> = { Scratch::with_capacity(workspace.len()) };
         if let Some(pre) = resolved {
             for (body, &(key, checked)) in workspace.iter().zip(pre.iter()) {
                 let item = body.item;
@@ -4698,7 +4698,7 @@ impl<'a> RunIds<'a> {
                 if !matches!(body.check.kind, Kind::BodyCheck | Kind::Signature) {
                     return Err(RunIdsError::NotABodyCheck { item, name: body.check });
                 }
-                with alloc = alloc { bodies.push(BodyRow { item, key, checked, check: body.check, text: body.text, file: body.file }); }
+                { bodies.push(BodyRow { item, key, checked, check: body.check, text: body.text, file: body.file }); }
             }
         } else {
             let mut scratch = BodyScratch::new(alloc);
@@ -4721,11 +4721,11 @@ impl<'a> RunIds<'a> {
                 };
                 if let (Checked::Absent(Missing::NotToday { .. }), Some(previous)) = (checked, previous) {
                     if let Some(row) = previous.body(item) {
-                        with alloc = alloc { bodies.push(BodyRow { item, key: row.key, checked: row.checked, check: body.check, text: body.text, file: body.file }); }
+                        { bodies.push(BodyRow { item, key: row.key, checked: row.checked, check: body.check, text: body.text, file: body.file }); }
                         continue;
                     }
                 }
-                with alloc = alloc { bodies.push(BodyRow { item, key, checked, check: body.check, text: body.text, file: body.file }); }
+                { bodies.push(BodyRow { item, key, checked, check: body.check, text: body.text, file: body.file }); }
             }
         }
         bodies.sort_unstable_by_key(|row| row.item);
@@ -4733,8 +4733,8 @@ impl<'a> RunIds<'a> {
             return Err(RunIdsError::TwoRows { item: pair[0].item });
         }
 
-        let mut tree: Scratch<'a, Edge> = with alloc = alloc { Scratch::with_capacity(edges.len()) };
-        with alloc = alloc { tree.extend_from_slice(edges); }
+        let mut tree: Scratch<'a, Edge> = { Scratch::with_capacity(edges.len()) };
+        { tree.extend_from_slice(edges); }
         tree.sort_unstable();
         dedup_sorted(&mut tree);
 
@@ -4917,8 +4917,8 @@ impl<'a> RunIds<'a> {
         } else {
             self.manifest_bytes()
         };
-        let mut out: Scratch<'b, u8> = with alloc = alloc { Scratch::with_capacity(usize::try_from(cap.min(1 << 20)).unwrap_or(0)) };
-        with alloc = alloc {
+        let mut out: Scratch<'b, u8> = { Scratch::with_capacity(usize::try_from(cap.min(1 << 20)).unwrap_or(0)) };
+        {
             out.extend_from_slice(&TABLE_MAGIC);
             out.extend_from_slice(&TABLE_VERSION.to_le_bytes());
             // Constructors and the manifest reader bound each count by MOST_ROWS.
@@ -4968,7 +4968,7 @@ impl<'a> RunIds<'a> {
                 .shards
                 .mount_slot(slot_idx)
                 .unwrap_or_else(|e| panic!("RunIds::write could not mount shard {slot_idx}: {e}"));
-            with alloc = alloc { out.extend_from_slice(shard.raw); }
+            { out.extend_from_slice(shard.raw); }
         }
         out
     }
@@ -4984,12 +4984,12 @@ impl<'a> RunIds<'a> {
             return Err(TableError::ExternalShardsNeedSnapshot);
         }
         let alloc = bump.alloc();
-        let mut verified: Scratch<'a, VerifiedShard<'a>> = with alloc = alloc { Scratch::with_capacity(parsed.dir.len()) };
+        let mut verified: Scratch<'a, VerifiedShard<'a>> = { Scratch::with_capacity(parsed.dir.len()) };
         let mut offset = 0usize;
         for dir in parsed.dir {
             let end = offset.saturating_add(idx(dir.byte_len));
             let raw = parsed.trailing.get(offset..end).ok_or(TableError::Size { expected: end.widen_to::<u64>(), found: parsed.trailing.len() })?;
-            with alloc = alloc { verified.push(verify_shard(raw, dir)?); }
+            { verified.push(verify_shard(raw, dir)?); }
             offset = end;
         }
         let shards = build_in_memory_shard_table(parsed.dir, verified.as_slice(), bump)?;
@@ -5125,8 +5125,8 @@ impl<'a> RunIds<'a> {
 
     /// Materializes every walked-tree edge across all shards, sorted ascending.
     fn all_edges<'b>(&self, alloc: Alloc<'b>) -> Scratch<'b, Edge> {
-        let mut out: Scratch<'b, Edge> = with alloc = alloc { Scratch::with_capacity(idx(self.total_edges).min(4096)) };
-        self.shards.for_each_edge(&mut |e| with alloc = alloc { out.push(e) });
+        let mut out: Scratch<'b, Edge> = { Scratch::with_capacity(idx(self.total_edges).min(4096)) };
+        self.shards.for_each_edge(&mut |e| { out.push(e) });
         out.sort_unstable();
         out
     }
@@ -5143,9 +5143,9 @@ impl<'a> RunIds<'a> {
     /// Every workspace body row as the [`WorkspaceBody`] it was made from, sorted by `item`, in `alloc`.
     #[cfg(test)]
     pub(crate) fn workspace_rows<'b>(&self, alloc: Alloc<'b>) -> Scratch<'b, WorkspaceBody> {
-        let mut rows: Scratch<'b, WorkspaceBody> = with alloc = alloc { Scratch::with_capacity(idx(self.total_bodies)) };
+        let mut rows: Scratch<'b, WorkspaceBody> = { Scratch::with_capacity(idx(self.total_bodies)) };
         self.for_each_body_row(|row| {
-            with alloc = alloc { rows.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file }); }
+            { rows.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file }); }
         });
         rows.sort_unstable_by_key(|r| r.item);
         rows
@@ -5159,7 +5159,7 @@ impl<'a> RunIds<'a> {
         alloc: Alloc<'b>,
     ) -> Result<Scratch<'b, WorkspaceBody>, TableError> {
         let changed = oracle.changed_page_mask().filter(|(bits, _)| self.page_bits == *bits && other.page_bits == *bits);
-        let mut rows = with alloc = alloc { Scratch::new() };
+        let mut rows = { Scratch::new() };
         for (slot, dir) in self.shards.dir().iter().enumerate() {
             if let Some((_, changed)) = changed {
                 if other.shards.dir_row(dir.bucket).map_or(false, |prior| prior.key == dir.key) && dir.page_mask.iter().zip(changed).all(|(&pages, edited)| pages & edited == 0) {
@@ -5169,7 +5169,7 @@ impl<'a> RunIds<'a> {
             let shard = self.shards.mount_slot(slot)?;
             for (at, bytes) in shard.bodies.chunks_exact(BODY_ROW).enumerate() {
                 let row = decode_body(bytes, at)?;
-                with alloc = alloc { rows.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file }); }
+                { rows.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file }); }
             }
         }
         rows.sort_unstable_by_key(|row| row.item.0);
@@ -5182,8 +5182,8 @@ impl<'a> RunIds<'a> {
 
     /// Every workspace body row with its key and verdict, sorted by `item`, in `alloc`.
     fn body_rows<'b>(&self, alloc: Alloc<'b>) -> Scratch<'b, BodyRow> {
-        let mut rows: Scratch<'b, BodyRow> = with alloc = alloc { Scratch::with_capacity(idx(self.total_bodies).min(4096)) };
-        self.for_each_body_row(|row| with alloc = alloc { rows.push(row) });
+        let mut rows: Scratch<'b, BodyRow> = { Scratch::with_capacity(idx(self.total_bodies).min(4096)) };
+        self.for_each_body_row(|row| { rows.push(row) });
         rows.sort_unstable_by_key(|r| r.item);
         rows
     }
@@ -5194,9 +5194,9 @@ impl<'a> RunIds<'a> {
     pub(crate) fn put(&self, cx: &Cx, store: &mut dyn Store<'_>, cert: Key, tools: &[Tool; blaze_drive::key::KINDS], scratch: Alloc<'_>) -> Result<(), RunIdsError<'static>> {
         let _cx = cx.span("run ids: write sharded body id table");
         let dir_rows = self.shards.dir();
-        let mut shard_keys: Scratch<'_, Key> = with alloc = scratch { Scratch::with_capacity(dir_rows.len()) };
+        let mut shard_keys: Scratch<'_, Key> = { let alloc = scratch; Scratch::with_capacity(dir_rows.len()) };
         for (slot_idx, dir) in dir_rows.iter().enumerate() {
-            with alloc = scratch { shard_keys.push(dir.key); }
+            { let alloc = scratch; shard_keys.push(dir.key); }
             if bucket_bit_set(self.dirty_mask, dir.bucket) {
                 let shard = self.shards.mount_slot(slot_idx).map_err(RunIdsError::Table)?;
                 store.put(cx, dir.key, shard.raw).map_err(|why| RunIdsError::TableStore { cert, why })?;
@@ -5454,11 +5454,11 @@ fn build_crate_rows<'n, 'a, C: CrateTable<'n> + ?Sized>(
             }
         });
     let (digests, locked_reads_checkout) = if reuse_locked {
-        (with alloc = alloc { Scratch::new() }, false)
+        ({ Scratch::new() }, false)
     } else {
         locked_digests(crates, toolchain, scoped, answer, alloc)?
     };
-    let mut rows: Scratch<'a, CrateRow> = with alloc = alloc { Scratch::with_capacity(n) };
+    let mut rows: Scratch<'a, CrateRow> = { Scratch::with_capacity(n) };
     for at in 0..n {
         if scoped.map_or(false, |s| !s.allows(at)) {
             continue;
@@ -5507,7 +5507,7 @@ fn build_crate_rows<'n, 'a, C: CrateTable<'n> + ?Sized>(
             }
             Place::Unplaced { why } => return Err(RunIdsError::Unplaced { krate: crates.name(at), why }),
         };
-        with alloc = alloc { rows.push(CrateRow { prefix: key.prefix(), key, grain }); }
+        { rows.push(CrateRow { prefix: key.prefix(), key, grain }); }
     }
     rows.sort_unstable_by_key(|row| row.prefix);
     if let Some(pair) = rows.windows(2).find(|pair| pair[0].prefix == pair[1].prefix) {
@@ -5570,14 +5570,14 @@ fn locked_digests<'n, 'a, C: CrateTable<'n> + ?Sized>(
     const OPEN: u8 = 1;
     const DONE: u8 = 2;
     let n = crates.len();
-    let mut digests: Scratch<'a, [u8; 32]> = with alloc = alloc { Scratch::with_capacity(n) };
-    with alloc = alloc { digests.resize(n, ABSENT.0); }
-    let mut state: Scratch<'a, u8> = with alloc = alloc { Scratch::with_capacity(n) };
-    with alloc = alloc { state.resize(n, UNSEEN); }
-    let mut deps: Scratch<'a, usize> = with alloc = alloc { Scratch::new() };
+    let mut digests: Scratch<'a, [u8; 32]> = { Scratch::with_capacity(n) };
+    { digests.resize(n, ABSENT.0); }
+    let mut state: Scratch<'a, u8> = { Scratch::with_capacity(n) };
+    { state.resize(n, UNSEEN); }
+    let mut deps: Scratch<'a, usize> = { Scratch::new() };
     let mut reads_checkout = false;
     // (row, nearest locked/checkout-dep requester for errors, its dependencies pushed)
-    let mut stack: Scratch<'a, (usize, usize, bool)> = with alloc = alloc { Scratch::new() };
+    let mut stack: Scratch<'a, (usize, usize, bool)> = { Scratch::new() };
     for root in 0..n {
         if scoped.map_or(false, |s| !s.allows(root))
             || !matches!(crates.place(root), Place::Fetched { .. } | Place::CheckoutDep)
@@ -5585,7 +5585,7 @@ fn locked_digests<'n, 'a, C: CrateTable<'n> + ?Sized>(
         {
             continue;
         }
-        with alloc = alloc { stack.push((root, root, false)); }
+        { stack.push((root, root, false)); }
         while let Some((at, requester, expanded)) = stack.pop() {
             let Some(&at_state) = state.get(at) else {
                 continue;
@@ -5602,7 +5602,7 @@ fn locked_digests<'n, 'a, C: CrateTable<'n> + ?Sized>(
                 continue;
             }
             deps.clear();
-            crates.each_dep(at, &mut |dep| with alloc = alloc { deps.push(dep) });
+            crates.each_dep(at, &mut |dep| { deps.push(dep) });
             if !expanded {
                 if at_state == OPEN {
                     return Err(RunIdsError::Cycle { krate: crates.name(at) });
@@ -5632,7 +5632,7 @@ fn locked_digests<'n, 'a, C: CrateTable<'n> + ?Sized>(
                 if let Some(slot) = state.get_mut(at) {
                     *slot = OPEN;
                 }
-                with alloc = alloc { stack.push((at, requester, true)); }
+                { stack.push((at, requester, true)); }
                 let dep_requester = if matches!(place, Place::Fetched { .. } | Place::CheckoutDep) {
                     at
                 } else {
@@ -5656,7 +5656,7 @@ fn locked_digests<'n, 'a, C: CrateTable<'n> + ?Sized>(
                             return Err(RunIdsError::Cycle { krate: crates.name(dep) });
                         }
                         Place::Fetched { .. } | Place::CheckoutDep | Place::Checkout if dep_state == UNSEEN => {
-                            with alloc = alloc { stack.push((dep, dep_requester, false)); }
+                            { stack.push((dep, dep_requester, false)); }
                         }
                         Place::Fetched { .. } | Place::CheckoutDep | Place::Checkout => {}
                     }
@@ -5881,25 +5881,25 @@ mod delta_tests {
         }
 
         fn set_tree(&mut self, name: Name, parts: &[blaze_drive::Part], alloc: Alloc<'a>) {
-            let mut list = with alloc = alloc { Scratch::with_capacity(parts.len()) };
-            with alloc = alloc { list.extend_from_slice(parts); }
+            let mut list = { Scratch::with_capacity(parts.len()) };
+            { list.extend_from_slice(parts); }
             if let Some(entry) = self.trees.iter_mut().find(|entry| entry.name == name) {
                 entry.parts = list;
             } else {
                 let owner = self.trees.get().1;
-                with alloc = owner { self.trees.push(TreeEntry { name, parts: list }); }
+                { let alloc = owner; self.trees.push(TreeEntry { name, parts: list }); }
             }
         }
 
         fn set_check(&mut self, name: Name, facts: BodyFacts, covers: &[ItemKey], alloc: Alloc<'a>) {
-            let mut list = with alloc = alloc { Scratch::with_capacity(covers.len()) };
-            with alloc = alloc { list.extend_from_slice(covers); }
+            let mut list = { Scratch::with_capacity(covers.len()) };
+            { list.extend_from_slice(covers); }
             if let Some(entry) = self.checks.iter_mut().find(|entry| entry.name == name) {
                 entry.facts = facts;
                 entry.covers = list;
             } else {
                 let owner = self.checks.get().1;
-                with alloc = owner { self.checks.push(CheckEntry { name, facts, covers: list }); }
+                { let alloc = owner; self.checks.push(CheckEntry { name, facts, covers: list }); }
             }
         }
 
@@ -5914,7 +5914,7 @@ mod delta_tests {
                 *slot = out;
             } else {
                 let owner = self.outs.get().1;
-                with alloc = owner { self.outs.push((name, out)); }
+                { let alloc = owner; self.outs.push((name, out)); }
             }
         }
     }
@@ -6089,7 +6089,7 @@ mod delta_tests {
 
         // 3. `PLACE_SKIPPED` toggle on `b_extra`: `b_extra`'s body must disappear from delta too.
         let owner = ans.skipped.get().1;
-        with alloc = owner { ans.skipped.push(b_extra); }
+        { let alloc = owner; ans.skipped.push(b_extra); }
         let changed3 = [b_extra];
         let oracle3 = ChangedList(&changed3);
         let Ok(delta_walk3) = workspace_of_delta(&cx, &mut ans, body_tool, &units, WalkFrom::Workspace, &delta_ids2, &oracle3, alloc) else { panic!("delta walk 3") };
@@ -6345,7 +6345,7 @@ mod delta_tests {
         let chk_b = Name::new(Kind::BodyCheck, ContentId([0x22; 32]));
         let chk_s = Name::new(Kind::BodyCheck, ContentId([0x33; 32]));
 
-        let mut edges: Scratch<'_, Edge> = with alloc = alloc { Scratch::new() };
+        let mut edges: Scratch<'_, Edge> = { Scratch::new() };
         for e in [
             Edge::Walked(a_lib),
             Edge::Part { parent: a_lib, child: chk_a },
@@ -6356,7 +6356,7 @@ mod delta_tests {
             Edge::Walked(shared),
             Edge::Part { parent: shared, child: chk_s },
         ] {
-            with alloc = alloc { edges.push(e); }
+            { edges.push(e); }
         }
         edges.sort_unstable();
 
@@ -6477,13 +6477,13 @@ mod delta_tests {
         add_tree(&mut serial_ans, &mut sync_ans, pkg_a, &[part(a_lib, rust)]);
         add_tree(&mut serial_ans, &mut sync_ans, pkg_b, &[part(b_lib, rust)]);
 
-        let mut a_parts: Scratch<'_, blaze_drive::Part> = with alloc = alloc { Scratch::new() };
-        let mut b_parts: Scratch<'_, blaze_drive::Part> = with alloc = alloc { Scratch::new() };
+        let mut a_parts: Scratch<'_, blaze_drive::Part> = { Scratch::new() };
+        let mut b_parts: Scratch<'_, blaze_drive::Part> = { Scratch::new() };
         for i in 0u8..48 {
             let mut sub_a = [0x10u8; 32];
             sub_a[0] = i;
             let chk_a = Name::new(Kind::BodyCheck, ContentId(sub_a));
-            with alloc = alloc { a_parts.push(part(chk_a, src)); }
+            { a_parts.push(part(chk_a, src)); }
             add_check(
                 &mut serial_ans,
                 &mut sync_ans,
@@ -6503,7 +6503,7 @@ mod delta_tests {
             let mut sub_b = [0x20u8; 32];
             sub_b[0] = i;
             let chk_b = Name::new(Kind::BodyCheck, ContentId(sub_b));
-            with alloc = alloc { b_parts.push(part(chk_b, src)); }
+            { b_parts.push(part(chk_b, src)); }
             add_check(
                 &mut serial_ans,
                 &mut sync_ans,
@@ -6722,9 +6722,9 @@ mod delta_tests {
         let mut ans_d1 = CoarseAnswer { digests: &d_only_after };
         let alloc = blaze_own::testing::heap().alloc();
         let empty_walk = Walked {
-            bodies: with alloc = alloc { Scratch::new() },
-            edges: with alloc = alloc { Scratch::new() },
-            facts: with alloc = alloc { Scratch::new() },
+            bodies: { Scratch::new() },
+            edges: { Scratch::new() },
+            facts: { Scratch::new() },
         };
         let Ok(prev_ids) = RunIds::from_walked(&cx, toolchain, &direct_crates, None, &tools, &empty_walk, &mut ans_d0, None, Most::USUAL, blaze_own::testing::bump()) else {
             panic!("direct baseline");

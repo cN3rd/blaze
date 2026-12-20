@@ -206,7 +206,7 @@ fn sealed_positions_reuse_storage_and_resolve_each_adjacent_site_once() {
 
     let alloc = blaze_own::testing::heap().alloc();
     let mut record = Emitted::new_in(alloc);
-    with alloc = alloc {
+    {
         record.code.extend_from_slice(&[0x90, 0x90, 0x90, 0xb8, 0, 0, 0, 0, 0xc3]);
         record.relro.resize(8, 0);
         record.position_slots.push(PositionRow {
@@ -577,7 +577,7 @@ pub fn export_records_par_into_sink_with_slots_and_link_mode<'a, R: ExportRunner
     runner: &R,
 ) -> Result<Result<(Exported, ExportLinkTimes, Option<SlotTable<'a>>), ExportError>, S::Error>
 where S::Error: Send {
-    with alloc = alloc {
+    {
         match export_records_par_inner(
             program, sections, None, platform, link_mode, incremental, &mut ContiguousSink(sink), true, runner, NoPlant,
         ) {
@@ -614,7 +614,7 @@ pub fn export_records_par_into_slices_with_slots_and_link_mode<'a, R: ExportRunn
     alloc: Alloc<'a>,
     runner: &R,
 ) -> Result<Result<(Exported, ExportLinkTimes, Option<SlotTable<'a>>), ExportError>, S::Error> {
-    with alloc = alloc {
+    {
         match export_records_par_inner(
             program, sections, None, platform, link_mode, incremental, &mut OffsetSink(sink), true, runner, NoPlant,
         ) {
@@ -741,7 +741,7 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
         return Err(ExportError::TlsEnderNotPlaced { ender: tls.ender }.into());
     }
     let start = LinearGuard::new(start_with_mode(program.entry, program.tls, platform, link_mode)?, move |s| {
-        with alloc = alloc { s.free() }
+        { s.free() }
     });
     let pinned_exports = LinearGuard::new(
         sorted_export_symbols(program.exports, &[])?, move |v| v.drop_with(alloc),
@@ -840,8 +840,8 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
         runner,
         &mut times,
     )?;
-    let laid = LinearGuard::new(laid, move |laid| with alloc = alloc { laid.free() });
-    let text_plan = LinearGuard::new(text_plan, move |p| with alloc = alloc { p.free() });
+    let laid = LinearGuard::new(laid, move |laid| { laid.free() });
+    let text_plan = LinearGuard::new(text_plan, move |p| { p.free() });
     let debug_bytes = if let Some(info) = debug_lines {
         let image_base = match platform {
             Platform::MacosArm64 => macho::BASE,
@@ -898,7 +898,7 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
                 Some((image, libraries)) => Some(native_merge::merge(&laid, image, program.exports, libraries).map_err(ExportError::Native)?),
             }, move |merged| {
                 if let Some(merged) = merged {
-                    with alloc = alloc { merged.free() }
+                    { merged.free() }
                 }
             });
             #[cfg(feature = "native")]
@@ -913,7 +913,7 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
             let t_eh = runner.now_ns();
             let eh = LinearGuard::new(
                 eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?,
-                move |eh| with alloc = alloc { eh.free() },
+                move |eh| { eh.free() },
             );
             times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
             let bound = count_bound_imports(
@@ -967,7 +967,7 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
                 Some((image, libraries)) => Some(native_merge::merge_elf(&laid, image, program.exports, libraries).map_err(ExportError::Native)?),
             }, move |merged| {
                 if let Some(merged) = merged {
-                    with alloc = alloc { merged.free() }
+                    { merged.free() }
                 }
             });
             #[cfg(feature = "native")]
@@ -982,7 +982,7 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
             let t_eh = runner.now_ns();
             let eh = LinearGuard::new(
                 eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?,
-                move |eh| with alloc = alloc { eh.free() },
+                move |eh| { eh.free() },
             );
             times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
             let bound = count_bound_imports(
@@ -1229,8 +1229,8 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
         runner,
         &mut times,
     )?;
-    let laid = LinearGuard::new(laid, move |laid| with alloc = alloc { laid.free() });
-    let text_plan = LinearGuard::new(text_plan, move |p| with alloc = alloc { p.free() });
+    let laid = LinearGuard::new(laid, move |laid| { laid.free() });
+    let text_plan = LinearGuard::new(text_plan, move |p| { p.free() });
 
     // Resolve every requested `(c_name, Symbol)` to its placed function or static/vtable address.
     let mut fn_homes = LinearGuard::new(
@@ -1284,7 +1284,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
                 Some((image, libraries)) => Some(native_merge::merge(&laid, image, program.exports, libraries).map_err(ExportError::Native)?),
             }, move |merged| {
                 if let Some(merged) = merged {
-                    with alloc = alloc { merged.free() }
+                    { merged.free() }
                 }
             });
             #[cfg(feature = "native")]
@@ -1299,7 +1299,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
             let t_eh = runner.now_ns();
             let eh = LinearGuard::new(
                 eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?,
-                move |eh| with alloc = alloc { eh.free() },
+                move |eh| { eh.free() },
             );
             times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
             // macOS C ABI: Apple's `dlsym(handle, c_name)` always prepends `_` when searching
@@ -1367,7 +1367,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
                 Some((image, libraries)) => Some(native_merge::merge_elf(&laid, image, program.exports, libraries).map_err(ExportError::Native)?),
             }, move |merged| {
                 if let Some(merged) = merged {
-                    with alloc = alloc { merged.free() }
+                    { merged.free() }
                 }
             });
             #[cfg(feature = "native")]
@@ -1382,7 +1382,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
             let t_eh = runner.now_ns();
             let eh = LinearGuard::new(
                 eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?,
-                move |eh| with alloc = alloc { eh.free() },
+                move |eh| { eh.free() },
             );
             times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
             let mut elf_exports = LinearGuard::new(
@@ -1468,7 +1468,7 @@ fn combined_vec<T>(a: usize, b: usize, what: &'static str, alloc: Alloc<'_>) -> 
 #[test]
 fn combined_vec_rejects_count_and_allocation_overflow() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let count = combined_vec::<u8>(usize::MAX, 1, "count").map(move |v| v.drop_with(alloc));
         assert!(matches!(count, Err(ExportError::TooLarge { .. })));
         let layout = combined_vec::<Symbol>(usize::MAX / 2, 0, "layout").map(move |v| v.drop_with(alloc));
@@ -1714,7 +1714,7 @@ fn native_region_tag(region: NativeRegion) -> u8 {
 /// with an earlier function (`functions.len() - unique_stencils`), recognizing identical-stencil
 /// generic monomorphizations (e.g. `Vec<*const A>` vs `Vec<*const B>`) eligible for stencil sharing.
 pub fn count_shared_stencils(functions: &[RecordFunction<'_>], alloc: Alloc<'_>) -> usize {
-    with alloc = alloc {
+    {
         if functions.len() < 2 {
             return 0;
         }
@@ -1736,7 +1736,7 @@ pub fn raw_record_digest(bytes: &[u8]) -> [u8; 32] {
 
 /// Computes the deterministic non-function-body inputs digest for a unified [`RecordsProgramIn`].
 pub fn records_delta_inputs_digest(program: &RecordsProgramIn<'_>, alloc: Alloc<'_>) -> [u8; 32] {
-    with alloc = alloc { records_delta_inputs_digest_using(program) }
+    { records_delta_inputs_digest_using(program) }
 }
 
 fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>, alloc: Alloc<'_>) -> [u8; 32] {
@@ -2466,7 +2466,7 @@ pub fn export_records_par_macho_delta<'a, R: ExportRunner>(
             LinearGuard::dismiss(patches),
             LinearGuard::dismiss(patch_bytes),
         ),
-        move |plan| with alloc = alloc { plan.free() },
+        move |plan| { plan.free() },
     );
     // Patch the caller's final buffer directly. A successful delta needs only the baseline copy.
     let mut bytes = LinearGuard::new(Vec::from_slice(prev_binary), move |v| v.drop_with(alloc));

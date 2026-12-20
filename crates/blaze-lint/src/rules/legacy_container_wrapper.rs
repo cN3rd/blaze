@@ -98,7 +98,7 @@ impl Locals {
         each_pattern_name(view, from, to, |at| {
             let key = Self::key(view.path_ident(at));
             if key != 0 && outcome.is_ok() {
-                with alloc = alloc {
+                {
                     // The binding token itself is never a use, even after a field colon.
                     // Only the value namespace is shadowed once the pattern succeeds.
                     outcome = self.bind_both(module, key, at, at + 1);
@@ -194,7 +194,7 @@ impl Locals {
             } else if matches!(view.ident(i), Some("match" | "for" | "if" | "while")) {
                 let mut outcome = Ok(());
                 control_patterns(view, i, end, |from, to, visible, stop| {
-                    with alloc = alloc {
+                    {
                         if outcome.is_ok() {
                             outcome = self.bind_pattern(view, module, from, to, visible, stop);
                         }
@@ -232,7 +232,7 @@ impl Locals {
                         let mut outcome = Ok(());
                         each_part(view, open + 1, close, |from, to| {
                             let Some(colon) = top_colon(view, from, to) else { return };
-                            with alloc = alloc {
+                            {
                                 if outcome.is_ok() {
                                     outcome = self.bind_pattern(view, module, from, colon, body, stop);
                                 }
@@ -250,7 +250,7 @@ impl Locals {
                         each_part(view, open + 1, close, |param, _| {
                             let key = Self::key(view.path_ident(param));
                             if key != 0 && outcome.is_ok() {
-                                with alloc = alloc {
+                                {
                                     outcome = self.ranges.try_push(((module, Namespace::Type, key), open, stop));
                                 }
                             }

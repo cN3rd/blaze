@@ -3325,7 +3325,7 @@ mod tests {
     #[test]
     fn sme2_word_and_byte_outputs_agree() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let words = LinearGuard::new(emit_sme2_gemm_f32_words(), |v| v.drop_with(alloc));
             let bytes = LinearGuard::new(emit_sme2_gemm_f32(), |v| v.drop_with(alloc));
             assert!(!words.is_empty());
@@ -3694,7 +3694,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
 
         let cleanup = |words: blaze_own::cap::Vec<u32>| words.drop_with(alloc);
-        with alloc = alloc {
+        {
             let bias_2v = LinearGuard::new(
                 emit_sme2_epilogue_za_bias_add_s_words(Sme2EpilogueWidth::TwoVec, 0, 1, 4),
                 cleanup,
@@ -3765,7 +3765,7 @@ mod tests {
 
         // Standalone 4-vector epilogue kernel must contain balanced smstart/smstop, 4V FMLA, 4V FMAX,
         // and ZERO 1-vector SSVE FP arithmetic (`0x65xx_xxxx` predicated SVE FP arithmetic space).
-        let kern = LinearGuard::new(with alloc = alloc { emit_sme2_epilogue_f32_kernel_words(true) }, cleanup);
+        let kern = LinearGuard::new({ emit_sme2_epilogue_f32_kernel_words(true) }, cleanup);
         assert_streaming_order("epilogue", kern.as_slice());
         assert!(kern.contains(&fmla_za_s_vgx4_single(0, 0, 0, 12)));
         assert!(kern.contains(&fmax_s_x4_single(0, 13)));
@@ -3780,12 +3780,12 @@ mod tests {
     fn emitted_sme2_kernels_have_balanced_streaming_section() {
         let alloc = blaze_own::testing::heap().alloc();
         let cleanup = |words: blaze_own::cap::Vec<u32>| words.drop_with(alloc);
-        let f32_words = LinearGuard::new(with alloc = alloc { emit_sme2_gemm_f32_words() }, cleanup);
-        let f64_words = LinearGuard::new(with alloc = alloc { emit_sme2_gemm_f64_words() }, cleanup);
-        let bf16_words = LinearGuard::new(with alloc = alloc { emit_sme2_gemm_bf16_f32_words() }, cleanup);
-        let f16_words = LinearGuard::new(with alloc = alloc { emit_sme2_gemm_f16_f32_words() }, cleanup);
-        let i8_words = LinearGuard::new(with alloc = alloc { emit_sme2_gemm_i8_i32_words() }, cleanup);
-        let u8_words = LinearGuard::new(with alloc = alloc { emit_sme2_gemm_u8_u32_words() }, cleanup);
+        let f32_words = LinearGuard::new({ emit_sme2_gemm_f32_words() }, cleanup);
+        let f64_words = LinearGuard::new({ emit_sme2_gemm_f64_words() }, cleanup);
+        let bf16_words = LinearGuard::new({ emit_sme2_gemm_bf16_f32_words() }, cleanup);
+        let f16_words = LinearGuard::new({ emit_sme2_gemm_f16_f32_words() }, cleanup);
+        let i8_words = LinearGuard::new({ emit_sme2_gemm_i8_i32_words() }, cleanup);
+        let u8_words = LinearGuard::new({ emit_sme2_gemm_u8_u32_words() }, cleanup);
 
         for (name, words) in [
             ("f32", f32_words.as_slice()),

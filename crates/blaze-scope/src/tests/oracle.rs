@@ -275,7 +275,7 @@ fn emit(w: &mut World, at: ItemKey, e: &Ev, plan: &[PlanMod], keys: &mut [Option
             let def = w.rules_with(at, name, export);
             if export {
                 let root = keys[0].expect("the root");
-                with alloc = blaze_own::Alloc::global() { w.cr(root).macro_exports.push((name, def, crate::MacroShapes::FN_LIKE)); }
+                { let alloc = blaze_own::Alloc::global(); w.cr(root).macro_exports.push((name, def, crate::MacroShapes::FN_LIKE)); }
             }
         }
         Ev::Call { name, child, item, ref body } => {

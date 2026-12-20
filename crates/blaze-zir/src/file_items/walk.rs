@@ -77,7 +77,7 @@ impl<'s> OutlineScratch<'s> {
                 extensions: parser::Extensions::NONE,
                 verification: parser::VerificationEnabled::Disabled,
             },
-            working: with alloc = alloc { Working::new() },
+            working: { Working::new() },
         }
     }
 
@@ -373,7 +373,7 @@ mod tests {
         let text = r#"#[r#cfg(any())] #[r#cfg_attr(all(), inline)] #[r#doc = "doc"]
             #[r#repr(r#C)] #[r#blaze::r#linear] struct S;"#;
         let alloc = blaze_own::testing::heap().alloc();
-        let file = guard(with alloc = alloc { ZirFile::parse(text) }?, alloc);
+        let file = guard({ ZirFile::parse(text) }?, alloc);
         assert_eq!(file.tags.iter().filter(|&&tag| tag == ZirTag::CfgGate.byte()).count(), 2);
         assert_eq!(file.item_flags[0], item_flags::CFG_GATED);
         assert_eq!(file.item_metadata(0).repr.flags, repr_flags::C);

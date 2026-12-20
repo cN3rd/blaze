@@ -629,10 +629,10 @@ impl Declared for ArrayNode {
 fn check_columns<R: Record>(
     bytes: &[u8], buffer: &[u8], alloc: Alloc<'_>, expected: &[WordTable],
 ) -> Result<(), ColumnError> {
-    with alloc = alloc {
+    {
         let mut rows = CapVec::<WordTable>::new();
         R::columns(bytes, buffer, &mut |table: WordTable| {
-            with alloc = alloc {
+            {
                 rows.try_push(table).map_err(|refused| ColumnError::Alloc(refused.why))
             }
         })?;

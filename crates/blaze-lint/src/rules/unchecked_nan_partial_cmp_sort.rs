@@ -26,7 +26,7 @@ pub(crate) const RULE: Module = Module {
 
 /// The stream dispatches on the name after a dot or pipe, outside macros and attributes.
 pub(crate) fn check_at(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
-    let unchecked = with alloc = sink.alloc { comparator(v, i) };
+    let unchecked = { let alloc = sink.alloc; comparator(v, i) };
     if unchecked.is_some() && !scope_track::is_locally_allowed(v, i, RULE.lint) {
         sink.report(v.span(i, i), 0);
     }
@@ -299,7 +299,7 @@ mod tests {
     #[test]
     fn distant_bindings_cannot_exempt_an_unchecked_comparator() {
         let heap = blaze_own::testing::heap().alloc();
-        with alloc = heap {
+        { let alloc = heap;
             let mut src = blaze_own::cap::String::new();
             src.push_str("fn f(xs: &mut [i32]) {");
             for _ in 0..super::super::MAX_HEADER_STEPS {

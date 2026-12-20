@@ -506,7 +506,7 @@ impl ImageSink for PeVecImageSink<'_, '_> {
         len: usize,
         write: impl FnOnce(&mut [u8]) -> Result<R, ExportError>,
     ) -> Result<Result<R, ExportError>, Self::Error> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.out.clear();
             self.out.try_reserve_exact(len).map_err(PeEmitError::Alloc)?;
         }
@@ -3511,7 +3511,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             // Minimal x86_64 code (sub rsp, 0x28; xor ecx, ecx; ret; padding)
             let text: [u8; 16] = [
                 0x48, 0x83, 0xEC, 0x28, 0x31, 0xC9, 0x48, 0x83,
@@ -3586,7 +3586,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             // Two 4-byte aligned ARM64 functions (mov w0, #0; ret | mov w0, #42; ret)
             let mut text = [0u8; 16];
             text[0..4].copy_from_slice(&0x5280_0000u32.to_le_bytes());
@@ -3688,7 +3688,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let text = [0xC3u8; 8];
             let rdata = [0u8; 16];
             let imports = sample_imports();
@@ -3811,14 +3811,14 @@ mod tests {
         let bss_sym = Symbol::of_name("bss_buf");
 
         let mut x64_e = Emitted::new_in(alloc);
-        with alloc = alloc {
+        {
             x64_e.code.extend_from_slice(&[0xB8, 42, 0, 0, 0, 0xC3]);
         }
         let x64_sealed = ok(seal_x86_64(x64_e), "seal x64 main");
         let x64_rec_bytes = encoded(&x64_sealed, alloc);
 
         let mut a64_e = Emitted::new_in(alloc);
-        with alloc = alloc {
+        {
             a64_e.code.extend_from_slice(&0x5280_0540u32.to_le_bytes()); // mov w0, #42
             a64_e.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); // ret
         }
@@ -3889,7 +3889,7 @@ mod tests {
             let mut exe1 = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
             let mut exe2 = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
             let write_exe = |out: &mut Vec<u8>| {
-                with alloc = alloc {
+                {
                     export_records_par_vec(
                         &prog, &[], None, platform, ElfLinkMode::DynamicGlibc, out, None, &SequentialExportRunner,
                     )
@@ -3911,7 +3911,7 @@ mod tests {
             assert!(facts.reloc_dir64_count == 2); // ro_ptr + rw_ptr
 
             let mut dll = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            let (dll_sum, _) = with alloc = alloc {
+            let (dll_sum, _) = {
                 ok(export_records_dylib_inner(
                     &prog, &[], platform, &[("blaze_entry", main_sym)], "win_smoke.dll", &mut dll, &SequentialExportRunner,
                 ), "export windows dll")

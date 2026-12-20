@@ -227,7 +227,7 @@ impl Left {
     }
 
     fn new(name: &FileName, link: bool, bytes: &[u8]) -> Result<Self, AllocFailure> {
-        let bytes = with alloc = SIM_ALLOC.handle() { cap::Vec::try_from_slice(bytes) }?;
+        let bytes = { let alloc = SIM_ALLOC.handle(); cap::Vec::try_from_slice(bytes) }?;
         Ok(Self { name: name.share(), link, bytes })
     }
 
@@ -238,7 +238,7 @@ impl Left {
 
 impl Drop for Left {
     fn drop(&mut self) {
-        with alloc = SIM_ALLOC.handle() { self.bytes.clear_and_free() }
+        { let alloc = SIM_ALLOC.handle(); self.bytes.clear_and_free() }
     }
 }
 
@@ -252,7 +252,7 @@ pub struct AfterCrash {
 
 impl Drop for AfterCrash {
     fn drop(&mut self) {
-        with alloc = SIM_ALLOC.handle() {
+        { let alloc = SIM_ALLOC.handle();
             self.files.clear_and_free();
             self.dirs.clear_and_free();
         }
@@ -281,7 +281,7 @@ impl AfterCrash {
     /// The disk `sim` holds now, every change made: after [`Sim::crash`], what the crash left.
     pub fn of(sim: &Sim) -> Result<AfterCrash, AllocFailure> {
         let mut disk = Self::empty();
-        with alloc = SIM_ALLOC.handle() {
+        { let alloc = SIM_ALLOC.handle();
             disk.files.try_reserve_exact(sim.files.len())?;
             for (name, file) in sim.files.iter() {
                 let left = Left::prefix(name, file, file.ops.len())?;
@@ -313,7 +313,7 @@ impl Tear {
 
 impl Drop for Tear {
     fn drop(&mut self) {
-        with alloc = SIM_ALLOC.handle() { self.landed.clear_and_free() }
+        { let alloc = SIM_ALLOC.handle(); self.landed.clear_and_free() }
     }
 }
 
@@ -354,7 +354,7 @@ impl CrashPoint {
 
 impl Drop for CrashPoint {
     fn drop(&mut self) {
-        with alloc = SIM_ALLOC.handle() {
+        { let alloc = SIM_ALLOC.handle();
             self.files.clear_and_free();
             self.undone.clear_and_free();
         }
@@ -660,7 +660,7 @@ impl<E> Swept<E> {
 
 impl<E> Drop for Swept<E> {
     fn drop(&mut self) {
-        with alloc = SIM_ALLOC.handle() { self.failures.clear_and_free() }
+        { let alloc = SIM_ALLOC.handle(); self.failures.clear_and_free() }
     }
 }
 
@@ -693,7 +693,7 @@ pub fn every_cut<E>(
             let Err(at) = seen.binary_search(&disk) else { continue };
             let mut fresh = rebuilt(&disk, sweep.recovery_seed);
             if let Err(error) = recover(&mut fresh, &point) {
-                with alloc = SIM_ALLOC.handle() {
+                { let alloc = SIM_ALLOC.handle();
                     report.failures.try_push((point, error)).map_err(|e| e.why)?;
                 }
             }
@@ -896,7 +896,7 @@ struct TearMask {
 impl TearMask {
     fn expand(&self) -> Result<Tear, AllocFailure> {
         let mut tear = Tear { upto: self.upto, len: self.len, landed: cap::Vec::new() };
-        with alloc = SIM_ALLOC.handle() {
+        { let alloc = SIM_ALLOC.handle();
             let bits = (0..sectors(self.len)).map(|sector| (self.mask >> sector) & 1 == 1);
             tear.landed.try_extend_from_iter(bits)?;
         }
@@ -936,7 +936,7 @@ fn put(files: &mut cap::Vec<Left>, left: Left) -> Result<(), AllocFailure> {
                 *entry = left;
             }
         }
-        Err(at) => with alloc = SIM_ALLOC.handle() {
+        Err(at) => { let alloc = SIM_ALLOC.handle();
             files.try_insert_shift(at, left).map_err(|e| e.why)?;
         },
     }
@@ -953,7 +953,7 @@ fn take(files: &mut cap::Vec<Left>, name: &FileName) -> Option<Left> {
 fn left_by(disk: &DiskCopy, files: &[FileCut], undone: &[bool]) -> Result<AfterCrash, AllocFailure> {
     let mut snapshot = AfterCrash::empty();
     let AfterCrash { files: left, dirs } = &mut snapshot;
-    with alloc = SIM_ALLOC.handle() {
+    { let alloc = SIM_ALLOC.handle();
         dirs.try_extend_from_slice(&disk.dirs)?;
         left.try_reserve_exact(disk.files.len())?;
     }
@@ -965,7 +965,7 @@ fn left_by(disk: &DiskCopy, files: &[FileCut], undone: &[bool]) -> Result<AfterC
                 Left::new(name, file.link, &bytes)?
             }
         };
-        with alloc = SIM_ALLOC.handle() { left.try_push(entry).map_err(|e| e.why)?; }
+        { let alloc = SIM_ALLOC.handle(); left.try_push(entry).map_err(|e| e.why)?; }
     }
     for (change, undo) in disk.names.iter().zip(undone).rev() {
         if !*undo {
@@ -999,7 +999,7 @@ fn left_by(disk: &DiskCopy, files: &[FileCut], undone: &[bool]) -> Result<AfterC
             Named::RemovedDir { dir } => {
                 if let Err(at) = dirs.binary_search(dir) {
                     // clone: a refcount.
-                    with alloc = SIM_ALLOC.handle() {
+                    { let alloc = SIM_ALLOC.handle();
                         dirs.try_insert_shift(at, dir.share()).map_err(|e| e.why)?;
                     }
                 }
@@ -1031,7 +1031,7 @@ fn enumerate(moment: &Moment) -> Result<Vec<(CrashPoint, AfterCrash)>, Refused> 
                         files: cap::Vec::new(),
                         undone: cap::Vec::new(),
                     };
-                    with alloc = SIM_ALLOC.handle() {
+                    { let alloc = SIM_ALLOC.handle();
                         point.undone.try_extend_from_slice(set)?;
                         point.files.try_reserve_exact(lists.len())?;
                         let rows = disk.files.iter().zip(&cut).zip(&lists).zip(&index);

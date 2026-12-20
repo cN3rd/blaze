@@ -110,7 +110,7 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
         drop(appender);
         let (at, storage) = &mut **index;
         let erased = Erased::new(&*storage);
-        let old = with alloc = erased.handle() { at.insert(k, i) };
+        let old = { let alloc = erased.handle(); at.insert(k, i) };
         Ok(old.and_then(|old| self.row(old)).map(|(_, v)| v))
     }
 
@@ -151,7 +151,7 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
                 let mut index = self.at.borrow_mut();
                 let (at, storage) = &mut **index;
                 let erased = Erased::new(&*storage);
-                with alloc = erased.handle() {
+                { let alloc = erased.handle();
                     let _ = at.insert(k, i);
                 }
             }
@@ -195,7 +195,7 @@ impl<K: Copy + Eq + Hash, V, A: Allocator + Copy> Rows<K, V, A> {
         at.clear();
         if at.capacity() > 256 {
             let erased = Erased::new(&*storage);
-            with alloc = erased.handle() {
+            { let alloc = erased.handle();
                 at.shrink_to(64);
             }
         }
@@ -455,7 +455,7 @@ mod tests {
             let t = crate::must_ok(stable.intern_shared(PNode::Tuple(list)), "interned");
             assert_eq!(crate::must_ok(owned.intern_list(&[last, first]), "a list"), list);
             assert_eq!(crate::must_ok(owned.intern(PNode::Tuple(list)), "interned"), t);
-            with alloc = g { made.0.push((t, list)) };
+            { let alloc = g; made.0.push((t, list)) };
             last = t;
         }
         // (b) Dense and unique: the k-th type made is `PTy(k + 1)`, after `()`.
@@ -482,7 +482,7 @@ mod tests {
         // (d) The control: the old snapshot without the column.
         let mut nodes = guard(Vec::new(), g);
         let mut lists = guard(Vec::new(), g);
-        with alloc = g {
+        { let alloc = g;
             nodes.0.extend_from_iter(old.nodes().copied());
             lists.0.extend_from_iter(old.lists().copied());
         }
@@ -511,18 +511,18 @@ mod tests {
     fn a_row_never_moves() {
         let g = blaze_own::testing::heap().alloc();
         let rows = Rows::new_in(g);
-        with alloc = g {
+        { let alloc = g;
             crate::must_ok(rows.insert(1u64, Covariant::new(Vec::from_slice(&[7u64, 8, 9]), alloc)), "file row");
         }
         let held = crate::must_some(rows.get(&1), "filed");
         let at = core::ptr::from_ref(held);
         let data = held.as_ptr();
         for k in 2..100_000u64 {
-            with alloc = g {
+            { let alloc = g;
                 crate::must_ok(rows.insert(k, Covariant::new(Vec::from_slice(&[k]), alloc)), "file row");
             }
         }
-        let replaced = with alloc = g {
+        let replaced = { let alloc = g;
             rows.insert(1, Covariant::new(Vec::from_slice(&[1u64]), alloc))
         };
         let replaced = crate::must_some(crate::must_ok(replaced, "replace row"), "the old row");
@@ -537,11 +537,11 @@ mod tests {
         assert_eq!(rows.len(), 99_998);
         // Live rows only, in the order filed: the replaced row of 1 and the removed 5 are not.
         let mut keys = guard(Vec::new(), g);
-        with alloc = g { keys.0.extend_from_iter(rows.keys().copied().take(3)) };
+        { let alloc = g; keys.0.extend_from_iter(rows.keys().copied().take(3)) };
         assert_eq!(&keys.0[..], &[2, 3, 4]);
         assert_eq!(rows.iter().count(), 99_998);
         // Control: a `Vec`'s element moves when it grows.
-        with alloc = g {
+        { let alloc = g;
             let mut v = guard(Vec::with_capacity(1), alloc);
             v.0.push(0u64);
             let before = v.0.as_ptr();

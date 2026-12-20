@@ -147,7 +147,7 @@ impl<'a> AsyncInteriors<'a> {
             let block = tc::ExprId(index);
             match lower_async_witness(view, done, block, facts, alloc) {
                 Ok(w) => self.keep(&w, done, block, alloc),
-                Err(refusal) => with alloc = self.refused.get().1 {
+                Err(refusal) => { let alloc = self.refused.get().1;
                     self.refused.push((block, tc::CheckError::FutureWitness {
                         reason: "the async block's witness lowering refused a form or a layout", at: refusal.range,
                     }));
@@ -166,21 +166,21 @@ impl<'a> AsyncInteriors<'a> {
         }
         let Some(out) = self.out.as_mut() else { return };
         let first_field = self.fields.len();
-        let tuple = with alloc = alloc {
+        let tuple = {
             storage_tuple(w, done, block, out, &mut self.fields)
         };
         match tuple {
             Ok(t) => {
-                with alloc = self.exact.get().1 {
+                { let alloc = self.exact.get().1;
                     self.exact.push((block, t));
                 }
-                with alloc = self.awaits.get().1 {
+                { let alloc = self.awaits.get().1;
                     self.awaits.extend_from_iter(w.point_of().iter().map(|&e| (block, e)));
                 }
             }
             Err(why) => {
                 self.fields.truncate(first_field);
-                with alloc = self.refused.get().1 {
+                { let alloc = self.refused.get().1;
                     self.refused.push((block, why));
                 }
             }
@@ -218,7 +218,7 @@ fn storage_tuple<'a>(
             tc::CaptureKind::ByRef => out.intern(tc::PNode::Ref(tc::Mutbl::Not, place))?,
             tc::CaptureKind::ByMutRef => out.intern(tc::PNode::Ref(tc::Mutbl::Mut, place))?,
         };
-        with alloc = fields.get().1 {
+        { let alloc = fields.get().1;
             fields.push((block, ty, Storage::Capture(f.base)));
         }
         types.0.push(ty);
@@ -228,7 +228,7 @@ fn storage_tuple<'a>(
     for p in done.moved_whole_beside_places(block) {
         let ty = *done.local_ty.get(p.ix()).ok_or(invalid)?;
         done.types.view().node(ty)?;
-        with alloc = fields.get().1 {
+        { let alloc = fields.get().1;
             fields.push((block, ty, Storage::Capture(p)));
         }
         types.0.push(ty);
@@ -250,7 +250,7 @@ fn storage_tuple<'a>(
             Some(m) => out.intern(tc::PNode::Ref(m, ty))?,
             None => ty,
         };
-        with alloc = fields.get().1 {
+        { let alloc = fields.get().1;
             fields.push((block, ty, source));
         }
         types.0.push(ty);
@@ -284,13 +284,13 @@ impl<'a> Decision<'a> {
         match self {
             Decision::Nothing | Decision::Proved => {}
             Decision::Findings(found) => {
-                with alloc = verdict.diagnostics.get().1 {
+                { let alloc = verdict.diagnostics.get().1;
                     verdict.diagnostics.extend_from_iter(found.into_items());
                 }
                 verdict.diagnostics.sort_by_key(|d| (d.start, d.end, d.code));
             }
             Decision::Gaps(gaps) => {
-                with alloc = verdict.gaps.get().1 {
+                { let alloc = verdict.gaps.get().1;
                     verdict.gaps.extend_from_iter(gaps);
                 }
                 verdict.reads = None;
@@ -371,7 +371,7 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             let view = tc::BodyView { types: tys, ..written };
             let world = world_at(r, &scope);
             let got = done.decide_stalled_with_storage_in(&view, out, interiors.exact.as_slice(), &world, round, scratch, |d, block, field| {
-                with alloc = scratch {
+                { let alloc = scratch;
                     failed_fields.0.push((d, block, field));
                 }
             });
@@ -482,17 +482,17 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             Ok(h) => h,
             Err(why) => return check(why),
         };
-        let mut diagnostics = with alloc = alloc { Covariant::new(CapVec::with_capacity(found.len()), alloc) };
+        let mut diagnostics = { Covariant::new(CapVec::with_capacity(found.len()), alloc) };
         for d in found.iter() {
             let about = super::check::diag_about_held(r, scope.spell, tys, &written, d, why, &held);
-            let mut text = with alloc = alloc { Covariant::new(CapString::from_str(&about), alloc) };
+            let mut text = { Covariant::new(CapString::from_str(&about), alloc) };
             let mut notes = Covariant::new(CapVec::new(), alloc);
             // The places the chain's held values name, as data (rule 19: which value, where).
             let steps = d.why.and_then(|w| why.get(u32_idx(w.start)..u32_idx(w.start).saturating_add(u32_idx(w.len)))).unwrap_or(&[]);
             for step in steps {
                 let tc::WhyReached::CoroutineSlot { coroutine, slot } = step.reached else { continue };
                 let Some(h) = held.iter().find(|h| h.coroutine == coroutine && h.slot == slot) else { continue };
-                with alloc = alloc {
+                {
                     notes.extend_from_iter(h.declared.iter().map(|at| DiagNote { what: NoteKind::HeldValue, start: at.start, end: at.end }));
                     notes.extend_from_iter(h.awaits.iter().map(|at| DiagNote { what: NoteKind::HeldAcross, start: at.start, end: at.end }));
                 }
@@ -500,7 +500,7 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             // With no chain, the failed field's storage as the decision named it.
             if steps.is_empty() {
                 if let Some(&(_, block, field)) = failed_fields.0.iter().find(|(finding, _, _)| finding == d) {
-                    if let Err(why) = (with alloc = alloc {
+                    if let Err(why) = ({
                             interiors.describe_storage(block, field, &written, lowered_view.item(), &mut text)
                         })
                     {
@@ -508,7 +508,7 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
                     }
                 }
             }
-            with alloc = alloc {
+            {
                 diagnostics.push(BodyDiagnostic { code: d.code.code(), text, start: d.at.start, end: d.at.end, notes });
             }
         }
@@ -717,7 +717,7 @@ fn main() {}
                 if let tc::Expr::AsyncBlock { .. } = x {
                     let block = tc::ExprId(crate::must_ok(u32::try_from(i), "block index"));
                     let at = *crate::must_some(view.expr_ranges.get(block.ix()), "the block's range");
-                    with alloc = alloc {
+                    {
                         interiors.refused.push((block, tc::CheckError::FutureWitness { reason: PLANTED_WITNESS_REFUSAL, at }));
                     }
                 }

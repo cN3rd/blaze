@@ -22,7 +22,7 @@ use crate::{
 
 /// Pair each test vector with its owning root for teardown, including on unwind.
 fn guarded_vec<'a, T>(alloc: Alloc<'a>, capacity: usize) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + 'a> {
-    let values = with alloc = alloc { Vec::<T>::with_capacity(capacity) };
+    let values = { Vec::<T>::with_capacity(capacity) };
     LinearGuard::new(values, move |values| values.drop_with(alloc))
 }
 
@@ -141,7 +141,7 @@ fn a_vec_grown_to_a_mebibyte_and_dropped_leaves_nothing_live() {
     let push_mib = || {
         let mut bytes = guarded_vec::<u8>(root.alloc(), 0);
         for i in 0..(1usize << 20) {
-            with alloc = root.alloc() { bytes.push(i.to_le_bytes()[0]) };
+            { let alloc = root.alloc(); bytes.push(i.to_le_bytes()[0]) };
         }
         assert!(bytes.as_slice().iter().enumerate().all(|(i, &b)| b == i.to_le_bytes()[0]), "every byte kept through each growth");
         let used = root.used();
@@ -164,7 +164,7 @@ fn a_vec_grown_to_a_mebibyte_and_dropped_leaves_nothing_live() {
     {
         let mut big = guarded_vec::<u8>(root.alloc(), 32 << 10);
         for i in 0..(1usize << 20) {
-            with alloc = root.alloc() { big.push(i.to_le_bytes()[0]) };
+            { let alloc = root.alloc(); big.push(i.to_le_bytes()[0]) };
         }
         assert!(big.as_slice().iter().enumerate().all(|(i, &b)| b == i.to_le_bytes()[0]));
     }
@@ -194,14 +194,14 @@ fn eight_threads_share_one_root() {
             s.spawn(move || {
                 let mut mine = guarded_vec::<u64>(Alloc::from(shared), 0);
                 for i in 0..EACH {
-                    with alloc = Alloc::from(shared) { mine.push(t * EACH + i) };
+                    { let alloc = Alloc::from(shared); mine.push(t * EACH + i) };
                     if i % 7 == 0 {
                         let sized = (ok(usize::try_from(i)) % 5 + 1) * 40;
                         let alloc = Alloc::from(shared);
                         let fill = ok(u8::try_from(t));
                         let mut churn = guarded_vec::<u8>(alloc, sized);
-                        with alloc = alloc { churn.resize(sized, fill) };
-                        let boxed = with alloc = alloc { Box::new([t; 4]) };
+                        { churn.resize(sized, fill) };
+                        let boxed = { Box::new([t; 4]) };
                         let intact = churn.as_slice().iter().all(|&b| b == fill) && *boxed == [t; 4];
                         boxed.drop_with(alloc);
                         assert!(intact);
@@ -226,7 +226,7 @@ fn eight_threads_share_one_root() {
     });
     assert_eq!(ok(u64::try_from(all.len())), THREADS * EACH);
     let mut seen = guarded_vec::<bool>(root.alloc(), 0);
-    with alloc = root.alloc() { seen.resize(ok(usize::try_from(THREADS * EACH)), false) };
+    { let alloc = root.alloc(); seen.resize(ok(usize::try_from(THREADS * EACH)), false) };
     for i in 0..all.len() {
         let v = ok(usize::try_from(*some(all.get(i))));
         assert!(!seen[v], "value {v} appended once");
@@ -278,7 +278,7 @@ fn a_full_reservation_is_a_typed_refusal_naming_it() {
     assert!(said.as_str().contains("1048576 reserved bytes"), "{}", said.as_str());
     // Through a collection: its typed error, nothing aborted.
     let mut bytes = guarded_vec::<u8>(alloc, 0);
-    let refused = with alloc = alloc { bytes.try_reserve(4 << 20) };
+    let refused = { bytes.try_reserve(4 << 20) };
     assert!(refused.is_err());
     // An alignment past a root's is refused by name too.
     assert!(alloc.allocate(ok(Layout::from_size_align(16, MAX_ALIGN * 2))).is_err());
@@ -286,7 +286,7 @@ fn a_full_reservation_is_a_typed_refusal_naming_it() {
     // A size past its classes is no exhaustion: no `Full` (the control of the loop above).
     assert!(blaze_own::alloc_ref::Describe::refusal(&root).is_none());
     // What fits is still given.
-    with alloc = alloc { bytes.push(1) };
+    { bytes.push(1) };
     assert_eq!(bytes.as_slice(), [1]);
 }
 
@@ -314,8 +314,8 @@ fn the_same_calls_give_the_same_offsets() {
             let align = [16, 64, 4096][crate::tests::low_word(state >> 40) % 3];
             let layout = ok(Layout::from_size_align(size, align));
             let at = ok(alloc.allocate(layout)).cast::<u8>();
-            with alloc = alloc { offsets.push(some(root.offset_of(at))) };
-            with alloc = alloc { live.push((at, layout)) };
+            { offsets.push(some(root.offset_of(at))) };
+            { live.push((at, layout)) };
         }
         for (at, layout) in live.as_slice().iter().copied() {
             // SAFETY: live, made with `layout`.
@@ -337,7 +337,7 @@ fn a_leaked_root_gives_static_handles() {
     let root = Root::new(RootOpts { reserve: 1 << 20, tag: Tag::Other, live_at_drop: crate::LiveAtDrop::Refused }).unwrap_or_else(|e| panic!("{e}"));
     let leaked: &'static Root = Root::leak(root).unwrap_or_else(|e| panic!("{e}"));
     let alloc: blaze_own::Alloc<'static> = leaked.alloc();
-    let values = with alloc = alloc { Vec::<u32>::from_slice(&[1, 2, 3]) };
+    let values = { Vec::<u32>::from_slice(&[1, 2, 3]) };
     let live = leaked.used().live_blocks;
     values.drop_with(alloc);
     assert_eq!(live, 1);
@@ -352,7 +352,7 @@ fn root_reset_decommits_and_reuses_reservation() {
     let mut r = root();
     let first_offset = {
         let mut buf = guarded_vec::<u8>(r.alloc(), 0);
-        with alloc = r.alloc() { buf.resize(2 << 20, 0x5A) };
+        { let alloc = r.alloc(); buf.resize(2 << 20, 0x5A) };
         let at = some(r.offset_of(core::ptr::NonNull::from(&buf[0])));
         assert!(r.used().committed >= (2 << 20));
         at
@@ -367,7 +367,7 @@ fn root_reset_decommits_and_reuses_reservation() {
     // Reusing the reset root starts at the exact same offset (same reservation).
     {
         let mut buf = guarded_vec::<u8>(r.alloc(), 0);
-        with alloc = r.alloc() { buf.resize(2 << 20, 0xA5) };
+        { let alloc = r.alloc(); buf.resize(2 << 20, 0xA5) };
         let at = some(r.offset_of(core::ptr::NonNull::from(&buf[0])));
         assert_eq!(at, first_offset);
         assert_eq!(buf[(2 << 20) - 1], 0xA5);
@@ -541,8 +541,8 @@ fn large_vec_doubling_churn_coalesces_and_purges_bounded_resident_bytes() {
         unsafe { b.as_ptr().add((4 << 20) - 1).write(i.to_le_bytes()[0]) };
         let p = ok(r.alloc().allocate(pin_layout)).cast::<u8>();
         fill(p, 64 << 10, (i.to_le_bytes()[0]).wrapping_add(0x50));
-        with alloc = r.alloc() { bigs.push(b) };
-        with alloc = r.alloc() { pins.push(p) };
+        { let alloc = r.alloc(); bigs.push(b) };
+        { let alloc = r.alloc(); pins.push(p) };
     }
     r.verify_large_invariants();
 
@@ -571,10 +571,10 @@ fn large_vec_doubling_churn_coalesces_and_purges_bounded_resident_bytes() {
     for round in 0..32u8 {
         let mut v = guarded_vec::<u8>(r.alloc(), 0);
         let target = 2usize << 20;
-        with alloc = r.alloc() { v.reserve_exact(32 << 10) };
+        { let alloc = r.alloc(); v.reserve_exact(32 << 10) };
         for chunk in 0..(target / (64 << 10)) {
             let start = v.len();
-            with alloc = r.alloc() { v.resize(start + (64 << 10), round.wrapping_add(chunk.to_le_bytes()[0])) };
+            { let alloc = r.alloc(); v.resize(start + (64 << 10), round.wrapping_add(chunk.to_le_bytes()[0])) };
         }
         assert_eq!(v.len(), target);
         assert_eq!(v[0], round);
@@ -610,8 +610,8 @@ fn large_vec_doubling_churn_coalesces_and_purges_bounded_resident_bytes() {
         let mut p2 = guarded_vec::<core::ptr::NonNull<u8>>(r2.alloc(), 0);
         let mut b2 = guarded_vec::<core::ptr::NonNull<u8>>(r2.alloc(), 0);
         for _ in 0..20 {
-            with alloc = r2.alloc() { b2.push(ok(r2.alloc().allocate(big_layout)).cast::<u8>()) };
-            with alloc = r2.alloc() { p2.push(ok(r2.alloc().allocate(pin_layout)).cast::<u8>()) };
+            { let alloc = r2.alloc(); b2.push(ok(r2.alloc().allocate(big_layout)).cast::<u8>()) };
+            { let alloc = r2.alloc(); p2.push(ok(r2.alloc().allocate(pin_layout)).cast::<u8>()) };
         }
         for b in b2.as_slice().iter().copied() {
             // SAFETY: live 4 MiB block.
@@ -727,7 +727,7 @@ fn dst_mixed_small_large_alloc_grow_shrink_free_coalesce_purge_reset() {
                 }
                 let byte_seed = next_rng(&mut rng).to_le_bytes()[0];
                 stamp(ptr, layout.size(), byte_seed);
-                with alloc = oracle_root.alloc() { live.push(Entry { ptr, offset, layout, seed: byte_seed }) };
+                { let alloc = oracle_root.alloc(); live.push(Entry { ptr, offset, layout, seed: byte_seed }) };
                 live_bytes_oracle += layout.size();
                 if trace_len < trace_out.len() {
                     trace_out[trace_len] = offset;
@@ -875,7 +875,7 @@ fn dst_multithread_mixed_small_medium_large_churn_and_purge() {
                         fill(ptr, head, seed);
                         // SAFETY: last byte is inside live block of `size` bytes.
                         unsafe { ptr.as_ptr().add(size - 1).write(seed.wrapping_add(0x7F)) };
-                        with alloc = Alloc::from(shared) { held.push((ptr, layout, seed)) };
+                        { let alloc = Alloc::from(shared); held.push((ptr, layout, seed)) };
                     } else if op < 8 {
                         let idx = crate::tests::low_word(next()) % held.len();
                         let (ptr, old_layout, seed) = held[idx];

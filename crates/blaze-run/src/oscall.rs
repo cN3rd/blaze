@@ -200,7 +200,7 @@ pub fn resolve_path<'a>(
                     out.clear();
                 }
             } else {
-                with alloc = alloc {
+                {
                     out.push('/');
                     out.push_str(seg);
                 }
@@ -783,7 +783,7 @@ mod tests {
         let cwd = "/Users/dev/worktrees/wt-a/crates/foo";
         let temp = "/tmp/blaze-test/row-0";
         let grant = blaze_own::testing::heap().alloc();
-        with alloc = grant {
+        { let alloc = grant;
             let mut buf = LinearGuard::new(String::new(), |v| v.drop_with(grant));
 
             assert_eq!(resolve_path("../bar/./fixtures//a.json", cwd, root, temp, &mut buf), Where::Root("crates/bar/fixtures/a.json"));

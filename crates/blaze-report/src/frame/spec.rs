@@ -88,7 +88,7 @@ fn caller_owned_output_appends_the_same_frame() {
     let problem = finding(Severity::Error, "test", "missing", span(MANIFEST, "bstd", "here"));
     let input = Input { findings: &[problem], sources: &[source], link: LINK_FILE, fixes: Fixes::ByHand, ids: &[] };
     let expected = draw("Cargo.toml", "", MANIFEST, problem, ansi(80));
-    with alloc = alloc {
+    {
         let mut out = blaze_own::cap::String::from_str("before\n");
         let result = super::render(&mut out, &input, ansi(80));
         let appended = out.as_str().strip_prefix("before\n") == Some(expected.as_str());

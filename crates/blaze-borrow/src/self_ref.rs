@@ -324,7 +324,7 @@ pub fn verify_self_ref_struct<'a>(
     // A field with `in_degree == 0` has no remaining live dependents and is safe to drop next.
     let mut remaining = seen;
     let mut ready = seen.difference(owner_fields);
-    let order = with alloc = alloc { Vec::<FieldIdx>::try_with_capacity(n) }
+    let order = { Vec::<FieldIdx>::try_with_capacity(n) }
         .map_err(|cause| SelfRefError::DropOrderAllocation { count: n, cause })?;
     let mut drop_order = LinearGuard::new(order, move |order: Vec<FieldIdx>| order.drop_with(alloc));
 
@@ -332,7 +332,7 @@ pub fn verify_self_ref_struct<'a>(
         let bit = FieldSet::singleton(field);
         ready = ready.difference(bit);
         remaining = remaining.difference(bit);
-        with alloc = alloc { drop_order.push(FieldIdx(field)); }
+        { drop_order.push(FieldIdx(field)); }
 
         // Release prerequisites on every owner borrowed by `field`.
         let mut rem_owners = dep_to_owners[usize::from(field)];

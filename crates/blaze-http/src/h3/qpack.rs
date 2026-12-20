@@ -392,7 +392,7 @@ pub(crate) fn decode<'b, 'a>(
         let decoded = strings.section.decoded.as_str();
         field.0.of(decoded).ok_or(QpackError::InvalidRange { line })?;
         field.1.of(decoded).ok_or(QpackError::InvalidRange { line })?;
-        with alloc = strings.section.grant.local() {
+        { let alloc = strings.section.grant.local();
             strings.section.lines.try_push(field).map_err(|e| QpackError::Allocation(e.why))?;
         }
     }
@@ -495,7 +495,7 @@ impl<'b, 'a> Strings<'b, 'a> {
         let Ok(start) = u16::try_from(self.section.decoded.len()) else {
             return Err(QpackError::SectionTooLarge);
         };
-        with alloc = self.section.grant.local() {
+        { let alloc = self.section.grant.local();
             self.section.decoded.try_push_str(text).map_err(QpackError::Allocation)?;
         }
         let Ok(end) = u16::try_from(self.section.decoded.len()) else {

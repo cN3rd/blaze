@@ -469,14 +469,14 @@ fn nested_drains_preserve_the_outputs_of_each_open_snapshot() {
     let second = Outlives { longer: b, shorter: a };
     let p = cx.tys.pred_region_outlives(a, b);
     let q = cx.tys.pred_region_outlives(b, a);
-    with alloc = alloc {
+    {
         cx.rel.goals.push(p);
         cx.rel.outlives.push(first);
     }
     let outer = cx.snapshot();
     cx.take_goals(&mut taken);
     cx.clear_outlives();
-    with alloc = alloc {
+    {
         cx.rel.goals.push(q);
         cx.rel.outlives.push(second);
     }
@@ -493,7 +493,7 @@ fn nested_drains_preserve_the_outputs_of_each_open_snapshot() {
     cx.clear_outlives();
     let third = Outlives { longer: Region::STATIC, shorter: a };
     let r = cx.tys.pred_region_outlives(third.longer, third.shorter);
-    with alloc = alloc {
+    {
         cx.rel.goals.push(r);
         cx.rel.outlives.push(third);
     }

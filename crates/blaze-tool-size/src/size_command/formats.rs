@@ -16,7 +16,7 @@ fn name_budget(file_bytes: usize) -> usize {
 
 pub(super) fn analyze<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<Guarded<'a, SizeReport>> {
     let total = u64::try_from(bytes.len()).ok()?;
-    with alloc = alloc {
+    {
         if bytes.starts_with(&0xfeedfacfu32.to_le_bytes()) {
             macho(bytes, total)
         } else if bytes.starts_with(b"\x7fELF") {
@@ -568,7 +568,7 @@ mod tests {
     fn one_long_name_cannot_consume_the_whole_table_budget() {
         let Ok(frame) = Frame::with_reserve(4 << 20, Tag::Other) else { panic!("frame") };
         let erased = Erased::new(&frame);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut table = Scratch::new();
             table.resize(MAX_NAME_BYTES + 1, b'a');
             table.push(0);

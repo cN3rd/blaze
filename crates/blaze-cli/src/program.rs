@@ -241,7 +241,7 @@ fn encode_launch_grants_wire_parts<'a>(
     is_remote_checkout: bool,
     alloc: blaze_own::Alloc<'a>,
 ) -> Result<Option<Guarded<'a, String>>, CliError> {
-    let joined = with alloc = alloc {
+    let joined = {
         let mut joined = crate::guarded::Scratch::with_capacity(if raw_grants.is_empty() { launch_grants.len() } else { 0 });
         if raw_grants.is_empty() {
             for &(name, value) in launch_grants {

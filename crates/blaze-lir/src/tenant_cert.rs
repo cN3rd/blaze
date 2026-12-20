@@ -876,7 +876,7 @@ fn proof_column<'a, T: Clone>(
     initial: T,
     scratch: Alloc<'a>,
 ) -> Result<GuardedVec<'a, T>, TenantViolation> {
-    let column = with alloc = scratch { cap::Vec::try_from_elem(initial, len) };
+    let column = { let alloc = scratch; cap::Vec::try_from_elem(initial, len) };
     Ok(guard_vec(column.map_err(TenantViolation::Allocation)?, scratch))
 }
 
@@ -1940,7 +1940,7 @@ mod tests {
             suspend_point_ids: cap::Vec::new(),
         };
         let mut layout = LinearGuard::new(layout, move |layout: StateLayout| layout.drop_with(scratch));
-        with alloc = scratch {
+        { let alloc = scratch;
             layout.fields.push(StateField {
                 what: Saved::Value(Value(2)),
                 offset: 16,
@@ -2039,7 +2039,7 @@ mod tests {
         // Deterministic canonical wire encoding round-trips identically.
         let bytes_a = cert.encode_fixed();
         let mut bytes_b = crate::scratch_vec(0, owner.handle());
-        let encoded = with alloc = owner.handle() { cert.encode_into(&mut bytes_b) };
+        let encoded = { let alloc = owner.handle(); cert.encode_into(&mut bytes_b) };
         must_ok_msg(encoded, "append certificate");
         assert_eq!(bytes_a.as_slice(), bytes_b.as_slice());
         let decoded = must_ok_msg(TenantCert::decode_and_verify(&bytes_a), "decode_and_verify");
@@ -2109,7 +2109,7 @@ mod tests {
         let expected = SuspendPointId::derive(att.item_id, 1, layout.layout_digest());
         let actual = SuspendPointId(expected.0 ^ 1);
         assert_eq!(layout.suspend_point_ids.pop(), Some(expected));
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             layout.suspend_point_ids.push(actual);
         }
         assert_eq!(
@@ -2350,7 +2350,7 @@ mod tests {
 
         // 5. pinned slot in state layout
         let mut pinned = clean_layout(owner.handle());
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             pinned.fields.push(StateField {
                 what: Saved::Slot(SlotId(0)),
                 offset: 0,

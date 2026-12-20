@@ -370,7 +370,7 @@ fn verdicts(names_wanted: impl Iterator<Item = &'static str>) -> Covariant<'stat
         let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), "fixture body");
         let (types, borrows) = world.check_borrows(BodyRef::Free(key), alloc);
         assert!(types.is_clean(), "{name}'s types: {types:?}");
-        with alloc = alloc {
+        {
             let mut codes = Covariant::new(Vec::with_capacity(borrows.findings.len()), alloc);
             codes.extend_from_iter(borrows.findings.iter().map(|d| d.code));
             out.push((name, (codes, borrows.refused)));

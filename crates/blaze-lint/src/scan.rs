@@ -359,7 +359,7 @@ pub mod core_fmt {
 
     /// Scans `text` for all `core::fmt` sites (test code included; callers filter test lines).
     pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> LintOutput<'a, Vec<CoreFmtHit>> {
-        with alloc = alloc {
+        {
             let mut out = LintOutput::keep(Vec::new(), alloc);
             scan_into(text, out.columns_mut());
             out.columns_mut().sort_unstable();
@@ -643,7 +643,7 @@ pub mod magic {
     /// Scans `text` for non-test `b"BZ..."` / `b"BLZ..."` literals and `const *MAGIC*` byte
     /// string literals (`len >= 4`), deduplicated per file by exact byte content.
     pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> MagicOut<'a> {
-        with alloc = alloc {
+        {
             let mut out = LintOutput::keep(ScanColumns { hits: Vec::new(), data: Vec::new() }, alloc);
             scan_into(text, out.columns_mut());
             out
@@ -867,7 +867,7 @@ pub mod vocab {
 
     /// Scans `text` for closed-vocabulary string literals outside attributes and `extern "..."`.
     pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> VocabOut<'a> {
-        with alloc = alloc {
+        {
             let mut out = LintOutput::keep(ScanColumns { hits: Vec::new(), data: Vec::new() }, alloc);
             scan_into(text, out.columns_mut());
             out

@@ -37,7 +37,7 @@ struct ImplWriter<'s, 'a>(&'s mut String, Alloc<'a>);
 
 impl fmt::Write for ImplWriter<'_, '_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        with alloc = self.1 {
+        { let alloc = self.1;
             self.0.push_str(text);
         }
         Ok(())
@@ -153,7 +153,7 @@ pub(crate) fn item_path<'a, 'n: 'a, S: NamesSource<'n>>(
     item: ItemKey,
     out: &mut dyn FnMut(&str),
 ) -> bool {
-    with alloc = store.work_alloc() {
+    { let alloc = store.work_alloc();
         write_item_path(names, keys, store, item, out)
     }
 }

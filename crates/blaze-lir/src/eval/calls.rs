@@ -162,7 +162,7 @@ impl<'a, A: Allocator + Clone> Run<'a, '_, A> {
                     .map_err(|error| EvalError::InvalidBody { body, error })?;
                 self.verified.try_reserve(1)
                     .map_err(|cause| EvalError::Allocation { inst, op: self.view.op(inst), cause })?;
-                with alloc = self.memory.grant { self.verified.insert_shift(at, (body, proof)); }
+                { let alloc = self.memory.grant; self.verified.insert_shift(at, (body, proof)); }
                 Ok(proof.view())
             }
         }

@@ -574,7 +574,7 @@ fn append_block(
     }
     let mut explicit = LinearGuard::new(
         CapVec::<(bool, &str)>::new(),
-        move |v: CapVec<(bool, &str)>| with alloc = alloc { v.free() },
+        move |v: CapVec<(bool, &str)>| { v.free() },
     );
     for item in existing_items {
         explicit.try_push((item.kind == AssocItemKind::Type, strip_raw_ident(item.name)))
@@ -588,7 +588,7 @@ fn append_block(
     let mut parsed_templates = LinearGuard::new(
         CapVec::<Parsed<'_>>::new(),
         move |v: CapVec<Parsed<'_>>| {
-            with alloc = alloc { v.free() }
+            { v.free() }
         },
     );
     for tmpl in templates {
@@ -745,7 +745,7 @@ mod tests {
     #[test]
     fn direct_interpolation_enforces_segment_bound_and_rolls_back_invalid_names() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut bytes = CapVec::new();
             bytes.try_extend_from_slice(b"before").unwrap();
             let too_many = [IdentSegment::Literal("a"); MAX_TEMPLATE_SEGMENTS + 1];
@@ -764,7 +764,7 @@ mod tests {
     #[test]
     fn append_is_atomic_and_digest_tracks_source_even_for_index_names() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut arena = ComptimeTypeArena::new();
             let ty = arena.prim(PrimType::U32).unwrap();
             let a = arena.register_source_struct(
@@ -814,7 +814,7 @@ mod tests {
     #[test]
     fn expands_getters_and_setters_with_checked_ident_interpolation() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut arena = ComptimeTypeArena::new();
             let u64_ty = arena.prim(PrimType::U64).unwrap();
             let f32_ty = arena.prim(PrimType::F32).unwrap();
@@ -891,7 +891,7 @@ mod tests {
     #[test]
     fn rejects_invalid_and_colliding_generated_method_names() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut arena = ComptimeTypeArena::new();
             let u32_ty = arena.prim(PrimType::U32).unwrap();
             let s_ty = arena

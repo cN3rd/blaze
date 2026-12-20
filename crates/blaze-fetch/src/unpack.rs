@@ -358,10 +358,10 @@ pub(crate) fn verified_record_in<'a, S: Sink>(
         return Err(UnpackError::Outside { path: Cut::of(name.as_bytes()) });
     }
     let mut top = LinearGuard::new(
-        with alloc = alloc { CapString::try_with_capacity(capacity) }.map_err(UnpackError::Alloc)?,
+        { CapString::try_with_capacity(capacity) }.map_err(UnpackError::Alloc)?,
         move |s: CapString| s.drop_with(alloc),
     );
-    with alloc = alloc {
+    {
         top.try_push_str(name).map_err(UnpackError::Alloc)?;
         top.try_push('-').map_err(UnpackError::Alloc)?;
         top.try_push_str(version).map_err(UnpackError::Alloc)?;
@@ -661,7 +661,7 @@ where
             }));
             let consumed = remaining.get(..step.consumed).ok_or_else(bad_length)?;
             remaining = remaining.get(step.consumed..).ok_or_else(bad_length)?;
-            with alloc = alloc { suffix.take(consumed) }.map_err(TarGzError::Unpack)?;
+            ({ suffix.take(consumed) }).map_err(TarGzError::Unpack)?;
             match step.event {
                 None => break,
                 Some(Event::End) => {
@@ -697,7 +697,7 @@ where
                     }
                     // The first component was checked nonempty above.
                     if top_folder.is_empty() {
-                        with alloc = alloc { top_folder.try_extend_from_slice(first.as_bytes()) }
+                        ({ top_folder.try_extend_from_slice(first.as_bytes()) })
                             .map_err(|e| TarGzError::Unpack(UnpackError::Alloc(e)))?;
                     } else if top_folder.as_slice() != first.as_bytes() {
                         return Err(outside());
@@ -726,7 +726,7 @@ where
                             }
                             parent = components.len() + 1;
                             let start = spellings.len();
-                            with alloc = alloc { spellings.try_extend_from_slice(part.as_bytes()) }
+                            ({ spellings.try_extend_from_slice(part.as_bytes()) })
                                 .map_err(|e| TarGzError::Unpack(UnpackError::Alloc(e)))?;
                             components.try_insert(key, (parent, start..spellings.len()))
                                 .map_err(|e| TarGzError::Unpack(UnpackError::Alloc(e.why)))?;
@@ -945,7 +945,7 @@ pub fn git_db_record_in<'a, D: ObjectSource<Alloc<'a>>, S: Sink>(
                     ));
                 }
             };
-            let appended = with alloc = alloc { names.try_extend_from_slice(path.as_bytes()) };
+            let appended = { names.try_extend_from_slice(path.as_bytes()) };
             if let Err(why) = appended {
                 alloc_err = Some(why);
                 return Err(blaze_git_fetch::TreeError::new_for_store(
@@ -953,7 +953,7 @@ pub fn git_db_record_in<'a, D: ObjectSource<Alloc<'a>>, S: Sink>(
                     blaze_git_fetch::TreeWhy::Alloc(why),
                 ));
             }
-            let pushed = with alloc = alloc { listed.try_push(row) };
+            let pushed = { listed.try_push(row) };
             if let Err(refused) = pushed {
                 alloc_err = Some(refused.why);
                 return Err(blaze_git_fetch::TreeError::new_for_store(
@@ -1087,7 +1087,7 @@ pub fn git_pack_record_in<'a, S: Sink>(
             failed = Some(UnpackError::Pack(PackRefused::BytesOver { most: limits.pack.most_bytes }));
             return;
         }
-        with alloc = alloc {
+        {
             if let Err(why) = names.try_extend_from_slice(file.path.as_bytes()) {
                 failed = Some(UnpackError::Alloc(why));
             } else if let Err(refused) = listed.try_push(row) {

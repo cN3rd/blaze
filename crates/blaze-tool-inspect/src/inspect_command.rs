@@ -542,14 +542,14 @@ pub(crate) fn run(
     };
 
     let mut raw_bytes = Bytes::new_in(frame, "inspect source");
-    let (display_path, is_workspace_rel) = with alloc = frame.arena().alloc() {
+    let (display_path, is_workspace_rel) = { let alloc = frame.arena().alloc();
         read_target_source(cx, fs, path_arg, &mut raw_bytes)?
     };
     let source = core::str::from_utf8(raw_bytes.as_slice()).map_err(|err| CliError::UsageText(format_usage_text(
         &format_args!("inspect target file is not valid UTF-8: {err}"),
     )))?;
 
-    let ctx_refs = with alloc = frame.arena().alloc() {
+    let ctx_refs = { let alloc = frame.arena().alloc();
         if opts.show_docs && is_workspace_rel {
             load_workspace_context(cx, fs, display_path.as_str(), source, edition, frame)?
         } else {
@@ -585,7 +585,7 @@ mod tests {
     #[test]
     fn context_paths_reject_parent_and_root_components() -> Result<(), bstd::mem::MemError> {
         let frame = bstd::mem::Frame::with_reserve(64 << 10, bstd::mem::Tag::Other)?;
-        with alloc = frame.arena().alloc() {
+        { let alloc = frame.arena().alloc();
             for path in ["/absolute.rs", "../escape.rs", "src/../sibling.rs", r"src\..\escape.rs"] {
                 assert!(clean_rel_path(path).is_empty());
             }

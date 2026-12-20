@@ -201,8 +201,8 @@ pub fn sign<'a>(
     encode_into(&mut uri, bucket, false)?;
     uri.try_push('/')?;
     encode_into(&mut uri, name, true)?;
-    let mut pairs = LinearGuard::new(with alloc = alloc { cap::Vec::try_with_capacity(query.len())? }, |v| v.drop_with(alloc));
-    with alloc = alloc {
+    let mut pairs = LinearGuard::new({ cap::Vec::try_with_capacity(query.len())? }, |v| v.drop_with(alloc));
+    {
         for (k, v) in query {
             pairs.try_push((encode(k, false, alloc)?, encode(v, false, alloc)?)).map_err(|err| err.why)?;
         }
@@ -218,13 +218,13 @@ pub fn sign<'a>(
         canonical_query.try_push('=')?;
         canonical_query.try_push_str(v)?;
     }
-    let mut headers = LinearGuard::new(with alloc = alloc { cap::Vec::try_with_capacity(4 + extra.len())? }, |v| v.drop_with(alloc));
+    let mut headers = LinearGuard::new({ cap::Vec::try_with_capacity(4 + extra.len())? }, |v| v.drop_with(alloc));
     let required = [("host", host), ("x-amz-content-sha256", payload), ("x-amz-date", date_time.as_str())];
     for (k, v) in required.into_iter().chain(extra.iter().copied()) {
         let mut key = String::try_from_str_in(k, alloc)?;
         key.make_ascii_lowercase();
         let value = String::try_from_str_in(v.trim(), alloc)?;
-        with alloc = alloc { headers.try_push((key, value)).map_err(|err| err.why)?; }
+        { headers.try_push((key, value)).map_err(|err| err.why)?; }
     }
     headers.as_mut_slice().sort_unstable();
     let mut canonical_headers = String::new_in(alloc);
@@ -252,7 +252,7 @@ pub fn sign<'a>(
         "AWS4-HMAC-SHA256 Credential=", &credentials.access_key_id, "/", &scope,
         ", SignedHeaders=", &signed_headers, ", Signature=", signature,
     ], alloc)?;
-    with alloc = alloc {
+    {
         headers.try_push((String::try_from_str_in("authorization", alloc)?, auth)).map_err(|err| err.why)?;
     };
     let separator = if canonical_query.is_empty() { "" } else { "?" };

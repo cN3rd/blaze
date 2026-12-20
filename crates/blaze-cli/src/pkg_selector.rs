@@ -1057,7 +1057,7 @@ pub(crate) fn detect_changed_files<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Scratch<'a, Covariant<'a, String>>, CliError> {
     let mut files = CheckoutGitFiles::new(cx, root, frame);
-    let answer = with alloc = alloc {
+    let answer = {
         git::answer(Question::Status { untracked: true, all: true }, "", Vcs::Served, &mut files)
     };
     if let Some(io_err) = files.io_error {
@@ -1076,7 +1076,7 @@ pub(crate) fn detect_changed_files<'a>(
 
     // The served status emits one plain path after a three-byte status prefix. A literal
     // " -> " is valid inside that path. The reader refuses paths that need quoting.
-    with alloc = alloc {
+    {
         let mut paths = Scratch::new();
         paths.extend_from_iter(answer.stdout.lines().filter_map(|line| line.get(3..)));
         paths.sort_unstable();
@@ -1106,7 +1106,7 @@ pub(crate) fn expand_package_specs<'f>(
         return Ok(ExpandedPackages::Plain);
     }
 
-    with alloc = alloc {
+    {
         let mut expressions = Scratch::with_capacity(specs.len());
         let mut uses_changed = false;
         for &spec in specs {

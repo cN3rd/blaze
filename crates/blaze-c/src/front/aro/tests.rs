@@ -159,7 +159,7 @@ fn zero_stored_allocators_layout_and_counting_drop_with() {
 
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut front = AroFrontEnd::new();
         must_ok(
             front.preprocess_buffer(
@@ -183,7 +183,7 @@ fn zero_stored_allocators_layout_and_counting_drop_with() {
 fn phase_1_2_line_splicing_and_item_relative_spans() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut sm = SourceMap::new();
         // UTF-8 BOM (3 bytes) + CRLF + backslash-space-CRLF splice inside identifier.
         let raw = b"\xEF\xBB\xBFint a;\r\nfo\\  \r\no = 1;\rbar";
@@ -317,7 +317,7 @@ fn lexer_c11_c23_gnu_and_cxx_gating() {
 fn pcre2_suffix_token_pasting_and_rescan() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut pp = Preprocessor::new();
         let src = br#"
 #define PCRE2_CODE_UNIT_WIDTH 8
@@ -350,7 +350,7 @@ int PCRE2_JOIN(pcre2_compile_, PCRE2_CODE_UNIT_WIDTH)(void);
 fn blue_paint_direct_mutual_and_deferred_recursion() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut pp = Preprocessor::new();
         let src = br#"
 #define SELF SELF
@@ -383,7 +383,7 @@ SELF FN(9) A DEFER(HI)() EXPAND(DEFER(HI)())
 fn stringification_variadic_and_va_opt() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut pp = Preprocessor::new();
         let src = br#"
 #define STR(x) #x
@@ -423,7 +423,7 @@ GLOG("e", 9)
 fn macro_parameters_and_stringification_are_validated_at_definition() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let path = must_ok(RelPath::new("define.h"), "path");
         for dialect in CDialect::ALL {
             for source in [
@@ -473,7 +473,7 @@ fn macro_parameters_and_stringification_are_validated_at_definition() {
 fn variadic_omission_and_comma_elision_follow_the_dialect() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let path = must_ok(RelPath::new("variadic.h"), "path");
         for dialect in CDialect::ALL {
             let mut pp = Preprocessor::new();
@@ -514,7 +514,7 @@ fn variadic_omission_and_comma_elision_follow_the_dialect() {
 fn object_rescan_limits_hide_set_growth() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut src = CompactString::new();
         for i in 0..=must_ok(u64::try_from(super::pp::MAX_EXPANSION_DEPTH), "depth fits u64") {
             src.push_str("#define M");
@@ -540,7 +540,7 @@ fn object_rescan_limits_hide_set_growth() {
 fn nested_macro_prescan_stops_at_depth_limit() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut src = CompactString::new();
         src.push_str("#define ID(x) x\n");
         for _ in 0..=super::pp::MAX_EXPANSION_DEPTH {
@@ -566,7 +566,7 @@ fn nested_macro_prescan_stops_at_depth_limit() {
 fn empty_variadic_arguments_and_nested_elif_are_bounded() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let path = must_ok(RelPath::new("limits.h"), "path");
         let mut src = CompactString::new();
         src.push_str("#define IGNORE(...) 1\nIGNORE(");
@@ -607,7 +607,7 @@ fn empty_variadic_arguments_and_nested_elif_are_bounded() {
 fn if_signed_unsigned_promotion_short_circuit_and_builtins() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut pp = Preprocessor::new();
         let src = br#"
 #define FLAG 1
@@ -666,7 +666,7 @@ ELIFDEF_OK
 fn if_invalid_operations_are_diagnosed_only_when_evaluated() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for source in [
             &b"#if 9223372036854775808\n#endif\n"[..],
             &b"#if 9223372036854775807 + 1\n#endif\n"[..],
@@ -717,7 +717,7 @@ WRAP
 fn active_directives_cannot_silently_discard_input() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for source in [
             &b"#embed \"data.bin\"\n"[..],
             &b"#include <a.h> extra\n"[..],
@@ -749,7 +749,7 @@ fn active_directives_cannot_silently_discard_input() {
 fn if_divide_by_zero_is_typed_error() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut pp = Preprocessor::new();
         let err = must_err(
             pp.preprocess_buffer(
@@ -771,7 +771,7 @@ fn if_divide_by_zero_is_typed_error() {
 fn error_warning_line_and_computed_include_directives() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
 
         // 1. `#error` produces typed `PpError::ErrorDirective`.
         let mut pp_err = Preprocessor::new();
@@ -895,7 +895,7 @@ __LINE__ __FILE__
 fn pragma_pack_push_pop_stack_and_labels() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut pp = Preprocessor::new();
         let src = br#"
 a
@@ -937,7 +937,7 @@ f
 fn include_paths_reject_drive_prefixes_after_normalization() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for source in [
             &b"#include \"C:/outside.h\"\n"[..],
             &b"#define H \"dir/../c:outside.h\"\n#include H\n"[..],
@@ -959,7 +959,7 @@ fn include_paths_reject_drive_prefixes_after_normalization() {
 fn include_guard_must_cover_pragmas_and_inactive_trailing_conditionals() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for header in [
             &b"#pragma pack(1)\n#ifndef G\n#define G\nBODY\n#endif\n"[..],
             &b"#ifndef G\n#define G\nBODY\n#endif\n#pragma pack(1)\n"[..],
@@ -993,7 +993,7 @@ fn include_guard_must_cover_pragmas_and_inactive_trailing_conditionals() {
 fn sans_io_includes_search_order_pragma_once_guards_and_has_include() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let defines = [Define {
             name: "USER_DEF",
             value: Some(DefineValue { negative: false, text: "99" }),
@@ -1143,7 +1143,7 @@ USER_DEF
 fn deterministic_target_predefined_macros_zero_clock() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let snippet = br#"
 __BYTE_ORDER__ __SIZEOF_POINTER__ __STDC_VERSION__ __DATE__ __TIME__ __TIMESTAMP__ __COUNTER__ __COUNTER__ __FILE__ __LINE__
 #ifdef __aarch64__
@@ -1235,7 +1235,7 @@ UCHAR
 fn ast_soa_arena_and_iterative_depth_bound() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut ast = Ast::new();
         let span = Span::new(HeaderId(0), 0, 4);
 
@@ -1290,7 +1290,7 @@ fn ast_soa_arena_and_iterative_depth_bound() {
 fn parser_array_parameters_loops_and_initializers() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut front = AroFrontEnd::new();
         must_ok(
             front.preprocess_buffer(
@@ -1386,7 +1386,7 @@ int sum(const int a[], int n) {
 fn typedef_index_restores_each_shadowed_binding() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut front = AroFrontEnd::new();
         must_ok(front.preprocess_and_parse(
             arm64_macos_target(), CDialect::C11, Lang::C,
@@ -1413,7 +1413,7 @@ T value;
 fn parser_typedef_scope_members_casts_and_safety() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut front = AroFrontEnd::new();
         let root = must_ok(
             front.preprocess_and_parse(
@@ -1503,7 +1503,7 @@ __attribute__((blaze_safety("raw"))) static Count read_entry(struct Entry *p) {
 fn literal_types_follow_target_long_width_and_plain_char_sign() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for (target, char_bits, long_flags) in [
             (arm64_macos_target(), u32::MAX, 2u16),
             (big_endian_32_target(), 255, 1),
@@ -1539,7 +1539,7 @@ long long c = 4294967295L;
 fn parser_preserves_dialect_macro_and_integer_literal_semantics() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut front = AroFrontEnd::new();
         let root = must_ok(
             front.preprocess_and_parse(
@@ -1594,7 +1594,7 @@ unsigned int narrow = 0x80000000;
 fn ast_rejects_invalid_roots_and_truncated_payloads() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut ast = Ast::new();
         assert_eq!(ast.push_root(NodeId::NONE), Err(AstError::InvalidNode { id: NodeId::NONE }));
         assert!(ast.roots().is_empty());
@@ -1623,7 +1623,7 @@ fn ast_rejects_invalid_roots_and_truncated_payloads() {
 fn parser_checks_int128_support_and_retains_each_packed_definition() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let path = must_ok(RelPath::new("types.c"), "path");
         let mut front = AroFrontEnd::new();
         assert!(matches!(
@@ -1662,7 +1662,7 @@ fn parser_marks_packed_definitions_after_pack_is_restored() {
         b"void f(void) {\n#pragma pack(push, 1)\nstruct Pair { char a; int b; };\n#pragma pack(pop)\n}\n",
     ] {
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut front = AroFrontEnd::new();
             must_ok(front.preprocess_and_parse(
                 arm64_macos_target(),
@@ -1686,7 +1686,7 @@ fn parser_marks_packed_definitions_after_pack_is_restored() {
 fn parser_checks_function_declarators_before_parameter_adjustment() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let path = must_ok(RelPath::new("declarators.c"), "path");
         let mut front = AroFrontEnd::new();
         must_ok(front.preprocess_and_parse(
@@ -1719,7 +1719,7 @@ fn parser_checks_function_declarators_before_parameter_adjustment() {
 fn parser_checks_record_bounds_and_long_bitfield_width() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let path = must_ok(RelPath::new("fields.c"), "path");
         let mut windows = x86_64_linux_target();
         windows.triple = "x86_64-pc-windows-msvc";
@@ -1762,7 +1762,7 @@ fn parser_checks_record_bounds_and_long_bitfield_width() {
 fn parser_refusals_restore_ast_and_release_scratch() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut front = AroFrontEnd::new();
         assert!(matches!(
             front.parse_preprocessed(),
@@ -1863,7 +1863,7 @@ fn sim_if_expr_signed_unsigned_oracle() {
 
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        let got = with alloc = erased.handle() {
+        let got = { let alloc = erased.handle();
             let mut src = LinearGuard::new(
                 CompactString::new(),
                 move |s: CompactString| s.drop_with(alloc),
@@ -1923,7 +1923,7 @@ fn sim_pragma_pack_stack_and_macro_pasting_oracle() {
         let steps = tape.int_in::<usize>(1..=16, "steps");
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut src = LinearGuard::new(
                 CompactString::new(),
                 move |s: CompactString| s.drop_with(alloc),
@@ -2054,7 +2054,7 @@ fn sim_deterministic_include_dag_and_read_lists() {
 
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut root_src = LinearGuard::new(
                 CompactString::new(),
                 move |s: CompactString| s.drop_with(alloc),
@@ -2224,7 +2224,7 @@ fn sim_deterministic_include_dag_and_read_lists() {
 fn prescan_once_and_paste_only_immediate_operands() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut pp = Preprocessor::new();
         let src = br#"
 #define DUP(x) x x
@@ -2262,7 +2262,7 @@ LOG(one) LOG(two,)
 fn paste_rejects_multiple_tokens_and_comments() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for src in ["#define F(x) x ## +\nF(name)", "#define F / ## *\nF"] {
             let mut pp = Preprocessor::new();
             let result = pp.preprocess_buffer(
@@ -2285,7 +2285,7 @@ fn paste_rejects_multiple_tokens_and_comments() {
 fn pending_effect_replaces_search_and_validates_each_file_reply() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut pp = Preprocessor::new();
         let empty = make_request(&[], &[], &[]);
         assert_eq!(pp.step(PpInput::Begin {
@@ -2337,7 +2337,7 @@ fn pending_effect_replaces_search_and_validates_each_file_reply() {
 fn standalone_buffer_finishes_probes_and_refuses_missing_or_absolute_headers() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let path = must_ok(RelPath::new("root.h"), "path");
         let mut pp = crate::scoped(Preprocessor::new());
         must_ok(pp.preprocess_buffer(arm64_macos_target(), CDialect::Gnu11, Lang::C, path,
@@ -2366,7 +2366,7 @@ fn standalone_buffer_finishes_probes_and_refuses_missing_or_absolute_headers() {
 fn literal_candidates_and_preprocessing_follow_target_and_dialect() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let path = must_ok(RelPath::new("literals.h"), "path");
         let mut windows = x86_64_linux_target();
         windows.triple = "x86_64-pc-windows-msvc";
@@ -2437,7 +2437,7 @@ fn literal_candidates_and_preprocessing_follow_target_and_dialect() {
 fn target_models_control_predefines_and_feature_probes() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let path = must_ok(RelPath::new("abi.h"), "path");
         let mut windows = x86_64_linux_target();
         windows.triple = "x86_64-pc-windows-msvc";
@@ -2493,7 +2493,7 @@ __POINTER_WIDTH__ __LONG_WIDTH__ __WCHAR_WIDTH__ __BYTE_ORDER__
 fn request_macros_reject_reserved_or_truncated_input() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for (name, text) in [("defined", "1"), ("bad-name", "1"), ("X", "1\n2"), ("X", "/*")] {
             let def = Define { name, value: Some(DefineValue { negative: false, text }) };
             let req = make_request(&["root.h"], &[], &[def]);

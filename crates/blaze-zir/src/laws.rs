@@ -354,7 +354,7 @@ mod tests {
                 law mapped<F: Fn(ty!(x => y))>(g: F): true;
             }
         "#;
-        with alloc = alloc {
+        {
             let file = guard(lower_file(src, Edition::Edition2024, ext)?, alloc);
             let laws = guard(extract_trait_laws(file.view(), ItemIdx(0)), alloc);
             assert_eq!(laws.len(), 2);
@@ -376,7 +376,7 @@ mod tests {
                 proof external = lean : M.t;
             }
         "#;
-        with alloc = alloc {
+        {
             let file = guard(lower_file(src, Edition::Edition2024, ext)?, alloc);
             let proofs = guard(extract_impl_proofs(file.view(), ItemIdx(0)), alloc);
             assert_eq!(proofs.len(), 3);
@@ -407,7 +407,7 @@ mod tests {
             }
         "#;
 
-        with alloc = alloc {
+        {
             let file = guard(lower_file(src, Edition::Edition2024, ext)
                 .map_err(|err| std::format!("lower lawful trait file: {err:?}"))?, alloc);
             let view = file.view();
@@ -459,7 +459,7 @@ mod tests {
                 fn law(&self) -> bool { true }
             }
         "#;
-        with alloc = alloc {
+        {
             let file = guard(lower_file(plain_src, Edition::Edition2024, Extensions::NONE)
                 .map_err(|err| std::format!("lower plain Rust file: {err:?}"))?, alloc);
             let view = file.view();

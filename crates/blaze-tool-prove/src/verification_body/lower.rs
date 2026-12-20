@@ -33,7 +33,7 @@ impl Sort {
 }
 
 pub(super) fn push<T: Copy>(dst: &mut CompactVec<T>, item: T, alloc: Alloc<'_>) -> Result<(), Error> {
-    with alloc = alloc { dst.try_push(item) }.map_err(|_| VerifyError::AllocFailure)?;
+    ({ dst.try_push(item) }).map_err(|_| VerifyError::AllocFailure)?;
     Ok(())
 }
 
@@ -64,7 +64,7 @@ pub(super) fn declare<'id, 'src>(
             Some(i) => Binding::Body(i, width?),
             None => Binding::Function(func, width?),
         };
-        let prior = with alloc = *alloc.alloc() { symbols.try_insert(name, binding) }
+        let prior = { let alloc = *alloc.alloc(); symbols.try_insert(name, binding) }
             .map_err(|_| VerifyError::AllocFailure)?;
         if prior.is_some() { return Err(Error::DuplicateName(TextHead::of(name))); }
     }

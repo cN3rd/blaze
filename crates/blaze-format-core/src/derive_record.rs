@@ -2212,7 +2212,7 @@ mod tests {
         let inline = Inline::<4096>::new();
         let inline = Erased::new(&inline);
 
-        with alloc = inline.handle() {
+        { let alloc = inline.handle();
             for with_digest in [false, true] {
                 let buf = encode_sample(&entries, &sorted, with_digest);
                 let view = match FullRecord::open(buf.as_slice(), Check::Full) {
@@ -2347,7 +2347,7 @@ mod tests {
     fn digest_reader_rejects_truncated_records_and_overlapping_trailers() {
         let inline = Inline::<1024>::new();
         let inline = Erased::new(&inline);
-        with alloc = inline.handle() {
+        { let alloc = inline.handle();
             let mut out = ByteVec::<u8>::new();
             let record = Versioned::<1> { id: 7, nums: &[], keys: &[] };
             assert_eq!(record.encode(&mut out, true), Ok(()));
@@ -2363,7 +2363,7 @@ mod tests {
         let inline = Inline::<4096>::new();
         let inline = Erased::new(&inline);
 
-        with alloc = inline.handle() {
+        { let alloc = inline.handle();
             // Exercise primitive rows under both schema versions.
             let nums = [10u32, 20, 30];
             let keys = [1u64, 50, 999];
@@ -2445,9 +2445,9 @@ mod tests {
         let inline_a = Erased::new(&inline_a);
         let heap = blaze_own::testing::heap().alloc();
 
-        with alloc = inline_a.handle() {
+        { let alloc = inline_a.handle();
             let bytes_inline = encode_sample(&entries, &sorted, true);
-            with alloc = heap {
+            { let alloc = heap;
                 let bytes_heap = encode_sample(&entries, &sorted, true);
                 assert_eq!(bytes_inline.as_slice(), bytes_heap.as_slice());
             }
@@ -2460,7 +2460,7 @@ mod tests {
         let sorted = sample_sorted();
         let inline = Inline::<4096>::new();
         let inline = Erased::new(&inline);
-        with alloc = inline.handle() {
+        { let alloc = inline.handle();
             let mut buf = encode_sample(&entries, &sorted, true);
 
             // A full check rejects a corrupt digest. Segment mode checks only header and descriptor bounds.
@@ -2491,7 +2491,7 @@ mod tests {
         let sorted = sample_sorted();
         let inline = Inline::<4096>::new();
         let inline = Erased::new(&inline);
-        with alloc = inline.handle() {
+        { let alloc = inline.handle();
             let valid = encode_sample(&entries, &sorted, true);
 
             // 1. Truncated header
@@ -2551,7 +2551,7 @@ mod tests {
         let inline = Inline::<8192>::new();
         let inline = Erased::new(&inline);
 
-        with alloc = inline.handle() {
+        { let alloc = inline.handle();
             // 1. Encoding unsorted SortedRows is rejected immediately.
             let unsorted = [
                 SymRow { key: 50, offset: 0, flags: 0 },
@@ -2656,7 +2656,7 @@ mod tests {
     fn appended_records_grow_geometrically_and_each_digest_covers_one_record() {
         let inline = Inline::<8192>::new();
         let inline = Erased::new(&inline);
-        with alloc = inline.handle() {
+        { let alloc = inline.handle();
             let mut out = ByteVec::<u8>::new();
             let record = Versioned::<1> { id: 77, nums: &[], keys: &[] };
             let mut growths = 0;
@@ -2672,7 +2672,7 @@ mod tests {
             assert!(growths <= 5);
             let tight = Inline::<{ 3 * (Versioned::<1>::HEADER_LEN + DIGEST_LEN) }>::new();
             let tight = Erased::new(&tight);
-            with alloc = tight.handle() {
+            { let alloc = tight.handle();
                 let mut limited = ByteVec::<u8>::new();
                 for _ in 0..3 {
                     assert_eq!(record.encode(&mut limited, true), Ok(()));
@@ -2691,7 +2691,7 @@ mod tests {
     fn failed_row_append_preserves_the_previous_bytes_in_both_digest_modes() {
         let inline = Inline::<1024>::new();
         let inline = Erased::new(&inline);
-        with alloc = inline.handle() {
+        { let alloc = inline.handle();
             let mut out = ByteVec::<u8>::new();
             assert_eq!(out.try_extend_from_slice(b"prefix"), Ok(()));
             for (flags, error) in [
@@ -2731,7 +2731,7 @@ mod tests {
             entries: &entries,
             sorted_index: &sorted,
         };
-        with alloc = tiny.handle() {
+        { let alloc = tiny.handle();
             let mut buf = ByteVec::<u8>::new();
             assert!(matches!(
                 rec.encode(&mut buf, false),

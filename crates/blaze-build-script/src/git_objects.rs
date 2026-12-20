@@ -295,7 +295,7 @@ fn read_packed<'a, R>(
             return Err(refuse(at, store::StoreWhy::Entry(blaze_git_fetch::PackWhy::ObjectOver { size: end - at, most: MOST_OBJECT * 2 + 64 })));
         }
         window.clear();
-        let read = with alloc = alloc { files.read_range(path, at, end - at, window) };
+        let read = { files.read_range(path, at, end - at, window) };
         if !read || crate::wire_len(window.len()) != end - at {
             return Err(refuse(at, store::StoreWhy::Entry(blaze_git_fetch::PackWhy::Header)));
         }

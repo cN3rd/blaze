@@ -191,7 +191,7 @@ pub fn write_rows<'b>(krate: CrateItemKey, rows: &[HeldBodyRow<'_>], alloc: Allo
     let rows_off = HEADER;
     // Both the header and each row occupy whole alignment units.
     let strings_off = record_end(rows_off, rows.len(), ROW_WIDTH).ok_or(HeldBodiesError::TooLarge { what: "rows section" })?;
-    let mut order = with alloc = alloc {
+    let mut order = {
         let mut order = guard(Vec::with_capacity(rows.len()), alloc);
         order.0.extend_from_iter(0..rows.len());
         order

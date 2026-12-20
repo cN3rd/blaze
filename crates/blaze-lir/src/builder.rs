@@ -187,19 +187,19 @@ impl<A: Allocator> BlockScratch<A> {
 
     fn push_tag(&mut self, tag: u8) {
         let owner = Erased::new(&self.alloc);
-        with alloc = owner.handle() { self.tags.push(tag) }
+        { let alloc = owner.handle(); self.tags.push(tag) }
     }
 
     fn push_index(&mut self, index: u32) {
         let owner = Erased::new(&self.alloc);
-        with alloc = owner.handle() { self.indices.push(index) }
+        { let alloc = owner.handle(); self.indices.push(index) }
     }
 }
 
 impl<A: Allocator> Drop for BlockScratch<A> {
     fn drop(&mut self) {
         let owner = Erased::new(&self.alloc);
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             self.tags.clear_and_free();
             self.indices.clear_and_free();
         }

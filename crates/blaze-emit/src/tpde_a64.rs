@@ -656,7 +656,7 @@ impl<'a> MInstSink<'a> for MFuncRefSink<'_, 'a> {
     #[inline]
     fn begin_block(&mut self, block: MBlock, align16: bool) -> Result<(), Self::Error> {
         self.end_block()?;
-        with alloc = self.func.allocator() {
+        { let alloc = self.func.allocator();
             if let Some(slot) = self.func.block_align16.as_mut_slice().get_mut(to_idx(block.0)) {
                 *slot = align16;
             }
@@ -812,7 +812,7 @@ impl<'a> TpdeLivenessPlan<'a> {
         // Build loop-contiguous RPO by visiting lower loop-depth successors before higher-depth
         // successors in post-order DFS; reversing places natural loop bodies immediately after
         // their headers and sinks loop exits after the loop body.
-        let mut rpo_order = with alloc = alloc {
+        let mut rpo_order = {
             let mut rpo_order = scratch_vec(cap::Vec::with_capacity(cfg.rpo.len()));
             let mut visited = scratch_vec(cap::Vec::from_elem(0u8, blocks));
             let mut stack = scratch_vec(cap::Vec::with_capacity(blocks));
@@ -844,9 +844,9 @@ impl<'a> TpdeLivenessPlan<'a> {
         };
         rpo_order.as_mut_slice().reverse();
 
-        let mut rpo_rank = with alloc = alloc { scratch_vec(cap::Vec::from_elem(NONE, blocks)) };
-        let mut block_preds = with alloc = alloc { scratch_vec(cap::Vec::from_elem(0u32, blocks)) };
-        let mut block_loop_depth = with alloc = alloc { scratch_vec(cap::Vec::from_elem(0u32, blocks)) };
+        let mut rpo_rank = { scratch_vec(cap::Vec::from_elem(NONE, blocks)) };
+        let mut block_preds = { scratch_vec(cap::Vec::from_elem(0u32, blocks)) };
+        let mut block_loop_depth = { scratch_vec(cap::Vec::from_elem(0u32, blocks)) };
         for (rank, &b) in rpo_order.as_slice().iter().enumerate() {
             let bi = to_idx(b);
             crate::scalar::set_at(rpo_rank.as_mut_slice(), bi, crate::scalar::u32_or_max(rank));
@@ -855,12 +855,12 @@ impl<'a> TpdeLivenessPlan<'a> {
         }
 
         // Kohn-style coarse `[first_rpo, last_rpo]` liveness + reachable use counts.
-        let mut first_rpo = with alloc = alloc { scratch_vec(cap::Vec::from_elem(NONE, num_vals)) };
-        let mut last_rpo = with alloc = alloc { scratch_vec(cap::Vec::from_elem(0u32, num_vals)) };
-        let mut use_count = with alloc = alloc { scratch_vec(cap::Vec::from_elem(0u32, num_vals)) };
-        let mut max_loop_depth = with alloc = alloc { scratch_vec(cap::Vec::from_elem(0u32, num_vals)) };
-        let mut is_loop_phi = with alloc = alloc { scratch_vec(cap::Vec::from_elem(0u8, num_vals)) };
-        let mut max_latch_rpo = with alloc = alloc { scratch_vec(cap::Vec::from_elem(NONE, rpo_order.len())) };
+        let mut first_rpo = { scratch_vec(cap::Vec::from_elem(NONE, num_vals)) };
+        let mut last_rpo = { scratch_vec(cap::Vec::from_elem(0u32, num_vals)) };
+        let mut use_count = { scratch_vec(cap::Vec::from_elem(0u32, num_vals)) };
+        let mut max_loop_depth = { scratch_vec(cap::Vec::from_elem(0u32, num_vals)) };
+        let mut is_loop_phi = { scratch_vec(cap::Vec::from_elem(0u8, num_vals)) };
+        let mut max_latch_rpo = { scratch_vec(cap::Vec::from_elem(NONE, rpo_order.len())) };
 
         for (rank_usize, &b) in rpo_order.as_slice().iter().enumerate() {
             let r = crate::scalar::u32_or_max(rank_usize);
@@ -975,13 +975,13 @@ impl<'a> TpdeLivenessPlan<'a> {
     /// exact same deterministic `X19..=X22` loop-φ pinner as [`Self::analyze_lir`].
     pub fn from_vreg_specs(specs: &[VRegLivenessSpec], alloc: Alloc<'a>) -> Self {
         let n = specs.len();
-        let mut first_rpo = with alloc = alloc { scratch_vec(cap::Vec::with_capacity(n)) };
-        let mut last_rpo = with alloc = alloc { scratch_vec(cap::Vec::with_capacity(n)) };
-        let mut use_count = with alloc = alloc { scratch_vec(cap::Vec::with_capacity(n)) };
-        let mut loop_depth = with alloc = alloc { scratch_vec(cap::Vec::with_capacity(n)) };
-        let mut is_loop_phi = with alloc = alloc { scratch_vec(cap::Vec::with_capacity(n)) };
+        let mut first_rpo = { scratch_vec(cap::Vec::with_capacity(n)) };
+        let mut last_rpo = { scratch_vec(cap::Vec::with_capacity(n)) };
+        let mut use_count = { scratch_vec(cap::Vec::with_capacity(n)) };
+        let mut loop_depth = { scratch_vec(cap::Vec::with_capacity(n)) };
+        let mut is_loop_phi = { scratch_vec(cap::Vec::with_capacity(n)) };
         for s in specs {
-            with alloc = alloc {
+            {
                 first_rpo.0.push(s.first_rpo);
                 last_rpo.0.push(s.last_rpo);
                 use_count.0.push(s.use_count);
@@ -1042,7 +1042,7 @@ impl TpdeLivenessPlan<'_> {
 
 impl Drop for TpdeLivenessPlan<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.rpo_order.clear_and_free();
             self.block_preds.clear_and_free();
             self.block_loop_depth.clear_and_free();
@@ -1095,7 +1095,7 @@ fn select_pinned_regs<'a>(
         }
     }
 
-    let mut pinned_reg = with alloc = alloc { scratch_vec(cap::Vec::from_elem(NONE_REG, num_vals)) };
+    let mut pinned_reg = { scratch_vec(cap::Vec::from_elem(NONE_REG, num_vals)) };
     let mut pinned_count: usize = 0;
     let mut pinned_loop_phis: u32 = 0;
     for (cand, reg) in candidates.iter().flatten().zip(PIN_POOL) {
@@ -1279,7 +1279,7 @@ impl<'a> DirectEncodeSink<'a> {
         let pinned_reg = guard_scratch(blaze_own::replace_linear(&mut plan.pinned_reg, cap::Vec::new()), plan_alloc);
         drop(plan);
         let vreg_count = pinned_reg.len();
-        let mut sink = with alloc = alloc { Self {
+        let mut sink = { Self {
             machine: opts.machine,
             emit_frame: opts.emit_frame,
             out: Emitted::new_in(alloc),
@@ -1408,15 +1408,15 @@ impl<'a> DirectEncodeSink<'a> {
                     enc::sub_imm(VAL_TMP, VAL_TMP, 1, false),
                     enc::cbnz(VAL_TMP, -3),
                 ] {
-                    with alloc = out.allocator() { out.code.extend_from_slice(&word.to_le_bytes()); }
+                    { let alloc = out.allocator(); out.code.extend_from_slice(&word.to_le_bytes()); }
                 }
                 if lo != 0 {
-                    with alloc = out.allocator() { out.code.extend_from_slice(&enc::sub_imm(SP, SP, lo, false).to_le_bytes()); }
+                    { let alloc = out.allocator(); out.code.extend_from_slice(&enc::sub_imm(SP, SP, lo, false).to_le_bytes()); }
                     write_word(out.code.as_mut_slice(), self.frame_patch_at + 4, enc::str(Size::X, ZR, SP, 0))?;
                 }
                 let resume = i64::from(self.frame_patch_at) + 4 - i64::from(u32_of(out.code.len()).ok_or(TierError::TooLarge { tier: TierName::Fast, what: "TPDE code bytes" })?);
                 let back = Field::Imm26.patch(enc::b(0), resume).ok_or(error)?;
-                with alloc = out.allocator() { out.code.extend_from_slice(&back.to_le_bytes()); }
+                { let alloc = out.allocator(); out.code.extend_from_slice(&back.to_le_bytes()); }
             } else if lo != 0 {
                 write_word(
                     out.code.as_mut_slice(),
@@ -1479,7 +1479,7 @@ impl<'a> DirectEncodeSink<'a> {
 
     #[inline]
     fn put(&mut self, word: u32) {
-        with alloc = self.out.allocator() { self.out.code.extend_from_slice(&word.to_le_bytes()); }
+        { let alloc = self.out.allocator(); self.out.code.extend_from_slice(&word.to_le_bytes()); }
     }
 
     fn emit_prologue(&mut self) {
@@ -1518,13 +1518,13 @@ impl<'a> DirectEncodeSink<'a> {
     }
 
     fn push_vreg_slot(&mut self, uses: u32) {
-        with alloc = self.rem_uses.allocator() {
+        { let alloc = self.rem_uses.allocator();
             self.rem_uses.0.push(uses);
         };
-        with alloc = self.pinned_reg.allocator() {
+        { let alloc = self.pinned_reg.allocator();
             self.pinned_reg.0.push(NONE_REG);
         };
-        with alloc = self.out.allocator() {
+        { let alloc = self.out.allocator();
             self.val_reg.0.push(NONE_REG);
             self.spill_off.0.push(NONE);
         };
@@ -1972,14 +1972,14 @@ impl<'a> DirectEncodeSink<'a> {
     fn record_notes(&mut self, at: u32, notes: &[MNoteKind]) {
         for &note in notes {
             if let MNoteKind::Reloc { kind, target, addend } = note {
-                with alloc = self.out.allocator() { self.out.relocs.push(Reloc { at, in_relro: false, kind, target, addend }); }
+                { let alloc = self.out.allocator(); self.out.relocs.push(Reloc { at, in_relro: false, kind, target, addend }); }
             }
         }
     }
 
     fn emit_branch_to(&mut self, word: u32, field: Field, target: MBlock) {
         let at = self.here();
-        with alloc = self.out.allocator() {
+        { let alloc = self.out.allocator();
             if self.fixups.is_empty() {
                 self.fixups.0.reserve(32);
             }
@@ -2171,7 +2171,7 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
     #[inline]
     fn new_block(&mut self, _align16: bool) -> MBlock {
         let id = u32::try_from(self.block_at.len()).unwrap_or(u32::MAX);
-        with alloc = self.out.allocator() {
+        { let alloc = self.out.allocator();
             self.block_at.0.push(NONE);
         };
         MBlock(id)
@@ -2182,7 +2182,7 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
             self.end_block()?;
         }
         let bi = to_idx(block.0);
-        with alloc = self.out.allocator() {
+        { let alloc = self.out.allocator();
             while self.block_at.len() <= bi {
                 self.block_at.0.push(NONE);
             }
@@ -2257,7 +2257,7 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
                     tier: TierName::Fast, inst: None, what: "parallel copy uses reserved register",
                 });
             }
-            with alloc = self.out.allocator() {
+            { let alloc = self.out.allocator();
                 while self.copy_locations.len() <= di.max(si) {
                     self.copy_locations.0.push(CopyLocation::default());
                 }
@@ -3725,7 +3725,7 @@ mod tests {
                     MOp::BCond { cond: MCond::Eq, target }
                 };
                 must_ok(sink.emit_inst(branch, MInstFlags::TERMINATOR, &[]));
-                with alloc = alloc { sink.emitted_mut().code.resize(distance, 0); }
+                { sink.emitted_mut().code.resize(distance, 0); }
                 must_ok(sink.begin_block(target, false));
                 must_ok(sink.emit_inst(MOp::Ret, MInstFlags::TERMINATOR, &[]));
                 let result = sink.finish_emitted();

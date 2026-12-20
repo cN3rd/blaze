@@ -82,7 +82,7 @@ struct FeatureDrain<'m, 'a> {
 impl FeatureDrain<'_, '_> {
     fn finish(&mut self) {
         for bytes in &mut self.remaining {
-            with alloc = self.alloc { bytes.clear_and_free(); }
+            { let alloc = self.alloc; bytes.clear_and_free(); }
         }
     }
 }
@@ -138,7 +138,7 @@ impl FeatureRecords for FeatureMemory<'_> {
         match self.held.entry(key.0) {
             Entry::Vacant(slot) => {
                 // Tree growth can unwind. Commit the bytes only once the slot exists.
-                let mut incoming = crate::Scoped::new(with alloc = alloc { Vec::from_slice(bytes) }, alloc);
+                let mut incoming = crate::Scoped::new({ Vec::from_slice(bytes) }, alloc);
                 blaze_own::swap_linear(slot.insert(Vec::new()), &mut *incoming);
                 Ok(())
             }
@@ -173,12 +173,12 @@ pub fn phases<'a>(world: &World<'_>, side: Side, alloc: Alloc<'a>) -> GuardedVec
     let mut out = GuardedVec::new_in(alloc);
     let mut seen = crate::Scoped::new(Vec::new(), alloc);
     let mut stack = crate::Scoped::new(Vec::new(), alloc);
-    with alloc = alloc { seen.resize(world.crates.len(), false); }
+    { seen.resize(world.crates.len(), false); }
     for needs in [Needs::Core, Needs::Std] {
         let Some(root) = world.crates.iter().position(|krate| toolchain_of(krate, side) && krate.input.name == needs.krate()) else { continue };
         let mut crates = GuardedVec::new_in(alloc);
         stack.clear();
-        with alloc = alloc { stack.push(root); }
+        { stack.push(root); }
         while let Some(at) = stack.pop() {
             let (Some(mark), Some(krate)) = (seen.get_mut(at), world.crates.get(at)) else {
                 // Preserve the broken edge for features_key to refuse before scanning.
@@ -189,7 +189,7 @@ pub fn phases<'a>(world: &World<'_>, side: Side, alloc: Alloc<'a>) -> GuardedVec
                 continue;
             }
             crates.push(at);
-            with alloc = alloc { stack.extend_from_iter(krate.input.deps.iter().map(|(_, dep)| *dep)); }
+            { stack.extend_from_iter(krate.input.deps.iter().map(|(_, dep)| *dep)); }
         }
         out.push(Phase { needs, crates });
     }
@@ -286,7 +286,7 @@ impl core::error::Error for FeatureKeyError<'_> {}
 /// see the module's words for what it covers. Made from the world alone: no file is read.
 pub fn features_key<'w>(world: &World<'w>, phases: &[Phase<'_>], triple: &str, tool: ContentId, alloc: Alloc<'_>) -> Result<ContentId, FeatureKeyError<'w>> {
     let mut bytes = crate::Scoped::new(Vec::new(), alloc);
-    with alloc = alloc { write_features_key(world, phases, triple, tool, &mut bytes) }
+    { write_features_key(world, phases, triple, tool, &mut bytes) }
 }
 
 fn write_features_key<'w>(
@@ -513,7 +513,7 @@ impl<'b> Cursor<'b> {
 /// The listing the record `bytes` holds, read in place (each name borrows `bytes`), checked to
 /// be the record of `key` in this form.
 pub fn decode<'b, 'a>(key: ContentId, bytes: &'b [u8], alloc: Alloc<'a>) -> Result<GuardedVec<'a, PhaseListing<'b, 'a>>, FeatureRecordError> {
-    (with alloc = alloc { decoded(key, bytes) }).map_err(|why| FeatureRecordError { key, why })
+    ({ decoded(key, bytes) }).map_err(|why| FeatureRecordError { key, why })
 }
 
 fn decoded<'b, 'a>(key: ContentId, bytes: &'b [u8], alloc: Alloc<'a>) -> Result<GuardedVec<'a, PhaseListing<'b, 'a>>, FeatureRecordWhy> {

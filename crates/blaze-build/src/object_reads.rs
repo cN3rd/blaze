@@ -330,7 +330,7 @@ impl Reads<'_, '_, '_, '_, '_, '_, '_> {
             scratch: self.subst.scratch,
         };
         let layout_error = crate::shims::layout_error;
-        with alloc = alloc {
+        {
             self.layouts.field_types(from, &mut cx, &mut a).map_err(layout_error)?;
             self.layouts.field_types(to, &mut cx, &mut b).map_err(layout_error)?;
         }

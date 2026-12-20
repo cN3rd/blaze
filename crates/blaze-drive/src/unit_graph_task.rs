@@ -206,7 +206,7 @@ impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
         }
         // The two slices give an exact size hint. Reserve once before copying the IDs.
         let mut ids = Vec::new();
-        let copied = with alloc = alloc { ids.try_extend_from_iter(bindings.map(|(id, _)| *id)) };
+        let copied = { ids.try_extend_from_iter(bindings.map(|(id, _)| *id)) };
         if let Err(error) = copied {
             ids.drop_with(alloc);
             return Err(UnitGraphTaskError::Resolve(UnitError::Allocation(error)));
@@ -241,8 +241,8 @@ impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
             host: inputs.host,
             sources,
             res,
-            pending: Some(with alloc = alloc { Scratch::from_iter([]) }),
-            findings: with alloc = alloc { Scratch::from_iter([]) },
+            pending: Some({ Scratch::from_iter([]) }),
+            findings: { Scratch::from_iter([]) },
             not_fetched: 0,
             passes: 0,
             alloc,
@@ -267,14 +267,14 @@ impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
 
     fn finish_missing(&mut self, missing: &[LockId]) -> UnitGraphTaskError<'a> {
         let alloc = self.alloc;
-        let mut packages = with alloc = alloc { Scratch::from_iter([]) };
+        let mut packages = { Scratch::from_iter([]) };
         for &id in missing {
             let Some(locked) = self.lock.packages.get(id.index()) else {
                 return UnitGraphTaskError::InvalidLockId { id };
             };
             packages.push(blaze_own::text::format(alloc, format_args!("{} {}", locked.name, locked.version)));
         }
-        let findings = core::mem::replace(&mut self.findings, with alloc = alloc { Scratch::from_iter([]) });
+        let findings = core::mem::replace(&mut self.findings, { Scratch::from_iter([]) });
         UnitGraphTaskError::Missing { packages, findings }
     }
 
@@ -288,8 +288,8 @@ impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
         unheld: Unheld<'_>,
     ) -> Result<Scratch<'a, ContentId>, UnitGraphTaskError<'a>> {
         let alloc = self.alloc;
-        let mut asks = with alloc = alloc { Scratch::from_iter([]) };
-        let mut still_pending = with alloc = alloc { Scratch::from_iter([]) };
+        let mut asks = { Scratch::from_iter([]) };
+        let mut still_pending = { Scratch::from_iter([]) };
         for &id in needs {
             if id.index() >= self.lock.packages.len() {
                 return Err(UnitGraphTaskError::InvalidLockId { id });
@@ -349,7 +349,7 @@ impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
                         return Ok(SessionEntry::NotFetched { count: self.not_fetched });
                     }
                     let record = record::encode(&graph, self.target, self.host, record_alloc).map_err(UnitGraphTaskError::Cfg)?;
-                    let findings = core::mem::replace(&mut self.findings, with alloc = alloc { Scratch::from_iter([]) });
+                    let findings = core::mem::replace(&mut self.findings, { Scratch::from_iter([]) });
                     return Ok(SessionEntry::Made(UnitGraphMadeIn { record, findings, left_out: graph.left_out }));
                 }
                 Pass::Partial(partial) => {
@@ -460,8 +460,8 @@ mod session_tests {
         let atom = CfgAtom::pair("target_os", "macos", alloc);
         let target = TargetDesc::new("aarch64-apple-darwin", [atom.clone()], alloc);
         let ask = Ask {
-            roots: with alloc = alloc { Scratch::from_iter([id]) },
-            features: with alloc = alloc { Scratch::from_iter([]) },
+            roots: { Scratch::from_iter([id]) },
+            features: { Scratch::from_iter([]) },
             all_features: false,
             no_default_features: false,
             tests: false,
@@ -503,7 +503,7 @@ mod session_tests {
         ));
         let mut expanded = members.clone();
         for name in ["one", "two", "three", "four", "five"] {
-            expanded[0].1.bins.push(blaze_unit_graph::Bin { name: text(name), root: text("src/main.rs"), required_features: with alloc = alloc { Scratch::from_iter([]) } });
+            expanded[0].1.bins.push(blaze_unit_graph::Bin { name: text(name), root: text("src/main.rs"), required_features: { Scratch::from_iter([]) } });
         }
         let larger = UnitGraphInputs { members: &expanded, ..inputs };
         assert!(encode(&larger).len() > first.len());
@@ -546,9 +546,9 @@ mod session_tests {
             distinct(&UnitGraphInputs { host: &platform, ..inputs }, "host");
         }
         for request in [
-            Ask { roots: with alloc = alloc { Scratch::from_iter([LockId(1)]) }, ..ask.clone() },
-            Ask { features: with alloc = alloc { Scratch::from_iter([text("fast")]) }, ..ask.clone() },
-            Ask { features: with alloc = alloc { Scratch::from_iter([text("slow")]) }, ..ask.clone() },
+            Ask { roots: { Scratch::from_iter([LockId(1)]) }, ..ask.clone() },
+            Ask { features: { Scratch::from_iter([text("fast")]) }, ..ask.clone() },
+            Ask { features: { Scratch::from_iter([text("slow")]) }, ..ask.clone() },
             Ask { all_features: true, ..ask.clone() },
             Ask { no_default_features: true, ..ask.clone() },
             Ask { tests: true, ..ask.clone() },
@@ -581,16 +581,16 @@ mod session_tests {
         const PACK_BYTES: usize = HEADER + 2 * ROW + 256 + FOOTER;
         let mut mid_bytes = [0; PACK_BYTES];
         let mut leaf_bytes = [0; PACK_BYTES];
-        let mid_pack = with alloc = alloc {
+        let mid_pack = {
             make_pack(&mut mid_bytes, mid_sha, &[("Cargo.toml", mid_toml.as_bytes()), ("src/lib.rs", b"pub fn m() {}\n")])
         };
-        let leaf_pack = with alloc = alloc {
+        let leaf_pack = {
             make_pack(&mut leaf_bytes, leaf_sha, &[("Cargo.toml", leaf_toml), ("src/lib.rs", b"pub fn l() {}\n")])
         };
 
         let target = TargetDesc::new("aarch64-apple-darwin", [CfgAtom::flag("unix", alloc)], alloc);
-        let roots = with alloc = alloc { Scratch::from_iter([app_id]) };
-        let ask = Ask { roots, features: with alloc = alloc { Scratch::from_iter([]) }, all_features: false, no_default_features: false, tests: false };
+        let roots = { Scratch::from_iter([app_id]) };
+        let ask = Ask { roots, features: { Scratch::from_iter([]) }, all_features: false, no_default_features: false, tests: false };
         let members = [(app_id, app_pkg)];
         let inputs = UnitGraphInputs {
             lock: LOCK_TEXT.as_bytes(),

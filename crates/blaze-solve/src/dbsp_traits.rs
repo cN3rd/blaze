@@ -1085,7 +1085,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             return cached;
         }
         let storage = self.trait_meta.as_ref().map_or(alloc, |meta| meta.1);
-        with alloc = storage {
+        { let alloc = storage;
             self.bind_storage(storage);
             let pair = (goal.trait_id, goal.self_head);
             let outcome = self.goal_deps.get(&pair)
@@ -1833,7 +1833,7 @@ mod delta_tests {
     #[test]
     fn allocator_binding_survives_empty_relations() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut solver = guard(IncrementalTraitSolver::new(), alloc);
             let goal = GoalKey::new(1, Def(1), SelfHeadKey(Shape::Bool));
             assert_eq!(solver.0.register_goal(goal), SolveOutcome::Unsatisfied);
@@ -1845,7 +1845,7 @@ mod delta_tests {
     #[test]
     fn multiple_conflicting_ids_report_the_smallest_without_integrating() -> Result<(), TraitDbspError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut solver = guard(IncrementalTraitSolver::new(), alloc);
             let high = ImplEntry::new(
                 Def(9), Def(1), SelfHeadKey(Shape::Bool), ImplPolarity::Positive, ImplFlags(0), 1,
@@ -1875,7 +1875,7 @@ mod delta_tests {
     #[test]
     fn mixed_conflicts_and_subscribers_follow_reclassification_and_retraction() -> Result<(), TraitDbspError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut solver = guard(IncrementalTraitSolver::new(), alloc);
             let tr = Def(1);
             let head = SelfHeadKey(Shape::Bool);

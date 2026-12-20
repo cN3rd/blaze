@@ -292,7 +292,7 @@ fn read_back(laid: &Laid<'_, '_>, eh: &EhSections, alloc: Alloc<'_>) -> crate::T
 
 fn laid_tables(platform: Platform, check_index: impl Fn(&Laid<'_, '_>, &EhSections, &[FdeRead]) -> crate::TestResult) -> crate::TestResult {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let records = records()?;
         let members = members_of(&records)?;
         let plan = match platform {
@@ -384,7 +384,7 @@ fn eh_out_elf_tables_describe_every_row() -> crate::TestResult {
 #[test]
 fn eh_out_the_room_is_the_measure_and_a_byte_short_is_refused_by_type() -> crate::TestResult {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let records = records()?;
         let members = members_of(&records)?;
         let personality = Some(sym("personality"));
@@ -430,7 +430,7 @@ fn eh_out_the_room_is_the_measure_and_a_byte_short_is_refused_by_type() -> crate
 #[test]
 fn eh_out_a_landing_row_without_personality_is_refused() -> crate::TestResult {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let records = records()?;
         let functions = functions_of(&records)?;
         let mut out = guard_bytes(Vec::new());
@@ -449,7 +449,7 @@ fn eh_out_a_landing_row_without_personality_is_refused() -> crate::TestResult {
 #[test]
 fn eh_out_export_reports_and_checks() -> crate::TestResult {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let records = records()?;
         let functions = functions_of(&records)?;
         for platform in [Platform::MacosArm64, Platform::LinuxArm64] {

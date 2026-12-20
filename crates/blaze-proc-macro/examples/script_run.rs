@@ -52,7 +52,7 @@ fn run_script_example(cx: &bstd::cx::Cx, io: bstd::io::Io) -> Result<bstd::entry
     // The folder is a package's copy: it runs as a dependency, at `/package` (D96).
     let given = Given { package, seen: blaze_expand::seen::SeenRoot::Package, features: &[], target_cfg: &[], target: TARGET, host: TARGET, deps: &[] };
     let env = blaze_build_script::env(&given, alloc);
-    let table = with alloc = alloc { Arc::new(pinned_rows(TARGET, KNOWN).to_vec()) };
+    let table = { Arc::new(pinned_rows(TARGET, KNOWN).to_vec()) };
     let script = Arc::new(Script {
         package: format!("{name} {version}"),
         tree: dir_tree(&root),

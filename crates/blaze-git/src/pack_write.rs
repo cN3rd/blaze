@@ -276,7 +276,7 @@ pub fn encode_pack_chunk<'a, S: ObjectStore<'a> + ?Sized>(
     opts: PackWriteOpts,
     alloc: Alloc<'a>,
 ) -> Result<EncodedPackChunk<'a>, GitError> {
-    with alloc = alloc {
+    {
         let mut out = Scratch::new();
         let entries = write_entries(store, oids, opts, &mut out, MAX_PACK.most_total)?;
         Ok(EncodedPackChunk { bytes: out, entries })
@@ -334,7 +334,7 @@ pub fn assemble_pack_from_chunks<'a>(
     if total_entries > (usize::MAX >> 1) / core::mem::size_of::<WrittenPackEntry>() {
         return Err(pack_error(8, ErrorKind::BudgetExceeded));
     }
-    with alloc = alloc {
+    {
         out.try_reserve(total_bytes).map_err(|failure| pack_alloc_error(0, failure))?;
 
         out.extend_from_slice(b"PACK");
@@ -398,7 +398,7 @@ pub(crate) fn write_pack_bounded<'a, S: ObjectStore<'a> + ?Sized, P: Planted<Git
     plant: P,
     most_pack_bytes: u64,
 ) -> Result<Scratch<'a, WrittenPackEntry>, GitError> {
-    with alloc = alloc { write_pack(store, oids, opts, out, plant, most_pack_bytes.min(MAX_PACK.most_total)) }
+    { write_pack(store, oids, opts, out, plant, most_pack_bytes.min(MAX_PACK.most_total)) }
 }
 
 fn write_pack<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
@@ -539,7 +539,7 @@ fn zlib_append<'a>(
         if crate::offset(bytes.len()) > most_bytes.saturating_sub(crate::offset(out.len())) {
             return Err(pack_error(crate::offset(out.len()), ErrorKind::BudgetExceeded));
         }
-        with alloc = alloc { out.try_extend_from_slice(bytes) }
+        ({ out.try_extend_from_slice(bytes) })
             .map_err(|why| pack_alloc_error(out.len(), why))
     };
     for chunk in input.chunks(64 << 10) {
@@ -571,7 +571,7 @@ pub fn encode_loose_object<'a>(
     let raw_len = body.len().checked_add(kind_str.len() + len_slice.len() + 2)
         .filter(|len| *len <= (usize::MAX >> 1) && crate::offset(body.len()) <= MAX_PACK.most_object)
         .ok_or(pack_error(0, ErrorKind::BudgetExceeded))?;
-    let raw = with alloc = alloc {
+    let raw = {
         let mut raw = Scratch::new();
         raw.try_reserve(raw_len).map_err(|why| pack_alloc_error(0, why))?;
         raw.extend_from_slice(kind_str);
@@ -686,7 +686,7 @@ pub fn write_pack_index_v2(
     entries: &[WrittenPackEntry],
     out: &mut Scratch<'_, u8>,
 ) -> Result<(), GitError> {
-    with alloc = out.alloc() { encode_pack_index(pack_bytes, entries, out) }
+    { let alloc = out.alloc(); encode_pack_index(pack_bytes, entries, out) }
 }
 
 fn encode_pack_index(
@@ -811,7 +811,7 @@ impl<'a, S: ObjectStore<'a> + ?Sized> PackSink for GitSink<'_, 'a, S> {
     }
 
     fn read_base(&mut self, oid: &Oid, at: u64) -> Result<(ObjectKind, &[u8]), GitError> {
-        let kind = (with alloc = self.base.alloc() { self.store.read_object_into(oid, &mut self.base) })?
+        let kind = ({ let alloc = self.base.alloc(); self.store.read_object_into(oid, &mut self.base) })?
             .ok_or(pack_error(at, ErrorKind::ObjectMissing(*oid)))?;
         Ok((kind, &self.base))
     }
@@ -877,7 +877,7 @@ fn unpack_entries<'a>(
     let body_end = pack.len() - 20;
     // Each delta waits in exactly one list. Resolving a base releases its children
     // with the actual chain depth, independent of entry order.
-    let (mut entries, mut ready, mut by_offset, mut by_ref) = with alloc = alloc {
+    let (mut entries, mut ready, mut by_offset, mut by_ref) = {
         (
             Scratch::new(),
             Scratch::new(),
@@ -939,15 +939,15 @@ fn unpack_entries<'a>(
                 if back == 0 || back > entry_offset - 12 {
                     return Err(pack_error(entry_offset, ErrorKind::Malformed));
                 }
-                with alloc = alloc { by_offset.0.insert(entry_offset - back, i) }
+                { by_offset.0.insert(entry_offset - back, i) }
             }
             Base::Ref { base } => {
-                with alloc = alloc { by_ref.0.insert(base, i) }
+                { by_ref.0.insert(base, i) }
             }
         };
         // Only resolved bodies count toward most_total. When scratch cache space
         // runs out, retain the stream offset and reinflate once its base is ready.
-        with alloc = alloc {
+        {
             let delta = if head.size <= limits.most_cache - cached_delta_bytes {
                 cached_delta_bytes += head.size;
                 DeltaData::Cached(guard(Vec::from_slice(&inflated), alloc))
@@ -1096,7 +1096,7 @@ impl<'a, S: DualObjectStore<'a> + ?Sized> PackSink for DualSink<'_, 'a, S> {
         }
         let missing = pack_error(at, ErrorKind::ObjectMissing(*oid));
         let b3 = self.store.sha1_to_b3(oid).ok_or(missing)?;
-        let kind = (with alloc = self.base.alloc() { self.store.read_git_body_by_b3(&b3, &mut self.base) })?
+        let kind = ({ let alloc = self.base.alloc(); self.store.read_git_body_by_b3(&b3, &mut self.base) })?
             .ok_or(missing)?;
         Ok((kind, &self.base))
     }
@@ -1109,7 +1109,7 @@ impl<'a, S: DualObjectStore<'a> + ?Sized> PackSink for DualSink<'_, 'a, S> {
                 return Err(pack_error(at, ErrorKind::ChecksumMismatch));
             }
             self.store.write_raw_dual(dual, kind, body)?;
-            with alloc = self.child_meta.1 {
+            { let alloc = self.child_meta.1;
                 self.child_meta.0.insert(oid, ChildMeta {
                     b3: dual.b3, kind, files: 1, bytes: crate::offset(body.len()), depth: 0,
                 });
@@ -1121,7 +1121,7 @@ impl<'a, S: DualObjectStore<'a> + ?Sized> PackSink for DualSink<'_, 'a, S> {
                 .ok_or(pack_error(at, ErrorKind::BudgetExceeded))?;
             let idx = self.pending.len();
             let alloc = self.pending.alloc();
-            with alloc = alloc {
+            {
                 let body = guard(Vec::from_slice(body), alloc);
                 self.pending.push(PendingObj { oid, kind, body, visiting: false });
                 self.by_oid.0.insert(oid, idx);
@@ -1166,7 +1166,7 @@ pub fn unpack_pack_into_dual_store_planted<'a, S: DualObjectStore<'a> + ?Sized, 
     plant: P,
 ) -> Result<DualUnpackStats, GitError> {
     let count = verify_pack(pack, limits)?;
-    let mut sink = with alloc = alloc {
+    let mut sink = {
         DualSink {
             store,
             base: Scratch::new(),
@@ -1193,7 +1193,7 @@ pub fn unpack_pack_into_dual_store_planted<'a, S: DualObjectStore<'a> + ?Sized, 
 
     // Iterative postorder visits each object and edge at most twice, even for
     // newest-first histories. Revisiting an active ancestor is a cycle.
-    with alloc = alloc {
+    {
         let mut stack = Scratch::new();
         let mut scratch = Scratch::new();
         let mut tree_buf = Scratch::new();

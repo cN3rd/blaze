@@ -219,7 +219,7 @@ impl<'a> ViewSpec<'a> {
         alloc: Alloc<'a>,
     ) -> Self {
         // Each exclusion clears one bit, including duplicate or unsorted exclusions.
-        let mut included = guard(with alloc = alloc {
+        let mut included = guard({
             blaze_own::cap::BitCol::from_elem(true, blaze_int::idx(total_fields))
         }, alloc);
         for &FieldId(idx) in excluded {
@@ -652,14 +652,14 @@ pub fn infer_and_check_methods<'a>(
     }
 
     // A malformed public view can panic during union or contract checking.
-    let mut current = guard(with alloc = alloc { Vec::with_capacity(n) }, alloc);
-    let mut body_base = guard(with alloc = alloc { Vec::with_capacity(n) }, alloc);
+    let mut current = guard({ Vec::with_capacity(n) }, alloc);
+    let mut body_base = guard({ Vec::with_capacity(n) }, alloc);
     for m in methods {
         let mut base = ViewSpec::from_entries(m.direct_accesses, alloc);
         if let Some(wp) = m.whole_escape {
             base = base.union(&ViewSpec::Whole(wp), alloc);
         }
-        with alloc = alloc {
+        {
             current.0.push(base.clone_in(alloc));
             body_base.0.push(base);
         }

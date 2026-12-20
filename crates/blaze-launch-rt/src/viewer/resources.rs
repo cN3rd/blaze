@@ -207,14 +207,14 @@ impl<'a> Resources<'a> {
     /// `socket` listed, if under [`MOST_SOCKETS`].
     pub fn push_socket(&mut self, socket: Socket) {
         if self.wants_socket() {
-            with alloc = self.alloc { self.sockets.get_mut().0.push(socket); }
+            { let alloc = self.alloc; self.sockets.get_mut().0.push(socket); }
         }
     }
 
     /// `path` listed, if non-empty and under [`MOST_FILES`].
     pub fn push_file(&mut self, path: &[u8]) {
         if self.wants_file() && !path.is_empty() {
-            with alloc = self.alloc { self.files.get_mut().0.push(guard(Vec::from_slice(path), self.alloc)); }
+            { let alloc = self.alloc; self.files.get_mut().0.push(guard(Vec::from_slice(path), self.alloc)); }
         }
     }
 

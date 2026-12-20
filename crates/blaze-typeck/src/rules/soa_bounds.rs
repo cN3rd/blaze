@@ -1220,7 +1220,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let signed = base_int.is_signed();
         let pair_count = Cast::<u32, usize>::widen(n / 2);
         let mut ranges = crate::scratch_vec::<IntInterval>(self.alloc);
-        with alloc = self.alloc { ranges.try_reserve(pair_count.min(super::MAX_INITIAL_CAPACITY)) }
+        ({ let alloc = self.alloc; ranges.try_reserve(pair_count.min(super::MAX_INITIAL_CAPACITY)) })
             .map_err(table_alloc)?;
         let mut i = 0u32;
         while i < n {
@@ -1235,7 +1235,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let Some(lo) = decode_pat_bound(lo_bits, bit_width, signed) else { return Ok(None) };
             let Some(hi) = decode_pat_bound(hi_bits, bit_width, signed) else { return Ok(None) };
             let Ok(interval) = IntInterval::new(lo, hi) else { return Ok(None) };
-            with alloc = self.alloc { ranges.try_push(interval) }.map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; ranges.try_push(interval) }).map_err(|r| table_alloc(r.why))?;
             i += 2;
         }
         // Non-integer patterns cannot discharge this bounds check.
@@ -1458,7 +1458,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
                     for i in 0..self.ty.list_len(l) {
-                        with alloc = self.alloc { pending.try_push(self.ty.list_get(l, i)) }.map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; pending.try_push(self.ty.list_get(l, i)) }).map_err(|r| table_alloc(r.why))?;
                     }
                 }
                 TyView::Array(elem, len_ty) => {
@@ -1469,7 +1469,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     let Ok(count) = u32::try_from(bits) else {
                         return Ok(None);
                     };
-                    with alloc = self.alloc { stack.try_push(Frame::Array { count }) }.map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; stack.try_push(Frame::Array { count }) }).map_err(|r| table_alloc(r.why))?;
                     cur = (elem, depth + 1);
                 }
                 TyView::Adt(k, args) => {
@@ -1491,7 +1491,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
                     for &field in fields {
-                        with alloc = self.alloc { pending.try_push(self.lower(adt.types, field.ty, Lower::Args(args), Cause::Body)?) }.map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; pending.try_push(self.lower(adt.types, field.ty, Lower::Args(args), Cause::Body)?) }).map_err(|r| table_alloc(r.why))?;
                     }
                 }
                 TyView::Str
@@ -1518,10 +1518,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 | TyView::Foreign(_) => return Ok(None),
             }
             if let Some(&first) = pending.get(start) {
-                with alloc = self.alloc { stack.try_push(Frame::Agg {
+                ({ let alloc = self.alloc; stack.try_push(Frame::Agg {
                     start, end: pending.len(), next: start + 1, child_depth: depth + 1,
                     offset: 0, max_align: 1, any_drop: false,
-                }) }.map_err(|r| table_alloc(r.why))?;
+                }) }).map_err(|r| table_alloc(r.why))?;
                 cur = (first, depth + 1);
             } else if matches!(view, TyView::Tuple(_) | TyView::Record(..) | TyView::Adt(..)) {
                 resolved = Some((0, 1, false, false));
@@ -1560,8 +1560,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let Some((size, align, is_bool, needs_drop)) = self.soa_field_layout(fty)? else {
                 return Ok(None);
             };
-            with alloc = self.alloc { descs.try_push(SoaFieldDesc::new(field_id, size, align, is_bool, needs_drop)) }.map_err(|r| table_alloc(r.why))?;
-            with alloc = self.alloc { info.try_push((field.name, fty)) }.map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; descs.try_push(SoaFieldDesc::new(field_id, size, align, is_bool, needs_drop)) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; info.try_push((field.name, fty)) }).map_err(|r| table_alloc(r.why))?;
         }
         let Some(plan) = soa_plan(descs.as_slice(), self.alloc)? else {
             return Ok(None);
@@ -1591,7 +1591,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 return Ok(None);
             }
             for &nm in names {
-                with alloc = self.alloc { names_copy.try_push(nm) }.map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; names_copy.try_push(nm) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         let mut descs = crate::scratch_vec::<SoaFieldDesc>(self.alloc);
@@ -1607,8 +1607,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let Some((size, align, is_bool, needs_drop)) = self.soa_field_layout(fty)? else {
                 return Ok(None);
             };
-            with alloc = self.alloc { descs.try_push(SoaFieldDesc::new(field_id, size, align, is_bool, needs_drop)) }.map_err(|r| table_alloc(r.why))?;
-            with alloc = self.alloc { info.try_push((name, fty)) }.map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; descs.try_push(SoaFieldDesc::new(field_id, size, align, is_bool, needs_drop)) }).map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; info.try_push((name, fty)) }).map_err(|r| table_alloc(r.why))?;
         }
         let Some(plan) = soa_plan(descs.as_slice(), self.alloc)? else {
             return Ok(None);
@@ -1821,9 +1821,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let Some((plan, fields)) = self.soa_layout_for_row(row)? {
                 let mut names = crate::scratch_vec::<Name>(self.alloc);
                 for &(n, _) in fields.as_slice() {
-                    with alloc = self.alloc { names.try_push(n) }.map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; names.try_push(n) }).map_err(|r| table_alloc(r.why))?;
                 }
-                with alloc = self.alloc { self.soa_len_env.value_mut().register_soa_plan(soa_pat, &plan, names.as_slice()) }?;
+                ({ let alloc = self.alloc; self.soa_len_env.value_mut().register_soa_plan(soa_pat, &plan, names.as_slice()) })?;
             }
         }
         Ok(())
@@ -1851,12 +1851,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut active = crate::scratch_vec::<SoaColumnAccess>(self.alloc);
         for &(sp, owner, existing) in self.soa_let_borrows.as_slice() {
             if sp == soa_pat && (skip_owner.is_none() || owner != skip_owner) {
-                with alloc = self.alloc { active.try_push(existing) }.map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; active.try_push(existing) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         for &(sp, existing) in self.soa_stmt_borrows.as_slice() {
             if sp == soa_pat && skip_expr != Some(existing.expr) && existing.expr != acc.expr {
-                with alloc = self.alloc { active.try_push(existing) }.map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; active.try_push(existing) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         for existing in active.as_slice().iter().copied() {
@@ -1897,7 +1897,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let Some((soa_pat, field_name, field_id, is_mut, _, src_call)) =
                 self.soa_column_of_expr(init_e)?
             {
-                let _ = with alloc = self.alloc { self.soa_len_env.value_mut().bind_column_slice(
+                let _ = { let alloc = self.alloc; self.soa_len_env.value_mut().bind_column_slice(
                     pat,
                     ContainerRef::SoaField { soa: soa_pat, field: field_name },
                 ) }?;
@@ -1947,7 +1947,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             // 3. `let alias = tracked_container;`
             if let Some(src_pat) = self.local_of_expr(init_e)? {
                 if self.soa_len_env.len_of(ContainerRef::Local(src_pat)).is_some() {
-                    let _ = with alloc = self.alloc { self.soa_len_env.value_mut().bind_column_slice(pat, ContainerRef::Local(src_pat)) }?;
+                    let _ = { let alloc = self.alloc; self.soa_len_env.value_mut().bind_column_slice(pat, ContainerRef::Local(src_pat)) }?;
                     if let Some(&(_, row)) = self.soa_locals.iter().rev().find(|&&(p, _)| p == src_pat) {
                         self.soa_locals.try_push((pat, row)).map_err(|r| table_alloc(r.why))?;
                     }
@@ -1967,13 +1967,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         // 5. Explicit `LenRefinedIdx` (`u32 is 0..soa.len` / `usize is 0..soa.len`).
         if let Some(refined) = self.decode_len_refined_idx(ty) {
-            with alloc = self.alloc { self.soa_len_env.value_mut().bind_refined_idx(pat, refined) }?;
+            ({ let alloc = self.alloc; self.soa_len_env.value_mut().bind_refined_idx(pat, refined) })?;
             return Ok(());
         }
 
         // 6. Independent slice / array / `Vec`-like container.
         if self.is_trackable_container_ty(ty)? {
-            with alloc = self.alloc { self.soa_len_env.value_mut().register_container(ContainerRef::Local(pat)) }?;
+            ({ let alloc = self.alloc; self.soa_len_env.value_mut().register_container(ContainerRef::Local(pat)) })?;
             if let Some(exact_len) = self.array_exact_len_of_ty(ty) {
                 self.soa_len_env.value_mut().set_exact_len(ContainerRef::Local(pat), exact_len);
             }
@@ -2098,7 +2098,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         if let Some(root_pat) = self.local_of_expr(receiver)? {
             if self.soa_len_env.len_of(ContainerRef::Local(root_pat)).is_some() {
-                with alloc = self.alloc { self.soa_len_env.value_mut().invalidate_container(ContainerRef::Local(root_pat)) }?;
+                ({ let alloc = self.alloc; self.soa_len_env.value_mut().invalidate_container(ContainerRef::Local(root_pat)) })?;
             }
         }
         Ok(())
@@ -2180,7 +2180,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// `if 0 <= idx && idx < c.len()`), iteratively with bounded depth (`rules/control.rs` `expr_if`).
     pub(crate) fn narrow_if_cond_for_soa(&mut self, root_cond: ExprId) -> Result<(), Stop> {
         let mut stack = crate::scratch_vec::<(ExprId, u32)>(self.alloc);
-        with alloc = self.alloc { stack.try_push((root_cond, 0)) }.map_err(|r| crate::error::table_alloc(r.why))?;
+        ({ let alloc = self.alloc; stack.try_push((root_cond, 0)) }).map_err(|r| crate::error::table_alloc(r.why))?;
         while let Some((mut cond, depth)) = stack.pop() {
             if depth >= 8 {
                 continue;
@@ -2196,7 +2196,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let idx_ty = self.local_ty.get(idx_pat.ix()).copied().unwrap_or(self.common.err);
                 if let (Some(base), Some(len)) = (self.idx_int_ty_of(idx_ty), self.soa_len_env.len_of(cont)) {
                     if !base.is_signed() {
-                        with alloc = self.alloc { self.soa_len_env.value_mut().record_guard(idx_pat, base, len, RefinementOrigin::UnsignedLtLenGuard) }.map_err(table_alloc)?;
+                        ({ let alloc = self.alloc; self.soa_len_env.value_mut().record_guard(idx_pat, base, len, RefinementOrigin::UnsignedLtLenGuard) }).map_err(table_alloc)?;
                     }
                 }
                 continue;
@@ -2210,14 +2210,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if local == index {
                         let ty = self.local_ty.get(index.ix()).copied().unwrap_or(self.common.err);
                         if let (Some(base), Some(len)) = (self.idx_int_ty_of(ty), self.soa_len_env.len_of(container)) {
-                            with alloc = self.alloc { self.soa_len_env.value_mut().record_guard(index, base, len, RefinementOrigin::RangeFromZero) }.map_err(table_alloc)?;
+                            ({ let alloc = self.alloc; self.soa_len_env.value_mut().record_guard(index, base, len, RefinementOrigin::RangeFromZero) }).map_err(table_alloc)?;
                         }
                         paired = true;
                         break;
                     }
                 }
                 if !paired {
-                    with alloc = self.alloc { stack.try_extend_from_slice(&[(rhs, depth + 1), (lhs, depth + 1)]) }
+                    ({ let alloc = self.alloc; stack.try_extend_from_slice(&[(rhs, depth + 1), (lhs, depth + 1)]) })
                         .map_err(crate::error::table_alloc)?;
                 }
             }
@@ -2241,9 +2241,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let scope = self.soa_len_env.push_scope();
         self.soa_loop_scopes.try_reserve(1).map_err(table_alloc)?;
         if let Some(len) = self.soa_len_env.len_of(ContainerRef::Local(fi.col_root)) {
-            with alloc = self.alloc {
+            ({ let alloc = self.alloc;
                 self.soa_len_env.value_mut().record_guard(fi.pat, base, len, RefinementOrigin::ForIndices)
-            }.map_err(table_alloc)?;
+            }).map_err(table_alloc)?;
         }
         self.soa_loop_scopes.try_push(scope).map_err(|r| table_alloc(r.why))?;
         Ok(())
@@ -2264,7 +2264,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(());
         }
         if let Some(pat) = self.local_of_expr(lhs)? {
-            with alloc = self.alloc { self.soa_len_env.value_mut().invalidate_idx(pat) }?;
+            ({ let alloc = self.alloc; self.soa_len_env.value_mut().invalidate_idx(pat) })?;
         }
         Ok(())
     }
@@ -2314,12 +2314,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         break;
                     };
                     let bty = self.lower_prim_to_blaze_ty(fty);
-                    with alloc = self.alloc { col_specs.try_push((label, bty)) }.map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; col_specs.try_push((label, bty)) }).map_err(|r| table_alloc(r.why))?;
                 }
                 target_label
             } else {
                 let elem_bty = self.lower_prim_to_blaze_ty(base_ty);
-                with alloc = self.alloc { col_specs.try_push(("col", elem_bty)) }.map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; col_specs.try_push(("col", elem_bty)) }).map_err(|r| table_alloc(r.why))?;
                 "col"
             };
             let Ok(layout) = SoaColumnLayout::new(
@@ -2352,7 +2352,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
             };
             if let Ok(proof) = proof_res {
-                let _witness = with alloc = self.alloc { self.soa_len_env.value_mut().record_index_proof(
+                let _witness = { let alloc = self.alloc; self.soa_len_env.value_mut().record_index_proof(
                     e,
                     idx_local.unwrap_or(PatId(0)),
                     target_opt.unwrap_or(col_ref),
@@ -2429,7 +2429,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             TraitIndexRefinement::index(assoc, out_bty)
         };
         if let Ok(proof) = contract.discharge(arg) {
-            let _witness = with alloc = self.alloc { self.soa_len_env.value_mut().record_index_proof(
+            let _witness = { let alloc = self.alloc; self.soa_len_env.value_mut().record_index_proof(
                 e,
                 idx_local.unwrap_or(PatId(0)),
                 target_opt.unwrap_or(ContainerRef::Local(PatId(0))),
@@ -2628,7 +2628,7 @@ mod tests {
         let a = h.alloc();
         let mut owner = crate::zir::Guarded::new(SoaLenEnv::new(), a);
         let env = owner.value_mut();
-        with alloc = a {
+        { let alloc = a;
 
             let soa = PatId(1);
             let col_a_slice = PatId(2);
@@ -2718,7 +2718,7 @@ mod tests {
         let a = h.alloc();
         let mut owner = crate::zir::Guarded::new(SoaLenEnv::new(), a);
         let env = owner.value_mut();
-        with alloc = a {
+        { let alloc = a;
 
             let soa = PatId(10);
             let col_a = Name::of("col_a");
@@ -2783,7 +2783,7 @@ mod tests {
         let a = h.alloc();
         let mut owner = crate::zir::Guarded::new(SoaLenEnv::new(), a);
         let env = owner.value_mut();
-        with alloc = a {
+        { let alloc = a;
 
             let soa = PatId(30);
             let other_vec = ContainerRef::Local(PatId(31));
@@ -2932,7 +2932,7 @@ mod tests {
         let a = h.alloc();
         let mut owner = crate::zir::Guarded::new(SoaLenEnv::new(), a);
         let env = owner.value_mut();
-        with alloc = a {
+        { let alloc = a;
 
             // Node Soa<T>: 2 direct u32 columns + 9 auto-bitpacked bool flags (split across 2 byte cols!).
             let fields = [
@@ -3712,7 +3712,7 @@ mod tests {
         let a = h.alloc();
         let mut owner = crate::zir::Guarded::new(SoaLenEnv::new(), a);
         let env = owner.value_mut();
-        with alloc = a {
+        { let alloc = a;
             let mut tys = blaze_ty::Tys::with_capacity_in(64, a);
 
             let index_def = tys.def(crate::infer::item_key(100));
@@ -4131,7 +4131,7 @@ mod tests {
         let a = h.alloc();
         let mut owner = crate::zir::Guarded::new(SoaLenEnv::new(), a);
         let env = owner.value_mut();
-        with alloc = a {
+        { let alloc = a;
             let cont = ContainerRef::Local(PatId(1));
             env.register_container(cont)?;
             let i = PatId(2);

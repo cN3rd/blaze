@@ -32,14 +32,14 @@ pub(super) fn build<'a>(
     }
     let mut set = ShardSet::from_existing_shards_in(old, alloc)
         .map_err(|error| super::EngineCheckError::Shard { what: "invalid standing Names/Heads shard partition", error })?;
-    let hashes = with alloc = alloc {
+    let hashes = {
         let mut hashes = Scratch::with_capacity(updated.len());
         hashes.extend_from_iter(updated.iter().map(|&(key, hash, _)| (key, hash)));
         hashes
     };
     let plan = set.manifest().diff(&hashes)
         .map_err(|error| super::EngineCheckError::Shard { what: "cannot compare Names/Heads shard manifests", error })?;
-    let upserts = with alloc = alloc {
+    let upserts = {
         let mut upserts = Scratch::with_capacity(plan.added_items.len() + plan.changed_items.len());
         for &(key, content_hash, payload) in updated {
             if plan.changed_items.binary_search(&key).is_ok() || plan.added_items.binary_search(&key).is_ok() {

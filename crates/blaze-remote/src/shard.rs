@@ -158,7 +158,7 @@ pub fn encode(namespace: Namespace, generation: u64, entries: &[Entry], alloc: A
     };
     let head_len = HEAD + blocks * HEAD_BLOCK;
     let mut out = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
-    with alloc = alloc {
+    {
         out.try_reserve_exact(head_len + entries.len() * ENTRY).map_err(Why::Allocation)?;
         out.extend_from_slice(b"BLRS");
         out.extend_from_slice(&1u32.to_le_bytes());
@@ -246,13 +246,13 @@ impl<'a> Head<'a> {
             return Err(refuse(Why::Malformed("shard generation differs from its run")));
         }
         let mut blocks = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        with alloc = alloc {
+        {
             blocks.try_reserve_exact(n).map_err(|error| refuse(Why::Allocation(error)))?;
         }
         for i in 0..n {
             let at = HEAD + i * HEAD_BLOCK;
             let block = (key_at(bytes, at).ok_or_else(truncated)?, id_at(bytes, at + 32).ok_or_else(truncated)?);
-            with alloc = alloc { blocks.push(block); }
+            { blocks.push(block); }
         }
         if blocks.first().map(|block| block.0) != Some(shard.first) || blocks.windows(2).any(|pair| matches!(pair, [a, b] if a.0 >= b.0)) {
             return Err(refuse(Why::Malformed("shard block keys disagree with the root or are not strictly sorted")));
@@ -319,7 +319,7 @@ pub fn decode_block(object: &str, head: &Head<'_>, i: usize, bytes: &[u8], alloc
         return Err(refuse(Why::Digest));
     }
     let mut out = LinearGuard::new(cap::Vec::<Entry>::new(), |v| v.drop_with(alloc));
-    with alloc = alloc {
+    {
         out.try_reserve_exact(head.block_entries(i)).map_err(|error| refuse(Why::Allocation(error)))?;
     }
     for chunk in bytes.chunks(ENTRY) {
@@ -327,7 +327,7 @@ pub fn decode_block(object: &str, head: &Head<'_>, i: usize, bytes: &[u8], alloc
         if out.last().is_some_and(|it| it.key >= entry.key) {
             return Err(refuse(Why::Malformed("a shard block that is not sorted")));
         }
-        with alloc = alloc { out.push(entry); }
+        { out.push(entry); }
     }
     if out.first().map(|it| it.key) != Some(first) {
         return Err(refuse(Why::Malformed("a shard block whose first key is not its head's")));
@@ -383,19 +383,19 @@ pub(crate) fn decode_whole_for<'a>(
             .map_err(|error| Refusal::new(object, None, Why::Allocation(error)))?;
     }
     let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-    with alloc = alloc {
+    {
         out.try_reserve_exact(count).map_err(|error| Refusal::new(object, None, Why::Allocation(error)))?;
     }
     for (i, block) in body.chunks(BLOCK).enumerate() {
         if let Some(entries) = known.block(&shard.digest, i) {
-            with alloc = alloc { out.extend_from_slice(entries); }
+            { out.extend_from_slice(entries); }
             continue;
         }
         let grant = known.block_alloc();
         let head = known.head(shard, namespace, expected_generation)
             .ok_or_else(|| Refusal::new(object, None, Why::Malformed("missing checked shard head")))?;
         let entries = LinearGuard::new(decode_block(object, head, i, block, grant, ledger)?, |v| v.drop_with(grant));
-        with alloc = alloc { out.extend_from_slice(entries.as_slice()); }
+        { out.extend_from_slice(entries.as_slice()); }
         known.keep_merged_block(shard.digest, i, LinearGuard::dismiss(entries))
             .map_err(|error| Refusal::new(object, None, Why::Allocation(error)))?;
     }
@@ -498,7 +498,7 @@ impl<'a> Root<'a> {
     pub fn encode(&self, signer: &Signer, alloc: Alloc<'_>) -> Result<cap::Vec<u8>, Why> {
         let len = 80 + self.runs.iter().map(|it| 16 + it.shards.len() * 72).sum::<usize>() + 96;
         let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        with alloc = alloc {
+        {
             out.try_reserve_exact(len).map_err(Why::Allocation)?;
             out.extend_from_slice(b"BLRR");
             out.extend_from_slice(&1u32.to_le_bytes());

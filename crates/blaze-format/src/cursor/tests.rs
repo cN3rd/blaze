@@ -541,7 +541,7 @@ fn the_arena_sink_writes_what_the_std_sink_writes() {
         blaze_own::testing::with_arena(|arena| {
             let mut reference = Vec::new();
             let handle = arena.alloc();
-            with alloc = handle {
+            { let alloc = handle;
                 let mut frame = blaze_own::cap::Vec::<u8>::new();
                 for write in &writes {
                     let written = reference.len();

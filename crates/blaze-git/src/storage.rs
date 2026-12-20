@@ -199,7 +199,7 @@ pub trait ObjectStore<'a> {
     /// decompressing its payload. Stores like `.bgit` `BGIX` answer in O(log N) with zero
     /// decompression. The default derives the size from [`Self::read_object_into`].
     fn object_size(&self, oid: &Oid, alloc: Alloc<'a>) -> Result<Option<u64>, GitError> {
-        with alloc = alloc {
+        {
             let mut bytes = Scratch::new();
             Ok(read_verified(self, oid, &mut bytes)?.map(|_| crate::offset(bytes.len())))
         }
@@ -289,7 +289,7 @@ pub fn encode_tree<'a>(
     out: &mut OutputVec<u8, impl Allocator>,
 ) -> Result<(), GitError> {
     out.clear();
-    with alloc = alloc {
+    {
         write_tree(entries, |bytes| out.try_extend_from_slice(bytes)
             .map_err(|why| GitError::allocation(GitFile::Worktree, out.len(), why)))?;
     }
@@ -300,7 +300,7 @@ pub fn encode_tree_into(entries: &[TreeBuildEntry<'_>], out: &mut CapVec<u8>, al
 {
     out.clear();
     write_tree(entries, |bytes| {
-        with alloc = alloc { out.try_extend_from_slice(bytes) }
+        ({ out.try_extend_from_slice(bytes) })
             .map_err(|why| GitError::allocation(GitFile::Worktree, out.len(), why))
     })
 }
@@ -392,7 +392,7 @@ pub fn encode_commit_into(
 ) {
     out.clear();
     write_commit(tree, parents, author, committer, message, |bytes| {
-        with alloc = alloc {
+        {
             out.extend_from_slice(bytes);
         }
     });
@@ -533,7 +533,7 @@ pub fn peel_tag<'a, S: ObjectStore<'a> + ?Sized>(
     max_depth: u8,
     alloc: Alloc<'a>,
 ) -> Result<Option<Oid>, GitError> {
-    with alloc = alloc {
+    {
         let mut buf = Scratch::new();
         let mut cur = oid;
         let mut expected = None;
@@ -608,7 +608,7 @@ impl<'a> MemStore<'a> {
         if !valid_ref_name(name.as_bytes()) || !target.valid() {
             return Err(GitError { file: GitFile::Ref, at: 0, kind: ErrorKind::Malformed });
         }
-        with alloc = self.refs.1 {
+        { let alloc = self.refs.1;
             self.refs.0.insert(Text::new(name), target);
         }
         Ok(())
@@ -663,7 +663,7 @@ impl<'a> ObjectStore<'a> for MemStore<'a> {
             }
             return Ok(oid);
         }
-        with alloc = self.objects.1 {
+        { let alloc = self.objects.1;
             let bytes = CapVec::try_from_slice(body)
                 .map_err(|why| GitError::allocation(GitFile::LooseObject(oid), 0, why))?;
             let body = guard(bytes, alloc);
@@ -745,7 +745,7 @@ impl<'a> RefStore<'a> for MemStore<'a> {
         atomic: bool,
         alloc: Alloc<'a>,
     ) -> Result<Scratch<'a, RefUpdateStatus>, GitError> {
-        with alloc = alloc { self.update_refs(updates, atomic) }
+        { self.update_refs(updates, atomic) }
     }
 }
 
@@ -798,7 +798,7 @@ impl<'a> MemStore<'a> {
             if u.new == ZERO_OID {
                 self.refs.0.remove(u.name.as_str());
             } else {
-                with alloc = self.refs.1 {
+                { let alloc = self.refs.1;
                     self.refs.0.insert(Text::new(u.name.as_str()), RefTarget::Direct(u.new));
                 }
             }

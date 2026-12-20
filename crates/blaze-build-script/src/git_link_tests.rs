@@ -164,7 +164,7 @@ impl GitFiles for NoLinks<'_, '_> {
 }
 
 fn porcelain(files: &mut impl GitFiles, alloc: Alloc<'_>) -> Result<std::string::String, Refused> {
-    let text = with alloc = alloc { status(".git", ".git", "", false, false, TREE, files) }?;
+    let text = { status(".git", ".git", "", false, false, TREE, files) }?;
     Ok(text.0.as_str().to_owned())
 }
 
@@ -174,14 +174,14 @@ fn porcelain(files: &mut impl GitFiles, alloc: Alloc<'_>) -> Result<std::string:
 #[test]
 fn a_copied_link_is_compared_by_its_target_text() {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut copy = with alloc = alloc { Served::new(TEMPO_LIKE, 100) };
+    let mut copy = { Served::new(TEMPO_LIKE, 100) };
     assert_eq!(porcelain(&mut copy, alloc).required("Git status"), "");
     copy.nodes[1].1 = Node::Link(b"README.md");
     assert_eq!(porcelain(&mut copy, alloc).required("Git status"), " M CLAUDE.md\n");
     // Same length, other bytes: the comparison is of the text, not the size.
     copy.nodes[1].1 = Node::Link(b"AGENTS.mD");
     assert_eq!(porcelain(&mut copy, alloc).required("Git status"), " M CLAUDE.md\n");
-    let mut original = with alloc = alloc { Served::new(TEMPO_LIKE, 0) };
+    let mut original = { Served::new(TEMPO_LIKE, 0) };
     assert_eq!(porcelain(&mut NoLinks(&mut original), alloc).required("Git status"), "");
 }
 
@@ -189,7 +189,7 @@ fn a_copied_link_is_compared_by_its_target_text() {
 #[test]
 fn a_link_become_a_file_is_a_type_change() {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut copy = with alloc = alloc { Served::new(TEMPO_LIKE, 100) };
+    let mut copy = { Served::new(TEMPO_LIKE, 100) };
     copy.nodes[1].1 = Node::File(b"AGENTS.md");
     assert!(matches!(porcelain(&mut copy, alloc), Err(Refused::TypeChanged)));
 }
@@ -198,7 +198,7 @@ fn a_link_become_a_file_is_a_type_change() {
 #[test]
 fn a_reader_without_read_link_is_refused_by_name() {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut copy = with alloc = alloc { Served::new(TEMPO_LIKE, 100) };
+    let mut copy = { Served::new(TEMPO_LIKE, 100) };
     assert!(matches!(porcelain(&mut NoLinks(&mut copy), alloc), Err(Refused::LinkUnread(LinkUnread::ReaderCannot))));
 }
 
@@ -207,7 +207,7 @@ fn a_sibling_before_the_slash_cannot_hide_a_changed_subtree() {
     use crate::git_objects::{CoveredSince, Gen, Made, StatusPlant, status_after};
     let alloc = blaze_own::testing::heap().alloc();
     let nodes = [("a-b", Node::File(b"x")), ("a/c", Node::File(b"y")), ("z", Node::File(b"z"))];
-    with alloc = alloc {
+    {
         let mut files = Served::new(nodes, 100);
         let start = Gen { journal: [0; 24], at: 1 };
         let old = status_after(None, None, false, false, ".git", ".git", "", |_, _| Ok(TREE), start, &mut files, StatusPlant::None).required("status after changes");
@@ -225,6 +225,6 @@ fn binary_search_requires_a_strictly_sorted_index() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut nodes = TEMPO_LIKE;
     nodes.swap(1, 2);
-    let mut files = with alloc = alloc { Served::new(nodes, 100) };
+    let mut files = { Served::new(nodes, 100) };
     assert!(matches!(porcelain(&mut files, alloc), Err(Refused::IndexMalformed { .. })));
 }

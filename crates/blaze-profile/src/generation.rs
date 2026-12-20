@@ -646,7 +646,7 @@ impl<'id> GenerationLog<'id> {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         let mut seen = LinearGuard::new(
-            with alloc = handle { BitCol::try_from_elem(false, self.nodes.len())? },
+            { let alloc = handle; BitCol::try_from_elem(false, self.nodes.len())? },
             |bits| bits.drop_with(handle),
         );
         let mut stack = Frontier::new(None);
@@ -761,7 +761,7 @@ impl<'id> GenerationLog<'id> {
             .filter(|&n| n != u64::MAX)
             .ok_or(ProfileError::GenerationIdOverflow)?;
         let erased = Erased::new(brand.alloc());
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.append(brand, id, self.active_gen, false, updates, None)?;
         }
         self.next_gen_id = next;
@@ -1017,7 +1017,7 @@ impl<'id> GenerationLog<'id> {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         let canonical = LinearGuard::new(
-            with alloc = handle { canonicalize_dir_path(dir)? },
+            { let alloc = handle; canonicalize_dir_path(dir)? },
             |s| s.drop_with(handle),
         );
 
@@ -1036,7 +1036,7 @@ impl<'id> GenerationLog<'id> {
             }
             Err(insert_at) => {
                 let pin_brand = alloc.brand();
-                with alloc = handle {
+                { let alloc = handle;
                     self.dir_pins.try_reserve(1)?;
                     let cmd = String::try_from_str(command_name)?;
                     let pin = DirectoryPin {
@@ -1066,7 +1066,7 @@ impl<'id> GenerationLog<'id> {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         let canonical = LinearGuard::new(
-            with alloc = handle { canonicalize_dir_path(dir)? },
+            { let alloc = handle; canonicalize_dir_path(dir)? },
             |s| s.drop_with(handle),
         );
 
@@ -1102,7 +1102,7 @@ impl<'id> GenerationLog<'id> {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         let canonical = LinearGuard::new(
-            with alloc = handle { canonicalize_dir_path(cwd)? },
+            { let alloc = handle; canonicalize_dir_path(cwd)? },
             |s| s.drop_with(handle),
         );
 

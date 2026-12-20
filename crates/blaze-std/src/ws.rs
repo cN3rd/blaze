@@ -744,12 +744,12 @@ mod tests {
         let alloc = h.alloc();
         let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
 
-        with alloc = alloc { encode_frame_into(false, Opcode::Text, b"Hel", Some([0x37, 0xFA, 0x21, 0x3D]), &mut wire) }
+        ({ encode_frame_into(false, Opcode::Text, b"Hel", Some([0x37, 0xFA, 0x21, 0x3D]), &mut wire) })
             .expect("frag 1");
-        with alloc = alloc { encode_frame_into(true, Opcode::Ping, b"ping!", None, &mut wire) }.expect("ping");
-        with alloc = alloc { encode_frame_into(true, Opcode::Continuation, b"lo, world!", Some([1, 2, 3, 4]), &mut wire) }
+        ({ encode_frame_into(true, Opcode::Ping, b"ping!", None, &mut wire) }).expect("ping");
+        ({ encode_frame_into(true, Opcode::Continuation, b"lo, world!", Some([1, 2, 3, 4]), &mut wire) })
             .expect("frag 2");
-        with alloc = alloc { encode_close_frame_into(Some(CloseCode::NORMAL), "bye", None, &mut wire) }.expect("close");
+        ({ encode_close_frame_into(Some(CloseCode::NORMAL), "bye", None, &mut wire) }).expect("close");
 
         let mut dec = WsDecoder::new_in(WsLimits::SHIPPED, alloc);
         // Feed 2 bytes at a time to test streaming reassembly.
@@ -800,7 +800,7 @@ mod tests {
 
         // Invalid UTF-8 in Text frame.
         let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
-        with alloc = alloc { encode_frame_into(true, Opcode::Text, &[0xFF, 0xFE], None, &mut wire) }.expect("enc");
+        ({ encode_frame_into(true, Opcode::Text, &[0xFF, 0xFE], None, &mut wire) }).expect("enc");
         let mut dec = WsDecoder::new_in(WsLimits::SHIPPED, alloc);
         dec.feed(wire.as_slice()).expect("feed");
         assert_eq!(dec.next_message(), Err(WsError::InvalidUtf8));
@@ -809,7 +809,7 @@ mod tests {
         let mut big = OwnVec::new_in(alloc);
         big.resize(300, b'x');
         let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
-        with alloc = alloc { encode_frame_into(true, Opcode::Binary, big.as_slice(), Some([9, 8, 7, 6]), &mut wire) }
+        ({ encode_frame_into(true, Opcode::Binary, big.as_slice(), Some([9, 8, 7, 6]), &mut wire) })
             .expect("enc big");
         let mut dec = WsDecoder::new_in(WsLimits::SHIPPED, alloc);
         dec.feed(wire.as_slice()).expect("feed");
@@ -899,12 +899,12 @@ mod tests {
                     let bytes = s.as_bytes();
                     if bytes.len() >= 2 && tape.coin("fragment") {
                         let split = tape.int_in(1usize..=(bytes.len() - 1), "split");
-                        with alloc = scratch { encode_frame_into(false, Opcode::Text, &bytes[..split], mask, &mut wire) }
+                        ({ let alloc = scratch; encode_frame_into(false, Opcode::Text, &bytes[..split], mask, &mut wire) })
                             .expect("enc f1");
-                        with alloc = scratch { encode_frame_into(true, Opcode::Continuation, &bytes[split..], mask, &mut wire) }
+                        ({ let alloc = scratch; encode_frame_into(true, Opcode::Continuation, &bytes[split..], mask, &mut wire) })
                             .expect("enc f2");
                     } else {
-                        with alloc = scratch { encode_frame_into(true, Opcode::Text, bytes, mask, &mut wire) }
+                        ({ let alloc = scratch; encode_frame_into(true, Opcode::Text, bytes, mask, &mut wire) })
                             .expect("enc text");
                     }
                 }
@@ -912,25 +912,25 @@ mod tests {
                     let bytes = b.as_slice();
                     if bytes.len() >= 2 && tape.coin("fragment") {
                         let split = tape.int_in(1usize..=(bytes.len() - 1), "split");
-                        with alloc = scratch { encode_frame_into(false, Opcode::Binary, &bytes[..split], mask, &mut wire) }
+                        ({ let alloc = scratch; encode_frame_into(false, Opcode::Binary, &bytes[..split], mask, &mut wire) })
                             .expect("enc b1");
-                        with alloc = scratch { encode_frame_into(true, Opcode::Continuation, &bytes[split..], mask, &mut wire) }
+                        ({ let alloc = scratch; encode_frame_into(true, Opcode::Continuation, &bytes[split..], mask, &mut wire) })
                             .expect("enc b2");
                     } else {
-                        with alloc = scratch { encode_frame_into(true, Opcode::Binary, bytes, mask, &mut wire) }
+                        ({ let alloc = scratch; encode_frame_into(true, Opcode::Binary, bytes, mask, &mut wire) })
                             .expect("enc bin");
                     }
                 }
                 Message::Ping(p) => {
-                    with alloc = scratch { encode_frame_into(true, Opcode::Ping, p.as_slice(), mask, &mut wire) }
+                    ({ let alloc = scratch; encode_frame_into(true, Opcode::Ping, p.as_slice(), mask, &mut wire) })
                         .expect("enc ping");
                 }
                 Message::Pong(p) => {
-                    with alloc = scratch { encode_frame_into(true, Opcode::Pong, p.as_slice(), mask, &mut wire) }
+                    ({ let alloc = scratch; encode_frame_into(true, Opcode::Pong, p.as_slice(), mask, &mut wire) })
                         .expect("enc pong");
                 }
                 Message::Close { code, reason } => {
-                    with alloc = scratch { encode_close_frame_into(*code, reason.as_str(), mask, &mut wire) }
+                    ({ let alloc = scratch; encode_close_frame_into(*code, reason.as_str(), mask, &mut wire) })
                         .expect("enc close");
                 }
             }

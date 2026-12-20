@@ -234,7 +234,7 @@ impl<'f> Holders<'f> {
 
     /// The not-held proofs for each unit, shared by every decision in this phase.
     pub(crate) fn unit_cells(&self, grains: &crate::engine_scope_reads::ReadGrains<'_>, g: blaze_own::Alloc<'static>) -> Scratch<'static, UnitCells> {
-        with alloc = g {
+        { let alloc = g;
             let mut ids = Scratch::with_capacity(self.units.len());
             ids.extend_from_iter(self.units.iter().map(|one| UnitCells {
                 files: grains.place(files_cell(one.name, one.prefix), false),
@@ -425,7 +425,7 @@ fn walk_files(
     test_cut: Option<&mut HashSet<Name, blaze_own::Alloc<'static>>>,
     g: blaze_own::Alloc<'static>,
 ) -> Result<Scratch<'static, Name>, Unoutlined> {
-    with alloc = g {
+    { let alloc = g;
         let mut seen = HashSet::new_in(g);
         let mut reached = Scratch::new();
         let mut next: Scratch<'static, Name> = Scratch::new();
@@ -540,7 +540,7 @@ fn identity<'a>(view: MemberView<'a>) -> impl Ord + 'a {
 
 impl<'a> UnitViews<'a> {
     pub(crate) fn new(list: &CrateList<'a>, g: blaze_own::Alloc<'static>) -> Self {
-        with alloc = g {
+        { let alloc = g;
             let mut members: Scratch<'static, usize> = Scratch::new();
             members.extend_from_iter((0..CrateGraph::len(list)).filter(|&at| list.member(at)));
             members.sort_unstable_by_key(|&at| identity(member_view_of(list, at)));
@@ -610,7 +610,7 @@ pub(crate) struct FoundEdge {
 /// `Side::Target` and `Side::Macro` (used by a member proc-macro) or under distinct feature sets.
 /// In `g`.
 pub(crate) fn found_units(list: &CrateList<'_>, scoped: Option<&crate::engine_check::ScopedUnits>, g: blaze_own::Alloc<'static>) -> Scratch<'static, (Name, bool, Name)> {
-    with alloc = g {
+    { let alloc = g;
         let mut units = Scratch::new();
         for at in (0..CrateGraph::len(list)).filter(|at| list.member(*at) && scoped.map_or(true, |s| s.allows(*at))) {
             units.push((root_file(list, at), list.test(at), blaze_drive::key::crate_scope_name(&list.key(at))));
@@ -635,7 +635,7 @@ fn edges_of(sorted: &[FoundEdge], unit: Name) -> &[FoundEdge] {
 /// it settles to `FileIs::NotHeld` (`Decision::NotHeld`). A flag whose `(root, test)` `list` no
 /// longer has is no edge (its file goes when no names row reads it). Sorted. In `g`.
 pub(crate) fn found_edges(units: &[(Name, bool, Name)], places: &[(Name, blaze_engine::pages::FilePlace)], g: blaze_own::Alloc<'static>) -> Scratch<'static, FoundEdge> {
-    with alloc = g {
+    { let alloc = g;
         let mut edges = Scratch::new();
         for (file, place) in places.iter() {
             for test in [false, true] {
@@ -674,7 +674,7 @@ enum ReachFiles {
 
 impl ReachFiles {
     fn flat(mut files: Scratch<'static, (Name, u32)>, g: blaze_own::Alloc<'static>) -> Self {
-        with alloc = g {
+        { let alloc = g;
             files.sort_unstable();
             dedup_sorted(&mut files);
             let mut by_rank: Scratch<'static, usize> = Scratch::with_capacity(files.len());
@@ -725,7 +725,7 @@ impl<'r> LazyReach<'r> {
     }
 
     fn build_flat(&self) -> Scratch<'static, (Name, u32)> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut files = Scratch::new();
             for (rank_idx, &at) in self.member_at.iter().enumerate() {
                 let rank = u32::try_from(rank_idx).unwrap_or(u32::MAX);
@@ -752,7 +752,7 @@ impl<'r> LazyReach<'r> {
             let flat = self.flat.get_or_init(|| self.build_flat());
             return slice_ranks(flat.as_slice(), file);
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut matched: Scratch<'static, (Name, u32)> = Scratch::new();
             for (rank_idx, &at) in self.member_at.iter().enumerate() {
                 if self.members.member(at).is_some_and(|kept| member_files(kept).any(|slot| slot == file)) {
@@ -799,7 +799,7 @@ impl Reach {
     /// The member units of `list` in rank, each with its list row; their crates' names into
     /// `names`.
     fn ranked(list: &CrateList<'_>, scoped: Option<&crate::engine_check::ScopedUnits>, names: &mut Scratch<'static, u8>, g: blaze_own::Alloc<'static>) -> Scratch<'static, (usize, Reacher)> {
-        with alloc = g {
+        { let alloc = g;
             let mut units: Scratch<'static, (usize, Reacher)> = Scratch::new();
             let views = UnitViews::new(list, g);
             for at in (0..CrateGraph::len(list)).filter(|at| list.member(*at) && scoped.map_or(true, |s| s.allows(*at))) {
@@ -815,7 +815,7 @@ impl Reach {
     }
 
     fn of(ranked: &[(usize, Reacher)], files: ReachFiles, names: Scratch<'static, u8>, found: Scratch<'static, FoundEdge>, test_cut: Scratch<'static, Name>, g: blaze_own::Alloc<'static>) -> Reach {
-        with alloc = g {
+        { let alloc = g;
             let mut units: Scratch<'static, Reacher> = Scratch::with_capacity(ranked.len());
             units.extend_from_iter(ranked.iter().map(|(_, one)| *one));
             let mut by_name = Scratch::with_capacity(units.len());
@@ -826,7 +826,7 @@ impl Reach {
     }
 
     fn sorted_found(found: &[FoundEdge], g: blaze_own::Alloc<'static>) -> Scratch<'static, FoundEdge> {
-        with alloc = g {
+        { let alloc = g;
             let mut kept: Scratch<'static, FoundEdge> = Scratch::with_capacity(found.len());
             kept.extend_from_slice(found);
             kept.sort_unstable();
@@ -860,7 +860,7 @@ impl Reach {
     /// with no build script and its test build walk one root twice, unless their found files
     /// differ: [`FoundEdge`]). `found`: every member unit's found files. In `g`.
     pub(crate) fn walk(list: &CrateList<'_>, scoped: Option<&crate::engine_check::ScopedUnits>, outlined: &[Outlined<'_>], found: &[FoundEdge], g: blaze_own::Alloc<'static>) -> Result<Reach, Unoutlined> {
-        with alloc = g {
+        { let alloc = g;
             let mut names: Scratch<'static, u8> = Scratch::new();
             let ranked = Reach::ranked(list, scoped, &mut names, g);
             let sorted = Self::sorted_found(found, g);
@@ -924,7 +924,7 @@ impl Reach {
         found: &[FoundEdge],
         g: blaze_own::Alloc<'static>,
     ) -> Result<Reach, ReachUnknown> {
-        with alloc = g {
+        { let alloc = g;
             let mut names: Scratch<'static, u8> = Scratch::new();
             let ranked = Reach::ranked(list, scoped, &mut names, g);
             let mut member_at = Scratch::with_capacity(ranked.len());
@@ -1020,7 +1020,7 @@ impl Reach {
                 let Some(kept) = lazy.member_at.get(idx(rank)).and_then(|&at| lazy.members.member(at)) else {
                     return Some(walked.first().copied().unwrap_or(unit));
                 };
-                with alloc = lazy.alloc {
+                { let alloc = lazy.alloc;
                     let mut mine: Scratch<'static, Name> = Scratch::new();
                     mine.extend_from_iter(member_files(kept));
                     mine.sort_unstable();
@@ -1066,7 +1066,7 @@ pub(crate) struct TaskRow {
 /// task that is no row of a body of its file under `reach` is the plan's and the setup's
 /// disagreement: `Err` with its name (rule 3). In `g`.
 pub(crate) fn task_rows<P: ViewPlan>(tasks: &[Task], outlined: &[Outlined<'_>], reach: &Reach, g: blaze_own::Alloc<'static>) -> Result<Scratch<'static, TaskRow>, Name> {
-    with alloc = g {
+    { let alloc = g;
         let mut files = Scratch::with_capacity(tasks.len());
         files.extend_from_iter(tasks.iter().map(|task| task.planned.file));
         files.sort_unstable();
@@ -1644,8 +1644,8 @@ mod tests {
         ]);
         let raw = encode(&checked, alloc).unwrap_or_else(|e| panic!("encode body facts: {e:?}"));
         let reopened = decode(&raw, alloc).unwrap_or_else(|e| panic!("decode body facts: {e:?}"));
-        let mut found = with alloc = alloc { Scratch::new() };
-        checked_references(&reopened, |key| with alloc = alloc { found.push(key) });
+        let mut found = { Scratch::new() };
+        checked_references(&reopened, |key| { found.push(key) });
         assert_eq!(found.as_slice(), &[ItemKey(2), ItemKey(3), ItemKey(4), ItemKey(5)]);
     }
 
@@ -1702,7 +1702,7 @@ mod tests {
         let g = blaze_own::testing::heap().alloc();
         let u0 = Name::new(Kind::CrateScope, ContentId([1; 32]));
         let u1 = Name::new(Kind::CrateScope, ContentId([2; 32]));
-        with alloc = g {
+        { let alloc = g;
             use blaze_ladder::Covariant;
             use blaze_own::cap::Vec as CapVec;
             let mut h0 = Covariant::new(CapVec::new(), g);
@@ -1988,7 +1988,7 @@ mod tests {
             test_atom: Tri::No,
             name: (0, 0),
         };
-        let reach = with alloc = g {
+        let reach = { let alloc = g;
             let mut files: Scratch<'static, (Name, u32)> = Scratch::new();
             files.push((swarm_root, 0));
             files.push((swarm_ui, 0));
@@ -2005,7 +2005,7 @@ mod tests {
         assert_eq!(reach.disagrees(swarm_unit, &expected_walked), None);
         assert_eq!(reach.disagrees(swarm_unit, &[swarm_root]), Some(swarm_ui));
         assert_eq!(reach.disagrees(docs_unit, &[]), Some(docs_root));
-        let roots = with alloc = g {
+        let roots = { let alloc = g;
             let mut roots = crate::guarded::Scratch::new();
             reach.roots_reaching(&[swarm_ui], &mut roots);
             roots

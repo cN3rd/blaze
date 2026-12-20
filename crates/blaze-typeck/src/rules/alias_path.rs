@@ -57,7 +57,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let given = self.explicit_args(at, Some(seg), k, 0, w)?;
         let mut v = self.list(given)?;
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             for i in w..n {
                 let Some(&Some(d)) = def.defaults.get(crate::u32_to_usize(i)) else {
                     return self.explicit_args(at, Some(seg), k, 0, n);

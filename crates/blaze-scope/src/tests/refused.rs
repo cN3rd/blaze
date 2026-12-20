@@ -98,7 +98,7 @@ fn a_name_behind_a_refused_include_names_the_missing_out_dir() {
     let bytes = scope.write(alloc).unwrap_or_else(|e| panic!("ffi's scope writes: {e:?}"));
     let buffer = Aligned::copy_from(&bytes);
     let view = ScopeView::read(&buffer).unwrap_or_else(|e| panic!("ffi's scope record reads: {e}"));
-    let back = with alloc = alloc { crate::guarded::guard(ScopeBuilder::from(&view), alloc) };
+    let back = { crate::guarded::guard(ScopeBuilder::from(&view), alloc) };
     let read_back = back.0.errors.iter().filter(|e| matches!(e, ScopeError::Refused { .. })).collect::<std::vec::Vec<_>>();
     assert_eq!(read_back, [&held], "the record keeps the refusal");
 }

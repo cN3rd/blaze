@@ -157,7 +157,7 @@ impl<'a> DiskFacts<'a> {
         let mut memo = self.memo.try_lock_for(LOCK_MOST).ok_or(BUSY)?;
         if let Err(at) = memo.0.binary_search_by(|(k, _)| k.0.cmp(&key.0)) {
             let alloc = memo.1;
-            with alloc = alloc {
+            {
                 memo.0.insert_shift(at, (key, fact));
             }
         }
@@ -661,7 +661,7 @@ impl CCompiler for ShelfClang<'_> {
     const KIND: CompilerKind = CompilerKind::ShelfClang;
 
     fn compile<'a>(&mut self, unit: &Compile<'_, '_>, alloc: Alloc<'a>) -> Result<Compiled<'a>, Refused<'a>> {
-        with alloc = alloc { self.compile_in(unit) }
+        { self.compile_in(unit) }
     }
 }
 
@@ -670,7 +670,7 @@ impl ShelfClang<'_> {
         let object_name = unit.output.rsplit('/').next().unwrap_or(unit.output);
         let mut held = Scratch::new();
         let text = |parts: &[&str]| {
-            with alloc = alloc {
+            {
                 let mut out = guard(CapString::new(), alloc);
                 for part in parts {
                     out.0.push_str(part);
@@ -968,7 +968,7 @@ mod tests {
         let path = &root.join(blaze_hex::Hex(&file.sha256).to_string());
         let alloc = blaze_own::testing::heap().alloc();
         let mut bytes = super::guard(super::CapVec::new(), alloc);
-        with alloc = alloc {
+        {
             area.read(file, &mut bytes.0).required("read object");
             assert_eq!(bytes.0.as_slice(), b"object");
             fs::write(path, b"broken").required("corrupt object");
@@ -1096,7 +1096,7 @@ mod tests {
     fn linux_sysroot_flags_handle_fhs_and_nixos_flat_sysroots() {
         let alloc = blaze_own::testing::heap().alloc();
         let flags = |sdk_host: &str| {
-            let out = with alloc = alloc {
+            let out = {
                 let mut out = crate::guarded::Scratch::new();
                 push_linux_sysroot_flags(sdk_host, &mut out);
                 out

@@ -65,7 +65,7 @@ pub struct PageAlignedSegment<A: Allocator> {
 impl<A: Allocator> Drop for PageAlignedSegment<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.storage.clear_and_free();
         }
     }
@@ -86,7 +86,7 @@ impl<A: Allocator> PageAlignedSegment<A> {
         // its allocator only while filling the buffer, never across a move.
         let mut segment = Self { storage: CapVec::new(), alloc, prefix: 0 };
         let erased = Erased::new(&segment.alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             segment.storage.try_reserve_exact(capacity)?;
             segment.prefix = segment.storage.as_ptr().addr().wrapping_neg() & (PAGE_SIZE - 1);
             segment.storage.try_resize(segment.prefix, 0)?;
@@ -371,7 +371,7 @@ impl<A: Allocator> RelPathBuf<A> {
     fn from_parts(parts: &[&str], alloc: A) -> Result<Self, BootstrapError> {
         let mut path = Self { text: CapString::new(), alloc };
         let erased = Erased::new(&path.alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             path.text.try_reserve(parts.iter().fold(0usize, |n, s| n.saturating_add(s.len())))?;
             for part in parts {
                 path.text.try_push_str(part)?;
@@ -693,7 +693,7 @@ impl<A: Allocator> ReleaseManifest<A> {
 impl<A: Allocator> Drop for ReleaseManifest<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.bytes.clear_and_free();
         }
     }
@@ -804,7 +804,7 @@ pub struct BootstrapUnpacker<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for BootstrapUnpacker<A> {
     fn drop(&mut self) {
         let erased = Erased::new(self.alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.cached_flags.clear_and_free();
             self.seen_segment_ids.clear_and_free();
             self.staged_segments.clear_and_free();
@@ -1034,7 +1034,7 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
         let alloc = self.alloc;
         let total_wire_bytes = self.decoder.bytes_fed();
         let erased = Erased::new(alloc);
-        let dir_entries = with alloc = erased.handle() {
+        let dir_entries = { let alloc = erased.handle();
             CapVec::try_from_slice(self.decoder.directory().unwrap_or_default())?
         };
         let dir_entries = LinearGuard::new(dir_entries, |entries| entries.drop_with(erased.handle()));
@@ -1164,7 +1164,7 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
         self.cached_flags.clear();
         self.seen_segment_ids.clear();
         let erased = Erased::new(alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.cached_flags.try_reserve(dir.len())?;
             self.seen_segment_ids.try_reserve(dir.len())?;
         }
@@ -1185,13 +1185,13 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
                     });
                 }
             }
-            with alloc = erased.handle() {
+            { let alloc = erased.handle();
                 self.seen_segment_ids.try_push((seg_id, entry.digest)).map_err(|rej| rej.why)?;
             }
 
             let store_rel = store_segment_rel_path(seg_id, alloc)?;
             let is_cached = local_store.has_verified_segment(store_rel.as_str(), *entry);
-            with alloc = erased.handle() {
+            { let alloc = erased.handle();
                 self.cached_flags.try_push(is_cached).map_err(|rej| rej.why)?;
             }
             if is_cached {
@@ -1222,7 +1222,7 @@ fn enqueue<A: Allocator>(
     effect: BootstrapEffect<A>,
 ) -> Result<(), BootstrapError> {
     let erased = Erased::new(alloc);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         effects.try_push_back(effect).map_err(|rej| BootstrapError::Alloc(rej.why))
     }
 }
@@ -1244,7 +1244,7 @@ fn decode_and_stage_segment<A: Allocator + Copy>(
     let segment_id = segment_id_of(meta.digest);
     let staged_path = staged_segment_rel_path(bundle_digest, staging_nonce, meta.digest, alloc)?;
     let erased = Erased::new(alloc);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         staged_segments
             .try_push(StagedSegmentRecord { digest: meta.digest, segment_id })
             .map_err(|rej| rej.why)?;
@@ -1279,7 +1279,7 @@ fn push_u64_decimal(
             break;
         }
     }
-    with alloc = alloc {
+    {
         for &digit in digits.iter().skip_while(|&&byte| byte == 0) {
             out.try_push(digit).map_err(|rej| rej.why)?;
         }
@@ -1299,7 +1299,7 @@ fn encode_release_manifest<A: Allocator>(
     let mut manifest = ReleaseManifest { bytes: CapVec::new(), alloc };
     let erased = Erased::new(&manifest.alloc);
     let out = &mut manifest.bytes;
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         out.try_reserve_exact(est.min(512 * 1024))?;
         out.try_extend_from_slice(b"format=BZEX01\n")?;
         out.try_extend_from_slice(b"digest=")?;

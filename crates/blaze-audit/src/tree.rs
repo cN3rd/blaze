@@ -112,7 +112,7 @@ pub fn escapes(path: &str, target: &str) -> bool {
         key.push_str(part);
     }
     let heap = Erased::new(Global);
-    with alloc = heap.handle() { resolves_outside(&key, target, &[(&key, target)]) }
+    { let alloc = heap.handle(); resolves_outside(&key, target, &[(&key, target)]) }
 }
 
 fn link_order(a: &str, b: &str) -> Ordering {
@@ -233,7 +233,7 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
         // Saturate individual lengths like the total. Either overflow exceeds MOST_BYTES.
         let len = u64::try_from(file.bytes.len()).unwrap_or(u64::MAX);
         bytes = bytes.saturating_add(len);
-        with alloc = alloc {
+        {
             included.push((file, len));
             if file.kind == Kind::Link {
                 targets.push((file.path, file.bytes));
@@ -249,7 +249,7 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
     }
     targets.sort_unstable_by(|a, b| link_order(a.0, b.0).then_with(|| a.cmp(b)));
     let mut links = crate::scratch(alloc);
-    with alloc = alloc { links.reserve_exact(targets.len()); }
+    { links.reserve_exact(targets.len()); }
     for &(path, raw) in targets.iter() {
         let target = core::str::from_utf8(raw).map_err(|why| TreeRefused::Escapes {
             path: path.to_owned(),
@@ -258,11 +258,11 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
         if bad_target(target) {
             return Err(TreeRefused::Escapes { path: path.to_owned(), target: target.to_owned() });
         }
-        with alloc = alloc { links.push((path, target)); }
+        { links.push((path, target)); }
     }
     drop(targets);
     let mut entries = crate::scratch(alloc);
-    with alloc = alloc {
+    {
         entries.extend_from_iter(included.iter().map(|&(file, len)| Entry {
             path: file.path.to_owned(),
             kind: file.kind,
@@ -272,7 +272,7 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
     }
     drop(included);
     let listed = listing(&mut entries).map_err(|it| TreeRefused::Listing(it.to_string()))?;
-    with alloc = alloc {
+    {
         for &(path, target) in links.iter() {
             if resolves_outside(path, target, &links) {
                 return Err(TreeRefused::Escapes { path: path.to_owned(), target: target.to_owned() });

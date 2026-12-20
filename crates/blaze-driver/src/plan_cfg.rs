@@ -216,7 +216,7 @@ pub fn cuts_of_view<'g>(view: &FileItemsView<'_>, edition: Edition, g: Alloc<'g>
     let own = own_cut(view, None, edition, g);
     let own_cfg = fold_cfgs(None, view, None);
     // Each entry's chain, in the file's order: a parent comes before its entries.
-    with alloc = g {
+    { let alloc = g;
         let mut chain: Scratch<'_, (Cut, Option<ContentId>)> = Scratch::with_capacity(view.len());
         let mut at = Scratch::new();
         let mut cfgs = Scratch::new();

@@ -308,7 +308,7 @@ pub struct Driver {
 
 impl blaze_launch::sink::Items<Write> for SharedBuffer<Write> {
     fn push(&mut self, write: Write) {
-        with alloc = self.alloc() { self.get_mut().push(write); }
+        { let alloc = self.alloc(); self.get_mut().push(write); }
     }
 }
 
@@ -453,7 +453,7 @@ impl Driver {
         if let Some(entry) = self.initial_targets.get_mut().as_mut_slice().get_mut(idx) {
             *entry = Some(body_addr);
         } else {
-            with alloc = self.initial_targets.alloc() {
+            { let alloc = self.initial_targets.alloc();
                 self.initial_targets.get_mut().resize(idx, None);
                 self.initial_targets.get_mut().push(Some(body_addr));
             }
@@ -565,7 +565,7 @@ impl Driver {
         records: &mut dyn Records,
     ) -> Result<Committed, EditError> {
         self.binds.get_mut().clear();
-        with alloc = self.binds.alloc() {
+        { let alloc = self.binds.alloc();
             self.binds.get_mut().extend_from_iter(binds.iter().map(|bind| blaze_launch::Bind {
                 slot: bind.slot,
                 len: bind.len,
@@ -664,7 +664,7 @@ impl Driver {
             // The image's own transaction: the daemon numbers its edits from 1.
             let txn = Txn(0);
             self.binds.get_mut().clear();
-            with alloc = self.binds.alloc() {
+            { let alloc = self.binds.alloc();
                 self.binds.get_mut().extend_from_iter(image.bodies.iter().map(|body| blaze_launch::Bind {
                     slot: body.slot,
                     len: body.len,

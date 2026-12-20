@@ -110,7 +110,7 @@ pub struct Nfs3Conn<'a> {
 
 impl<'a> Nfs3Conn<'a> {
     pub fn new(alloc: Alloc<'a>) -> Nfs3Conn<'a> {
-        with alloc = alloc {
+        {
             Nfs3Conn {
                 rx_buf: guard(CapVec::with_capacity(8192), alloc),
                 rx_pos: 0,
@@ -134,7 +134,7 @@ impl<'a> Nfs3Conn<'a> {
             self.rx_pos = 0;
         }
         let alloc = self.rx_buf.1;
-        with alloc = alloc {
+        {
             self.rx_buf.0.extend_from_slice(bytes);
         }
     }
@@ -177,7 +177,7 @@ impl<'a> Nfs3Conn<'a> {
                 // Fast path: single-fragment record (99.9% of NFSv3 RPCs), zero copy!
                 fragment
             } else {
-                with alloc = self.assembled.1 {
+                { let alloc = self.assembled.1;
                     self.assembled.0.extend_from_slice(fragment);
                 }
                 if !is_last {

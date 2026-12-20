@@ -1424,7 +1424,7 @@ struct MFuncMetadata<'a> {
 
 impl Drop for MFuncMetadata<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.notes.clear_and_free();
             self.vreg_class.clear_and_free();
         }
@@ -1484,7 +1484,7 @@ const _: () = assert!(core::mem::size_of::<MFunc<'static>>() <= 392);
 
 impl Drop for MFunc<'_> {
     fn drop(&mut self) {
-        with alloc = self.metadata.alloc {
+        { let alloc = self.metadata.alloc;
             self.ops.clear_and_free();
             self.flags.clear_and_free();
             self.vflag_def.clear_and_free();
@@ -1530,7 +1530,7 @@ impl<'a> MFunc<'a> {
     /// Copy shared tables before appending the source's instructions.
     pub fn copy_metadata_from(&mut self, src: &MFunc<'_>) {
         self.build_limit_exceeded |= src.build_limit_exceeded;
-        with alloc = self.metadata.alloc {
+        { let alloc = self.metadata.alloc;
             self.metadata.notes.extend_from_slice(src.notes());
             self.metadata.vreg_class.extend_from_slice(src.vreg_class());
             self.copy_pairs.extend_from_slice(src.copy_pairs.as_slice());
@@ -1543,7 +1543,7 @@ impl<'a> MFunc<'a> {
             self.build_limit_exceeded = true;
             return;
         }
-        with alloc = self.metadata.alloc { self.metadata.notes.push(note); }
+        { let alloc = self.metadata.alloc; self.metadata.notes.push(note); }
     }
 
     /// Declared ABI result registers, excluding callee-saved live-outs.
@@ -1599,7 +1599,7 @@ impl<'a> MFunc<'a> {
             ret_live_fps: 0,
             entry_live_phys: 0,
         };
-        with alloc = func.allocator() {
+        { let alloc = func.allocator();
             func.ops.reserve_exact(inst_cap);
             func.flags.reserve_exact(inst_cap);
             func.vflag_def.reserve_exact(inst_cap);
@@ -1676,7 +1676,7 @@ impl<'a> MFunc<'a> {
             self.build_limit_exceeded = true;
             return VReg(u32::MAX);
         };
-        with alloc = self.metadata.alloc { self.metadata.vreg_class.push(class); }
+        { let alloc = self.metadata.alloc; self.metadata.vreg_class.push(class); }
         VReg(id)
     }
 
@@ -1687,7 +1687,7 @@ impl<'a> MFunc<'a> {
             self.build_limit_exceeded = true;
             return MBlock(u32::MAX);
         };
-        with alloc = self.allocator() {
+        { let alloc = self.allocator();
             self.block_insts.push((0, 0));
             self.block_align16.push(align16);
         }
@@ -1704,7 +1704,7 @@ impl<'a> MFunc<'a> {
         if let Some(slot) = self.block_insts.get_mut(to_idx(block.0)) {
             *slot = (cur, cur);
         }
-        with alloc = self.allocator() { self.block_order.push(block); }
+        { let alloc = self.allocator(); self.block_order.push(block); }
     }
 
     /// Closes `block` at the current instruction cursor.
@@ -1731,7 +1731,7 @@ impl<'a> MFunc<'a> {
     #[inline]
     pub fn try_push_inst(&mut self, op: MOp, flags: MInstFlags) -> Option<MInst> {
         let idx = u32_of(self.ops.len()).filter(|&idx| idx != u32::MAX)?;
-        with alloc = self.allocator() {
+        { let alloc = self.allocator();
             self.ops.push(op);
             self.flags.push(flags);
             self.vflag_def.push(NO_VFLAG);
@@ -1768,7 +1768,7 @@ impl<'a> MFunc<'a> {
             self.build_limit_exceeded = true;
             return;
         };
-        with alloc = self.metadata.alloc { self.metadata.notes.push(MNote { kind, next }); }
+        { let alloc = self.metadata.alloc; self.metadata.notes.push(MNote { kind, next }); }
         *head = idx;
     }
 
@@ -1790,7 +1790,7 @@ impl<'a> MFunc<'a> {
         let Ok(len) = u16::try_from(pairs.len()) else { return None };
         start.checked_add(u32::from(len))?;
         let inst = self.try_push_inst(MOp::ParallelCopy { start, len }, flags)?;
-        with alloc = self.allocator() { self.copy_pairs.extend_from_slice(pairs); }
+        { let alloc = self.allocator(); self.copy_pairs.extend_from_slice(pairs); }
         Some(inst)
     }
 
@@ -1827,7 +1827,7 @@ impl<'a> MFunc<'a> {
     #[blaze::max_complexity(O(N))]
     pub fn rebuild_cfg(&mut self, scratch: Alloc<'_>) {
         let num_blocks = self.block_insts.len();
-        with alloc = self.allocator() {
+        { let alloc = self.allocator();
             self.block_succs_off.clear();
             self.block_succs_data.clear();
             self.block_preds_off.clear();
@@ -1842,7 +1842,7 @@ impl<'a> MFunc<'a> {
         // `seen_stamp` deduplicates each block's successors in O(1) per edge (no O(S^2) `.contains()`
         // on large jump-table/switch blocks).
         let mut blk_scratch = LinearGuard::new(
-            with alloc = scratch {
+            { let alloc = scratch;
                 cap::Soa::<(u32, u32, u32)>::from_elem((u32::MAX, 0, u32::MAX), num_blocks)
             },
             |columns| columns.drop_with(scratch),
@@ -1857,7 +1857,7 @@ impl<'a> MFunc<'a> {
             }
         }
 
-        with alloc = self.allocator() {
+        { let alloc = self.allocator();
             // Pass 1: build `block_succs_off` / `block_succs_data` and count predecessors.
             self.block_succs_off.reserve(num_blocks + 1);
             self.block_succs_data.reserve(num_blocks.saturating_mul(2));
@@ -2061,7 +2061,7 @@ pub fn mverify(func: &MFunc<'_>) -> Result<(), MVerifyError> {
         local.as_mut_slice()
     } else {
         let words = ceil_usize(n_blocks, 64);
-        large = with alloc = func.metadata.alloc {
+        large = { let alloc = func.metadata.alloc;
             crate::scratch_vec(cap::Vec::from_elem(0u64, words))
         };
         large.as_mut_slice()
@@ -3078,7 +3078,7 @@ mod tests {
     #[test]
     fn rejects_nonzero_predecessor_prefix() {
         let mut func = single_block();
-        with alloc = func.allocator() {
+        { let alloc = func.allocator();
             func.block_preds_off.extend_from_slice(&[1, 1]);
             func.block_preds_data.push(MBlock(1));
         }
@@ -3088,7 +3088,7 @@ mod tests {
     #[test]
     fn rejects_nonzero_successor_prefix() {
         let mut func = single_block();
-        with alloc = func.allocator() {
+        { let alloc = func.allocator();
             func.block_succs_off.extend_from_slice(&[1, 1]);
             func.block_succs_data.push(MBlock(1));
         }

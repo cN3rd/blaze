@@ -956,7 +956,7 @@ mod tests {
     fn terminal_flag_and_disabled_competitor_are_preserved() {
         let erased = Erased::new(TestHeap);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             for initially_taken in [true, false] {
                 let out = match explore(&Claim { initially_taken }, DporConfig::new()) {
                     Ok(out) => out,
@@ -1017,7 +1017,7 @@ mod tests {
     fn reversal_requires_the_waiter_to_be_enabled_after_the_moved_prefix() {
         let erased = Erased::new(TestHeap);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             for enabler in [1, 2] {
                 let out = match explore(&GatedWrite { enabler }, DporConfig::new()) {
                     Ok(out) => out,

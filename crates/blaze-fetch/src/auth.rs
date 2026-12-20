@@ -755,7 +755,7 @@ fn parse_toml_for_index_name<'a>(
     target: &str,
     alloc: Alloc<'a>,
 ) -> Result<Option<String<Alloc<'a>>>, AuthError> {
-    with alloc = alloc {
+    {
         let entries = LinearGuard::new(parse_cargo_toml(file, text)?, |e| e.drop_with_alloc_elems(alloc));
         for entry in entries.iter() {
             // `[registries.<name>] index = "..."` -> path ["registries", name, "index"]
@@ -836,7 +836,7 @@ pub fn resolve_credential(
     }
 
     // 3 & 4. Explicit credential providers (per-registry first, then global-credential-providers).
-    with alloc = alloc {
+    {
         let providers = LinearGuard::new(collect_providers(input, env)?, |p| p.drop_with_alloc_elems(alloc));
         for provider in providers.iter() {
             match provider {
@@ -921,7 +921,7 @@ fn extract_toml_token<'a>(
     registry_name: &str,
     alloc: Alloc<'a>,
 ) -> Result<Option<String<Alloc<'a>>>, AuthError> {
-    with alloc = alloc {
+    {
         let entries = LinearGuard::new(parse_cargo_toml(file, text)?, |e| e.drop_with_alloc_elems(alloc));
         let mut found = None;
         for entry in entries.iter() {

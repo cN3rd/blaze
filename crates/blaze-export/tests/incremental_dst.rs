@@ -70,7 +70,7 @@ fn alloc() -> Alloc<'static> {
 
 fn record(platform: Platform, value: u8, min_len: usize) -> Result<RecordBytes<'static>, Violation> {
     let mut emitted = Emitted::new_in(alloc());
-    with alloc = emitted.allocator() {
+    { let alloc = emitted.allocator();
         if platform.is_x86_64() {
             emitted.code.extend_from_slice(&[0xB8, value, 0, 0, 0]); // mov eax, imm32
             emitted.code.resize(min_len.saturating_sub(1).max(5), 0x90);
@@ -161,7 +161,7 @@ struct Files {
 }
 
 fn encode_slots(slots: &SlotTable<'_>) -> Result<Vec<u8>, Violation> {
-    Ok(guard_bytes(with alloc = alloc() { slots.encode()? }).as_slice().to_vec())
+    Ok(guard_bytes({ let alloc = alloc(); slots.encode()? }).as_slice().to_vec())
 }
 
 impl Files {

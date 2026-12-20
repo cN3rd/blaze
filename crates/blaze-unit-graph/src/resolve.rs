@@ -90,7 +90,7 @@ impl<'a, T> Scratch<'a, T> {
     // Resolver columns contain ordinary Drop values. On refusal the error owns
     // the uninserted value until its allocation cause is extracted.
     fn try_push(&mut self, value: T) -> Result<(), UnitError<'a>> {
-        with alloc = self.alloc() {
+        { let alloc = self.alloc();
             self.values_mut().try_push(value).map_err(|refused| UnitError::Allocation(refused.why))
         }
     }
@@ -427,7 +427,7 @@ pub struct Resolution<'l, 'a> {
 
 impl<'l, 'a> Resolution<'l, 'a> {
     pub fn new(lock: &'l Lock<'a>, target: &'l TargetDesc<'a>, host: &'l TargetDesc<'a>, ask: &'l Ask<'a>, resolver: Resolver, alloc: Alloc<'a>) -> Resolution<'l, 'a> {
-        with alloc = alloc { Self::with_mode(lock, target, host, Mode::Workspace(ask), resolver) }
+        { Self::with_mode(lock, target, host, Mode::Workspace(ask), resolver) }
     }
 
     /// Resolves one or more host-executed units (`BuildScript` and/or `ProcMacro`) and their
@@ -440,7 +440,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         resolver: Resolver,
         alloc: Alloc<'a>,
     ) -> Resolution<'l, 'a> {
-        with alloc = alloc { Self::with_mode(lock, platform, platform, Mode::HostUnits(roots), resolver) }
+        { Self::with_mode(lock, platform, platform, Mode::HostUnits(roots), resolver) }
     }
 
     fn with_mode(
@@ -552,7 +552,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         let Some(package) = package else {
             return self.set_answer(id, Answer::Unavailable);
         };
-        with alloc = self.alloc { self.record_package(id, package) }
+        { let alloc = self.alloc; self.record_package(id, package) }
     }
 
     fn set_answer(&mut self, id: LockId, #[blaze::consumes] mut answer: Answer<'a>) -> Result<(), UnitError<'a>> {
@@ -676,7 +676,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
     /// [`Resolution::pass`] taking the work in the order `pick` chooses (it is handed the
     /// worklist's length and returns an index).
     pub(crate) fn run(&self, pick: &mut dyn FnMut(usize) -> usize) -> Result<Pass<'a>, UnitError<'a>> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let state = self.fixpoint(pick)?;
             if !state.needs.is_empty() {
                 return Ok(Self::need(state.needs));
@@ -1287,7 +1287,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
             }
             let at = keys.len();
             keys.try_push(key)?;
-            with alloc = alloc {
+            {
                 let _previous = index.try_insert(key, at).map_err(|refused| UnitError::Allocation(refused.why))?;
             }
             tmp.try_push(Tmp { target, deps: scratch(alloc), build_script: None })?;
@@ -1748,7 +1748,7 @@ struct Tmp<'s, 'a> {
 fn refused_feature_word_leaves_the_bitset_unchanged() {
     let failing = blaze_own::testing::FailAt::at(blaze_own::testing::heap().alloc(), 0);
     let erased = blaze_own::Erased::new(failing);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut bits = crate::Scoped::new(CompactVec::new(), alloc);
         assert!(matches!(set(&mut bits, 64, LockId(0)), Err(UnitError::Allocation(blaze_own::AllocFailure::Refused { .. }))));
         assert!(bits.is_empty());

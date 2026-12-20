@@ -297,10 +297,10 @@ fn ops_match_tables<P: Planted<CondPlant>>(tape: &Tape, plant: P) -> Result<(), 
         let within = t.map2(valid.1, |x, y| x && y);
         let count = bdd.sat_count(arena, c, valid.0).map_err(harness)?;
         holds(count == within.count(), || CondBroken::SatCountNotPopcount { op })?;
-        let found = with alloc = alloc { bdd.any_sat(arena, c, valid.0, &mut witness).map_err(harness)? };
+        let found = { bdd.any_sat(arena, c, valid.0, &mut witness).map_err(harness)? };
         let row = witness.iter().filter(|(_, on)| *on).fold(0usize, |j, (v, _)| j | 1 << v.index());
         holds(found == (within.count() > 0) && (!found || within.get(row)), || CondBroken::NoWitness { op })?;
-        with alloc = alloc { bdd.support(arena, c, &mut support).map_err(harness)? };
+        { bdd.support(arena, c, &mut support).map_err(harness)? };
         let mut depends = FixedVec::<u16, MOST_VARS>::new();
         let mut listed = FixedVec::<u16, MOST_VARS>::new();
         for i in 0..n {
@@ -315,7 +315,7 @@ fn ops_match_tables<P: Planted<CondPlant>>(tape: &Tape, plant: P) -> Result<(), 
             return Err(Broken::Oracle(CondBroken::Support { op, listed, depends }));
         }
         // Portable: into this arena gives the id; into a fresh one, equal bytes back.
-        with alloc = alloc { export(arena, &mut bdd, &space, c, &mut bytes).map_err(harness)? };
+        { export(arena, &mut bdd, &space, c, &mut bytes).map_err(harness)? };
         let same = import(arena, &mut bdd, &space, &bytes)
             .map_err(|error| Broken::Oracle(CondBroken::PortableRefused { op, error }))?;
         holds(same == c, || CondBroken::PortableOtherId { op })?;
@@ -323,7 +323,7 @@ fn ops_match_tables<P: Planted<CondPlant>>(tape: &Tape, plant: P) -> Result<(), 
             PlantedBdd::new_planted(arena, n, Limits { nodes: 1 << 16, cache_bits: 8 }, plant).map_err(harness)?;
         let there = import(arena, &mut fresh, &space, &bytes)
             .map_err(|error| Broken::Oracle(CondBroken::PortableRefused { op, error }))?;
-        with alloc = alloc { export(arena, &mut fresh, &space, there, &mut again).map_err(harness)? };
+        { export(arena, &mut fresh, &space, there, &mut again).map_err(harness)? };
         holds(again.as_slice() == bytes.as_slice() && table(&fresh, there, n) == t, || {
             CondBroken::PortableOtherBytes { op }
         })?;
@@ -553,7 +553,7 @@ fn a_cfg_predicate_lowers_to_its_value_under_every_assignment() {
         })?;
         let alloc = arena.alloc();
         let mut absent = output::<VarKey>(alloc);
-        let c = with alloc = alloc {
+        let c = {
             cfg::lower(arena, &expr, &space, "pkg", &mut bdd, &mut absent).map_err(harness)?
         };
         let want = Tt::from_fn(n, |j| eval_ops(expr.ops, n, j));
@@ -603,7 +603,7 @@ fn descending_literals_fit_a_linear_node_budget() {
         write!(text, "{fun}(v09,v08,v07,v06,v05,v04,v03,v02,v01,v00)").unwrap();
         let expr = cfg::parse(arena, &text).unwrap();
         let mut absent = output::<VarKey>(alloc);
-        let result = with alloc = alloc {
+        let result = {
             cfg::lower(arena, &expr, &space, "pkg", &mut bdd, &mut absent).unwrap()
         };
         assert_eq!(bdd.eval(result, |v| v.index() == 0), fun == "any");
@@ -627,7 +627,7 @@ fn output_allocation_refusals_release_scratch_and_partial_results() {
         let mut support = output::<Var>(alloc);
         let mut witness = output::<(Var, bool)>(alloc);
         let mut bytes = output::<u8>(alloc);
-        with alloc = alloc {
+        {
             let f = cfg::lower(arena, &expr, &space, "pkg", &mut bdd, &mut absent)?;
             bdd.support(arena, f, &mut support)?;
             let found = bdd.any_sat(arena, f, Cond::TRUE, &mut witness)?;
@@ -651,7 +651,7 @@ fn malformed_portable_rows_are_refused_by_name() {
     let f = bdd.xor(arena, a, b).unwrap();
     let alloc = arena.alloc();
     let mut bytes = output::<u8>(alloc);
-    with alloc = alloc { export(arena, &mut bdd, &space, f, &mut bytes).unwrap() };
+    { export(arena, &mut bdd, &space, f, &mut bytes).unwrap() };
     // Rows: v01 (one node, the root's children's), then v00 (the root).
     assert_eq!(bytes.len(), 8 + 2 * 16);
     let mut bad = |at: usize, value: u32| {

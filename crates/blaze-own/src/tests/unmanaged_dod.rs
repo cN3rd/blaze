@@ -100,7 +100,7 @@ fn cap_soa_drop_panic_safety_and_zero_leaks() {
     let counting = Counting::new(TestHeap);
     let panicked = catch_unwind(AssertUnwindSafe(|| {
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut soa = cap::Soa::new();
             for i in 0..8u32 {
                 soa.push((
@@ -128,7 +128,7 @@ fn cap_soa_drop_panic_safety_and_zero_leaks() {
 fn cap_soa_reuses_slab_after_draining_linear_rows() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut table = cap::Soa::new();
         for i in 0..6u32 {
             let mut s = cap::String::from_str("row-");
@@ -157,7 +157,7 @@ fn cap_soa_reuses_slab_after_draining_linear_rows() {
 fn cap_soa_zst_and_every_failure_zero_leaks() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut zst = cap::Soa::<((), [u64; 0])>::from_elem(((), []), 50);
         for _ in 50..120 {
             zst.push(((), []));
@@ -170,7 +170,7 @@ fn cap_soa_zst_and_every_failure_zero_leaks() {
 
     let res = every_failure(&TestHeap, |failing| -> Result<(), AllocFailure> {
         let erased = Erased::new(failing);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut soa = cap::Soa::<(u64, u8, u32)>::new();
             let run = (|| -> Result<(), AllocFailure> {
                 soa.try_reserve(3)?;
@@ -198,7 +198,7 @@ fn cap_soa_matches_model_under_blaze_sim() {
     blaze_sim::check(cases(200), |t: &Tape| -> Result<(), Broke> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        let res = with alloc = erased.handle() {
+        let res = { let alloc = erased.handle();
             let mut soa: cap::Soa<(u64, u8, u16)> = cap::Soa::new();
             let mut model: StdVec<(u64, u8, u16)> = StdVec::new();
             let steps = t.index(40, "steps");
@@ -277,7 +277,7 @@ fn branded_indexing_works_with_unmanaged_soa_and_bit_col() {
             6,
         );
         let erased = Erased::new(&counting);
-        let mut active = with alloc = erased.handle() { cap::BitCol::from_elem(false, 6) };
+        let mut active = { let alloc = erased.handle(); cap::BitCol::from_elem(false, 6) };
 
         // The length brand shared by both columns is independent of the allocator brand.
         let sum = with_shared_len(nodes.len(), |len| -> Result<_, LenMismatch> {
@@ -303,7 +303,7 @@ fn branded_indexing_works_with_unmanaged_soa_and_bit_col() {
         assert_eq!(nodes.flags(), &[0, 1, 0, 1, 0, 1]);
 
         // `with_soa_branded` & `with_soa_branded_mut` directly on `cap::Soa`.
-        let mut raw_soa = with alloc = erased.handle() {
+        let mut raw_soa = { let alloc = erased.handle();
             cap::Soa::<(u32, u64)>::from_elem((2, 100), 4)
         };
         with_soa_branded_mut(&mut raw_soa, |len, mut cols| {
@@ -354,7 +354,7 @@ fn cap_buckets_single_allocation_and_drop_safety() {
     let drops = AtomicUsize::new(0);
     let counting = Counting::new(TestHeap);
     let heap = Erased::new(&counting);
-    with alloc = heap.handle() {
+    { let alloc = heap.handle();
         // Path 1: Two-pass `BucketCounts` -> strictly 1 heap allocation!
         let mut counts = BucketCounts::<7>::new();
         counts.add(0, 2);
@@ -432,7 +432,7 @@ fn cap_buckets_single_allocation_and_drop_safety() {
 fn cap_buckets_every_failure_and_blaze_sim() {
     let res = every_failure(&TestHeap, |alloc| -> Result<(), AllocFailure> {
         let erased = Erased::new(alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let pairs = [(2usize, 10u32), (0, 20), (2, 30), (3, 40), (0, 50)];
             let b = cap::Buckets::<u32, 4>::try_from_tagged_slice(&pairs)?;
             assert_eq!(b.bucket(0), &[20, 50]);
@@ -448,7 +448,7 @@ fn cap_buckets_every_failure_and_blaze_sim() {
     blaze_sim::check(cases(150), |t: &Tape| -> Result<(), Broke> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        let res = with alloc = erased.handle() {
+        let res = { let alloc = erased.handle();
             in_counting_arena(|arena| {
                 let mut builder: BucketBuilder<'_, u64, 7> = BucketBuilder::new();
                 let mut model: [StdVec<u64>; 7] = Default::default();
@@ -499,7 +499,7 @@ fn cap_buckets_every_failure_and_blaze_sim() {
                 builder.push(&arena, b, v);
                 model[b].push(v);
             }
-            let buckets = with alloc = arena.alloc() { builder.finish() };
+            let buckets = { let alloc = arena.alloc(); builder.finish() };
             for (k, exp) in model.iter().enumerate() {
                 if buckets.bucket(k) != exp.as_slice() {
                     buckets.drop_with(arena);
@@ -519,7 +519,7 @@ fn cap_buckets_every_failure_and_blaze_sim() {
 fn cap_bit_col_and_small_tag_col_zero_leaks_and_blaze_sim() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut a = cap::BitCol::from_elem(true, 65);
         assert_eq!(a.words(), &[!0u64, 1u64]);
         assert_eq!(a.count_ones(), 65);
@@ -538,7 +538,7 @@ fn cap_bit_col_and_small_tag_col_zero_leaks_and_blaze_sim() {
     blaze_sim::check(cases(150), |t: &Tape| -> Result<(), Broke> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        let res = with alloc = erased.handle() {
+        let res = { let alloc = erased.handle();
             let mut bits = cap::BitCol::new();
             let mut tags = cap::SmallTagCol::<4>::new();
             let mut model_bits: StdVec<bool> = StdVec::new();
@@ -602,14 +602,14 @@ fn cap_bit_col_and_small_tag_col_zero_leaks_and_blaze_sim() {
 
     // Also verify `cap::SmallTagCol` across 1/2/4-bit widths with zero arena callbacks.
     in_counting_arena(|arena| {
-        let (mut t1, mut t2, mut t4) = with alloc = arena.alloc() {
+        let (mut t1, mut t2, mut t4) = { let alloc = arena.alloc();
             (
                 cap::SmallTagCol::<1>::with_capacity(70),
                 cap::SmallTagCol::<2>::with_capacity(70),
                 cap::SmallTagCol::<4>::with_capacity(70),
             )
         };
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             for i in 0..70u8 {
                 t1.push(i & 1);
                 t2.push(i & 3);
@@ -642,7 +642,7 @@ fn cap_vec_remove_shift_and_unwind_teardown() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
         let mut v = cap::Vec::from_slice(&[10u32, 20, 30, 40, 50]);
         assert_eq!(v.remove_shift(1), 20);
         assert_eq!(v.as_slice(), &[10, 30, 40, 50]);

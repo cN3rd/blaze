@@ -18,7 +18,7 @@ fn borrowed_array_survives_the_initializer_branch() {
     w.bounds_fn();
     let mut b = BodyBuf::new();
     let s = b.bind("s");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.params.0.push(s);
     }
     // let buckets: &[i32] = match s {
@@ -45,7 +45,7 @@ fn borrowed_array_survives_the_initializer_branch() {
     let third = b.e(Expr::Ref { mutbl: Mutbl::Not, operand: array });
     let otherwise = b.block(&[], Some(third));
     let branch = b.e(Expr::If { cond, then, else_: Some(otherwise) });
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.arms.0.push(Arm { pat: zero, guard: None, body: first });
         b.arms.0.push(Arm { pat: wild, guard: None, body: branch });
     }
@@ -154,7 +154,7 @@ fn borrowed_temporaries_drop_at_their_statements_end_in_reverse() {
     {
         let mut gb = BodyBuf::new();
         let p = gb.bind("to_drop");
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             gb.params.0.push(p);
         }
         let groot = gb.block(&[], None);
@@ -260,7 +260,7 @@ fn temporaries_drop_where_their_scope_ends_extended_ones_at_the_block_end_flagge
     let wild = b.pat(Pat::Wild);
     let p10 = peek_of(&mut b, 10);
     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture index") };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.arms.0.push(Arm { pat: pat8, guard: Some(g9), body: arm0 });
         b.arms.0.push(Arm { pat: wild, guard: None, body: p10 });
     }
@@ -304,7 +304,7 @@ fn temporaries_drop_where_their_scope_ends_extended_ones_at_the_block_end_flagge
     {
         let mut gb = BodyBuf::new();
         let p = gb.bind("to_drop");
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             gb.params.0.push(p);
         }
         let groot = gb.block(&[], None);

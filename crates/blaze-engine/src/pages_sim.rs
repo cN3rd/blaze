@@ -446,7 +446,7 @@ fn restore_checks_individual_file_claims_even_without_a_directory_digest() {
         let tasks = compact.then_some(&table);
         let members = page.try_file_members(file, tasks).require("members").require("file");
         let heap = alloc().local();
-        let mut bad = crate::last::guard_column(with alloc = heap { blaze_own::cap::Vec::from_slice(original.bytes()) }, heap);
+        let mut bad = crate::last::guard_column({ let alloc = heap; blaze_own::cap::Vec::from_slice(original.bytes()) }, heap);
         let start = bad.windows(members.len()).position(|window| window == members).require("members on page");
         // Change only the standing member's wave, keeping the row and file summary intact.
         let width = members.len() / 2;
@@ -1552,7 +1552,7 @@ fn compact_bep7_dst(tape: &Tape, bug: CompactBug) -> Result<(), Broke> {
         let delta = crate::CellDelta::masked(mod_cell, crate::ModBloom::bit_for_hash(sym_hashes[mutated_sym]).0)
             .with_plant(engine_plant);
         let mut woken = crate::last::guard_column(blaze_own::cap::Vec::new(), a.local());
-        with alloc = a.local() {
+        { let alloc = a.local();
             rpage.wake_with_mask(delta, Some(&decoded_tasks), &mut woken)
                 .map_err(|why| Broke::Harness(format!("collect matching readers: {why}")))?;
         }

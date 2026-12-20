@@ -140,7 +140,7 @@ impl<'a> ReadList<'a> {
         if at.checked_add(len).map_or(true, |end| end > most_text) {
             return Err(Full::Text { most: most_text });
         }
-        with alloc = buffers.alloc {
+        { let alloc = buffers.alloc;
             buffers.text.push_str(path);
             buffers.rows.push(Row { root, at, len, seen });
         }
@@ -312,7 +312,7 @@ impl<'a> Checked<'a> {
         // Kept rows are disjoint, so their combined length still fits most_text.
         let kept = rows.iter().map(|row| row.len).sum::<u32>();
         if kept.to_usize() < text.len() {
-            with alloc = *alloc {
+            { let alloc = *alloc;
                 let mut compact = CompactString::with_capacity(kept.to_usize());
                 let mut write = 0;
                 for row in rows.as_mut_slice() {

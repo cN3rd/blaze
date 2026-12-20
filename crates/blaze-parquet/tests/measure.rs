@@ -140,7 +140,7 @@ fn measure_the_profiles_tables() -> Result<(), Box<dyn std::error::Error>> {
         entry.0 += old.len();
         entry.1 += 1;
         entry.2 += file.num_rows();
-        entry.4 += with alloc = blaze_own::testing::heap().alloc() {
+        entry.4 += { let alloc = blaze_own::testing::heap().alloc();
             let mut bytes = 0;
             for batch in batches {
                 bytes += batch_columns_bytes(batch)?;

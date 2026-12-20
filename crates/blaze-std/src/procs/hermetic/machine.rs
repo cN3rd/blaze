@@ -260,7 +260,7 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
         if self.state != State::Prepared {
             return self.end(Fault::Machine { state: self.state, event: "start" });
         }
-        let result = with alloc = self.alloc { self.build_env(now) };
+        let result = { let alloc = self.alloc; self.build_env(now) };
         if let Err(fault) = result {
             return self.end(fault);
         }
@@ -291,7 +291,7 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
         if let Some(fault) = &self.fault {
             return Err(fault.clone());
         }
-        let result = with alloc = self.alloc { self.step_inner(now, event) };
+        let result = { let alloc = self.alloc; self.step_inner(now, event) };
         match result {
             Ok(()) => Ok(()),
             Err(fault) => self.end(fault),

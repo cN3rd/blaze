@@ -296,7 +296,7 @@ fn lower_with_residual<'id, 'a>(
         preds: guard(BTreeMap::new(), alloc),
         calls: guard(BTreeMap::new(), alloc),
     };
-    let goal = with alloc = alloc { lower.pred(goal, 0) }?;
+    let goal = { lower.pred(goal, 0) }?;
     lower.builder.set_goal(goal);
     Ok((lower.builder, residual))
 }
@@ -332,8 +332,8 @@ pub fn prove_verify_pred_bv_lrat<'id, 'a>(
                     format_args!("Unfolding {name} exhausted fuel {fuel:?}"), alloc,
                 );
             }
-            let mut signed = with alloc = alloc { Scratch::with_capacity(ce.bv_values.len().min(4096)) };
-            with alloc = alloc {
+            let mut signed = { Scratch::with_capacity(ce.bv_values.len().min(4096)) };
+            {
                 for _ in ce.bv_values.as_slice() {
                     signed.push(width.signed);
                 }
@@ -397,7 +397,7 @@ mod tests {
                 panic!("congruence failed: {verdict:?}");
             };
             assert!(cert.fresh_verified);
-            with alloc = alloc {
+            {
                 if let Err(error) = verify_lrat_text(cert.cnf_text.as_str(), cert.lrat_text.as_str()) {
                     panic!("recheck congruence LRAT: {error:?}");
                 }

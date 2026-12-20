@@ -293,7 +293,7 @@ impl<A: Allocator + Copy> ColumnMeta<A> {
         })?;
         let statistics = self.statistics.as_ref().map(|s| s.try_clone_in(alloc)).transpose()?;
         let storage = Erased::new(&alloc);
-        let encodings = with alloc = storage.handle() { self.encodings.try_clone_in() };
+        let encodings = { let alloc = storage.handle(); self.encodings.try_clone_in() };
         let Ok(encodings) = encodings else {
             return Err(ParquetError::TooLarge {
                 column: crate::column_name(""), what: "column encoding copy allocation refused",
@@ -328,7 +328,7 @@ impl<A: Allocator + Copy> KeyValue<A> {
 impl<A: Allocator + Copy> SchemaElement<A> {
     pub(crate) fn try_clone_in(&self, alloc: A) -> Result<Self, ParquetError> {
         let storage = Erased::new(&alloc);
-        let name = with alloc = storage.handle() { cap::String::try_from_str(self.name.as_str()) };
+        let name = { let alloc = storage.handle(); cap::String::try_from_str(self.name.as_str()) };
         let Ok(name) = name else {
             return Err(ParquetError::TooLarge {
                 column: crate::column_name(""), what: "schema name copy allocation refused",
@@ -693,7 +693,7 @@ fn read_schema_element<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Res
             4 => {
                 input.require_type(ty, BINARY, "a schema element's name is not a string")?;
                 let text = input.string()?;
-                let name = with alloc = storage.handle() { cap::String::try_from_str(text) };
+                let name = { let alloc = storage.handle(); cap::String::try_from_str(text) };
                 let Ok(name) = name else {
                     return Err(ParquetError::TooLarge {
                         column: crate::column_name(""), what: "schema name allocation refused",
@@ -735,7 +735,7 @@ pub(crate) fn copy_statistic<A: Allocator>(
     bytes: &[u8], slot: &mut Option<cap::Vec<u8>>, alloc: A,
 ) -> Result<(), ParquetError> {
     let storage = Erased::new(&alloc);
-    let value = with alloc = storage.handle() { cap::Vec::try_from_slice(bytes) };
+    let value = { let alloc = storage.handle(); cap::Vec::try_from_slice(bytes) };
     let Ok(value) = value else {
         return Err(ParquetError::TooLarge {
             column: crate::column_name(""), what: "statistic allocation refused",
@@ -788,7 +788,7 @@ fn read_column_meta<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Result
                 input.list(I32, "a column's encodings are not i32s", |input| {
                     input.charge(size_of::<i32>())?;
                     let encoding = input.i32()?;
-                    let pushed = with alloc = storage.handle() { it.encodings.try_push(encoding) };
+                    let pushed = { let alloc = storage.handle(); it.encodings.try_push(encoding) };
                     pushed.map_err(|_| ParquetError::TooLarge {
                         column: crate::column_name(""), what: "column encoding allocation refused",
                     })
@@ -950,7 +950,7 @@ pub(crate) fn read_file_meta<A: Allocator + Copy>(bytes: &[u8], alloc: A) -> Res
                 input.list(STRUCT, "the footer's schema is not structs", |input| {
                     input.charge(size_of::<SchemaElement<A>>())?;
                     let element = read_schema_element(input, alloc)?;
-                    let pushed = with alloc = storage.handle() { it.schema.try_push(element) };
+                    let pushed = { let alloc = storage.handle(); it.schema.try_push(element) };
                     pushed.map_err(|_| ParquetError::TooLarge {
                         column: crate::column_name(""), what: "schema allocation refused",
                     })
@@ -1000,7 +1000,7 @@ pub(crate) fn read_file_meta<A: Allocator + Copy>(bytes: &[u8], alloc: A) -> Res
             6 => {
                 input.require_type(ty, BINARY, "the footer's writer is not a string")?;
                 let text = input.string()?;
-                let writer = with alloc = storage.handle() { cap::String::try_from_str(text) };
+                let writer = { let alloc = storage.handle(); cap::String::try_from_str(text) };
                 let Ok(writer) = writer else {
                     return Err(ParquetError::TooLarge {
                         column: crate::column_name(""), what: "writer name allocation refused",

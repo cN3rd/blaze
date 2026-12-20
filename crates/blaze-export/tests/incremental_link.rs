@@ -54,7 +54,7 @@ fn alloc() -> Alloc<'static> {
 /// value placed in the return register by its caller.
 fn call(platform: Platform, target: Symbol, value: Option<u8>, nops: usize) -> TestResult<RecordBytes<'static>> {
     let mut record = Emitted::new_in(alloc());
-    with alloc = record.allocator() {
+    { let alloc = record.allocator();
         let (at, kind, addend) = if platform.is_x86_64() {
             for _ in 0..nops {
                 record.code.push(0x90);
@@ -87,7 +87,7 @@ fn call(platform: Platform, target: Symbol, value: Option<u8>, nops: usize) -> T
 
 fn leaf(platform: Platform) -> TestResult<RecordBytes<'static>> {
     let mut record = Emitted::new_in(alloc());
-    with alloc = record.allocator() {
+    { let alloc = record.allocator();
         if platform.is_x86_64() {
             record.code.extend_from_slice(&[0x83, 0xC0, 0x01, 0xC3]); // add eax, 1; ret
         } else {
@@ -387,7 +387,7 @@ fn incremental_refuses_invalid_baselines_and_exhausted_arena() -> TestResult<()>
         slots.set_file_stamp(FileStamp {
             dev: 1, ino: 2, len: slots.image_len(), mtime: -3, mtime_nsec: 4, ctime: 5, ctime_nsec: 6,
         });
-        let mut encoded = guard_bytes(with alloc = alloc() { slots.encode()? });
+        let mut encoded = guard_bytes({ let alloc = alloc(); slots.encode()? });
         let restored = SlotTable::decode(&encoded, alloc())?;
         assert_eq!(restored, slots);
         assert!(matches!(plan(&image, &restored)?, IncrementalPatchResult::RequiresFullLink(_)));

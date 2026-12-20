@@ -1013,7 +1013,7 @@ pub(crate) fn wake<'a>(
                         blaze_surface::FileItemsView::read(old_bytes),
                         blaze_surface::FileItemsView::read(new_bytes),
                     ) {
-                        let cutoff = with alloc = alloc.local() {
+                        let cutoff = { let alloc = alloc.local();
                             blaze_zir::fingerprint::verify_file_items_cutoff(old_view, new_view)
                         };
                         woke.zir_cutoff.merge(cutoff);

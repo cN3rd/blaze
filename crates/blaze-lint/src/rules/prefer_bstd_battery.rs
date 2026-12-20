@@ -1011,7 +1011,7 @@ mod tests {
         let expected = super::top_level_battery_bound("use serde_json;");
         assert_eq!(super::top_level_battery_bound("use local::Thing use serde_json::Value;"), expected);
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut src = blaze_own::cap::String::new();
             for _ in 0..2048 {
                 src.push_str("use local::{");
@@ -1354,7 +1354,7 @@ mod tests {
             };
             let none = RuleSet::only(&[]);
             let only = RuleSet::only(&[R]);
-            let mut scopes = with alloc = alloc { Vec::from_elem(FILE, units.list.len()) };
+            let mut scopes = { Vec::from_elem(FILE, units.list.len()) };
             let mut out = Findings::new_in(alloc);
             let mut hits = Rows::new();
             for at in 0..units.list.len() {
@@ -1401,7 +1401,7 @@ mod tests {
                     hits.push(range.of(&src[crate::index(plan.base)..crate::index(plan.end)]));
                 }
             }
-            with alloc = alloc { scopes.free() };
+            { scopes.free() };
             hits
         }
 

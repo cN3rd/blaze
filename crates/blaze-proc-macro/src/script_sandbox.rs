@@ -1135,7 +1135,7 @@ impl ScriptSandbox {
             Some(last) if *last == entries => self.c_states.0.len() - 1,
             Some(_) | None => {
                 let state = self.c_states.0.len();
-                with alloc = self.c_states.1 { self.c_states.0.push(entries); }
+                { let alloc = self.c_states.1; self.c_states.0.push(entries); }
                 state
             }
         };
@@ -1706,7 +1706,7 @@ fn git_fact<'a>(tree: &Tree, folder: &str, words: &[&str], alloc: Alloc<'a>) -> 
 /// run's spawn reads it by ([`GitView`]), with what it listed and read of the ignore files.
 pub fn git_question<'a>(tree: &Tree, folder: &str, question: git::Question, alloc: Alloc<'a>) -> Result<(git::Answer<'a>, GitCounts), git::Refused> {
     let mut view = GitView::for_fact(tree, alloc);
-    let answer = with alloc = alloc { git::answer(question, folder, tree.vcs(), &mut view) };
+    let answer = { git::answer(question, folder, tree.vcs(), &mut view) };
     match view.fault {
         Some(why) => Err(why),
         None => answer.map(|answer| (answer, view.counts)),
@@ -1751,7 +1751,7 @@ pub fn git_answer(tree: &Tree, folder: &str, words: &[&str], alloc: Alloc<'_>) -
 /// A .git directory without a readable HEAD does not bind the question.
 pub fn status_scope<'f>(tree: &Tree, mut folder: &'f str, alloc: Alloc<'_>) -> &'f str {
     let mut marker = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
-    with alloc = alloc {
+    {
         while !folder.is_empty() {
             marker.0.clear();
             marker.0.push_str(folder);
@@ -1881,7 +1881,7 @@ impl<'s> GitView<'s> {
                 }
             }
             let alloc = self.real_folders.1;
-            with alloc = alloc {
+            {
                 let known = crate::guarded::guard(blaze_own::cap::String::from_str(folder), alloc);
                 self.real_folders.0.insert_shift(at, known);
             }
@@ -2566,7 +2566,7 @@ mod submodule_tests {
         }
         let alloc = blaze_own::testing::heap().alloc();
         let mut view = GitView::for_fact(&tree, alloc);
-        with alloc = alloc {
+        {
             let mut names = crate::guarded::Scratch::new();
             view.list("v8", &mut names);
         }

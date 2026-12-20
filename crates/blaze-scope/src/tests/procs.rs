@@ -27,7 +27,7 @@ use crate::task::{ProcExport, Serial};
 /// Each token written by a fixture has call-site hygiene.
 pub(super) fn transparent_output<'a>(text: &str, reads: Reads<'a>, alloc: Alloc<'a>) -> Produced<'a> {
     let tokens = lex(text, Edition::E2021, alloc).expect("proc macro fixture output must lex");
-    with alloc = tokens.allocator() {
+    { let alloc = tokens.allocator();
         let mut origins = blaze_expand::GuardedVec::empty();
         for _ in tokens.tokens() {
             origins.push(TokenOrigin::Made(Transparency::Transparent));

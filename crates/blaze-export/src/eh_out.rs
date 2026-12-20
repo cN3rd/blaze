@@ -1990,7 +1990,7 @@ mod par_tests {
     #[test]
     fn sysv_rejects_win64_only_saved_registers() -> crate::TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut r = Emitted::new_in(alloc);
             r.is_x86_64 = true;
             r.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xe5, 0xc3]);
@@ -2007,7 +2007,7 @@ mod par_tests {
     #[test]
     fn eh_sections_with_par_is_byte_identical_to_serial_tables_across_platforms_and_workers() -> crate::TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let personality_sym = Symbol::of_name("rust_eh_personality");
             let main_sym = Symbol::of_name("main");
 
@@ -2156,7 +2156,7 @@ mod par_tests {
                 return;
             }
             let alloc = blaze_own::testing::heap().alloc();
-            with alloc = alloc {
+            {
                 let n = self.chunks.max(1).min(out.len());
                 let step = out.len() / n + usize::from(out.len() % n != 0);
                 let mut rest = out;
@@ -2192,7 +2192,7 @@ mod par_tests {
     #[test]
     fn empty_elf_index_cannot_wrap_the_address_space() -> crate::TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let platform = Platform::LinuxArm64;
             let span = measure_tables(&[], None, 0, platform, None)?;
             // The CIE and terminator fit. Only the final header crosses 2^64.
@@ -2210,7 +2210,7 @@ mod par_tests {
     #[test]
     fn eh_room_with_par_matches_serial_measure_tables_across_platforms_workers_and_shuffles() -> crate::TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let personality_sym = Symbol::of_name("rust_eh_personality");
             let main_sym = Symbol::of_name("main");
 
@@ -2307,7 +2307,7 @@ mod par_tests {
     #[test]
     fn x86_64_frame_program_matches_hardware_verified_dwarf_encoding() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             // Plain frame (no callee-saved GPRs beyond rbp).
             let plain = Frame { x_pairs: 0, d_pairs: 0 };
             assert_eq!(frame_program_len(plain, Platform::LinuxX86_64), 8);

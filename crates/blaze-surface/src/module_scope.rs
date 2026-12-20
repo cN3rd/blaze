@@ -1004,7 +1004,7 @@ impl<N: AsRef<str> + Copy> ScopeBuilder<'_, N> {
             let idx = u16::try_from(vis_keys.len()).ok().filter(|&n| n < NO_VIS_KEY)
                 .ok_or(BuildError::TooLarge { table: "ModuleScope vis_keys" })?;
             vis_keys.push(cx, key);
-            with alloc = alloc {
+            {
                 vis_index.0.insert(key, idx);
             }
             Ok((tag, idx))
@@ -1469,7 +1469,7 @@ mod prefix_probe {
     #[test]
     fn get_answers_what_the_whole_name_probe_does() {
         let heap = blaze_own::testing::heap().alloc();
-        blaze_sim::check(Config::cases(400), |tape| with alloc = heap {
+        blaze_sim::check(Config::cases(400), |tape| { let alloc = heap;
             let names: Vec<String> = tape.vec(0..=40, "names", drawn_name);
             let spaces = [Namespace::Types, Namespace::Values, Namespace::Macros];
             let mut builder = LinearGuard::new(ScopeBuilder::<&str>::new(ItemKey(ContentId([9; 32]))), |scope| scope.drop_with(heap));
@@ -1512,7 +1512,7 @@ mod prefix_probe {
             Unresolved, UseSite, Visibility,
         };
         let heap = blaze_own::testing::heap().alloc();
-        with alloc = heap {
+        { let alloc = heap;
             let mut builder = LinearGuard::new(ScopeBuilder::<&str>::new(ItemKey(ContentId([3; 32]))), |scope| scope.drop_with(heap));
             let vis_mod = ItemKey(ContentId([7; 32]));
             builder.bindings.push(ScopeEntry {

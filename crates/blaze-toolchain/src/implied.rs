@@ -723,7 +723,7 @@ fn expand<'t>(
 /// unit's `cfg` (the target's atoms and `feature = ".."` per feature on). A work list of
 /// files, each scanned once per child-directory context; no recursion.
 pub fn crate_facts<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: Cfg<'_>, alloc: Alloc<'a>) -> Result<RootFacts, CrateRefused<'t, 'a>> {
-    with alloc = alloc { scan_crate(root, read, cfg) }
+    { scan_crate(root, read, cfg) }
 }
 
 fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: Cfg<'_>, alloc: Alloc<'a>) -> Result<RootFacts, CrateRefused<'t, 'a>>
@@ -748,7 +748,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
     // A file reached both as `mod x;` and by `#[path = "x.rs"]` has
     // different children in those contexts, even though the bytes coincide.
     let release_index = move |mut paths: BTreeSet<ThinStr>| {
-        with alloc = alloc {
+        {
             while let Some(path) = paths.pop_first() {
                 path.drop_with(alloc);
             }
@@ -1261,7 +1261,7 @@ pub fn implied_edges(facts: &RootFacts, units: SysrootUnits, explicit: impl Fn(&
 pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>, AllocFailure> {
     #[derive(Clone, Copy)]
     enum State { New, Visiting, Done }
-    with alloc = alloc {
+    {
         let mut states = LinearGuard::new(Vec::try_from_elem(State::New, deps.len())?, move |v: Vec<State>| v.drop_with(alloc));
         let mut stack = LinearGuard::new(Vec::new(), move |v: Vec<(usize, usize)>| v.drop_with(alloc));
         for root in 0..deps.len() {
@@ -1391,7 +1391,7 @@ mod tests {
     #[test]
     fn nested_single_child_cfg_attr_is_bounded() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut source = String::from_str("#![");
             for _ in 0..=MAX_DEPTH {
                 source.push_str("cfg_attr(unix,");

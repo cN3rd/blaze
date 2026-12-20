@@ -36,7 +36,7 @@ fn allocated_text_replays_the_same_shapes_and_following_draw() {
         let expected = tape.any::<String>("text");
         let after = tape.next_u64("after");
         tape.finish(&mut first);
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             first.values_cap(&mut values);
         }
         tape.reset(&values, Tail::Calm);
@@ -461,7 +461,7 @@ fn a_prefix_value_above_most_is_lowered_and_counted() {
     record.values_in(&mut owned);
     assert_eq!(owned.as_slice(), expected, "trailing zeros are cut");
     let mut values = crate::tests::scratch_values();
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         values.push(9);
         record.values_cap(&mut values);
     }

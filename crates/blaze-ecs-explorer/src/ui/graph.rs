@@ -651,7 +651,7 @@ mod tests {
     #[test]
     fn spatial_instances_fit_and_pick_use_the_same_world_units() -> Result<(), EcsError> {
         let a = heap().alloc();
-        with alloc = a {
+        { let alloc = a;
             let mut world = World::new()?;
             let _node = world.register_copy::<GraphNode>()?;
             let _body = world.register_copy::<SpatialBody>()?;

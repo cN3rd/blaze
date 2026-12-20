@@ -3021,7 +3021,7 @@ mod tests {
                     .and_then(|it| it.parse::<i64>().ok())
                     .unwrap_or(0)
             };
-            with alloc = alloc {
+            {
                 frame.try_reserve_exact(TINY_FRAME).map_err(crate::ConfineError::Allocation)?;
                 let mut append = |bytes: &[u8]| {
                     frame.try_extend_from_slice(bytes).map_err(crate::ConfineError::Allocation)

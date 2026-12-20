@@ -758,7 +758,7 @@ fn any_int_tracks_arbitrary_width_insertions_and_retractions() -> Result<(), ZSe
     use crate::term::{IntTy, UintTy};
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut index = guard(DbspImplIndex::new(), alloc);
         let mut stats = DbspSolveStats::default();
         let trait_id = Def(1);
@@ -803,7 +803,7 @@ fn any_int_tracks_arbitrary_width_insertions_and_retractions() -> Result<(), ZSe
 #[test]
 fn sparse_join_counts_blankets_once_and_cancels_wide_products() -> Result<(), ZSetError> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut old = guard(ZSet::new(), alloc);
         let mut delta = guard(ZSet::new(), alloc);
         let mut goals = guard(ZSet::new(), alloc);

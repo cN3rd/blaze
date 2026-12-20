@@ -218,7 +218,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
     /// (the unwinder restored `sp` to its value at the call, lower by an open area). The two
     /// `sub`s are patched with the frame's size in `finish` ([`Pass::patch_restores`]).
     pub(super) fn restore_sp(&mut self) {
-        with alloc = self.scratch { self.sp_fixes.push(self.here()); }
+        { let alloc = self.scratch; self.sp_fixes.push(self.here()); }
         self.put(enc::sub_imm(X16, FP, 0, true));
         self.put(enc::sub_imm(X16, X16, 0, false));
         if self.most_align > 16 {
@@ -232,7 +232,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
     /// Writes the frame's size `frame` into every [`Pass::restore_sp`].
     pub(super) fn patch_restores(&mut self, frame: u32) -> Result<(), EmitError> {
         let scratch = self.scratch;
-        let fixes = with alloc = scratch {
+        let fixes = { let alloc = scratch;
             super::scratch_vec(blaze_own::replace_linear(&mut self.sp_fixes, blaze_own::cap::Vec::new()))
         };
         for &at in fixes.as_slice().iter() {
@@ -241,7 +241,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 .ok_or(EmitError::TooLarge { what: "the second stack restore instruction's offset" })?;
             self.set(second, enc::sub_imm(X16, X16, frame & 0xfff, false))?;
         }
-        with alloc = self.scratch {
+        { let alloc = self.scratch;
             blaze_own::replace_linear(&mut self.sp_fixes, fixes.into_vec()).free();
         }
         Ok(())

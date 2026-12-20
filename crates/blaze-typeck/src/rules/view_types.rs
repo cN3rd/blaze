@@ -323,7 +323,7 @@ impl ViewScope {
                 caller_view,
                 target_view: arg.target_view,
             };
-            with alloc = scratch { staged.try_push(staged_arg) }
+            ({ let alloc = scratch; staged.try_push(staged_arg) })
                 .map_err(|r| ViewCheckError::Allocation(r.why.into()))?;
         }
         check_view_call_args(staged.as_slice())
@@ -522,7 +522,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let n = self.body.exprs.len();
         let mut consumed_local_use = crate::scratch_vec::<bool>(self.alloc);
         if !bindings.is_empty() {
-            with alloc = self.alloc { consumed_local_use.try_resize(n, false) }.map_err(table_alloc)?;
+            ({ let alloc = self.alloc; consumed_local_use.try_resize(n, false) }).map_err(table_alloc)?;
         }
         let mark_chain = |body: &BodyView<'_>, start: ExprId, flags: &mut [bool]| {
             if flags.is_empty() {
@@ -542,7 +542,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if !bindings.is_empty() {
             // Compute mutable-place expressions using `mut_places::mutable_roots`.
             let mut mutable = crate::scratch_vec::<u8>(self.alloc);
-            with alloc = self.alloc { mutable.try_resize(n, MUT_UNUSED) }.map_err(table_alloc)?;
+            ({ let alloc = self.alloc; mutable.try_resize(n, MUT_UNUSED) }).map_err(table_alloc)?;
             let mut roots = crate::scratch_vec::<ExprId>(self.alloc);
             self.mutable_roots(&mut roots)?;
             while let Some(root) = roots.pop() {
@@ -673,7 +673,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 for &inp in sig.inputs {
                     let is_mut_ref = matches!(sig.types.node(inp)?, PNode::Ref(Mutbl::Mut, _));
-                    with alloc = self.alloc { formal_mut.try_push(is_mut_ref) }.map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; formal_mut.try_push(is_mut_ref) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
             if bindings.is_empty() && want_views.is_empty() {
@@ -759,7 +759,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                 }
 
-                with alloc = self.alloc { call_views.try_push((root_pat, arg_expr, want, adt_key, struct_ty)) }
+                ({ let alloc = self.alloc; call_views.try_push((root_pat, arg_expr, want, adt_key, struct_ty)) })
                     .map_err(|r| table_alloc(r.why))?;
             }
 
@@ -1136,7 +1136,7 @@ mod tests {
 
         // Caller holds `&mut ExportState` (`FieldSet::ALL`).
         let state = BasePlaceId::of_pat(PatId(1));
-        assert_eq!(with alloc = alloc { scope.bind_whole_mut(state, EXPORT_STATE) }, Ok(()));
+        assert_eq!({ scope.bind_whole_mut(state, EXPORT_STATE) }, Ok(()));
 
         // Callee takes:
         //   param 0: `&mut ExportState.{clobbers, heat, flags}`
@@ -1167,8 +1167,8 @@ mod tests {
         let mut callee_scope = blaze_own::LinearGuard::new(ViewScope::new(), |scope| scope.drop_with(alloc));
         let p_mut = BasePlaceId::of_pat(PatId(10));
         let p_ro = BasePlaceId::of_pat(PatId(11));
-        assert_eq!(with alloc = alloc { callee_scope.bind_place(p_mut, view_mut_sink) }, Ok(()));
-        assert_eq!(with alloc = alloc { callee_scope.bind_place(p_ro, view_ro_walk) }, Ok(()));
+        assert_eq!({ callee_scope.bind_place(p_mut, view_mut_sink) }, Ok(()));
+        assert_eq!({ callee_scope.bind_place(p_ro, view_ro_walk) }, Ok(()));
 
         assert_eq!(callee_scope.check_field_access(p_mut, F_CLOBBERS, ViewMut::Mut), Ok(()));
         assert_eq!(callee_scope.check_field_access(p_mut, F_HEAT, ViewMut::Mut), Ok(()));
@@ -1203,9 +1203,9 @@ mod tests {
         let state_b = BasePlaceId::of_pat(PatId(2));
         let ro_state = BasePlaceId::of_pat(PatId(3));
 
-        assert_eq!(with alloc = alloc { scope.bind_whole_mut(state_a, EXPORT_STATE) }, Ok(()));
-        assert_eq!(with alloc = alloc { scope.bind_whole_mut(state_b, EXPORT_STATE) }, Ok(()));
-        assert_eq!(with alloc = alloc { scope.bind_whole_shared(ro_state, EXPORT_STATE) }, Ok(()));
+        assert_eq!({ scope.bind_whole_mut(state_a, EXPORT_STATE) }, Ok(()));
+        assert_eq!({ scope.bind_whole_mut(state_b, EXPORT_STATE) }, Ok(()));
+        assert_eq!({ scope.bind_whole_shared(ro_state, EXPORT_STATE) }, Ok(()));
 
         let v_clobbers_heat = PlaceViewTy::unique(
             EXPORT_STATE,
@@ -1280,7 +1280,7 @@ mod tests {
         // 5. Partial view cannot widen to a field outside its own FieldSet.
         let mark = scope.push_scope();
         let partial = BasePlaceId::of_pat(PatId(4));
-        assert_eq!(with alloc = alloc { scope.bind_place(partial, v_clobbers_heat) }, Ok(()));
+        assert_eq!({ scope.bind_place(partial, v_clobbers_heat) }, Ok(()));
         assert_eq!(
             scope.check_narrow(partial, v_heat_flags),
             Err(ViewCheckError::InvalidNarrowing {
@@ -1294,7 +1294,7 @@ mod tests {
         // 6. Splitting a partial view in scope produces two disjoint sub-bindings.
         let left_p = BasePlaceId::of_pat(PatId(5));
         let right_p = BasePlaceId::of_pat(PatId(6));
-        let split_res = with alloc = alloc { scope.split_place(partial, left_p, FieldSet::singleton(F_CLOBBERS), right_p) };
+        let split_res = { scope.split_place(partial, left_p, FieldSet::singleton(F_CLOBBERS), right_p) };
         let Ok((left_v, right_v)) = split_res else {
             panic!("valid view split must succeed");
         };

@@ -88,7 +88,7 @@ impl<'a, P: FrontEnd> Asked<'a, P> {
     fn push(&self, question: Covariant<'a, String>, answer: Covariant<'a, String>) {
         let mut log = self.log.borrow_mut();
         let alloc = log.get().1;
-        with alloc = alloc {
+        {
             log.push(Entry { question, answer });
         }
     }

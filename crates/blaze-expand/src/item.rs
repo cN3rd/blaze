@@ -183,7 +183,7 @@ impl<'a> ItemAttrs<'a> {
             match meta_name(&self.item, &meta) {
                 "cfg_attr" => {
                     let attr = attr_copy(&self.item, at, close, meta)?;
-                    let metas = with alloc = alloc {
+                    let metas = {
                         cfg_attr_ranges(&attr, self.cfg_version, atom)
                             .map_err(|error| ItemAttrsError::CfgAttr { token: index(at), error })?
                     };
@@ -235,7 +235,7 @@ impl<'a> ItemAttrs<'a> {
                 }
                 _ => {
                     let attr = attr_copy(&self.item, at, close, meta)?;
-                    let is_derive = with alloc = alloc {
+                    let is_derive = {
                         derive_meta(&attr, 2..index(attr.len() - 1)).is_some()
                     };
                     if is_derive {
@@ -305,7 +305,7 @@ impl<'a> ItemAttrs<'a> {
                 out.push_from(&self.item, t)?;
             }
             let attr = attr_copy(&self.item, at, close, meta)?;
-            let ranges = with alloc = alloc { cfg_attr_ranges(&attr, self.cfg_version, atom) };
+            let ranges = { cfg_attr_ranges(&attr, self.cfg_version, atom) };
             let metas = match ranges {
                 Ok(metas) => metas,
                 Err(error) => {
@@ -373,7 +373,7 @@ impl<'a> ItemAttrs<'a> {
                 return Err(StreamError::MalformedAttribute { token: attr.start });
             };
             let written = attr_copy(&self.item, at, close, meta_at(&self.item, at + 1, close))?;
-            let derive = with alloc = alloc {
+            let derive = {
                 derive_meta(&written, 2..index(written.len() - 1))
             };
             match derive {
@@ -431,11 +431,11 @@ impl<'a> ItemAttrs<'a> {
             }
         }
         let alloc = self.item.allocator();
-        let mut uses = with alloc = alloc { GuardedVec::empty() };
+        let mut uses = { GuardedVec::empty() };
         let mut at = 0;
         while let Some(close) = outer_attr(&self.item, at)? {
             let attr = attr_copy(&self.item, at, close, meta_at(&self.item, at + 1, close))?;
-            let derive = with alloc = alloc {
+            let derive = {
                 derive_meta(&attr, 2..index(attr.len() - 1))
             };
             if let Some((constness, paths)) = derive {
@@ -451,7 +451,7 @@ impl<'a> ItemAttrs<'a> {
             true => AlsoCopy::Yes,
             false => AlsoCopy::No,
         };
-        let input = with alloc = alloc {
+        let input = {
             derive_input(&self.item, self.cfg_version, atom)
         };
         let Some(mut input) = input? else { return Ok(None) };

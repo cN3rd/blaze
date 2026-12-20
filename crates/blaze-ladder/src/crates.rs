@@ -747,7 +747,7 @@ mod tests {
 
         let sorted_cfg = |triple: &str| -> Result<_, &'static str> {
             let mut v = guard(Vec::new(), alloc);
-            with alloc = alloc {
+            {
                 v.0.extend_from_iter(view.cfg(triple).ok_or("target cfg")?);
             }
             v.0.sort_unstable();

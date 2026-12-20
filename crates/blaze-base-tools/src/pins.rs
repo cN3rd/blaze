@@ -238,7 +238,7 @@ impl<'t, 'a> PinsFile<'t, 'a> {
     pub fn parse(text: &'t str, alloc: Alloc<'a>) -> Result<PinsFile<'t, 'a>, PinsError<'t>> {
         let reader = Reader::new_in(text.as_bytes(), Limits::SHIPPED, alloc).map_err(|e| error_at(text, e.at, "", PinsWhy::Json(e.what)))?;
         let mut parse = Parse { reader, text, at: 0 };
-        let file = with alloc = alloc { parse.file() }?;
+        let file = { parse.file() }?;
         match parse.reader.next() {
             Ok(None) => Ok(file),
             Ok(Some(item)) => Err(error_at(text, item.at, "", PinsWhy::Shape("the end of the text"))),

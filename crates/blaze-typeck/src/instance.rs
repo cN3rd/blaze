@@ -160,7 +160,7 @@ impl<W: World> ClosureSource for Asked<'_, '_, '_, W> {
             return Err(CheckError::Malformed(Malformed::BodyTypeInRecord(Question::Closure(owner, ordinal))).into());
         };
         let mut subst = crate::scratch_vec(cx.alloc());
-        with alloc = cx.alloc() { copy_substitution(cx, args, &mut subst)?; }
+        { let alloc = cx.alloc(); copy_substitution(cx, args, &mut subst)?; }
         let sig = import(cx, self, facts.types, facts.sig, &subst, depth)?;
         let env = env.map(|p| import(cx, self, facts.types, p, &subst, depth)).transpose()?;
         Ok(cx.imported_closure(owner, ordinal, args, sig, facts.kind, env)?)
@@ -208,7 +208,7 @@ impl<W: World> ClosureSource for OwnFirst<'_, '_, '_, '_, '_, W> {
             return Err(CheckError::Malformed(Malformed::BodyTypeInRecord(Question::Closure(owner, ordinal))).into());
         };
         let mut subst = crate::scratch_vec(cx.alloc());
-        with alloc = cx.alloc() { copy_substitution(cx, args, &mut subst)?; }
+        { let alloc = cx.alloc(); copy_substitution(cx, args, &mut subst)?; }
         // A signature may name another closure of the same body (`|| |y| y`): this source.
         let types = self.types;
         let sig = import(cx, self, types, sig, &subst, depth)?;
@@ -268,7 +268,7 @@ impl<W: World> ClosureSource for OwnFirst<'_, '_, '_, '_, '_, W> {
             return self.asked.coroutine_of(cx, owner, ordinal, args, depth);
         };
         let mut subst = crate::scratch_vec(cx.alloc());
-        with alloc = cx.alloc() { copy_substitution(cx, args, &mut subst)?; }
+        { let alloc = cx.alloc(); copy_substitution(cx, args, &mut subst)?; }
         let output = import(cx, self, types, output, &subst, depth)?;
         let interior = import(cx, self, types, interior, &subst, depth)?;
         Ok(cx.imported_coroutine(owner, ordinal, args, output, interior)?)
@@ -352,13 +352,13 @@ impl RegionWalk<'_, '_> {
         // A dynamic object's own bound is outside its existential binder.
         // Only the prefix of length depth is visible when resolving this slot.
         if matches!(node, PNode::FnPtr(..) | PNode::Dynamic(_)) {
-            with alloc = cx.alloc() { self.path.enter(depth)?; }
+            { let alloc = cx.alloc(); self.path.enter(depth)?; }
         }
         if matches!(node, PNode::ExTrait(..) | PNode::ExProj { .. }) {
             // Same prefix and binder depth as FactCache::ty_regions_iter.
             for &slot in slots {
                 let r = self.resolve(cx, slot, depth + 1)?;
-                with alloc = cx.alloc() { values.try_push(Ty(r.node().bits())).map_err(|r| table_alloc(r.why))?; }
+                { let alloc = cx.alloc(); values.try_push(Ty(r.node().bits())).map_err(|r| table_alloc(r.why))?; }
             }
             return Ok(blaze_ty::Region::ERASED);
         }
@@ -524,7 +524,7 @@ fn import_iter<S: ClosureSource>(
     let mut frames = crate::scratch_vec::<Frame>(alloc);
     let mut values = crate::scratch_vec::<Ty>(alloc);
     let push = |frames: &mut Column<Frame>, frame| {
-        with alloc = alloc { frames.try_push(frame).map_err(|r| table_alloc(r.why)) }
+        { frames.try_push(frame).map_err(|r| table_alloc(r.why)) }
     };
     let mut cur_t = t;
     let mut cur_d = depth;
@@ -694,7 +694,7 @@ fn import_iter<S: ClosureSource>(
             let Some(top) = frames.last_mut() else {
                 return Ok(val);
             };
-            with alloc = alloc { values.try_push(val).map_err(|r| table_alloc(r.why))?; }
+            { values.try_push(val).map_err(|r| table_alloc(r.why))?; }
             if let Some((l, idx)) = top.list {
                 let items = types.list(l)?;
                 if let Some(&next_t) = items.get(idx) {
@@ -743,7 +743,7 @@ fn import_arguments<S: ClosureSource>(
     depth: u32,
 ) -> Result<crate::ty::TyList, S::Error> {
     let mut v = crate::scratch_vec(cx.alloc());
-    with alloc = cx.alloc() {
+    { let alloc = cx.alloc();
         v.try_reserve_exact(items.len().min(INITIAL_CAPACITY_LIMIT)).map_err(crate::error::table_alloc)?;
         for &p in items {
             v.try_push(import(cx, src, types, p, subst, depth)?).map_err(|r| crate::error::table_alloc(r.why))?;
@@ -874,7 +874,7 @@ pub(crate) fn export_as(cx: &mut Exporter<'_, '_, '_>, t: Ty, ground: &mut Porta
     let mut frames = crate::scratch_vec::<Frame>(alloc);
     let mut values = crate::scratch_vec::<PTy>(alloc);
     let push = |frames: &mut Column<Frame>, frame| {
-        with alloc = alloc { frames.try_push(frame).map_err(|r| table_alloc(r.why)) }
+        { frames.try_push(frame).map_err(|r| table_alloc(r.why)) }
     };
     let mut cur_t = t;
     let mut cur_d = depth;
@@ -996,7 +996,7 @@ pub(crate) fn export_as(cx: &mut Exporter<'_, '_, '_>, t: Ty, ground: &mut Porta
             let Some(top) = frames.last_mut() else {
                 return Ok(Some(val));
             };
-            with alloc = alloc { values.try_push(val).map_err(|r| table_alloc(r.why))?; }
+            { values.try_push(val).map_err(|r| table_alloc(r.why))?; }
             if let Some((l, idx, n)) = top.list {
                 if idx < n {
                     top.list = Some((l, idx + 1, n));
@@ -1043,7 +1043,7 @@ pub(crate) fn export_list_as(
 ) -> Result<Option<List>, CheckError> {
     let n = cx.list_len(l);
     let mut v = crate::scratch_vec(cx.alloc());
-    with alloc = cx.alloc() {
+    { let alloc = cx.alloc();
         v.try_reserve_exact(idx(n).min(INITIAL_CAPACITY_LIMIT)).map_err(crate::error::table_alloc)?;
         for i in 0..n {
             let t = cx.list_get(l, i);
@@ -1088,7 +1088,7 @@ pub(crate) fn header_args<'a>(
 ) -> Result<Guarded<'a, Column<Ty>>, CheckError> {
     let rest = h.types.list(h.trait_args.list())?;
     let mut args = Guarded::new(Column::<Ty>::new(), cx.alloc());
-    with alloc = cx.alloc() {
+    { let alloc = cx.alloc();
         args.value_mut().try_reserve_exact(rest.len().min(INITIAL_CAPACITY_LIMIT) + 1).map_err(table_alloc)?;
     }
     let mut path = BinderPath::new(0, cx.alloc());
@@ -1104,7 +1104,7 @@ pub(crate) fn header_args<'a>(
             )?,
             None => import(cx, &mut NoClosures, h.types, p, subst, 0)?,
         };
-        with alloc = cx.alloc() { args.value_mut().try_push(ty).map_err(|r| table_alloc(r.why))?; }
+        { let alloc = cx.alloc(); args.value_mut().try_push(ty).map_err(|r| table_alloc(r.why))?; }
     }
     Ok(args)
 }
@@ -1126,7 +1126,7 @@ pub(crate) fn unify_header<'a>(
     // generic gets a variable of the kind its header uses it as (walk AJ P1).
     let kinds = crate::impl_kinds::impl_var_kinds(h, alloc)?;
     let mut fresh = Guarded::new(Column::<Ty>::new(), alloc);
-    with alloc = alloc {
+    {
         fresh.value_mut().try_reserve_exact(kinds.len().min(INITIAL_CAPACITY_LIMIT)).map_err(table_alloc)?;
         for &k in kinds.iter() {
             fresh.value_mut().try_push(cx.fresh(k)?).map_err(|r| table_alloc(r.why))?;
@@ -1198,7 +1198,7 @@ pub(crate) fn register_impl_clauses<'a>(
             };
             let items = wc.types.list(args)?;
             let mut tys = crate::scratch_vec(cx.alloc());
-            with alloc = cx.alloc() {
+            { let alloc = cx.alloc();
                 tys.try_reserve_exact(items.len().min(INITIAL_CAPACITY_LIMIT)).map_err(crate::error::table_alloc)?;
                 for (k, &p) in items.iter().enumerate() {
                     let ty = child(cx, crate::table_index(k)?, p)?;
@@ -1440,7 +1440,7 @@ fn holding_owning<'x, W: World>(
     }
     for imp in unique_impls(&candidates, &[], cx.alloc()) {
         if let Some(impl_args) = try_impl(cx, reads, imp, trait_, goal_args, &mut proof)? {
-            with alloc = cx.alloc() {
+            { let alloc = cx.alloc();
                 holding.value_mut().try_push(imp).map_err(|r| table_alloc(r.why))?;
                 holding_args.value_mut().try_push(impl_args).map_err(|r| table_alloc(r.why))?;
             }
@@ -1587,7 +1587,7 @@ fn resolve_in<W: World>(
                 defining.clear();
                 keys.clear();
             }
-            with alloc = alloc {
+            {
                 defining.try_push((i, a.item)).map_err(|r| crate::error::table_alloc(r.why))?;
                 keys.try_push(imp).map_err(|r| crate::error::table_alloc(r.why))?;
             }
@@ -1613,7 +1613,7 @@ fn resolve_in<W: World>(
         return Ok(Resolved { item: member, args: impl_args });
     }
     let mut v = crate::scratch_vec(alloc);
-    with alloc = alloc {
+    {
         v.try_extend_from_slice(ground.view().list(impl_args)?).map_err(crate::error::table_alloc)?;
         v.try_extend_from_slice(method_args).map_err(crate::error::table_alloc)?;
     }

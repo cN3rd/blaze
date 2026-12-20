@@ -571,7 +571,7 @@ pub fn eval_expr_poison(
     if width == 0 || width > 64 {
         return None;
     }
-    with alloc = arena.exprs.allocator() {
+    { let alloc = arena.exprs.allocator();
         let dag = match validate_expr_dag(arena, &[id]) {
             Ok(dag) => dag,
             Err(_) => return None,
@@ -1214,7 +1214,7 @@ const fn kbo_op_precedence(expr: RuleExpr) -> u8 {
 
 /// Displays the weight clamped to u32. Ordering always uses checked u64 values.
 pub fn kbo_weight(arena: &RuleArena<'_>, id: RuleExprId) -> u32 {
-    with alloc = arena.exprs.allocator() {
+    { let alloc = arena.exprs.allocator();
         let dag = match validate_expr_dag(arena, &[id]) {
             Ok(dag) => dag,
             Err(_) => return 0,
@@ -1599,7 +1599,7 @@ mod tests {
             long = arena.not(long);
         }
         let deep = arena.add(shared, long);
-        with alloc = alloc {
+        {
             assert!(validate_expr_dag(&arena, &[cycle]).is_err());
             assert!(validate_expr_dag(&arena, &[RuleExprId(u32::MAX)]).is_err());
             assert!(!super::expr_structurally_eq(&arena, RuleExprId(u32::MAX), RuleExprId(u32::MAX)));
@@ -1624,7 +1624,7 @@ mod tests {
         }
         let bigger = arena.add(term, term);
         assert_eq!(eval_expr_poison(&arena, term, 64, &[(0, 3)]), Some(3u64 << 40));
-        with alloc = alloc {
+        {
             let dag = validate_expr_dag(&arena, &[bigger, term]).expect("validate fixture DAG");
             assert_eq!(dag.order.len(), 42);
             let mut vars = guard(Vec::new(), alloc);
@@ -1655,7 +1655,7 @@ mod tests {
             b = arena.or(b, b);
         }
         let rule = arena.rule("shared", RuleKind::Canonical, 8, a, b);
-        let result = with alloc = alloc { super::run_gate3_termination(&arena, &rule, &[]) };
+        let result = { super::run_gate3_termination(&arena, &rule, &[]) };
         assert!(matches!(result, Err(OptGateReject::NonTerminatingCycle { cycle_len: 1, .. })));
     }
 
@@ -1671,7 +1671,7 @@ mod tests {
         }
         let lhs = arena.add(x, y);
         let rhs = arena.or(x, x);
-        with alloc = alloc {
+        {
             // LHS weighs more but only contains half as many occurrences of x.
             assert!(!super::kbo_strictly_greater(&arena, lhs, rhs));
         }
@@ -1689,7 +1689,7 @@ mod tests {
         }
         // 3^40 fits in u64 but the operators already overflow the total weight.
         let bigger = arena.select(term, term, term);
-        with alloc = alloc {
+        {
             let dag = validate_expr_dag(&arena, &[term]).expect("validate fixture DAG");
             assert_eq!(kbo_weight_inner(&arena, &dag, term, &mut [0u64; 42]), None);
             assert_eq!(count_var_occurrences(&arena, &dag, term, &mut [0]), Some(3u64.pow(40)));
@@ -1728,7 +1728,7 @@ mod tests {
         let rhs = arena.or(x, y);
         let rule = arena.rule("and_plus_xor_to_or", RuleKind::Canonical, 8, lhs, rhs);
 
-        let cert = with alloc = alloc {
+        let cert = {
             verify_rewrite_rule_pr(
                 &arena,
                 &rule,
@@ -1749,7 +1749,7 @@ mod tests {
         assert!(cert.trim_stats.trimmed_steps <= cert.trim_stats.original_steps);
 
         // Round-trip wire verification through unmodified zero-TCB checker.
-        let wire = with alloc = alloc { serialize_envelope(&cert.envelope) };
+        let wire = { serialize_envelope(&cert.envelope) };
         let re_verified = verify_pcc_wire(wire.as_str(), &EffectManifest::pure_total(), alloc)
             .expect("sealed BLAZE-PCC-V1 envelope must pass independent wire verification");
         assert_eq!(re_verified.envelope_blake3(), cert.verified.envelope_blake3());
@@ -1767,7 +1767,7 @@ mod tests {
         let rhs = arena.add(x, y);
         let bad_rule = arena.rule("unsound_and_xor_to_add", RuleKind::Canonical, 8, lhs, rhs);
 
-        let err = with alloc = alloc {
+        let err = {
             verify_rewrite_rule_pr(
                 &arena,
                 &bad_rule,
@@ -1797,7 +1797,7 @@ mod tests {
         let sneaky_rule =
             arena.rule("sneaky_needle_bug", RuleKind::Canonical, 16, sneaky_lhs, x);
 
-        let formal_err = with alloc = alloc {
+        let formal_err = {
             verify_rewrite_rule_pr(
                 &arena,
                 &sneaky_rule,
@@ -1845,7 +1845,7 @@ mod tests {
         let c_rhs = arena.or(a, v3);
         let cand = arena.rule("specialized_redundant", RuleKind::Canonical, 8, c_lhs, c_rhs);
 
-        let err = with alloc = alloc {
+        let err = {
             verify_rewrite_rule_pr(
                 &arena,
                 &cand,
@@ -1876,7 +1876,7 @@ mod tests {
         let rhs = arena.add(b, a);
         let looping = arena.rule("add_comm_loop", RuleKind::Canonical, 8, lhs, rhs);
 
-        let err = with alloc = alloc {
+        let err = {
             verify_rewrite_rule_pr(
                 &arena,
                 &looping,
@@ -1935,7 +1935,7 @@ mod tests {
             code_bytes: 8,
         };
 
-        let err = with alloc = alloc {
+        let err = {
             verify_rewrite_rule_pr(
                 &arena,
                 &rule,
@@ -1970,7 +1970,7 @@ mod tests {
         // `x << 0 => x` is poison-safe (0 < 8) and passes all 4 gates!
         let shl0 = arena.shl(x, zero);
         let good_shift = arena.rule("shl_zero_elim", RuleKind::Canonical, 8, shl0, x);
-        let ok = with alloc = alloc {
+        let ok = {
             verify_rewrite_rule_pr(
                 &arena,
                 &good_shift,
@@ -1991,7 +1991,7 @@ mod tests {
         let bad_rhs = arena.shl(x, y_and_8);
         let poison_intro =
             arena.rule("poison_introducing_shift", RuleKind::Canonical, 8, bad_lhs, bad_rhs);
-        let err = with alloc = alloc {
+        let err = {
             verify_rewrite_rule_pr(
                 &arena,
                 &poison_intro,

@@ -425,7 +425,7 @@ fn lower_columns<C: Compress, F: Feed>(
     file.inst_item.try_reserve(est_insts).map_err(ParseError::allocation)?;
     // Scratch can be reused with a different output allocator.
     let scratch_alloc = spans.alloc();
-    let reserved = with alloc = scratch_alloc { spans.try_reserve(est_insts) };
+    let reserved = { let alloc = scratch_alloc; spans.try_reserve(est_insts) };
     reserved.map_err(ParseError::allocation)?;
     let mut at = 0u32;
     let mut current_item = NONE;
@@ -441,7 +441,7 @@ fn lower_columns<C: Compress, F: Feed>(
                 if let OutlineStep::Step(event) = &step {
                     let root_exit = matches!(event, Step::Exit) && stack.last().is_some_and(|frame| frame.inst != NONE);
                     if !root_exit {
-                        with alloc = scratch_alloc {
+                        { let alloc = scratch_alloc;
                             OpaqueEvent::push(opaque_events, event, file.raw_tokens.get(wide(at)).copied()).map_err(ParseError::allocation)?;
                         }
                     }
@@ -508,7 +508,7 @@ fn lower_columns<C: Compress, F: Feed>(
                     if kind == K::MACRO_CALL && !suppressed && current_item != NONE {
                         *file.item_flags.get_mut(wide(current_item)).ok_or(INVALID_ROW)? |= item_flags::HAS_MACRO_CALL;
                     }
-                    let pushed = with alloc = scratch_alloc {
+                    let pushed = { let alloc = scratch_alloc;
                         stack.try_push(Frame {
                             kind, inst, token: at, item: current_item, previous_item, own_item, opaque,
                             in_fn_header: kind == K::FN, macro_input: None,
@@ -588,7 +588,7 @@ fn lower_columns<C: Compress, F: Feed>(
                         // Only an attribute value can have parsed Rust syntax inside
                         // an opaque root. The machine skips that value as a unit.
                         if record_opaque {
-                            with alloc = scratch_alloc {
+                            { let alloc = scratch_alloc;
                                 OpaqueEvent::push(opaque_events, &Step::Enter { kind }, None).map_err(ParseError::allocation)?;
                                 for t in at..end {
                                     let raw = *file.raw_tokens.get(wide(t)).ok_or(INVALID_ROW)?;
@@ -714,7 +714,7 @@ fn push_inst(file: &mut ZirFile, spans: &mut Guarded<'_, Vec<ItemSpan>>, tag: Zi
     file.data.try_push(data).map_err(ParseError::refused)?;
     file.inst_tokens.try_push(tokens).map_err(ParseError::refused)?;
     file.inst_item.try_push(item).map_err(ParseError::refused)?;
-    with alloc = spans.alloc() {
+    { let alloc = spans.alloc();
         spans.try_push(ItemSpan { lo: token_start(file, tokens.start),
             hi: if tokens.is_empty() { token_start(file, tokens.start) } else { token_end(file, tokens.end) } })
             .map_err(ParseError::refused)?;

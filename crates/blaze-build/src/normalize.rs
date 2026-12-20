@@ -76,7 +76,7 @@ fn normalize_ground_steps(
     facts: &dyn LayoutFacts,
     scratch: Alloc<'_>,
 ) -> Result<(PTy, u32), BuildError> {
-    with alloc = scratch {
+    { let alloc = scratch;
         normalize_rounds(ground, top, facts)
     }
 }

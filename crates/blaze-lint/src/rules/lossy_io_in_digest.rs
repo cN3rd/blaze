@@ -76,7 +76,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
     if !v.scope.has_digest_context && !mentions_digest(v, i + 1, body, end) {
         return;
     }
-    with alloc = sink.alloc {
+    { let alloc = sink.alloc;
         scan(v, sink, body, end);
     }
 }

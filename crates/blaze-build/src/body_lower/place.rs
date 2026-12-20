@@ -97,7 +97,7 @@ fn all_fields_trivial<A: Allocator + Copy>(
     alloc: A,
 ) -> Result<bool, BuildError> {
     let erased = Erased::new(alloc);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         trivial_fields(tys, ty, no_drop, adt_is_copy)
     }
 }
@@ -228,7 +228,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             return Ok(drop);
         }
         let provider = binding.map(|p| self.ground_row(self.place_row(p)?.ty)).transpose()?;
-        with alloc = self.air.1 {
+        { let alloc = self.air.1;
             let mut rows = super::scratch(Vec::new(), self.air.1);
             let mut products = Products { heads: PtyMap::new_in(self.backing), rows: &mut rows };
             self.product_shape(ty, provider, &mut products, 0)?;
@@ -239,7 +239,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
 
     pub(super) fn ty_is_contextual(&mut self, ty: PTy) -> Result<bool, BuildError> {
         let provider = self.active_alloc().map(|p| self.ground_row(self.place_row(p)?.ty)).transpose()?;
-        with alloc = self.air.1 {
+        { let alloc = self.air.1;
             let mut rows = super::scratch(Vec::new(), self.air.1);
             let mut products = Products { heads: PtyMap::new_in(self.backing), rows: &mut rows };
             self.contextual_field(ty, provider, &mut products, 0)
@@ -435,7 +435,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             if replacement.is_none() && resolved == action {
                 continue;
             }
-            with alloc = self.air.1 {
+            { let alloc = self.air.1;
                 let fields = &mut self.work.0.drop_fields;
                 if replacement.is_none() {
                     replacement = Some(fields.len());
@@ -508,7 +508,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     }
 
     pub(super) fn contains_interior_mut(&self, ty: PTy) -> Result<bool, BuildError> {
-        with alloc = self.air.1 {
+        { let alloc = self.air.1;
             self.check_interior_mut(ty)
         }
     }

@@ -921,7 +921,7 @@ fn finding_about<'f>(cx: &Cx, l: &Listed<'f>, text: &[u8], file: Option<&str>, s
                     .map_err(|_| CliError::Text { what: "could not render a fileless finding" })?;
             } else {
                 let plain = Plain { id: l.id.as_str(), severity, code: l.code(), path: about.as_str(), text: None, start: 0, end: 0, message, fix: None };
-                with alloc = alloc { written(&mut line.0, &plain, shown.view)?; }
+                { written(&mut line.0, &plain, shown.view)?; }
             }
             Ok(line)
         });
@@ -952,7 +952,7 @@ fn finding_about<'f>(cx: &Cx, l: &Listed<'f>, text: &[u8], file: Option<&str>, s
             }
         }
         h.finish()
-    }, || with alloc = erased.handle() {
+    }, || { let alloc = erased.handle();
         drawing(shown, severity, l.area, l.rule, message, path, text, Some(l.item), (l.start, l.end), None, fix, l.id.as_str())
     })?;
     shown.counts.add(severity, fix.is_some());
@@ -1095,7 +1095,7 @@ pub(crate) fn note_from<W: AsRef<str>>(
     out.block(cx, key, || {
         let words = words()?;
         let mut line = guard(String::new(), erased.handle());
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             match shown.view {
                 View::Json => plain::json_note(&mut line.0, words.as_ref()),
                 View::Person | View::Agent => blaze_report::frame::note(&mut line.0, words.as_ref(), shown.caps),
@@ -1143,7 +1143,7 @@ pub(crate) fn stage_notes(cx: &Cx, not: &[&'static str], shown: &Shown<'_>, fram
 pub fn refused(cx: &Cx, words: &str, shown: &Shown<'_>, frame: &Frame, out: &Out) -> Result<(), CliError> {
     let erased = blaze_own::Erased::new(frame);
     let mut line = guard(String::new(), erased.handle());
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         match shown.view {
             View::Json => plain::json_refused(&mut line.0, words),
             View::Person | View::Agent => {
@@ -1180,7 +1180,7 @@ pub fn closing(
     let alloc = erased.handle();
     let mut line = guard(String::new(), alloc);
     // The fixes' ids, each once, in the order printed: `--fix` applies the one, or `all`.
-    let ids = with alloc = alloc {
+    let ids = {
         let mut ids = crate::guarded::Scratch::new();
         if shown.replay_fixes.is_empty() {
             ids.reserve(shown.fixes.len());
@@ -1200,7 +1200,7 @@ pub fn closing(
         [one] => one,
         _ => "all",
     };
-    with alloc = alloc {
+    {
         if shown.view != View::Person {
             // The plain views' end: no time, so the same tree gives the same bytes.
             let closing = PlainClosing { counts: shown.counts, fixes: ids, coverage, command: "blaze check" };

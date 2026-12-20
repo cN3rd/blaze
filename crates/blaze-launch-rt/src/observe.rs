@@ -1388,7 +1388,7 @@ pub mod test_reads {
         }
 
         fn record_op(&mut self, op: Op<'_>) -> Allowed {
-            let recorded = with alloc = PROCESS_ALLOC.handle() { self.try_record_op(op) };
+            let recorded = { let alloc = PROCESS_ALLOC.handle(); self.try_record_op(op) };
             match recorded {
                 Ok(allowed) => allowed,
                 Err(error) => {
@@ -1495,7 +1495,7 @@ pub mod test_reads {
 
     /// Installs the per-process sandboxed test read recorder for the current test run.
     pub fn install_test_recorder(checkout_root: &str, temp_dir: &str, bins: &[(&str, &str)]) -> Result<(), AllocFailure> {
-        let rec = with alloc = PROCESS_ALLOC.handle() {
+        let rec = { let alloc = PROCESS_ALLOC.handle();
             let mut owned_bins = keep(Vec::try_with_capacity(bins.len())?);
             for &(stub, name) in bins {
                 let pair = (keep(String::try_from_str(stub)?), keep(String::try_from_str(name)?));
@@ -1625,7 +1625,7 @@ pub mod test_reads {
         let norm_inline = Inline::<16384>::new();
         let norm_erased = Erased::new(&norm_inline);
         let alloc = norm_erased.handle();
-        with alloc = alloc {
+        {
             let mut norm = match String::try_with_capacity(8194) {
                 Ok(text) => crate::guarded::guard(text, alloc),
                 Err(error) => {
@@ -1854,7 +1854,7 @@ pub mod test_reads {
                     if rec.open_dirs.len() >= MAX_READS_PER_TEST {
                         rec.mark_not_kept(NotKept::Descriptor);
                     } else {
-                        with alloc = PROCESS_ALLOC.handle() {
+                        { let alloc = PROCESS_ALLOC.handle();
                             if let Err(failure) = rec.open_dirs.try_insert(ptr_id) {
                                 rec.record_failure(failure.why);
                             }
@@ -1896,7 +1896,7 @@ pub mod test_reads {
         if let Some(_reentry) = (!dirp.is_null()).then(ReentryGuard::try_enter).flatten() {
             let mut guard = RECORDER.lock();
             if let Some(rec) = guard.as_mut() {
-                with alloc = PROCESS_ALLOC.handle() {
+                { let alloc = PROCESS_ALLOC.handle();
                     rec.open_dirs.remove(&dirp.addr());
                 }
             }

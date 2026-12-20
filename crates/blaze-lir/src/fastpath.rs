@@ -97,7 +97,7 @@ impl<A: Allocator> FastpathModuleResult<A> {
 
 impl<A: Allocator> Drop for FastpathModuleResult<A> {
     fn drop(&mut self) {
-        with alloc = self.arena.handle() { self.splits.clear_and_free() }
+        { let alloc = self.arena.handle(); self.splits.clear_and_free() }
     }
 }
 
@@ -318,7 +318,7 @@ fn partition<'a, A: Allocator + Copy>(
         keep.fill(false);
         *keep.first_mut()? = true;
         flood(cfg, &mut keep, &clean, false, scratch)?;
-        let reachable = guard_vec(with alloc = scratch { cap::Vec::from_slice(&keep) }, scratch);
+        let reachable = guard_vec({ let alloc = scratch; cap::Vec::from_slice(&keep) }, scratch);
         for b in 0..n {
             *keep.get_mut(b)? &= v.op(v.terminator(Block(u32::try_from(b).ok()?))) == Op::Return;
         }
@@ -511,7 +511,7 @@ fn layout<'a, A: Allocator + Copy>(
     }
 
     let own = v.sig(SigId(v.head.sig)).params;
-    let mut params = guard_vec(with alloc = scratch { cap::Vec::from_slice(own) }, scratch);
+    let mut params = guard_vec({ let alloc = scratch; cap::Vec::from_slice(own) }, scratch);
     let mut ways = guard_vec(cap::Vec::new(), scratch);
     let mut bound = guard_filled(own.len(), false, scratch);
     for &block in p.targets.iter() {
@@ -1030,7 +1030,7 @@ pub fn split_leaf_fastpaths<A: Allocator + Copy>(
             // Sparse symbol numbers may already include u32::MAX.
             let len = v.refs.len().checked_add(1).ok_or(INVALID_LAYOUT)?;
             let mut used = guard_vec(
-                (with alloc = scratch { cap::Vec::try_from_elem(false, len) })
+                ({ let alloc = scratch; cap::Vec::try_from_elem(false, len) })
                     .map_err(|cause| SimplifyError::allocation(i, "occupied symbol numbers", cause))?,
                 scratch,
             );

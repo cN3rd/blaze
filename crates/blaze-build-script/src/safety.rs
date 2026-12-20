@@ -419,7 +419,7 @@ pub fn verify_closure_safety(input: &ClosureSafetyInput<'_>) -> ScriptSafety {
 /// with exact 1-based `(line, col)` coordinates in `alloc`.
 pub fn scan_source_for_unsafe(src: &str, alloc: Alloc<'_>) -> Vec<SourceFinding> {
     let mut out = guard(Vec::new(), alloc);
-    scan_source_for_unsafe_into(src, |hit| with alloc = alloc { out.0.push(hit) });
+    scan_source_for_unsafe_into(src, |hit| { out.0.push(hit) });
     out.dismiss().0
 }
 
@@ -1282,7 +1282,7 @@ mod tests {
     };
 
     fn scan<'a>(src: &str, alloc: Alloc<'a>) -> Guarded<'a, Vec<SourceFinding>> {
-        with alloc = alloc { guard(scan_source_for_unsafe(src), alloc) }
+        { guard(scan_source_for_unsafe(src), alloc) }
     }
 
     #[test]
@@ -1411,7 +1411,7 @@ mod tests {
 
         for &(src, expected) in cases {
             let hits = scan(src, alloc);
-            let mut got = with alloc = alloc { Scratch::with_capacity(hits.0.len()) };
+            let mut got = { Scratch::with_capacity(hits.0.len()) };
             for h in hits.0.iter() {
                 assert!(
                     h.byte_start < h.byte_end && idx(h.byte_end) <= src.len(),
@@ -1424,7 +1424,7 @@ mod tests {
                     "non-UTF8 boundary span {:?} for source {src:?}",
                     h
                 );
-                with alloc = alloc { got.push((h.line, h.col, h.kind)) };
+                { got.push((h.line, h.col, h.kind)) };
             }
             assert_eq!(got.as_slice(), expected, "source: {src:?}");
         }
@@ -1665,7 +1665,7 @@ mod tests {
             let blessed_count = tape.index(3, "blessed_count");
             let plant_any = tape.coin("plant_forbidden");
 
-            with alloc = alloc {
+            {
                 let mut file_texts = Scratch::with_capacity(untrusted_count + blessed_count);
                 let mut planted_total: usize = 0;
                 let mut planted_ffi: usize = 0;

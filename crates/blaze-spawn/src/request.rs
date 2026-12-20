@@ -420,15 +420,15 @@ impl SpawnRequest {
             },
             |request| request.drop_with(alloc),
         );
-        take.record_list(&mut request.tools, |take| with alloc = alloc { take_tool(take, "tools") })?;
-        take.record_list(&mut request.args, |take| with alloc = alloc {
+        take.record_list(&mut request.tools, |take| { take_tool(take, "tools") })?;
+        take.record_list(&mut request.args, |take| {
             let arg = take.str("args")?;
             if arg.contains('\0') {
                 return Err(Malformed::NotCanonical { field: "args" });
             }
             String::try_from_str(arg).map_err(Malformed::Allocation)
         })?;
-        take.record_list(&mut request.env, |take| with alloc = alloc {
+        take.record_list(&mut request.env, |take| {
             let name = take.str("env")?;
             let value = take.str("env")?;
             if !valid_env_entry(name, value) {
@@ -438,7 +438,7 @@ impl SpawnRequest {
         })?;
         request.cwd.try_push_str(take.str("cwd")?).map_err(Malformed::Allocation)?;
         request.stdin.try_extend_from_slice(take.bytes()?).map_err(Malformed::Allocation)?;
-        take.record_list(&mut request.reads, |take| with alloc = alloc {
+        take.record_list(&mut request.reads, |take| {
             let tag = take.u8()?;
             let path = take.str("reads")?;
             let digest = take.id()?;
@@ -448,7 +448,7 @@ impl SpawnRequest {
                 0 | 3..=u8::MAX => Err(Malformed::NotCanonical { field: "reads" }),
             }
         })?;
-        take.record_list(&mut request.writes, |take| with alloc = alloc {
+        take.record_list(&mut request.writes, |take| {
             String::try_from_str(take.str("writes")?).map_err(Malformed::Allocation)
         })?;
         take.record_list(&mut request.present, |take| with alloc = alloc {

@@ -988,7 +988,7 @@ impl blaze_expand::ExpandCx for Forged {
 
 fn forged(tokens: &str, origins: &[blaze_expand::TokenOrigin], text: &[u8], diagnostics: &[blaze_expand::ProcDiagnostic], alloc: Alloc<'static>) -> Produced<'static> {
     let tokens = lex(tokens, EDITION, alloc).required("lexes");
-    let mut out = with alloc = alloc { crate::record::new_produced(tokens, Reads::new_in(alloc)) };
+    let mut out = { crate::record::new_produced(tokens, Reads::new_in(alloc)) };
     for &origin in origins {
         out.origins.push(origin);
     }

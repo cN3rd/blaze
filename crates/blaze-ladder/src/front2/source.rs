@@ -98,7 +98,7 @@ impl<'n, K: core::hash::Hash + Eq, V: Copy> BoundedMemo<'n, K, V> {
         if map.len() >= self.most {
             return Err(BoundedMemoTryError::Memo);
         }
-        let inserted = with alloc = self.alloc { map.try_insert(key, value) };
+        let inserted = { let alloc = self.alloc; map.try_insert(key, value) };
         if inserted.is_err() {
             return Err(BoundedMemoTryError::Memo);
         }
@@ -885,11 +885,11 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             for (lib, _, place) in self.items(krate) {
                 let (_, outline) = self.outline_at(krate, place.at).ok_or(PositionGap::NoItem)?;
                 if holds(outline.item(place.item).detail) {
-                    with alloc = alloc { keys.push(lib) };
+                    { keys.push(lib) };
                 }
             }
             for members in c.tables.members.values() {
-                with alloc = alloc { keys.extend_from_iter(members.iter().filter(|m| holds(m.detail)).map(|m| m.key)) };
+                { keys.extend_from_iter(members.iter().filter(|m| holds(m.detail)).map(|m| m.key)) };
             }
             keys.sort_unstable();
             for &key in keys.iter() {
@@ -1076,7 +1076,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             let scratch = blaze_own::Erased::new(frame);
             let alloc = scratch.handle();
             let mut rows = Covariant::new(Vec::new(), alloc);
-            with alloc = alloc { rows.extend_from_iter(self.items(krate).map(|(key, module, _)| (key, module))) };
+            { rows.extend_from_iter(self.items(krate).map(|(key, module, _)| (key, module))) };
             rows.sort_unstable_by_key(|&(key, _)| key);
             for &(key, module) in rows.iter() {
                 each(key, module);
@@ -1107,7 +1107,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             let no_mangle = head.contains("no_mangle");
             let export_name = head.contains("export_name");
             if no_mangle || export_name {
-                with alloc = alloc { rows.push((key, self.name_of(key), no_mangle, export_name)) };
+                { rows.push((key, self.name_of(key), no_mangle, export_name)) };
             }
         }
         rows.sort_unstable_by_key(|&(key, ..)| key);
@@ -1241,7 +1241,7 @@ pub struct Log<'n> {
 
 impl<'n> Log<'n> {
     pub fn new(crate_names: &'n [&'n str], alloc: Alloc<'n>) -> Log<'n> {
-        let errors = with alloc = alloc { Covariant::new(Vec::with_capacity(8), alloc) };
+        let errors = { Covariant::new(Vec::with_capacity(8), alloc) };
         Log { crate_names, errors: RefCell::new(errors), dropped: Cell::new(0) }
     }
 
@@ -1252,7 +1252,7 @@ impl<'n> Log<'n> {
     fn put(&self, error: SourceError<'n>) {
         let mut errors = self.errors.borrow_mut();
         if errors.len() < MOST_ERRORS {
-            with alloc = errors.get().1 {
+            { let alloc = errors.get().1;
                 errors.push(error);
             }
         } else {
@@ -1517,7 +1517,7 @@ impl<'n> LoadItems<'n> for Loader<'n> {
         let read = self.load.expansion(krate, call)?;
         let mut origins = self.origins.borrow_mut();
         let alloc = origins.get().1;
-        with alloc = alloc { origins.insert((krate, call), read.origins) };
+        { origins.insert((krate, call), read.origins) };
         Some(read.text)
     }
 
@@ -2363,7 +2363,7 @@ impl<'n> Records<'n> {
         let crates: &'n [usize] = frame.alloc_slice_fill_with(count, |_| each.next().unwrap_or(usize::MAX));
         // The fact's digest: each crate asked, by key, with its answer.
         let mut bytes = Covariant::new(Vec::new(), self.alloc);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             for krate in lang_crates.iter() {
                 if let Some(key) = self.keys.get(*krate) {
                     bytes.extend_from_slice(&key.0.0);
@@ -2893,14 +2893,14 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         }
         if !self.local_starts.borrow().contains_key(&krate) {
             let alloc = self.alloc;
-            let built = self.scan_local_starts(krate, alloc).map(|starts| with alloc = alloc {
+            let built = self.scan_local_starts(krate, alloc).map(|starts| {
                 let mut kept = Covariant::new(Map::with_capacity(starts.len()), alloc);
                 for (key, start) in starts {
                     kept.insert(key, start);
                 }
                 kept
             });
-            with alloc = alloc { self.local_starts.borrow_mut().insert(krate, built) };
+            { self.local_starts.borrow_mut().insert(krate, built) };
         }
         let guard = self.local_starts.borrow();
         let entry = guard.get().0.get(&krate)?;
@@ -3019,7 +3019,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
                 }
             }
         })();
-        with alloc = self.alloc { self.marks.borrow_mut().insert((krate, call), answer) };
+        { let alloc = self.alloc; self.marks.borrow_mut().insert((krate, call), answer) };
         answer
     }
 

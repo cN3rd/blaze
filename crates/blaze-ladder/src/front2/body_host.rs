@@ -140,7 +140,7 @@ impl<'s, 'a: 's, S: SourceTexts<'a>> BodySources for Sourced<'s, S> {
 
     fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<Covariant<'b, String>> {
         let text = self.0.crate_env(krate)?.shown_file(path, alloc)?;
-        Some(with alloc = alloc { Covariant::new(String::from_str(text.as_str()), alloc) })
+        Some({ Covariant::new(String::from_str(text.as_str()), alloc) })
     }
 
     fn script_file(&self, krate: usize, path: &str) -> Option<Result<Option<&[u8]>, HostError>> {
@@ -362,7 +362,7 @@ impl<E: Expand> Expand for Tracking<'_, '_, E> {
                 }),
         };
         if let Some(site) = parent {
-            with alloc = self.files.bump.alloc() {
+            { let alloc = self.files.bump.alloc();
                 self.sites.insert(call.range.start, (site.path, site.byte.unwrap_or(0)));
             }
         }

@@ -426,7 +426,7 @@ impl<'a> RootTable<'a> {
     /// row: its symbol. Used for synthetic shim roots such as the test report shim.
     fn push_as(&mut self, what: &'static str, tabled: ItemKey, item: ItemKey, args: List, ground: PTys<'_>) -> Result<Symbol, RootsError> {
         self.name.clear();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             encode_instance_into(item, args, ground, &mut self.name).map_err(|error| RootsError::Symbol { what, error })?;
             let symbol = fn_symbol_of_name(&self.name);
             self.rows.push(tabled, &self.name);
@@ -568,7 +568,7 @@ fn make_shim_entry<'a>(shim: &Shim<'_>, isa: Isa, alloc: Alloc<'a>) -> Result<En
     // By place: `lang_start::<T>` at 0, `main` at 1.
     let funcs = [Callee::Symbol(shim.lang_start.symbol), Callee::Symbol(shim.main.symbol)];
     let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
-    let mut declared = with alloc = alloc {
+    let mut declared = {
         Covariant::new(CapVec::from_slice(&[
             Declared { tabled: shim.lang_start.tabled, name: shim.lang_start.name },
             Declared { tabled: shim.main.tabled, name: shim.main.name },

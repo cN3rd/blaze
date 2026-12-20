@@ -124,7 +124,7 @@ pub(crate) fn t(s: &str) -> Text<'static> {
 /// One unit as the unit graph makes it.
 pub(crate) fn unit(lock: &Lock<'static>, name: &str, kind: UnitKind<'static>, for_host: bool, edition: PackageEdition, deps: &[(&str, u32)], build_script: Option<u32>) -> Unit<'static> {
     let Some(package) = lock.named(name).next() else { panic!("in the lock") };
-    let mut cfg = with alloc = g() {
+    let mut cfg = { let alloc = g();
         Scratch::from_iter([CfgAtom::flag("debug_assertions", g()), CfgAtom::pair("target_os", "macos", g()), CfgAtom::flag("unix", g())])
     };
     if kind == UnitKind::ProcMacro {
@@ -133,8 +133,8 @@ pub(crate) fn unit(lock: &Lock<'static>, name: &str, kind: UnitKind<'static>, fo
     if name == "util" {
         cfg.push(CfgAtom::pair("feature", "std", g()));
     }
-    let features = with alloc = g() { Scratch::from_iter((name == "util").then(|| t("std"))) };
-    let deps = with alloc = g() { Scratch::from_iter(deps.iter().map(|(n, u)| UnitDep { name: t(n), unit: UnitId(*u) })) };
+    let features = { let alloc = g(); Scratch::from_iter((name == "util").then(|| t("std"))) };
+    let deps = { let alloc = g(); Scratch::from_iter(deps.iter().map(|(n, u)| UnitDep { name: t(n), unit: UnitId(*u) })) };
     let crate_name = name.replace('-', "_");
     let root = if kind == UnitKind::BuildScript { "build.rs" } else { "src/lib.rs" };
     Unit {
@@ -194,7 +194,7 @@ fn graph(lock: &Lock<'static>, order: &[u32; 9]) -> &'static UnitGraph<'static> 
 
 /// Collect only at the unit graph boundary, which owns its vectors in the graph allocator.
 pub(crate) fn fixture_graph(units: impl IntoIterator<Item = Unit<'static>>) -> &'static UnitGraph<'static> {
-    with alloc = g() {
+    { let alloc = g();
         StdBox::leak(StdBox::new(UnitGraph {
             units: Scratch::from_iter(units),
             resolver: Resolver::V2,

@@ -198,7 +198,7 @@ mod tests {
 
     fn check(name: &str, before_disp: &[u8], after_disp: &[u8], kind: RelocKind, pure: bool) {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut rec = Emitted::new_in(alloc);
             rec.code.extend_from_slice(before_disp);
             rec.code.extend_from_slice(&[0; 4]);

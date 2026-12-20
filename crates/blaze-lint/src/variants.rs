@@ -113,7 +113,7 @@ type TablesGuard<'a> = LinearGuard<(VariantTables, Alloc<'a>), fn((VariantTables
 impl VariantTables {
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (Self { enums, names, sites }, alloc) = owned;
-        with alloc = alloc {
+        {
             enums.free();
             names.free();
             sites.free();
@@ -249,7 +249,7 @@ impl<'a> Variants<'a> {
     /// The fact of the whole file `text`: one lex of it, its tables and scratch in `alloc`. A
     /// file without the bytes `enum` has no enum to count, so it is not lexed.
     pub fn gather(text: &str, alloc: Alloc<'a>) -> Result<Variants<'a>, LintError> {
-        with alloc = alloc {
+        {
             Self::gather_in(text)
         }
     }
@@ -602,7 +602,7 @@ impl<'a> VariantsView<'a> {
         if self.enums.is_empty() {
             return Ok(());
         }
-        with alloc = out.allocator() {
+        { let alloc = out.allocator();
             let out = out.columns_mut();
             for (range, site) in self.sites_of(base, len, holes) {
                 if !self.may_match(site.value) {
@@ -773,7 +773,7 @@ fn only_variant_separators_count() -> Result<(), LintError> {
 #[test]
 fn reject_excessive_variant_name_expansion_before_emitting() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut src = LinearGuard::new(blaze_own::cap::String::new(), move |src| src.drop_with(alloc));
         for _ in 0..2048 {
             assert!(src.try_push_str("enum E { A, B, C } const N: usize = 3;\n").is_ok());

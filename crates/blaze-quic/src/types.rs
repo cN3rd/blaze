@@ -57,21 +57,21 @@ impl<'a, T> Buffer<'a, T> {
     }
 
     pub(crate) fn try_insert_shift(&mut self, index: usize, value: T) -> Result<(), Refused<T>> {
-        with alloc = self.alloc.local() { self.values.try_insert_shift(index, value) }
+        { let alloc = self.alloc.local(); self.values.try_insert_shift(index, value) }
     }
 
     pub(crate) fn try_push(&mut self, value: T) -> Result<(), Refused<T>> {
-        with alloc = self.alloc.local() { self.values.try_push(value) }
+        { let alloc = self.alloc.local(); self.values.try_push(value) }
     }
 
     pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        with alloc = self.alloc.local() { self.values.try_reserve(additional) }
+        { let alloc = self.alloc.local(); self.values.try_reserve(additional) }
     }
 }
 
 impl<T: Clone> Buffer<'_, T> {
     pub fn try_extend_from_slice(&mut self, data: &[T]) -> Result<(), AllocFailure> {
-        with alloc = self.alloc.local() { self.values.try_extend_from_slice(data) }
+        { let alloc = self.alloc.local(); self.values.try_extend_from_slice(data) }
     }
 }
 
@@ -580,7 +580,7 @@ impl<'a, T> TlsBox<'a, T> {
             value.drop_with(alloc.local());
         }
         let release: for<'b> fn((cap::Box<T>, SharedAlloc<'b>)) = release::<T>;
-        let value = with alloc = alloc.local() { cap::Box::try_new(value) }.map_err(|e| e.why)?;
+        let value = { let alloc = alloc.local(); cap::Box::try_new(value) }.map_err(|e| e.why)?;
         Ok(Self { storage: LinearGuard::new((value, alloc), release) })
     }
 

@@ -261,22 +261,22 @@ fn compute_cfg_liveness<'a>(
     let total_words = blocks * words;
     with_brand(|_brand| {
         let mut sets = LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Soa::<(u64, u64)>::from_elem((0u64, 0u64), total_words) },
-            move |s: blaze_own::cap::Soa<_>| with alloc = wave_alloc { s.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Soa::<(u64, u64)>::from_elem((0u64, 0u64), total_words) },
+            move |s: blaze_own::cap::Soa<_>| { let alloc = wave_alloc; s.free() },
         );
         let (upward_use, live_in) = sets.columns_mut();
         let mut live_out = crate::simplify::scratch_filled(total_words, 0u64, wave_alloc);
         let mut succ_starts = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(blocks + 1) },
-            move |v: blaze_own::cap::Vec<usize>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks + 1) },
+            move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free() },
         );
         let mut succ_blocks = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(blocks * 2) },
-            move |v: blaze_own::cap::Vec<usize>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks * 2) },
+            move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free() },
         );
 
         for b in 0..blocks {
-            with alloc = wave_alloc { succ_starts.push(succ_blocks.len()) };
+            { let alloc = wave_alloc; succ_starts.push(succ_blocks.len()) };
             let range = view.block(Block(to_u32(b)));
             let base = b * words;
             for inst in range.start..range.end {
@@ -293,7 +293,7 @@ fn compute_cfg_liveness<'a>(
                     Item::Edge(edge) => {
                         let succ = to_idx(edge.block);
                         if succ < blocks {
-                            with alloc = wave_alloc { succ_blocks.push(succ) };
+                            { let alloc = wave_alloc; succ_blocks.push(succ) };
                         }
                         if let Some((start, count)) = edge.args {
                             for k in 0..count {
@@ -310,7 +310,7 @@ fn compute_cfg_liveness<'a>(
                 });
             }
         }
-        with alloc = wave_alloc { succ_starts.push(succ_blocks.len()) };
+        { let alloc = wave_alloc; succ_starts.push(succ_blocks.len()) };
 
         for (dst, &src) in live_in.iter_mut().zip(upward_use.iter()) {
             *dst = src;
@@ -730,7 +730,7 @@ impl<'a, A: Allocator + Copy> Replacements<'a, A> {
             return false;
         }
         let entry = self.edges.len();
-        with alloc = wave_alloc { self.edges.push(RepEdge { param, next: at_head(head, node) }) };
+        { let alloc = wave_alloc; self.edges.push(RepEdge { param, next: at_head(head, node) }) };
         set_at(head, node, entry);
         true
     }
@@ -788,29 +788,29 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     // In any CFG, a reachable edge `bb -> target` is a DFS back-edge iff
     // `rpo_pos[target] <= rpo_pos[bb]`.
     let mut blk_meta = LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Soa::<(u32, u8)>::from_elem((NONE, 0u8), blocks) },
-        move |s: blaze_own::cap::Soa<_>| with alloc = wave_alloc { s.free() },
+        { let alloc = wave_alloc; blaze_own::cap::Soa::<(u32, u8)>::from_elem((NONE, 0u8), blocks) },
+        move |s: blaze_own::cap::Soa<_>| { let alloc = wave_alloc; s.free() },
     );
     let (rpo_pos, blk_flags) = blk_meta.columns_mut();
     let mut postorder = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(blocks) },
-        move |v: blaze_own::cap::Vec<usize>| with alloc = wave_alloc { v.free() },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks) },
+        move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free() },
     );
     let mut stack = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(blocks * 2) },
-        move |v: blaze_own::cap::Vec<(usize, bool)>| with alloc = wave_alloc { v.free() },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks * 2) },
+        move |v: blaze_own::cap::Vec<(usize, bool)>| { let alloc = wave_alloc; v.free() },
     );
-    with alloc = wave_alloc { stack.push((0, false)) };
+    { let alloc = wave_alloc; stack.push((0, false)) };
     while let Some((bb, done)) = stack.pop() {
         if done {
-            with alloc = wave_alloc { postorder.push(bb) };
+            { let alloc = wave_alloc; postorder.push(bb) };
             continue;
         }
         if has_flag8(blk_flags, bb, BLK_VISITED) {
             continue;
         }
         set_flag8(blk_flags, bb, BLK_VISITED, true);
-        with alloc = wave_alloc { stack.push((bb, true)) };
+        { let alloc = wave_alloc; stack.push((bb, true)) };
         let range = view.block(Block(to_u32(bb)));
         if range.end > range.start {
             let term = range.end - 1;
@@ -819,7 +819,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
                 if let Item::Edge(edge) = item {
                     let succ = to_idx(edge.block);
                     if succ < blocks && !has_flag8(blk_flags, succ, BLK_VISITED) {
-                        with alloc = wave_alloc { stack.push((succ, false)) };
+                        { let alloc = wave_alloc; stack.push((succ, false)) };
                     }
                 }
             });
@@ -837,8 +837,8 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     let (_, _, _, _, _, _, head, _, _, _, _, func_flags) = func_inst.columns_mut();
     let mut reps = Replacements::new(alloc, wave_alloc);
     let mut pending = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(usize, usize, u32)>| with alloc = wave_alloc { v.free() },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+        move |v: blaze_own::cap::Vec<(usize, usize, u32)>| { let alloc = wave_alloc; v.free() },
     );
     let mut seen_pairs = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
 
@@ -883,7 +883,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
                     let root_blk = block_of_inst(view, root_vi);
                     let root_rpo = at_u32(rpo_pos, root_blk);
                     if root_rpo != NONE && root_rpo > target_rpo && seen_pairs.insert((root_vi, param_vi)) {
-                        with alloc = wave_alloc { pending.push((root_vi, param_vi, target_rpo)) };
+                        { let alloc = wave_alloc; pending.push((root_vi, param_vi, target_rpo)) };
                     }
                 }
             }
@@ -894,8 +894,8 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
     // merge/latch `Op::Param`s (e.g., `arm -> latch(l_r2 = next_r2) -> hdr(r2 = l_r2)`).
     if !pending.is_empty() {
         let mut next_pending = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<(usize, usize, u32)>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+            move |v: blaze_own::cap::Vec<(usize, usize, u32)>| { let alloc = wave_alloc; v.free() },
         );
         for _ in 0..MAX_PARAM_HOPS {
             if pending.is_empty() {
@@ -951,7 +951,7 @@ fn collect_global_loop_reps<'a, 'id, A: Allocator + Copy>(
                             let root_blk = block_of_inst(view, root_vi);
                             let root_rpo = at_u32(rpo_pos, root_blk);
                             if root_rpo != NONE && root_rpo > hdr_rpo && seen_pairs.insert((root_vi, loop_param_vi)) {
-                                with alloc = wave_alloc { next_pending.push((root_vi, loop_param_vi, hdr_rpo)) };
+                                { let alloc = wave_alloc; next_pending.push((root_vi, loop_param_vi, hdr_rpo)) };
                             }
                         }
                     }
@@ -1062,8 +1062,8 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
     }
 
     let mut blk_used = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<usize>| with alloc = wave_alloc { v.free() },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+        move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free() },
     );
     let mut cur_blk_stamp = 0u32;
     let mut cur_stamp = 0u32;
@@ -1167,7 +1167,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                     let orig = seg_start + i;
                     let op = view.op(orig);
                     let row = super::scratch_vec::<usize>(0, wave_alloc);
-                    with alloc = wave_alloc { succs.push(row) };
+                    { let alloc = wave_alloc; succs.push(row) };
                     set_at(lats, i, op.estimated_latency());
                     let mut fl = 0u16;
                     if op == Op::Load {
@@ -1183,7 +1183,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                 for i in 0..seg_len {
                     let inst = seg_start + i;
                     let ops_begin = inst_ops.len();
-                    with alloc = wave_alloc { op_starts.push(ops_begin) };
+                    { let alloc = wave_alloc; op_starts.push(ops_begin) };
                     // Operand-only: `inst` is a schedulable pure op (never a terminator), so it has
                     // no targets; the terminator's edge args are counted in `use_block`/
                     // `last_use_inst` above and the terminator never moves.
@@ -1197,7 +1197,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                             if let Some(sp) = succs.get_mut(p) {
                                 // Successors arrive in instruction order, including repeated operands.
                                 if sp.last() != Some(&i) {
-                                    with alloc = wave_alloc { sp.push(i) };
+                                    { let alloc = wave_alloc; sp.push(i) };
                                     if let Some(pr) = pred_rem.get_mut(i) {
                                         *pr += 1;
                                     }
@@ -1213,7 +1213,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                                 }
                             }
                             if !dup {
-                                with alloc = wave_alloc { inst_ops.push(vi) };
+                                { let alloc = wave_alloc; inst_ops.push(vi) };
                                 if at_u32(seg_stamp, vi) != cur_stamp {
                                     set_at(seg_stamp, vi, cur_stamp);
                                     set_at(seg_rem_uses, vi, 1);
@@ -1237,7 +1237,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                     });
                 }
             }
-            with alloc = wave_alloc { op_starts.push(inst_ops.len()) };
+            { let alloc = wave_alloc; op_starts.push(inst_ops.len()) };
 
             // Identify intra-block addressing ops that AArch64 folds directly into same-block
             // `Load`/`Store` instructions (`PtrAdd(base, iconst)` or
@@ -1377,7 +1377,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                             if vi < len && is_gpr_live_pressure(&view, vi) {
                                 if at_u32(blk_stamp, vi) != cur_blk_stamp {
                                     set_at(blk_stamp, vi, cur_blk_stamp);
-                                    with alloc = wave_alloc { blk_used.push(vi) };
+                                    { let alloc = wave_alloc; blk_used.push(vi) };
                                 }
                                 set_at(blk_last_use, vi, inst32);
                             }
@@ -1658,14 +1658,14 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
             }
 
             let mut ready = blaze_own::LinearGuard::new(
-                with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(seg_len) },
-                move |v: blaze_own::cap::Vec<usize>| with alloc = wave_alloc { v.free() },
+                { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(seg_len) },
+                move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free() },
             );
             {
                 let pred_rem = seg.pred_rems();
                 for i in 0..seg_len {
                     if at_u32(pred_rem, i) == 0 {
-                        with alloc = wave_alloc { ready.push(i) };
+                        { let alloc = wave_alloc; ready.push(i) };
                     }
                 }
             }
@@ -1898,7 +1898,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                                 what: "load ordering edge already released",
                             })?;
                             if *count == 0 {
-                                with alloc = wave_alloc { ready.push(s) };
+                                { let alloc = wave_alloc; ready.push(s) };
                             }
                         }
                     }
@@ -1913,7 +1913,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
                             if let Some(pr) = pred_rem.get_mut(s) {
                                 *pr -= 1;
                                 if *pr == 0 {
-                                    with alloc = wave_alloc { ready.push(s) };
+                                    { let alloc = wave_alloc; ready.push(s) };
                                 }
                             }
                         }
@@ -2005,13 +2005,13 @@ mod tests {
             for_each_use(view, inst, |v| {
                 let vi = to_idx(v);
                 if !ops.contains(&vi) {
-                    with alloc = wave_alloc { ops.push(vi) };
+                    { let alloc = wave_alloc; ops.push(vi) };
                     if let Some(slot) = rem_uses.get_mut(vi) {
                         *slot += 1;
                     }
                 }
             });
-            with alloc = wave_alloc { inst_ops.push(ops) };
+            { let alloc = wave_alloc; inst_ops.push(ops) };
         }
         (rem_uses, inst_ops)
     }
@@ -3184,21 +3184,21 @@ mod tests {
         let c0 = b.iconst(Ty::I64, 0);
         let c1 = b.iconst(Ty::I64, 1);
         let mut ks = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(12) },
-            move |v: blaze_own::cap::Vec<crate::Value>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(12) },
+            move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free() },
         );
         for i in 0u128..12 {
-            with alloc = wave_alloc { ks.push(b.iconst(Ty::I64, 3 + i * 2)) };
+            { let alloc = wave_alloc; ks.push(b.iconst(Ty::I64, 3 + i * 2)) };
         }
         let mut init_args = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(16) },
-            move |v: blaze_own::cap::Vec<crate::Value>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(16) },
+            move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free() },
         );
         for i in 0u128..15 {
             let off = b.iconst(Ty::I64, i + 1);
-            with alloc = wave_alloc { init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+            { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
         }
-        with alloc = wave_alloc { init_args.push(n) };
+        { let alloc = wave_alloc; init_args.push(n) };
         let init_slice: &[crate::Value] = &init_args;
         b.jump((loop_blk, init_slice));
 
@@ -3209,8 +3209,8 @@ mod tests {
         let rem = b.param(Ty::I64);
 
         let mut chain_outs = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(4) },
-            move |v: blaze_own::cap::Vec<crate::Value>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(4) },
+            move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free() },
         );
         for j in 0..4 {
             let ka = must_some(ks.get(j * 3).copied());
@@ -3221,7 +3221,7 @@ mod tests {
             let c = b.binary(Op::Mul, Flags::NONE, x, kc);
             let ab = b.binary(Op::Add, Flags::NONE, a, bv);
             let w = b.binary(Op::Xor, Flags::NONE, ab, c);
-            with alloc = wave_alloc { chain_outs.push(w) };
+            { let alloc = wave_alloc; chain_outs.push(w) };
         }
         let w0 = must_some(chain_outs.get(0).copied());
         let w1 = must_some(chain_outs.get(1).copied());
@@ -3234,15 +3234,15 @@ mod tests {
         let cont = b.icmp(IntCond::Ne, next_rem, c0);
         b.store(Flags::NONE, sum, out_p, 0, MemAttrs::aligned(3));
         let mut back_args = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(16) },
-            move |v: blaze_own::cap::Vec<crate::Value>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(16) },
+            move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free() },
         );
         for &p in live_params.iter() {
-            with alloc = wave_alloc { back_args.push(p) };
+            { let alloc = wave_alloc; back_args.push(p) };
         }
-        with alloc = wave_alloc { back_args.push(x) };
-        with alloc = wave_alloc { back_args.push(y) };
-        with alloc = wave_alloc { back_args.push(next_rem) };
+        { let alloc = wave_alloc; back_args.push(x) };
+        { let alloc = wave_alloc; back_args.push(y) };
+        { let alloc = wave_alloc; back_args.push(next_rem) };
         let back_slice: &[crate::Value] = &back_args;
         b.br(Flags::NONE, cont, (loop_blk, back_slice), (exit_blk, &[]));
 
@@ -3566,18 +3566,18 @@ mod tests {
         let c56 = b.iconst(Ty::I64, 56);
         let mask16 = b.iconst(Ty::I64, 0xffff);
         let mut init_args = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(17) },
-            move |v: blaze_own::cap::Vec<crate::Value>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(17) },
+            move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free() },
         );
         for i in 0u128..12 {
             let off = b.iconst(Ty::I64, i + 1);
-            with alloc = wave_alloc { init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+            { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
         }
-        with alloc = wave_alloc { init_args.push(bits_in) };
-        with alloc = wave_alloc { init_args.push(c0) };
-        with alloc = wave_alloc { init_args.push(c0) };
-        with alloc = wave_alloc { init_args.push(c0) };
-        with alloc = wave_alloc { init_args.push(n) };
+        { let alloc = wave_alloc; init_args.push(bits_in) };
+        { let alloc = wave_alloc; init_args.push(c0) };
+        { let alloc = wave_alloc; init_args.push(c0) };
+        { let alloc = wave_alloc; init_args.push(c0) };
+        { let alloc = wave_alloc; init_args.push(n) };
         let init_slice: &[crate::Value] = &init_args;
         b.jump((loop_blk, init_slice));
 
@@ -3611,17 +3611,17 @@ mod tests {
         let cont = b.icmp(IntCond::Ne, next_rem, c0);
         b.store(Flags::NONE, of_val_64, out_p, 0, MemAttrs::aligned(3));
         let mut back_args = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(17) },
-            move |v: blaze_own::cap::Vec<crate::Value>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(17) },
+            move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free() },
         );
         for &p in live_params.iter() {
-            with alloc = wave_alloc { back_args.push(p) };
+            { let alloc = wave_alloc; back_args.push(p) };
         }
-        with alloc = wave_alloc { back_args.push(bits) };
-        with alloc = wave_alloc { back_args.push(next_of) };
-        with alloc = wave_alloc { back_args.push(not56) };
-        with alloc = wave_alloc { back_args.push(of_val_64) };
-        with alloc = wave_alloc { back_args.push(next_rem) };
+        { let alloc = wave_alloc; back_args.push(bits) };
+        { let alloc = wave_alloc; back_args.push(next_of) };
+        { let alloc = wave_alloc; back_args.push(not56) };
+        { let alloc = wave_alloc; back_args.push(of_val_64) };
+        { let alloc = wave_alloc; back_args.push(next_rem) };
         let back_slice: &[crate::Value] = &back_args;
         b.br(
             Flags::NONE,
@@ -3961,21 +3961,21 @@ mod tests {
             let mut init_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for i in 0..live_through {
                 let off = b.iconst(Ty::I64, must_ok(u128::try_from(i + 1)));
-                with alloc = wave_alloc { init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
             }
-            with alloc = wave_alloc { init_args.push(tbl_p) };
+            { let alloc = wave_alloc; init_args.push(tbl_p) };
             for i in 0u128..7 {
                 let off = b.iconst(Ty::I64, 100 + i * 7);
-                with alloc = wave_alloc { init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
             }
-            with alloc = wave_alloc { init_args.push(n) };
+            { let alloc = wave_alloc; init_args.push(n) };
             let init_slice: &[crate::Value] = &init_args;
             b.jump((loop_blk, init_slice));
 
             b.begin(loop_blk);
             let mut live_params = crate::simplify::scratch_vec(live_through, wave_alloc);
             for _ in 0..live_through {
-                with alloc = wave_alloc { live_params.push(b.param(Ty::I64)) };
+                { let alloc = wave_alloc; live_params.push(b.param(Ty::I64)) };
             }
             let tbl_ptr = b.param(Ty::PTR);
             let a0 = b.param(Ty::I64);
@@ -4006,17 +4006,17 @@ mod tests {
 
             let mut back_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for &p in live_params.iter() {
-                with alloc = wave_alloc { back_args.push(p) };
+                { let alloc = wave_alloc; back_args.push(p) };
             }
-            with alloc = wave_alloc { back_args.push(tbl_ptr) };
-            with alloc = wave_alloc { back_args.push(mix_alu) };
-            with alloc = wave_alloc { back_args.push(mix_alu2) };
-            with alloc = wave_alloc { back_args.push(mix_load) };
-            with alloc = wave_alloc { back_args.push(mix_d) };
-            with alloc = wave_alloc { back_args.push(mix_all) };
-            with alloc = wave_alloc { back_args.push(final_sum) };
-            with alloc = wave_alloc { back_args.push(final_sum) };
-            with alloc = wave_alloc { back_args.push(next_rem) };
+            { let alloc = wave_alloc; back_args.push(tbl_ptr) };
+            { let alloc = wave_alloc; back_args.push(mix_alu) };
+            { let alloc = wave_alloc; back_args.push(mix_alu2) };
+            { let alloc = wave_alloc; back_args.push(mix_load) };
+            { let alloc = wave_alloc; back_args.push(mix_d) };
+            { let alloc = wave_alloc; back_args.push(mix_all) };
+            { let alloc = wave_alloc; back_args.push(final_sum) };
+            { let alloc = wave_alloc; back_args.push(final_sum) };
+            { let alloc = wave_alloc; back_args.push(next_rem) };
             let back_slice: &[crate::Value] = &back_args;
             b.br(Flags::NONE, cont, (loop_blk, back_slice), (exit_blk, &[final_sum]));
 
@@ -4170,22 +4170,22 @@ mod tests {
             let mut init_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for i in 0..live_through {
                 let off = b.iconst(Ty::I64, must_ok(u128::try_from(i + 1)));
-                with alloc = wave_alloc { init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
             }
-            with alloc = wave_alloc { init_args.push(tbl_p) };
-            with alloc = wave_alloc { init_args.push(init_idx) };
+            { let alloc = wave_alloc; init_args.push(tbl_p) };
+            { let alloc = wave_alloc; init_args.push(init_idx) };
             for i in 0u128..6 {
                 let off = b.iconst(Ty::I64, 100 + i * 7);
-                with alloc = wave_alloc { init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
             }
-            with alloc = wave_alloc { init_args.push(n) };
+            { let alloc = wave_alloc; init_args.push(n) };
             let init_slice: &[crate::Value] = &init_args;
             b.jump((loop_blk, init_slice));
 
             b.begin(loop_blk);
             let mut live_params = crate::simplify::scratch_vec(live_through, wave_alloc);
             for _ in 0..live_through {
-                with alloc = wave_alloc { live_params.push(b.param(Ty::I64)) };
+                { let alloc = wave_alloc; live_params.push(b.param(Ty::I64)) };
             }
             let tbl_ptr = b.param(Ty::PTR);
             let idx = b.param(Ty::I64);
@@ -4218,17 +4218,17 @@ mod tests {
 
             let mut back_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for &p in live_params.iter() {
-                with alloc = wave_alloc { back_args.push(p) };
+                { let alloc = wave_alloc; back_args.push(p) };
             }
-            with alloc = wave_alloc { back_args.push(tbl_ptr) };
-            with alloc = wave_alloc { back_args.push(idx) };
-            with alloc = wave_alloc { back_args.push(mix_alu) };
-            with alloc = wave_alloc { back_args.push(mix_alu2) };
-            with alloc = wave_alloc { back_args.push(mix_load) };
-            with alloc = wave_alloc { back_args.push(mix_d) };
-            with alloc = wave_alloc { back_args.push(mix_all) };
-            with alloc = wave_alloc { back_args.push(final_sum) };
-            with alloc = wave_alloc { back_args.push(next_rem) };
+            { let alloc = wave_alloc; back_args.push(tbl_ptr) };
+            { let alloc = wave_alloc; back_args.push(idx) };
+            { let alloc = wave_alloc; back_args.push(mix_alu) };
+            { let alloc = wave_alloc; back_args.push(mix_alu2) };
+            { let alloc = wave_alloc; back_args.push(mix_load) };
+            { let alloc = wave_alloc; back_args.push(mix_d) };
+            { let alloc = wave_alloc; back_args.push(mix_all) };
+            { let alloc = wave_alloc; back_args.push(final_sum) };
+            { let alloc = wave_alloc; back_args.push(next_rem) };
             let back_slice: &[crate::Value] = &back_args;
             b.br(Flags::NONE, cont, (loop_blk, back_slice), (exit_blk, &[final_sum]));
 
@@ -4426,12 +4426,12 @@ mod tests {
         must_ok(verify(sv));
 
         let mut select_fams = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<bool>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+            move |v: blaze_own::cap::Vec<bool>| { let alloc = wave_alloc; v.free() },
         );
         for inst in sv.block(Block(1)) {
             if let Some((_, _, is_zero_eq)) = select_cmp_info(&sv, inst) {
-                with alloc = wave_alloc { select_fams.push(is_zero_eq) };
+                { let alloc = wave_alloc; select_fams.push(is_zero_eq) };
             }
         }
         assert_eq!(
@@ -4507,24 +4507,24 @@ mod tests {
             let mut init_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for i in 0..live_through {
                 let off = b.iconst(Ty::I64, must_ok(u128::try_from(i + 1)));
-                with alloc = wave_alloc { init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
             }
-            with alloc = wave_alloc { init_args.push(tbl1_p) };
-            with alloc = wave_alloc { init_args.push(tbl2_p) };
-            with alloc = wave_alloc { init_args.push(init_idx1) };
-            with alloc = wave_alloc { init_args.push(init_idx2) };
+            { let alloc = wave_alloc; init_args.push(tbl1_p) };
+            { let alloc = wave_alloc; init_args.push(tbl2_p) };
+            { let alloc = wave_alloc; init_args.push(init_idx1) };
+            { let alloc = wave_alloc; init_args.push(init_idx2) };
             for i in 0u128..4 {
                 let off = b.iconst(Ty::I64, 100 + i * 7);
-                with alloc = wave_alloc { init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+                { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
             }
-            with alloc = wave_alloc { init_args.push(n) };
+            { let alloc = wave_alloc; init_args.push(n) };
             let init_slice: &[crate::Value] = &init_args;
             b.jump((loop_blk, init_slice));
 
             b.begin(loop_blk);
             let mut live_params = crate::simplify::scratch_vec(live_through, wave_alloc);
             for _ in 0..live_through {
-                with alloc = wave_alloc { live_params.push(b.param(Ty::I64)) };
+                { let alloc = wave_alloc; live_params.push(b.param(Ty::I64)) };
             }
             let long_tbl = b.param(Ty::PTR);
             let short_tbl = b.param(Ty::PTR);
@@ -4560,17 +4560,17 @@ mod tests {
 
             let mut back_args = crate::simplify::scratch_vec(live_through + 9, wave_alloc);
             for &p in live_params.iter() {
-                with alloc = wave_alloc { back_args.push(p) };
+                { let alloc = wave_alloc; back_args.push(p) };
             }
-            with alloc = wave_alloc { back_args.push(long_tbl) };
-            with alloc = wave_alloc { back_args.push(short_tbl) };
-            with alloc = wave_alloc { back_args.push(idx1) };
-            with alloc = wave_alloc { back_args.push(idx2) };
-            with alloc = wave_alloc { back_args.push(mix_alu) };
-            with alloc = wave_alloc { back_args.push(mix_alu2) };
-            with alloc = wave_alloc { back_args.push(mix_loads) };
-            with alloc = wave_alloc { back_args.push(final_sum) };
-            with alloc = wave_alloc { back_args.push(next_rem) };
+            { let alloc = wave_alloc; back_args.push(long_tbl) };
+            { let alloc = wave_alloc; back_args.push(short_tbl) };
+            { let alloc = wave_alloc; back_args.push(idx1) };
+            { let alloc = wave_alloc; back_args.push(idx2) };
+            { let alloc = wave_alloc; back_args.push(mix_alu) };
+            { let alloc = wave_alloc; back_args.push(mix_alu2) };
+            { let alloc = wave_alloc; back_args.push(mix_loads) };
+            { let alloc = wave_alloc; back_args.push(final_sum) };
+            { let alloc = wave_alloc; back_args.push(next_rem) };
             let back_slice: &[crate::Value] = &back_args;
             b.br(Flags::NONE, cont, (loop_blk, back_slice), (exit_blk, &[final_sum]));
 
@@ -4726,24 +4726,24 @@ mod tests {
         let c5 = b.iconst(Ty::I64, 5);
         let c8 = b.iconst(Ty::I64, 8);
         let mut init_args = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(23) },
-            move |v: blaze_own::cap::Vec<crate::Value>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(23) },
+            move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free() },
         );
         for i in 0u128..16 {
             let off = b.iconst(Ty::I64, i + 1);
-            with alloc = wave_alloc { init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
+            { let alloc = wave_alloc; init_args.push(b.binary(Op::Add, Flags::NONE, seed, off)) };
         }
         let shared_init = b.binary(Op::Add, Flags::NONE, seed, c8);
         let delta_init = b.binary(Op::Add, Flags::NONE, seed, c5);
         let ml_init = b.binary(Op::Add, Flags::NONE, seed, c3);
         let work_init = b.binary(Op::Add, Flags::NONE, seed, c1);
-        with alloc = wave_alloc { init_args.push(shared_init) };
-        with alloc = wave_alloc { init_args.push(seed) };
-        with alloc = wave_alloc { init_args.push(delta_init) };
-        with alloc = wave_alloc { init_args.push(ml_init) };
-        with alloc = wave_alloc { init_args.push(work_init) };
-        with alloc = wave_alloc { init_args.push(c0) };
-        with alloc = wave_alloc { init_args.push(n) };
+        { let alloc = wave_alloc; init_args.push(shared_init) };
+        { let alloc = wave_alloc; init_args.push(seed) };
+        { let alloc = wave_alloc; init_args.push(delta_init) };
+        { let alloc = wave_alloc; init_args.push(ml_init) };
+        { let alloc = wave_alloc; init_args.push(work_init) };
+        { let alloc = wave_alloc; init_args.push(c0) };
+        { let alloc = wave_alloc; init_args.push(n) };
         let init_slice: &[crate::Value] = &init_args;
         b.jump((loop_blk, init_slice));
 
@@ -4774,19 +4774,19 @@ mod tests {
         b.store(Flags::NONE, w2, out_p, 0, MemAttrs::aligned(3));
 
         let mut back_args = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(23) },
-            move |v: blaze_own::cap::Vec<crate::Value>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(23) },
+            move |v: blaze_own::cap::Vec<crate::Value>| { let alloc = wave_alloc; v.free() },
         );
         for &p in live_params.iter() {
-            with alloc = wave_alloc { back_args.push(p) };
+            { let alloc = wave_alloc; back_args.push(p) };
         }
-        with alloc = wave_alloc { back_args.push(shared_in) };
-        with alloc = wave_alloc { back_args.push(next_bits) };
-        with alloc = wave_alloc { back_args.push(w2) };
-        with alloc = wave_alloc { back_args.push(next_ml) };
-        with alloc = wave_alloc { back_args.push(w2) };
-        with alloc = wave_alloc { back_args.push(w2) };
-        with alloc = wave_alloc { back_args.push(next_rem) };
+        { let alloc = wave_alloc; back_args.push(shared_in) };
+        { let alloc = wave_alloc; back_args.push(next_bits) };
+        { let alloc = wave_alloc; back_args.push(w2) };
+        { let alloc = wave_alloc; back_args.push(next_ml) };
+        { let alloc = wave_alloc; back_args.push(w2) };
+        { let alloc = wave_alloc; back_args.push(w2) };
+        { let alloc = wave_alloc; back_args.push(next_rem) };
         let back_slice: &[crate::Value] = &back_args;
         b.br(
             Flags::NONE,

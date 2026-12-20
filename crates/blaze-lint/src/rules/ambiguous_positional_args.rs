@@ -266,7 +266,7 @@ fn scan<'a>(
         if let Some(end) = view.closing(body) {
             let mut outcome = Ok(());
             each_part(view, open + 1, close, |from, to| {
-                with alloc = alloc {
+                {
                     if outcome.is_ok() {
                         outcome = bind(view, from, top_colon(view, from, to).unwrap_or(to), body, end, shadows);
                     }
@@ -450,7 +450,7 @@ fn bind<'a>(
     let mut outcome = Ok(());
     each_pattern_name(view, from, to, |at| {
         if let Some(name) = view.path_ident(at) {
-            with alloc = alloc {
+            {
                 if outcome.is_ok() {
                     outcome = shadows.try_push(Shadow { name, kind: ShadowKind::Binding, start, end, parent: None })
                         .map_err(LintError::from);
@@ -469,7 +469,7 @@ fn bindings<'a>(
     let mut outcome = Ok(());
     if matches!(view.ident(i), Some("match" | "for" | "if" | "while")) {
         control_patterns(view, i, limit, |from, to, start, end| {
-            with alloc = alloc {
+            {
                 // Conditional let bindings expose just the pattern to the
                 // name collector, but the annotation is also non-executable.
                 let header_end = if view.punct(to, b':') && !view.colons(to) {
@@ -496,7 +496,7 @@ fn bindings<'a>(
     } else if let Some((body, last)) = closures.at(view, i, limit)? {
         non_calls.try_push(i..body)?;
         each_part(view, i + 1, body - 1, |from, to| {
-            with alloc = alloc {
+            {
                 if outcome.is_ok() {
                     outcome = bind(view, from, top_colon(view, from, to).unwrap_or(to), body, last + 1, shadows);
                 }

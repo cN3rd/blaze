@@ -151,7 +151,7 @@ pub fn through_use<'n, S: NamesSource<'n>>(
     }
     let dollar = if row.abs { None } else { dollar_of(row.path.first().copied(), row.first_mark) };
     let mut through = guard(Vec::new(), body.alloc);
-    with alloc = body.alloc {
+    { let alloc = body.alloc;
         through.0.extend_from_slice(row.path);
         through.0.extend_from_slice(rest);
     }

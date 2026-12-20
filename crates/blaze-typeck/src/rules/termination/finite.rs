@@ -160,7 +160,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         // even indirect uses (captures, method receivers, aliases) there.
         let alloc = self.alloc;
         let mut stack = crate::scratch_vec::<ExprId>(alloc);
-        with alloc = alloc { stack.try_push(some.body) }.map_err(|r| table_alloc(r.why))?;
+        ({ stack.try_push(some.body) }).map_err(|r| table_alloc(r.why))?;
         let mut remaining = tree.exprs.len().saturating_mul(4).saturating_add(64);
         while let Some(id) = stack.pop() {
             remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;

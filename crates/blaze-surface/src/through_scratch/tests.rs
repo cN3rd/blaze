@@ -72,7 +72,7 @@ impl<'g> Sources<'g> for Reader<'g> {
     }
 
     fn node(&mut self, source: Def) -> Result<Node<'g>, Halt> {
-        with alloc = heap() {
+        { let alloc = heap();
             self.calls.push(source.key);
         }
         let graph: &'g [Spec] = self.graph;
@@ -102,7 +102,7 @@ pub(super) fn reference<'w, W: Sources<'w>>(
     alloc: Alloc<'_>,
     plant: Plant,
 ) -> Result<Option<Passed>, Through<W::Stop>> {
-    with alloc = alloc {
+    {
         reference_walk(sources, source, plant)
     }
 }
@@ -206,7 +206,7 @@ fn vis(tape: &Tape) -> Visibility {
 /// sources that cannot be read (open or not), and nodes with up to five edges to any source,
 /// so cycles and shared targets are common; visibilities of every form, two crates.
 pub(super) fn draw(tape: &Tape) -> ScratchVec<'static, Spec> {
-    with alloc = heap() {
+    { let alloc = heap();
         draw_graph(tape)
     }
 }
@@ -376,7 +376,7 @@ fn imports(i: u32, targets: &[u32], alloc: Alloc<'static>) -> Spec {
 
 #[test]
 fn invisible_reexports_cannot_leak_through_a_self_cycle() {
-    with alloc = heap() {
+    { let alloc = heap();
         // R = 0, A = 1, B = 2, T = 3. A's chain contains only A, so neither
         // the direct route to T nor the later route through B can feed R.
         let terminal = Passed { def: Def::module(item(3)), vis: Visibility::Public, state: BindingState::Determined };
@@ -396,7 +396,7 @@ fn invisible_reexports_cannot_leak_through_a_self_cycle() {
 
 #[test]
 fn a_late_public_route_exposes_the_conflict_outside_the_restriction() {
-    with alloc = heap() {
+    { let alloc = heap();
         let small = Passed { def: Def::module(item(5)), vis: Visibility::Restricted(item(1)), state: BindingState::Determined };
         let large = Passed { def: Def::module(item(6)), vis: Visibility::Public, ..small };
         let conflict = Passed { vis: Visibility::Public, state: BindingState::Ambiguous(AmbiguityKind::GlobVsGlob), ..small };
@@ -424,7 +424,7 @@ fn a_late_public_route_exposes_the_conflict_outside_the_restriction() {
 
 #[test]
 fn duplicate_self_edges_queue_one_revisit() {
-    with alloc = heap() {
+    { let alloc = heap();
         let value = Passed { def: Def::module(item(1)), vis: Visibility::Public, state: BindingState::Determined };
         let graph = [imports(0, &[0, 0, 1, 1]), Spec::Value(Some(value))];
         let mut scratch = ThroughScratch::new_in(heap());
@@ -436,7 +436,7 @@ fn duplicate_self_edges_queue_one_revisit() {
 
 #[test]
 fn a_chain_recomputes_each_importer_once() {
-    with alloc = heap() {
+    { let alloc = heap();
         let mut graph = ScratchVec::new_in(heap());
         for i in 0..256 {
             graph.push(imports(i, &[i + 1]));
@@ -458,7 +458,7 @@ fn a_chain_recomputes_each_importer_once() {
 #[test]
 fn each_edge_is_found_once() {
     let ring: u32 = 40;
-    with alloc = heap() {
+    { let alloc = heap();
         check_ring(ring);
     }
 }

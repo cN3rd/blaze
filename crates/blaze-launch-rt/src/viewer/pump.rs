@@ -77,7 +77,7 @@ impl<'a> RunMeta<'a> {
     /// The meta of run `stem` from the file's `text`; for a field the text lacks (or no text:
     /// the file is missing), the package is the stem and the start `now_ms`.
     pub fn parse(text: Option<&str>, stem: &str, now_ms: u64, alloc: Alloc<'a>) -> RunMeta<'a> {
-        with alloc = alloc {
+        {
             let mut meta = RunMeta {
                 pid: 0,
                 package: guard(String::from_str(stem), alloc),
@@ -305,7 +305,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     /// Emit each full snapshot once after its batch of changes. Queuing every
     /// intermediate prefix would retain quadratic bytes until the next take.
     pub fn take_actions(&mut self) -> Guarded<'a, Vec<Action<'a>>> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             if self.runs_changed {
                 let text = self.runs_json();
                 self.actions.get_mut().0.push(Action::BroadcastText { text });
@@ -371,7 +371,7 @@ impl<'a, R: Ring> Pump<'a, R> {
 
     /// The clock is at `now`: what is due runs (attach retries, the tick, collection, expiry).
     pub fn advance(&mut self, now: Duration) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.woke(now);
             let now = self.now;
             for attaching in self.attaching.get_mut().0.iter_mut() {
@@ -392,7 +392,7 @@ impl<'a, R: Ring> Pump<'a, R> {
             runs.retain_mut(|run| {
                 if run.dead_since.is_some_and(|dead| dead.saturating_add(collect_after) <= now) {
                     let stem = core::mem::replace(&mut run.id, guard(String::new(), owner));
-                    with alloc = owner { actions.push(Action::Remove { stem }); }
+                    { let alloc = owner; actions.push(Action::Remove { stem }); }
                     false
                 } else {
                     true
@@ -409,7 +409,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     /// first viewer drops what the rings hold, so a view starts live, as the viewer always
     /// has (with nobody watching the events went nowhere).
     pub fn viewer_joined(&mut self, conn: ConnId) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             if self.viewers.get().0.is_empty() {
                 for run in self.runs.get_mut().0.iter_mut().filter(|run| !run.ended) {
                     let cap = usize::try_from(run.ring.stats().cap).unwrap_or(usize::MAX);
@@ -444,7 +444,7 @@ impl<'a, R: Ring> Pump<'a, R> {
 
     /// The runs directory changed: one listing is asked, or, with one out, one more after it.
     pub fn dir_changed(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.listing = match self.listing {
                 Listing::Idle => {
                     self.actions.get_mut().0.push(Action::ListDir);
@@ -457,7 +457,7 @@ impl<'a, R: Ring> Pump<'a, R> {
 
     /// The listing asked: new and changed builds are read, new rings attached.
     pub fn listed(&mut self, entries: &[Listed<'_>]) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             // Reads are answered only after this listing returns.
             let mut room = self.config.builds_most.saturating_sub(self.builds.get().0.len());
             for entry in entries {
@@ -511,7 +511,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     /// file read half-written is not kept, and is read again at the next change (the writer,
     /// `own_process.rs`, publishes by rename, so a reader sees all or nothing).
     pub fn build_read(&mut self, name: &str, modified: u64, bytes: &[u8]) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let Ok(text) = core::str::from_utf8(bytes) else {
                 return;
             };
@@ -545,7 +545,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     /// `<stem>.telem` attached as `ring`, its meta `meta`: tracked, announced, and its process
     /// watched.
     pub fn attached(&mut self, stem: &str, ring: R, meta: RunMeta<'a>) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let attaching = &mut self.attaching.get_mut().0;
             attaching.retain_mut(|entry| entry.stem.get().0.as_str() != stem);
             let Err(at) = self.run_at(stem) else {
@@ -571,7 +571,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     /// `<stem>.telem` did not attach (`why`): tried again after [`Config::attach_wait`], or
     /// reported after [`Config::attach_tries`] (and tried again at the next listing).
     pub fn attach_failed(&mut self, stem: &str, why: &str) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let Some(at) = self.attaching.get().0.iter().position(|it| it.stem.get().0.as_str() == stem) else {
                 return;
             };
@@ -613,7 +613,7 @@ impl<'a, R: Ring> Pump<'a, R> {
 
     /// Process `pid` could not be watched (`errno`, named `name`): reported for each of its runs.
     pub fn watch_failed(&mut self, pid: u32, errno: u16, name: &'static str) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             for run in self.runs.get().0.iter().filter(|run| run.meta.pid == pid) {
                 let stem = guard(String::from_str(run.id.get().0.as_str()), self.alloc);
                 self.actions.get_mut().0.push(Action::Report { error: PumpError::WatchRefused { stem, pid, errno, name } });
@@ -623,7 +623,7 @@ impl<'a, R: Ring> Pump<'a, R> {
 
     /// `{"type":"runs","runs":[...]}`, what `/api/runs` answers.
     pub fn runs_json(&self) -> Guarded<'a, String> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut out = guard(String::new(), self.alloc);
             out.get_mut().0.push_str(r#"{"type":"runs","runs":["#);
             for (at, run) in self.runs.get().0.iter().enumerate() {
@@ -639,7 +639,7 @@ impl<'a, R: Ring> Pump<'a, R> {
 
     /// `{"type":"builds","builds":[...]}`, what `/api/builds` answers.
     pub fn builds_json(&self) -> Guarded<'a, String> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut out = guard(String::new(), self.alloc);
             out.get_mut().0.push_str(r#"{"type":"builds","builds":["#);
             for (at, build) in self.builds.get().0.iter().enumerate() {
@@ -660,7 +660,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     /// One drain: each run's events to every viewer as one binary frame, a dead run's
     /// `run_ended` once its ring is empty, the runs list every [`Config::runs_every`] ticks.
     fn tick(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.ticks = self.ticks.wrapping_add(1);
             let most = self.config.drain_most;
             let mut full = false;
@@ -694,7 +694,7 @@ impl<'a, R: Ring> Pump<'a, R> {
     /// The tick armed exactly while a viewer watches a run that may have events, and the idle
     /// expiry run.
     fn settle(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let watched = !self.viewers.get().0.is_empty() && self.runs.get().0.iter().any(|run| !run.ended);
             if !watched {
                 self.next_tick = None;

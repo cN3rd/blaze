@@ -194,7 +194,7 @@ fn diff_rows<'r, 'a>(
 }
 
 fn diff<'r, 'a>(before: &'r SizeReport, after: &'r SizeReport, alloc: Alloc<'a>) -> Option<SizeDiff<'r, 'a>> {
-    with alloc = alloc {
+    {
         Some(SizeDiff {
             total: Delta { section: "", name: "Total", before: Some(before.total), after: Some(after.total) },
             sections: diff_rows(&before.sections, &after.sections, true)?,
@@ -220,7 +220,7 @@ fn number<'a>(n: u64) -> Value<Alloc<'a>> {
 }
 
 fn encode_json<'a>(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, CliError> {
-    let text = with alloc = alloc {
+    let text = {
         bstd::json::to_string_planted(value, bstd::json::WriteOptions::COMPACT, blaze_own::planted::NoPlant)
             .map_err(|err| CliError::context("blaze size: could not encode JSON", err))?
     };
@@ -235,7 +235,7 @@ fn encode_json<'a>(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Guarded
     let mut escaped = guard(String::new(), alloc);
     let tail = json.as_str().get(start..).ok_or(CliError::Text { what: "blaze size: invalid JSON character boundary" })?;
     let escape_error = |err| CliError::context("blaze size: could not escape JSON", err);
-    with alloc = alloc {
+    {
         for ch in tail.chars() {
             if drawing(ch) {
                 let mut code = FixedString::<6>::new();
@@ -350,7 +350,7 @@ fn baseline_report<'a>(value: &Value<Alloc<'_>>, alloc: Alloc<'a>) -> Option<Gua
     }
     let format = Format::parse(root.get("format")?.as_str()?)?;
     let mut report = SizeReport::new(total, format, alloc);
-    with alloc = alloc {
+    {
         parse_report_rows(root.get("sections")?, false, &mut report.0.sections)?;
         parse_report_rows(root.get("top_symbols")?, true, &mut report.0.symbols)?;
         let mut names = Scratch::with_capacity(report.0.sections.len());
@@ -415,7 +415,7 @@ fn render_size_human<'a>(report: &SizeReport, caps: Caps, alloc: Alloc<'a>) -> R
     let mut out = guard(String::new(), alloc);
     let heading = format_scratch(alloc, format_args!("{}  {}", report.format.label(), fmt_bytes(report.total)));
     if caps.form == Form::Frames {
-        with alloc = alloc { frame::message(&mut out.0, blaze_report::Severity::Note, heading.as_str(), &[], caps); }
+        { frame::message(&mut out.0, blaze_report::Severity::Note, heading.as_str(), &[], caps); }
     } else {
         writeln!(out, "{}", heading.as_str())?;
     }
@@ -445,7 +445,7 @@ fn delta_column(row: &Delta<'_>, theme: &Theme, out: &mut Guarded<'_, String>) {
     };
     let alloc = out.1;
     let field = format_scratch(alloc, format_args!("{delta:>+22}"));
-    with alloc = alloc { out.0.push_str(&theme.paint(token, field.as_str())); }
+    { out.0.push_str(&theme.paint(token, field.as_str())); }
 }
 
 fn render_diff_human<'a>(diff: &SizeDiff<'_, '_>, caps: Caps, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, core::fmt::Error> {
@@ -464,7 +464,7 @@ fn render_diff_human<'a>(diff: &SizeDiff<'_, '_>, caps: Caps, alloc: Alloc<'a>) 
     if let Some(percent) = diff.percent() {
         write!(out, "  ({percent:+.2}%)")?;
     }
-    with alloc = alloc { out.0.push('\n'); }
+    { out.0.push('\n'); }
     for (title, rows) in [("Sections", diff.sections.as_slice()), ("Changed symbols", diff.symbols.as_slice())] {
         writeln!(out, "\n{title}\n{:>22}  {:<9}  Name", "Delta (B)", "Status")?;
         for row in rows {
@@ -616,7 +616,7 @@ mod tests {
 
     fn fixture<'a>(total: u64, symbols: &[(&str, u64)], alloc: Alloc<'a>) -> Guarded<'a, SizeReport> {
         let mut report = SizeReport::new(total, Format::Elf, alloc);
-        with alloc = alloc {
+        {
             report.0.sections.push(Row {
                 name: String::from_str(".text"),
                 section: String::new(),
@@ -706,7 +706,7 @@ mod tests {
         let Ok(long_path) = core::str::from_utf8(&long) else { panic!("ASCII") };
         assert!(matches!(locate(long_path), Err(CliError::Usage(_))));
         let mut deep = guard(String::new(), alloc);
-        with alloc = alloc {
+        {
             for _ in 0..128 {
                 deep.0.push_str("a/");
             }

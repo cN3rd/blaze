@@ -1032,7 +1032,7 @@ pub(crate) fn parse_flags_in<'a>(
     if args.len() <= 1 {
         return Ok(Flags::empty());
     }
-    let argv = with alloc = frame.arena().alloc() {
+    let argv = { let alloc = frame.arena().alloc();
         let mut argv = guarded::Scratch::with_capacity(args.len());
         argv.extend_from_iter(args.each().skip(1));
         argv
@@ -1780,7 +1780,7 @@ fn write_program_error(
 ) -> Result<(), CliError> {
     let frame = cx.frame();
     let erased = blaze_own::Erased::new(frame);
-    let argv = with alloc = frame.arena().alloc() {
+    let argv = { let alloc = frame.arena().alloc();
         let mut argv = guarded::Scratch::with_capacity(args.len());
         argv.extend_from_iter(args.each().skip(1).take_while(|word| *word != "--"));
         argv
@@ -1812,7 +1812,7 @@ fn write_run_diagnostic(
     let alloc = erased.handle();
     let mut drawn = guarded::guard(blaze_own::cap::String::new(), alloc);
     match plain::view(view, err.is_terminal()) {
-        View::Json => with alloc = alloc { plain::json_refused(&mut drawn.0, words) },
+        View::Json => { plain::json_refused(&mut drawn.0, words) },
         mode @ (View::Agent | View::Person) => {
             let caps = if mode == View::Person {
                 diagnostic_caps(env, err, color)?
@@ -1821,7 +1821,7 @@ fn write_run_diagnostic(
             };
             let mut lines = words.lines();
             let headline = lines.next().unwrap_or("");
-            with alloc = alloc {
+            {
                 let mut details = guarded::Scratch::new();
                 details.extend_from_iter(lines);
                 frame::message(&mut drawn.0, blaze_report::Severity::Error, headline, details.as_slice(), caps);
@@ -1842,7 +1842,7 @@ fn try_write_cli_parse_error(
     err: &Out,
 ) -> Result<bool, bstd::out::OutError> {
     let frame = cx.frame();
-    let argv = with alloc = frame.arena().alloc() {
+    let argv = { let alloc = frame.arena().alloc();
         let mut argv = guarded::Scratch::with_capacity(args.len());
         let guest = matches!(args.get(1), Some("run" | "test"));
         argv.extend_from_iter(args.each().skip(1).take_while(|word| !guest || *word != "--"));
@@ -1960,7 +1960,7 @@ fn command(
     }
     let Some(spec) = blaze_cli_spec::blaze_app::find_subcommand(sub) else {
         let frame = cx.frame();
-        let argv = with alloc = frame.arena().alloc() {
+        let argv = { let alloc = frame.arena().alloc();
             let mut argv = guarded::Scratch::with_capacity(args.len());
             argv.extend_from_iter(args.each());
             argv
@@ -2031,7 +2031,7 @@ fn command(
     let selected_packages = if matches!(spec.name, "check" | "build" | "patch") {
         extract_packages(effective_args, cx.frame())
     } else {
-        with alloc = cx.frame().arena().alloc() { guarded::Scratch::new() }
+        { let alloc = cx.frame().arena().alloc(); guarded::Scratch::new() }
     };
     let packages = match &program_flags {
         Some(flags) => flags.packages.as_slice(),
@@ -2198,7 +2198,7 @@ fn rpc_command(
     let frame = cx.frame();
     let erased = blaze_own::Erased::new(frame);
     let alloc = erased.handle();
-    let argv = with alloc = frame.arena().alloc() {
+    let argv = { let alloc = frame.arena().alloc();
         let mut argv = guarded::Scratch::with_capacity(args.len());
         argv.extend_from_iter(args.each());
         argv
@@ -2506,7 +2506,7 @@ fn explain(cx: &Cx, asked: Option<&str>, out: &Out) -> Result<Status, CliError> 
 /// the borrows stage also needs every body's types checked (an ill-typed body is not borrow
 /// checked), and is built only with `body_types::BORROWS_ARE_ERRORS` (work.rs `CHECK_STAGES`).
 fn check_coverage(names_held: bool, types_whole: bool, borrows_whole: bool, frame: &Frame) -> (guarded::Scratch<'_, &'static str>, guarded::Scratch<'_, &'static str>) {
-    with alloc = frame.arena().alloc() {
+    { let alloc = frame.arena().alloc();
         let mut ran = guarded::Scratch::new();
         let mut not = guarded::Scratch::new();
         for (stage, built, _) in work::CHECK_STAGES {

@@ -202,7 +202,7 @@ struct Body<'t> {
 }
 
 fn case(tape: &Tape, p: P) -> Result<(), Broke> {
-    with alloc = heap() { run_case(tape, p) }
+    { let alloc = heap(); run_case(tape, p) }
 }
 
 fn run_case(tape: &Tape, p: P, alloc: Alloc<'static>) -> Result<(), Broke> {

@@ -154,7 +154,7 @@ fn placed(e: Emitted<'static>, tier: TierName) -> Result<Executable, Broke> {
 }
 
 fn free_reason(#[blaze::consumes] why: String) {
-    with alloc = Alloc::global() { why.free(); }
+    { let alloc = Alloc::global(); why.free(); }
 }
 
 /// A cap string with its teardown attached, suitable for generic ordered-map keys.
@@ -210,7 +210,7 @@ impl Tally {
 
     fn not_compared(&mut self, who: &'static str, why: String) {
         let key = (who, Reason(LinearGuard::new(why, free_reason as fn(String))));
-        with alloc = Alloc::global() {
+        { let alloc = Alloc::global();
             if let Some(count) = self.not.get_mut(&key) {
                 *count += 1;
             } else {
@@ -223,7 +223,7 @@ impl Tally {
         if let Some(count) = self.compared.get_mut(&tier) {
             *count += 1;
         } else {
-            with alloc = Alloc::global() { self.compared.insert(tier, 1); }
+            { let alloc = Alloc::global(); self.compared.insert(tier, 1); }
         }
     }
 
@@ -252,7 +252,7 @@ impl Tally {
     #[blaze::consumes]
     fn free(self) {
         let Tally { compared, not, .. } = self;
-        with alloc = Alloc::global() {
+        { let alloc = Alloc::global();
             compared.free();
             not.free();
         }
@@ -266,14 +266,14 @@ struct ReasonWriter<'a> {
 
 impl core::fmt::Write for ReasonWriter<'_> {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
-        with alloc = self.alloc { self.text.push_str(text); }
+        { let alloc = self.alloc; self.text.push_str(text); }
         Ok(())
     }
 }
 
 fn reason_text(args: core::fmt::Arguments<'_>) -> String {
     let mut text = blaze_own::LinearGuard::new(String::new(), |text| {
-        with alloc = Alloc::global() { text.free(); }
+        { let alloc = Alloc::global(); text.free(); }
     });
     must_ok_msg(core::fmt::write(&mut ReasonWriter { text: &mut text, alloc: Alloc::global() }, args), "format reason");
     blaze_own::LinearGuard::dismiss(text)
@@ -295,12 +295,12 @@ fn evaluated(view: View<'_>, args: &[Val]) -> Result<u64, String> {
         Ok(Outcome::Returned(values)) => match values.first() {
             Some(Val::Int(it)) => Ok(low_u64(*it)),
             None | Some(Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. }) =>
-                Err(with alloc = Alloc::global() { String::from_str("a return other than one integer") }),
+                Err({ let alloc = Alloc::global(); String::from_str("a return other than one integer") }),
         },
         // A trap stops this process; traps are run in a child (tests.rs `traps_stop_with_sigtrap`).
-        Ok(Outcome::Trapped(_)) => Err(with alloc = Alloc::global() { String::from_str("the run traps") }),
+        Ok(Outcome::Trapped(_)) => Err({ let alloc = Alloc::global(); String::from_str("the run traps") }),
         Ok(Outcome::Undefined { why, .. }) => Err(reason_text(format_args!("undefined behaviour: {why}"))),
-        Ok(Outcome::OutOfFuel) => Err(with alloc = Alloc::global() { String::from_str("out of fuel") }),
+        Ok(Outcome::OutOfFuel) => Err({ let alloc = Alloc::global(); String::from_str("out of fuel") }),
     }
 }
 
@@ -410,7 +410,7 @@ fn sum_agrees_in_every_tier() {
                 Ok(want) => want,
                 Err(why) => {
                     let why = blaze_own::LinearGuard::new(why, |why| {
-                        with alloc = Alloc::global() { why.free(); }
+                        { let alloc = Alloc::global(); why.free(); }
                     });
                     panic!("the evaluator did not answer sum({n}): {}", why.as_str());
                 }

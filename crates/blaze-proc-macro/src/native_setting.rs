@@ -305,14 +305,14 @@ fn resolved_as<'a, T>(
 
 /// Keep canonical paths alive for the lifetime of the command settings.
 fn resolved_sdk<'a>(path: &str, alloc: Alloc<'a>) -> Result<GuardedString<'a>, NativeSettingError<'a>> {
-    with alloc = alloc {
+    {
         resolved_as(path, |path, error| NativeSettingError::NoSdk { path: GuardedString::from_str_in(path, alloc), error }, GuardedString::from_str_in)
     }
 }
 
 fn resolved_probe<'a>(path: &str, alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, NativeSettingError<'a>> {
     resolved_as(path, |path, error| NativeSettingError::NoSdk { path: GuardedString::from_str_in(path, alloc), error }, |real, alloc| {
-        with alloc = alloc { guard(CapString::from_str(real), alloc) }
+        { guard(CapString::from_str(real), alloc) }
     })
 }
 
@@ -369,7 +369,7 @@ fn command_paths<'a>(
     let pin = toolchain::clang_pin(CLANG_JSON, host).map_err(NativeSettingError::Pin)?;
     let mut hex = [0; 64];
     let digest = blaze_hex::encode_array_str(&pin.sha256, &mut hex);
-    with alloc = alloc {
+    {
         let shelf = text(&[home, "/", SHELF_DIR, "/", digest]);
         let work = text(&[home, "/", NATIVE_WORK_DIR, "/", command]);
         if command.is_empty() || matches!(command, "." | "..") || command.contains('/') || command.contains('\\') {
@@ -522,7 +522,7 @@ const FHS_GCC_LIBSTDCXX: &[&str] = &["libstdc++.so", "libstdc++.a"];
 /// libgcc support, and C++ `libstdc++`), so an incomplete newer GCC directory never shadows a
 /// complete older install.
 fn has_complete_fhs_gcc_runtime(dir: &str, alloc: Alloc<'_>) -> bool {
-    let exists_file = |name: &str| with alloc = alloc {
+    let exists_file = |name: &str| {
         let p = text(&[dir, "/", name]);
         stat_meta(p.0.as_str()).map_or(false, |m| m.is_file())
     };
@@ -727,7 +727,7 @@ pub fn resolve_linux_sysroot<'a>(
     host: &str,
     alloc: Alloc<'a>,
 ) -> Result<ResolvedLinuxSysroot<'a>, NativeSettingError<'a>> {
-    with alloc = alloc { resolve_linux_sysroot_inner(sdk, link, host) }
+    { resolve_linux_sysroot_inner(sdk, link, host) }
 }
 
 fn resolve_linux_sysroot_inner<'a>(
@@ -810,7 +810,7 @@ fn resolve_linux_sysroot_inner<'a>(
                         known_lib: Option<&str>,
                         discover_loader: &mut Option<Guarded<'a, CapString>>,
                         external_reads: &mut Scratch<'a, Guarded<'a, CapString>>|
-        with alloc = alloc {
+        {
             let root_real = resolved_probe(root_dir)?;
             let mut known_roots = Scratch::<(&'static [u8], &str)>::with_capacity(4);
             known_roots.push((b"root\0", root_real.0.as_str()));
@@ -982,7 +982,7 @@ fn resolve_linux_sysroot_inner<'a>(
             // of `/usr/lib/*`).
             let sysroot_prefix = toolchain::linux_sysroot_prefix(sdk.as_str());
             let mut fhs_dirs = Scratch::new();
-            let mut probe_base = |base: &str| with alloc = alloc {
+            let mut probe_base = |base: &str| {
                 for sub in arch.lib_subdirs {
                     let cand = if base == "/" {
                         text(&["/", sub])
@@ -993,7 +993,7 @@ fn resolve_linux_sysroot_inner<'a>(
                         continue;
                     }
                     if let Ok(real_dir) = resolved_probe(cand.0.as_str()) {
-                        let has_marker = FHS_LIBC_MARKERS.iter().any(|marker| with alloc = alloc {
+                        let has_marker = FHS_LIBC_MARKERS.iter().any(|marker| {
                             let p = text(&[real_dir.0.as_str(), "/", marker]);
                             stat_meta(p.0.as_str()).map_or(false, |m| m.is_file())
                         });
@@ -1171,7 +1171,7 @@ pub fn native_setting_from_resolved_linux<'a>(
     alloc: Alloc<'a>,
 ) -> Result<OwnedNativeSetting<'a>, NativeSettingError<'a>> {
     let (shelf, sysroot) = validate_shelf(shelf, host, alloc)?;
-    with alloc = alloc { finish_native_setting(shelf, sysroot, NativeSdk::Reused(linux), work) }
+    { finish_native_setting(shelf, sysroot, NativeSdk::Reused(linux), work) }
 }
 
 /// [`native_setting_from_resolved_linux`] for pure-Rust `VerifiedSafe` build scripts that require
@@ -1184,7 +1184,7 @@ pub fn native_setting_from_resolved_linux_no_shelf<'a>(
 ) -> Result<OwnedNativeSetting<'a>, NativeSettingError<'a>> {
     let _pin = toolchain::clang_pin(CLANG_JSON, host).map_err(NativeSettingError::Pin)?;
     let sysroot = toolchain::sysroot(CLANG_JSON, host).map_err(NativeSettingError::Pin)?;
-    with alloc = alloc { finish_native_setting(GuardedString::new_in(alloc), sysroot, NativeSdk::Reused(linux), work) }
+    { finish_native_setting(GuardedString::new_in(alloc), sysroot, NativeSdk::Reused(linux), work) }
 }
 
 #[derive(Clone, Copy)]
@@ -1262,7 +1262,7 @@ pub fn probe_pinned_sysroot_sha256(path: &str, marker: &str, alloc: Alloc<'_>) -
 }
 
 pub(crate) fn apple_sdk_key(path: &str, alloc: Alloc<'_>) -> io::Result<[u8; blaze_apple_sdk::SdkId::KEY_LEN]> {
-    let read = |file: &str| with alloc = alloc {
+    let read = |file: &str| {
         let full = text(&[path, "/", file]);
         read_bounded(full.0.as_str())
     };
@@ -1332,7 +1332,7 @@ fn pinned_tree_digest(path: &str, marker: &str, exclude: Option<&str>, alloc: Al
     sha.update(marker.as_bytes());
     sha.update(&[0]);
     let mut remaining = MAX_SYSROOT_ENTRIES;
-    with alloc = alloc { hash_pinned_tree(&mut sha, &root, dir, 0, exclude, &mut remaining) }?;
+    ({ hash_pinned_tree(&mut sha, &root, dir, 0, exclude, &mut remaining) })?;
     Ok(sha.finish())
 }
 
@@ -1352,7 +1352,7 @@ where
 {
     let pin = toolchain::cross_sysroot_pin(CLANG_JSON, target).map_err(NativeSettingError::Pin)?;
     let (candidate, source) = toolchain::resolve_pinned_sysroot_path(target, env_override, home, alloc)
-        .map_err(|err| NativeSettingError::PinnedSysrootInvalid { words: with alloc = alloc { err.format_message() } })?;
+        .map_err(|err| NativeSettingError::PinnedSysrootInvalid { words: { err.format_message() } })?;
     let inspect = || -> io::Result<(GuardedString<'a>, [u8; 32])> {
         let dir = std::path::Path::new(candidate.as_str());
         let real = fs::canonicalize(dir)?;
@@ -1371,7 +1371,7 @@ where
         Ok(pair) => pair,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             let err = toolchain::PinnedSysrootError::Missing { target, path: candidate.as_str(), source };
-            return Err(NativeSettingError::PinnedSysrootInvalid { words: with alloc = alloc { err.format_message() } });
+            return Err(NativeSettingError::PinnedSysrootInvalid { words: { err.format_message() } });
         }
         Err(error) => return Err(NativeSettingError::NoSdk { path: candidate, error }),
     };
@@ -1441,7 +1441,7 @@ fn native_setting_for_pinned_with_shelf<'a>(
 ) -> Result<OwnedNativeSetting<'a>, NativeSettingError<'a>> {
     let sdk = pinned_sdk(verified.path(), alloc)?;
     let sdk_version = GuardedString::from_str_in(blaze_hex::encode_array_str(&verified.sha256(), &mut [0; 64]), alloc);
-    with alloc = alloc { finish_native_setting(shelf, verified.as_sysroot(), NativeSdk::Single { sdk, sdk_version }, work) }
+    { finish_native_setting(shelf, verified.as_sysroot(), NativeSdk::Single { sdk, sdk_version }, work) }
 }
 
 fn validate_shelf<'a>(
@@ -1464,7 +1464,7 @@ fn validate_shelf_in<'a>(
     let mut hex = [0; 64];
     let digest = blaze_hex::encode_array_str(&pin.sha256, &mut hex);
     let named = shelf;
-    let shelf = with alloc = alloc {
+    let shelf = {
         resolved_as(named, |path, error| NativeSettingError::NoShelf { path: GuardedString::from_str_in(path, alloc), error }, GuardedString::from_str_in)
     }?;
     if shelf.as_str().rsplit('/').next() != Some(digest) {
@@ -1630,9 +1630,9 @@ fn native_setting_with_validated_shelf<'a>(
     let input = match sysroot {
         Sysroot::MacosSdk => {
             let sdk = resolved_sdk(sdk, alloc)?;
-            let settings_path = with alloc = alloc { text(&[sdk.as_str(), "/SDKSettings.json"]) };
+            let settings_path = { text(&[sdk.as_str(), "/SDKSettings.json"]) };
             let settings_path = settings_path.0.as_str();
-            let settings = with alloc = alloc { read_bounded(settings_path) };
+            let settings = { read_bounded(settings_path) };
             let settings = match settings {
                 Ok(bytes) => bytes,
                 Err(error) => return Err(NativeSettingError::NoSdk { path: GuardedString::from_str_in(settings_path, alloc), error }),
@@ -1654,5 +1654,5 @@ fn native_setting_with_validated_shelf<'a>(
         }
     };
 
-    with alloc = alloc { finish_native_setting(shelf, sysroot, input, work) }
+    { finish_native_setting(shelf, sysroot, input, work) }
 }

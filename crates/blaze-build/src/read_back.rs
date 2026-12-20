@@ -161,7 +161,7 @@ pub fn read_back<A: Allocator + Clone>(
     let mut at = crate::guarded::scratch(CapVec::new(), arena);
     let mut end = 0u64;
     let too_large = || ReadBackError::Record { why: "an image too large for host storage" };
-    with alloc = arena { at.try_reserve_exact(record.allocs.len()) }.map_err(ReadBackError::Allocation)?;
+    ({ let alloc = arena; at.try_reserve_exact(record.allocs.len()) }).map_err(ReadBackError::Allocation)?;
     let host_size = |n: u64| usize::try_from(n).map_err(|_| too_large());
     let limit = u64::try_from(isize::MAX).map_err(|_| too_large())? - 32;
     for a in record.allocs.iter() {
@@ -170,14 +170,14 @@ pub fn read_back<A: Allocator + Clone>(
         }
         let mask = 1u64.checked_shl(u32::from(a.align)).ok_or_else(too_large)? - 1;
         let start = end.checked_add(mask).ok_or_else(too_large)? & !mask;
-        with alloc = arena { at.push(start); }
+        { let alloc = arena; at.push(start); }
         let len = u64::try_from(a.bytes.len()).map_err(|_| too_large())?;
         end = start.checked_add(len).filter(|&n| n <= limit).ok_or_else(too_large)?;
     }
     let mut words = crate::guarded::scratch(CapVec::new(), arena);
     let end = host_size(end)?;
     let word_count = end / 16 + usize::from(end % 16 != 0) + 1;
-    with alloc = arena {
+    { let alloc = arena;
         words.try_reserve_exact(word_count).map_err(ReadBackError::Allocation)?;
         words.try_resize(word_count, 0u128).map_err(ReadBackError::Allocation)?;
     }
@@ -210,7 +210,7 @@ pub fn read_back<A: Allocator + Clone>(
     let out = b.param(Ty::PTR);
     let mut leaves = 0u32;
     let enqueue = |stack: &mut CapVec<Part>, part| {
-        with alloc = arena { stack.try_push(part) }.map_err(|r| ReadBackError::Allocation(r.why))
+        ({ let alloc = arena; stack.try_push(part) }).map_err(|r| ReadBackError::Allocation(r.why))
     };
     let mut stack = crate::guarded::scratch(CapVec::new(), arena);
     let mut remaining = MAX_READ_PARTS;
@@ -338,7 +338,7 @@ pub fn read_back<A: Allocator + Clone>(
             PNode::Float(_) => return Err(refused("a float")),
             PNode::Array(..) | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Adt(..) => {
                 parts.clear();
-                with alloc = arena { layouts.field_types(p.ty, cx, &mut parts) }?;
+                ({ let alloc = arena; layouts.field_types(p.ty, cx, &mut parts) })?;
                 // The fields of the variant the record holds, and that variant's layout.
                 let (first, vid, tbi) = match l.variants {
                     Variants::Single { index: 0 } => (0, id, p.tbi),

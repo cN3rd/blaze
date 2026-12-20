@@ -263,7 +263,7 @@ pub fn manual_spec_in<'a>(cmd: &str, subcmd: Option<&str>, alloc: Alloc<'a>) -> 
     };
 
     let mut spec = CliSpec::empty_in(cmd, SpecSource::Manual, alloc);
-    with alloc = alloc {
+    {
         if let Some(s) = subcmd {
             spec.command.push(' ');
             spec.command.push_str(s);

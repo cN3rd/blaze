@@ -2897,7 +2897,7 @@ impl<'a> VerifiedLowering<'a> {
         let mut guard = blaze_own::LinearGuard::new(PortableTys::new(), |tys: PortableTys| {
             tys.drop_with(scratch);
         });
-        with alloc = scratch {
+        { let alloc = scratch;
             guard.nodes.extend_from_slice(self.0.tys.nodes);
             guard.lists.extend_from_slice(self.0.tys.lists);
             guard.const_bits.extend_from_slice(self.0.tys.const_bits);
@@ -3097,7 +3097,7 @@ fn verify_order(order: &[u32], len: usize, scratch: Option<Alloc<'_>>) -> Result
     let words = len / 64 + usize::from(len % 64 != 0);
     let valid = if let Some(alloc) = scratch.filter(|_| words > WORDS) {
         let mut seen = blaze_own::LinearGuard::new(Vec::new(), |v: Vec<u64>| v.drop_with(alloc));
-        let filled = with alloc = alloc {
+        let filled = {
             seen.try_extend_from_iter(core::iter::repeat(0u64).take(words))
         };
         filled.map_err(BodyError::Scratch)?;
@@ -4054,7 +4054,7 @@ mod tests {
     #[test]
     fn lowering_order_checks_duplicates_beyond_first_bitmap_window() {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let count = 8194u16;
             let len = usize::from(count);
             let mut order = LinearGuard::new(Vec::with_capacity(len), |v: Vec<u32>| v.drop_with(alloc));
@@ -4074,7 +4074,7 @@ mod tests {
     #[test]
     fn lowering_checks_logical_loan_and_terminator_positions() -> Result<(), BodyError> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let unit = types.push(PortableTy::Unit);
             let mut builder = AirBodyBuilder::new(types);
@@ -4149,7 +4149,7 @@ mod tests {
     #[test]
     fn lowering_rejects_invalid_projections_and_partial_field_words() -> Result<(), BodyError> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let byte = types.push(PortableTy::U8);
             let array = types.push(PortableTy::Array(byte, 2));
@@ -4209,7 +4209,7 @@ mod tests {
     #[test]
     fn check_rejects_invalid_reference_kinds_and_tls_addresses() {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             for (kind, flags, tls, expected) in [
                 (ref_kind::STATIC, ref_flags::IS_THREAD_LOCAL, true, Ok(())),
                 (ref_kind::STATIC, 0, false, Ok(())),
@@ -4283,7 +4283,7 @@ mod tests {
     #[test]
     fn checked_stage_a_record_borrows_tables_and_preserves_statements() -> Result<(), AirBodyRecordError> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let unit = types.push(PortableTy::Unit);
             let wide = types.push_const(unit, u128::MAX - 7);

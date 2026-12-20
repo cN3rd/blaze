@@ -612,7 +612,7 @@ impl Spawner {
         };
         let mut args = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
         let mut env = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
-        with alloc = scratch {
+        { let alloc = scratch;
             texts(&mut args, spec.args).map_err(refuse)?;
             env_texts(&mut env, spec.env).map_err(refuse)?;
         }

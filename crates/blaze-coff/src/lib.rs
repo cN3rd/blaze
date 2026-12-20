@@ -2199,7 +2199,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let obj = build_amd64_coff()?;
             let coff = VerifiedCoff::verify(&obj).map_err(|_| "valid AMD64 COFF")?;
             assert!(coff.machine() == CoffMachine::Amd64);
@@ -2388,7 +2388,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let obj = build_arm64_coff()?;
             let coff = VerifiedCoff::verify(&obj).map_err(|_| "valid ARM64 COFF")?;
             assert!(coff.machine() == CoffMachine::Arm64);
@@ -2579,7 +2579,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             for field in [8usize, COFF_HEADER_LEN + 20, COFF_HEADER_LEN + 24] {
                 let mut obj = build_arm64_coff()?;
                 obj[field..field + 4].copy_from_slice(&1u32.to_le_bytes());
@@ -2595,7 +2595,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut out = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
 
             let text_off = COFF_HEADER_LEN + COFF_SECTION_HEADER_LEN;
@@ -2703,7 +2703,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut lib = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
             lib.extend_from_slice(AR_GLOBAL_HEADER);
             write_ar_member(&mut lib, b"//", b"a/\nbb/\n")?;
@@ -2737,7 +2737,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             // Build short import for kernel32.dll!ExitProcess (AMD64, Code, Name)
             let mut imp1 = LinearGuard::new(Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
             let payload1 = b"ExitProcess\0kernel32.dll\0";
@@ -2814,7 +2814,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             // Truncated header
             assert!(VerifiedCoff::verify(&[0x64, 0x86]).is_err());
 

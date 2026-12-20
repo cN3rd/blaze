@@ -50,7 +50,7 @@ struct FakeMemory {
 impl Memory for FakeMemory {
     fn stub(&mut self, slot: SlotId) -> Result<(), RunModeError> {
         if self.stubbed.len() <= slot.index() {
-            with alloc = alloc() { self.stubbed.resize(slot.index() + 1, false); }
+            { let alloc = alloc(); self.stubbed.resize(slot.index() + 1, false); }
         }
         self.stubbed[slot.index()] = true;
         Ok(())
@@ -117,7 +117,7 @@ impl Natives for FakeNatives {
         self.rows[row as usize]
     }
     fn write_word(&mut self, address: u64, value: u64) {
-        with alloc = alloc() { self.writes.push((address, value)); }
+        { let alloc = alloc(); self.writes.push((address, value)); }
     }
     fn lookup(&mut self, name: &str) -> Option<u64> {
         self.names.iter().find(|(it, _)| *it == name).map(|&(_, at)| at)

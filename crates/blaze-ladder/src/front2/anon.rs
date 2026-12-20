@@ -95,7 +95,7 @@ pub(super) fn compose_edits(
     second: &[TextEdit],
     alloc: Alloc<'static>,
 ) -> Option<Covariant<'static, CapVec<TextEdit>>> {
-    let mut merged = with alloc = alloc {
+    let mut merged = {
         Covariant::new(CapVec::with_capacity(first.len().checked_add(second.len())?), alloc)
     };
     // Advance each input once. Between edits, offsets in the intermediate text
@@ -103,7 +103,7 @@ pub(super) fn compose_edits(
     let mut inner = first.iter().copied().peekable();
     let (mut mid_first, mut orig) = (0u32, 0u32);
     let (mut mid_second, mut final_pos) = (0u32, 0u32);
-    with alloc = alloc {
+    {
         for &outer in second {
             while let Some(&edit) = inner.peek() {
                 if edit.sub_end > outer.orig_start {
@@ -566,12 +566,12 @@ impl Ask {
             }
         }
         let mut member = Covariant::new(CapString::new(), alloc);
-        with alloc = alloc {
+        {
             format_into(&mut member, format_args!("head {:x}", hash.finish()));
         }
         let key = anon_const_key(checker_of(self.module), member.as_str());
         self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
-        let exp_text = with alloc = alloc {
+        let exp_text = {
             exp_text.map(|t| Covariant::new(CapString::from_str(t), alloc))
         };
         self.head_owner = Some(HeadOwned { owner, exp_text, edits, member });
@@ -583,7 +583,7 @@ impl Ask {
     }
 
     pub(super) fn attach_marks(self, rows: &[(u32, TextMark)], leading: u32, alloc: Alloc<'static>) -> Self {
-        with alloc = alloc {
+        {
             let mut kept = Covariant::new(CapVec::from_slice(rows), alloc);
             for (start, _) in kept.iter_mut() {
                 *start -= leading;
@@ -600,7 +600,7 @@ impl Ask {
             for &(offset, mark) in &rows {
                 hash.update(&offset.to_le_bytes()).update(&mark.to_bytes());
             }
-            with alloc = alloc {
+            {
                 let mut member = Covariant::new(CapString::new(), alloc);
                 format_into(&mut member, format_args!("marked {:x}", hash.finish()));
                 let key = anon_const_key(checker_of(self.module), member.as_str());
@@ -628,7 +628,7 @@ impl Ask {
                 .update(&idx.to_le_bytes())
                 .update(&[u8::from(is_const)]);
         }
-        with alloc = alloc {
+        {
             let mut member = Covariant::new(CapString::new(), alloc);
             format_into(&mut member, format_args!("shadowed {:x}", hash.finish()));
             let key = anon_const_key(checker_of(self.module), member.as_str());
@@ -700,7 +700,7 @@ pub(super) fn file_parts_marks<'n>(
         let Ok(slice_marks) = blaze_zir::body::mark_site::ItemMarks::of(part, marks) else { continue };
         for (offset, mark) in slice_marks.marked() {
             let at = prefix_u32.checked_add(offset).ok_or(ColumnError::TooLarge { at: usize::MAX })?;
-            with alloc = alloc {
+            {
                 rows.0.push((at, mark));
             }
         }
@@ -709,7 +709,7 @@ pub(super) fn file_parts_marks<'n>(
         return Ok(());
     }
     rows.0.sort_unstable_by_key(|&(at, _)| at);
-    let bytes = with alloc = alloc { Covariant::new(blaze_zir::body::mark_site::column_of_copy(decl, rows.0.as_slice())?, alloc) };
+    let bytes = { Covariant::new(blaze_zir::body::mark_site::column_of_copy(decl, rows.0.as_slice())?, alloc) };
     let frame = *columns.allocator();
     let (column, _) = OriginsRef::open(frame.alloc_slice_copy(&bytes))?;
     columns.insert(item, TextMarks { text: decl, column });
@@ -726,7 +726,7 @@ fn file_marks<'n>(
     marked: &Marked,
     alloc: Alloc<'_>,
 ) -> Result<(), ColumnError> {
-    let rows = with alloc = alloc {
+    let rows = {
         let mut rows = guard(CapVec::with_capacity(marked.rows.len()), alloc);
         for &(offset, mark) in marked.rows.iter() {
             let at = usize::try_from(offset).ok().and_then(|n| prefix.checked_add(n))
@@ -735,7 +735,7 @@ fn file_marks<'n>(
         }
         rows
     };
-    let bytes = with alloc = alloc { Covariant::new(blaze_zir::body::mark_site::column_of_copy(text, rows.0.as_slice())?, alloc) };
+    let bytes = { Covariant::new(blaze_zir::body::mark_site::column_of_copy(text, rows.0.as_slice())?, alloc) };
     let frame = *columns.allocator();
     let (column, _) = OriginsRef::open(frame.alloc_slice_copy(&bytes))?;
     columns.insert(item, TextMarks { text, column });
@@ -821,7 +821,7 @@ pub(super) fn head_marks_with_edits(
         if orig != asked {
             return Ok(None);
         }
-        with alloc = alloc {
+        {
             rows.extend_from_iter(item.marked());
         }
         return Ok(Some(rows));
@@ -842,7 +842,7 @@ pub(super) fn head_marks_with_edits(
             }
             marked.next();
             if s >= from {
-                with alloc = alloc {
+                {
                     rows.push((at(s - from + out)?, mark));
                 }
             }
@@ -931,7 +931,7 @@ pub fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<Vec<LibK
         let alloc = store.tys.alloc();
         let mut declaration = crate::format_covariant(alloc, format_args!("const _: {prim} = {{ "));
         let prefix = declaration.len();
-        with alloc = alloc {
+        {
             declaration.push_str(&a.text);
             declaration.push_str(" };");
         }
@@ -1065,7 +1065,7 @@ mod tests {
         // Distinct substitution edit lists at identical (text, owner, offset, site) get distinct keys.
         let site = Some(HeadSite { line: 3, col: 5, file: Some("src/a.rs") });
         let sub_edits = [TextEdit { sub_start: 0, sub_end: 7, orig_start: 0, orig_end: 15 }];
-        let edits = with alloc = alloc { Covariant::new(CapVec::from_slice(&sub_edits), alloc) };
+        let edits = { Covariant::new(CapVec::from_slice(&sub_edits), alloc) };
         let with_edits = base.clone().in_head_item(owner(item_a, 10), None, site, edits, alloc);
         assert_ne!(with_edits.need, a_line_3.need, "changing substitution edits must change the head anon const key");
     }

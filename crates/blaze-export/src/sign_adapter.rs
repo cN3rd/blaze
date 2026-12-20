@@ -159,7 +159,7 @@ mod tests {
     fn writer_rejects_embedded_nul_before_storage_access() {
         use crate::par::{EmitError, MemSliceSink, SliceOutputSink};
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut bytes = blaze_own::cap::Vec::new();
             let mut sink = MemSliceSink::new(&mut bytes, alloc);
             let result = sink.write_slices(0, |writer| {

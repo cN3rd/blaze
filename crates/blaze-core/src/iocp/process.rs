@@ -257,7 +257,7 @@ pub(super) fn create(
     // alloc: what the process is started with, made once as it starts.
     let program = sys::wide(launch.program.as_os_str())?;
     let encoded = blaze_mem::Frame::new(blaze_mem::Tag::Frames).map_err(io::Error::other)?;
-    let (mut line, env) = with alloc = blaze_own::Alloc::of(&encoded) {
+    let (mut line, env) = { let alloc = blaze_own::Alloc::of(&encoded);
         (
             crate::create_process::command_line(launch.program, launch.args)?,
             crate::create_process::environment(launch.env)?,

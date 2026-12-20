@@ -526,7 +526,7 @@ mod tests {
         use blaze_zir::{ZirFile, repr_flags};
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let file = crate::must_ok(ZirFile::parse("
                 #[repr(wire)] struct A;
                 #[repr(wire(v1))] struct B;

@@ -62,7 +62,7 @@ impl Declares for BySymbol {
 /// live values, two inline frames, two positions, two reads, an outside name and one unused name.
 /// The targets come unsorted and with a duplicate (the call names the duplicate).
 pub(super) fn every(alloc: Alloc<'static>) -> Emitted<'static> {
-    with alloc = alloc {
+    {
         let mut e = Emitted::new_in(alloc);
         for inst in [STP_FRAME, MOV_FP, ADRP_X16, LDR_X16, BLR_X16, ADRP_X0, ADD_X0, BL, ADRP_X16, LDR_XZR_X16, LDP_FRAME, RET] {
             e.code.extend_from_slice(&inst.to_le_bytes());
@@ -175,7 +175,7 @@ fn every_section_round_trips_to_equal_bytes() {
 #[test]
 fn duplicate_outside_names_must_agree_before_merging() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let symbol = Symbol::of_name("puts");
         let mut same = every(alloc);
         let at = must_ok(u32::try_from(same.text.len()));
@@ -196,7 +196,7 @@ fn duplicate_outside_names_must_agree_before_merging() {
 #[test]
 fn each_unsorted_list_is_refused_by_its_own_variant() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         assert!(seal(every(alloc)).is_ok(), "the control record seals");
 
         let mut e = every(alloc);
@@ -236,7 +236,7 @@ fn each_unsorted_list_is_refused_by_its_own_variant() {
 #[test]
 fn each_broken_column_rule_is_refused_by_its_own_variant() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         assert!(seal(every(alloc)).is_ok(), "the control record seals");
         let refused = |change: &dyn Fn(&mut Emitted<'static>)| {
             let mut e = every(alloc);
@@ -298,7 +298,7 @@ impl Words for Table {
 /// An AArch64 `Emitted` record covering every relocation kind: `call f; x1 = &g; x0 = &relro[8];
 /// x2 = &puts; ret`, with relro words `&g + 4`, its own code and `&puts`.
 fn arm64_emitted(alloc: Alloc<'static>) -> Emitted<'static> {
-    with alloc = alloc {
+    {
         let mut r = Emitted::new_in(alloc);
         for inst in [ADRP_X16, LDR_X16, BLR_X16, ADRP_X1, LDR_X1, ADRP_X0, ADD_X0, ADRP_X2, LDR_X2, RET] {
             r.code.extend_from_slice(&inst.to_le_bytes());
@@ -352,7 +352,7 @@ fn arm64_place_routes_calls_loads_relro_and_words() {
 #[test]
 fn bzcode10_carries_alignments_traps_and_places_position_slots() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let at = At { code: CODE + 0x40, relro: CODE + 0x8000 };
         let symbol = Symbol::of_name("h");
         let mut emitted = arm64_emitted(alloc);
@@ -395,7 +395,7 @@ fn bzcode10_carries_alignments_traps_and_places_position_slots() {
 #[test]
 fn weak_outside_round_trips_through_bzcode10() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut emitted = Emitted::new_in(alloc);
         for inst in [0x9000_0000u32, 0xF940_0000, 0xD65F_03C0] {
             emitted.code.extend_from_slice(&inst.to_le_bytes());
@@ -430,7 +430,7 @@ fn weak_outside_round_trips_through_bzcode10() {
 #[test]
 fn x86_64_pc32_and_got_pc32_require_minus_four_addend_for_imports_and_outside() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let sym = Symbol::of_name("puts");
         let make = |kind: RelocKind, addend: i64| {
             let mut e = Emitted::new_in(alloc);
@@ -458,7 +458,7 @@ fn x86_64_pc32_and_got_pc32_require_minus_four_addend_for_imports_and_outside() 
 #[test]
 fn x86_64_variable_length_bzcode10_seals_and_keeps_arm64_strict() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         // 23-byte x86-64 body (not a multiple of 4!):
         //  0..4:   55 48 89 E5           push rbp; mov rbp, rsp
         //  4..5:   90                    nop
@@ -572,7 +572,7 @@ fn x86_64_variable_length_bzcode10_seals_and_keeps_arm64_strict() {
 #[test]
 fn x86_64_place_patches_pc32_and_got_pc32_and_refuses_out_of_range() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         // 0..5:   E8 00 00 00 00          call g         (Pc32 at 1, addend -4 -> THUNKS + 16)
         // 5..12:  48 8D 05 00 00 00 00    lea rax, [rip] (Pc32 at 8, OWN_RELRO, addend 8 - 4 -> at.relro + 8)
         // 12..18: FF 15 00 00 00 00       call [rip + f] (GotPc32 at 14, addend -4 -> slot word TABLE)
@@ -665,7 +665,7 @@ fn trap_at_names_after_call_for_arm64_and_x86_64() {
     use blaze_code::trap::{ABORT, Reason, TrapAt, UNREACHABLE};
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let callee = Symbol([0x5a; 32]);
         let mut a64 = Emitted::new_in(alloc);
         for word in [ADRP_X16, LDR_X16, BLR_X16, 0xd420_0000 | (UNREACHABLE << 5), 0xd503_201f, 0xd420_0000 | (ABORT << 5)] {
@@ -719,7 +719,7 @@ fn placement_rejects_wrapped_and_overlapping_run_ranges_before_writing() {
 #[test]
 fn placement_checks_absolute_and_rip_relative_effective_addresses() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let at = At { code: 0, relro: 128 };
         let symbol = Symbol::of_name("underflow");
         for kind in [RelocKind::Abs64, RelocKind::Branch26, RelocKind::Pc32] {
@@ -761,7 +761,7 @@ fn arm64_call_recognition_requires_two_whole_instructions_and_a_link() {
     assert!(page_offset(0x7dc0_0000, 1, 0, 0, symbol).is_err()); // reserved SIMD
     assert!(page_offset(0x3dc0_0000, 4, 16, 0, symbol).is_ok()); // LDR Q
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         for (branch, callee) in [(BL, Some(symbol)), (0x1400_0000, None)] {
             let mut e = Emitted::new_in(alloc);
             e.code.extend_from_slice(&branch.to_le_bytes());
@@ -781,7 +781,7 @@ fn arm64_got_tracks_each_page_once_and_refuses_invalid_register_pairs() {
     use blaze_code::place::PlaceError;
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let at = At { code: CODE, relro: 0 };
         let symbol = Symbol::of_name("got");
         for (page, load, space) in [
@@ -832,7 +832,7 @@ fn arm64_got_requires_the_page_register_to_survive_until_the_load() {
     use blaze_code::place::PlaceError;
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         // Keep g's thunk within BL range so only a lost page can reject the call.
         let at = At { code: THUNKS - 0x1_0000, relro: 0 };
         let symbol = Symbol::of_name("got");
@@ -888,7 +888,7 @@ fn got_cannot_use_a_redefined_page_or_a_patched_x86_opcode() {
     use blaze_code::place::PlaceError;
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let at = At { code: CODE, relro: 0 };
         let symbol = Symbol::of_name("got");
         for (instruction, replacement) in [
@@ -942,7 +942,7 @@ fn tls_words_allow_negative_offsets_but_reject_signed_overflow() {
     }
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let at = At { code: CODE, relro: TABLE };
         let symbol = Symbol::of_name("tls");
         for addend in [-2, i64::MAX] {
@@ -971,7 +971,7 @@ fn got_load_consumes_its_destination_page_even_when_it_is_the_base() {
     use blaze_code::place::PlaceError;
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let at = At { code: CODE, relro: 0 };
         for (second, kind) in [
             (LDR_X16, RelocKind::GotPageOff12),

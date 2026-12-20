@@ -1087,7 +1087,7 @@ fn threshold_preflights_both_tables_and_witness_uses_verified_bounds() {
     let heap = FailAt::at(TestHeap, 0);
     let erased = Erased::new(&heap);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         // A large but representable read side must not be materialized before
         // discovering that the write side cannot fit.
         match QuorumSystem::read_write_threshold(128, 5, 64, usize::MAX) {

@@ -409,7 +409,7 @@ pub fn script_deps_digest_with<S: AsRef<str>, E, A: core::alloc::Allocator>(
     let frame = bstd::mem::Frame::new(bstd::mem::Tag::Other).map_err(DepsDigestError::Frame)?;
     let scratch = blaze_own::Erased::new(&frame);
     let scratch_alloc = scratch.handle();
-    let Some(digest) = (with alloc = scratch_alloc {
+    let Some(digest) = ({ let alloc = scratch_alloc;
         script_deps_digest_inner(graph, root, wasm_graph, lock, script, path_files)
     })? else {
         return Ok(None);
@@ -1532,7 +1532,7 @@ pub fn outputs_viewing_on<'a>(
     let target = graph.units.get(serves.index()).ok_or_else(|| UnitScriptError::ServesNothing { package: package(unit) })?;
     let target_cfg = side_cfg.unwrap_or(target.cfg.as_slice());
     let placement = NativePlacement { script, serves, because: script, target_cfg };
-    with alloc = alloc {
+    {
         native_outputs_in(setting, graph, placement, tree, root, deps, producers).map_err(UnitScriptError::Native)
     }
 }
@@ -1904,7 +1904,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let printed = b"cargo:include=/workspace/include\ncargo::metadata=conf=fips\ncargo:rustc-cfg=x\n";
         let sys = Outputs::read(printed, "/target/debug/build/sys-0123456789abcdef/out", OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
-        let deps = with alloc = alloc {
+        let deps = {
             let mut deps = crate::guarded::Scratch::new();
             deps.extend_from_iter(dep_metadata("aws-lc", &sys));
             deps
@@ -1924,7 +1924,7 @@ mod tests {
         let bare = blaze_build_script::env(&given(&[]), alloc);
         assert_eq!(bare.get("DEP_AWS_LC_INCLUDE"), None);
         let other = Outputs::read(b"cargo:include=/workspace/other\n", "/target/debug/build/sys-0123456789abcdef/out", OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
-        let changed = with alloc = alloc {
+        let changed = {
             let mut changed = crate::guarded::Scratch::new();
             changed.extend_from_iter(dep_metadata("aws-lc", &other));
             changed
@@ -2589,11 +2589,11 @@ mod tests {
     }
 
     fn new_lock_scratch<'a>(alloc: blaze_own::Alloc<'a>) -> crate::guarded::Scratch<'a, LockId> {
-        with alloc = alloc { crate::guarded::Scratch::new() }
+        { crate::guarded::Scratch::new() }
     }
 
     fn push_lock_id(out: &mut crate::guarded::Scratch<'_, LockId>, id: LockId, alloc: blaze_own::Alloc<'_>) {
-        with alloc = alloc { out.push(id); }
+        { out.push(id); }
     }
 
     #[test]
@@ -2910,7 +2910,7 @@ mod tests {
             ("top.rs", &b"// top\n"[..]),
         ];
         entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
-        let wire = with alloc = alloc {
+        let wire = {
             let mut wire = crate::guarded::Scratch::new();
             for (p, b) in &entries {
                 wire.extend_from_slice(p.as_bytes());

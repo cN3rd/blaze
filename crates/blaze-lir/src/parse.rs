@@ -401,7 +401,7 @@ impl<'t, 'a> Line<'t, 'a> {
             return Err(self.err("a constant of its type's words in hex"));
         };
         let chunks = digits.as_bytes().rchunks_exact(8);
-        let buffer = with alloc = scratch { Vec::try_with_capacity(chunks.len()) };
+        let buffer = { let alloc = scratch; Vec::try_with_capacity(chunks.len()) };
         let buffer = buffer.map_err(|cause| {
             self.at = at;
             self.err("space for constant words").because(ParseCause::Allocation(cause))

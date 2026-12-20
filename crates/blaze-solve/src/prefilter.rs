@@ -640,7 +640,7 @@ mod head_byte_tests {
         let owner = blaze_own::Erased::new(blaze_own::testing::FailAt::at(blaze_own::testing::heap().alloc(), 0));
         let alloc = owner.handle();
         let mut work = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        let mut check = |goal, args| with alloc = alloc {
+        let mut check = |goal, args| {
             super::header_may_match(&arena, goal, p, args, &mut work.0)
         };
         assert!(matches!(check(goal, args), Err(SolveError::Allocation(_))));
@@ -755,7 +755,7 @@ mod head_byte_tests {
         let fps: alloc::vec::Vec<Fingerprint> = impl_args.iter().map(|&l| fingerprint_impl(portable, l)).collect();
         let alloc = blaze_own::testing::heap().alloc();
         let mut cols = guard(cap::Vec::new(), alloc);
-        let stride = with alloc = alloc { columns_into(&fps, &mut cols.0) };
+        let stride = { columns_into(&fps, &mut cols.0) };
         let columns = Columns { bytes: &cols.0, stride, len: row(fps.len())? };
 
         // Construct goal `U512` in a solver TestTys arena.
@@ -772,7 +772,7 @@ mod head_byte_tests {
         let gfp = fingerprint_goal(&arena, goal_list);
 
         let mut keep = guard(cap::Vec::new(), alloc);
-        with alloc = alloc {
+        {
             filter_n::<LANES, _>(&gfp, columns, |i| keep.0.try_push(i).map_err(|e| SolveError::Allocation(e.why)))?;
         }
         assert_eq!(keep.0.as_slice(), &[512, 650], "deep ground hash must keep only U512 and wildcard UInt<U, B>");

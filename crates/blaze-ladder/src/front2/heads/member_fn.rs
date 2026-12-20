@@ -143,7 +143,7 @@ impl<'n> Store<'n> {
             }
         };
         let alloc = self.tys.alloc();
-        let ms = with alloc = alloc { members(names, impl_) }
+        let ms = { members(names, impl_) }
             .map_err(super::HeadError::lowering_why)?;
         for m in ms.0.iter() {
             if !matches!(m.detail, ItemDetail::Fn { .. }) || m.name != name {
@@ -170,14 +170,14 @@ impl<'n> Store<'n> {
                     Some(SelfTy::None | SelfTy::Trait(_) | SelfTy::Ty(_, None)) | None => None,
                 };
                 if let Some(trait_lib) = trait_lib {
-                    let trait_ms = with alloc = alloc { members(names, trait_lib) }
+                    let trait_ms = { members(names, trait_lib) }
                         .map_err(super::HeadError::lowering_why)?;
                     for tm in trait_ms.0.iter() {
                         if !matches!(tm.detail, ItemDetail::Fn { .. }) || tm.name != name {
                             continue;
                         }
                         tm.record_signature_if_fn(names);
-                        let synth_buf = with alloc = alloc {
+                        let synth_buf = {
                             synthesize_delegated_method(tm.text, tm.name, delegate_expr, edition)
                         }?;
                         let synth_text = match lowered.as_ref() {
@@ -579,7 +579,7 @@ mod tests {
 
     fn assert_synth(trait_fn: &str, name: &str, delegate: &str, expected: &str) {
         let alloc = blaze_own::testing::heap().alloc();
-        let out = with alloc = alloc {
+        let out = {
             synthesize_delegated_method(trait_fn, name, delegate, Edition::E2024)
         }
         .unwrap_or_else(|e| panic!("synthesis failed for `{trait_fn}`: {e:?}"));

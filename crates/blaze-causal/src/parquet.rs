@@ -145,7 +145,7 @@ pub fn write_causal_parquet<'a, A: Allocator>(
     alloc: Alloc<'a>,
 ) -> Result<Vec<u8, Alloc<'a>>, CausalParquetError> {
     let options = Options { compression: Compression::HOT, ..Options::DEFAULT };
-    with (alloc = alloc) { encode_checked(graph, meta, options) }
+    { encode_checked(graph, meta, options) }
 }
 
 /// Serializes `graph` and `meta` into Parquet bytes using caller-specified [`Options`].
@@ -318,7 +318,7 @@ pub(super) fn validate_forest<A: Allocator, B: Allocator + Copy>(
     }
     let arena = Erased::new(alloc);
     let scratch = arena.handle();
-    let mut sums = with alloc = scratch {
+    let mut sums = { let alloc = scratch;
         let buffer = cap::Vec::try_with_capacity(rows.len().min(crate::graph::INITIAL_ROWS))
             .map_err(|failure| allocation_error("fanout_total", failure))?;
         LinearGuard::new(buffer, move |v| v.drop_with(scratch))
@@ -327,7 +327,7 @@ pub(super) fn validate_forest<A: Allocator, B: Allocator + Copy>(
     for row in rows {
         total_ns = total_ns.checked_add(row.dur_ns).ok_or_else(|| corrupt("dur_ns"))?;
         row.start_ns.checked_add(row.dur_ns).ok_or_else(|| corrupt("start_ns"))?;
-        with alloc = scratch { sums.try_push((0u32, 0u32, 0u32, row.dur_ns)) }
+        ({ let alloc = scratch; sums.try_push((0u32, 0u32, 0u32, row.dur_ns)) })
             .map_err(|refused| allocation_error("fanout_total", refused.why))?;
     }
     for (i, row) in rows.iter().enumerate() {
@@ -475,7 +475,7 @@ pub fn read_causal_parquet<'a>(
 
     // Reserve only a bounded prefix from metadata and grow fallibly as rows decode.
     let initial = total_rows.widen_to::<usize>().min(crate::graph::INITIAL_ROWS);
-    let buffer = with alloc = alloc { cap::Vec::try_with_capacity(initial) }
+    let buffer = { cap::Vec::try_with_capacity(initial) }
         .map_err(|failure| allocation_error("task_idx", failure))?;
     let mut rows = LinearGuard::new(buffer, |v| v.drop_with(alloc));
 
@@ -566,7 +566,7 @@ pub fn read_causal_parquet<'a>(
                 worker_id: worker_col.get(r).ok_or(CausalParquetError::NullValue { column: worker_id_name, row: abs_row })?,
                 failed: failed_col.get(r).ok_or(CausalParquetError::NullValue { column: failed_name, row: abs_row })?,
             };
-            with alloc = alloc { rows.try_push(row) }
+            ({ rows.try_push(row) })
                 .map_err(|refused| allocation_error("task_idx", refused.why))?;
         }
     }

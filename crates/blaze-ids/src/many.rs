@@ -66,7 +66,7 @@ impl<A: Allocator + Clone> Drop for ManyScratch<A> {
     fn drop(&mut self) {
         // The cursor buffer owns the allocator used for both buffers.
         let erased = Erased::new(self.cursors.allocator());
-        with alloc = erased.handle() { self.cvs.clear_and_free() }
+        { let alloc = erased.handle(); self.cvs.clear_and_free() }
     }
 }
 
@@ -107,7 +107,7 @@ pub(super) fn of_many_into<L: Leading, A: Allocator + Clone>(
     let largest = (1..groups.rows()).map(|group| groups.row(group).len()).max().unwrap_or(0);
     if cvs.len() < largest {
         let erased = Erased::new(cursors.allocator());
-        with alloc = erased.handle() { cvs.resize(largest, [0; 8]) }
+        { let alloc = erased.handle(); cvs.resize(largest, [0; 8]) }
     }
     for (slot, input) in out.iter_mut().zip(inputs) {
         if leading(input.len()).is_none() {

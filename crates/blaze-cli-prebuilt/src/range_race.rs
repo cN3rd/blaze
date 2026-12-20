@@ -175,7 +175,7 @@ mod live {
             |race: SpeculativeRaceCoordinator| race.drop_with(alloc),
         );
         let mut by_id = blaze_own::BTreeMap::new_in(shared);
-        with alloc = alloc {
+        {
             race.register_source(ORIGIN, RaceTransport::CloudflareR2Http3, PeerStats::default_origin_cdn())
                 .map_err(race_error)?;
             for peer in peers.iter().filter(|peer| eligible_lan_peer(peer)) {
@@ -192,7 +192,7 @@ mod live {
         let elapsed = || clock.now().since(started).unwrap_or_default();
         let now_us = || u64::try_from(elapsed().as_micros()).unwrap_or(u64::MAX);
         let byte_len = u32::try_from(entry.wire_len).map_err(|_| StreamDriverError::TransportFailed)?;
-        with alloc = alloc {
+        {
             race.race_fetch(RaceFetchSpec {
                 digest: entry.digest.0,
                 kind: RaceTargetKind::StoreBundleSegment,
@@ -262,13 +262,13 @@ mod live {
                 Ok(bytes) => bytes,
                 Err(err) => {
                     last_error = err;
-                    with alloc = alloc {
+                    {
                         race.on_leg_failed(source, req, now_us(), true).map_err(race_error)?;
                     }
                     continue;
                 }
             };
-            let verified = with alloc = alloc {
+            let verified = {
                 race.on_store_bundle_segment_received(
                     source,
                     req,

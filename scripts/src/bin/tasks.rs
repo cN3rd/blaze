@@ -2059,7 +2059,7 @@ mod converge {
 
         let counting = Counting::new(heap().alloc());
         let erased = Erased::new(&counting);
-        with alloc = Alloc::of(&erased) {
+        { let alloc = Alloc::of(&erased);
             exercise();
         }
         counting.assert_empty();
@@ -2455,7 +2455,7 @@ fn execute_and_sync(
         let path = resolve_tasks_path(&args.root, args.file.as_deref());
         let frame = Frame::new(Tag::Other)
             .unwrap_or_else(|err| blaze_script::fail(SCRIPT, &format!("frame allocation failed: {err}")));
-        with alloc = Alloc::of(&frame) {
+        { let alloc = Alloc::of(&frame);
             sync_batches(&path, report.green_crates(), &report.batches)
                 .unwrap_or_else(|err| blaze_script::fail(SCRIPT, err.message.as_str()));
         }
@@ -2599,7 +2599,7 @@ fn dispatch(args: &RequestArgs, config: &DriverConfig) -> i32 {
             return 1;
         }
     };
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let effective_endpoint = args
             .endpoint
             .as_deref()
@@ -2697,7 +2697,7 @@ fn check_converge() {
     batch.crates = vec!["a".to_owned(), "b".to_owned()];
     batch.verify_cmd = "blaze check -p a -p b".to_owned();
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         sync_batches(&path, [], std::slice::from_ref(&batch))
             .unwrap_or_else(|err| blaze_script::fail(SCRIPT, err.message.as_str()));
         check_ok(!path.exists(), "missing task file is optional");
@@ -2984,7 +2984,7 @@ fn make_test_task(
 
 fn check_lexicographic_topological_order() {
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let mut tasks = cap::Vec::new();
         tasks.push(make_test_task("zeta", dag::Status::Pending, 1, &[], &[]));
         tasks.push(make_test_task("alpha", dag::Status::Pending, 1, &["beta"], &[]));
@@ -3011,7 +3011,7 @@ fn validation_error(file: &dag::TaskFile, msg: &str, alloc: Alloc<'_>) -> dag::D
 
 fn check_cycle_detection_reports_exact_cycle() {
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let mut tasks = cap::Vec::new();
         tasks.push(make_test_task("alpha", dag::Status::Pending, 1, &["gamma"], &["crates/a/"]));
         tasks.push(make_test_task("beta", dag::Status::Pending, 1, &["alpha"], &["crates/b/"]));
@@ -3030,7 +3030,7 @@ fn check_cycle_detection_reports_exact_cycle() {
 
 fn check_self_dependency_cycle_rejected() {
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let mut tasks = cap::Vec::new();
         tasks.push(make_test_task("self-loop", dag::Status::Pending, 1, &["self-loop"], &["crates/s/"]));
         let file = dag::TaskFile { version: 1, tasks };
@@ -3045,7 +3045,7 @@ fn check_self_dependency_cycle_rejected() {
 
 fn check_dangling_dependency_rejected() {
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let mut tasks = cap::Vec::new();
         tasks.push(make_test_task("child", dag::Status::Pending, 1, &["does-not-exist"], &["crates/c/"]));
         let file = dag::TaskFile { version: 1, tasks };
@@ -3071,7 +3071,7 @@ fn check_duplicate_id_and_unknown_field_rejected() {
     }
 
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let dup_json = r#"{
   "version": 1,
   "tasks": [
@@ -3106,7 +3106,7 @@ fn check_paths_conflict_prefix_star_and_boundaries() {
     let stem = "crates/foo_";
     let member = "crates/foo_bar";
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let tasks = [
             make_test_task("active", dag::Status::InProgress, 0, &[], &[stem]),
             make_test_task("candidate", dag::Status::Pending, 1, &[], &[member]),
@@ -3150,7 +3150,7 @@ fn check_paths_conflict_prefix_star_and_boundaries() {
 
 fn check_touches_conflict_exclusion_between_popped_and_in_progress() {
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let mut tasks = cap::Vec::new();
         let mut active = make_test_task(
             "active-worker",
@@ -3227,7 +3227,7 @@ fn check_touches_conflict_exclusion_between_popped_and_in_progress() {
 
 fn check_kahn_forward_wake_and_round_trip() {
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let mut tasks = cap::Vec::new();
         tasks.push(make_test_task("step-1", dag::Status::Pending, 0, &[], &["crates/a/"]));
         let mut file = dag::TaskFile { version: 1, tasks };
@@ -3334,7 +3334,7 @@ fn check_add_cycle_rejected_without_mutating_file() {
         .unwrap_or_else(|_| blaze_script::fail(SCRIPT, "write temp tasks.json"));
 
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let mut bad_req = RequestArgs {
             command: String::from("add"),
             root: String::from("."),
@@ -3382,7 +3382,7 @@ fn check_add_cycle_rejected_without_mutating_file() {
 
 fn check_canonical_round_trip_serialization() {
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let messy = r#"{
   "version": 1,
   "tasks": [
@@ -3446,7 +3446,7 @@ fn check_typed_input_and_endpoint_validation() {
     check_ok(refused.is_err(), "unknown input field refused");
 
     let frame = make_frame();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let url = dag::remote_rpc_url("https://tasks.ix.dev/")
             .unwrap_or_else(|e| blaze_script::fail(SCRIPT, e.message.as_str()));
         check_ok(
@@ -3582,7 +3582,7 @@ mod tests {
             Err(error) => panic!("cannot read {}: {error}", live.display()),
         };
         let frame = make_frame();
-        with alloc = Alloc::of(&frame) {
+        { let alloc = Alloc::of(&frame);
             let mut parsed = dag::parse_task_file(&raw, "agents/tasks.json")
                 .unwrap_or_else(|e| panic!("live agents/tasks.json invalid: {}", e.message.as_str()));
             dag::canonicalize(&mut parsed);

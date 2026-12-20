@@ -135,7 +135,7 @@ fn run<'a>(tape: &Tape, reader: &mut Reader<'_>, world: &World<'_>, keys: &[Cont
             return Err(Broke::Oracle("a hang: the batch did not end in 100,000 steps".into()));
         }
         asks.clear();
-        let until = match reader.poll(now, |ask| with alloc = alloc { asks.try_push(ask).map_err(|error| error.why) }) {
+        let until = match reader.poll(now, |ask| { asks.try_push(ask).map_err(|error| error.why) }) {
             Poll::Done => break,
             Poll::Waiting { until } => until,
         };
@@ -439,7 +439,7 @@ fn head_bytes<'a>(objects: &Objects<'a>) -> Vec<u8, Alloc<'a>> {
 fn a_manifest_needs_a_full_header_and_the_signed_generation() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut bytes = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
-    assert!(form::encode_manifest(NS, 1, &[], |chunk| with alloc = alloc { bytes.try_extend_from_slice(chunk) }).is_ok());
+    assert!(form::encode_manifest(NS, 1, &[], |chunk| { bytes.try_extend_from_slice(chunk) }).is_ok());
     for len in [0, form::MANIFEST_HEADER - 1, form::MANIFEST_HEADER] {
         let manifest = ContentId::of(form::MANIFEST_DOMAIN, &bytes[..len]);
         let head = Head { namespace: NS, generation: 2, manifest, manifest_len: crate::wide(len), signer: PublicKey([0; 32]) };
@@ -456,25 +456,25 @@ fn a_batch_cannot_be_replaced_or_dispatch_after_its_deadline() {
     let mut asks = LinearGuard::new(cap::Vec::<Ask>::new(), |v| v.drop_with(alloc));
     reader.begin(&[ContentId([1; 32])], 0).expect("first batch");
     assert_eq!(reader.begin(&[], 0), Err(super::BatchError::Busy));
-    assert_eq!(reader.poll(Limits::DEFAULT.batch_ns, |ask| with alloc = alloc { asks.try_push(ask).map_err(|error| error.why) }), Poll::Done);
+    assert_eq!(reader.poll(Limits::DEFAULT.batch_ns, |ask| { asks.try_push(ask).map_err(|error| error.why) }), Poll::Done);
     assert!(asks.is_empty());
     assert!(matches!(reader.answer(0), Answer::Unfetched(super::Unfetched::Late { .. })));
     reader.begin(&[ContentId([2; 32])], Limits::DEFAULT.batch_ns).expect("next batch");
-    assert!(matches!(reader.poll(Limits::DEFAULT.batch_ns, |ask| with alloc = alloc { asks.try_push(ask).map_err(|error| error.why) }), Poll::Waiting { .. }));
+    assert!(matches!(reader.poll(Limits::DEFAULT.batch_ns, |ask| { asks.try_push(ask).map_err(|error| error.why) }), Poll::Waiting { .. }));
     let ask = asks.as_slice()[0];
     asks.clear();
-    assert_eq!(reader.poll(ask.deadline_ns - 1, |ask| with alloc = alloc { asks.try_push(ask).map_err(|error| error.why) }), Poll::Waiting { until: ask.deadline_ns });
+    assert_eq!(reader.poll(ask.deadline_ns - 1, |ask| { asks.try_push(ask).map_err(|error| error.why) }), Poll::Waiting { until: ask.deadline_ns });
     assert!(asks.is_empty());
     reader.with_pending_buffers(&[ask.id.wrapping_add(1), ask.id, ask.id], alloc, |batch| {
         assert_eq!(batch.len(), 1);
         assert_eq!(batch[0].id, ask.id);
     }).expect("rank live slots");
     reader.replied(ask.id, Ok(0), ask.deadline_ns);
-    assert_eq!(reader.poll(ask.deadline_ns, |ask| with alloc = alloc { asks.try_push(ask).map_err(|error| error.why) }), Poll::Done);
+    assert_eq!(reader.poll(ask.deadline_ns, |ask| { asks.try_push(ask).map_err(|error| error.why) }), Poll::Done);
     assert!(matches!(reader.answer(0), Answer::Unfetched(super::Unfetched::Late { .. })));
     let mut reader = Reader::new_in(NS, &check, Limits { asks_most: 0, ..Limits::DEFAULT }, alloc);
     reader.begin(&[ContentId([2; 32])], 0).expect("no requests");
-    assert_eq!(reader.poll(0, |ask| with alloc = alloc { asks.try_push(ask).map_err(|error| error.why) }), Poll::Done);
+    assert_eq!(reader.poll(0, |ask| { asks.try_push(ask).map_err(|error| error.why) }), Poll::Done);
     assert!(matches!(reader.answer(0), Answer::Unfetched(super::Unfetched::Limit { .. })));
 }
 
@@ -552,7 +552,7 @@ fn summaries_fetched_separately_still_share_one_prefix_budget() {
         wire_len: crate::wire_segment::WIRE_MIN_LEN,
     });
     let mut bytes = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
-    assert!(form::encode_manifest(NS, 1, &rows, |chunk| with alloc = alloc { bytes.try_extend_from_slice(chunk) }).is_ok());
+    assert!(form::encode_manifest(NS, 1, &rows, |chunk| { bytes.try_extend_from_slice(chunk) }).is_ok());
     let head = Head {
         namespace: NS, generation: 1, manifest: ContentId::of(form::MANIFEST_DOMAIN, &bytes),
         manifest_len: crate::wide(bytes.len()), signer: PublicKey([0; 32]),
@@ -617,7 +617,7 @@ fn previous_format_is_refused() {
     let erased = Erased::new(&arena);
     let alloc = erased.handle();
     let mut manifest_v1 = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
-    assert!(form::encode_manifest(NS, 1, &[], |chunk| with alloc = alloc { manifest_v1.try_extend_from_slice(chunk) }).is_ok());
+    assert!(form::encode_manifest(NS, 1, &[], |chunk| { manifest_v1.try_extend_from_slice(chunk) }).is_ok());
     manifest_v1.as_mut_slice()[4..8].copy_from_slice(&1u32.to_le_bytes());
     let mhead = Head { namespace: NS, generation: 1, manifest: ContentId::of(form::MANIFEST_DOMAIN, manifest_v1.as_slice()), manifest_len: crate::wide(manifest_v1.len()), signer: signer.public() };
     assert!(matches!(form::decode_manifest(manifest_v1.as_slice(), &mhead, |_| Ok(())), Err(Refused::Format { found: 1, wanted: form::FORMAT, .. })));

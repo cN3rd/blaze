@@ -135,7 +135,7 @@ impl OutlineScratch<'_> {
         bodies: Bodies,
         alloc: Alloc<'a>,
     ) -> Outline<'a> {
-        with alloc = alloc { self.outline_with_extensions(text, edition, bodies, Extensions::NONE) }
+        { self.outline_with_extensions(text, edition, bodies, Extensions::NONE) }
     }
 
     /// [`OutlineScratch::outline_with`] with blaze syntax extensions on the parser
@@ -227,7 +227,7 @@ pub fn outline_tokens<'a>(
         parser_edition(edition),
         &mut scratch,
     )?;
-    with alloc = alloc { Ok(scratch.into_outline()) }
+    { Ok(scratch.into_outline()) }
 }
 
 pub use walk::rows::{DelimToken, LitToken, TokenColumns, TokensRefused};
@@ -278,7 +278,7 @@ pub fn outline_with_syntax<'a>(
     verification: parser::VerificationEnabled,
     alloc: Alloc<'a>,
 ) -> Outline<'a> {
-    with alloc = alloc {
+    {
         source_outline::<SideBySide, ByTokens>(text, edition, bodies, extensions, verification)
     }
 }
@@ -388,7 +388,7 @@ impl Outline<'_> {
     /// Copy every column at its exact length into the caller's allocator. The names resolver
     /// uses this to move a file worker's result into the owning crate's frame.
     pub fn copy_in<'b>(&self, alloc: Alloc<'b>) -> Outline<'b> {
-        with alloc = alloc {
+        {
             let mut out = self.copy_rows();
             out.topology = Some(match &self.topology {
                 Some(topology) => topology.copy_in(),
@@ -646,7 +646,7 @@ mod extensions_tests {
         let exact = outline(text, Edition::E2024, alloc);
         assert!(!exact.errors().is_empty());
         let file = guard(
-            with alloc = alloc { crate::outline(text, parser_edition(Edition::E2024)) }?,
+            { crate::outline(text, parser_edition(Edition::E2024)) }?,
             alloc,
         );
         let zir = file.view().outline();
@@ -678,11 +678,11 @@ mod extensions_tests {
         let left = outline(first, Edition::E2024, alloc);
         let right = outline(second, Edition::E2024, alloc);
         let parts = [(0, &left), (u32::try_from(first.len())?, &right)];
-        let placed = with alloc = alloc { Assembled::new(parts.into_iter()) };
+        let placed = { Assembled::new(parts.into_iter()) };
         for (index, item) in placed.items().enumerate() {
             assert_eq!(placed.item(ItemIndex(u32::try_from(index)?)), item);
         }
-        let assembled = with alloc = alloc { placed.to_outline() };
+        let assembled = { placed.to_outline() };
         let copied = assembled.copy_in(alloc);
         for outline in [&left, &right, &assembled, &copied] {
             let topology = outline.topology();
@@ -729,7 +729,7 @@ mod extensions_tests {
         assert_eq!(detected, Extensions::UNIQ.with(Extensions::RECORDS));
 
         let mut scratch = OutlineScratch::new_in(alloc);
-        let out = with alloc = alloc {
+        let out = {
             scratch.outline_auto_extensions(src, Edition::E2024, Bodies::Skipped)
         };
         assert_eq!(out.extensions(), Extensions::UNIQ.with(Extensions::RECORDS));
@@ -744,10 +744,10 @@ mod extensions_tests {
 
         // Surface digest is sensitive to active syntax extensions even without inner attributes.
         let plain = "fn f(x: &u32) {}\n";
-        let s_none = with alloc = alloc {
+        let s_none = {
             scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::NONE).surface()
         };
-        let s_uniq = with alloc = alloc {
+        let s_uniq = {
             scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::UNIQ).surface()
         };
         assert_ne!(s_none, s_uniq, "extensions must participate in Outline::surface()");
@@ -809,7 +809,7 @@ mod extensions_tests {
         let alloc = heap.alloc();
         let mut scratch = OutlineScratch::new_in(alloc);
         let src = "#![blaze::edition = \"2027\"]\nfn kernel(x: &u32) {}\n";
-        let out = with alloc = alloc {
+        let out = {
             scratch.outline_auto_extensions(src, Edition::E2024, Bodies::Skipped)
         };
         assert_eq!(out.extensions(), Extensions::BLAZE_2027);
@@ -839,7 +839,7 @@ mod extensions_tests {
             Extensions::ENUM_LITERALS,
             Extensions::BLAZE_2027,
         ];
-        let surfaces = sets.map(|ext| with alloc = alloc {
+        let surfaces = sets.map(|ext| {
             scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, ext).surface()
         });
         for i in 0..sets.len() {

@@ -170,7 +170,7 @@ fn check_borrow_cases(wanted: &[&'static str]) -> Covariant<'static, Vec<Verdict
         );
         let (v, b) = world.check_borrows(BodyRef::Free(key), alloc);
         let mut borrow_codes = Covariant::new(Vec::new(), alloc);
-        with alloc = alloc {
+        {
             borrow_codes.extend_from_iter(b.findings.iter().map(|d| d.code));
         }
         let verdict = Verdict {
@@ -186,7 +186,7 @@ fn check_borrow_cases(wanted: &[&'static str]) -> Covariant<'static, Vec<Verdict
         if verdict.stopped {
             println!("  stopped by: gaps={:?} undecided={:?} refused={:?} borrow_refused={:?}", v.gaps, v.undecided, v.refused, b.refused);
         }
-        with alloc = alloc {
+        {
             out.push(verdict);
         }
     }

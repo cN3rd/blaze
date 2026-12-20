@@ -1579,7 +1579,7 @@ fn encode_with_effects_par<'b, H: buckets::HeadNames>(
     par: &impl ItemsPar,
     alloc: Alloc<'b>,
 ) -> Result<RecordBytes<'b>, ItemsRecordError> {
-    with alloc = alloc {
+    {
         encode_in(names, heads, include_grain, effects, par)
     }
 }
@@ -2431,7 +2431,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
 /// The impl `i` of the crate `krate` (edition `edition`) as its row is written: its header
 /// read, and where the bucket index files it, resolved by `heads` ([`buckets::filing`]).
 fn impl_out<'n, 'x: 'n, H: buckets::HeadNames>(heads: &H, krate: CrateItemKey, edition: Edition, i: &crate::task::ImplSrc<'x>, alloc: Alloc<'_>) -> Result<ImplOut<'n>, ItemsRecordError> {
-    let header = with alloc = alloc { blaze_zir::impl_header(i.header, edition) };
+    let header = { blaze_zir::impl_header(i.header, edition) };
     let h = match header {
         Ok(h) => h,
         // Not a quiet default: the row is marked unread (`HEADER_UNREAD`, unfiled as
@@ -3938,7 +3938,7 @@ impl<'a> ItemsRecord<'a> {
         let files = &names.files[..names.files.len().min(self.files())];
         let mut texts = GuardedVec::with_capacity_in(files.len(), self.alloc);
         texts.extend(files.iter().map(|file| file.text.as_bytes()));
-        let digests = with alloc = self.alloc { FileItemsId::of_each(&texts) };
+        let digests = { let alloc = self.alloc; FileItemsId::of_each(&texts) };
         // The zipped prefix is bounded by the record's u32 file count.
         for ((&source, digest), index) in files.iter().zip(digests).zip(0u32..) {
             let saw = id_at(self.bytes, self.row(T_FILES, idx(index)));
@@ -4014,7 +4014,7 @@ impl<'a> ItemsRecord<'a> {
         if found != saw {
             return Seen::Stale { saw, found };
         }
-        with alloc = self.alloc { self.verified_expansions.borrow_mut().0.insert(found, text); }
+        { let alloc = self.alloc; self.verified_expansions.borrow_mut().0.insert(found, text); }
         Seen::Fresh(text)
     }
 
@@ -4479,7 +4479,7 @@ impl<'a, L: LoadItems<'a>> RecordItems<'a, L> {
     /// `keys`: each crate by index, as `load` knows them. Nothing is read here.
     pub fn new(keys: &[CrateItemKey], load: L, bump: Bump<'a>) -> RecordItems<'a, L> {
         let alloc = bump.alloc();
-        let crates = with alloc = alloc { crate::names_record::RecordCrates::new(keys) };
+        let crates = { crate::names_record::RecordCrates::new(keys) };
         let mut open = GuardedVec::with_capacity_in(keys.len(), alloc);
         open.extend((0..keys.len()).map(|_| OnceCell::new()));
         RecordItems { crates, open, load: Rc::new_in(load, alloc), alloc, bump }
@@ -4890,7 +4890,7 @@ extern "system" { pub fn host_call(); }
             "}".repeat(DEPTH_LIMIT),
         );
         for text in [chars, deep.as_str(), "{ #![blaze::sans_io] }", "{ #![bad[ } { #![blaze::sans_io] }"] {
-            with alloc = alloc {
+            {
                 let mut intervals = guard(blaze_own::cap::Vec::new(), alloc);
                 let index = SansIoFileIndex::new(text, &mut intervals.0);
                 for offset in 0..=text.len() + 1 {
@@ -4996,7 +4996,7 @@ extern "system" { pub fn host_call(); }
                 text
             });
             let texts: StdVec<&[u8]> = files.iter().map(|file| file.as_slice()).collect();
-            let batch = with alloc = heap { FileItemsId::of_each(&texts) };
+            let batch = { let alloc = heap; FileItemsId::of_each(&texts) };
             if batch.len() != texts.len() {
                 return Err(Broke::Oracle("the batch gave another count of digests".into()));
             }

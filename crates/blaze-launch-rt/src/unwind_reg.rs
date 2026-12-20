@@ -281,7 +281,7 @@ impl Registry {
     pub fn new_in(cap: usize, alloc: SharedAlloc<'static>) -> Result<Registry, RegError> {
         let shared = alloc;
         let local = alloc.local();
-        with alloc = local {
+        { let alloc = local;
         let first = guard(cap::Vec::try_with_capacity(cap).map_err(|_| RegError::Alloc { cap })?, local);
         let second = guard(cap::Vec::try_with_capacity(cap).map_err(|_| RegError::Alloc { cap })?, local);
         let (first, _) = first.dismiss();
@@ -355,7 +355,7 @@ impl RunRegistry {
         #[cfg(target_os = "macos")]
         macos::install()?;
         let made = Registry::new_in(cap, alloc)?;
-        let registry = with alloc = alloc.local() { cap::Box::try_new(made) }
+        let registry = { let alloc = alloc.local(); cap::Box::try_new(made) }
             .map_err(|_| RegError::Alloc { cap })?;
         let run = Arc::new(Self { registry: LinearGuard::new(registry, release) });
         #[cfg(any(target_os = "macos", test))]
@@ -429,7 +429,7 @@ impl<'r> Writer<'r> {
         change: impl FnOnce(&mut cap::Vec<Span>, Alloc<'static>) -> Result<T, RegError>,
     ) -> Result<T, RegError> {
         let registry = self.owner.registry();
-        with alloc = registry.alloc.local() {
+        { let alloc = registry.alloc.local();
         let live = registry.current.load(Ordering::SeqCst) & 1;
         let spare = live ^ 1;
         for spin in 0..DRAIN_SPINS {
@@ -474,7 +474,7 @@ impl<'r> Writer<'r> {
 
     /// Internal table-only add (without calling OS unwinder registration).
     fn add_table(&mut self, span: Span) -> Result<(), RegError> {
-        self.run_edit(span.code_lo, SpareState::Behind(PendingEdit::Add(span)), |spans, alloc| with alloc = alloc { insert(spans, span) })
+        self.run_edit(span.code_lo, SpareState::Behind(PendingEdit::Add(span)), |spans, alloc| { insert(spans, span) })
     }
 
     /// Internal table-only remove (without calling OS unwinder deregistration).

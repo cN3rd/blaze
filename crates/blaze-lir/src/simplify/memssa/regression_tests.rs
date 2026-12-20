@@ -583,8 +583,8 @@ fn scalarize_slot_memcpy_12b_seqop_eliminates_slot_via_sroa() {
     let wave_allocator_stores = blaze_own::Erased::new(alloc);
     let wave_alloc_stores = wave_allocator_stores.handle();
     let mut stores = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc_stores { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u32, u32, i32)>| with alloc = wave_alloc_stores { v.free() },
+        { let alloc = wave_alloc_stores; blaze_own::cap::Vec::new() },
+        move |v: blaze_own::cap::Vec<(u32, u32, i32)>| { let alloc = wave_alloc_stores; v.free() },
     );
     for inst in 0..view.len() {
         let op = view.op(inst);
@@ -596,7 +596,7 @@ fn scalarize_slot_memcpy_12b_seqop_eliminates_slot_via_sroa() {
             let val = at_u32(view.extra, at);
             let ptr = at_u32(view.extra, at.saturating_add(1));
             let off = i32::from_ne_bytes(at_u32(view.extra, at.saturating_add(2)).to_ne_bytes());
-            with alloc = wave_alloc_stores { stores.push((val, ptr, off)) };
+            { let alloc = wave_alloc_stores; stores.push((val, ptr, off)) };
         }
     }
     assert_eq!(

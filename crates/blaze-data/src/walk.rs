@@ -126,14 +126,14 @@ impl<'v, A: Allocator, S: Allocator + Clone> Walk<'v, A, S> {
         let storage = Erased::new(&self.scratch);
         match value {
             Value::List(list) => {
-                with alloc = storage.handle() {
+                { let alloc = storage.handle();
                     self.stack.push(Frame { container: Container::List(list.as_slice()), next: 0 });
                 }
                 Visit::StartList(list.as_slice())
             }
             Value::Map(map) => {
                 let perm = self.indices.len();
-                with alloc = storage.handle() {
+                { let alloc = storage.handle();
                     if self.order == Order::LengthFirst {
                         self.indices.extend_from_iter(0..map.len());
                         // Sort only the newly appended indices, preserving the parent maps.
@@ -302,7 +302,7 @@ impl<A: Allocator + Clone, S: Allocator> Build<A, S> {
     fn start(&mut self, frame: Result<Open<A>, blaze_own::AllocFailure>) {
         let storage = Erased::new(&self.scratch);
         let pushed = frame.and_then(|frame| {
-            with alloc = storage.handle() { self.open.try_push(frame).map_err(|r| r.why) }
+            { let alloc = storage.handle(); self.open.try_push(frame).map_err(|r| r.why) }
         });
         if pushed.is_err() {
             self.root = Root::AllocFailed;

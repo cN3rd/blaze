@@ -111,7 +111,7 @@ pub fn prove_world_machine<'a>(
 
     // 1. Vacuity + falsifier-first gate across all three obligations.
     for (label, obl) in obligations {
-        if opts.check_vacuity && !(with alloc = alloc { check_vacuity(obl, opts.falsify_samples, opts.seed) }) {
+        if opts.check_vacuity && !({ check_vacuity(obl, opts.falsify_samples, opts.seed) }) {
             return ProveVerdict::Vacuous {
                 reason: format_scratch(
                     alloc,
@@ -123,7 +123,7 @@ pub fn prove_world_machine<'a>(
                 ),
             };
         }
-        let counterexample = with alloc = alloc { falsify_fn(obl, opts.falsify_samples, opts.seed) };
+        let counterexample = { falsify_fn(obl, opts.falsify_samples, opts.seed) };
         if let Some(ce) = counterexample {
             return ProveVerdict::Refuted(ce);
         }
@@ -140,7 +140,7 @@ pub fn prove_world_machine<'a>(
         }
     };
 
-    let base_ident = with alloc = alloc { sanitize_ident(spec.name.as_str()) };
+    let base_ident = { sanitize_ident(spec.name.as_str()) };
 
     // 3. Lower, prove, register, and axiom-audit all three obligations in the shared `KernelEnv`.
     let mut proved_names: [NameId; 3] = [NameId(0); 3];
@@ -476,7 +476,7 @@ mod tests {
         prop_fn.set_theorem(true);
 
         let spec = WorldMachineSpec {
-            name: with alloc = a { Guarded::from_str("bounded_counter") },
+            name: { let alloc = a; Guarded::from_str("bounded_counter") },
             init_holds_wf: init_fn,
             step_preserves_wf: step_fn,
             wf_implies_prop: prop_fn,

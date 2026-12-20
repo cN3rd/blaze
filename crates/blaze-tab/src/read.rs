@@ -293,7 +293,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                             }
                             self.at += 1;
                             let start = self.names.len();
-                            with alloc = *self.build.alloc() { self.names.push_str(key.as_str()) };
+                            { let alloc = *self.build.alloc(); self.names.push_str(key.as_str()) };
                             if let Some(frame) = self.frames.as_mut_slice().last_mut() {
                                 *frame = Frame::MapValue { key: start..self.names.len() };
                             }
@@ -341,7 +341,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                             self.charge_value()?;
                             self.at += 1;
                             self.build.start_map(0);
-                            with alloc = *self.build.alloc() { self.frames.push(Frame::TableRow { col_index: 0 }) };
+                            { let alloc = *self.build.alloc(); self.frames.push(Frame::TableRow { col_index: 0 }) };
                         }
                     }
                 }
@@ -468,7 +468,7 @@ impl<'t, 'a> Parser<'t, 'a> {
                 }
                 self.at += 1;
                 self.build.start_map(0);
-                with alloc = *self.build.alloc() { self.frames.push(Frame::Map { need_sep: false }) };
+                { let alloc = *self.build.alloc(); self.frames.push(Frame::Map { need_sep: false }) };
                 Ok(())
             }
             Some(b'[') => {
@@ -480,11 +480,11 @@ impl<'t, 'a> Parser<'t, 'a> {
                     if len > Limits::MOST_HEADER_BYTES {
                         return Err(self.err(inner_pos, What::TooLarge { len, most: Limits::MOST_HEADER_BYTES }));
                     }
-                    with alloc = *self.build.alloc() { self.open_table(inner_pos) }
+                    { let alloc = *self.build.alloc(); self.open_table(inner_pos) }
                 } else {
                     self.at += 1;
                     self.build.start_list(0);
-                    with alloc = *self.build.alloc() { self.frames.push(Frame::List { next_index: 0 }) };
+                    { let alloc = *self.build.alloc(); self.frames.push(Frame::List { next_index: 0 }) };
                     Ok(())
                 }
             }
@@ -1021,7 +1021,7 @@ impl<'t, 'a> Parser<'t, 'a> {
         if is_float {
             let raw = self.text.get(start..i).ok_or_else(|| self.err(start, What::Utf8))?;
             let parsed = if has_underscore {
-                with alloc = *self.build.alloc() {
+                { let alloc = *self.build.alloc();
                     let mut clean = cap::String::with_capacity(raw.len().min(4096));
                     for ch in raw.chars() {
                         if ch != '_' {

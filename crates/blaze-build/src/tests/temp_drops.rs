@@ -32,7 +32,7 @@ fn match_expr(b: &mut BodyBuf, value: ExprId, pat: blaze_typeck::PatId, hit: u12
     let w = b.pat(Pat::Wild);
     let (one, two) = (b.int(hit, None), b.int(miss, None));
     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture index") };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.arms.0.push(Arm { pat, guard: None, body: one });
         b.arms.0.push(Arm { pat: w, guard: None, body: two });
     }

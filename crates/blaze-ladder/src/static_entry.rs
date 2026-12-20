@@ -231,7 +231,7 @@ where
 {
     let first = value.allocs.first().ok_or(StaticRecordError::Empty)?;
     // Each allocation's offset in the datum, in order, each at its own alignment.
-    let mut starts = with alloc = alloc { guard(CapVec::with_capacity(value.allocs.len()), alloc) };
+    let mut starts = { guard(CapVec::with_capacity(value.allocs.len()), alloc) };
     let mut end = 0u64;
     let mut align = first.align;
     let too_large = |what| StaticRecordError::TooLarge { what };
@@ -240,7 +240,7 @@ where
             .and_then(|boundary| blaze_mem::align::checked_align_up_u64(end, boundary))
             .ok_or_else(|| too_large("value"))?;
         let start = u32::try_from(at).map_err(|_| too_large("value"))?;
-        with alloc = alloc { starts.0.push(start) };
+        { starts.0.push(start) };
         let size = u64::try_from(a.bytes.len()).map_err(|_| too_large("value"))?;
         end = at.checked_add(size).ok_or_else(|| too_large("value"))?;
         align = align.max(a.align);
@@ -248,14 +248,14 @@ where
     let len = u32::try_from(end).map_err(|_| too_large("value"))?;
     let len = usize::try_from(len).map_err(|_| too_large("value"))?;
     let mut d = Datum::new_in(place, align, alloc);
-    with alloc = alloc { d.bytes.resize(len, 0); }
+    { d.bytes.resize(len, 0); }
     for (a, &start) in value.allocs.iter().zip(starts.0.iter()) {
         let at = usize::try_from(start).map_err(|_| too_large("value"))?;
         let end = at.checked_add(a.bytes.len()).ok_or_else(|| too_large("value"))?;
         d.bytes.as_mut_slice().get_mut(at..end).ok_or_else(|| too_large("value"))?.copy_from_slice(&a.bytes);
     }
     let mut statics = guard(CapVec::new(), alloc);
-    let mut declared = with alloc = alloc {
+    let mut declared = {
         let mut rows = guard(CapVec::with_capacity(extra_declared.len()), alloc);
         rows.0.extend_from_iter(extra_declared.iter().map(|row| (row.tabled, DeclaredName::Borrowed(row.name))));
         rows
@@ -291,7 +291,7 @@ where
                         let target = if weak { d.weak_outside(cname) } else { d.outside(cname) };
                         (target, addend)
                     } else {
-                        with alloc = alloc { statics.0.push(k) };
+                        { statics.0.push(k) };
                         (d.target(Target { space: Space::Static, symbol: static_symbol(k) }), addend)
                     }
                 }
@@ -302,7 +302,7 @@ where
                     {
                         StaticFnTarget::Instance { tabled, name } => {
                             let symbol = fn_symbol_of_name(&name);
-                            with alloc = alloc { declared.0.push((tabled, DeclaredName::Target(name))) };
+                            { declared.0.push((tabled, DeclaredName::Target(name))) };
                             (d.target(Target { space: Space::Func, symbol }), addend)
                         }
                         StaticFnTarget::Foreign { symbol, weak } => {
@@ -318,7 +318,7 @@ where
                     (d.target(Target { space: Space::Vtable, symbol }), addend)
                 }
             };
-            with alloc = alloc { d.words.push(Word { at, target, addend }); }
+            { d.words.push(Word { at, target, addend }); }
         }
     }
     let sealed = d.seal().map_err(StaticRecordError::Datum)?;
@@ -341,7 +341,7 @@ where
         out.extend_from_slice_in(name);
     }
     put_statics(&statics.0, |bytes| out.extend_from_slice_in(bytes), alloc).map_err(too_large)?;
-    let mut carried = with alloc = alloc { guard(CapVec::from_slice(vtables), alloc) };
+    let mut carried = { guard(CapVec::from_slice(vtables), alloc) };
     let tables = canonical_vtables(&mut carried.0);
     out.extend_from_slice_in(&u32::try_from(tables.len()).map_err(|_| too_large("vtables"))?.to_le_bytes());
     for v in tables {
@@ -590,7 +590,7 @@ mod tests {
             assert_eq!(missing.map(|_| ()), Err(StaticRecordError::Fn { alloc: 0, at: 0 }));
             let target = |asked| {
                 assert_eq!(asked, key);
-                let name = with alloc = alloc { super::Covariant::new(CapVec::from_slice(&expected), alloc) };
+                let name = { super::Covariant::new(CapVec::from_slice(&expected), alloc) };
                 Ok(Some(StaticFnTarget::Instance { tabled: item, name }))
             };
             let made = crate::must_ok(if thread_local {
@@ -663,7 +663,7 @@ mod tests {
         assert_eq!(make_static_entry(&value, kind, alloc).map(|_| ()), Err(StaticRecordError::Vtable { alloc: 0, at: 0 }));
 
         let mut vd = blaze_code::datum::Datum::new_in(Place::ReadOnly, 3, alloc);
-        with alloc = alloc { vd.bytes.extend_from_slice(&[0; 24]); }
+        { vd.bytes.extend_from_slice(&[0; 24]); }
         let sealed = crate::must_ok(vd.seal(), "vtable datum seals");
         let mut vbytes = crate::guarded::OwnedVec::new_in(alloc);
         sealed.encode(&mut (&mut *vbytes, alloc));
@@ -681,7 +681,7 @@ mod tests {
         assert_eq!(view.datum.target(0), Target { space: Space::Vtable, symbol: vsym });
         let mut got_vtables = guard(CapVec::new(), alloc);
         let mut named = guard(CapVec::new(), alloc);
-        with alloc = alloc {
+        {
             crate::must_ok(super::each_vtable_datum(&made, |sym, bytes| {
                 got_vtables.0.push((sym, bytes));
                 Ok::<(), ()>(())

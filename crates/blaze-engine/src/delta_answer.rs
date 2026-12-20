@@ -365,13 +365,13 @@ impl DeltaRow {
         alloc: Alloc<'_>,
     ) -> Result<Self, DeltaCodecError> {
         row_counts(defines_in.len(), reads_in.len())?;
-        let mut defines = guard_column(with alloc = alloc { CapVec::try_from_slice(defines_in) }?, alloc);
+        let mut defines = guard_column({ CapVec::try_from_slice(defines_in) }?, alloc);
         defines.as_mut_slice().sort_unstable_by_key(|&(cell, _)| cell);
         if defines.as_slice().windows(2).any(|w| matches!(w, [a, b] if a.0 >= b.0)) {
             return Err(DeltaCodecError::UnsortedOrDuplicate { what: "row defines" });
         }
 
-        let reads = guard_column(with alloc = alloc { CapVec::try_from_slice(reads_in) }?, alloc);
+        let reads = guard_column({ CapVec::try_from_slice(reads_in) }?, alloc);
 
         let by_cell = build_read_index(reads.as_slice(), alloc)?;
         Ok(Self {
@@ -392,9 +392,9 @@ impl DeltaRow {
 
     /// Deep-clones this row using `alloc`.
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Result<Self, DeltaCodecError> {
-        let defines = guard_column(with alloc = alloc { CapVec::try_from_slice(self.defines.as_slice()) }?, alloc);
-        let reads = guard_column(with alloc = alloc { CapVec::try_from_slice(self.reads.as_slice()) }?, alloc);
-        let by_cell = with alloc = alloc { CapVec::try_from_slice(self.by_cell.as_slice()) }?;
+        let defines = guard_column({ CapVec::try_from_slice(self.defines.as_slice()) }?, alloc);
+        let reads = guard_column({ CapVec::try_from_slice(self.reads.as_slice()) }?, alloc);
+        let by_cell = { CapVec::try_from_slice(self.by_cell.as_slice()) }?;
         Ok(Self {
             name: self.name,
             key: self.key,
@@ -479,7 +479,7 @@ fn validate_read_index(reads: &[(CellId, ContentId)], order: &[u32]) -> Result<(
 fn build_read_index(reads: &[(CellId, ContentId)], alloc: Alloc<'_>) -> Result<CapVec<u32>, DeltaCodecError> {
     let count = wire_count(reads.len(), "row reads")?;
     let mut order = try_guarded_column::<u32>(reads.len(), alloc)?;
-    with alloc = alloc {
+    {
         for idx in 0..count {
             order.push(idx);
         }
@@ -657,22 +657,22 @@ impl DeltaRecord {
         let mut retired_row_ids = try_guarded_column::<Name>(capacity, alloc)?;
         for _ in 0..retired_count {
             let name = take_name(body, &mut cursor)?;
-            with alloc = alloc {
+            {
                 retired_row_ids.try_push(name).map_err(|r| r.why)?;
             }
         }
 
         let capacity = section_capacity::<DeltaRow>(body.len(), cursor, updated_count, DELTA_ROW_MIN_BYTES)?;
         let mut updated_rows = LinearGuard::new(
-            with alloc = alloc { CapVec::try_with_capacity(capacity) }?,
+            { CapVec::try_with_capacity(capacity) }?,
             |v: CapVec<DeltaRow>| v.drop_with_each(alloc, alloc),
         );
         for _ in 0..updated_count {
-            with alloc = alloc {
+            {
                 updated_rows.try_reserve(1)?;
             }
             let row = take_delta_row(body, &mut cursor, alloc)?;
-            with alloc = alloc {
+            {
                 updated_rows.push(row);
             }
         }
@@ -683,7 +683,7 @@ impl DeltaRecord {
             let cell = take_cell_id(body, &mut cursor)?;
             let digest = ContentId(take_array::<32>(body, &mut cursor)?);
             let moved = Serial(take_u64_le(body, &mut cursor)?);
-            with alloc = alloc {
+            {
                 cell_updates.try_push(DeltaCell { cell, digest, moved }).map_err(|r| r.why)?;
             }
         }
@@ -703,7 +703,7 @@ impl DeltaRecord {
             } else {
                 None
             };
-            with alloc = alloc {
+            {
                 reader_edits.try_push(DeltaReaderEdge { cell, reader, added, bloom }).map_err(|r| r.why)?;
             }
         }
@@ -718,7 +718,7 @@ impl DeltaRecord {
                 OWED_CELL_ACTIVE => Some(Serial(take_u64_le(body, &mut cursor)?)),
                 other => return Err(DeltaCodecError::InvalidOwedCellTag { tag: other }),
             };
-            with alloc = alloc {
+            {
                 owed_cell_edits.try_push(DeltaOwedCellEdit { cell, moved }).map_err(|r| r.why)?;
             }
         }
@@ -986,7 +986,7 @@ impl DeltaJournal {
         }
         self.validate_next_serial(fields.serial)?;
         validate_cell_history(self.deltas(), fields.cell_updates.as_slice())?;
-        with alloc = alloc {
+        {
             // A failed growth must unwind through the guard that owns the nested rows.
             self.deltas.try_reserve(1)?;
             self.deltas.push(LinearGuard::dismiss(guard));
@@ -1028,7 +1028,7 @@ impl DeltaJournal {
                     }),
                     |r: DeltaRecord| r.drop_with(alloc),
                 );
-                let encoded = guard_column(with alloc = alloc { record.encode()? }, alloc);
+                let encoded = guard_column({ record.encode()? }, alloc);
                 let digest = content_key(encoded.as_slice()).0.0;
                 record.0.record_digest = digest;
 
@@ -1037,7 +1037,7 @@ impl DeltaJournal {
                 };
                 let base_bytes_avoided = self.base_bytes.saturating_sub(delta_bytes_written);
 
-                with alloc = alloc {
+                {
                     self.deltas.try_reserve(1)?;
                     self.deltas.push(LinearGuard::dismiss(record));
                 }
@@ -1184,7 +1184,7 @@ impl<'b> DeltaOverlayIndex<'b> {
 
         for (seq, record) in deltas.iter().enumerate() {
             let delta = record.fields();
-            with alloc = alloc {
+            {
                 for &name in delta.retired_row_ids.as_slice() {
                     raw_rows.push((name, seq, RowOverride::Retired));
                 }
@@ -1212,7 +1212,7 @@ impl<'b> DeltaOverlayIndex<'b> {
             if let Some(last) = rows.as_mut_slice().last_mut().filter(|last| last.0 == name) {
                 last.1 = ov;
             } else {
-                with alloc = alloc {
+                {
                     rows.push((name, ov));
                 }
             }
@@ -1225,7 +1225,7 @@ impl<'b> DeltaOverlayIndex<'b> {
             if let Some(last) = cells.as_mut_slice().last_mut().filter(|last| last.cell == cell.cell) {
                 *last = cell;
             } else {
-                with alloc = alloc {
+                {
                     cells.push(cell);
                 }
             }
@@ -1252,7 +1252,7 @@ impl<'b> DeltaOverlayIndex<'b> {
             {
                 *last = edge;
             } else {
-                with alloc = alloc {
+                {
                     readers.push(edge);
                 }
             }
@@ -1267,7 +1267,7 @@ impl<'b> DeltaOverlayIndex<'b> {
             if let Some(last) = owed_cells.as_mut_slice().last_mut().filter(|last| last.cell == owed.cell) {
                 *last = owed;
             } else {
-                with alloc = alloc {
+                {
                     owed_cells.push(owed);
                 }
             }
@@ -1419,7 +1419,7 @@ impl<'b, L: LastAnswer<Task = Name, Cell = CellId>> DeltaAnswerView<'b, L> {
         for &(name, ov) in view.index.rows.as_slice() {
             let RowOverride::Updated { row, .. } = ov else { continue };
             if (row.flags.0 & Flags::INLINE) == 0 {
-                with alloc = alloc {
+                {
                     view.by_file.try_push((row.file, name)).map_err(|r| r.why)?;
                 }
             }
@@ -1875,7 +1875,7 @@ fn fold_chain_with_edit(
 
     let mut retired_row_ids = guard_column(CapVec::<Name>::new(), alloc);
     let mut updated_rows = LinearGuard::new(
-        with alloc = alloc { CapVec::new() },
+        { CapVec::new() },
         |v: CapVec<DeltaRow>| v.drop_with_each(alloc, alloc),
     );
 
@@ -1887,12 +1887,12 @@ fn fold_chain_with_edit(
         }
         match ov {
             RowOverride::Retired => {
-                with alloc = alloc {
+                {
                     retired_row_ids.try_push(name).map_err(|r| r.why)?;
                 }
             }
             RowOverride::Updated { row, .. } => {
-                with alloc = alloc {
+                {
                     updated_rows.try_reserve(1)?;
                     updated_rows.push(row.clone_in(alloc)?);
                 }
@@ -1903,7 +1903,7 @@ fn fold_chain_with_edit(
     let mut cell_updates = guard_column(CapVec::<DeltaCell>::new(), alloc);
     for &cell in existing_index.cells.as_slice() {
         if incoming_guard.cell_updates.as_slice().binary_search_by_key(&cell.cell, |c| c.cell).is_err() {
-            with alloc = alloc {
+            {
                 cell_updates.try_push(cell).map_err(|r| r.why)?;
             }
         }
@@ -1912,10 +1912,10 @@ fn fold_chain_with_edit(
     let mut reader_edits = guard_column(CapVec::<DeltaReaderEdge>::new(), alloc);
     let mut inferred = try_guarded_column(0, alloc)?;
     missing_reader_edges(incoming_guard.updated_rows.as_slice(), incoming_guard.reader_edits.as_slice(), |edge| {
-        with alloc = alloc { inferred.try_push(edge).map_err(|r| r.why) }
+        { inferred.try_push(edge).map_err(|r| r.why) }
     })?;
     if !inferred.is_empty() {
-        with alloc = alloc { incoming_guard.reader_edits.try_extend_from_slice(inferred.as_slice())?; }
+        { incoming_guard.reader_edits.try_extend_from_slice(inferred.as_slice())?; }
         incoming_guard.reader_edits.as_mut_slice().sort_unstable_by_key(|e| (e.cell, e.reader));
     }
     for edge in existing_index.readers.as_slice() {
@@ -1932,7 +1932,7 @@ fn fold_chain_with_edit(
                 edge.added = false;
                 edge.bloom = None;
             }
-            with alloc = alloc {
+            {
                 reader_edits.try_push(edge).map_err(|r| r.why)?;
             }
         }
@@ -1946,13 +1946,13 @@ fn fold_chain_with_edit(
             .binary_search_by_key(&owed.cell, |e| e.cell)
             .is_err()
         {
-            with alloc = alloc {
+            {
                 owed_cell_edits.try_push(owed).map_err(|r| r.why)?;
             }
         }
     }
 
-    with alloc = alloc {
+    {
         retired_row_ids.try_extend_from_slice(incoming_guard.retired_row_ids.as_slice())?;
         cell_updates.try_extend_from_slice(incoming_guard.cell_updates.as_slice())?;
         reader_edits.try_extend_from_slice(incoming_guard.reader_edits.as_slice())?;
@@ -2002,8 +2002,8 @@ fn sort_delta_rows_by_name(rows: &mut CapVec<DeltaRow>, alloc: Alloc<'_>) -> Res
     }
     let mut order = try_guarded_column::<(Name, usize)>(len, alloc)?;
     // Pop into staging in reverse order. Record each slot as it is created.
-    let mut staging: CapVec<Option<DeltaRow>> = with alloc = alloc { CapVec::try_with_capacity(len) }?;
-    with alloc = alloc {
+    let mut staging: CapVec<Option<DeltaRow>> = { CapVec::try_with_capacity(len) }?;
+    {
         while let Some(row) = rows.pop() {
             order.push((row.name, staging.len()));
             staging.push(Some(row));
@@ -2013,7 +2013,7 @@ fn sort_delta_rows_by_name(rows: &mut CapVec<DeltaRow>, alloc: Alloc<'_>) -> Res
     for &(_, src_idx) in order.as_slice() {
         if let Some(slot) = staging.get_mut_at(src_idx) {
             if let Some(row) = take_option(slot) {
-                with alloc = alloc {
+                {
                     rows.push(row);
                 }
             }
@@ -2302,7 +2302,7 @@ fn take_delta_row(bytes: &[u8], cursor: &mut usize, alloc: Alloc<'_>) -> Result<
     for _ in 0..defines_len {
         let cell = Cell(take_array::<16>(bytes, cursor)?);
         let digest = ContentId(take_array::<32>(bytes, cursor)?);
-        with alloc = alloc {
+        {
             defines.try_push((cell, digest)).map_err(|r| r.why)?;
         }
     }
@@ -2315,7 +2315,7 @@ fn take_delta_row(bytes: &[u8], cursor: &mut usize, alloc: Alloc<'_>) -> Result<
     for _ in 0..reads_len {
         let cell_id = take_cell_id(bytes, cursor)?;
         let seen = ContentId(take_array::<32>(bytes, cursor)?);
-        with alloc = alloc {
+        {
             reads.try_push((cell_id, seen)).map_err(|r| r.why)?;
         }
     }
@@ -2374,7 +2374,7 @@ mod tests {
             let mut bytes = try_guarded_column::<u8>(CELL_ID_BYTES, alloc).require("cell bytes");
             let of = Name::new(kind, ContentId([0x5a; 32]));
             let id = CellId { of, cell: test_cell(17) };
-            with alloc = alloc { put_cell_id(&mut bytes, &id); }
+            { put_cell_id(&mut bytes, &id); }
             assert_eq!(bytes.as_slice()[0], kind.wire_byte());
             assert_eq!(&bytes.as_slice()[1..NAME_BYTES], &of.subject.0);
             assert_eq!(&bytes.as_slice()[NAME_BYTES..], &id.cell.0);
@@ -2454,7 +2454,7 @@ mod tests {
         );
         let name = test_name("base_row", 0);
         let mut edit = DeltaEdit::new(Serial(11));
-        with alloc = alloc { edit.retired_row_ids.push(name); }
+        { edit.retired_row_ids.push(name); }
         match journal.commit_delta(edit, alloc) {
             Ok(out) => out.drop_with(alloc),
             Err(error) => panic!("commit failed: {error}"),
@@ -2493,7 +2493,7 @@ mod tests {
         let mut edit = DeltaEdit::new(Serial(11));
         let row = DeltaRow::build(name, Key::default(), ABSENT, Serial(11), Phase::new(Stage::Bodies, 0),
             test_file(0), ContentId([2; 32]), Flags(Flags::UNMADE | Flags::OWED), 0, &[], &[], alloc)?;
-        with alloc = alloc { edit.updated_rows.push(row); }
+        { edit.updated_rows.push(row); }
         journal.commit_delta(edit, alloc)?.drop_with(alloc);
         let view = LinearGuard::new(journal.view(&base, alloc)?, |v: DeltaAnswerView<'_, Answer<'_>>| v.drop_with(alloc));
         assert_eq!(view.refusal(), None);
@@ -2606,7 +2606,7 @@ mod tests {
                 Ok(r) => r,
                 Err(err) => panic!("build delta row failed: {err}"),
             };
-            with alloc = alloc {
+            {
                 edit.updated_rows.push(row);
                 edit.cell_updates.push(DeltaCell {
                     cell: CellId { of: name, cell },
@@ -2618,7 +2618,7 @@ mod tests {
         for &idx in &retired_ids {
             let name = test_name("base_row", idx);
             let cell = test_cell(idx);
-            with alloc = alloc {
+            {
                 edit.retired_row_ids.push(name);
                 edit.cell_updates.push(DeltaCell {
                     cell: CellId { of: name, cell },
@@ -2664,7 +2664,7 @@ mod tests {
         assert_eq!(decoded.fields().delta_depth, 1);
         assert_eq!(decoded.fields().updated_rows.len(), 3);
         assert_eq!(decoded.fields().retired_row_ids.len(), 2);
-        let result = with alloc = alloc { decoded.encode() };
+        let result = { decoded.encode() };
         let reencoded = match result {
             Ok(bytes) => guard_column(bytes, alloc),
             Err(err) => panic!("re-encode canonical BED8 failed: {err}"),
@@ -2706,7 +2706,7 @@ mod tests {
 
             for &idx in &updated_ids {
                 let name = test_name("base_row", idx);
-                let members = guard_column(with alloc = alloc { view.file_tasks(test_file(idx % 64)) }.require("file members"), alloc);
+                let members = guard_column({ view.file_tasks(test_file(idx % 64)) }.require("file members"), alloc);
                 assert!(members.as_slice() == [name]);
                 let got = view.row(name).require("row lookup").require("updated row present");
                 assert_eq!(got.serial, Serial(11));
@@ -2720,7 +2720,7 @@ mod tests {
 
             for &idx in &retired_ids {
                 let name = test_name("base_row", idx);
-                let members = guard_column(with alloc = alloc { view.file_tasks(test_file(idx % 64)) }.require("file members"), alloc);
+                let members = guard_column({ view.file_tasks(test_file(idx % 64)) }.require("file members"), alloc);
                 assert!(members.is_empty());
                 assert_eq!(view.row(name).require("retired lookup"), None);
                 assert_eq!(view.stands(name), None);
@@ -2763,7 +2763,7 @@ mod tests {
                 Ok(r) => r,
                 Err(err) => panic!("build chain row failed: {err}"),
             };
-            with alloc = alloc {
+            {
                 step_edit.updated_rows.push(row);
                 step_edit.cell_updates.push(DeltaCell {
                     cell: CellId { of: name, cell },
@@ -2784,7 +2784,7 @@ mod tests {
         // A stale edit must not erase a newer cell movement during compaction.
         let tip = journal.head_digest();
         let mut stale = DeltaEdit::new(Serial(19));
-        with alloc = alloc {
+        {
             stale.cell_updates.push(DeltaCell {
                 cell: CellId { of: test_name("base_row", 10), cell: test_cell(10) },
                 digest: ABSENT,
@@ -2822,7 +2822,7 @@ mod tests {
             Ok(r) => r,
             Err(err) => panic!("build ninth row failed: {err}"),
         };
-        with alloc = alloc {
+        {
             ninth.updated_rows.push(ninth_row);
             ninth.cell_updates.push(DeltaCell {
                 cell: CellId { of: ninth_name, cell: ninth_cell },

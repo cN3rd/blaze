@@ -267,7 +267,7 @@ impl<'a> DropWith<Alloc<'a>> for FrameError {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -464,7 +464,7 @@ impl<'a> DropWith<Alloc<'a>> for ColumnData {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -495,7 +495,7 @@ impl<'a> DropWith<Alloc<'a>> for Column {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -685,7 +685,7 @@ impl<'a> DropWith<Alloc<'a>> for DataFrame {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -775,7 +775,7 @@ impl<'a> DropWith<Alloc<'a>> for ExprNode {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -806,7 +806,7 @@ impl<'a> DropWith<Alloc<'a>> for AggSpec {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -916,7 +916,7 @@ impl<'a> DropWith<Alloc<'a>> for PlanOp {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -1407,7 +1407,7 @@ impl<'a> DropWith<Alloc<'a>> for LogicalPlan {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -1475,7 +1475,7 @@ impl<'a> DropWith<Alloc<'a>> for OptimizedPlan {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -2555,7 +2555,7 @@ impl<'a> DropWith<Alloc<'a>> for ExecResult {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -3330,7 +3330,7 @@ mod tests {
     fn causal_projection_and_predicate_pushdown_across_join() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let left_df = build_wide_left_frame(64);
             let right_df = build_right_dim_frame();
             let tables = [("left", &left_df), ("right", &right_df)];
@@ -3407,7 +3407,7 @@ mod tests {
     fn opaque_predicate_barrier_is_never_pushed_past_join_or_limit() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let left_df = build_wide_left_frame(32);
             let right_df = build_right_dim_frame();
             let tables = [("left", &left_df), ("right", &right_df)];
@@ -3460,7 +3460,7 @@ mod tests {
     fn filter_fusion_and_constant_false_elimination() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let df = build_wide_left_frame(20);
             let tables = [("t", &df)];
 
@@ -3516,7 +3516,7 @@ mod tests {
     fn group_agg_sort_limit_and_tab_render() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut df = DataFrame::new();
             df.add_str_col("phase", &["lto", "lto", "link", "link", "link", "front"])
                 .expect("phase");

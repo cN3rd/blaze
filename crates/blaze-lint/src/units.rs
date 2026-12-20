@@ -201,7 +201,7 @@ impl<'a> Units<'a> {
     /// each `end` one past its last descendant).
     pub fn plan(items: &[Item], len: usize, alloc: Alloc<'a>) -> Result<Units<'a>, LintError> {
         let Ok(len) = u32::try_from(len) else { return Err(LintError::TooLong { len }) };
-        with alloc = alloc {
+        {
             let mut units = Self::try_with_capacity(items.len())?;
             // Unit 0 walks the top-level entries; unit `i + 1` the entries from `i + 1` to its
             // `end`, stepping over each child's descendants. Every entry is visited once as a
@@ -236,7 +236,7 @@ impl<'a> Units<'a> {
     pub fn plan_zir(view: ZirView<'_>, alloc: Alloc<'a>) -> Result<Self, LintError> {
         let tree = view.item_bp_tree();
         let len = crate::index(tree.len());
-        with alloc = alloc {
+        {
             let mut units = Self::try_with_capacity(len)?;
             for unit in 0..=len {
                 let range = zir_unit_span(view, unit)?;
@@ -349,7 +349,7 @@ pub fn own_text<'b>(plan: UnitPlan, holes: &[Span], text: &str, alloc: Alloc<'b>
         .and_then(|marks| (whole.len() - cut).checked_add(marks))
         .ok_or(LintError::TooMany)?;
     count(size)?;
-    with alloc = alloc {
+    {
         let mut result = LintOutput::keep(UnitText { text: String::new(), holes: Vec::new() }, alloc);
         let UnitText { text: own, holes: marks } = result.columns_mut();
         own.try_reserve(size)?;
@@ -437,7 +437,7 @@ impl<'a> Units<'a> {
         if root.base != 0 || crate::index(root.end) != text.len() {
             return Err(LintError::BadZirUnit { unit: 0 });
         }
-        with alloc = alloc {
+        {
             scratch.clear();
             scratch.try_resize(self.list.len(), file)?;
         }
@@ -463,7 +463,7 @@ impl<'a> Units<'a> {
                     unit.scope = unit.scope.with_module_bindings(bound, at != 0);
                 }
                 let tokens = ZirTokens::new(view, at, plan.base)?;
-                let mut done = with alloc = alloc {
+                let mut done = {
                     run_with_zir(rules, &unit, &mut pass_scratch, out, tokens)?
                 };
                 crate::finish_scratch(rules, &unit, &variants, plan.base, out, &mut done)?;
@@ -529,7 +529,7 @@ mod tests {
             let linted = units.lint_all(&RuleSet::ALL, text, file, alloc, &mut out, &mut scratch, |_| {});
             assert_eq!(linted, Err(LintError::BadZirUnit { unit: 0 }));
         }
-        with alloc = alloc { scratch.free(); }
+        { scratch.free(); }
         assert!(matches!(units.own(1, "x", alloc), Err(LintError::BadZirUnit { unit: 1 })));
     }
 
@@ -547,7 +547,7 @@ mod tests {
         let mut scratch = Vec::new();
         let file = Scope::file(TestBits::NONE, false, false);
         let linted = units.lint_all_zir(&RuleSet::ALL, view, file, alloc, &mut out, &mut scratch, |_| {});
-        with alloc = alloc { scratch.free(); }
+        { scratch.free(); }
         let Err(LintError::BadZirUtf8 { unit: 2, cause }) = linted else {
             panic!("expected invalid source in the second item");
         };
@@ -569,7 +569,7 @@ mod tests {
         let mut scratch = Vec::new();
         let file = Scope::file(TestBits::NONE, false, false);
         let linted = units.lint_all_zir(&RuleSet::ALL, view, file, alloc, &mut out, &mut scratch, |_| {});
-        with alloc = alloc { scratch.free(); }
+        { scratch.free(); }
         assert_eq!(linted, Err(LintError::BadZirUnit { unit: 0 }));
     }
 

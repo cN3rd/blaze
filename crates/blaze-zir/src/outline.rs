@@ -109,7 +109,7 @@ impl<'a> Outline<'a> {
     /// Parse each deferred body directly from its recorded token words. File lexing and
     /// top-level parsing are already complete, and the original outline stays immutable.
     pub fn errors_with_bodies<'b>(self, alloc: Alloc<'b>) -> OutlineErrors<'b> {
-        with alloc = alloc { self.collect_errors() }
+        { self.collect_errors() }
     }
 
     fn collect_errors<'b>(self, alloc: Alloc<'b>) -> OutlineErrors<'b> {
@@ -576,13 +576,13 @@ pub fn outline_with(
 pub fn outline_auto_extensions(
     text: &str, edition: Edition, bodies: Bodies, alloc: Alloc<'_>,
 ) -> Result<ZirFile, ParseError> {
-    with alloc = alloc { OutlineScratch::new_in(alloc).outline_auto_extensions(text, edition, bodies) }
+    { OutlineScratch::new_in(alloc).outline_auto_extensions(text, edition, bodies) }
 }
 
 pub fn outline_with_extensions(
     text: &str, edition: Edition, bodies: Bodies, extensions: Extensions, alloc: Alloc<'_>,
 ) -> Result<ZirFile, ParseError> {
-    with alloc = alloc { OutlineScratch::new_in(alloc).outline_with_extensions(text, edition, bodies, extensions) }
+    { OutlineScratch::new_in(alloc).outline_with_extensions(text, edition, bodies, extensions) }
 }
 
 impl OutlineScratch<'_> {
@@ -790,15 +790,15 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let text = "pub(pkg) struct S;";
         let lexed = parser::LexedStr::new(Edition::CURRENT, text);
-        let (_, ranges) = with alloc = alloc { body::input_columns(&lexed, Edition::CURRENT) };
-        let base = guard(with alloc = alloc { outline(text, Edition::CURRENT) }
+        let (_, ranges) = { body::input_columns(&lexed, Edition::CURRENT) };
+        let base = guard({ outline(text, Edition::CURRENT) }
             .map_err(|_| "plain outline")?, alloc);
         for (start, package) in [(2, true), (3, false)] {
             let mut input = lexed.to_input(Edition::CURRENT);
             input.mark_extensions(start, Extensions::ALL_BLAZE);
             let words = input.words();
             let unpadded = words.get(..ranges.len()).ok_or("short input")?;
-            let file = guard(with alloc = alloc {
+            let file = guard({
                 outline_tokens(text, unpadded, base.view().token_ranges, Edition::CURRENT, Extensions::NONE)
             }.map_err(|_| "marked outline")?, alloc);
             let outline = file.view().outline();
@@ -821,7 +821,7 @@ mod tests {
             macro_rules! make { () => {} }\nmake!();\ntrait Alias = Sized;\n\
             mod children { pub(in crate::children) fn member() {} }";
         let alloc = blaze_own::testing::heap().alloc();
-        let file = with alloc = alloc {
+        let file = {
             let source = outline(text, Edition::CURRENT)
                 .map_err(|err| std::format!("source outline: {err:?}"))?;
             guard(source, alloc)
@@ -858,7 +858,7 @@ mod tests {
         assert!(matches!(member.visibility(), WrittenVis::In(path) if path.of(text) == "crate::children"));
         assert!(roots.next().is_none());
 
-        let replay = with alloc = alloc {
+        let replay = {
             let result = outline_tokens(text, view.raw_tokens, view.token_ranges, view.edition, view.extensions);
             guard(result.map_err(|err| std::format!("token outline: {err:?}"))?, alloc)
         };

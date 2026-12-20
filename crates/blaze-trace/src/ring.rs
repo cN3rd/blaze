@@ -197,7 +197,7 @@ impl<A: Allocator> Lines<A> {
         let mut cells = Lines { lines: Vec::new(), alloc };
         if count <= most.min((usize::MAX >> 1) / size_of::<Line>()) {
             let erased = Erased::new(&cells.alloc);
-            with alloc = erased.handle() {
+            { let alloc = erased.handle();
                 cells.lines.reserve_exact(count);
                 for _ in 0..count {
                     cells.lines.push(Line::new());
@@ -590,7 +590,7 @@ impl<A: Allocator, const W: usize> Emitter<A, W> {
         let cells = Lines::new_in(lanes * Ring::<W>::words(len) / LINE, alloc);
         let mut emitter = Emitter { cells, states: Vec::new(), len };
         let erased = Erased::new(&emitter.cells.alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             emitter.states.reserve_exact(lanes);
             for _ in 0..lanes {
                 emitter.states.push(AtomicU64::new(FREE));

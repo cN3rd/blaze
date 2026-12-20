@@ -46,7 +46,7 @@ fn clean(
     let said = io
         .script(|host| {
             let text = core::str::from_utf8(&host.out[before..]).expect("text");
-            with alloc = alloc {
+            {
                 crate::guarded::guard(blaze_own::cap::String::from_str(text), alloc)
             }
         })
@@ -464,7 +464,7 @@ fn clean_after_a_watch_removes_its_cookies() {
 fn clean_all_removes_only_the_tables_folders() {
     let alloc = blaze_own::testing::heap().alloc();
     let planted = ["h/.blaze/mine/notes", H_RUN_OTHER_X.as_str(), "h/.blaze/test/keep/x", "h/.blaze/sdk-answers-old/x", "h/.blaze/notes.txt"];
-    let files = with alloc = alloc {
+    let files = {
         let mut files = Scratch::new();
         for (path, text) in [("ws/src/lib.rs", "fn f() {}\n"), (H_STORE_TAG.as_str(), TAG), (OWN_HEAD, "head")] {
             files.push((guard(String::from_str(path), alloc), text));
@@ -477,7 +477,7 @@ fn clean_all_removes_only_the_tables_folders() {
         }
         files
     };
-    let pairs = with alloc = alloc {
+    let pairs = {
         let mut pairs = Scratch::with_capacity(files.len());
         for (path, text) in files.iter() {
             pairs.push((path.0.as_str(), *text));

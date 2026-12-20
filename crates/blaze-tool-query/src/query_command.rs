@@ -788,7 +788,7 @@ fn read_script_file(
 
 fn login_fix(cx: &Cx, out: &Out, caps: Caps, alloc: Alloc<'_>) -> Result<Status, CliError> {
     let mut rendered = blaze_tool_rt::guarded::guard(blaze_own::cap::String::new(), alloc);
-    with alloc = alloc {
+    {
         frame::message(
             &mut rendered.0,
             Severity::Error,
@@ -905,12 +905,12 @@ fn command_with_transport_and_stdin(
     let mut raw_expr = guard(CapString::new(), alloc);
     let expr = match (inline_expr, file_opt) {
         (Some("-"), None) | (None, Some("-")) | (None, None) => {
-            with alloc = alloc { stdin.read(&mut raw_expr.0)?; }
+            { stdin.read(&mut raw_expr.0)?; }
             raw_expr.0.as_str()
         }
         (Some(expr), None) => expr,
         (None, Some(path)) => {
-            with alloc = alloc { read_script_file(cx, fs, path, &token, frame, &mut raw_expr.0)?; }
+            { read_script_file(cx, fs, path, &token, frame, &mut raw_expr.0)?; }
             raw_expr.0.as_str()
         }
         (Some(_), Some(_)) => {
@@ -954,7 +954,7 @@ fn command_with_transport_and_stdin(
     };
 
     if reply.status != 200 {
-        let rendered = with alloc = alloc {
+        let rendered = {
             format_http_error(reply.status, reply.body.as_slice(), org, &request.token)
         };
         out.line(cx, rendered.0.as_str())?;

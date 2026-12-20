@@ -567,7 +567,7 @@ impl Bpg2Profile {
         alloc: Alloc<'a>,
     ) -> Result<LinearGuard<Self, impl FnOnce(Self) + 'a>, Bpg2Error> {
         let mut profile = LinearGuard::new(Self::empty(), move |p| p.drop_with(alloc));
-        with alloc = alloc {
+        {
             // Packed rows can fit the input slice while their aligned tables
             // exceed isize::MAX or the allocation budget.
             profile.branches.try_reserve_exact(branches).map_err(Bpg2Error::Allocation)?;
@@ -589,7 +589,7 @@ impl Bpg2Profile {
         let Ok(mut profile) = Self::guarded(raw_branches.len(), raw_values.len(), alloc) else {
             return Self::empty();
         };
-        with alloc = alloc {
+        {
             profile.branches.extend_from_slice(raw_branches);
             profile.values.extend_from_slice(raw_values);
         }
@@ -669,7 +669,7 @@ impl Bpg2Profile {
         let Ok(mut merged) = Self::guarded(branches, values, alloc) else {
             return Self::empty();
         };
-        with alloc = alloc {
+        {
             for e in self.branches.iter() {
                 let taken: u64 = decay(e.taken);
                 let not_taken: u64 = decay(e.not_taken);
@@ -785,7 +785,7 @@ impl Bpg2Profile {
         }
 
         let mut profile = Self::guarded(n_br, n_val, alloc)?;
-        with alloc = alloc {
+        {
             // The checked record_len above bounds every row end by payload_len.
             let mut cur: usize = BPG2_HEADER_BYTES;
             for row in 0..n_br {
@@ -974,7 +974,7 @@ mod tests {
         let value = ValueProfileEntry { body, param_idx: 0, hot_value: 2, hits: 1, total: 1 };
         // Bypass new_in's sort and coalescing to exercise key checks after digest validation.
         let mut raw = Bpg2Profile::guarded(2, 2, alloc).map_err(|_| "profile allocation failed")?;
-        with alloc = alloc {
+        {
             raw.branches.extend_from_slice(&[branch, branch]);
             raw.values.extend_from_slice(&[value, ValueProfileEntry { hot_value: 1, ..value }]);
         }

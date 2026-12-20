@@ -1298,7 +1298,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
             let input = graph.input(0, Shape::d2(3, 5), ScalarTy::F32, policy);
@@ -1345,7 +1345,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut graph = ComputeGraph::new();
             let input = graph.input(0, Shape::d2(2, 3), ScalarTy::F32, NumericPolicy::STRICT);
             let mut src = String::new();
@@ -1377,7 +1377,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
             let input = graph.input(0, Shape::d2(1, u32::MAX), ScalarTy::F32, policy);
@@ -1413,7 +1413,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
             let a = graph.input(0, Shape::d2(2, 17), ScalarTy::F32, policy);

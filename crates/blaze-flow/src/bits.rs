@@ -1465,7 +1465,7 @@ mod tests {
         const N_BLOCKS: usize = 4_000;
         const N_COLS: usize = 10_000;
         let mut b = FlowBuilder::new_in(1, 0, alloc);
-        let bbs = with alloc = blaze_own::Alloc::of(&arena) {
+        let bbs = { let alloc = blaze_own::Alloc::of(&arena);
             let mut blocks = crate::guarded(blaze_own::cap::Vec::with_capacity(N_BLOCKS));
             for _ in 0..N_BLOCKS {
                 blocks.push(b.block());

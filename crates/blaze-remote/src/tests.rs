@@ -950,9 +950,9 @@ fn rlnc_iblt_bundle_is_pulled_whole_and_checked_once() {
     let mut batch = Vec::new_in(alloc);
     blaze_cas::iblt::encode_batch(&[fabricated], &mut batch).expect("well-formed forged IBLT batch");
     let mut frame = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<u8>::new(), |v| {
-        with alloc = alloc { v.free() }
+        { v.free() }
     });
-    crate::bundle_sketch::encode_frame(&batch, |chunk| with alloc = alloc { frame.try_extend_from_slice(chunk) })
+    crate::bundle_sketch::encode_frame(&batch, |chunk| { frame.try_extend_from_slice(chunk) })
         .expect("well-formed forged RLNC frame");
     let original = {
         let mut store = store.borrow_mut();
@@ -1475,7 +1475,7 @@ fn a_remote_action_is_byte_identical_to_a_local_one() {
         records.insert(rref(1, n), payload);
     }
     fn run_task<'a>(inputs: &exec::Inputs<'_, 'a>, out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'a>) -> Result<(), exec::TaskError> {
-        with alloc = alloc {
+        {
             for n in 0..3u8 {
                 let bytes = inputs.read(rref(1, n)).map_err(exec::TaskError::Denied)?;
                 out.try_extend_from_slice(bytes).map_err(exec::TaskError::Allocate)?;

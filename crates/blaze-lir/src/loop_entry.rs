@@ -198,7 +198,7 @@ pub struct OsrPlan<'a> {
 
 impl Drop for OsrPlan<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.headers.clear_and_free();
             self.live.clear_and_free();
         }
@@ -299,10 +299,10 @@ impl HeaderKeys<'_> {
             let desc = OsrHeaderDesc { header: Block(block), live_start: total, live_len };
             write(&mut self.counts, h, Some(index(total)?))?;
             total = total.checked_add(live_len).ok_or(LoopEntryError::TooLarge)?;
-            with alloc = plan.alloc { plan.headers.push(desc); }
+            { let alloc = plan.alloc; plan.headers.push(desc); }
         }
         let len = index(total)?;
-        with alloc = plan.alloc { plan.live.resize(len, LiveKey(0)); }
+        { let alloc = plan.alloc; plan.live.resize(len, LiveKey(0)); }
         // Walks visit keys in ascending order and stamp each block once per
         // key. Stable scatter therefore produces strictly increasing rows.
         for &(h, key) in self.pairs.iter() {
@@ -549,7 +549,7 @@ impl<'a> Buckets<'a> {
             *cursor = cursor.checked_sub(1).ok_or(LoopEntryError::TooLarge)?;
             write(&mut self.data, *cursor, block)?;
         }
-        with alloc = self.pairs.1 { self.pairs.0.clear_and_free() }
+        { let alloc = self.pairs.1; self.pairs.0.clear_and_free() }
         Ok(())
     }
 

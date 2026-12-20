@@ -226,13 +226,13 @@ const MAX_INITIAL_CAPACITY: usize = 4096;
 fn scratch_capacity<'a, T>(capacity: usize, alloc: Alloc<'a>) -> Scratch<'a, T> {
     // Manifest and lock lengths are hints. Grow beyond the initial reservation
     // only as entries are inserted.
-    with alloc = alloc {
+    {
         Scratch { values: CapVec::with_capacity(capacity.min(MAX_INITIAL_CAPACITY)), alloc }
     }
 }
 
 fn try_scratch_capacity<'a, T>(capacity: usize, alloc: Alloc<'a>) -> Result<Scratch<'a, T>, blaze_own::AllocFailure> {
-    with alloc = alloc {
+    {
         Ok(Scratch { values: CapVec::try_with_capacity(capacity)?, alloc })
     }
 }
@@ -309,7 +309,7 @@ impl<'a, T> Scratch<'a, T> {
 
     /// Append a value with the column's own grant.
     pub fn push(&mut self, value: T) {
-        with alloc = self.alloc { self.values_mut().push(value); }
+        { let alloc = self.alloc; self.values_mut().push(value); }
     }
 
     /// Drop all values while retaining the column's capacity.
@@ -330,18 +330,18 @@ impl<'a, T> Scratch<'a, T> {
     where
         T: Clone,
     {
-        with alloc = self.alloc { self.values_mut().resize(len, value); }
+        { let alloc = self.alloc; self.values_mut().resize(len, value); }
     }
 
     fn extend_from_iter(&mut self, values: impl IntoIterator<Item = T>) {
-        with alloc = self.alloc { self.values_mut().extend_from_iter(values); }
+        { let alloc = self.alloc; self.values_mut().extend_from_iter(values); }
     }
 
     fn extend_from_slice(&mut self, values: &[T])
     where
         T: Clone,
     {
-        with alloc = self.alloc { self.values_mut().extend_from_slice(values); }
+        { let alloc = self.alloc; self.values_mut().extend_from_slice(values); }
     }
 
     /// Keep the first value of each consecutive run of equal values.
@@ -648,7 +648,7 @@ pub(crate) fn cycle(units: &[Unit<'_>], alloc: Alloc<'_>) -> Result<Option<UnitI
         Done,
     }
     let mut visits = try_scratch_capacity(units.len(), alloc)?;
-    with alloc = alloc {
+    {
         visits.values_mut().try_resize(units.len(), Cell::new(Visit::Unseen))?;
     }
     let mut stack = scratch(alloc);
@@ -657,7 +657,7 @@ pub(crate) fn cycle(units: &[Unit<'_>], alloc: Alloc<'_>) -> Result<Option<UnitI
             continue;
         }
         root.set(Visit::Active);
-        with alloc = alloc {
+        {
             stack.values_mut().try_push((root, unit.deps.iter(), unit.build_script)).map_err(|refused| refused.why)?;
         }
         while let Some((visit, deps, script)) = stack.as_mut_slice().last_mut() {
@@ -677,7 +677,7 @@ pub(crate) fn cycle(units: &[Unit<'_>], alloc: Alloc<'_>) -> Result<Option<UnitI
                 Visit::Done => {}
                 Visit::Unseen => {
                     state.set(Visit::Active);
-                    with alloc = alloc {
+                    {
                         stack.values_mut().try_push((state, unit.deps.iter(), unit.build_script)).map_err(|refused| refused.why)?;
                     }
                 }

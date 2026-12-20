@@ -188,7 +188,7 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
         if live_gens.contains_key(&g.id) {
             live_generations_count = live_generations_count.saturating_add(1);
         } else {
-            with alloc = handle { dead_generations.try_push(g.id)?; }
+            { let alloc = handle; dead_generations.try_push(g.id)?; }
         }
     }
 
@@ -199,7 +199,7 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
         if live_apps.contains_key(&app_hash) {
             live_apps_count = live_apps_count.saturating_add(1);
         } else {
-            with alloc = handle { dead_apps.try_push(app_hash)?; }
+            { let alloc = handle; dead_apps.try_push(app_hash)?; }
         }
     }
     dead_apps.as_mut_slice().sort_unstable();
@@ -211,7 +211,7 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
         if live_records.contains_key(&rec_hash) {
             live_records_count = live_records_count.saturating_add(1);
         } else {
-            with alloc = handle { dead_records.try_push(rec_hash)?; }
+            { let alloc = handle; dead_records.try_push(rec_hash)?; }
             reclaimable_bytes = reclaimable_bytes.saturating_add(u64::from(byte_len));
         }
     }
@@ -320,7 +320,7 @@ pub fn apply_reclaim_plan<'id, A: Allocator>(
     let handle = erased.handle();
     let brand = alloc;
     let prepared = LinearGuard::new(
-        with alloc = handle {
+        { let alloc = handle;
             registry.prepare_page_reclaim(
                 brand,
                 plan.dead_apps.as_slice(),
@@ -331,13 +331,13 @@ pub fn apply_reclaim_plan<'id, A: Allocator>(
     );
 
     // 5. Remove dead generations (fails with zero mutation on OOM; `prepared` drops cleanly).
-    let reclaimed_generations = with alloc = handle {
+    let reclaimed_generations = { let alloc = handle;
         log.remove_dead_generations(brand, plan.dead_generations.as_slice())?
     };
 
     // 6. Infallible commit of dead app removal + pre-built compacted page slabs.
     let reclaimed_apps = registry.remove_dead_apps(brand, plan.dead_apps.as_slice());
-    let (reclaimed_records, reclaimed_bytes) = with alloc = handle {
+    let (reclaimed_records, reclaimed_bytes) = { let alloc = handle;
         registry.commit_page_reclaim(LinearGuard::dismiss(prepared))
     };
 

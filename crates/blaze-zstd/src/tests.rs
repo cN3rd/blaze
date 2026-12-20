@@ -28,7 +28,7 @@ fn repeat_bytes<'a>(
     times: usize,
     storage: Alloc<'a>,
 ) -> impl Deref<Target = cap::Vec<u8>> + 'a {
-    with alloc = storage {
+    { let alloc = storage;
         let mut out = LinearGuard::new(
             cap::Vec::with_capacity((chunk.len() + suffix.len()) * times),
             move |v| v.drop_with(storage),
@@ -90,7 +90,7 @@ fn skippable_and_concatenated_frames() {
     let f2 = compress_in(b"second frame payload!", CompressOpts::FAST, alloc).expect("c2");
 
     let mut stream = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
-    with alloc = alloc {
+    {
         // Leading skippable frame (0x184D2A50, 5 payload bytes)
         stream.extend_from_slice(&0x184D_2A50u32.to_le_bytes());
         stream.extend_from_slice(&5u32.to_le_bytes());
@@ -107,9 +107,9 @@ fn skippable_and_concatenated_frames() {
     let decoded = decompress_in(stream.as_slice(), ZstdLimits::SHIPPED, alloc).expect("concat");
     assert_eq!(decoded.as_slice(), b"first frame payload second frame payload!");
 
-    with alloc = alloc { stream.extend_from_slice(f1.as_slice()); }
+    { stream.extend_from_slice(f1.as_slice()); }
     let end = stream.len();
-    with alloc = alloc { stream.extend_from_slice(b"junk"); }
+    { stream.extend_from_slice(b"junk"); }
     assert_eq!(decompress_in(stream.as_slice(), ZstdLimits::SHIPPED, alloc), Err(ZstdError::BadMagic));
     stream.truncate(end);
     *stream.last_mut().expect("final frame checksum") ^= 1;
@@ -122,7 +122,7 @@ fn skippable_and_concatenated_frames() {
 
     // Skippable-only stream yields empty output and Ok(Some(0)) content size.
     let mut skip_only = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
-    with alloc = alloc {
+    {
         skip_only.extend_from_slice(&0x184D_2A53u32.to_le_bytes());
         skip_only.extend_from_slice(&2u32.to_le_bytes());
         skip_only.extend_from_slice(b"hi");
@@ -458,10 +458,10 @@ fn draw_payload<'a>(
     let len = tape.int_in(min_len..=max_len, "len");
     let mode = tape.int_in(0u8..=4, "mode");
     let mut data = LinearGuard::new(
-        with alloc = storage { cap::Vec::with_capacity(len) },
+        { let alloc = storage; cap::Vec::with_capacity(len) },
         move |v| v.drop_with(storage),
     );
-    with alloc = storage {
+    { let alloc = storage;
         match mode {
             0 => {
                 // Pure random bytes
@@ -559,7 +559,7 @@ fn property_zstd_round_trip_and_hostile_bytes_never_panic() {
 
         // Hostile mutated bytes must never panic (only return Ok or typed Err).
         let mut hostile = LinearGuard::new(
-            with alloc = alloc { cap::Vec::from_slice(compressed.as_slice()) },
+            { cap::Vec::from_slice(compressed.as_slice()) },
             move |v| v.drop_with(alloc),
         );
         let muts = tape.int_in(1usize..=8usize, "mutations");

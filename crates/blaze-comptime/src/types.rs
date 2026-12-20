@@ -1547,7 +1547,7 @@ impl ComptimeTypeArena {
         }
         let mut docs = LinearGuard::new(
             CapVec::<DocumentedFieldDesc<'_>>::new(),
-            move |v: CapVec<DocumentedFieldDesc<'_>>| with alloc = alloc { v.free() },
+            move |v: CapVec<DocumentedFieldDesc<'_>>| { v.free() },
         );
         for &f in fields {
             docs.try_push(DocumentedFieldDesc { field: f, doc: "" })
@@ -1613,7 +1613,7 @@ impl ComptimeTypeArena {
         let saved_kinds = self.ty_kinds.len();
 
         let commit = (|| -> Result<ComptimeType, TypeSynthesisError> {
-            with alloc = alloc {
+            {
                 let ty = self.named(key, name)?;
                 let name_span = self.intern_str(name)?;
                 let fields_start =
@@ -1726,7 +1726,7 @@ impl ComptimeTypeArena {
         // Resolve argument type keys.
         let mut arg_keys = LinearGuard::new(
             CapVec::<TypeKey>::new(),
-            move |v: CapVec<TypeKey>| with alloc = alloc { v.free() },
+            move |v: CapVec<TypeKey>| { v.free() },
         );
         for (i, &arg) in arg_types.iter().enumerate() {
             let k = self
@@ -1738,7 +1738,7 @@ impl ComptimeTypeArena {
         // Resolve field type keys.
         let mut field_keys = LinearGuard::new(
             CapVec::<TypeKey>::new(),
-            move |v: CapVec<TypeKey>| with alloc = alloc { v.free() },
+            move |v: CapVec<TypeKey>| { v.free() },
         );
         for (i, f) in desc.fields.iter().enumerate() {
             let k = self
@@ -1796,7 +1796,7 @@ impl ComptimeTypeArena {
         let saved_kinds = self.ty_kinds.len();
 
         let commit = (|| -> Result<ComptimeType, TypeSynthesisError> {
-            with alloc = alloc {
+            {
                 let fields_start =
                     u32::try_from(self.fields.len()).map_err(|_| TypeSynthesisError::AllocFailed)?;
                 let fields_len = u32::try_from(desc.fields.len())
@@ -1901,7 +1901,7 @@ impl ComptimeTypeArena {
 
         let mut arg_keys = LinearGuard::new(
             CapVec::<TypeKey>::new(),
-            move |v: CapVec<TypeKey>| with alloc = alloc { v.free() },
+            move |v: CapVec<TypeKey>| { v.free() },
         );
         for (i, &arg) in arg_types.iter().enumerate() {
             let k = self
@@ -1943,7 +1943,7 @@ impl ComptimeTypeArena {
         let saved_kinds = self.ty_kinds.len();
 
         let commit = (|| -> Result<ComptimeType, TypeSynthesisError> {
-            with alloc = alloc {
+            {
                 let name_span = self.intern_str(desc.name)?;
                 let variants_start = u32::try_from(self.enum_variants.len())
                     .map_err(|_| TypeSynthesisError::AllocFailed)?;
@@ -2342,7 +2342,7 @@ impl ComptimeTypeArena {
     ) -> Result<bool, TypeSynthesisError> {
         let mut stack = LinearGuard::new(
             CapVec::<(ComptimeType, usize)>::new(),
-            move |v: CapVec<(ComptimeType, usize)>| with alloc = alloc { v.free() },
+            move |v: CapVec<(ComptimeType, usize)>| { v.free() },
         );
         stack.try_push((root, 0)).map_err(|r| r.why)?;
         while let Some((cur, depth)) = stack.pop() {
@@ -2517,7 +2517,7 @@ mod arena_tests {
     #[test]
     fn canonical_keys_refuse_conflicts_and_source_cycles() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut a = ComptimeTypeArena::new();
             let key = TypeKey::of_named("app::Node");
             let node = a.named(key, "Node").unwrap();
@@ -2546,7 +2546,7 @@ mod arena_tests {
     #[test]
     fn wide_dag_charges_one_budget_and_hints_cannot_hide_pending_fields() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut a = ComptimeTypeArena::new();
             let key = TypeKey::of_named("app::Pair");
             let mut ty = a.prim(PrimType::Bool).unwrap();
@@ -2573,7 +2573,7 @@ mod arena_tests {
     #[test]
     fn empty_array_still_needs_the_element_layout() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut a = ComptimeTypeArena::new();
             let key = TypeKey::of_named("app::Loop");
             let node = a.named(key, "Loop").unwrap();
@@ -2588,7 +2588,7 @@ mod arena_tests {
     #[test]
     fn key_of_refuses_stale_offsets_after_late_reflection() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut a = ComptimeTypeArena::new();
             let key = TypeKey::of_named("app::Inner");
             let inner = a.named(key, "Inner").unwrap();
@@ -2612,7 +2612,7 @@ mod arena_tests {
     #[test]
     fn layout_rejects_overflow_and_sizes_sparse_enums() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut a = ComptimeTypeArena::new();
             let key = TypeKey::of_named("app::Big");
             let word = a.prim(PrimType::U32).unwrap();
@@ -2879,7 +2879,7 @@ fn push_pascal_variant_name(
         // Prefix with `"Field"` when PascalCase hits a keyword (`Self`) or leading digit (`_1` -> `1`).
         let mut tmp = LinearGuard::new(
             CapVec::<u8>::new(),
-            move |v: CapVec<u8>| with alloc = alloc { v.free() },
+            move |v: CapVec<u8>| { v.free() },
         );
         tmp.try_extend_from_slice(b"Field")?;
         tmp.try_extend_from_slice(&out.as_slice()[start..])?;
@@ -3300,7 +3300,7 @@ pub fn synthesize_borrowed(
     let mut visits = 0usize;
     let mut in_progress = LinearGuard::new(
         CapVec::<ComptimeType>::new(),
-        move |v: CapVec<ComptimeType>| with alloc = alloc { v.free() },
+        move |v: CapVec<ComptimeType>| { v.free() },
     );
     synthesize_borrowed_bounded(arena, target, valid_lt, 0, &mut in_progress, &mut visits)
 }
@@ -3335,7 +3335,7 @@ fn synthesize_borrowed_bounded(
     };
     in_progress.try_push(target).map_err(|r| TypeSynthesisError::from(r.why))?;
     let res = synthesize_mapped_fields(arena, fn_key, target, repr, |a, fty, al| {
-        with alloc = al { borrow_type_bounded(a, fty, lifetime, depth + 1, in_progress, visits) }
+        { let alloc = al; borrow_type_bounded(a, fty, lifetime, depth + 1, in_progress, visits) }
     });
     in_progress.pop();
     res
@@ -3461,7 +3461,7 @@ pub fn synthesize_borrowed_except(
     let mut src_fields = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan, bool)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan, bool)>| {
-            with alloc = alloc { v.free() }
+            { v.free() }
         },
     );
     {
@@ -3481,14 +3481,14 @@ pub fn synthesize_borrowed_except(
     let mut visits = 0usize;
     let mut in_progress = LinearGuard::new(
         CapVec::<ComptimeType>::new(),
-        move |v: CapVec<ComptimeType>| with alloc = alloc { v.free() },
+        move |v: CapVec<ComptimeType>| { v.free() },
     );
     in_progress.try_push(target).map_err(|r| TypeSynthesisError::from(r.why))?;
 
     let mut mapped = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan)>| {
-            with alloc = alloc { v.free() }
+            { v.free() }
         },
     );
     for &(name_span, fty, vis, doc_span, keep_owned) in src_fields.as_slice() {
@@ -3517,7 +3517,7 @@ pub fn synthesize_archived(
     let mut visits = 0usize;
     let mut in_progress = LinearGuard::new(
         CapVec::<ComptimeType>::new(),
-        move |v: CapVec<ComptimeType>| with alloc = alloc { v.free() },
+        move |v: CapVec<ComptimeType>| { v.free() },
     );
     synthesize_archived_bounded(arena, target, 0, &mut in_progress, &mut visits)
 }
@@ -3555,7 +3555,7 @@ fn synthesize_archived_bounded(
         fn_key,
         target,
         StructRepr::Wire,
-        |a, fty, al| with alloc = al { archive_type_bounded(a, fty, depth + 1, in_progress, visits) },
+        |a, fty, al| { let alloc = al; archive_type_bounded(a, fty, depth + 1, in_progress, visits) },
     );
     in_progress.pop();
     res
@@ -3680,7 +3680,7 @@ pub fn synthesize_partial(
     alloc: Alloc<'_>,
 ) -> Result<ComptimeType, TypeSynthesisError> {
     synthesize_mapped_fields(arena, partial_fn_key(), target, StructRepr::Rust, |a, ty, al| {
-        with alloc = al { a.option_of(ty) }
+        { let alloc = al; a.option_of(ty) }
     })
 }
 
@@ -3706,7 +3706,7 @@ pub fn synthesize_diff(
     alloc: Alloc<'_>,
 ) -> Result<ComptimeType, TypeSynthesisError> {
     synthesize_mapped_fields(arena, diff_fn_key(), target, StructRepr::Rust, |a, ty, al| {
-        with alloc = al { a.option_of(ty) }
+        { let alloc = al; a.option_of(ty) }
     })
 }
 
@@ -3718,7 +3718,7 @@ pub fn synthesize_soa_columns(
     alloc: Alloc<'_>,
 ) -> Result<ComptimeType, TypeSynthesisError> {
     synthesize_mapped_fields(arena, soa_columns_fn_key(), target, StructRepr::Rust, |a, ty, al| {
-        with alloc = al { a.vec_of(ty) }
+        { let alloc = al; a.vec_of(ty) }
     })
 }
 
@@ -3737,7 +3737,7 @@ pub fn synthesize_key_of(
     // Snapshot field spans, types, keys, and deterministic byte offsets before mutating `arena`.
     let mut snapshot = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, TypeKey, u32)>::new(),
-        move |v: CapVec<(TextSpan, ComptimeType, TypeKey, u32)>| with alloc = alloc { v.free() },
+        move |v: CapVec<(TextSpan, ComptimeType, TypeKey, u32)>| { v.free() },
     );
     {
         let Some(fields) = arena.fields_of(target) else {
@@ -3772,7 +3772,7 @@ pub fn synthesize_key_of(
     // Build enum display name (`KeyOf<StructName>` or `KeyOf<__synth_...>`).
     let mut enum_name_buf = LinearGuard::new(
         CapVec::<u8>::new(),
-        move |v: CapVec<u8>| with alloc = alloc { v.free() },
+        move |v: CapVec<u8>| { v.free() },
     );
     enum_name_buf.try_extend_from_slice(b"KeyOf<")?;
     if let Some(src_name) = arena.source_struct_name_of(target) {
@@ -3786,17 +3786,17 @@ pub fn synthesize_key_of(
     // Materialize unique PascalCase variant names and raw field names in temporary buffers.
     let mut variant_bytes = LinearGuard::new(
         CapVec::<u8>::new(),
-        move |v: CapVec<u8>| with alloc = alloc { v.free() },
+        move |v: CapVec<u8>| { v.free() },
     );
     let mut variant_ranges = [(0usize, 0usize); MAX_SYNTHESIZED_VARIANTS];
     let mut indices = [0usize; MAX_SYNTHESIZED_VARIANTS];
     let mut field_name_bytes = LinearGuard::new(
         CapVec::<u8>::new(),
-        move |v: CapVec<u8>| with alloc = alloc { v.free() },
+        move |v: CapVec<u8>| { v.free() },
     );
     let mut field_name_ranges = LinearGuard::new(
         CapVec::<(usize, usize)>::new(),
-        move |v: CapVec<(usize, usize)>| with alloc = alloc { v.free() },
+        move |v: CapVec<(usize, usize)>| { v.free() },
     );
 
     for (i, &(name_span, _, _, _)) in snapshot.as_slice().iter().enumerate() {
@@ -3842,11 +3842,11 @@ pub fn synthesize_key_of(
 
     let mut variants = LinearGuard::new(
         CapVec::<EnumVariantDesc<'_>>::new(),
-        move |v: CapVec<EnumVariantDesc<'_>>| with alloc = alloc { v.free() },
+        move |v: CapVec<EnumVariantDesc<'_>>| { v.free() },
     );
     let mut meta = LinearGuard::new(
         CapVec::<(&str, u16, ComptimeType, TypeKey, u32)>::new(),
-        move |v: CapVec<(&str, u16, ComptimeType, TypeKey, u32)>| with alloc = alloc { v.free() },
+        move |v: CapVec<(&str, u16, ComptimeType, TypeKey, u32)>| { v.free() },
     );
 
     for (i, &(_, fty, fkey, foffset)) in snapshot.as_slice().iter().enumerate() {
@@ -3900,7 +3900,7 @@ pub fn synthesize_pick(
     let mut picked = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan)>| {
-            with alloc = alloc { v.free() }
+            { v.free() }
         },
     );
     {
@@ -3944,7 +3944,7 @@ pub fn synthesize_omit(
     let mut kept = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan)>| {
-            with alloc = alloc { v.free() }
+            { v.free() }
         },
     );
     {
@@ -3976,19 +3976,19 @@ fn synthesize_from_snapshot(
 ) -> Result<ComptimeType, TypeSynthesisError> {
     let mut name_bytes = LinearGuard::new(
         CapVec::<u8>::new(),
-        move |v: CapVec<u8>| with alloc = alloc { v.free() },
+        move |v: CapVec<u8>| { v.free() },
     );
     let mut name_ranges = LinearGuard::new(
         CapVec::<(usize, usize)>::new(),
-        move |v: CapVec<(usize, usize)>| with alloc = alloc { v.free() },
+        move |v: CapVec<(usize, usize)>| { v.free() },
     );
     let mut doc_bytes = LinearGuard::new(
         CapVec::<u8>::new(),
-        move |v: CapVec<u8>| with alloc = alloc { v.free() },
+        move |v: CapVec<u8>| { v.free() },
     );
     let mut doc_ranges = LinearGuard::new(
         CapVec::<(usize, usize)>::new(),
-        move |v: CapVec<(usize, usize)>| with alloc = alloc { v.free() },
+        move |v: CapVec<(usize, usize)>| { v.free() },
     );
     for &(name_span, _, _, doc_span) in snapshot {
         let name = arena.str_at(name_span);
@@ -4006,11 +4006,11 @@ fn synthesize_from_snapshot(
 
     let mut descs = LinearGuard::new(
         CapVec::<FieldDesc<'_>>::new(),
-        move |v: CapVec<FieldDesc<'_>>| with alloc = alloc { v.free() },
+        move |v: CapVec<FieldDesc<'_>>| { v.free() },
     );
     let mut docs = LinearGuard::new(
         CapVec::<&str>::new(),
-        move |v: CapVec<&str>| with alloc = alloc { v.free() },
+        move |v: CapVec<&str>| { v.free() },
     );
     for (i, &(_, ty, vis, _)) in snapshot.iter().enumerate() {
         let (lo, hi) = name_ranges.as_slice()[i];
@@ -4050,7 +4050,7 @@ where
     let mut src_fields = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan)>| {
-            with alloc = alloc { v.free() }
+            { v.free() }
         },
     );
     {
@@ -4067,7 +4067,7 @@ where
     let mut mapped = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan)>| {
-            with alloc = alloc { v.free() }
+            { v.free() }
         },
     );
     for &(name_span, fty, vis, doc_span) in src_fields.as_slice() {
@@ -4091,7 +4091,7 @@ mod tests {
     #[test]
     fn constructor_display_names_neither_break_cycles_nor_rewrite_unrelated_types() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut arena = ComptimeTypeArena::new();
             let pending = arena.pending_self(SynthesizedStructKey([9; 32])).unwrap();
             let fake_box = arena.generic_app(TypeKey::of_named("app::Box"), "Box", &[pending]).unwrap();
@@ -4116,7 +4116,7 @@ mod tests {
     #[test]
     fn recursive_transforms_share_visit_budget_across_fields() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut arena = ComptimeTypeArena::new();
             let byte = arena.prim(PrimType::U8).unwrap();
             let pair = arena.register_source_struct(
@@ -4146,7 +4146,7 @@ mod tests {
             Err(TypeSynthesisError::DuplicateFieldKey { first_index: 0, duplicate_index: 2, .. })
         ));
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut arena = ComptimeTypeArena::new();
             let byte = arena.prim(PrimType::U8).unwrap();
             let pair = arena.register_source_struct(
@@ -4164,7 +4164,7 @@ mod tests {
     #[test]
     fn partial_and_soa_columns_synthesize_and_cache_hit() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut arena = ComptimeTypeArena::new();
             let u64_ty = arena.prim(PrimType::U64).unwrap();
             let f32_ty = arena.prim(PrimType::F32).unwrap();
@@ -4242,7 +4242,7 @@ mod tests {
     #[test]
     fn refuses_duplicate_fields_invalid_idents_and_self_embedding_cycles() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut arena = ComptimeTypeArena::new();
             let u32_ty = arena.prim(PrimType::U32).unwrap();
             let fn_key = TypeKey::of_named("test::Make");
@@ -4363,7 +4363,7 @@ mod tests {
     #[test]
     fn keyof_field_type_pick_omit_required_and_typo_diagnostics() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut arena = ComptimeTypeArena::new();
             let u64_ty = Type::prim(&mut arena, PrimType::U64).unwrap();
             let str_ty = Type::string(&mut arena).unwrap();
@@ -4627,7 +4627,7 @@ mod tests {
     #[test]
     fn borrowed_borrowed_except_and_archived_synthesize_exact_field_types_and_refuse_bad_keys() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut arena = ComptimeTypeArena::new();
             let str_owned = Type::string(&mut arena).unwrap();
             let u16_ty = Type::prim(&mut arena, PrimType::U16).unwrap();

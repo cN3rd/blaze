@@ -213,7 +213,7 @@ impl<'a> Index<'a> {
     /// An index with room for about `rows` ids before it grows.
     pub(crate) fn with_capacity_in(rows: usize, alloc: Alloc<'a>) -> Index<'a> {
         let count = rows / LOAD_PER_GROUP + usize::from(rows % LOAD_PER_GROUP != 0);
-        let groups = with alloc = alloc { Vec::from_elem(BLANK, count.max(1).next_power_of_two()) };
+        let groups = { Vec::from_elem(BLANK, count.max(1).next_power_of_two()) };
         Index { groups, alloc, len: 0 }
     }
 
@@ -318,7 +318,7 @@ impl<'a> Index<'a> {
     #[cold]
     fn grow(&mut self, rehash: impl Fn(u32) -> u64) {
         let count = self.groups.len() * 2;
-        let groups = with alloc = self.alloc { Vec::from_elem(BLANK, count) };
+        let groups = { let alloc = self.alloc; Vec::from_elem(BLANK, count) };
         // The caller-supplied rehash function can unwind.
         let old = guard(blaze_own::replace_linear(&mut self.groups, groups), self.alloc);
         for g in old.0.iter() {

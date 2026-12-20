@@ -128,16 +128,16 @@ fn entries(tape: &Tape, shape: Shape) -> Entries {
 
 impl crate::write::Output for (&mut Vec<u8>, Alloc<'_>) {
     fn room(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        with alloc = self.1 { self.0.try_reserve(additional) }
+        { let alloc = self.1; self.0.try_reserve(additional) }
     }
 
     fn extend_reserved(&mut self, bytes: &[u8]) {
-        with alloc = self.1 { self.0.extend_from_slice(bytes) }
+        { let alloc = self.1; self.0.extend_from_slice(bytes) }
     }
 
     fn pad(&mut self, size: u64) {
         let padded = self.0.len() + usize::from(crate::read::padding(size));
-        with alloc = self.1 { self.0.resize(padded, 0) }
+        { let alloc = self.1; self.0.resize(padded, 0) }
     }
 }
 
@@ -263,13 +263,13 @@ fn round_trip(tape: &Tape, plant: impl Planted<TarPlant>, alloc: Alloc<'_>) -> R
 
 #[test]
 fn read_of_write_is_the_entries() {
-    check(Config::cases(128), |tape| with alloc = heap() { round_trip(tape, NoPlant) });
+    check(Config::cases(128), |tape| { let alloc = heap(); round_trip(tape, NoPlant) });
 }
 
 #[test]
 fn every_round_trip_plant_is_caught_by_its_invariant() {
     controls(Config::cases(128), |tape, plant: TripPlant| {
-        with alloc = heap() { round_trip(tape, plant.planted()) }
+        { let alloc = heap(); round_trip(tape, plant.planted()) }
     });
 }
 
@@ -425,7 +425,7 @@ fn resolved_link_must_fit_and_stay_under_any_shared_top_folder() {
 #[test]
 fn writer_refuses_to_discard_data_and_keeps_pax_base_fields_valid() {
     let arena = heap();
-    with alloc = arena {
+    { let alloc = arena;
         let mut writer = crate::Writer::new();
         let mut out = Vec::new();
         let mut sink = (&mut out, arena);
@@ -580,7 +580,7 @@ fn directory_obligations_survive_header_order() {
 #[test]
 fn shared_link_prefixes_stay_distinct_across_index_growth() {
     let arena = heap();
-    with alloc = arena {
+    { let alloc = arena;
         let mut out = Vec::new();
         let mut sink = (&mut out, arena);
         let mut writer = crate::Writer::new();
@@ -638,7 +638,7 @@ fn a_refused_link_cannot_be_followed_by_a_successful_finish() {
 #[test]
 fn a_short_entry_stays_open_until_all_its_bytes_arrive() {
     let arena = heap();
-    with alloc = arena {
+    { let alloc = arena;
         let mut writer = crate::Writer::new();
         let mut out = Vec::new();
         let mut sink = (&mut out, arena);
@@ -967,6 +967,6 @@ fn bounds(tape: &Tape, alloc: Alloc<'_>) -> Result<(), Broken<BoundBroken>> {
 #[test]
 fn each_bound_refuses_at_itself_and_nowhere_else() {
     check(Config::cases(1024).must_reach_points(<BoundPoint as Point>::IDS), |tape| {
-        with alloc = heap() { bounds(tape) }
+        { let alloc = heap(); bounds(tape) }
     });
 }

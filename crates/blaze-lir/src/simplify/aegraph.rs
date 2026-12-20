@@ -424,7 +424,7 @@ impl<'a> ScopedGvn<'a> {
     #[inline]
     fn bind(&mut self, slot: usize, key: GvnKey, val: EClassId) {
         if let (Some(k), Some(v)) = (self.keys.get_mut(slot), self.vals.get_mut(slot)) {
-            with alloc = self.undo.1 { self.undo.push(slot) };
+            { let alloc = self.undo.1; self.undo.push(slot) };
             *k = key;
             *v = val.0;
         }
@@ -582,7 +582,7 @@ impl<'a> ScopedCtxEq<'a> {
     fn enter(&mut self, block: u32, edge: bool) -> u32 {
         let id = ColorId(block);
         let edge_depth = self.frames.last().map_or(0, |f| f.edge_depth) + u32::from(edge);
-        with alloc = self.frames.1 { self.frames.push(ColorFrame {
+        { let alloc = self.frames.1; self.frames.push(ColorFrame {
             id,
             parent: self.active,
             fact_mark: self.relations.len(),
@@ -624,7 +624,7 @@ impl<'a> ScopedCtxEq<'a> {
 
     fn update(&mut self, id: EClassId, class: ColorClass) -> Result<(), SimplifyError> {
         while self.heads.len() <= id.idx() {
-            with alloc = self.heads.1 { self.heads.push(core::cell::Cell::new(NONE)) };
+            { let alloc = self.heads.1; self.heads.push(core::cell::Cell::new(NONE)) };
         }
         let previous = self.version(id);
         if let Some(version) = self.versions.get_mut(u32_ix(previous))
@@ -637,7 +637,7 @@ impl<'a> ScopedCtxEq<'a> {
         let depth = self.frames.len().checked_sub(1).ok_or(SimplifyError::Refused {
             inst: 0, what: "aegraph update without active color",
         })?;
-        with alloc = self.versions.1 { self.versions.push(ColorVersion {
+        { let alloc = self.versions.1; self.versions.push(ColorVersion {
             frame: self.active,
             depth: pool_id(depth, 0)?,
             previous,
@@ -714,14 +714,14 @@ impl<'a> ScopedCtxEq<'a> {
             }
         };
         parent_class.constant = const_a.or(const_b).unwrap_or(ConstId(NONE));
-        with alloc = self.links.1 { self.links.push((ca.rep, cb.rep)) };
+        { let alloc = self.links.1; self.links.push((ca.rep, cb.rep)) };
         self.update(child, child_class)?;
         self.update(parent, parent_class)?;
         Ok(())
     }
 
     fn record_relation(&mut self, cond: IntCond, a: EClassId, b: EClassId) {
-        with alloc = self.relations.1 { self.relations.push(ColorRelation { cond, a, b }) };
+        { let alloc = self.relations.1; self.relations.push(ColorRelation { cond, a, b }) };
     }
 
     fn aliases<'b>(
@@ -1135,15 +1135,15 @@ impl<'a> AeGraph<'a> {
     #[inline]
     fn make_class(&mut self, ty: u16, owner: u32, node: ENode) -> Result<EClassId, SimplifyError> {
         let id = EClassId(pool_id(self.uf_parent.len(), 0)?);
-        with alloc = self.uf_parent.1 { self.uf_parent.push(id.0) };
-        with alloc = self.class_head.1 { self.class_head.push(NONE) };
-        with alloc = self.class_ty.1 { self.class_ty.push(ty) };
-        with alloc = self.class_owner.1 { self.class_owner.push(owner) };
-        with alloc = self.class_const.1 { self.class_const.push(ConstId(NONE)) };
-        with alloc = self.class_shape.1 { self.class_shape.push(ClassShape::None) };
-        with alloc = self.best_cost.1 { self.best_cost.push(u32::MAX) };
+        { let alloc = self.uf_parent.1; self.uf_parent.push(id.0) };
+        { let alloc = self.class_head.1; self.class_head.push(NONE) };
+        { let alloc = self.class_ty.1; self.class_ty.push(ty) };
+        { let alloc = self.class_owner.1; self.class_owner.push(owner) };
+        { let alloc = self.class_const.1; self.class_const.push(ConstId(NONE)) };
+        { let alloc = self.class_shape.1; self.class_shape.push(ClassShape::None) };
+        { let alloc = self.best_cost.1; self.best_cost.push(u32::MAX) };
         self.add_enode(id, node)?;
-        with alloc = self.best_node.1 { self.best_node.push(*self.class_head.get(id.idx()).ok_or(BAD_POOL)?) };
+        { let alloc = self.best_node.1; self.best_node.push(*self.class_head.get(id.idx()).ok_or(BAD_POOL)?) };
         Ok(id)
     }
 
@@ -1214,8 +1214,8 @@ impl<'a> AeGraph<'a> {
         let root = self.find(class);
         let head = *self.class_head.get(root.idx()).ok_or(BAD_POOL)?;
         let node_id = pool_id(self.enodes.len(), 0)?;
-        with alloc = self.enodes.1 { self.enodes.push(node) };
-        with alloc = self.enode_next.1 { self.enode_next.push(head) };
+        { let alloc = self.enodes.1; self.enodes.push(node) };
+        { let alloc = self.enode_next.1; self.enode_next.push(head) };
         *self.class_head.get_mut(root.idx()).ok_or(BAD_POOL)? = node_id;
         Ok(())
     }
@@ -1230,7 +1230,7 @@ impl<'a> AeGraph<'a> {
 
     fn add_division(&mut self, class: EClassId, a: EClassId, divisor: u64, plan: MagicUdiv64, is_rem: bool) -> Result<(), SimplifyError> {
         let id = pool_id(self.divisions.len(), 0)?;
-        with alloc = self.divisions.1 { self.divisions.push((divisor, plan)) };
+        { let alloc = self.divisions.1; self.divisions.push((divisor, plan)) };
         self.add_enode(class, ENode::MagicDiv64 { a, plan: DivId(id), is_rem })?;
         Ok(())
     }
@@ -1693,7 +1693,7 @@ fn memory_frontier<'a>(
         while *heads.get(level).ok_or(BAD_BLOCK)? != NONE {
             let root = *heads.get(level).ok_or(BAD_BLOCK)?;
             *heads.get_mut(level).ok_or(BAD_BLOCK)? = *next.get(u32_ix(root)).ok_or(BAD_BLOCK)?;
-            with alloc = alloc { stack.push(root) };
+            { stack.push(root) };
             while let Some(u) = stack.pop() {
                 if *visited.get(u32_ix(u)).ok_or(BAD_BLOCK)? {
                     continue;
@@ -1713,7 +1713,7 @@ fn memory_frontier<'a>(
                         }
                     }
                 }
-                with alloc = alloc { stack.extend_from_slice(dom.dom_children(u)) };
+                { stack.extend_from_slice(dom.dom_children(u)) };
             }
         }
     }
@@ -1842,7 +1842,7 @@ pub fn aegraph_optimize_with_laws<'a>(
     }
     let mut dfs: GuardedVec<'a, DomVisit> = scratch_vec(blocks.saturating_mul(2), alloc);
     if dom.is_reachable(0) {
-        with alloc = alloc { dfs.push(DomVisit::Enter(0)) };
+        { dfs.push(DomVisit::Enter(0)) };
     }
 
     while let Some(frame) = dfs.pop() {
@@ -1852,17 +1852,17 @@ pub fn aegraph_optimize_with_laws<'a>(
                 ctx_eq.exit();
                 mem_known.clear();
                 if let Some(saved) = mem_saved.get(mem_mark..) {
-                    with alloc = alloc { mem_known.extend_from_slice(saved) };
+                    { mem_known.extend_from_slice(saved) };
                 }
                 mem_saved.truncate(mem_mark);
             }
             DomVisit::Enter(b) => {
                 let gvn_mark = gvn.mark();
                 let mem_mark = mem_saved.len();
-                with alloc = alloc { mem_saved.extend_from_slice(&mem_known) };
-                with alloc = alloc { dfs.push(DomVisit::Exit { gvn_mark, mem_mark }) };
+                { mem_saved.extend_from_slice(&mem_known) };
+                { dfs.push(DomVisit::Exit { gvn_mark, mem_mark }) };
                 for &child in dom.dom_children(b).iter().rev() {
-                    with alloc = alloc { dfs.push(DomVisit::Enter(child)) };
+                    { dfs.push(DomVisit::Enter(child)) };
                 }
 
                 let idom_b = dom.idom(b);
@@ -1933,7 +1933,7 @@ pub fn aegraph_optimize_with_laws<'a>(
                                     }
                                     stats.cse_hits = stats.cse_hits.saturating_add(1);
                                 } else if mem_known.len() < MAX_MEM_FACTS {
-                                    with alloc = alloc { mem_known.push((ptr_cls.0, off, ty.0, align, range_id, c.0)) };
+                                    { mem_known.push((ptr_cls.0, off, ty.0, align, range_id, c.0)) };
                                 }
                             }
                             continue;
@@ -1953,7 +1953,7 @@ pub fn aegraph_optimize_with_laws<'a>(
                             if let Some((val_cls, ptr_cls, raw_off, val_ty)) = write {
                                 let off = i32::from_le_bytes(raw_off.to_le_bytes());
                                 let align = view.mem_attrs(inst).map_or(0, |m| m.align);
-                                with alloc = alloc { mem_known.push((ptr_cls.0, off, val_ty, align, 0, val_cls.0)) };
+                                { mem_known.push((ptr_cls.0, off, val_ty, align, 0, val_cls.0)) };
                             }
                             continue;
                         }
@@ -4069,7 +4069,7 @@ fn elaborate<'a>(
     let mut blk_work: GuardedVec<'a, u32> = scratch_vec(blocks, alloc);
     if let Some(first) = reached.get_mut(0) {
         *first = true;
-        with alloc = alloc { blk_work.push(0) };
+        { blk_work.push(0) };
     }
     while let Some(b) = blk_work.pop() {
         let range = view.block(Block(b));
@@ -4081,14 +4081,14 @@ fn elaborate<'a>(
             let ti = u32_ix(target_blk);
             if let Some(slot) = reached.get_mut(ti).filter(|slot| !**slot) {
                 *slot = true;
-                with alloc = alloc { blk_work.push(target_blk) };
+                { blk_work.push(target_blk) };
             }
         } else {
             crate::cfg::for_each_succ(view, b, |succ| {
                 let si = u32_ix(succ);
                 if let Some(slot) = reached.get_mut(si).filter(|slot| !**slot) {
                     *slot = true;
-                    with alloc = alloc { blk_work.push(succ) };
+                    { blk_work.push(succ) };
                 }
             });
         }
@@ -4135,7 +4135,7 @@ fn elaborate<'a>(
             if let Some(slot) = class_live.get_mut(r.idx()) {
                 *slot = true;
             }
-            with alloc = alloc { work.push(r) };
+            { work.push(r) };
         }
     };
 

@@ -230,7 +230,7 @@ pub struct Relay<'a, J, E, M = SVec<'a, u8>> {
 
 impl<J, E, M> Drop for Relay<'_, J, E, M> {
     fn drop(&mut self) {
-        with alloc = self.opts.alloc.local() {
+        { let alloc = self.opts.alloc.local();
             self.askers.clear_and_free();
             self.building.clear_and_free();
             self.actions.clear_and_free();
@@ -256,7 +256,7 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
         // Build or up to one answer per child. Free is a separate feed.
         relay.jobs.try_reserve(opts.workers)
             .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "jobs", cause }))?;
-        with alloc = a.local() {
+        { let alloc = a.local();
             relay.actions.try_reserve_exact(opts.children.min(opts.asks).max(2))
                 .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "actions", cause }))?;
             relay.askers.try_reserve_exact(opts.children)
@@ -641,7 +641,7 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
     }
 
     fn append_actions(&mut self, now: Time, event: Event<'_>) -> Result<(), RelayError> {
-        with alloc = self.opts.alloc.local() {
+        { let alloc = self.opts.alloc.local();
             self.pool.step(now, event, &mut self.actions).map_err(RelayError::Pool)
         }
     }

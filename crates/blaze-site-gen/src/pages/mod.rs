@@ -41,7 +41,7 @@ fn push_text_file<'a>(
     alloc: Alloc<'a>,
 ) -> Result<(), SiteGenError> {
     let file = GeneratedFile { rel_path, bytes: content.into_bytes()?, is_gen_meta };
-    let pushed = with alloc = alloc { files.try_push(file) };
+    let pushed = { files.try_push(file) };
     if let Err(refused) = pushed {
         refused.value.drop_with(alloc);
         return Err(SiteGenError::Alloc(refused.why));
@@ -79,7 +79,7 @@ pub fn render_all<'a>(
     served.base = crate::html::mount_path(served.base)
         .ok_or(SiteGenError::InvalidData { what: "site base" })?;
 
-    let storage = with alloc = alloc { Vec::try_with_capacity(24) }?;
+    let storage = { Vec::try_with_capacity(24) }?;
     let mut files = LinearGuard::new(storage, move |v: Vec<GeneratedFile>| {
         v.drop_with_alloc_elems(alloc)
     });

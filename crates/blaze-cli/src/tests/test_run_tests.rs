@@ -75,7 +75,7 @@ fn put32(out: &mut blaze_own::cap::Vec<u8>, n: u32, alloc: Alloc<'_>) {
 /// a 64-byte header (`BZTS`, version 1, the row count, the strings' place and length, the crate
 /// key at 32), 64-byte rows sorted by path, then the paths.
 fn tests_record(n: usize) -> &'static [u8] {
-    with alloc = Alloc::global() {
+    { let alloc = Alloc::global();
         let mut strings = crate::guarded::Scratch::new();
         let mut spans = crate::guarded::Scratch::new();
         for i in 0..n {
@@ -154,7 +154,7 @@ struct SimZygote<'t> {
 
 impl<'t> SimZygote<'t> {
     fn from_scripts(tape: &'t Tape, scripts: &[Script]) -> SimZygote<'t> {
-        with alloc = Alloc::global() {
+        { let alloc = Alloc::global();
             let mut input = Scratch::with_capacity(scripts.len());
             input.extend_from_slice(scripts);
             Self::new(tape, input, None)
@@ -163,7 +163,7 @@ impl<'t> SimZygote<'t> {
 
     fn new(tape: &'t Tape, scripts: Scratch<'static, Script>, dies_after: Option<usize>) -> SimZygote<'t> {
         let g = Alloc::global();
-        let asks = with alloc = g {
+        let asks = { let alloc = g;
             let mut asks = Scratch::with_capacity(scripts.len());
             asks.resize(scripts.len(), 0);
             asks
@@ -174,7 +174,7 @@ impl<'t> SimZygote<'t> {
             scripts,
             dies_after,
             pool: None,
-            children: with alloc = g { Scratch::new() },
+            children: { let alloc = g; Scratch::new() },
             next_child: 100,
             width: 1,
             placed_at: None,
@@ -183,7 +183,7 @@ impl<'t> SimZygote<'t> {
             last_sent: Nanos(0),
             reap: None,
             reaped: false,
-            heard: with alloc = g { Scratch::new() },
+            heard: { let alloc = g; Scratch::new() },
             asks,
             sent: 0,
             stagger: false,
@@ -196,7 +196,7 @@ impl<'t> SimZygote<'t> {
     fn send(&mut self, at: Nanos, item: Item) {
         let when = at.after(Nanos(self.tape.below(5_000_000, "channel latency"))).max(self.last_sent);
         self.last_sent = when;
-        with alloc = self.channel.1 {
+        { let alloc = self.channel.1;
             self.channel.0.push_back((when, item));
         }
     }
@@ -297,7 +297,7 @@ impl<'t> SimZygote<'t> {
                                 Some(t.after(Nanos(1_000_000 + self.tape.below(BUDGET.0 / 2, "duration"))))
                             }
                         };
-                        with alloc = Alloc::global() { self.children.push(SimChild { child, row, script, ends, killed: None, gone: false }); }
+                        { let alloc = Alloc::global(); self.children.push(SimChild { child, row, script, ends, killed: None, gone: false }); }
                     }
                     // The hang ignores its stacks request.
                     PoolEffect::Stacks { .. } => {}
@@ -312,9 +312,9 @@ impl<'t> SimZygote<'t> {
                 break;
             }
         }
-        let mut done = with alloc = g { Scratch::new() };
+        let mut done = { let alloc = g; Scratch::new() };
         while let Some(finished) = pool.next_finished() {
-            with alloc = g { done.push(finished); }
+            { let alloc = g; done.push(finished); }
         }
         let idle = pool.idle();
         done.reverse();
@@ -392,14 +392,14 @@ impl Zygotes for SimZygote<'_> {
                 self.now = self.now.max(at);
                 while self.channel.0.front().is_some_and(|(at, _)| *at <= self.now) {
                     if let Some((_, item)) = self.channel.0.pop_front() {
-                        with alloc = Alloc::global() { self.heard.push(item); }
+                        { let alloc = Alloc::global(); self.heard.push(item); }
                     }
                 }
                 if let Some((_, status)) = self.reap.filter(|(at, _)| !self.reaped && *at <= self.now) {
                     self.reaped = true;
                     // The reap lands anywhere in the batch: a pipe read and a `waitpid` race.
                     let place = self.tape.index(self.heard.len() + 1, "where the reap falls");
-                    with alloc = Alloc::global() { self.heard.insert_shift(place, Item::Exited(status)); }
+                    { let alloc = Alloc::global(); self.heard.insert_shift(place, Item::Exited(status)); }
                 }
                 return Ok(());
             }
@@ -501,12 +501,12 @@ fn drive<Z: Zygotes>(runner: &mut Runner<'static, Z>, width: u32, n: usize) -> R
     let record = tests_record(n);
     let ids: [TestId; MOST_TESTS] = core::array::from_fn(id);
     let mut machine = TestLoop::new(config(width), g).map_err(harness)?;
-    let mut out = with alloc = g { Scratch::new() };
+    let mut out = { let alloc = g; Scratch::new() };
     machine.begin(&mut out).map_err(harness)?;
     machine.step(Event::Checked { errors: 0 }, Nanos(0), &mut out).map_err(harness)?;
     let mut driven = Driven { text: String::new(), status: None, stopped: None };
     let mut answers = SimAnswers;
-    let mut effects = with alloc = g { Scratch::new() };
+    let mut effects = { let alloc = g; Scratch::new() };
     'request: for _ in 0..STEPS {
         core::mem::swap(&mut effects, &mut out);
         effects.reverse();
@@ -554,15 +554,15 @@ fn request(tape: &Tape, plant: RunPlant) -> Result<(), Broke> {
     let g = Alloc::global();
     let n = 1 + tape.index(MOST_TESTS, "tests");
     let width = 1 + u32::try_from(tape.index(4, "width")).expect("fixture size fits u32");
-    let mut scripts = with alloc = g { Scratch::new() };
+    let mut scripts = { let alloc = g; Scratch::new() };
     for _ in 0..n {
-        with alloc = g { scripts.push(draw_script(tape)); }
+        { let alloc = g; scripts.push(draw_script(tape)); }
     }
     let dies_after = match tape.coin("the zygote dies") {
         true => Some(tape.index(n, "results before it dies")),
         false => None,
     };
-    let failing = with alloc = g {
+    let failing = { let alloc = g;
         let mut rows = Scratch::new();
         for (i, script) in scripts.iter().enumerate() {
             if *script != Script::Pass {
@@ -640,8 +640,8 @@ fn control_a_runner_that_acts_on_the_exit_first_loses_a_result() {
 fn on_unsupported_host_every_run_is_refused_for_want_of_a_sandbox() {
     let tape = Tape::new(&[], blaze_sim::Tail::Calm, 1_000);
     let g = Alloc::global();
-    let mut scripts = with alloc = g { Scratch::new() };
-    with alloc = g { scripts.resize(3, Script::Pass); }
+    let mut scripts = { let alloc = g; Scratch::new() };
+    { let alloc = g; scripts.resize(3, Script::Pass); }
     let mut runner = Runner::new(SimZygote::new(&tape, scripts, None), &config(2).plan, Host::Other, g);
     let driven = drive(&mut runner, 2, 3).expect("the request ends");
     assert_eq!(runner.zygotes().starts, 0, "no zygote starts without a sandbox");
@@ -704,7 +704,7 @@ fn runner_drains_ready_completions_before_declaring_zygote_silent() {
 
     impl Zygotes for TwoWave {
         fn start(&mut self, _suite: SuiteId, _width: u32) -> Result<Start, RunError> {
-            with alloc = Alloc::global() { self.batch.push(WaveItem::Ready); }
+            { let alloc = Alloc::global(); self.batch.push(WaveItem::Ready); }
             Ok(Start::Running)
         }
         fn ask(&mut self, row: u32, test: TestId, _budget: Nanos) -> Result<(), RunError> {
@@ -712,7 +712,7 @@ fn runner_drains_ready_completions_before_declaring_zygote_silent() {
             Ok(())
         }
         fn end(&mut self) -> Result<(), RunError> {
-            with alloc = Alloc::global() {
+            { let alloc = Alloc::global();
                 self.batch.push(WaveItem::Closed);
                 self.batch.push(WaveItem::Exited(Status::Exited { code: 0 }));
             }
@@ -731,7 +731,7 @@ fn runner_drains_ready_completions_before_declaring_zygote_silent() {
                     // Past BUDGET (1 s) + ANSWER_SLACK (1.4 s) = 2.4 s: row 1 arrives first.
                     self.now = Nanos(3_000_000_000);
                     if let Some(test) = self.rows[1] {
-                        with alloc = Alloc::global() { self.batch.push(Self::finished(1, test)); }
+                        { let alloc = Alloc::global(); self.batch.push(Self::finished(1, test)); }
                     }
                 }
                 1 => {
@@ -740,7 +740,7 @@ fn runner_drains_ready_completions_before_declaring_zygote_silent() {
                     if self.answer_row_zero_on_drain
                         && let Some(test) = self.rows[0]
                     {
-                        with alloc = Alloc::global() { self.batch.push(Self::finished(0, test)); }
+                        { let alloc = Alloc::global(); self.batch.push(Self::finished(0, test)); }
                     }
                 }
                 _ => {}
@@ -771,14 +771,14 @@ fn runner_drains_ready_completions_before_declaring_zygote_silent() {
 
     let g = Alloc::global();
     // Ready completion drained before `watch`: both tests pass with zero `ZygoteSilent`.
-    let drained_zygote = TwoWave { now: Nanos(0), step: 0, answer_row_zero_on_drain: true, batch: with alloc = g { Scratch::new() }, rows: [None, None] };
+    let drained_zygote = TwoWave { now: Nanos(0), step: 0, answer_row_zero_on_drain: true, batch: { let alloc = g; Scratch::new() }, rows: [None, None] };
     let mut runner = Runner::new(drained_zygote, &config(2).plan, Host::Macos, g);
     let driven = drive(&mut runner, 2, 2).expect("request completes");
     assert!(driven.stopped.is_none(), "expected drain before ZygoteSilent, got {:?}", driven.stopped);
     assert!(driven.text.contains("ran 2: 2 passed, 0 failed"), "{}", driven.text);
 
     // Control: genuinely silent row 0 still triggers `RunError::ZygoteSilent`.
-    let silent_zygote = TwoWave { now: Nanos(0), step: 0, answer_row_zero_on_drain: false, batch: with alloc = g { Scratch::new() }, rows: [None, None] };
+    let silent_zygote = TwoWave { now: Nanos(0), step: 0, answer_row_zero_on_drain: false, batch: { let alloc = g; Scratch::new() }, rows: [None, None] };
     let mut runner = Runner::new(silent_zygote, &config(2).plan, Host::Macos, g);
     let driven = drive(&mut runner, 2, 2).expect("request stops cleanly");
     assert!(matches!(driven.stopped, Some(RunError::ZygoteSilent { row: 0, .. })), "expected ZygoteSilent for row 0, got {:?}", driven.stopped);

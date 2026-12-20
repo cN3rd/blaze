@@ -126,7 +126,7 @@ impl<'a> FrozenCrateBitset<'a> {
         let words = if words_needed <= INLINE_FROZEN_WORDS {
             FrozenWords::Inline([const { core::cell::Cell::new(0) }; INLINE_FROZEN_WORDS])
         } else {
-            with alloc = alloc {
+            {
                 let mut words = crate::guarded::Scratch::with_capacity(words_needed);
                 words.extend_from_iter((0..words_needed).map(|_| core::cell::Cell::new(0)));
                 FrozenWords::Spilled(words)
@@ -385,7 +385,7 @@ impl<'a> ReadGrains<'a> {
         let n = CrateGraph::len(&list);
         let stored = stored_facts(&from, n);
         let mut line = GrainsLine { crates: u32::try_from(n).unwrap_or(u32::MAX), whole: stored.err(), ..GrainsLine::default() };
-        let mut record = with alloc = alloc.local() {
+        let mut record = { let alloc = alloc.local();
             let mut record = crate::guarded::Scratch::with_capacity(GRAINS_HEAD + n);
             record.extend_from_slice(GRAINS_MAGIC);
             record.extend_from_slice(&from.graph_out.0);
@@ -399,13 +399,13 @@ impl<'a> ReadGrains<'a> {
             record
         };
         use crate::guarded::Scratch;
-        let (mut settled, mut crates, mut prefixes) = with alloc = alloc.local() {
+        let (mut settled, mut crates, mut prefixes) = { let alloc = alloc.local();
             (Scratch::with_capacity(n), Scratch::with_capacity(n), Scratch::with_capacity(n))
         };
         let no_entered = from.entered.is_empty();
         let copy_held = no_entered && stored.is_ok();
         if let (true, Ok((_, held))) = (copy_held, stored) {
-            with alloc = alloc.local() { record.extend_from_slice(held); }
+            { let alloc = alloc.local(); record.extend_from_slice(held); }
         }
         // Of the graph's record alone: whether the graph could settle crate `at`. Short-circuits
         // members, refused crates, build-script crates and proc macros before parsing the root
@@ -469,12 +469,12 @@ impl<'a> ReadGrains<'a> {
                 }
             };
             if !copy_held {
-                with alloc = alloc.local() { record.push(facts); }
+                { let alloc = alloc.local(); record.push(facts); }
             }
             let cells = facts & CELL_TABLE != 0;
             let is_settled = !cells && facts & NAMES_STAND != 0 && candidate_opt.unwrap_or_else(|| is_candidate(at, is_member));
             any_settled |= is_settled;
-            with alloc = alloc.local() {
+            { let alloc = alloc.local();
                 crates.push((key, cached_names, is_member, cells, facts & TABLES_STAND != 0));
                 settled.push(is_settled);
                 prefixes.push((u64::from_ne_bytes(key.prefix()), at));
@@ -530,7 +530,7 @@ impl<'a> ReadGrains<'a> {
             alloc,
             capacity: Some(coarse_count.saturating_mul(2)),
         });
-        let (mut sig_targets, mut frozen_targets) = with alloc = alloc.local() {
+        let (mut sig_targets, mut frozen_targets) = { let alloc = alloc.local();
             (Scratch::with_capacity(n), Scratch::with_capacity(n))
         };
         for (at, &(key, cached_names, is_member, cells, tables_stand)) in crates.iter().enumerate() {
@@ -544,7 +544,7 @@ impl<'a> ReadGrains<'a> {
             // Missing/failed tables may become available independently of a graph edit.
             let tables_grain = if is_settled && !tables_stand { ReadGrain::Record } else { grain };
             if grain == ReadGrain::Cell && tables_grain == ReadGrain::Cell {
-                with alloc = alloc.local() {
+                { let alloc = alloc.local();
                     sig_targets.push(None);
                     frozen_targets.push(None);
                 }
@@ -576,7 +576,7 @@ impl<'a> ReadGrains<'a> {
                 key16.copy_from_slice(&key.0.0[..16]);
                 (key16, CellId { of: graph.of, cell }, tables_stand)
             });
-            with alloc = alloc.local() {
+            { let alloc = alloc.local();
                 sig_targets.push(sig_target);
                 frozen_targets.push(frozen_target);
             }
@@ -1006,7 +1006,7 @@ mod tests {
         let mut put_str = |s: &str| -> [u8; 8] {
             let off = u32::try_from(str_heap.len()).unwrap_or(u32::MAX);
             let len = u32::try_from(s.len()).unwrap_or(u32::MAX);
-            with alloc = alloc { str_heap.extend_from_slice(s.as_bytes()); }
+            { str_heap.extend_from_slice(s.as_bytes()); }
             let mut out = [0u8; 8];
             out[..4].copy_from_slice(&off.to_le_bytes());
             out[4..].copy_from_slice(&len.to_le_bytes());
@@ -1196,7 +1196,7 @@ mod tests {
             // Tree 2: Source (2) + Crate (1)
             TreeSpec { origin: 2, pack_kind: 1, name: [0xA2; 32], files: [0xB2; 32] },
         ];
-        let encoded = with alloc = alloc {
+        let encoded = {
             encode_crate_list(&specs, &trees, [0, NONE, NONE, NONE, NONE])
         };
         let opened = CrateList::open(encoded.as_slice());
@@ -1205,7 +1205,7 @@ mod tests {
 
         let graph_name = Name::unit_graph();
         let graph = CellId { of: graph_name, cell: WHOLE };
-        let view = with alloc = alloc {
+        let view = {
             let mut cells = crate::guarded::Scratch::with_capacity(3);
             cells.push((CellId { of: graph_name, cell: crate::engine_units::CRATE_CELLS }, ContentId([0xEE; 32])));
             // Members and local path deps have `CELLS`.
@@ -1260,7 +1260,7 @@ mod tests {
         let new_digest = ContentId::of("test graph cell", b"v2");
         assert_ne!(old_digest, new_digest);
         let recorded_read = (locked_f.graph_cell, old_digest);
-        let after_view = with alloc = alloc {
+        let after_view = {
             let mut cells = crate::guarded::Scratch::with_capacity(1);
             cells.push((locked_f.graph_cell, new_digest));
             MapDigests { cells, failed: crate::guarded::Scratch::new() }

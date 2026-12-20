@@ -28,7 +28,7 @@ pub(super) fn edge_args_in<'a>(
     alloc: Alloc<'a>,
 ) -> Option<GuardedVec<'a, u32>> {
     let args = view.extra.get(start..start.checked_add(count)?)?;
-    Some(guard_vec(with alloc = alloc { Vec::from_slice(args) }, alloc))
+    Some(guard_vec({ Vec::from_slice(args) }, alloc))
 }
 
 /// Bound CFG, instruction and variable-length operand scans before building
@@ -76,7 +76,7 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
         let mut unique = true;
         for &pred in self.graph.preds(header) {
             if self.dominates(header, pred) {
-                with alloc = alloc { latches.push(pred) };
+                { latches.push(pred) };
             } else {
                 unique = outside.is_none();
                 outside = Some(pred);
@@ -95,11 +95,11 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
         let mut inside = super::scratch_filled(self.graph.blocks, false, alloc);
         let mut members = super::scratch_vec(0, alloc);
         set_at(&mut inside, to_idx(header), true);
-        with alloc = alloc { members.push(header) };
+        { members.push(header) };
         for &latch in latches {
             if !at(&inside, to_idx(latch)) {
                 set_at(&mut inside, to_idx(latch), true);
-                with alloc = alloc { members.push(latch) };
+                { members.push(latch) };
             }
         }
         for i in 1..self.graph.blocks {
@@ -112,7 +112,7 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
                 }
                 if !at(&inside, to_idx(pred)) {
                     set_at(&mut inside, to_idx(pred), true);
-                    with alloc = alloc { members.push(pred) };
+                    { members.push(pred) };
                 }
             }
         }

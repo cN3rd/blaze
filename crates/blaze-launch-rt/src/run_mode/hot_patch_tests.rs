@@ -54,13 +54,13 @@ const CHECKPOINT_NAME: &str = "blaze_test_hot_checkpoint";
 
 fn encode_const_fn(val: u16, alloc: Alloc<'static>) -> (RecordId, Guarded<'static, cap::Vec<u8>>) {
     let mut r = Emitted::new_in(alloc);
-    with alloc = alloc {
+    {
         for inst in [movz_w0(val), RET] {
             r.code.extend_from_slice(&inst.to_le_bytes());
         }
     }
     let sealed = seal(r).expect("seal const fn");
-    let bytes = with alloc = alloc { encoded_record(&sealed) };
+    let bytes = { encoded_record(&sealed) };
     let id = RecordId(blaze_blake3::hash(bytes.as_slice()));
     (id, bytes)
 }
@@ -73,7 +73,7 @@ fn encode_entry_fn(alloc: Alloc<'static>) -> (RecordId, Guarded<'static, cap::Ve
     fn push_inst(record: &mut Emitted<'_>, inst: u32, alloc: Alloc<'_>) {
         record.code.extend_from_slice(&inst.to_le_bytes());
     }
-    with alloc = alloc {
+    {
         push_inst(&mut r, STP_FP_LR_PRE);
         push_inst(&mut r, MOV_FP_SP);
 
@@ -100,7 +100,7 @@ fn encode_entry_fn(alloc: Alloc<'static>) -> (RecordId, Guarded<'static, cap::Ve
 
     declare(&mut r, &BasicDeclares).expect("declare entry fn");
     let sealed = seal(r).expect("seal entry fn");
-    let bytes = with alloc = alloc { encoded_record(&sealed) };
+    let bytes = { encoded_record(&sealed) };
     let id = RecordId(blaze_blake3::hash(bytes.as_slice()));
     (id, bytes)
 }
@@ -202,7 +202,7 @@ fn recv_one_frame<'a>(fd: i32, inbox: &mut Guarded<'a, cap::Vec<u8>>) -> Guarded
     let timeout = blaze_sys::Timespec::from_duration(Duration::from_secs(5));
     loop {
         if let Some((item, took)) = split(inbox.as_slice()).expect("split frame") {
-            let owned = guard(with alloc = alloc { cap::Vec::from_slice(item) }, alloc);
+            let owned = guard({ cap::Vec::from_slice(item) }, alloc);
             let remaining = inbox.as_slice().len() - took;
             inbox.as_mut_slice().copy_within(took.., 0);
             inbox.get_mut().0.truncate(remaining);
@@ -213,7 +213,7 @@ fn recv_one_frame<'a>(fd: i32, inbox: &mut Guarded<'a, cap::Vec<u8>>) -> Guarded
         assert!(ready > 0, "timed out waiting for child wire frame");
         let n = blaze_sys::posix::io::read(f, &mut tmp).expect("read parent");
         assert!(n > 0, "child closed socket unexpectedly");
-        with alloc = alloc { inbox.get_mut().0.extend_from_slice(&tmp[..n]); }
+        { inbox.get_mut().0.extend_from_slice(&tmp[..n]); }
     }
 }
 
@@ -447,7 +447,7 @@ fn transactional_together_gate_retreats_opt_inliner_and_pins_retired_pages() {
     assert!(matches!(mem.commit_gate(body), Err(RunModeError::DataPast { at, len: 8 }) if at == body));
     assert!(matches!(mem.write(body, &[1; 8]), Err(RunModeError::DataPast { at, len: 8 }) if at == body));
     let mut entries = guard(cap::Vec::new(), alloc);
-    let gate = with alloc = alloc { mem.install_gate(&[(body, body)], &mut entries.get_mut().0) };
+    let gate = { mem.install_gate(&[(body, body)], &mut entries.get_mut().0) };
     let gate = gate.expect("gate");
     assert!(mem.commit_gate(entries.as_slice()[0]).is_err());
     assert!(mem.write(gate, &[1; 8]).is_err());

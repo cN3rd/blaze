@@ -54,10 +54,10 @@ impl<'a, J> AffinityScheduler<'a, J> {
         let active_workers = active_workers.max(1);
         let per_worker_cap = per_worker_cap.max(1);
         let steal_low_water = steal_low_water.clamp(1, per_worker_cap);
-        let worker_in_flight = with alloc = alloc {
+        let worker_in_flight = {
             Covariant::new(Vec::from_elem(0, active_workers), alloc)
         };
-        let worker_queues = with alloc = alloc {
+        let worker_queues = {
             let mut queues = Covariant::new(Vec::with_capacity(active_workers), alloc);
             for _ in 0..active_workers {
                 queues.push(Covariant::new(VecDeque::new(), alloc));
@@ -153,7 +153,7 @@ impl<'a, J> AffinityScheduler<'a, J> {
         }
         let alloc = self.worker_queues.get().1;
         let queue = self.worker_queues.as_mut_slice().get_mut(home)?;
-        with alloc = alloc { queue.push_back((tabled, job)); }
+        { queue.push_back((tabled, job)); }
         self.queued += 1;
         if self.allow_steal {
             if let Some(thief) = self.least_loaded_below(self.steal_low_water) {

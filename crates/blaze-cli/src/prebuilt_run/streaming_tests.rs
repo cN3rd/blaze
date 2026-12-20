@@ -220,7 +220,7 @@ fn bzex01_launches_before_cold_range_and_cancels_the_origin() {
     let peer_url = std::format!("http://{}", peer.address);
 
     BrandedAlloc::scope(heap.alloc(), |alloc| {
-        let peers = with alloc = heap.alloc() {
+        let peers = { let alloc = heap.alloc();
             collect_configured_peers(&[peer_url.as_str()], None)
                 .map_err(|why| stream_error_to_cli(&why))
                 .expect("configure LAN peer")

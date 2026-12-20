@@ -585,7 +585,7 @@ fn proof_db_bounded_capacity_conflict_refusal_and_round_trip_serialization() {
         let mut encoded = LinearGuard::new(CompactVec::new(), |v: CompactVec<u8>| {
             v.drop_with(*alloc.alloc());
         });
-        let written = with alloc = *alloc.alloc() { db.encode(&mut encoded) }
+        let written = { let alloc = *alloc.alloc(); db.encode(&mut encoded) }
             .unwrap_or_else(|_| panic!("proof database encoding failed"));
         assert_eq!(written, encoded.len());
 
@@ -612,7 +612,7 @@ fn proof_db_bounded_capacity_conflict_refusal_and_round_trip_serialization() {
         let mut re_encoded = LinearGuard::new(CompactVec::new(), |v: CompactVec<u8>| {
             v.drop_with(*alloc.alloc());
         });
-        with alloc = *alloc.alloc() { decoded.encode(&mut re_encoded) }
+        ({ let alloc = *alloc.alloc(); decoded.encode(&mut re_encoded) })
             .unwrap_or_else(|_| panic!("proof database encoding failed"));
         assert_eq!(encoded.as_slice(), re_encoded.as_slice());
 
@@ -620,7 +620,7 @@ fn proof_db_bounded_capacity_conflict_refusal_and_round_trip_serialization() {
         let mut corrupted = LinearGuard::new(CompactVec::new(), |v: CompactVec<u8>| {
             v.drop_with(*alloc.alloc());
         });
-        with alloc = *alloc.alloc() { corrupted.extend_from_slice(encoded.as_slice()); }
+        { let alloc = *alloc.alloc(); corrupted.extend_from_slice(encoded.as_slice()); }
         *some(corrupted.as_mut_slice().get_mut(20)) ^= 0x01;
         match ProofDb::decode(corrupted.as_slice(), ProofDbLimits::SMALLEST, alloc) {
             Ok(d) => {
@@ -1068,7 +1068,7 @@ fn dogfood_blaze_subsystem_codedb_queries_proof_cache_and_unsafe_discharge() {
             v.drop_with(*alloc.alloc());
         });
         let ffi_rec = code_db.item(id_ffi)?;
-        let emitted = with alloc = *alloc.alloc() {
+        let emitted = { let alloc = *alloc.alloc();
             write_unproven_diagnostic(
                 &hit.obligation,
                 code_db.item_name(&ffi_rec),
@@ -1082,7 +1082,7 @@ fn dogfood_blaze_subsystem_codedb_queries_proof_cache_and_unsafe_discharge() {
 
         // Proved obligation emits NO diagnostic.
         let slice_obs = code_db.item_obligations(&code_db.item(id_slice_get)?);
-        let emitted_proved = with alloc = *alloc.alloc() {
+        let emitted_proved = { let alloc = *alloc.alloc();
             write_unproven_diagnostic(some(slice_obs.first()), "blaze_slice::get_unchecked", &mut diag)
         }.unwrap_or_else(|_| panic!("writing proof diagnostic failed"));
         assert!(!emitted_proved);

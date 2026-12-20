@@ -434,7 +434,7 @@ pub fn script_can_skip_clang_shelf(
     if !host_tools::granted(&table, unit.name.as_str(), alloc).is_empty() {
         return false;
     }
-    let features = with alloc = alloc { crate::module::sorted_unit_features(unit) };
+    let features = { crate::module::sorted_unit_features(unit) };
     let module_dir = match crate::script_unit::module_of_native_inputs(
         store,
         unit.name.as_str(),
@@ -632,7 +632,7 @@ impl<'w, 'a> RunWorkGuard<'w, 'a> {
         work_root: bstd::fs::Dir<bstd::fs::ReadWrite>,
         alloc: Alloc<'a>,
     ) -> Self {
-        with alloc = alloc {
+        {
             Self { fs_root, work_root, dirs: Scratch::new(), external_dirs: Scratch::new(), files: Scratch::new(), alloc }
         }
     }
@@ -642,13 +642,13 @@ impl<'w, 'a> RunWorkGuard<'w, 'a> {
     }
 
     pub(crate) fn push_dir(&mut self, rel: &str) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.dirs.push(guard(CapString::from_str(rel), self.alloc));
         }
     }
 
     pub(crate) fn push_external_dir(&mut self, base: &str, rel: &str) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let base = guard(CapString::from_str(base), self.alloc);
             let rel = guard(CapString::from_str(rel), self.alloc);
             self.external_dirs.push((base, rel));
@@ -656,7 +656,7 @@ impl<'w, 'a> RunWorkGuard<'w, 'a> {
     }
 
     pub(crate) fn push_file(&mut self, rel: &str) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.files.push(guard(CapString::from_str(rel), self.alloc));
         }
     }
@@ -798,12 +798,12 @@ pub(crate) fn create_private_cfg_dir<'a>(
     let home = home.as_deref().and_then(|path| path.to_str()).map(|path| path.trim_end_matches('/'));
     let home_cfg = home
         .filter(|home| home.starts_with('/') && !home.bytes().any(|b| b.is_ascii_whitespace()))
-        .map(|home| with alloc = alloc { join_parts(&[home, "/", blaze_paths::home::ROOT, "/cfg-tmp"]) });
+        .map(|home| { join_parts(&[home, "/", blaze_paths::home::ROOT, "/cfg-tmp"]) });
     #[cfg(unix)]
     let expected_uid = blaze_sys::posix::thread::geteuid();
     #[cfg(not(unix))]
     let expected_uid = 0u32;
-    with alloc = alloc {
+    {
         let mut candidates = Scratch::with_capacity(2);
         if let Some(dir) = xdg {
             candidates.push((dir, false));
@@ -901,7 +901,7 @@ fn stage_linux_clang_cfg<'a>(
                 sha256,
                 |_| Some(sha256),
             )
-            .map_err(|err| with alloc = alloc { failed(err.format_message().as_str()) })?;
+            .map_err(|err| { failed(err.format_message().as_str()) })?;
             toolchain::format_pinned_cross_clang_cfg(&verified, shown_maps, shelf, alloc)
         }
         Sysroot::MacosSdk => {
@@ -1122,7 +1122,7 @@ pub fn native_outputs<'a>(
     alloc: Alloc<'a>,
 ) -> Result<ScriptRun<'a>, NativeUnitError> {
     let placement = NativePlacement { script, serves, because, target_cfg: graph_unit(graph, serves)?.cfg.as_slice() };
-    with alloc = alloc { native_outputs_in(setting, graph, placement, tree, root, deps, producers) }
+    { native_outputs_in(setting, graph, placement, tree, root, deps, producers) }
 }
 
 /// The selected side can override the served unit's cfg without changing the graph.
@@ -1162,7 +1162,7 @@ pub fn source_outputs<'a>(
     let target_cfg = side_cfg.unwrap_or(served.cfg.as_slice());
     let name = unit.name.as_str();
     let version = unit.version.as_str();
-    let features = with alloc = alloc { crate::module::sorted_unit_features(unit) };
+    let features = { crate::module::sorted_unit_features(unit) };
     let given = Given {
         package: PackageFacts { name, version, meta: graph.meta_of(unit.package).map(|meta| meta.vars()), links: None },
         seen: root.seen(), features: unit.features.as_slice(), target_cfg, target: inputs.target, host: inputs.host, deps: &[],
@@ -1842,7 +1842,7 @@ pub fn certify_member_reads<'a>(
     input: CertifyInput<'a, '_>,
     alloc: Alloc<'a>,
 ) -> Option<GuardedVec<'a, (&'static str, GuardedString<'a>, Option<ContentId>)>> {
-    with alloc = alloc { certify_member_reads_in(input) }
+    { certify_member_reads_in(input) }
 }
 
 type ReadSpec<'a> = (&'static str, GuardedString<'a>, Option<ContentId>);
@@ -2178,7 +2178,7 @@ pub(crate) mod tests {
             root: unit_text("build.rs"),
             features: graph_column(alloc),
             cfg: graph_column(alloc),
-            deps: with alloc = alloc {
+            deps: {
                 Scratch::from_iter(deps.iter().map(|&u| UnitDep { name: unit_text("dep"), unit: UnitId(u) }))
             },
             build_script: build_script.map(UnitId),
@@ -2189,7 +2189,7 @@ pub(crate) mod tests {
     /// The external unit graph owns its vectors. Fixtures supply fixed arrays.
     pub(crate) fn unit_graph<const N: usize>(resolver: Resolver, units: [Unit<'static>; N]) -> UnitGraph<'static> {
         let alloc = blaze_own::testing::heap().alloc();
-        let units = with alloc = alloc { Scratch::from_iter(units) };
+        let units = { Scratch::from_iter(units) };
         UnitGraph { units, resolver, meta: graph_column(alloc), left_out: graph_column(alloc) }
     }
 
@@ -2280,7 +2280,7 @@ pub(crate) mod tests {
         let ws = "/repo";
         let pkg = "crates/chainspec";
         let out = "/work/out/abc";
-        let resolved = |raw: &str| with alloc = alloc { super::resolve_rerun_path(raw, ws, pkg, out) };
+        let resolved = |raw: &str| { super::resolve_rerun_path(raw, ws, pkg, out) };
         assert!(matches!(resolved("build.rs"), super::RerunTarget::WorkspaceRel(path) if path.0.as_str() == "crates/chainspec/build.rs"));
         assert!(matches!(resolved("src/zone_verifier/pcrs.json"), super::RerunTarget::WorkspaceRel(path) if path.0.as_str() == "crates/chainspec/src/zone_verifier/pcrs.json"));
         assert!(matches!(resolved("../../mainnet-network-identity.json"), super::RerunTarget::WorkspaceRel(path) if path.0.as_str() == "mainnet-network-identity.json"));
@@ -2485,7 +2485,7 @@ pub(crate) mod tests {
         let staged_dir_path;
         {
             let mut guard = super::RunWorkGuard::with_world(&fs_root, work_root, alloc);
-            let cfg_path = (with alloc = alloc {
+            let cfg_path = ({
                 super::stage_linux_clang_cfg(
                     &native,
                     "aarch64-unknown-linux-gnu",
@@ -2545,7 +2545,7 @@ pub(crate) mod tests {
 
         // 1. Non-private (0o755) parent and whitespace parent are skipped; private 0o700 owned by
         //    `my_uid` succeeds.
-        let (base, rel) = (with alloc = alloc {
+        let (base, rel) = ({
             super::create_private_cfg_dir_in(
                 &[("/tmp", false), (shared_s, false), ("/path with spaces", false), (private_s, false)],
                 "blaze-test-cfg",
@@ -2560,19 +2560,19 @@ pub(crate) mod tests {
 
         // 2. Subsequent call creates a distinct atomic dir without touching the earlier one.
         std::fs::write(created.join("sentinel"), b"keep").required("sentinel");
-        let (base2, rel2) = (with alloc = alloc { super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", my_uid) }).ok().required("second dir");
+        let (base2, rel2) = ({ super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", my_uid) }).ok().required("second dir");
         assert_eq!(base2.0.as_str(), private_s);
         assert_ne!(rel.0.as_str(), rel2.0.as_str());
         assert_eq!(std::fs::read(created.join("sentinel")).required("sentinel intact"), b"keep");
 
         // 3. A mode-0700 parent owned by a different uid is refused loudly.
         let wrong_uid = my_uid.wrapping_add(1);
-        let uid_err = (with alloc = alloc { super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", wrong_uid) }).err()
+        let uid_err = ({ super::create_private_cfg_dir_in(&[(private_s, false)], "blaze-test-cfg", wrong_uid) }).err()
             .required("mode-0700 directory owned by another uid must be refused");
         assert!(uid_err.0.as_str().contains("no whitespace-free private user-owned directory"), "unexpected error: {}", uid_err.0.as_str());
 
         // 4. When only shared/world-writable or whitespace paths are offered, refuses loudly.
-        let err = (with alloc = alloc { super::create_private_cfg_dir_in(&[("/tmp", false), (shared_s, false), ("/has space", false)], "blaze-test-cfg", my_uid) }).err()
+        let err = ({ super::create_private_cfg_dir_in(&[("/tmp", false), (shared_s, false), ("/has space", false)], "blaze-test-cfg", my_uid) }).err()
             .required("must refuse when no private whitespace-free parent exists");
         assert!(err.0.as_str().contains("no whitespace-free private user-owned directory"), "unexpected error: {}", err.0.as_str());
         let _ = std::fs::remove_dir_all(&root);

@@ -238,7 +238,7 @@ fn lower<'s, 'a>(
         keys.push(key);
     }
     let built = body.built;
-    let delta = with alloc = slot.output { Delta::capture(before, &mut ground, &built.refs, &built.vtables) }?;
+    let delta = { let alloc = slot.output; Delta::capture(before, &mut ground, &built.refs, &built.vtables) }?;
     Some(Outcome::Built(built.copy_in(slot.output), delta, keys))
 }
 
@@ -364,7 +364,7 @@ struct Delta<'a> {
 
 impl Drop for Delta<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.nodes.clear_and_free();
             self.entries.clear_and_free();
             self.lists.clear_and_free();
@@ -649,7 +649,7 @@ mod tests {
                 instance_key(item_symbol_id(callee.item), callee.args, worker.view(), alloc),
                 "compute worker instance key",
             );
-            let delta = with alloc = alloc {
+            let delta = {
                 crate::must_some(
                     Delta::capture(ground.view(), &mut worker, &[callee], &[table]),
                     "capture worker delta",

@@ -139,7 +139,7 @@ impl SliceOutputSink for MemSliceSink<'_, '_> {
         len: usize,
         emit: impl FnOnce(&Self::Writer<'_>) -> Result<R, ExportError>,
     ) -> Result<Result<R, ExportError>, Self::Error> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut cells = match Vec::try_with_capacity(len) {
                 Ok(cells) => cells,
                 Err(cause) => return Ok(Err(ExportError::Allocation { what: "image staging", cause })),
@@ -208,7 +208,7 @@ impl ImageSink for VecImageSink<'_, '_> {
         len: usize,
         write: impl FnOnce(&mut [u8]) -> Result<R, ExportError>,
     ) -> Result<Result<R, ExportError>, Self::Error> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.bytes.clear();
             if let Err(cause) = self.bytes.try_reserve_exact(len) {
                 return Ok(Err(ExportError::Allocation { what: "output image", cause }));
@@ -957,7 +957,7 @@ mod tests {
     #[test]
     fn prefix_sum_rejects_overflow_within_and_across_blocks() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let runner = SequentialExportRunner;
             let mut values = [0u64; 1025];
             let mut offsets = [0u64; 1025];

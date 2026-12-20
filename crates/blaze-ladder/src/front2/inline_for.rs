@@ -71,7 +71,7 @@ pub fn args_equal(
     if a_args.len() != b_args.len() {
         return false;
     }
-    with alloc = alloc {
+    {
         let mut stack = Covariant::new(Vec::with_capacity(a_args.len()), alloc);
         for (&a, &b) in a_args.iter().zip(b_args.iter()) {
             stack.push((a, b));
@@ -93,7 +93,7 @@ pub fn args_equal(
                     return false;
                 }
                 for (&x, &y) in xs.iter().zip(ys.iter()) {
-                    with alloc = alloc {
+                    {
                         st.push((x, y));
                     }
                 }
@@ -211,7 +211,7 @@ pub fn args_equal(
 
 /// Checks whether `root` in `tys` contains no generic parameters, inference holes, or errors.
 pub fn is_ground_ty(tys: PTys<'_>, root: PTy, alloc: Alloc<'_>) -> bool {
-    with alloc = alloc {
+    {
         let mut stack = Covariant::new(Vec::with_capacity(16), alloc);
         let mut kids = Covariant::new(Vec::new(), alloc);
         stack.push(root);
@@ -247,7 +247,7 @@ struct TypeChildren<'s, 'a> {
 
 impl Extend<PTy> for TypeChildren<'_, '_> {
     fn extend<I: IntoIterator<Item = PTy>>(&mut self, iter: I) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.out.extend_from_iter(iter);
         }
     }
@@ -262,7 +262,7 @@ pub fn copy_ty_into(
     subst: Option<&[PTy]>,
     alloc: Alloc<'_>,
 ) -> Option<PTy> {
-    with alloc = alloc {
+    {
         let total = from.len();
         let mut need = Covariant::new(Vec::from_elem(false, total), alloc);
         let mut stack = Covariant::new(Vec::with_capacity(16), alloc);
@@ -298,7 +298,7 @@ pub fn copy_ty_into(
                 usize::try_from(c.0).ok().and_then(|at| mp.get(at).copied().flatten())
             };
             let mut l = |list: List, mp: &[Option<PTy>], out: &mut PortableTys<'static>| -> Option<List> {
-                with alloc = alloc {
+                {
                     kids.clear();
                     for &c in from.list(list).ok()? {
                         kids.push(m(c, mp)?);
@@ -422,7 +422,7 @@ impl NeedMeta {
         spelling: Option<&dyn Fn(tc::Name) -> Option<&'s str>>,
         alloc: Alloc<'a>,
     ) -> Result<(Covariant<'a, String>, u64, u64, &'static str), &'static str> {
-        with alloc = alloc {
+        {
             let mut ty_name = Covariant::new(String::new(), alloc);
             if self.ty_name {
                 if let Some(ty) = ty {
@@ -723,7 +723,7 @@ fn write_rust_str_escaped(out: &mut String, s: &str, alloc: Alloc<'_>) {
 
 /// Extracts the string literal argument of `#[blaze::tag("...")]` or `#[blaze::tag = "..."]`.
 fn parse_tag_attr_str<'a>(args: &str, alloc: Alloc<'a>) -> Option<Covariant<'a, String>> {
-    with alloc = alloc {
+    {
         let mut inner = args.trim();
         if let Some(stripped) = inner.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
             inner = stripped.trim();
@@ -843,11 +843,11 @@ fn head_spelling<'n, S: NamesSource<'n>>(
 ) -> Result<SharedSpelling, HeadError> {
     let mut scoped = ACTIVE_SPELLINGS.borrow_mut();
     let cache = scoped.as_mut().unwrap_or(local);
-    let by_head = cache.by_head.get_or_insert_with(|| with alloc = alloc {
+    let by_head = cache.by_head.get_or_insert_with(|| {
         Covariant::new(Map::new(), alloc)
     });
     let alloc = by_head.get().1;
-    with alloc = alloc {
+    {
         match by_head.entry(item) {
             blaze_hash::cap::Entry::Occupied(entry) => {
                 // Replay the crate-wide reads made by signature lowering for this body.
@@ -914,7 +914,7 @@ fn extract_enum_variants<'n, 'a, S: NamesSource<'n>>(
     adt_key: ItemKey,
     alloc: Alloc<'a>,
 ) -> Result<Covariant<'a, Vec<EnumVariantSpec<'a>>>, AdtReadError> {
-    with alloc = alloc {
+    {
         if !r.store.adts.contains_key(&adt_key) {
             if let Some(lib) = r.keys.library_in(r.names, adt_key) {
                 r.store.ensure(r.names, r.keys, Want::Adt(lib)).map_err(AdtReadError::Head)?;
@@ -980,7 +980,7 @@ fn spell_enum_prefix<'n, 'a, S: NamesSource<'n>>(
     adt_key: ItemKey,
     alloc: Alloc<'a>,
 ) -> Result<Option<EnumPrefix<'a>>, HeadError> {
-    with alloc = alloc {
+    {
         // 1. Inside a monomorphized generic body, prefer the in-scope type parameter name (or `Self`)
         //    so private, block-local, and cross-crate enums resolve cleanly via `<E>::Variant`
         //    without visibility or cross-crate path issues.
@@ -1049,7 +1049,7 @@ fn concrete_enum_prefix<'n, 'a, S: NamesSource<'n>>(
     adt_key: ItemKey,
     alloc: Alloc<'a>,
 ) -> Option<EnumPrefix<'a>> {
-    with alloc = alloc {
+    {
         // 2. Concrete enum: use bare name if block-local, else `crate::...::Enum` (same crate)
         //    or `::krate::...::Enum` (external crate).
         let lib = r.keys.library_in(r.names, adt_key)?;
@@ -1549,7 +1549,7 @@ fn extract_fields_step<'n, 'a, S: NamesSource<'n>>(
     prepared: Option<FieldLayouts<'a>>,
     alloc: Alloc<'a>,
 ) -> FieldStep<'a> {
-    with alloc = alloc {
+    {
         let (ref_mutbl, inner) = match tys.get(ty) {
             Some(PNode::Ref(mutbl, inner)) => (Some(*mutbl), *inner),
             Some(_) => (None, ty),
@@ -1681,7 +1681,7 @@ fn extract_adt_fields<'n, 'a, S: NamesSource<'n>>(
     need: NeedMeta,
     alloc: Alloc<'a>,
 ) -> IterKind<'a> {
-    with alloc = alloc {
+    {
         if !r.store.adts.contains_key(&adt_key) {
             if let Some(lib) = r.keys.library_in(r.names, adt_key) {
                 if let Err(error) = r.store.ensure(r.names, r.keys, Want::Adt(lib)) {
@@ -1853,7 +1853,7 @@ fn render_unrolled<'a>(
     site_idx: usize,
     alloc: Alloc<'a>,
 ) -> Option<Covariant<'a, String>> {
-    with alloc = alloc {
+    {
         let iter_src = view.text_at(view.expr_range(site.iter).ok()?).ok()?;
         let body_src = view.text_at(view.expr_range(site.body).ok()?).ok()?;
         let mut out = Covariant::new(String::new(), alloc);
@@ -2058,7 +2058,7 @@ fn parse_enum_record_pat<'v, 'a>(
     allow_payload: bool,
     alloc: Alloc<'a>,
 ) -> Result<Covariant<'a, Vec<EnumRecordBind<'v>>>, EnumRenderError> {
-    with alloc = alloc {
+    {
         let rows = view.rows(fields).map_err(|_| EnumRenderError::ReadRecordPat)?;
         let mut binds: Covariant<'a, Vec<EnumRecordBind<'v>>> = Covariant::new(Vec::with_capacity(rows.len()), alloc);
         for &row in rows {
@@ -2104,7 +2104,7 @@ fn parse_enum_tuple_pat<'v, 'a>(
     last_kind: EnumFieldKind,
     alloc: Alloc<'a>,
 ) -> Result<Option<Covariant<'a, Vec<EnumRecordBind<'v>>>>, EnumRenderError> {
-    with alloc = alloc {
+    {
         let spec: &[EnumFieldKind] = match ids.len() {
             2 => &[EnumFieldKind::Name, last_kind],
             3 => &[EnumFieldKind::Name, EnumFieldKind::Lower, last_kind],
@@ -2330,7 +2330,7 @@ fn render_enum_unrolled<'a>(
     site_idx: usize,
     alloc: Alloc<'a>,
 ) -> Result<Covariant<'a, String>, EnumRenderError> {
-    with alloc = alloc {
+    {
         let pat = parse_enum_value_pat(view, site.pat, alloc)?;
         let iter_src = view
             .expr_range(site.iter)
@@ -2434,7 +2434,7 @@ fn render_variants_unrolled<'a>(
     variants: &[EnumVariantSpec<'a>],
     alloc: Alloc<'a>,
 ) -> Result<Covariant<'a, String>, EnumRenderError> {
-    with alloc = alloc {
+    {
         let pat = parse_variants_pat(view, site.pat, alloc)?;
         let ty_src = view
             .type_range(ty_arg)
@@ -2586,7 +2586,7 @@ fn parse_fields_meta_pat<'v, 'a>(
     pat: tc::PatId,
     alloc: Alloc<'a>,
 ) -> Result<FieldsMetaPat<'v, 'a>, FieldsMetaError> {
-    with alloc = alloc {
+    {
         let pattern_text = || {
             let range = view.pat_range(pat).map_err(FieldsMetaError::PatternRange)?;
             view.text_at(range).map_err(FieldsMetaError::PatternText)
@@ -2672,7 +2672,7 @@ fn descriptor_uses<'a>(
     bound_pat: tc::PatId,
     alloc: Alloc<'a>,
 ) -> (NeedMeta, Covariant<'a, Vec<(usize, usize)>>) {
-    with alloc = alloc {
+    {
         let mut spans: Covariant<'a, Vec<(usize, usize)>> = Covariant::new(Vec::new(), alloc);
         let mut need = NeedMeta::default();
         let mut uses = 0;
@@ -2848,7 +2848,7 @@ fn render_fields_unrolled<'a>(
     fields: &[FieldSpec<'a>],
     alloc: Alloc<'a>,
 ) -> Result<Covariant<'a, String>, &'static str> {
-    with alloc = alloc {
+    {
         let ty_src = view
             .type_range(ty_arg)
             .ok()
@@ -2952,7 +2952,7 @@ fn render_zip_unrolled<'a>(
     site_idx: usize,
     alloc: Alloc<'a>,
 ) -> Result<Covariant<'a, String>, ZipRenderError> {
-    with alloc = alloc {
+    {
         let zip_pat = parse_zip_pat(view, site.pat)?;
         let lhs_src = view
             .expr_range(lhs)
@@ -3095,7 +3095,7 @@ pub fn expand_concrete_body<'n, S: NamesSource<'n>>(
     body: &mut Body<'n>,
 ) -> Result<(), CheckFail> {
     let alloc = r.store.work_alloc();
-    with alloc = alloc {
+    {
         let mut spellings = InlineForSpellings::new();
         for round in 0..MAX_UNROLL_ROUNDS {
             if body.typeck.inline_fors.is_empty() {
@@ -3441,7 +3441,7 @@ pub fn expand_concrete_body<'n, S: NamesSource<'n>>(
                 }
                 r.store.locals.keep_text(buf.as_str())
             };
-            let subst_owned = body.param_subst.as_ref().map(|(orig, args)| with alloc = alloc {
+            let subst_owned = body.param_subst.as_ref().map(|(orig, args)| {
                 (*orig, Covariant::new(Vec::from_slice(args), alloc))
             });
             let subst_ref = subst_owned.as_ref().map(|(orig, v)| (*orig, v.as_slice()));
@@ -3504,7 +3504,7 @@ fn render_for_fields_single<'a>(
     synth_idx: usize,
     alloc: Alloc<'a>,
 ) -> Option<Covariant<'a, String>> {
-    with alloc = alloc {
+    {
         let iter_src = view.text_at(view.expr_range(site.iter).ok()?).ok()?;
         let body_src = view.text_at(view.expr_range(site.body).ok()?).ok()?;
         let two_tuple = match view.pat(site.pat).ok()? {
@@ -3563,7 +3563,7 @@ fn render_for_fields_zip<'a>(
     synth_idx: usize,
     alloc: Alloc<'a>,
 ) -> Result<Covariant<'a, String>, ZipRenderError> {
-    with alloc = alloc {
+    {
         let zip_pat = parse_zip_pat(view, site.pat)?;
         let lhs_src = view
             .expr_range(lhs)
@@ -3638,7 +3638,7 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
     top_sites: &[(InlineForSite, usize, usize)],
 ) -> Result<(), CheckFail> {
     let alloc = r.store.work_alloc();
-    with alloc = alloc {
+    {
         let owner = body.owner;
         let mut ff_clauses: Covariant<'_, Vec<(PTy, ItemKey, List)>> = Covariant::new(Vec::new(), alloc);
         let mut sized_for_container: Covariant<'_, Vec<(PTy, ItemKey)>> = Covariant::new(Vec::new(), alloc);
@@ -3678,7 +3678,7 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
 
         for &(site, start, end) in top_sites.iter() {
             let collect_bounds = |inner_ty: PTy| -> Option<(Covariant<'_, Vec<(ItemKey, List)>>, Option<ItemKey>)> {
-                with alloc = alloc {
+                {
                     let mut matched: Covariant<'_, Vec<(ItemKey, List)>> = Covariant::new(Vec::new(), alloc);
                     let mut sized = None;
                     for &(container, trait_, args) in ff_clauses.iter() {
@@ -3998,7 +3998,7 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
     top_sites: &[(InlineForSite, usize, usize)],
 ) -> Result<(), CheckFail> {
     let alloc = r.store.work_alloc();
-    with alloc = alloc {
+    {
         let owner = body.owner;
         let enum_trait = marker_trait_key(r, owner, tc::LangItem::Enum)?;
         let unit_enum_trait = marker_trait_key(r, owner, tc::LangItem::UnitEnum)?;
@@ -4202,7 +4202,7 @@ fn synth_spec_key(orig: ItemKey, args: &[PTy], tys: PTys<'_>, alloc: Alloc<'_>) 
     if args.len() > MAX_TY_WALK {
         return Err(fail("inline for specialization type arguments exceeded traversal bound"));
     }
-    with alloc = alloc {
+    {
         let mut h = Hasher::new("blaze-ladder inline-for specialization 2");
         h.update(&orig.0.to_le_bytes());
         h.update(&u64::try_from(args.len()).map_err(|_| fail("inline for specialization type arguments exceeded traversal bound"))?.to_le_bytes());
@@ -4404,7 +4404,7 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
                 why: "generic inline for function has no head in store",
             });
         };
-        let raw_inputs = with alloc = alloc {
+        let raw_inputs = {
             Covariant::new(Vec::from_slice(&orig.inputs), alloc)
         };
         (
@@ -4500,11 +4500,11 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
             let sub_tr = match tr {
                 None => None,
                 Some((k, list)) => {
-                    let raw_tr = with alloc = alloc {
+                    let raw_tr = {
                         let args = r.store.tys.view().list(list).unwrap_or(&[]);
                         Covariant::new(Vec::from_slice(args), alloc)
                     };
-                    let mut out_tr = with alloc = alloc {
+                    let mut out_tr = {
                         Covariant::new(Vec::with_capacity(raw_tr.len()), alloc)
                     };
                     for &item_ty in raw_tr.iter() {
@@ -4513,7 +4513,7 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
                             .tys
                             .subst(item_ty, concrete_args)
                             .map_err(|error| CheckFail::Check { owner: orig_key, error })?;
-                        with alloc = alloc {
+                        {
                             out_tr.push(s);
                         }
                     }
@@ -4608,7 +4608,7 @@ pub fn specialize_one_generic_inline_for<'n, S: NamesSource<'n>>(
     }
     r.store.inline_for_ran = true;
     let alloc = r.store.work_alloc();
-    with alloc = alloc {
+    {
         let mut args = Covariant::new(Vec::with_capacity(ground_args.len()), alloc);
         for &raw in ground_args {
             let Some(copied) = copy_ty_into(ground_tys, raw, &mut r.store.tys, None, alloc) else {
@@ -4676,7 +4676,7 @@ fn auto_struct_inline_hook<'n>(
     if !generic_inline.contains(&hook_item) {
         return Ok(None);
     }
-    let hook_args = with alloc = alloc { Covariant::new(Vec::from_slice(hook_slice), alloc) };
+    let hook_args = { Covariant::new(Vec::from_slice(hook_slice), alloc) };
     Ok(Some((hook_item, hook_args)))
 }
 
@@ -4691,7 +4691,7 @@ pub fn specialize_generic_inline_fors<'n>(
     census: &mut Census<'n>,
 ) -> Result<OwnedVec<'static, SpecializedBody<'n>>, CheckFail> {
     let alloc = r.store.work_alloc();
-    with alloc = alloc {
+    {
         let mut generic_inline = Covariant::new(Set::new(), alloc);
         for m in mains.iter() {
             if !m.typeck.inline_fors.is_empty() {
@@ -4737,7 +4737,7 @@ pub fn specialize_generic_inline_fors<'n>(
                     return;
                 }
             }
-            with alloc = alloc {
+            {
                 calls.push((callee, args));
             }
         };
@@ -4747,7 +4747,7 @@ pub fn specialize_generic_inline_fors<'n>(
                              checked: &Checked<'static>,
                              caller_args: Option<&[PTy]>,
                              calls: &mut Vec<ConcreteCall>| {
-            with alloc = alloc {
+            {
                 let items = checked.callees.column::<1>();
                 let arg_lists = checked.callees.column::<2>();
                 let from_tys = checked.types.view();
@@ -4953,7 +4953,7 @@ mod tests {
     }
 
     fn make_field<'a>(name: &str, alloc: Alloc<'a>) -> FieldSpec<'a> {
-        with alloc = alloc {
+        {
             FieldSpec {
                 name: Covariant::new(String::from_str(name), alloc),
                 access: Covariant::new(String::from_str(name), alloc),
@@ -4998,7 +4998,7 @@ impl Copy for bool {}
     fn run_zip(body: &str) -> Result<u8, RunError> {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        let src = with alloc = alloc {
+        let src = {
             let mut out = Covariant::new(String::with_capacity(ZIP_HEAD.len() + body.len()), alloc);
             out.push_str(ZIP_HEAD);
             out.push_str(body);
@@ -5051,7 +5051,7 @@ pub extern "C" fn main() -> i32 {
         ];
         let alloc = blaze_own::testing::heap().alloc();
         for (expr, expected) in cases {
-            let src = with alloc = alloc {
+            let src = {
                 let mut src = Covariant::new(String::new(), alloc);
                 format_into(&mut src, format_args!(
                     "struct Point<T> {{ x: T }}
@@ -5073,7 +5073,7 @@ pub extern "C" fn main() -> i32 {
     #[test]
     fn inline_for_outermost_preserves_strict_containment_and_site_order() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let spans = [
                 (0, 8, 11),   // Crosses the end of the interval starting at 2.
                 (1, 3, 5),    // Nested.
@@ -5116,7 +5116,7 @@ pub extern "C" fn main() -> i32 {
         let view = lowered.view();
         let mut tys = PortableTys::new_in(alloc);
         let mut dt = DummyTypes;
-        let Ok(tb) = (with alloc = alloc { to_typeck(&view, ItemKey(1), &mut tys, &mut dt) }) else {
+        let Ok(tb) = ({ to_typeck(&view, ItemKey(1), &mut tys, &mut dt) }) else {
             assert!(false, "to_typeck failed");
             return;
         };
@@ -5417,22 +5417,22 @@ pub extern \"C\" fn main() -> i32 {
     fn enum_case_helpers_format_lower_snake_kebab_and_screaming() {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        let lower_of = |s: &str| with alloc = alloc {
+        let lower_of = |s: &str| {
             let mut out = Covariant::new(String::new(), alloc);
             write_ascii_lower(&mut out, s);
             out
         };
-        let snake_of = |s: &str| with alloc = alloc {
+        let snake_of = |s: &str| {
             let mut out = Covariant::new(String::new(), alloc);
             write_snake_case(&mut out, s);
             out
         };
-        let kebab_of = |s: &str| with alloc = alloc {
+        let kebab_of = |s: &str| {
             let mut out = Covariant::new(String::new(), alloc);
             write_kebab_case(&mut out, s);
             out
         };
-        let screaming_of = |s: &str| with alloc = alloc {
+        let screaming_of = |s: &str| {
             let mut out = Covariant::new(String::new(), alloc);
             write_screaming_case(&mut out, s);
             out
@@ -5574,7 +5574,7 @@ pub extern \"C\" fn main() -> i32 {
         let view = lowered.view();
         let mut tys = PortableTys::new_in(alloc);
         let mut types = DummyTypes;
-        let Ok(tb) = (with alloc = alloc { to_typeck(&view, ItemKey(1), &mut tys, &mut types) }) else {
+        let Ok(tb) = ({ to_typeck(&view, ItemKey(1), &mut tys, &mut types) }) else {
             assert!(false, "to_typeck failed");
             return;
         };
@@ -6018,13 +6018,13 @@ pub extern \"C\" fn main() -> i32 {
         let view = lowered.view();
         let mut tys = PortableTys::new_in(alloc);
         let mut dt = DummyTypes;
-        let Ok(tb) = (with alloc = alloc { to_typeck(&view, ItemKey(1), &mut tys, &mut dt) }) else {
+        let Ok(tb) = ({ to_typeck(&view, ItemKey(1), &mut tys, &mut dt) }) else {
             assert!(false, "to_typeck failed");
             return;
         };
         assert_eq!(tb.inline_fors.len(), 2);
 
-        let mk = |name: &str, access: &str, ty_name: &'static str| with alloc = alloc {
+        let mk = |name: &str, access: &str, ty_name: &'static str| {
             let (size, align, type_tag) = match ty_name {
                 "bool" | "u8" | "i8" => (1, 1, ty_name),
                 "u16" | "i16" => (2, 2, ty_name),

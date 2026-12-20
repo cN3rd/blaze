@@ -539,7 +539,7 @@ pub fn encode_payload<A: Allocator + Copy>(
     alloc: A,
 ) -> Result<EncodedMeta, WireCodecError> {
     let erased = Erased::new(alloc);
-    with alloc = erased.handle() { encode_frame(kind, raw, out) }
+    { let alloc = erased.handle(); encode_frame(kind, raw, out) }
 }
 
 fn encode_frame(
@@ -690,7 +690,7 @@ pub fn decode_payload<A: Allocator + Copy>(
     alloc: A,
 ) -> Result<WireHeader, WireCodecError> {
     let erased = Erased::new(alloc);
-    with alloc = erased.handle() { decode_payload_inner(wire, max_decoded_bytes, out, DecodePlant::None) }
+    { let alloc = erased.handle(); decode_payload_inner(wire, max_decoded_bytes, out, DecodePlant::None) }
 }
 
 /// Unpack a `BZWC01` wire frame straight into 16-byte-aligned, mmap-ready `blaze-format`
@@ -705,7 +705,7 @@ pub fn decode_record<A: Allocator + Copy>(
     let max_aligned = (isize::MAX.cast_unsigned() / crate::ALIGN) * crate::ALIGN;
     let erased = Erased::new(alloc);
     let backing = alloc;
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut raw = cap::Vec::new();
         let limit = max_decoded_bytes.min(usize_to_u64(max_aligned));
         let header = decode_payload_inner(wire, limit, &mut raw, DecodePlant::None)?;
@@ -2463,7 +2463,7 @@ mod tests {
 
     #[test]
     fn checked_raw_code_borrows_verified_bytes_and_enforces_limits() {
-        with alloc = heap() {
+        { let alloc = heap();
             let mut wire = Vec::new();
             let mut out = Vec::new();
             let raw = &[0x13, 0x37];
@@ -2494,7 +2494,7 @@ mod tests {
 
     #[test]
     fn checked_entropy_code_defers_payload_verification_until_decode() {
-        with alloc = heap() {
+        { let alloc = heap();
             let raw = [0x90u8; 256];
             let mut wire = Vec::new();
             let mut body = Vec::new();
@@ -2531,7 +2531,7 @@ mod tests {
 
     #[test]
     fn empty_code_envelopes_agree_with_the_decoder() {
-        with alloc = heap() {
+        { let alloc = heap();
             let mut wire = Vec::new();
             let mut out = Vec::new();
             let meta = must_ok(encode_frame(PayloadKind::Aarch64Code, &[], &mut wire), "empty");
@@ -2555,7 +2555,7 @@ mod tests {
 
     #[test]
     fn edge_inputs_round_trip_across_all_payload_kinds() {
-        with alloc = heap() {
+        { let alloc = heap();
             let all_kinds = [
                 PayloadKind::MonotonicU32,
                 PayloadKind::MonotonicU64,
@@ -2580,7 +2580,7 @@ mod tests {
 
     #[test]
     fn bit_width_edge_cases_0_32_64_round_trip() {
-        with alloc = heap() {
+        { let alloc = heap();
             // bit_width == 0 (constant stride) for u32 and u64.
             let mut const_u32 = [0u8; 300 * 4];
             let mut const_u64 = [0u8; 300 * 8];
@@ -2634,7 +2634,7 @@ mod tests {
 
     #[test]
     fn structured_columns_and_code_achieve_under_half_ratio() {
-        with alloc = heap() {
+        { let alloc = heap();
             // Rule 23 (test-the-cause): verify structured transforms + entropy coding genuinely fire
             // and achieve < 0.5x wire ratio (not falling back to `Method::Raw`).
 
@@ -2742,7 +2742,7 @@ mod tests {
 
     #[test]
     fn security_corruption_truncation_and_size_bomb_refused() {
-        with alloc = heap() {
+        { let alloc = heap();
             let arm64 = synthetic_aarch64_code(32);
             let mut wire = Vec::new();
             round_trip_assert(PayloadKind::Aarch64Code, arm64.as_slice(), &mut wire);
@@ -2791,7 +2791,7 @@ mod tests {
 
     #[test]
     fn previous_magic_and_version_are_refused() {
-        with alloc = heap() {
+        { let alloc = heap();
             let mut wire = Vec::new();
             round_trip_assert(PayloadKind::RawBytes, b"hello BZWC01 wire codec", &mut wire);
 
@@ -2816,7 +2816,7 @@ mod tests {
 
     #[test]
     fn planted_bug_controls_catch_skipped_bcj_inverse_and_skipped_digest() {
-        with alloc = heap() {
+        { let alloc = heap();
 
             // Plant 1: Skipping AArch64 BCJ reverse transform MUST be caught immediately by BLAKE3!
             let arm64 = synthetic_aarch64_code(16);
@@ -2917,7 +2917,7 @@ mod tests {
 
     #[test]
     fn decode_record_reports_refusal_of_the_final_aligned_copy() {
-        with alloc = heap() {
+        { let alloc = heap();
             let raw = [0u8; crate::ALIGN + 1];
             let mut wire = Vec::new();
             round_trip_assert(PayloadKind::MonotonicU32, &raw, &mut wire);
@@ -2934,7 +2934,7 @@ mod tests {
 
     #[test]
     fn decode_record_unpacks_aligned_blaze_format_record_zero_copy() {
-        with alloc = heap() {
+        { let alloc = heap();
             let mut writer = Writer::new(WriterOpts {
                 schema: WireSampleRecord::SCHEMA,
                 alloc: TestHeap,
@@ -2978,7 +2978,7 @@ mod tests {
             PayloadKind::RawBytes,
         ];
         blaze_sim::check(Config::cases(96), |tape| {
-            with alloc = heap() {
+            { let alloc = heap();
                 let kind = kinds[must_ok(usize::try_from(tape.below(usize_to_u64(kinds.len()), "payload kind")), "kind index")];
                 let len = must_ok(usize::try_from(tape.below(1536, "payload len")), "bounded draw");
                 let structured = tape.one_in(2, "structured");

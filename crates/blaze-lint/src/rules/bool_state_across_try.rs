@@ -181,7 +181,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
         return;
     }
 
-    with alloc = sink.alloc {
+    { let alloc = sink.alloc;
         let mut blocks = Vec::new();
         let mut writes: Vec<Write> = Vec::new();
         let mut latest: Map<(usize, &str), usize> = Map::new();

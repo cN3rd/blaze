@@ -1844,7 +1844,7 @@ pub(super) fn encode_page_from_sources<'a>(
     dicts.write_dicts(&mut page).map_err(invalid)?;
     let record_count = *counts.get(RECORDS).ok_or_else(|| invalid("record section"))?;
     let mut records = PageMetadata::empty(out_alloc);
-    with alloc = out_alloc.local() {
+    { let alloc = out_alloc.local();
         records.rows.try_reserve_exact(record_count).map_err(|why| PagesError::allocation(index, "record", why))?;
     }
     let mut prepared = pre_encoded.iter().copied();
@@ -1862,7 +1862,7 @@ pub(super) fn encode_page_from_sources<'a>(
                 &bloom_arena,
                 &mut page,
             ).map_err(|why| why.at(index))? {
-                with alloc = out_alloc.local() { records.rows.push(rec) };
+                { let alloc = out_alloc.local(); records.rows.push(rec) };
             }
         }
     }
@@ -1895,7 +1895,7 @@ mod wire_tests {
         let mut sections: [&[EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
         sections[READERS] = &rows;
         let shared = alloc;
-        let (mut bytes, _) = with alloc = alloc.local() {
+        let (mut bytes, _) = { let alloc = alloc.local();
             encode_page_from_sources(1, index, 0, None, sections, shared).require("reader page")
         };
         let sealed = Sealed::hashed(content_key(&bytes), &bytes).require("sealed");
@@ -1921,7 +1921,7 @@ mod wire_tests {
         let mut sections: [&[EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
         sections[READERS] = &rows;
         let shared = alloc;
-        let (mut bytes, _) = with alloc = alloc.local() {
+        let (mut bytes, _) = { let alloc = alloc.local();
             encode_page_from_sources(1, index, 0, None, sections, shared).require("reader page")
         };
 
@@ -1942,7 +1942,7 @@ mod wire_tests {
         let mut rewrite: [&[EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
         rewrite[READERS] = &carried;
         let shared = alloc;
-        let (out, _) = with alloc = alloc.local() {
+        let (out, _) = { let alloc = alloc.local();
             encode_page_from_sources(1, index, 0, None, rewrite, shared).require("rewrite")
         };
         assert_eq!(out.as_slice(), bytes.as_slice());
@@ -1969,7 +1969,7 @@ mod wire_tests {
             let mut sections: [&[EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
             sections[READERS] = core::slice::from_ref(&entry);
             let shared = alloc;
-            let result = with alloc = alloc.local() { encode_page_from_sources(1, 1, 0, None, sections, shared) };
+            let result = { let alloc = alloc.local(); encode_page_from_sources(1, 1, 0, None, sections, shared) };
             assert!(matches!(result, Err(PagesError::Total { page: 1, field }) if field == expected));
         }
     }
@@ -1978,7 +1978,7 @@ mod wire_tests {
     fn compact_deltas_are_strict_and_canonical() {
         let alloc = blaze_own::testing::heap().shared();
         let mut bytes = guarded_column(0, alloc.local());
-        with alloc = alloc.local() {
+        { let alloc = alloc.local();
             encode_delta_u32([0, 1, 130, u32::MAX].into_iter(), &mut bytes).require("ascending");
         }
         let mut input = bytes.as_slice();
@@ -1987,7 +1987,7 @@ mod wire_tests {
         }
         assert!(input.is_empty());
         for pair in [[1, 1], [2, 1]] {
-            let result = with alloc = alloc.local() { encode_delta_u32(pair.into_iter(), &mut bytes) };
+            let result = { let alloc = alloc.local(); encode_delta_u32(pair.into_iter(), &mut bytes) };
             assert!(result.is_err());
         }
         for mut bad in [&[128u8, 0][..], &[128], &[255, 255, 255, 255, 16]] {
@@ -2004,7 +2004,7 @@ mod wire_tests {
         let mut sections: [&[EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
         sections[RECORDS] = &records;
         let shared = alloc;
-        let result = with alloc = alloc.local() { encode_page_from_sources(1, 0, PAGE_FLAG_COMPACT, Some(&tasks), sections, shared) };
+        let result = { let alloc = alloc.local(); encode_page_from_sources(1, 0, PAGE_FLAG_COMPACT, Some(&tasks), sections, shared) };
         assert!(matches!(result, Err(PagesError::Total { page: 0, field: "task table" })));
     }
 }

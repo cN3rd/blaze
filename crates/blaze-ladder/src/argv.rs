@@ -132,7 +132,7 @@ impl<'a> Argv<'a> {
             index += 1;
         }
         // Reserve both buffers up front so sequential invocations never grow them.
-        with alloc = alloc {
+        {
             let text = Covariant::new(Vec::try_with_capacity(bytes).map_err(ArgvError::Alloc)?, alloc);
             let pointers = Covariant::new(Vec::try_with_capacity(count + 1).map_err(ArgvError::Alloc)?, alloc);
             Ok(Argv { name, rest, argc, alloc, buffers: RefCell::new(Buffers { text, pointers }) })
@@ -190,7 +190,7 @@ impl<'a> Argv<'a> {
 
     fn refill(&self, buffers: &mut Buffers<'_>) {
         let Buffers { text, pointers } = buffers;
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             text.clear();
             pointers.clear();
             for arg in self.strings() {

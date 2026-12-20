@@ -57,7 +57,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         while let Some(t) = work.pop() {
             let node = types.node(t)?;
             if let PNode::Opaque(o, _) = node {
-                let _ = with alloc = alloc { opaques.value_mut().try_insert(o) }.map_err(|r| table_alloc(r.why))?;
+                let _ = { opaques.value_mut().try_insert(o) }.map_err(|r| table_alloc(r.why))?;
             }
             work.children(types, t, node)?;
         }
@@ -86,7 +86,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             if let Some(key) = trait_ {
                 if let Some(def) = self.reads.trait_def(key)? {
                     for a in def.assoc_types.iter().filter(|a| opaques.contains(&a.item)) {
-                        with alloc = alloc { rows.value_mut().try_push((a.item, key, a.name)) }
+                        ({ rows.value_mut().try_push((a.item, key, a.name)) })
                             .map_err(|r| table_alloc(r.why))?;
                     }
                 }

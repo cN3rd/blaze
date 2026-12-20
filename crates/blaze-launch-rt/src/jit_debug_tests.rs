@@ -135,7 +135,7 @@ fn run_unit<'o>(line: &'o [u8], unit: usize, out: &mut cap::Vec<Read<'o>>, alloc
 #[test]
 fn the_object_names_symbols_and_lines() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let frames = [InlineFrame { parent: OUTERMOST, instance: B, call_lo: 12, call_hi: 15 }];
         let first = [pos(0, OUTERMOST, 0), pos(8, 0, 20), pos(16, OUTERMOST, 33)];
         let second = [pos(0, OUTERMOST, 0)];
@@ -205,7 +205,7 @@ fn an_inline_chain_names_spliced_bodies() {
     let positions = [Position { at: 0, frame: OUTERMOST, span_lo: 0, span_hi: 5 }, Position { at: 8, frame: 1, span_lo: 50, span_hi: 60 }];
     let code = Code { at: 0x4000, len: 16, instance: A, name: b"alpha", positions: &positions, frames: &frames };
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut out = guard(cap::Vec::new(), alloc);
         chain(&code, 9, &mut out.get_mut().0).expect("the chain");
         let want = [
@@ -236,14 +236,14 @@ fn an_inline_chain_names_spliced_bodies() {
 fn the_descriptor_lists_what_is_registered() {
     // A process-owned object stays in place. An object from another allocator
     // is copied before its original storage is released.
-    with alloc = crate::PROCESS_ALLOC.handle() {
+    { let alloc = crate::PROCESS_ALLOC.handle();
         let jit = Jit::claim().expect("the claim");
         assert!(matches!(Jit::claim(), Err(Taken)));
         let one = cap::Vec::from_slice(b"one object");
         let one_at = one.as_ptr();
         let first = jit.register(one).expect("register one");
         assert_eq!(descriptor_now(), (one_at, 10, super::JIT_REGISTER_FN));
-        let second = with alloc = blaze_own::testing::heap().alloc() {
+        let second = { let alloc = blaze_own::testing::heap().alloc();
             jit.register(cap::Vec::from_slice(b"two")).expect("register two")
         };
         assert_eq!(second._object.as_slice(), b"two");

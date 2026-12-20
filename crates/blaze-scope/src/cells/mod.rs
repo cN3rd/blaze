@@ -1369,7 +1369,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         read: &dyn Fn(ItemKey) -> bool,
         alloc: Alloc<'a>,
     ) -> Result<Cells<'a, N>, CellError> {
-        let mut cells = with alloc = alloc { Cells::empty(facts, root, deps, plant) }?;
+        let mut cells = { Cells::empty(facts, root, deps, plant) }?;
         let made = cells.make_modules(facts, &[root])?;
         cells.walked = cells.module_count(root)?;
         cells.root = *cells.by_key.get(&root).ok_or(CellError::Facts {
@@ -1406,7 +1406,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         deps: Option<&'a dyn DepNames<N>>,
         alloc: Alloc<'a>,
     ) -> Result<Cells<'a, N>, CellError> {
-        let mut cells = with alloc = alloc { Cells::empty(facts, root, deps, CellPlant::None) }?;
+        let mut cells = { Cells::empty(facts, root, deps, CellPlant::None) }?;
         cells.make_modules_in(facts, &[root], Extent::Listed)?;
         let r = *cells.by_key.get(&root).ok_or(CellError::Facts {
             module: root, error: SurfaceError::NoRecord { fact: "ModuleDecls", item: root },

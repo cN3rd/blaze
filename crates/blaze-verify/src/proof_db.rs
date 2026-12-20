@@ -111,7 +111,7 @@ impl BodyDigest {
         let mut work = LinearGuard::new(CompactVec::new(), move |v: CompactVec<StmtId>| {
             v.drop_with(*alloc.alloc());
         });
-        with alloc = *alloc.alloc() { work.try_push(root) }
+        ({ let alloc = *alloc.alloc(); work.try_push(root) })
             .map_err(|_| VerifyError::AllocFailure)?;
 
         let mut steps = StepBudget::new(limits.max_steps);
@@ -129,7 +129,7 @@ impl BodyDigest {
                         return Err(VerifyError::InvalidStmt { stmt: stmt_id, count: ir.stmt_count() });
                     }
                     for &child in children.iter().rev() {
-                        with alloc = *alloc.alloc() { work.try_push(child) }
+                        ({ let alloc = *alloc.alloc(); work.try_push(child) })
                             .map_err(|_| VerifyError::AllocFailure)?;
                     }
                 }
@@ -141,16 +141,16 @@ impl BodyDigest {
                 Stmt::If { cond, then_branch, else_branch } => {
                     w.write_u8(4);
                     w.write_pred(ir, cond)?;
-                    with alloc = *alloc.alloc() { work.try_push(else_branch) }
+                    ({ let alloc = *alloc.alloc(); work.try_push(else_branch) })
                         .map_err(|_| VerifyError::AllocFailure)?;
-                    with alloc = *alloc.alloc() { work.try_push(then_branch) }
+                    ({ let alloc = *alloc.alloc(); work.try_push(then_branch) })
                         .map_err(|_| VerifyError::AllocFailure)?;
                 }
                 Stmt::While { invariant, cond, body } => {
                     w.write_u8(5);
                     w.write_pred(ir, invariant)?;
                     w.write_pred(ir, cond)?;
-                    with alloc = *alloc.alloc() { work.try_push(body) }
+                    ({ let alloc = *alloc.alloc(); work.try_push(body) })
                         .map_err(|_| VerifyError::AllocFailure)?;
                 }
                 Stmt::IndexCheck { idx, len, label } => {
@@ -1201,7 +1201,7 @@ impl<'id> ProofDb<'id> {
                         limit: self.limits.max_entries,
                     });
                 }
-                with alloc = *alloc.alloc() { self.entries.try_insert_shift(insert_pos, cert) }
+                ({ let alloc = *alloc.alloc(); self.entries.try_insert_shift(insert_pos, cert) })
                     .map_err(|_| ProofDbError::AllocFailure)?;
                 Ok(InsertOutcome::Inserted)
             }
@@ -1327,7 +1327,7 @@ impl<'id> ProofDb<'id> {
             LinearGuard::new(CompactVec::new(), move |v: CompactVec<ProofCert>| {
                 v.drop_with(*alloc.alloc());
             });
-        with alloc = *alloc.alloc() { entries.try_reserve(count_usize) }
+        ({ let alloc = *alloc.alloc(); entries.try_reserve(count_usize) })
             .map_err(|_| ProofDbError::AllocFailure)?;
 
         let mut offset = PROOF_DB_HEADER_LEN;
@@ -1387,7 +1387,7 @@ impl<'id> ProofDb<'id> {
                 checked_rules_mask: mask,
                 witness_kind_tag: tag,
             };
-            with alloc = *alloc.alloc() { entries.try_push(cert) }
+            ({ let alloc = *alloc.alloc(); entries.try_push(cert) })
                 .map_err(|_| ProofDbError::AllocFailure)?;
             offset = tag_end;
             idx += 1;

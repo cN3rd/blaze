@@ -528,10 +528,10 @@ impl Jit {
             guard(object, heap)
         } else {
             let source = guard(object, alloc);
-            with alloc = heap { guard(cap::Vec::try_from_slice(source.as_slice()).map_err(JitError::Allocation)?, heap) }
+            { let alloc = heap; guard(cap::Vec::try_from_slice(source.as_slice()).map_err(JitError::Allocation)?, heap) }
         };
         let entry = CodeEntry { next: null_mut(), prev: null_mut(), symfile_addr: object.as_slice().as_ptr(), symfile_size: crate::wide(object.as_slice().len()) };
-        let mut entry = with alloc = heap { guard(cap::Box::try_new(entry).map_err(|err| JitError::Allocation(err.why))?, heap) };
+        let mut entry = { let alloc = heap; guard(cap::Box::try_new(entry).map_err(|err| JitError::Allocation(err.why))?, heap) };
         let this: *mut CodeEntry = &mut *entry.get_mut().0;
         let descriptor = __jit_debug_descriptor.0.get();
         // SAFETY: this thread holds the claim, the descriptor's one writer (`DescriptorCell`'s

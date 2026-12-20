@@ -325,7 +325,7 @@ pub struct ExpansionBlocks<'a> {
 /// [`ExpansionBlocks`] of the expansion text `text`.
 pub fn expansion_blocks<'a>(text: &str, alloc: Alloc<'a>) -> Result<ExpansionBlocks<'a>, StatementsRefused> {
     let wrapped = wrapped(text, alloc)?;
-    let nested = with alloc = alloc { scan(wrapped.as_str()) };
+    let nested = { scan(wrapped.as_str()) };
     if nested.end != NestedEnd::Whole {
         return Err(StatementsRefused::Unbalanced);
     }
@@ -349,7 +349,7 @@ pub(crate) fn statements_as_items<'a>(
 ) -> Result<Option<(GuardedString<'a>, GuardedVec<'a, crate::crate_roots::Copied>, GuardedVec<'a, u32>)>, StatementsRefused> {
     // The calling block in the scan ([`wrapped`], where the rule is quoted).
     let wrapped = wrapped(text, alloc)?;
-    let nested = with alloc = alloc { scan(wrapped.as_str()) };
+    let nested = { scan(wrapped.as_str()) };
     if nested.end != NestedEnd::Whole {
         return Err(StatementsRefused::Unbalanced);
     }
@@ -365,7 +365,7 @@ pub(crate) fn statements_as_items<'a>(
     // only slices inside `text` are copied (items, calls and attributes of blocks within it).
     let mut copies: GuardedVec<'a, crate::crate_roots::Copied> = GuardedVec::new_in(alloc);
     let mut synthetic_blocks: GuardedVec<'a, u32> = GuardedVec::new_in(alloc);
-    let out = with alloc = alloc {
+    let out = {
         render(
             wrapped.as_str(),
             &nested,

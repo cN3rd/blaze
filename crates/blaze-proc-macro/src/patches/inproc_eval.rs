@@ -184,7 +184,7 @@ struct Machine<'a, 'm, H> {
 }
 
 pub(crate) fn interpret(source: &str, host: &mut impl Host, alloc: Alloc<'_>) -> Result<String, BailReason> {
-    with alloc = alloc {
+    {
         let program = parse::parse(&lex::tokens(source)?)?;
         let mut checked = GuardedVec::new();
         checked.resize(program.checks, false);

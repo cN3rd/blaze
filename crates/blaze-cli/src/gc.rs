@@ -2594,7 +2594,7 @@ fn sweep_toolchain_packs_ctx(cx: &Cx, blaze_dir: &Dir<ReadWrite>, pinned: blaze_
         let _ = ctx.plant;
         false
     };
-    let keep = with alloc = blaze_own::Alloc::of(frame) {
+    let keep = { let alloc = blaze_own::Alloc::of(frame);
         let mut keep = crate::guarded::Scratch::new();
         if !ignore_active {
             keep.push(pinned.0);

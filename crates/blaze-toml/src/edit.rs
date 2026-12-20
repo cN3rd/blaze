@@ -144,7 +144,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
     }
 
     fn text_of<V: Allocator>(&self, value: &Value<V>, at: usize, scratch: Alloc<'_>) -> Result<cap::String, EditError<B>> {
-        with alloc = scratch {
+        { let alloc = scratch;
             let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
             inline(value, &mut TextSink(&mut text, scratch), &[], self.alloc.clone())
                 .map_err(|error| EditError { at, what: EditWhat::Value(error) })?;
@@ -166,7 +166,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
         // Only source offsets are bounded by the document's u32 byte limit.
         let span = Span { start: narrow(at), end: narrow(end) };
         let (key, header) = assignment.unwrap_or((0..0, NONE));
-        let result = with alloc = owner { splices.try_push(Splice { seq, text, key, span, header }) };
+        let result = { let alloc = owner; splices.try_push(Splice { seq, text, key, span, header }) };
         if let Err(refused) = result {
             refused.value.text.drop_with(owner);
             return Err(EditError { at, what: EditWhat::Alloc(refused.why) });
@@ -187,7 +187,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
         }
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
-        with alloc = scratch {
+        { let alloc = scratch;
             let text = self.text_of(value, span.start, scratch)?;
             Self::splice(&mut self.splices, scratch, span.start, span.end, text, None)
         }
@@ -209,7 +209,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
         }
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
-        with alloc = scratch {
+        { let alloc = scratch;
             let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
             match table.origin() {
                 Origin::Header => {
@@ -293,7 +293,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
         }
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
-        with alloc = scratch {
+        { let alloc = scratch;
             let item = LinearGuard::new(self.text_of(value, span.start, scratch)?, |s| s.drop_with(scratch));
             let source = self.doc.text();
             let bytes = source.as_bytes();
@@ -417,7 +417,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
         let invalid = || EditError::<B> { at: start, what: EditWhat::NotEditable { origin: Origin::Inline } };
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
-        with alloc = scratch {
+        { let alloc = scratch;
             let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
             if let Some(comma) = comma_after(bytes, end) {
                 // TOML 1.1 also allows comments before the separator.
@@ -474,7 +474,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
         let mut at = top;
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
-        with alloc = scratch {
+        { let alloc = scratch;
             let mut ranges = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
             loop {
                 let row = nodes.get(widen(at)).ok_or_else(invalid)?;
@@ -541,7 +541,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
         // at one position can share bytes but cannot both define the same TOML key.
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
-        with alloc = scratch {
+        { let alloc = scratch;
             // Sort references so Edit retains every linear text for teardown.
             let mut ordered = LinearGuard::new(Vec::<&Splice>::new(), |v| v.drop_with(scratch));
             for splice in self.splices.as_slice() {

@@ -199,7 +199,7 @@ impl<'a> SpaceBuilder<'a> {
 
     /// A target and the atoms it sets (every other target atom is unset under it).
     pub fn target(&mut self, arena: Arena<'a>, name: &str, atoms: &[Atom<'_>]) -> Result<(), SpaceError> {
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             let name = self.text(&[name.as_bytes()])?;
             let start = self.target_atoms.len();
             for &atom in atoms {
@@ -215,13 +215,13 @@ impl<'a> SpaceBuilder<'a> {
 
     /// A package's feature.
     pub fn feature(&mut self, arena: Arena<'a>, package: &str, feature: &str) -> Result<(), SpaceError> {
-        with alloc = arena.alloc() { self.entry(NameParts::feature(package, feature), VarKind::Feature).map(|_| ()) }
+        { let alloc = arena.alloc(); self.entry(NameParts::feature(package, feature), VarKind::Feature).map(|_| ()) }
     }
 
     /// `a` implies `b` (`[features] a = ["b"]`, or `a = ["dep/b"]` across packages); both are
     /// declared as features.
     pub fn implies(&mut self, arena: Arena<'a>, a: (&str, &str), b: (&str, &str)) -> Result<(), SpaceError> {
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             let ea = self.entry(NameParts::feature(a.0, a.1), VarKind::Feature)?;
             let eb = self.entry(NameParts::feature(b.0, b.1), VarKind::Feature)?;
             append(&mut self.implications, &[(ea, eb)]).map_err(SpaceError::Alloc)
@@ -230,7 +230,7 @@ impl<'a> SpaceBuilder<'a> {
 
     /// A switch of the build: `test`, `debug_assertions`, a `--cfg name` or `--cfg name="v"`.
     pub fn switch(&mut self, arena: Arena<'a>, atom: Atom<'_>) -> Result<(), SpaceError> {
-        with alloc = arena.alloc() { self.entry(NameParts::atom(atom), VarKind::Switch).map(|_| ()) }
+        { let alloc = arena.alloc(); self.entry(NameParts::atom(atom), VarKind::Switch).map(|_| ()) }
     }
 
     /// The space: the variables sorted by name, one per distinct name, each keyed. Its tables
@@ -414,7 +414,7 @@ impl Space<'_> {
     pub fn valid_in<'b>(&self, arena: Arena<'b>, bdd: &mut PlantedBdd<'b, impl Planted<CondPlant>>) -> Result<Cond, CondError> {
         let alloc = arena.alloc();
         let mut atoms = LinearGuard::new(CompactVec::<u16>::new(), move |v: CompactVec<u16>| v.drop_with(alloc));
-        with alloc = alloc {
+        {
             for (i, v) in self.vars.iter().enumerate() {
                 if v.kind == VarKind::TargetAtom {
                     atoms.try_push(i.narrow_or_stop::<u16>()).map_err(|r| CondError::Alloc(r.why))?;

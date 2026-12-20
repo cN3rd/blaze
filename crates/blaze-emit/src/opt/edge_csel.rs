@@ -72,7 +72,7 @@ fn live_in<'a>(func: &MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<'a, (u64, 
         let mut gen_kill = LinearGuard::new(BrandedVec::from_elem_in(cx, (0u64, 0u64), n_blocks), |v| v.free(cx));
         let mut worklist = LinearGuard::new(BrandedVec::with_capacity_in(cx, n_blocks), |v| v.free(cx));
         let mut in_queue = LinearGuard::new(BrandedVec::from_elem_in(cx, false, n_blocks), |v| v.free(cx));
-        let mut live = with alloc = alloc { vec_filled(n_blocks, (0u64, 0u64)) };
+        let mut live = { vec_filled(n_blocks, (0u64, 0u64)) };
         for &block in func.block_order.as_slice() {
             let mut incoming = 0;
             let mut kill = 0;

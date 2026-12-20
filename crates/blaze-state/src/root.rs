@@ -33,7 +33,7 @@ mod snapshot_tests {
     #[test]
     fn diff_path_escapes_keys_and_formats_indices() {
         let alloc = heap().alloc();
-        let path = with alloc = alloc {
+        let path = {
             diff_pointer::<Alloc<'_>>(&[], Step::Key("a/~é"), Step::Index(42))
         }.expect("diff pointer");
         assert_eq!(path.as_str(), "/a~1~0é/42");
@@ -423,7 +423,7 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
     // The external CBOR writer only accepts an allocator-owning Vec. Transfer
     // validated bytes once, after the last fallible envelope operation.
     let erased = Erased::new(alloc);
-    let bytes = with alloc = erased.handle() { cap::Vec::try_from_slice(cbor.as_slice()) }?;
+    let bytes = { let alloc = erased.handle(); cap::Vec::try_from_slice(cbor.as_slice()) }?;
     Ok(StateSnapshot {
         committed,
         schema_hash,
@@ -836,7 +836,7 @@ fn diff_pointer<'a, A: Allocator + Copy>(
 
     impl fmt::Write for Sink<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            with alloc = self.storage { self.path.try_push_str(text) }.map_err(|why| {
+            ({ let alloc = self.storage; self.path.try_push_str(text) }).map_err(|why| {
                 self.error = Some(why);
                 fmt::Error
             })
@@ -895,9 +895,9 @@ pub fn diff_state_values<A: Allocator + Copy>(
                 kind,
                 before: old.map(|value| value.copy_in(data_alloc)),
                 after: new.map(|value| value.copy_in(data_alloc)),
-                path: with alloc = storage { diff_pointer(stack.as_slice(), frame.step, suffix) }?,
+                path: { let alloc = storage; diff_pointer(stack.as_slice(), frame.step, suffix) }?,
             };
-            with alloc = storage { out.try_push(entry) }.map_err(|refused| {
+            ({ let alloc = storage; out.try_push(entry) }).map_err(|refused| {
                 refused.value.drop_with(storage);
                 StateError::Alloc(refused.why)
             })

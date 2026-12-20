@@ -45,7 +45,7 @@ struct Table {
 
 impl Drop for Table {
     fn drop(&mut self) {
-        with alloc = crate::PROCESS_ALLOC.handle() { self.copies.clear_and_free(); }
+        { let alloc = crate::PROCESS_ALLOC.handle(); self.copies.clear_and_free(); }
     }
 }
 
@@ -127,7 +127,7 @@ unsafe extern "C" fn get(var: *const Var) -> *mut u8 {
             stop("thread-local index exceeds address space");
         };
         let none = (core::ptr::null(), core::ptr::null_mut(), core::alloc::Layout::new::<u8>());
-        with alloc = crate::PROCESS_ALLOC.handle() {
+        { let alloc = crate::PROCESS_ALLOC.handle();
             if table.copies.try_resize(len, none).is_err() {
                 stop("cannot grow thread-local table");
             }

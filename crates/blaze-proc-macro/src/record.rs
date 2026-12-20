@@ -796,7 +796,7 @@ impl DirStore {
         let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Frame(cause) })?;
         let erased = blaze_own::Erased::new(&frame);
         let alloc = erased.handle();
-        let mut whole = with alloc = alloc { sealed_probe(bytes) };
+        let mut whole = { sealed_probe(bytes) };
         if self.plant == RecordPlant::BlindOverwrite {
             return self.files.publish(&name, whole.as_slice());
         }
@@ -812,7 +812,7 @@ impl DirStore {
         if let Some((held, len)) = held {
             return if held.as_slice().get(..len) == Some(bytes) { Ok(()) } else { Err(FilesError::OtherBytes { name }) };
         }
-        with alloc = alloc { self.repair_c_probe_after_invalid(&name, bytes) }
+        { self.repair_c_probe_after_invalid(&name, bytes) }
     }
 
     /// Repair path taken after `publish_if_absent` saw an existing entry and the initial bounded
@@ -859,7 +859,7 @@ impl DirStore {
         let len = name.sealed_len(bytes.len(), MAX_RECORD)?;
         let alloc = Alloc::global();
         let mut whole = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        with alloc = alloc {
+        {
             whole.0.try_reserve_exact(len).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Alloc(cause) })?;
             whole.0.extend_from_slice(bytes);
             whole.0.extend_from_slice(&ContentId::of(SEAL, bytes).0);
@@ -870,7 +870,7 @@ impl DirStore {
         // Another writer may have won after the initial miss. Serialize repairs and
         // compare again through the lock before replacing a torn record.
         let lock = RecordName::from_ascii(b".record-repair.lock");
-        with alloc = alloc {
+        {
             self.files.repair_sealed(lock, &name, bytes, &whole.0, None, false)
         }
     }
@@ -1344,7 +1344,7 @@ fn answer_of<'a>(mut c: Cursor<'_>, reads: Reads<'a>, edition: Edition, alloc: A
         let text = c.str("a token's text")?;
         tokens.push(kind, text, ctx).map_err(Corrupt::Stream)?;
     }
-    let mut out = with alloc = alloc { new_produced(tokens, reads) };
+    let mut out = { new_produced(tokens, reads) };
     for _ in 0..count {
         out.origins.push(c.origin()?);
     }

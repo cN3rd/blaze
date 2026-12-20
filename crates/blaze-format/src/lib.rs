@@ -107,7 +107,7 @@ impl<A: Allocator> Drop for Spans<A> {
     fn drop(&mut self) {
         // Keep the vector paired with the allocator that grew it through teardown.
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() { self.spans.clear_and_free() }
+        { let alloc = erased.handle(); self.spans.clear_and_free() }
     }
 }
 
@@ -141,7 +141,7 @@ impl<A: Allocator> Spans<A> {
     pub fn push(&mut self, start: u32, len: u32) -> Result<SpanRef, SpanError> {
         let index = u32::try_from(self.spans.len()).map_err(SpanError::Index)?;
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.spans.try_push(RelSpan { start, len }).map_err(|r| SpanError::Allocation(r.why))?;
         }
         Ok(SpanRef { anchor: self.anchor, index })
@@ -172,7 +172,7 @@ impl SpansRef<'_> {
     /// An owned copy in `alloc`, asked for by name.
     pub fn to_spans_in<A: Allocator>(&self, alloc: A) -> Spans<A> {
         let erased = Erased::new(&alloc);
-        let spans = with alloc = erased.handle() { cap::Vec::from_slice(self.spans) };
+        let spans = { let alloc = erased.handle(); cap::Vec::from_slice(self.spans) };
         Spans { anchor: self.anchor, spans, alloc }
     }
 }

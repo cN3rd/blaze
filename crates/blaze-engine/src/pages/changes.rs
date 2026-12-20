@@ -106,7 +106,7 @@ fn file_record<'a>(
     let capacity = file_capacity(count, wire_count.len()).ok_or_else(overflow)?;
     let initial = if replacement.is_some() { capacity } else { wire_reserve::<u8>(capacity) };
     let mut record = guarded_column(initial, alloc.local());
-    with alloc = alloc.local() {
+    { let alloc = alloc.local();
         put_flat_name(&mut record, file);
         record.extend_from_slice(&wire_count);
     }
@@ -155,12 +155,12 @@ pub fn plan_digest(file: Name, plans: &[Planned], tools: &crate::Tools, alloc: S
         let mut pair = guarded_column(ID * 2, alloc.local());
         for half in plans.chunks((plans.len() / 2 + plans.len() % 2).max(1)) {
             let digest = plan_digest(file, half, tools, alloc);
-            with alloc = alloc.local() { pair.extend_from_slice(&digest.0) };
+            { let alloc = alloc.local(); pair.extend_from_slice(&digest.0) };
         }
         return ContentId::of("blaze-engine oversized file plan 1", &pair);
     };
     let mut bytes = guarded_column(capacity, alloc.local());
-    with alloc = alloc.local() {
+    { let alloc = alloc.local();
         put_flat_name(&mut bytes, file);
         bytes.extend_from_slice(count);
         let mut mixed = false;
@@ -1549,7 +1549,7 @@ fn collect_old_entries<'a, 'p>(
     for &page in old_pages {
         for bytes in page.entries(section) {
             let key = page.entry_key(section, bytes).ok_or(PagesError::Magic { page: page.page })?;
-            with alloc = alloc.local() { out.push((key, page, bytes)) };
+            { let alloc = alloc.local(); out.push((key, page, bytes)) };
         }
     }
     out.sort_unstable_by_key(|(k, _, _)| *k);
@@ -1893,7 +1893,7 @@ where
                 return Err(PagesError::Missing { page: u32::try_from(idx).unwrap_or(u32::MAX), key: last_key });
             };
             check_base_page(Some(page), last_key, bep7::sat_u32(idx), last, None)?;
-            with alloc = alloc.local() { old_pages.push(page) };
+            { let alloc = alloc.local(); old_pages.push(page) };
         }
     } else {
         for (shard_idx, &shard_key) in last.page_shards.iter().enumerate() {
@@ -1914,7 +1914,7 @@ where
                     return Err(PagesError::Missing { page: u32::try_from(idx).unwrap_or(u32::MAX), key: last_key });
                 };
                 check_base_page(Some(page), last_key, bep7::sat_u32(idx), last, None)?;
-                with alloc = alloc.local() { old_pages.push(page) };
+                { let alloc = alloc.local(); old_pages.push(page) };
             }
         }
     }
@@ -2032,7 +2032,7 @@ where
             {
                 if let Some(base_page) = base {
                     if let Some(saved) = base_page.member_v7(old_members, name, None) {
-                        all_stand &= with alloc = local {
+                        all_stand &= { let alloc = local;
                             bep7::write_flat_file_member_from_v7(base_page.dicts(), None, saved, &mut record)
                                 .map_err(|count| PagesError::Count { page: content_page_of(file, last.bits), count })?
                         };
@@ -2051,7 +2051,7 @@ where
                 }
             };
             all_stand &= claim.is_some();
-            with alloc = local { put_member(&mut record, name, claim) };
+            { let alloc = local; put_member(&mut record, name, claim) };
             Ok(())
         };
         if let Some(Some(names)) = replacement {
@@ -2150,7 +2150,7 @@ where
     let mut bufs = job_buffer(count, alloc);
     for _ in 0..count {
         let page = PageBuf::new_in(alloc);
-        with alloc = alloc.local() { bufs.push(page) };
+        { let alloc = alloc.local(); bufs.push(page) };
     }
     let blooms_opt = (!work.reader_blooms.is_empty()).then_some(&work.reader_blooms);
     let row_blooms = blooms_opt.map_or(RowBlooms::None, RowBlooms::Delta);
@@ -2297,7 +2297,7 @@ where
     // 8. READERS (merged into one flat arena with reusable scratch, zero per-cell Vec or Option<ModBloom> bloat).
     let mut reader_scratch = ReaderColumns::guarded(alloc.local());
     let mut merged_readers_store = guarded_column(0, alloc.local());
-    with alloc = alloc.local() {
+    { let alloc = alloc.local();
         let mut updates = work.readers.iter().peekable();
         for &(k, page, old_bytes) in old_readers.iter() {
             while let Some((id, changes)) = updates.next_if(|entry| entry.0 < k) {
@@ -2347,7 +2347,7 @@ where
     let mut jobs = job_buffer(count, alloc);
     for (index, buf) in bufs.iter().enumerate() {
         let idx_u32 = u32::try_from(index).unwrap_or(u32::MAX);
-        with alloc = alloc.local() { jobs.push(PageJob { batch, index: idx_u32, bits: new_bits, kind: PageJobKind::Repage { buf } }) };
+        { let alloc = alloc.local(); jobs.push(PageJob { batch, index: idx_u32, bits: new_bits, kind: PageJobKind::Repage { buf } }) };
     }
     let built = complete_pages(&jobs, run_pages.take().ok_or(PagesError::Base { serial: work.serial() })?)?;
     let mut flat_pages = SVec::with_capacity_in(count, alloc);
@@ -3021,7 +3021,7 @@ impl PageJob<'_, '_, '_, '_, '_> {
         Ok(match self.kind {
             PageJobKind::Merge { base, change, bloom_edits, page_flags, tasks, last_key } => {
                 let base_len = base.map_or(0, |p| u64::try_from(p.len()).unwrap_or(u64::MAX));
-                let (bytes, records) = with alloc = local.handle() {
+                let (bytes, records) = { let alloc = local.handle();
                     merge_page(base, change, bloom_edits, page_flags, tasks, self.bits, self.index, out_alloc)?
                 };
                 let new_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
@@ -3034,7 +3034,7 @@ impl PageJob<'_, '_, '_, '_, '_> {
                 };
                 MergedPage { index: self.index, base_len, new_len, key, bytes, records, changed }
             }
-            PageJobKind::Repage { buf } => match with alloc = local.handle() {
+            PageJobKind::Repage { buf } => match { let alloc = local.handle();
                 buf.finish_in(self.bits, self.index, out_alloc)?
             } {
                 Some((bytes, records)) => {
@@ -3165,7 +3165,7 @@ fn file_changes<'w, 'm, 'a>(
             {
                 if let Some(base_page) = base {
                     if let Some(saved) = base_page.member_v7(old_members, name, tasks) {
-                        all_stand &= with alloc = local {
+                        all_stand &= { let alloc = local;
                             bep7::write_flat_file_member_from_v7(base_page.dicts(), tasks, saved, &mut record)
                                 .map_err(|count| PagesError::Count { page: content_page_of(file, last.bits), count })?
                         };
@@ -3184,7 +3184,7 @@ fn file_changes<'w, 'm, 'a>(
                 }
             };
             all_stand &= claim.is_some();
-            with alloc = local { put_member(&mut record, name, claim) };
+            { let alloc = local; put_member(&mut record, name, claim) };
             Ok(())
         };
         if let Some(Some(names)) = replacement {
@@ -3200,7 +3200,7 @@ fn file_changes<'w, 'm, 'a>(
                     let name = t.name_of(TaskId(raw)).ok_or(PagesError::Count {
                         page: content_page_of(file, last.bits), count: raw,
                     })?;
-                    with alloc = delta.alloc.local() { existing.push(name) };
+                    { let alloc = delta.alloc.local(); existing.push(name) };
                 }
                 existing.sort_unstable();
                 for &name in existing.iter() {
@@ -3353,7 +3353,7 @@ where
             page: content_page_of(cid.of, last.bits), field: "cell owner in task table",
         })?;
         if staged.table().cell_no_of_parts(of, cid.cell).is_none() {
-            with alloc = alloc.local() { sorted_cells.push((of, cid.cell)) };
+            { let alloc = alloc.local(); sorted_cells.push((of, cid.cell)) };
         }
     }
     sorted_cells.sort_unstable();
@@ -3582,7 +3582,7 @@ where
             let base = source.page_for(change.witness, Ask::Witness)?;
             let last_key = last.pages.get(usize::try_from(index).unwrap_or(usize::MAX)).copied().unwrap_or_default();
             check_base_page(base, last_key, index, last, base_tasks)?;
-            with alloc = alloc.local() { jobs.push(PageJob {
+            { let alloc = alloc.local(); jobs.push(PageJob {
                 batch,
                 index,
                 bits: last.bits,
@@ -3650,7 +3650,7 @@ where
                 .copied()
                 .unwrap_or_default();
             check_base_page(base, last_key, index, last, base_tasks)?;
-            with alloc = alloc.local() { jobs.push(PageJob {
+            { let alloc = alloc.local(); jobs.push(PageJob {
                 batch,
                 index,
                 bits: last.bits,
@@ -3789,7 +3789,7 @@ mod tests {
         let mut sections: [&[EntrySource<'_, '_>]; SECTIONS] = [&[]; SECTIONS];
         sections[OWED_CELLS] = core::slice::from_ref(&cell);
         let shared = alloc;
-        let (bytes, _) = with alloc = alloc.local() {
+        let (bytes, _) = { let alloc = alloc.local();
             bep7::encode_page_from_sources(1, 0, 0, None, sections, shared).require("base page")
         };
         let key = content_key(&bytes);
@@ -3818,7 +3818,7 @@ mod tests {
         for members in [&[][..], &[first, second], &[first, first], &[second, first]] {
             let mut flat = file_record(file, 1, Some(members.len()), &[], alloc).require("file header");
             let shared = alloc;
-            let result = with alloc = alloc.local() {
+            let result = { let alloc = alloc.local();
                 for &name in members {
                     put_member(&mut flat, name, None);
                 }

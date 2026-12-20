@@ -539,7 +539,7 @@ impl<A: Allocator> Snapshot<A> {
         let branded = Generation(generation);
         let sidecar_mapped = plain.sidecar_shared_mapped();
         let owner = Erased::new(&alloc);
-        let (listed, extents) = with (alloc = owner.handle()) {
+        let (listed, extents) = { let alloc = owner.handle();
             let mut listed = Vec::new();
             listed.try_reserve_exact(segments).map_err(|why| SnapshotError::allocation(segments, why))?;
             for &space in reads {
@@ -612,7 +612,7 @@ impl<A: Allocator> Snapshot<A> {
         let boot = plain.current_boot();
         let sidecar_mapped = plain.sidecar_shared_mapped();
         let owner = Erased::new(&alloc);
-        let (listed, extents) = with (alloc = owner.handle()) {
+        let (listed, extents) = { let alloc = owner.handle();
             let mut listed = Vec::new();
             listed.try_reserve_exact(segments).map_err(|why| SnapshotError::allocation(segments, why))?;
             for &space in reads {

@@ -259,7 +259,7 @@ fn run(tape: &Tape, pairing: Pairing) -> Result<(), Broke> {
     };
     let alloc = blaze_own::testing::heap().alloc();
     let mut out = LinearGuard::new(CapVec::new(), |values: CapVec<JudgeFinding>| values.drop_with(alloc));
-    with alloc = alloc { judge(&change, &mut out).map_err(harness)?; }
+    { judge(&change, &mut out).map_err(harness)?; }
     let got: GuardedVec<'static, (TestId, Kind)> = out.as_slice().iter().map(|finding| (finding.test, finding.kind())).collect();
 
     let mut want = GuardedVec::default();
@@ -364,7 +364,7 @@ fn each_kind_says_its_words_and_round_trips() {
     };
     let alloc = blaze_own::testing::heap().alloc();
     let mut out = LinearGuard::new(CapVec::new(), |values: CapVec<JudgeFinding>| values.drop_with(alloc));
-    with alloc = alloc { must_ok(judge(&change, &mut out), "the change is judged"); }
+    { must_ok(judge(&change, &mut out), "the change is judged"); }
     let mut text = String::new();
     for finding in out.as_slice() {
         must_ok(finding.message(&mut text), "a String takes every write");

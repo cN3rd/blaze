@@ -422,7 +422,7 @@ mod tests {
         // n = 4, U = 17, l = 2. Lows [1,1,2,1], ones at [0,1,3,7].
         let alloc = blaze_own::testing::heap().alloc();
         let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-        with alloc = alloc { crate::enc::encode_elias_fano(&[1u32, 1, 6, 17], &mut out) }.unwrap();
+        ({ crate::enc::encode_elias_fano(&[1u32, 1, 6, 17], &mut out) }).unwrap();
         assert_eq!(out.as_slice(), &[
             b'B', b'Z', b'E', b'F', b'0', b'1', 2, 0,
             4, 0, 0, 0, 9, 0, 0, 0,
@@ -454,7 +454,7 @@ mod tests {
             *slot = i.widen_to::<u64>() * 9;
         }
         let layout = Layout::new(values.len(), values[512]).unwrap();
-        with alloc = alloc { encode_u64_to(&values, &mut out) }.unwrap();
+        ({ encode_u64_to(&values, &mut out) }).unwrap();
         assert_eq!(out.len(), layout.end);
         assert_eq!(EliasFanoView::from_bytes(&out).unwrap().low_bits(), 3);
         for end in 0..out.len() {
@@ -470,12 +470,12 @@ mod tests {
             assert!(EliasFanoView::from_bytes(&out).is_err(), "byte {at}");
             out[at] ^= mask;
         }
-        with alloc = alloc { out.push(0); }
+        { out.push(0); }
         assert!(EliasFanoView::from_bytes(&out).is_err());
         assert!(patch32(&mut out, 8, u32::MAX).is_ok());
         assert!(EliasFanoView::from_bytes(&out).is_err());
         out.clear();
-        with alloc = alloc { encode_u64_to(&[], &mut out) }.unwrap();
+        ({ encode_u64_to(&[], &mut out) }).unwrap();
         assert_eq!(out.len(), HEADER);
         out[16] = 1;
         assert!(EliasFanoView::from_bytes(&out).is_err());

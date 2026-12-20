@@ -115,7 +115,7 @@ impl<'u> Stream<'u> {
                                     && frame.vars.get(..frame.vars_len)
                                         .is_some_and(|vars| iter_uses_dyn_var(view, i + 3, open, vars))
                                 {
-                                    with alloc = sink.alloc {
+                                    { let alloc = sink.alloc;
                                         let bounds = (open, close.min(frame.close));
                                         let Some(_previous) = sink.record(self.loops.try_insert(key, bounds)) else { return };
                                     }
@@ -157,7 +157,7 @@ impl<'u> Stream<'u> {
             let gpu = fn_has_gpu_attr(view, i, &["kernel", "fragment", "vertex"]);
             let mut vars = [""; MAX_DYN_VARS];
             let vars_len = if gpu { 0 } else { collect_dyn_params(view, params_open + 1, params_close, &mut vars) };
-            with alloc = sink.alloc {
+            { let alloc = sink.alloc;
                 let frame = Frame { sig_from: params_open + 1, open, close, skip_to: 0, gpu, vars, vars_len };
                 let _recorded = sink.record(self.frames.try_push(frame));
             }

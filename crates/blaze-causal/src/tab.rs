@@ -163,7 +163,7 @@ pub fn render_top_roots_tab<'a, A: Allocator + Copy>(
     limit: usize,
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
-    let value = with (alloc = alloc) { top_roots_to_value(graph, limit) };
+    let value = { top_roots_to_value(graph, limit) };
     blaze_tab::write_with(&value, TAB_OPTIONS, alloc)
 }
 
@@ -193,7 +193,7 @@ pub fn render_wasted_tab<'a, A: Allocator + Copy>(
     limit: usize,
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
-    let value = with (alloc = alloc) { wasted_to_value(graph, limit) };
+    let value = { wasted_to_value(graph, limit) };
     blaze_tab::write_with(&value, TAB_OPTIONS, alloc)
 }
 
@@ -236,7 +236,7 @@ pub fn render_path_tab<'a, A: Allocator + Copy>(
     task_idx: u32,
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
-    let value = with (alloc = alloc) { path_to_value(graph, task_idx) };
+    let value = { path_to_value(graph, task_idx) };
     blaze_tab::write_with(&value, TAB_OPTIONS, alloc)
 }
 
@@ -320,6 +320,6 @@ pub fn render_summary_tab_with_limit<'a, A: Allocator + Copy>(
     top_limit: usize,
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
-    let value = with (alloc = alloc) { summary_to_value(graph, meta, top_limit) };
+    let value = { summary_to_value(graph, meta, top_limit) };
     blaze_tab::write_with(&value, TAB_OPTIONS, alloc)
 }

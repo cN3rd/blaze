@@ -985,7 +985,7 @@ mod tests {
         let narrow = TargetLayout::new(PtrBytes::B4);
         let wide = TargetLayout::new(PtrBytes::B8);
         let value = i128::from(u32::MAX) + 1;
-        with alloc = alloc {
+        {
             let mut eval = LinearGuard::new(ComptimeTypeEvaluator::new(), move |e: ComptimeTypeEvaluator| e.drop_with(alloc));
             let function = TypeKey::of_named("app::Sized");
             let body = ComptimeTypeExpr::Struct(StructDesc::rust(&[]));
@@ -1049,7 +1049,7 @@ mod tests {
         let bodies = Bodies(&rows);
         let mut host = HostBodyAdapter::new(&bodies);
         let mut hook = ConstevalTypeHook { host: &mut host };
-        with alloc = alloc {
+        {
             let mut resolver = LinearGuard::new(tc::ComptimeTypeResolver::with_builtins()?,
                 move |r: tc::ComptimeTypeResolver| r.drop_with(alloc));
             let byte = resolver.arena.prim(PrimType::U8)?;
@@ -1174,7 +1174,7 @@ mod tests {
         let mut host = Host { bodies: Bodies(&rows), record: None };
         let local_fields = [("value", FieldVis::Pub, ComptimeTypeExpr::Arg(0))];
         let body = ComptimeTypeExpr::BuildStruct { repr: StructRepr::C, fields: &local_fields };
-        with alloc = alloc {
+        {
             let mut eval = LinearGuard::new(ComptimeTypeEvaluator::new(), move |e: ComptimeTypeEvaluator| e.drop_with(alloc));
             let byte = eval.arena.prim(PrimType::U8)?;
             let args = [ConstVal::Type(byte)];
@@ -1229,7 +1229,7 @@ mod tests {
     fn canonical_keys_agree_across_arenas_and_distinguish_specializations() -> Result<(), ComptimeTypeError> {
         let alloc = blaze_own::testing::heap().alloc();
         let function = TypeKey::of_named("app::select");
-        with alloc = alloc {
+        {
             let mut eval = LinearGuard::new(ComptimeTypeEvaluator::new(), move |e: ComptimeTypeEvaluator| e.drop_with(alloc));
             let mut other = LinearGuard::new(ComptimeTypeArena::new(), move |a: ComptimeTypeArena| a.drop_with(alloc));
             let byte = eval.arena.prim(PrimType::U8)?;
@@ -1256,7 +1256,7 @@ mod tests {
     #[test]
     fn indexed_records_preserve_key_bytes_and_hit_accounting_across_growth() -> Result<(), TypeSynthesisError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut eval = ComptimeTypeEvaluator::new();
             let a = eval.arena.prim(PrimType::U64)?;
             let b = eval.arena.prim(PrimType::F32)?;
@@ -1309,7 +1309,7 @@ mod tests {
     #[test]
     fn consteval_caches_partial_and_soa_columns_by_record_key() -> Result<(), TypeSynthesisError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut eval = ComptimeTypeEvaluator::new();
             let u64_ty = eval.arena.prim(PrimType::U64)?;
             let f32_ty = eval.arena.prim(PrimType::F32)?;
@@ -1372,7 +1372,7 @@ mod tests {
     #[test]
     fn builders_share_descriptor_records_and_preserve_discriminants() -> Result<(), TypeSynthesisError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut eval = ComptimeTypeEvaluator::new();
             let f = TypeKey::of_named("app::Build");
             let byte = eval.arena_mut().prim(PrimType::U8)?;
@@ -1408,7 +1408,7 @@ mod tests {
     #[test]
     fn enum_records_depend_on_content_across_arenas() -> Result<(), TypeSynthesisError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut left = ComptimeTypeEvaluator::new();
             let mut right = ComptimeTypeEvaluator::new();
             let f = TypeKey::of_named("app::State");
@@ -1434,7 +1434,7 @@ mod tests {
     #[test]
     fn late_reflection_cannot_reuse_stale_field_offsets() -> Result<(), TypeSynthesisError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut eval = ComptimeTypeEvaluator::new();
             let key = TypeKey::of_named("app::Inner");
             let inner = eval.arena.named(key, "Inner")?;
@@ -1455,7 +1455,7 @@ mod tests {
     #[test]
     fn invalid_descriptors_never_publish_records() -> Result<(), TypeSynthesisError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut eval = ComptimeTypeEvaluator::new();
             let byte = eval.arena.prim(PrimType::U8)?;
             let field = FieldDesc::pub_field("tag", byte);
@@ -1490,7 +1490,7 @@ mod tests {
     #[test]
     fn type_functions_charge_nested_work_even_on_cache_hits() -> Result<(), ComptimeTypeError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut eval = ComptimeTypeEvaluator::new();
             let f = TypeKey::of_named("app::Patch");
             let byte = eval.arena.prim(PrimType::U8)?;
@@ -1515,7 +1515,7 @@ mod tests {
     #[test]
     fn type_function_selects_only_the_live_descriptor_and_keys_scalar_arguments() -> Result<(), ComptimeTypeError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut eval = ComptimeTypeEvaluator::new();
             let f = TypeKey::of_named("app::Choose");
             let variants = [EnumVariantDesc::unit("Ready", 0)];
@@ -1542,7 +1542,7 @@ mod tests {
     #[test]
     fn nested_builder_expressions_resolve_type_name_and_tag_arguments() -> Result<(), ComptimeTypeError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut eval = ComptimeTypeEvaluator::new();
             let f = TypeKey::of_named("app::Message");
             let byte = eval.arena.prim(PrimType::U8)?;
@@ -1583,7 +1583,7 @@ mod tests {
     #[test]
     fn builtin_records_distinguish_order_lifetime_and_operation() -> Result<(), TypeSynthesisError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut eval = ComptimeTypeEvaluator::new();
             let byte = eval.arena.prim(PrimType::U8)?;
             let fields = [FieldDesc::pub_field("id", byte), FieldDesc::pub_field("tag", byte)];

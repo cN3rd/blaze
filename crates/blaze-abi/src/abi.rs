@@ -353,7 +353,7 @@ pub fn plan_module_abi<'a>(
 
     // Own each row before populating any of its three buffers.
     let mut plans = LinearGuard::new(
-        with alloc = alloc { cap::Vec::<CustomCallPlan>::with_capacity(n) },
+        { cap::Vec::<CustomCallPlan>::with_capacity(n) },
         |rows| rows.drop_with_alloc_elems(alloc),
     );
 
@@ -373,7 +373,7 @@ pub fn plan_module_abi<'a>(
         } else {
             CallConvKind::InternalFast
         };
-        with alloc = alloc {
+        {
             plans.push(CustomCallPlan {
                 param_slots: cap::Vec::new(),
                 return_slots: cap::Vec::new(),
@@ -388,11 +388,11 @@ pub fn plan_module_abi<'a>(
 
     // Phase 2: Build deterministic CSR forward call graph, reverse caller lists, and Tarjan SCCs.
     let mut fn_abi = LinearGuard::new(
-        with alloc = alloc { cap::Soa::<FnAbiRow>::from_elem((0, 0, 0, usize::MAX), n + 1) },
+        { cap::Soa::<FnAbiRow>::from_elem((0, 0, 0, usize::MAX), n + 1) },
         |rows| rows.drop_with(alloc),
     );
     let mut adj = LinearGuard::new(
-        with alloc = alloc { cap::Vec::with_capacity(n.saturating_mul(2)) },
+        { cap::Vec::with_capacity(n.saturating_mul(2)) },
         |v| v.drop_with(alloc),
     );
     let (adj_offsets, rev_offsets, rev_cursor, fn_scc) = fn_abi.columns_mut();
@@ -416,7 +416,7 @@ pub fn plan_module_abi<'a>(
             }
             *stamp = caller_idx + 1;
             if let Ok(callee_u32) = u32::try_from(callee) {
-                with alloc = alloc { adj.push(callee_u32); };
+                { adj.push(callee_u32); };
                 if let Some(cnt) = rev_cursor.get_mut(callee) {
                     *cnt += 1;
                 }
@@ -449,7 +449,7 @@ pub fn plan_module_abi<'a>(
         }
     }
     let mut rev_adj = LinearGuard::new(
-        with alloc = alloc { cap::Vec::from_elem(0usize, total_edges) },
+        { cap::Vec::from_elem(0usize, total_edges) },
         |v| v.drop_with(alloc),
     );
     for caller in 0..n {
@@ -522,7 +522,7 @@ pub fn plan_module_abi<'a>(
             }
         }
 
-        let (stack_saved, sret_saved) = with alloc = alloc {
+        let (stack_saved, sret_saved) = {
             assign_slots(input.view, plan, max_fast_gpr, max_fast_fp, max_fast_ret)
         };
         stats.stack_args_eliminated += stack_saved;
@@ -1711,7 +1711,7 @@ fn compute_scc_pinned_params(
                     *used |= bit;
                 }
                 if let Some(plan) = plans.get_mut(node.fn_idx) {
-                    with alloc = alloc {
+                    {
                         plan.pinned_globals.push(PinnedReg { param_index: node.param_index, reg });
                     }
                     total_pinned += 1;
@@ -1760,11 +1760,11 @@ mod tests {
         let alloc = test_alloc();
         let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
         let params = LinearGuard::new(
-            with alloc = alloc { cap::Vec::from_elem(Param::of(Ty::I64), n_params) },
+            { cap::Vec::from_elem(Param::of(Ty::I64), n_params) },
             |v| v.drop_with(alloc),
         );
         let rets = LinearGuard::new(
-            with alloc = alloc { cap::Vec::from_elem(Param::of(Ty::I64), n_rets) },
+            { cap::Vec::from_elem(Param::of(Ty::I64), n_rets) },
             |v| v.drop_with(alloc),
         );
         let sig = b.sig(conv, variadic, &params, &rets);
@@ -1773,10 +1773,10 @@ mod tests {
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
         let mut ret_vals = LinearGuard::new(
-            with alloc = alloc { cap::Vec::with_capacity(n_rets) },
+            { cap::Vec::with_capacity(n_rets) },
             |v| v.drop_with(alloc),
         );
-        with alloc = alloc {
+        {
             for i in 0..n_params {
                 let value = b.param(Ty::I64);
                 if i < n_rets {
@@ -1799,7 +1799,7 @@ mod tests {
         let alloc = test_alloc();
         let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
         let params = LinearGuard::new(
-            with alloc = alloc { cap::Vec::from_elem(Param::of(Ty::F64), n_params) },
+            { cap::Vec::from_elem(Param::of(Ty::F64), n_params) },
             |v| v.drop_with(alloc),
         );
         let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::F64)]);
@@ -1828,10 +1828,10 @@ mod tests {
             facts: Facts { size: size_bytes, align: 3, ..Facts::default() },
         };
         let mut params = LinearGuard::new(
-            with alloc = alloc { cap::Vec::with_capacity(1 + n_i64_params) },
+            { cap::Vec::with_capacity(1 + n_i64_params) },
             |v| v.drop_with(alloc),
         );
-        with alloc = alloc {
+        {
             params.push(sret);
             for _ in 0..n_i64_params {
                 params.push(Param::of(Ty::I64));
@@ -2065,7 +2065,7 @@ mod tests {
             (&[0, 2][..], &[0, 1, 2][..], false),
             (&[1, 0][..], &[0, 1, 2][..], true),
         ] {
-            let order = with alloc = alloc {
+            let order = {
                 SccOrder {
                     nodes: cap::Vec::from_slice(nodes),
                     offsets: cap::Vec::from_slice(offsets),
@@ -2364,19 +2364,19 @@ mod tests {
         let alloc = test_alloc();
         let leaf = pointer_calls(&[]);
         let mut callers = LinearGuard::new(
-            with alloc = alloc { cap::Vec::with_capacity(N / 2) },
+            { cap::Vec::with_capacity(N / 2) },
             |v| v.drop_with(alloc),
         );
-        with alloc = alloc {
+        {
             for target in (1..N).step_by(2) {
                 callers.push((pointer_calls(&[(crate::must_ok(u32::try_from(target)), [1, 0])]), [target]));
             }
         }
         let mut inputs = LinearGuard::new(
-            with alloc = alloc { cap::Vec::with_capacity(N) },
+            { cap::Vec::with_capacity(N) },
             |v| v.drop_with(alloc),
         );
-        with alloc = alloc {
+        {
             for (caller, targets) in callers.iter() {
                 inputs.push(pin_input(caller, targets));
                 inputs.push(pin_input(&leaf, &[]));

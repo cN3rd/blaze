@@ -120,7 +120,7 @@ impl<const MUT: bool> fmt::Debug for Guarded<'_, String, MUT> {
 
 impl fmt::Write for Guarded<'_, String, true> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        with alloc = self.alloc() {
+        { let alloc = self.alloc();
             self.push_str(text);
         }
         Ok(())
@@ -136,13 +136,13 @@ pub(crate) struct SharedVec<'a, T> {
 
 impl<'a, T: Copy> SharedVec<'a, T> {
     pub(crate) fn copy_from(slice: &[T], shared: SharedAlloc<'a>) -> Self {
-        with alloc = shared.local() {
+        { let alloc = shared.local();
             Self { value: Vec::from_slice(slice), alloc: shared }
         }
     }
 
     pub(crate) fn push(&mut self, value: T) {
-        with alloc = self.alloc.local() {
+        { let alloc = self.alloc.local();
             self.value.push(value);
         }
     }

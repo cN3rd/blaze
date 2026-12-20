@@ -265,7 +265,7 @@ impl<'a> CompactImplTable<'a> {
             return Err(BuildError::TooLarge { table });
         }
         let mut rows = ScratchVec::with_capacity_in(headers.len(), alloc);
-        with alloc = alloc {
+        {
             for (i, header) in headers.iter().enumerate() {
                 let flags = header.flags.intersect(ImplFlags::HEADER);
                 let offset = count(i, table)?;

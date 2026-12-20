@@ -415,7 +415,7 @@ impl<'a> Builder<'a> {
             By::AliasBound { bound } => bound,
         };
         // Every check passed (the caps bound each length below `u32::MAX`): commit.
-        with alloc = self.goal_words.allocator() {
+        { let alloc = self.goal_words.allocator();
             if let Some(d) = def {
                 self.defs.get_mut().push(d);
             }

@@ -56,7 +56,7 @@ mod tests {
     #[test]
     fn small_tag_col_1_2_4_round_trips_across_word_boundaries() {
         let base = testing::heap().alloc();
-        with alloc = base {
+        { let alloc = base;
             let mut c1 = SmallTagCol::<1>::new();
             for i in 0..200usize {
                 c1.push(u8::try_from(i & 1).unwrap());
@@ -135,7 +135,7 @@ mod tests {
     #[should_panic(expected = "out of range")]
     fn small_tag_col_panics_on_tag_overflow() {
         let base = testing::heap().alloc();
-        with alloc = base {
+        { let alloc = base;
             let mut c2 = LinearGuard::new(SmallTagCol::<2>::new(), |c| c.drop_with(base));
             c2.push(4);
         }
@@ -147,7 +147,7 @@ mod tests {
         let events = testing::every_failure(&base, |raw_alloc| {
             let erased = Erased::new(raw_alloc);
             let handle = erased.handle();
-            with alloc = handle {
+            { let alloc = handle;
                 let mut bits = LinearGuard::new(
                     BitCol::try_from_elem(true, 130)?,
                     |c| c.drop_with(handle),

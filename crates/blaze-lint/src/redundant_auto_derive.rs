@@ -466,7 +466,7 @@ mod tests {
         let count = out.list.len();
         let Ok(fixed) = apply_all(text, &out, alloc) else { panic!("invalid fix for {text:?}") };
         let owned = crate::tests::fixture_text(format_args!("{}", fixed.as_str()));
-        with alloc = alloc {
+        {
             fixed.free();
         }
         (count, owned)

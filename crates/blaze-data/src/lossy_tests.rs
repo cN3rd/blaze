@@ -773,7 +773,7 @@ fn lossy_agrees(tape: &Tape, plant: impl Planted<LossyPlant>) -> Result<(), Brok
         want_unknown.insert(text(k), val);
     }
     if decoded.unknown != want_unknown {
-        with alloc = heap() {
+        { let alloc = heap();
             let mut got_keys = cap::Vec::new();
             got_keys.extend_from_iter(decoded.unknown.sorted().map(|(k, _)| k));
             let mut want_keys = cap::Vec::new();
@@ -789,7 +789,7 @@ fn lossy_agrees(tape: &Tape, plant: impl Planted<LossyPlant>) -> Result<(), Brok
     }
 
     // Oracle 2: Exact dotted paths in `defaulted`.
-    let want_has_defaulted = with alloc = heap() {
+    let want_has_defaulted = { let alloc = heap();
         let mut want_defaulted = cap::Vec::new();
         for (state, path) in [
             (top_opt_x, "opt_x"),

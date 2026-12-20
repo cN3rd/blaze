@@ -175,7 +175,7 @@ fn push_prim_head(
     alloc: blaze_own::Alloc<'static>,
 ) {
     if let Some(def) = blaze_scope::builtin_type(prim.builtin_name()) {
-        with alloc = alloc {
+        {
             out.push((Head::Named(def.key), prim.checker_shape()));
         }
     }
@@ -204,7 +204,7 @@ pub(super) fn heads_of_with_lib(
             for prim in PrimShape::ALL_INTS {
                 push_prim_head(&mut out, prim, alloc);
             }
-            with alloc = alloc {
+            {
                 for w in arbitrary_widths() {
                     out.push(int_bits_head(true, w)?);
                     out.push(int_bits_head(false, w)?);
@@ -216,27 +216,27 @@ pub(super) fn heads_of_with_lib(
                 push_prim_head(&mut out, prim, alloc);
             }
         }
-        ShapeHead::Never => with alloc = alloc { out.push((Head::Never, shape)); },
+        ShapeHead::Never => { out.push((Head::Never, shape)); },
         ShapeHead::Tuple(n) => {
             if let Ok(n) = u16::try_from(n) {
-                with alloc = alloc { out.push((Head::Tuple(n), shape)); }
+                { out.push((Head::Tuple(n), shape)); }
             }
         }
-        ShapeHead::Ref(Mutbl::Not) => with alloc = alloc { out.push((Head::Ref, shape)); },
-        ShapeHead::Ref(Mutbl::Mut) => with alloc = alloc { out.push((Head::RefMut, shape)); },
-        ShapeHead::Ptr(Mutbl::Not) => with alloc = alloc { out.push((Head::PtrConst, shape)); },
-        ShapeHead::Ptr(Mutbl::Mut) => with alloc = alloc { out.push((Head::PtrMut, shape)); },
-        ShapeHead::Array => with alloc = alloc { out.push((Head::Array, shape)); },
-        ShapeHead::Slice => with alloc = alloc { out.push((Head::Slice, shape)); },
+        ShapeHead::Ref(Mutbl::Not) => { out.push((Head::Ref, shape)); },
+        ShapeHead::Ref(Mutbl::Mut) => { out.push((Head::RefMut, shape)); },
+        ShapeHead::Ptr(Mutbl::Not) => { out.push((Head::PtrConst, shape)); },
+        ShapeHead::Ptr(Mutbl::Mut) => { out.push((Head::PtrMut, shape)); },
+        ShapeHead::Array => { out.push((Head::Array, shape)); },
+        ShapeHead::Slice => { out.push((Head::Slice, shape)); },
         ShapeHead::Def(k) => {
             let lib = lib(k).ok_or(ImplQuestionError::NoLibraryKey {
                 of: "the nominal type an impl question is about",
                 key: k,
             })?;
-            with alloc = alloc { out.push((Head::Named(lib), shape)); }
+            { out.push((Head::Named(lib), shape)); }
         }
-        ShapeHead::TableOnly(TableOnlyShape::IntBits(w)) => with alloc = alloc { out.push(int_bits_head(true, w)?); },
-        ShapeHead::TableOnly(TableOnlyShape::UintBits(w)) => with alloc = alloc { out.push(int_bits_head(false, w)?); },
+        ShapeHead::TableOnly(TableOnlyShape::IntBits(w)) => { out.push(int_bits_head(true, w)?); },
+        ShapeHead::TableOnly(TableOnlyShape::UintBits(w)) => { out.push(int_bits_head(false, w)?); },
         ShapeHead::TableOnly(TableOnlyShape::Pat | TableOnlyShape::FnPtr(_) | TableOnlyShape::Closure | TableOnlyShape::DynMarker)
         | ShapeHead::Placeholder => {}
     }
@@ -266,7 +266,7 @@ impl BucketIndex {
         let mut reads = Covariant::new(CapVec::new(), alloc);
         if [all, bare, blanket].contains(&Home::Incoherent) {
             if let Some(digest) = self.indexed.incoherent {
-                with alloc = alloc {
+                {
                     reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer: digest });
                 }
             } else {
@@ -277,7 +277,7 @@ impl BucketIndex {
                         }
                         let answer = first8(digest);
                         self.indexed.incoherent = Some(answer);
-                        with alloc = alloc {
+                        {
                             reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer });
                         }
                     }
@@ -305,12 +305,12 @@ impl BucketIndex {
             Some(t) => {
                 let lib = keys.library_in(names, t).ok_or(ImplQuestionError::NoLibraryKey { of: "the trait an impl question is about", key: t })?;
                 trait_krate = names.crate_of(lib);
-                with alloc = alloc {
+                {
                     wanted.extend_from_iter(all_heads.map(|(head, of)| (BucketKey::of_trait(lib, head), Under::Trait(of), head == Head::Any)));
                     wanted.push((BucketKey::negatives(lib), Under::Negative, false));
                 }
             }
-            None => with alloc = alloc {
+            None => {
                 wanted.extend_from_iter(all_heads.map(|(head, of)| (BucketKey::inherent(head), Under::Inherent(of), head == Head::Any)));
             },
         }
@@ -334,14 +334,14 @@ impl BucketIndex {
                 None => {
                     let mut rows = Covariant::new(CapVec::new(), alloc);
                     // No record, or one that did not read: the source filed why.
-                    let Some(digest) = names.unfiled(krate, &mut |row, why| with alloc = alloc { rows.push((row, why)) }) else { continue };
+                    let Some(digest) = names.unfiled(krate, &mut |row, why| { rows.push((row, why)) }) else { continue };
                     filed += rows.len();
                     self.file_unfiled(names, krate, &rows);
                     self.indexed.unfiled.insert(krate, first8(digest));
                     first8(digest)
                 }
             };
-            with alloc = alloc {
+            {
                 reads.push(BucketRead { krate: krate_id, bucket: UNFILED_LIST, answer: unfiled });
             }
             for (key, under, any_head) in wanted.iter() {
@@ -350,11 +350,11 @@ impl BucketIndex {
                     None => {
                         let mut got = Covariant::new(CapVec::new(), alloc);
                         self.indexed.lookups += 1;
-                        let Some(digest) = names.bucket(krate, key, &mut |it| with alloc = alloc { got.push(it) }) else { continue };
+                        let Some(digest) = names.bucket(krate, key, &mut |it| { got.push(it) }) else { continue };
                         for it in got.iter() {
-                            with alloc = self.alloc { self.krates.insert(it.key, krate); }
+                            { let alloc = self.alloc; self.krates.insert(it.key, krate); }
                             if it.blanket {
-                                with alloc = self.alloc { self.blanket.insert(it.key); }
+                                { let alloc = self.alloc; self.blanket.insert(it.key); }
                             }
                             let (how, path_self) = match (*under, trait_) {
                                 (Under::Trait(of), Some(t)) => (Filed::Trait(t, of, it.bare), Some(PathSelf::Trait { of: trait_krate, bare: it.bare })),
@@ -370,11 +370,11 @@ impl BucketIndex {
                             self.indexed.from_index += 1;
                         }
                         filed += got.len();
-                        with alloc = alloc { self.indexed.filed.insert((krate, *key), first8(digest)); }
+                        { self.indexed.filed.insert((krate, *key), first8(digest)); }
                         first8(digest)
                     }
                 };
-                with alloc = alloc {
+                {
                     reads.push(BucketRead { krate: krate_id, bucket: first8(ContentId::of(KEY_DOMAIN, key.bytes())), answer: digest });
                 }
             }
@@ -406,7 +406,7 @@ impl BucketIndex {
     /// [`Buckets::admit`] files a crate's rows: by the row (`file_row`: the reader's names
     /// resolve what the writer's did not), else by the header's text.
     fn file_unfiled<'n, S: NamesSource<'n>>(&mut self, names: S, krate: usize, rows: &[(ImplRow<'n>, NotFiled)]) {
-        let mut plain = with alloc = self.indexed.alloc {
+        let mut plain = { let alloc = self.indexed.alloc;
             Covariant::new(CapVec::with_capacity(rows.len()), alloc)
         };
         for (row, why) in rows.iter() {
@@ -427,7 +427,7 @@ impl BucketIndex {
             if let Some(count) = self.indexed.not_filed.get_mut(index) {
                 *count = count.saturating_add(1);
             }
-            with alloc = self.indexed.alloc { plain.push(*row); }
+            { let alloc = self.indexed.alloc; plain.push(*row); }
         }
         let mut aliases = self.alias_shapes.take();
         let alloc = self.indexed.alloc;

@@ -186,7 +186,7 @@ fn check(what: &str, got: CallWrites, names: &[&str], want: Want) {
 #[test]
 fn every_summary_is_as_derived_by_hand() {
     task(Tag::Expand, |frame| {
-        with alloc = Alloc::of(frame) {
+        { let alloc = Alloc::of(frame);
             check_summaries();
         }
     });

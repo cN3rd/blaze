@@ -586,17 +586,17 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
     let mut pool64 = scratch_vec(0, scratch);
     let mut pool32 = scratch_vec(0, scratch);
     let mut pool1 = scratch_vec(0, scratch);
-    with alloc = scratch { pool64.push(n) };
-    with alloc = scratch { pool64.push(x) };
-    with alloc = scratch { pool64.push(zero64) };
-    with alloc = scratch { pool64.push(one64) };
-    with alloc = scratch { pool32.push(y32) };
+    { let alloc = scratch; pool64.push(n) };
+    { let alloc = scratch; pool64.push(x) };
+    { let alloc = scratch; pool64.push(zero64) };
+    { let alloc = scratch; pool64.push(one64) };
+    { let alloc = scratch; pool32.push(y32) };
     let c0_32 = b.iconst(Ty::I32, 0);
     let c1_32 = b.iconst(Ty::I32, 1);
-    with alloc = scratch { pool32.push(c0_32) };
-    with alloc = scratch { pool32.push(c1_32) };
+    { let alloc = scratch; pool32.push(c0_32) };
+    { let alloc = scratch; pool32.push(c1_32) };
     let x_low1 = b.convert(Op::Trunc, Flags::NONE, Ty::I1, x);
-    with alloc = scratch { pool1.push(x_low1) };
+    { let alloc = scratch; pool1.push(x_low1) };
 
     let emit_ops = |tape: &Tape,
                     b: &mut Builder<TestHeap, Full>,
@@ -609,7 +609,7 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
             match kind {
                 0 => {
                     let c = draw_edge_const(tape, b, Ty::I64);
-                    with alloc = scratch { p64.push(c) };
+                    { let alloc = scratch; p64.push(c) };
                 }
                 1 | 2 | 3 => {
                     // 64-bit binary op (including safe div/rem, shifts, min/max, mulhi).
@@ -664,7 +664,7 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
                     } else {
                         b.binary(op, Flags::NONE, lhs, rhs)
                     };
-                    with alloc = scratch { p64.push(res) };
+                    { let alloc = scratch; p64.push(res) };
                 }
                 4 => {
                     // 32-bit binary + sext/zext/trunc round-trip.
@@ -689,10 +689,10 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
                         "bin32 op",
                     );
                     let r32 = b.binary(op, Flags::NONE, lhs, rhs);
-                    with alloc = scratch { p32.push(r32) };
+                    { let alloc = scratch; p32.push(r32) };
                     let conv_op = *tape.one_of(&[Op::Zext, Op::Sext], "ext32->64");
                     let r64 = b.convert(conv_op, Flags::NONE, Ty::I64, r32);
-                    with alloc = scratch { p64.push(r64) };
+                    { let alloc = scratch; p64.push(r64) };
                 }
                 5 => {
                     // Unary op on i64 or i1.
@@ -701,14 +701,14 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
                         let bv = *tape.one_of(p1.as_slice(), "b1");
                         let op = *tape.one_of(&[Op::Add, Op::Sub, Op::Xor, Op::And, Op::Or], "i1 bin");
                         let r1 = b.binary(op, Flags::NONE, a, bv);
-                        with alloc = scratch { p1.push(r1) };
+                        { let alloc = scratch; p1.push(r1) };
                         let z = b.convert(Op::Zext, Flags::NONE, Ty::I64, r1);
-                        with alloc = scratch { p64.push(z) };
+                        { let alloc = scratch; p64.push(z) };
                     } else {
                         let a = *tape.one_of(p64.as_slice(), "u64");
                         let op = *tape.one_of(&[Op::Neg, Op::Not, Op::Bswap, Op::Popcnt, Op::Clz, Op::Ctz], "un64");
                         let r = b.unary(op, Flags::NONE, a);
-                        with alloc = scratch { p64.push(r) };
+                        { let alloc = scratch; p64.push(r) };
                     }
                 }
                 6 => {
@@ -723,7 +723,7 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
                         let rhs = *tape.one_of(p32.as_slice(), "cmpr32");
                         b.icmp(cond, lhs, rhs)
                     };
-                    with alloc = scratch { p1.push(cmp) };
+                    { let alloc = scratch; p1.push(cmp) };
                 }
                 7 => {
                     // Nested correlated `Select` (stresses egraph select folding!).
@@ -731,7 +731,7 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
                     let t = *tape.one_of(p64.as_slice(), "sel t");
                     let f = *tape.one_of(p64.as_slice(), "sel f");
                     let s = b.select(Flags::NONE, c, t, f);
-                    with alloc = scratch { p64.push(s) };
+                    { let alloc = scratch; p64.push(s) };
                 }
                 8 => {
                     // Narrowing trunc -> ext round-trips (i8/i16/i32).
@@ -739,13 +739,13 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
                     let mid_ty = *tape.one_of(&[Ty::I1, Ty::I8, Ty::I16, Ty::I32], "mid ty");
                     let tr = b.convert(Op::Trunc, Flags::NONE, mid_ty, a);
                     if mid_ty == Ty::I32 {
-                        with alloc = scratch { p32.push(tr) };
+                        { let alloc = scratch; p32.push(tr) };
                     } else if mid_ty == Ty::I1 {
-                        with alloc = scratch { p1.push(tr) };
+                        { let alloc = scratch; p1.push(tr) };
                     }
                     let ext_op = *tape.one_of(&[Op::Zext, Op::Sext], "re-ext");
                     let back = b.convert(ext_op, Flags::NONE, Ty::I64, tr);
-                    with alloc = scratch { p64.push(back) };
+                    { let alloc = scratch; p64.push(back) };
                 }
                 9 => {
                     // Magic-div / bit-masking / shift-combine pattern.
@@ -754,7 +754,7 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
                     let dc = b.iconst(Ty::I64, u128::from(d));
                     let op = *tape.one_of(&[Op::Udiv, Op::Urem, Op::Mul], "pat op");
                     let r = b.binary(op, Flags::NONE, a, dc);
-                    with alloc = scratch { p64.push(r) };
+                    { let alloc = scratch; p64.push(r) };
                 }
                 _ => {
                     // `Op::Trunc(Op::Lshr|Ashr(Op::Mul(Zext|Sext, Zext|Sext), 32))` mulhi pattern.
@@ -768,9 +768,9 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
                     let sh = *tape.one_of(&[Op::Lshr, Op::Ashr], "mh sh");
                     let hi = b.binary(sh, Flags::NONE, prod, c32);
                     let tr = b.convert(Op::Trunc, Flags::NONE, Ty::I32, hi);
-                    with alloc = scratch { p32.push(tr) };
+                    { let alloc = scratch; p32.push(tr) };
                     let back = b.convert(Op::Zext, Flags::NONE, Ty::I64, tr);
-                    with alloc = scratch { p64.push(back) };
+                    { let alloc = scratch; p64.push(back) };
                 }
             }
         }
@@ -828,8 +828,8 @@ fn gen_int_mem_loop_func(tape: &Tape) -> Func<TestHeap> {
     pool64.truncate(entry_lengths.0);
     pool32.truncate(entry_lengths.1);
     pool1.truncate(entry_lengths.2);
-    with alloc = scratch { pool64.push(i) };
-    with alloc = scratch { pool64.push(acc) };
+    { let alloc = scratch; pool64.push(i) };
+    { let alloc = scratch; pool64.push(acc) };
     emit_ops(tape, &mut b, &mut pool64, &mut pool32, &mut pool1, 4);
     let loaded_a = b.load(Ty::I64, Flags::NONE, pa, 8, MemAttrs::aligned(3));
     let mut acc_next = b.binary(Op::Add, Flags::NONE, acc, pool64[pool64.len() - 1]);
@@ -877,9 +877,9 @@ fn gen_float_func(tape: &Tape) -> Func<TestHeap> {
     let mut pf64 = scratch_vec(0, scratch);
     let mut pf32 = scratch_vec(0, scratch);
     let mut acc_bits = b.iconst(Ty::I64, 0);
-    with alloc = scratch { pf64.push(fa) };
-    with alloc = scratch { pf64.push(fb) };
-    with alloc = scratch { pf32.push(fc32) };
+    { let alloc = scratch; pf64.push(fa) };
+    { let alloc = scratch; pf64.push(fb) };
+    { let alloc = scratch; pf32.push(fc32) };
 
     let n_ops = must_ok_msg(usize::try_from(tape.int_in(6..=16, "float ops")), "small operation count");
     for _ in 0..n_ops {
@@ -888,18 +888,18 @@ fn gen_float_func(tape: &Tape) -> Func<TestHeap> {
             0 => {
                 let bits = *tape.one_of(EDGE_F64_BITS, "f64 const");
                 let c = b.fconst(Ty::F64, u128::from(bits));
-                with alloc = scratch { pf64.push(c) };
+                { let alloc = scratch; pf64.push(c) };
             }
             1 => {
                 let bits = *tape.one_of(EDGE_F32_BITS, "f32 const");
                 let c = b.fconst(Ty::F32, u128::from(bits));
-                with alloc = scratch { pf32.push(c) };
+                { let alloc = scratch; pf32.push(c) };
             }
             2 => {
                 let a = *tape.one_of(pf64.as_slice(), "fu64");
                 let op = *tape.one_of(&[Op::Fneg, Op::Fabs, Op::Sqrt, Op::Floor, Op::Ceil, Op::Ftrunc], "funary64");
                 let r = b.unary(op, Flags::NONE, a);
-                with alloc = scratch { pf64.push(r) };
+                { let alloc = scratch; pf64.push(r) };
             }
             3 => {
                 let a = *tape.one_of(pf64.as_slice(), "fl64");
@@ -909,14 +909,14 @@ fn gen_float_func(tape: &Tape) -> Func<TestHeap> {
                     "fbin64",
                 );
                 let r = b.binary(op, Flags::NONE, a, bv);
-                with alloc = scratch { pf64.push(r) };
+                { let alloc = scratch; pf64.push(r) };
             }
             4 => {
                 let a = *tape.one_of(pf32.as_slice(), "fl32");
                 let bv = *tape.one_of(pf32.as_slice(), "fr32");
                 let op = *tape.one_of(&[Op::Fadd, Op::Fsub, Op::Fmul, Op::Fdiv, Op::Fcopysign], "fbin32");
                 let r = b.binary(op, Flags::NONE, a, bv);
-                with alloc = scratch { pf32.push(r) };
+                { let alloc = scratch; pf32.push(r) };
             }
             _ => {
                 let cond = *tape.one_of(ALL_FLOAT_CONDS, "fcmp cond");
@@ -932,7 +932,7 @@ fn gen_float_func(tape: &Tape) -> Func<TestHeap> {
                 let t = *tape.one_of(pf64.as_slice(), "fsel t");
                 let f = *tape.one_of(pf64.as_slice(), "fsel f");
                 let sel = b.select(Flags::NONE, cmp, t, f);
-                with alloc = scratch { pf64.push(sel) };
+                { let alloc = scratch; pf64.push(sel) };
                 let bit64 = b.convert(Op::Zext, Flags::NONE, Ty::I64, cmp);
                 let one = b.iconst(Ty::I64, 1);
                 let sh = b.binary(Op::Shl, Flags::NONE, acc_bits, one);

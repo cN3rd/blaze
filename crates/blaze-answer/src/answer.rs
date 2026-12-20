@@ -382,7 +382,7 @@ impl<'a> AnswerView<'a> {
                 return Err(AnswerError::Unsorted { segment, section: "duplicate kind at serial", at: i });
             }
             kinds |= bit;
-            with alloc = alloc {
+            {
                 match one.kind {
                     SegmentKind::Dict => view.tables.dicts.push(((segment, segment), DictView::open(bytes, segment)?)),
                     SegmentKind::Rows => {
@@ -511,14 +511,14 @@ impl<'a> AnswerView<'a> {
     /// The tasks `file`'s plan lists, ascending: every plans run's entries for the file, summed.
     pub fn file_tasks<'m>(&self, file: TaskId, alloc: Alloc<'m>) -> Result<Vec<TaskId, Alloc<'m>>, AnswerError> {
         let mut tasks = Vec::new_in(alloc);
-        with alloc = alloc { summed(SegmentKind::Plans, &self.tables.plans, file.0, |task| tasks.push(task))?; }
+        { summed(SegmentKind::Plans, &self.tables.plans, file.0, |task| tasks.push(task))?; }
         Ok(tasks)
     }
 
     /// The tasks whose row made findings or failed, ascending: every findings run, summed.
     pub fn with_findings<'m>(&self, alloc: Alloc<'m>) -> Result<Vec<TaskId, Alloc<'m>>, AnswerError> {
         let mut tasks = Vec::new_in(alloc);
-        with alloc = alloc { summed(SegmentKind::Findings, &self.tables.findings, 0, |task| tasks.push(task))?; }
+        { summed(SegmentKind::Findings, &self.tables.findings, 0, |task| tasks.push(task))?; }
         Ok(tasks)
     }
 
@@ -597,7 +597,7 @@ impl<'a> AnswerView<'a> {
     /// 0 or 1 is [`AnswerError::ReadersSum`].
     pub fn readers<'m>(&self, cell: CellNo, alloc: Alloc<'m>) -> Result<Vec<TaskId, Alloc<'m>>, AnswerError> {
         let mut tasks = Vec::new_in(alloc);
-        with alloc = alloc { summed(SegmentKind::Run, &self.tables.runs, cell.0, |task| tasks.push(task))?; }
+        { summed(SegmentKind::Run, &self.tables.runs, cell.0, |task| tasks.push(task))?; }
         Ok(tasks)
     }
 
@@ -790,7 +790,7 @@ fn a_disordered_posting_slice_names_its_segment() {
     use crate::segment::{RunSums, encode_run};
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut entries = [(7, 1, 1), (7, 3, 1)];
         let bytes = encode_run(SegmentKind::Run, &mut entries, RunSums::Request, Plant::None, Serial(1));
         let mut bytes = must_some(must_ok(bytes, "encode postings"), "nonempty run");
@@ -809,7 +809,7 @@ fn a_disordered_posting_slice_names_its_segment() {
 fn parsed_directory_still_authenticates_and_checks_child_ids() {
     let heap = blaze_own::testing::heap();
     let alloc = heap.alloc();
-    with alloc = alloc {
+    {
         let mut child = must_ok(crate::segment::encode_owed(&[0], Serial(1)), "encode child");
         let one = SegmentRef::of(SegmentKind::Owed, &child);
         let root = encode_root(Serial(1), &TreeDigest::default(), &LinesKey::default(), &[], &[one]);
@@ -828,7 +828,7 @@ fn owed_tasks_must_exist_at_their_request_serial() {
     use crate::segment::{DictBuilder, encode_owed};
     let heap = blaze_own::testing::heap();
     let alloc = heap.alloc();
-    with alloc = alloc {
+    {
         let mut dict = DictBuilder::new(0, 0);
         dict.push_task(Name { kind: blaze_drive::key::Kind::FileItems, subject: ContentId([9; 32]) });
         let names = dict.encode(Serial(2));
@@ -858,7 +858,7 @@ fn dictionary_extensions_cannot_reassign_names_or_cells() {
     let alloc = heap.alloc();
     let name = Name { kind: blaze_drive::key::Kind::FileItems, subject: ContentId([9; 32]) };
     let make = |first, add_name| {
-        with alloc = alloc {
+        {
             let mut dict = DictBuilder::new(first, first);
             if add_name {
                 dict.push_task(name);
@@ -867,7 +867,7 @@ fn dictionary_extensions_cannot_reassign_names_or_cells() {
             dict.encode(Serial(1 + u64::from(first)))
         }
     };
-    with alloc = alloc {
+    {
         let first = make(0, true);
         for (add_name, section) in [(true, "duplicate task name"), (false, "duplicate cell key")] {
             let next = make(1, add_name);
@@ -887,12 +887,12 @@ fn later_addition_cannot_hide_an_initial_removal() {
     let alloc = heap.alloc();
     let kind = SegmentKind::Run;
     let make = |sign, serial| {
-        with alloc = alloc {
+        {
             let bytes = encode_run(kind, &mut [(0, 0, sign)], RunSums::Request, Plant::None, Serial(serial));
             must_some(must_ok(bytes, "encode postings"), "nonempty run")
         }
     };
-    with alloc = alloc {
+    {
         let add = make(1, 2);
         let remove = make(-1, 1);
         let mut view = AnswerView::empty(Plant::None, heap.shared());
@@ -920,7 +920,7 @@ fn a_row_cannot_define_another_tasks_cell() {
     use crate::segment::{DictBuilder, RowHead, RowsBuilder};
     let heap = blaze_own::testing::heap();
     let alloc = heap.alloc();
-    with alloc = alloc {
+    {
         let mut dict = DictBuilder::new(0, 0);
         let mut rows = RowsBuilder::new();
         let head = RowHead {

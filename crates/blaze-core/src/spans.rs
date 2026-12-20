@@ -552,7 +552,7 @@ pub fn written_from(
 {
     let resolved = resolve(span, file, at, cache, "writing")?;
     // alloc: a model's driver keeps the bytes as its file's change; never a build's path.
-    resolved.with(|bytes| with alloc = alloc { cap::Vec::try_from_slice(bytes) })
+    resolved.with(|bytes| { cap::Vec::try_from_slice(bytes) })
         .map_err(|why| refusal(span, file, at, "writing", format_args!("copying span: {why:?}")))
 }
 
@@ -733,7 +733,7 @@ mod tests {
         assert_eq!(into, [0; 2]);
         crate::ok(memory.write(6, &[3, 4]));
         let alloc = heap().alloc();
-        let copied = with alloc = alloc {
+        let copied = {
             crate::ok(written_from(&memory.span(6, 2), &name("pool/file"), 0, Cache::Kept))
         };
         let actual = <[u8; 2]>::try_from(copied.as_slice());

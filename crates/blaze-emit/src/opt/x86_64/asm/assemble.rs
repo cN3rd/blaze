@@ -850,9 +850,9 @@ mod tests {
         text: &str, got_mode: bool,
     ) -> Result<(ScratchVecGuard<'static, u8>, ScratchVecGuard<'static, SymSite>), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut code = with alloc = alloc { scratch_vec(cap::Vec::new()) };
-        let mut syms = with alloc = alloc { scratch_vec(cap::Vec::new()) };
-        with alloc = alloc { assemble(text.as_bytes(), got_mode, &mut (&mut code.0, alloc), &mut syms.0) }?;
+        let mut code = { scratch_vec(cap::Vec::new()) };
+        let mut syms = { scratch_vec(cap::Vec::new()) };
+        ({ assemble(text.as_bytes(), got_mode, &mut (&mut code.0, alloc), &mut syms.0) })?;
         Ok((code, syms))
     }
 

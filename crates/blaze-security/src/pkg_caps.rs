@@ -583,15 +583,15 @@ pub fn parse_package_cap_policies(
             let Some(pkg_name) = name_item.as_str() else {
                 return Err(PolicyParseError::MissingPackageName);
             };
-            let policy = with alloc = cap { parse_policy_table(pkg_name, caps) }?;
-            with alloc = cap {
+            let policy = { let alloc = cap; parse_policy_table(pkg_name, caps) }?;
+            { let alloc = cap;
                 out.push(policy);
             }
         }
 
         if let Some((_, caps_tbl)) = capabilities("workspace") {
             if !caps_tbl.is_table() {
-                return Err(with alloc = cap {
+                return Err({ let alloc = cap;
                     PolicyParseError::InvalidType {
                         package: String::from_str("workspace"),
                         field: String::from_str("capabilities"),
@@ -602,15 +602,15 @@ pub fn parse_package_cap_policies(
                 let pkg_name = pkg_entry.key();
                 for existing in out.as_slice() {
                     if existing.package_name.as_str() == pkg_name {
-                        return Err(with alloc = cap {
+                        return Err({ let alloc = cap;
                             PolicyParseError::DuplicatePackage {
                                 package: String::from_str(pkg_name),
                             }
                         });
                     }
                 }
-                let policy = with alloc = cap { parse_policy_table(pkg_name, pkg_entry) }?;
-                with alloc = cap {
+                let policy = { let alloc = cap; parse_policy_table(pkg_name, pkg_entry) }?;
+                { let alloc = cap;
                     out.push(policy);
                 }
             }

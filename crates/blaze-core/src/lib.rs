@@ -368,7 +368,7 @@ impl Confined {
         dir: std::path::PathBuf,
     ) -> Result<Self, ConfineError> {
         let mut launch = Self { program, args: cap::Vec::new(), env: cap::Vec::new(), dir };
-        with alloc = Alloc::global() {
+        { let alloc = Alloc::global();
             launch.args.try_extend_from_iter(args).map_err(ConfineError::Allocation)?;
             launch.env.try_extend_from_iter(env).map_err(ConfineError::Allocation)?;
         }
@@ -1848,7 +1848,7 @@ impl Traced {
         untraceable: impl IntoIterator<Item = Untraceable>,
     ) -> Result<Self, ConfineError> {
         let mut data = TraceData::default();
-        with alloc = Alloc::global() {
+        { let alloc = Alloc::global();
             data.files.try_extend_from_iter(files).map_err(ConfineError::Allocation)?;
             data.dirs.try_extend_from_iter(dirs).map_err(ConfineError::Allocation)?;
             data.env.try_extend_from_iter(env).map_err(ConfineError::Allocation)?;

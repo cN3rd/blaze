@@ -2417,7 +2417,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
             Expr::Path(_) => self.path(expr, dest, span),
             Expr::Paren(inner) => self.lower_into(inner, dest),
             Expr::Block { stmts, tail, .. } => self.lower_block(expr, stmts, tail, dest),
-            Expr::If { cond, then, else_ } => self.in_control(|cx| with alloc = alloc {
+            Expr::If { cond, then, else_ } => self.in_control(|cx| {
                 cx.lower_if(expr, cond, then, else_, dest)
             }),
             Expr::Match { scrutinee, arms } => {
@@ -2435,7 +2435,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
                         ));
                     }
                 }
-                self.in_control(|cx| with alloc = alloc {
+                self.in_control(|cx| {
                     #[cfg(feature = "regex")]
                     if cx.try_lower_regex_match(expr, scrutinee, arms, dest)? {
                         return Ok(());
@@ -2443,7 +2443,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
                     cx.lower_match(expr, scrutinee, arms, dest, site)
                 })
             }
-            Expr::Loop { body } => self.in_control(|cx| with alloc = alloc {
+            Expr::Loop { body } => self.in_control(|cx| {
                 cx.lower_loop(expr, body, dest)
             }),
             Expr::Break { value, target } => self.lower_break(expr, value, target),
@@ -2491,7 +2491,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
                 }
                 self.assign(dest, Value::Unary { op, operand }, span)
             }
-            Expr::Binary { op: RustBin::And | RustBin::Or, lhs, rhs } => self.in_control(|cx| with alloc = alloc {
+            Expr::Binary { op: RustBin::And | RustBin::Or, lhs, rhs } => self.in_control(|cx| {
                 cx.short_circuit(expr, lhs, rhs, dest)
             }),
             Expr::Binary { op, lhs, rhs } => {
@@ -2653,7 +2653,7 @@ impl<'a, 'b, A: Allocator + Copy> Lower<'a, 'b, '_, '_, '_, '_, '_, A> {
                 let is_pattern = is_pattern || self.adts.fixture_pattern_boolean() == Some(expr);
                 is_pattern
             } => {
-                self.in_control(|cx| with alloc = alloc { cx.pattern_boolean(expr, dest) })
+                self.in_control(|cx| { cx.pattern_boolean(expr, dest) })
             }
             Expr::Let { .. } => {
                 Err(self.unsupported(expr, "an AIR let expression outside a condition"))
@@ -4853,7 +4853,7 @@ mod record_multi_spread_tests {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let mut fields = crate::guarded::scratch(CapVec::new(), alloc);
-        with alloc = alloc {
+        {
             for i in (0..65).rev() {
                 fields.push(StructField::new(blaze_typeck::Name::of_index(i)));
             }

@@ -289,7 +289,7 @@ fn fold_option_tags_and_branches<A: Allocator + Copy>(
     let blocks = view.blocks();
     let mut rewrites = super::scratch_vec::<TagRewrite>(len, wave_alloc);
     for _ in 0..len {
-        with alloc = wave_alloc { rewrites.push(TagRewrite::None) };
+        { let alloc = wave_alloc; rewrites.push(TagRewrite::None) };
     }
 
     let mut tag_folds = 0u32;
@@ -576,7 +576,7 @@ pub(crate) fn known_defined<'a>(
     let mut links = super::scratch_vec(0, wave_alloc);
     let mut forwards = |src: u32, dst: usize| {
         let i = to_idx(src);
-        with alloc = wave_alloc { links.push((dst, at(&heads, i))) };
+        { let alloc = wave_alloc; links.push((dst, at(&heads, i))) };
         set_at(&mut heads, i, Some(links.len() - 1));
     };
     let entry = view.sig(SigId(view.head.sig)).params;
@@ -603,7 +603,7 @@ pub(crate) fn known_defined<'a>(
             {
                 set_at(&mut defined, inst, false);
                 if !Ty(at(view.tys, inst)).is_none() {
-                    with alloc = wave_alloc { work.push(inst) };
+                    { let alloc = wave_alloc; work.push(inst) };
                 }
             }
         }
@@ -624,7 +624,7 @@ pub(crate) fn known_defined<'a>(
             let (dst, tail) = at(&links, i);
             if at(&defined, dst) {
                 set_at(&mut defined, dst, false);
-                with alloc = wave_alloc { work.push(dst) };
+                { let alloc = wave_alloc; work.push(dst) };
             }
             next = tail;
         }
@@ -1005,7 +1005,7 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
             let tv = at(view.extra, dp.t_args_start + k);
             let fv = at(view.extra, dp.f_args_start + k);
             if tv == fv {
-                with alloc = wave_alloc { merged_args.push(EmitVal::resolve(&val_map, tv)) };
+                { let alloc = wave_alloc; merged_args.push(EmitVal::resolve(&val_map, tv)) };
                 continue;
             }
             // Algebraic reduction canonicalization:
@@ -1023,7 +1023,7 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
                 push_emit_val(&mut func, EmitVal::resolve(&val_map, fv), &mut fixups);
                 func.extra.push(masked);
                 let combined = push_inst_at(&mut func, acc_op, Flags::NONE, acc_ty, bin_at, 0, loc);
-                with alloc = wave_alloc { merged_args.push(EmitVal::New(combined)) };
+                { let alloc = wave_alloc; merged_args.push(EmitVal::New(combined)) };
             } else if let Some((acc_op, delta, acc_ty)) = match_masked_accum(&view, fv, tv) {
                 let z = push_zero_const(&mut func, acc_ty, loc);
                 let sel_at = to_u32(func.extra.len());
@@ -1035,7 +1035,7 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
                 push_emit_val(&mut func, EmitVal::resolve(&val_map, tv), &mut fixups);
                 func.extra.push(masked);
                 let combined = push_inst_at(&mut func, acc_op, Flags::NONE, acc_ty, bin_at, 0, loc);
-                with alloc = wave_alloc { merged_args.push(EmitVal::New(combined)) };
+                { let alloc = wave_alloc; merged_args.push(EmitVal::New(combined)) };
             } else {
                 let ty = Ty(at(view.tys, to_idx(tv)));
                 let sel_at = to_u32(func.extra.len());
@@ -1043,7 +1043,7 @@ fn fold_one_pure_filter_diamond<A: Allocator + Copy>(
                 push_emit_val(&mut func, EmitVal::resolve(&val_map, tv), &mut fixups);
                 push_emit_val(&mut func, EmitVal::resolve(&val_map, fv), &mut fixups);
                 let sel = push_inst_at(&mut func, Op::Select, Flags::NONE, ty, sel_at, 0, loc);
-                with alloc = wave_alloc { merged_args.push(EmitVal::New(sel)) };
+                { let alloc = wave_alloc; merged_args.push(EmitVal::New(sel)) };
             }
         }
 

@@ -266,7 +266,7 @@ pub struct CrateGraph<'a, N> {
 impl<'a, N: Name> CrateGraph<'a, N> {
     /// The graph of `crates` (each dependency an index into it), ordered.
     pub fn new_in(crates: GuardedVec<'a, GraphCrate<'a, N>>, sysroot: Sysroot, alloc: Alloc<'a>) -> Result<CrateGraph<'a, N>, GraphError<'a, N>> {
-        with alloc = alloc {
+        {
             Self::build(crates, sysroot)
         }
     }

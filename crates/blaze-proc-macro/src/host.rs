@@ -723,7 +723,7 @@ impl Runtime {
             loop {
                 let at = next.fetch_add(1, Ordering::Relaxed);
                 let Some(module) = modules.get(at) else { return done };
-                with alloc = shared.local() {
+                { let alloc = shared.local();
                     done.0.push((at, self.load(module)));
                 }
             }
@@ -1074,7 +1074,7 @@ pub(crate) fn output_from_host(ctx: &mut CallContext, slice: &[u8]) {
         ctx.stop = Some(Stop(format!("gave {} bytes of output, more than its {}", slice.len(), ctx.output_limit)));
         return;
     }
-    with alloc = ctx.comptime_reply.1 {
+    { let alloc = ctx.comptime_reply.1;
         let mut output = Scratch::new();
         match output.try_extend_from_slice(slice) {
             Ok(()) => ctx.output = Some(output),
@@ -1244,7 +1244,7 @@ unsafe extern "C" fn host_current_dir(ctx_ptr: *mut u8, into: *mut u8, capacity:
 /// Encodes `answer` into `ctx.comptime_reply` as a length-prefixed `blaze-comptime` wire frame.
 fn write_comptime_answer(ctx: &mut CallContext, answer: &blaze_comptime::Answer<'_>) -> Result<(), ()> {
     ctx.comptime_reply.0.clear();
-    let encoded = with alloc = ctx.comptime_reply.1 {
+    let encoded = { let alloc = ctx.comptime_reply.1;
         blaze_comptime::wire::write_answer(answer, &mut ctx.comptime_reply.0, blaze_comptime::WireLimits::SHIPPED)
     };
     if let Err(err) = encoded {
@@ -1321,7 +1321,7 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
         Call::EnvAll => {
             let package = ctx.sandbox.track_env_names();
             let alloc = ctx.comptime_reply.1;
-            let mut words = with alloc = alloc { Scratch::new() };
+            let mut words = { Scratch::new() };
             for name in package.env_names() {
                 match ctx.sandbox.var(name) {
                     Ok(Some(val)) => {
@@ -1333,7 +1333,7 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
                             ctx.stop = Some(Stop("environment list exceeds comptime wire limit".to_owned()));
                             return -1;
                         };
-                        with alloc = alloc {
+                        {
                             if let Err(error) = words.try_reserve(additional) {
                                 ctx.stop = Some(Stop(format!("allocating the environment list: {error:?}")));
                                 return -1;
@@ -1409,8 +1409,8 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
                 write_comptime_answer(ctx, &Answer::Error(SysError::TooLarge))
             } else {
                 let alloc = ctx.comptime_reply.1;
-                let mut zeros = with alloc = alloc { Scratch::new() };
-                if let Err(error) = (with alloc = alloc { zeros.try_resize(crate::wide(len), 0u8) }) {
+                let mut zeros = { Scratch::new() };
+                if let Err(error) = ({ zeros.try_resize(crate::wide(len), 0u8) }) {
                     ctx.stop = Some(Stop(format!("allocating {len} bytes of deterministic entropy: {error:?}")));
                     return -1;
                 }

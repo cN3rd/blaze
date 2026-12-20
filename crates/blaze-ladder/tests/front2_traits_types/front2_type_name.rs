@@ -621,7 +621,7 @@ pub extern "C" fn main() -> i32 {
         let entry = program.entry().must("entry");
         let main_key = program.function(entry).must("indexed function row").key;
         assert!(tn.item_path(main_key, &mut |s| {
-            with alloc = alloc {
+            {
                 main_path.push_str(s);
             }
         }));

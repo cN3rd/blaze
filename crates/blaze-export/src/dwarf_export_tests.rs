@@ -12,7 +12,7 @@ use crate::{Entry, Panic, Platform, RecordFunction, RecordsProgramIn, Tier, expo
 
 fn record<'a>(code: &[u8], platform: Platform, alloc: Alloc<'a>) -> crate::TestResult<RecordBytes<'a>> {
     let mut emitted = Emitted::new_in(alloc);
-    with alloc = alloc { emitted.code.extend_from_slice(code); }
+    { emitted.code.extend_from_slice(code); }
     let sealed = if platform.is_x86_64() { seal_x86_64(emitted) } else { seal(emitted) }?;
     Ok(encoded(&sealed, alloc))
 }
@@ -88,7 +88,7 @@ fn records_export_embeds_resolvable_debug_lines_for_each_platform() -> crate::Te
             Platform::LinuxArm64 | Platform::LinuxX86_64 | Platform::WindowsX86_64 | Platform::WindowsArm64 => check::elf_debug_line,
         };
         let mut image = guard_bytes(Vec::new());
-        let exported = with alloc = alloc { export_records_with_debug_lines(&program, Some(&debug), platform, &mut image) }?;
+        let exported = { export_records_with_debug_lines(&program, Some(&debug), platform, &mut image) }?;
         assert_eq!(exported.icf_merged_fns, 1);
         match platform {
             Platform::MacosArm64 => { check::macho(&image)?; }
@@ -115,7 +115,7 @@ fn records_export_embeds_resolvable_debug_lines_for_each_platform() -> crate::Te
         }
         assert!(table.lookup_address(final_end).is_none());
         let mut parallel = guard_bytes(Vec::new());
-        with alloc = alloc { export_records_par_with_debug_lines(&program, Some(&debug), platform, &mut parallel, &SequentialExportRunner) }?;
+        ({ export_records_par_with_debug_lines(&program, Some(&debug), platform, &mut parallel, &SequentialExportRunner) })?;
         assert_eq!(image.as_slice(), parallel.as_slice());
 
         if platform == Platform::MacosArm64 {
@@ -132,9 +132,9 @@ fn records_export_embeds_resolvable_debug_lines_for_each_platform() -> crate::Te
 
         let mut plain = guard_bytes(Vec::new());
         let mut empty = guard_bytes(Vec::new());
-        with alloc = alloc { export_records(&program, platform, &mut plain) }?;
+        ({ export_records(&program, platform, &mut plain) })?;
         let empty_info = DebugLineInfo { functions: &[], ..debug };
-        with alloc = alloc { export_records_with_debug_lines(&program, Some(&empty_info), platform, &mut empty) }?;
+        ({ export_records_with_debug_lines(&program, Some(&empty_info), platform, &mut empty) })?;
         assert!(extract(&plain)?.is_none());
         assert_eq!(plain.as_slice(), empty.as_slice());
     }

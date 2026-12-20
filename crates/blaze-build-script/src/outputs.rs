@@ -413,7 +413,7 @@ pub enum FileError {
 impl<'a> Outputs<'a> {
     /// No outputs yet of a script run with `OUT_DIR` at `out_dir`.
     pub fn new_in(out_dir: &str, alloc: Alloc<'a>) -> Outputs<'a> {
-        with alloc = alloc { Self::empty(out_dir) }
+        { Self::empty(out_dir) }
     }
 
     fn empty(out_dir: &str, alloc: Alloc<'a>) -> Self {
@@ -447,7 +447,7 @@ impl<'a> Outputs<'a> {
 
     /// The instructions of a script's whole standard output, run with `OUT_DIR` at `out_dir`.
     pub fn read(output: &[u8], out_dir: &str, limits: OutputLimits, alloc: Alloc<'a>) -> Result<Outputs<'a>, OutputError> {
-        with alloc = alloc { Self::parse_output(output, out_dir, limits) }
+        { Self::parse_output(output, out_dir, limits) }
     }
 
     fn parse_output(output: &[u8], out_dir: &str, limits: OutputLimits, alloc: Alloc<'a>) -> Result<Self, OutputError> {
@@ -578,7 +578,7 @@ impl<'a> Outputs<'a> {
 
     /// Append the record to a caller-provided capability buffer.
     pub fn encode(&self, out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) {
-        self.write_record(&mut |bytes| with alloc = alloc { out.extend_from_slice(bytes) });
+        self.write_record(&mut |bytes| { out.extend_from_slice(bytes) });
     }
 
     /// Append the same record directly to guarded storage.
@@ -1351,7 +1351,7 @@ impl<'b> OutputsRef<'b> {
             out.c_requests.push(CRequest { argv: own(argv), state });
         }
         for state in 0..self.c_state_count() {
-            let entries = with alloc = alloc {
+            let entries = {
                 GuardedVec::from_iter(self.c_state(state).into_iter().flatten().map(|(name, snap)| (own(name), snap)))
             };
             out.c_states.push(CState { entries });

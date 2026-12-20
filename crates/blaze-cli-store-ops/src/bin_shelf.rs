@@ -874,7 +874,7 @@ fn resolve_canonical_blaze<'a>(
     home_root: blaze_tool_rt::home::HomeRoot<'_>,
     alloc: Alloc<'a>,
 ) -> Guarded<'a, CapString> {
-    let copy = |text: &str| with alloc = alloc { guard(CapString::from_str(text), alloc) };
+    let copy = |text: &str| { guard(CapString::from_str(text), alloc) };
     let exe_path = std::path::Path::new(blaze_exe);
     let canonical = std::fs::canonicalize(exe_path).ok();
     let active_path = canonical.as_deref().unwrap_or(exe_path);
@@ -925,7 +925,7 @@ pub fn self_upgrade_build_argv<'a>(
     output: &'a str,
     alloc: Alloc<'a>,
 ) -> blaze_tool_rt::guarded::Scratch<'a, &'a str> {
-    with alloc = alloc {
+    {
         let mut words = blaze_tool_rt::guarded::Scratch::with_capacity(14);
         words.push("blaze");
         words.push("build");

@@ -64,7 +64,7 @@ impl<'n, 's: 'n> Load<'n> for Kept<'s> {
 
 #[test]
 fn bstd_rt_names_std_over_records_as_over_names() {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         blaze_own::testing::with_arena(|arena| check_rt(arena));
     }
 }
@@ -219,7 +219,7 @@ fn check_rt(arena: Arena<'_>, alloc: Alloc<'static>) {
 /// libraries read, edges gained [..]`.
 #[test]
 fn the_shelfs_crates_read_with_every_module_file() {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         check_shelf();
     }
 }

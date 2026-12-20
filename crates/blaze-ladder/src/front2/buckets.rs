@@ -196,7 +196,7 @@ impl SightRow {
         // The crate graph: no record is read (`NamesSource::crate_key`).
         for c in linked.crates() {
             let Some(key) = names.crate_key(c) else { return Err(Unseen::NotAnswered { krate: c }) };
-            with alloc = alloc {
+            {
                 ids.push(crate_id(key));
             }
         }
@@ -670,7 +670,7 @@ fn alias_shape_cached<'n, S: NamesSource<'n>>(names: S, alias: LibKey, cache: &m
         return hit;
     }
     let got = alias_shape(names, alias, alloc);
-    with alloc = cache.get().1 {
+    { let alloc = cache.get().1;
         cache.insert(alias, got);
     }
     got
@@ -868,7 +868,7 @@ fn written_trait<'n, S: NamesSource<'n>>(names: S, at: &super::index::ImplAt<'n>
     // A crate with no edition (over records: no items record, filed by the source) reads as a
     // header that does not read.
     let Some(edition) = names.edition_of(at.krate) else { return (None, false) };
-    let Ok(h) = (with alloc = alloc { blaze_zir::impl_header(at.header, edition) }) else { return (None, false) };
+    let Ok(h) = ({ blaze_zir::impl_header(at.header, edition) }) else { return (None, false) };
     let blanket = h.trait_.is_some() && h.params.iter().any(|p| *p == h.self_ty);
     (h.trait_, blanket)
 }
@@ -910,7 +910,7 @@ fn file_by_text<'n, S: NamesSource<'n>>(names: S, module: LibKey, trait_text: &s
         if !ident {
             return Filed::Unread(Unread::PathUnread, None);
         }
-        with alloc = alloc {
+        {
             texts.push(s);
         }
     }
@@ -1013,7 +1013,7 @@ fn file_row<'n, S: NamesSource<'n>>(names: S, row: &ImplRow<'n>, kept: &mut RowN
     let trait_ = match kept.run {
         Some((path, module, root, trait_)) if path == trait_path && module == row.module && root == row.trait_root => trait_,
         None | Some(_) => {
-            let trait_ = match (with alloc = kept.alloc { row_path_into(trait_path, &mut kept.path_buf) }) {
+            let trait_ = match ({ let alloc = kept.alloc; row_path_into(trait_path, &mut kept.path_buf) }) {
                 None => Err(RowMiss::TraitPath),
                 Some(abs) => match paths.path_with(row.module, row.trait_root, abs, &kept.path_buf, Ns::Type) {
                     Ok(f) if f.kind == Kind::Trait && usize::try_from(f.consumed).ok() == Some(kept.path_buf.len()) => Ok((checker_of(f.key), names.crate_of(f.key))),
@@ -1067,7 +1067,7 @@ fn row_self<'n, S: NamesSource<'n>>(names: S, row: &ImplRow<'n>, kept: &mut RowN
                 Some(at) => at,
                 None => {
                     // The arms of `shape_step`'s path case, over the row's path.
-                    let at = match (with alloc = kept.alloc { row_path_into(written, &mut kept.path_buf) }) {
+                    let at = match ({ let alloc = kept.alloc; row_path_into(written, &mut kept.path_buf) }) {
                         None => SelfAt::Text,
                         Some(abs) => match paths.path_with(row.module, row.self_root, abs, &kept.path_buf, Ns::Type) {
                             Ok(f) if usize::try_from(f.consumed).ok() == Some(kept.path_buf.len()) => match f.kind {
@@ -1098,7 +1098,7 @@ fn row_self<'n, S: NamesSource<'n>>(names: S, row: &ImplRow<'n>, kept: &mut RowN
                             Ok(_) | Err(_) => SelfAt::Unread,
                         },
                     };
-                    with alloc = kept.alloc {
+                    { let alloc = kept.alloc;
                         kept.selves.insert((row.module, written, row.self_root), at);
                     }
                     at
@@ -1242,7 +1242,7 @@ fn file_rows_in<'n, S: NamesSource<'n>>(
                     *slot += 1;
                 }
                 match names.impl_with_header(krate, row.key, row.module) {
-                    Some(at) => with alloc = alloc { impls.push(at) },
+                    Some(at) => { impls.push(at) },
                     // Its text did not read (the source filed why): unread, filed by what its
                     // row read.
                     None => each(textless(names, row, &mut kept)),
@@ -1656,7 +1656,7 @@ fn inherent_crates<'s, 'n, S: NamesSource<'n>>(facts: BodyHeadFacts<'_, 's, S>, 
 
 fn push<K: core::hash::Hash + Eq, V>(m: &mut Covariant<'static, Map<K, Covariant<'static, CapVec<V>>>>, k: K, v: V) {
     let owner = m.get().1;
-    with alloc = owner {
+    { let alloc = owner;
         m.entry(k).or_insert_with(|| Covariant::new(CapVec::new(), owner)).push(v);
     }
 }
@@ -1922,14 +1922,14 @@ impl Buckets {
     /// answers in `alloc`.
     pub fn new_in(names: &Names<'_>, index: &Index<'_>, alloc: blaze_own::Alloc<'static>) -> Buckets {
         let mut b = BucketIndex::empty_in(alloc);
-        with alloc = alloc {
+        {
             for at in index.impls.iter() {
                 b.krates.insert(at.key, at.krate);
             }
         }
         // `#![feature(rustc_attrs)]` is an inner attribute of the crate root, the first file
         // read; a mention anywhere in that text keeps the crate on the wide side.
-        with alloc = alloc {
+        {
             b.crate_state.extend_from_iter(names.crates().iter().map(|c| CrateState {
                 incoherent: blaze_scope::items_record::root_may_write_incoherent(c),
                 linked: None,
@@ -1940,7 +1940,7 @@ impl Buckets {
         // values give the same rows (blaze-scope `each_refused_impl_row`, the one home).
         for (krate, c) in names.crates().iter().enumerate() {
             let mut gaps = Covariant::new(CapVec::new(), alloc);
-            blaze_scope::items_record::each_refused_impl_row(c, &mut |row| with alloc = alloc { gaps.push(row) });
+            blaze_scope::items_record::each_refused_impl_row(c, &mut |row| { gaps.push(row) });
             if gaps.is_empty() {
                 continue;
             }
@@ -2233,7 +2233,7 @@ impl BucketIndex {
         let crates = names.crate_count();
         // Unknown until asked ([`Buckets::admit`]): the wide side, as `admits` reads a crate
         // with no row.
-        with alloc = alloc {
+        {
             b.crate_state.resize(crates, CrateState { incoherent: true, linked: None });
             b.lazy_filed.resize(crates, false);
         }
@@ -2350,7 +2350,7 @@ impl BucketIndex {
                 continue;
             }
             let mut rows = Covariant::new(CapVec::new(), self.alloc);
-            if !self.no_rows && names.each_impl_row(krate, &mut |row| with alloc = self.alloc { rows.push(row) }) {
+            if !self.no_rows && names.each_impl_row(krate, &mut |row| { let alloc = self.alloc; rows.push(row) }) {
                 let mut aliases = self.alias_shapes.take();
                 let alloc = self.alloc;
                 let counts = file_rows_in(names, krate, &rows, aliases.as_mut(), alloc, &mut |f| self.take(names, krate, f));
@@ -2359,7 +2359,7 @@ impl BucketIndex {
             } else {
                 // Every impl of a source with no impl rows is read from its header's text.
                 let mut impls = Covariant::new(CapVec::new(), self.alloc);
-                names.each_impl(krate, &mut |at| with alloc = self.alloc { impls.push(at) });
+                names.each_impl(krate, &mut |at| { let alloc = self.alloc; impls.push(at) });
                 // By key: the order impls are filed in is a function of the records.
                 impls.sort_by_key(|at| at.key);
                 self.filed_from_text = self.filed_from_text.saturating_add(u32::try_from(impls.len()).unwrap_or(u32::MAX));
@@ -2381,9 +2381,9 @@ impl BucketIndex {
     /// Files one impl of crate `krate` as [`file_rows`] or [`file_text`] read it: the one
     /// place a [`Filing`] lands in this index.
     fn take<'n, S: NamesSource<'n>>(&mut self, names: S, krate: usize, f: Filing) {
-        with alloc = self.alloc { self.krates.insert(f.key, krate); }
+        { let alloc = self.alloc; self.krates.insert(f.key, krate); }
         if f.blanket {
-            with alloc = self.alloc { self.blanket.insert(f.key); }
+            { let alloc = self.alloc; self.blanket.insert(f.key); }
         }
         if f.by_text {
             self.by_text.insert(f.key);
@@ -2412,7 +2412,7 @@ impl BucketIndex {
             Some(PathSelf::Trait { of, bare }) => bare && of.is_some_and(|c| c != krate),
         };
         if bounded {
-            with alloc = self.alloc { self.bounded.insert(key, krate); }
+            { let alloc = self.alloc; self.bounded.insert(key, krate); }
         }
     }
 
@@ -2433,7 +2433,7 @@ impl BucketIndex {
     /// const argument ([`bare_text`]).
     fn put(&mut self, key: LibKey, filed: Filed, unread_bare: bool) {
         let b = self;
-        with alloc = b.alloc {
+        { let alloc = b.alloc;
             if let Filed::Trait(_, _, true) = filed {
                 b.bare.insert(key);
             }
@@ -2686,7 +2686,7 @@ impl Buckets {
             // The index borrowed once (`Buckets::index_mut`): inside, only the index's own
             // methods and reads of `store`'s rows.
             let mut ix = self.index_mut();
-            with alloc = ix.alloc { ix.homes.insert((trait_, shape), home); }
+            { let alloc = ix.alloc; ix.homes.insert((trait_, shape), home); }
             for &k in candidates {
                 if ix.has_failed(k) {
                     first_failed = first_failed.or(Some(k));
@@ -2718,7 +2718,7 @@ impl Buckets {
                         }
                     }
                     if fits(head, shape) {
-                        with alloc = work_alloc { rows.push((key, h)); }
+                        { let alloc = work_alloc; rows.push((key, h)); }
                     }
                 }
             }
@@ -2732,7 +2732,7 @@ impl Buckets {
         let answer = TraitAnswer { items: got, fingerprints: fps, failed: first_failed };
         self.answers.insert(asked, answer).map_err(Unfilled::Rows)?;
         if home.all == Home::Scoped {
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 self.scoped_answers.borrow_mut().insert(asked);
             }
         }
@@ -2740,7 +2740,7 @@ impl Buckets {
             let list = self.provisional_answers.get_or_init(|| RefCell::new(Covariant::new(CapVec::new(), self.alloc)));
             let mut list = list.borrow_mut();
             if !list.iter().any(|&a| a == asked) {
-                with alloc = self.alloc { list.push(asked); }
+                { let alloc = self.alloc; list.push(asked); }
             }
         }
         Ok(())
@@ -3179,7 +3179,7 @@ mod discipline_bucket_tests {
         let remote = LibKey(ContentId([2; 32]));
         let unknown = LibKey(ContentId([3; 32]));
         let mut ix = BucketIndex::empty_in(a());
-        with alloc = a() {
+        { let alloc = a();
             ix.krates.insert(local, 1);
             ix.krates.insert(remote, 0);
         }

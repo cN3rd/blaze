@@ -290,7 +290,7 @@ fn egglog_seminaive_fixpoint_provenance_fuel_and_tampering_rejection() {
     let counting = Counting::new(heap().alloc());
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
         let mut engine = LinearGuard::new(EgglogEngine::new(), |e| e.drop_with(handle));
 
         let edge = RelationId(1);
@@ -427,7 +427,7 @@ fn egglog_congruence_closure_and_forged_equality_rejection() {
     let counting = Counting::new(heap().alloc());
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
         let mut engine = LinearGuard::new(EgglogEngine::new(), |e| e.drop_with(handle));
 
         // Associated type normalization: `<VecU32 as Iter>::Item == u32` implies
@@ -652,7 +652,7 @@ fn resource_solver_non_monotonic_transitions_and_rejection() {
     let counting = Counting::new(heap().alloc());
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
         let mut solver = LinearGuard::new(ResourceSolver::new(), |s| s.drop_with(handle));
 
         let outer = ScopeId(1);
@@ -829,7 +829,7 @@ fn four_games_positive_and_planted_bug_rejection() {
     let counting = Counting::new(heap().alloc());
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
 
         // --- Game 1: RustTraitGame (supertraits + blankets + coherence + assoc type eq) ---
         let trait_ok = RustTraitGame::solve_and_verify(
@@ -1078,7 +1078,7 @@ fn cross_game_composition_and_adversarial_falsification() {
     let counting = Counting::new(heap().alloc());
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
 
         let outer = ScopeId(1);
         let helper_inner = ScopeId(2);
@@ -1503,7 +1503,7 @@ fn proof_producer_polymorphic_dispatch_across_all_three_solvers() {
     let counting = Counting::new(heap().alloc());
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
 
         // 1. EgglogEngine via ProofProducer
         let mut egg = LinearGuard::new(EgglogEngine::new(), |e| e.drop_with(handle));
@@ -1601,7 +1601,7 @@ fn deterministic_property_fuzz_reachability_and_kernel_verification() {
 
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
         let edge = RelationId(1);
         let reach = RelationId(2);
         let v0 = ArgPattern::Var(0);

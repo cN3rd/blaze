@@ -152,7 +152,7 @@ fn reflect_struct_to_from_value_schema_and_partial_patch() -> Result<(), TestErr
     use blaze_data::Cursor;
 
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let schema = Transform2D::schema()?;
         assert_eq!(schema.get("kind").and_then(|v| v.as_str()), Some("struct"));
         assert_eq!(schema.get("name").and_then(|v| v.as_str()), Some("Transform2D"));
@@ -206,7 +206,7 @@ fn reflect_struct_to_from_value_schema_and_partial_patch() -> Result<(), TestErr
 #[test]
 fn world_reflection_patch_fires_on_set_and_snapshots_full_graph() -> Result<(), TestError> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut w = World::new()?;
 
         let tf_id = w.register_reflected_copy::<Transform2D>()?;
@@ -302,7 +302,7 @@ fn explorer_api_all_endpoints_and_error_cases() -> Result<(), TestError> {
     use super::{EXPLORER_HTML, handle_request};
 
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut w = World::new()?;
         let tf_id = w.register_reflected_copy::<Transform2D>()?;
         let _vel_id = w.register_reflected_copy::<Velocity2D>()?;
@@ -544,7 +544,7 @@ fn explorer_http_1_1_wire_framing_round_trip() -> Result<(), TestError> {
     use super::handle_http_request;
 
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut w = World::new()?;
         let _ = w.register_reflected_copy::<Transform2D>()?;
         let e = w.spawn_named("Beacon")?;
@@ -599,7 +599,7 @@ fn explorer_http_1_1_wire_framing_round_trip() -> Result<(), TestError> {
 #[test]
 fn explorer_preserves_generation_and_full_width_slots_across_refresh() -> Result<(), TestError> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut app = super::ui::ExplorerApp::new()?;
         assert!(app.load_world_json(br#"{"entities":[{"slot":4294967295,"gen":1,"id":8589934591,"components":{}}]}"#));
         app.drag_graph(u32::MAX, 15.0, 20.0, true);
@@ -627,7 +627,7 @@ fn explorer_preserves_generation_and_full_width_slots_across_refresh() -> Result
 #[test]
 fn explorer_mirrors_all_bases_and_only_acknowledged_component_versions() -> Result<(), TestError> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut app = super::ui::ExplorerApp::new()?;
         assert!(app.load_world_json(br#"{"entities":[
             {"slot":40,"gen":2,"prefabs":[41,42],"components":{"Transform":{"x":1}}},
@@ -654,7 +654,7 @@ fn explorer_mirrors_all_bases_and_only_acknowledged_component_versions() -> Resu
 fn explorer_inspects_sparse_query_rows_and_preserves_parent_storage() -> Result<(), TestError> {
     use super::handle_request;
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut w = World::new()?;
         let cid = w.register_sparse::<Score>()?;
         let child = w.spawn_named("child")?;
@@ -711,7 +711,7 @@ fn explorer_inspects_sparse_query_rows_and_preserves_parent_storage() -> Result<
 #[test]
 fn explorer_rejects_ambiguous_component_writes_and_escapes_schema_types() -> Result<(), TestError> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut w = World::new()?;
         let first = w.register_reflected_named::<Score>("Score")?;
         let second = w.register_reflected_named::<u32>("Score")?;
@@ -760,7 +760,7 @@ fn ui_relational_ecs_app_renders_compact_icons_and_packs_webgpu_buffers() -> Res
     use super::ui::ExplorerApp;
 
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut srv = World::new()?;
         let prefab = srv.spawn_named("Spaceship")?;
         srv.add_tag(prefab, srv.builtins().prefab)?;
@@ -893,7 +893,7 @@ fn reflect_attr_type_reflect_and_soa_columns_in_ecs_world() -> Result<(), TestEr
     }
 
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut w = World::new()?;
         let cid = w.register_reflected_copy::<AutoParticle>()?;
 

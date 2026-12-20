@@ -83,7 +83,7 @@ impl Stream {
         {
             let Some(open) = params_open(view, i) else { return };
             let Some(close) = view.closing(open) else { return };
-            with alloc = sink.alloc {
+            { let alloc = sink.alloc;
                 self.signatures.push(Params { start: open + 1, close, skip_until: 0, angles: 0 });
             }
         }

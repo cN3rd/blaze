@@ -1388,8 +1388,8 @@ impl<'p> RequestTable<'p> {
     /// command's answer commit owns the only write to the store.
     pub(crate) fn seal_into(&self, globals: &mut Globals) -> Result<(), CliError> {
         let alloc = self.heap.alloc();
-        let mut pending = with alloc = alloc { crate::guarded::Scratch::with_capacity(self.fresh.len()) };
-        self.visit_pending(|entry| with alloc = alloc { pending.push(entry); });
+        let mut pending = { crate::guarded::Scratch::with_capacity(self.fresh.len()) };
+        self.visit_pending(|entry| { pending.push(entry); });
         pending.sort_unstable_by_key(|entry| entry.0);
         globals.seal(&pending)
     }
@@ -1487,7 +1487,7 @@ impl<'p> RequestTable<'p> {
                 return Err(CliError::Text { what: "the dependency heads' root expired before merge (engine_seeds.rs `merge`)" });
             }
         } else if !self.added_listed.is_empty() || self.listed_from_root > 0 {
-            let mut keys = with alloc = g { crate::guarded::Scratch::with_capacity(self.listed_from_root + self.added_listed.len()) };
+            let mut keys = { let alloc = g; crate::guarded::Scratch::with_capacity(self.listed_from_root + self.added_listed.len()) };
             if let Some(existing) = store.named(root)? {
                 if existing.len() % 32 != 0 {
                     return Err(CliError::Text { what: "the dependency heads' root lists bytes that are no whole keys (engine_seeds.rs `root_name`)" });
@@ -1495,13 +1495,13 @@ impl<'p> RequestTable<'p> {
                 for chunk in existing.chunks_exact(32) {
                     let mut key = [0u8; 32];
                     key.copy_from_slice(chunk);
-                    with alloc = g { keys.push(Key(ContentId(key))); }
+                    { let alloc = g; keys.push(Key(ContentId(key))); }
                 }
             } else if self.had_root && self.listed_from_root > 0 {
                 return Err(CliError::Text { what: "the dependency heads' root expired before merge (engine_seeds.rs `merge`)" });
             }
             if !self.added_listed.is_empty() {
-                with alloc = g { keys.extend_from_slice(&self.added_listed); }
+                { let alloc = g; keys.extend_from_slice(&self.added_listed); }
                 keys.sort_unstable();
                 keys.dedup();
             }
@@ -1542,7 +1542,7 @@ impl<'p> RequestTable<'p> {
 /// froze it first): what the tests compare across worker counts.
 fn fresh_digest(fresh: &blaze_core::SharedMap<ContentId, Fresh, SharedAlloc<'static>>, alloc: Alloc<'static>) -> ContentId {
     let pinned = fresh.pin();
-    let mut each = with alloc = alloc {
+    let mut each = {
         let mut each = crate::guarded::Scratch::with_capacity(pinned.len());
         each.extend_from_iter(pinned.iter().map(|(_, one)| (want_bytes(one.cell), ContentId::of(CELL_DOMAIN, one.bytes))));
         each

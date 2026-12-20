@@ -529,7 +529,7 @@ impl Write for CapStringWriter<'_, '_> {
         if self.failure.is_some() {
             return Err(fmt::Error);
         }
-        let result = with alloc = self.alloc { self.buf.try_push_str(text) };
+        let result = { let alloc = self.alloc; self.buf.try_push_str(text) };
         result.map_err(|error| {
             self.failure = Some(error);
             fmt::Error
@@ -562,7 +562,7 @@ pub fn format_into<A: FmtArgs, F: FmtInput<A>>(
 pub fn format<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, alloc: Alloc<'_>) -> Result<cap::String, FmtError>
 {
     let mut buf = LinearGuard::new(cap::String::new(), |s| {
-        with alloc = alloc { s.free() }
+        { s.free() }
     });
     format_into(&mut buf, fmt, args)?;
     Ok(LinearGuard::dismiss(buf))
@@ -679,18 +679,18 @@ mod tests {
         assert_eq!(size_of::<crate::cap::String>(), 3 * size_of::<usize>());
         let inline = Inline::<256>::new();
         let erased = Erased::new(&inline);
-        with alloc = erased.handle() { check_owned(|| inline.used()) }
+        { let alloc = erased.handle(); check_owned(|| inline.used()) }
 
         let io = Io::sim(7);
         let cx = success(io.cx(Duration::from_secs(1), TASK_FRAME));
         let frame = cx.frame();
         let erased = Erased::new(frame);
-        with alloc = erased.handle() { check_owned(|| frame.used()) }
+        { let alloc = erased.handle(); check_owned(|| frame.used()) }
 
         let Some(mem) = io.mem() else { panic!("simulation requires memory") };
         let arena = success(mem.arena("fmt", 256));
         let erased = Erased::new(arena.alloc());
-        with alloc = erased.handle() { check_owned(|| arena.used()) }
+        { let alloc = erased.handle(); check_owned(|| arena.used()) }
     }
 
     #[derive(Debug)]
@@ -708,7 +708,7 @@ mod tests {
         let failing = FailAt::at(&counting, 1);
         let erased = Erased::new(&failing);
         let long = success(core::str::from_utf8(&[b'x'; 256]));
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let invalid = format("prefix {", ()).map(|s| s.free());
             assert!(matches!(invalid, Err(FmtError::Spec(
                 FmtSpecError::UnmatchedOpenBrace { byte_offset: 7 }
@@ -721,7 +721,7 @@ mod tests {
         counting.assert_empty();
         let before = counting.allocations();
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let broken = format("prefix {}", (Broken,)).map(|s| s.free());
             assert_eq!(broken, Err(FmtError::Write));
         }
@@ -745,8 +745,8 @@ mod tests {
         success(stream.print(&cx, SPEC_0, ()));
         success(stream.println(&cx, &SPEC_2, (3, "a")));
         let out = Out::with_sink_in(Stream::Out, Tty::NotTerminal, Forward(stream), heap().shared());
-        with out = &out {
-            with cx = &cx {
+        { let out = &out;
+            { let cx = &cx;
                 success(print(ESCAPED, ("λ",)));
                 success(println("{}", (true,)));
                 assert!(matches!(println("prefix {} }", (0,)), Err(PrintError::Spec(

@@ -725,7 +725,7 @@ pub fn write_geometry_sidecar(
     use blaze_sys::posix::io::{CWD, OpenFlags, openat};
     use blaze_sys::posix::proc::rename_at;
 
-    let path = with alloc = alloc { sidecar_temp(sidecar_path, pid) };
+    let path = { sidecar_temp(sidecar_path, pid) };
     let tmp = &path.0;
     remove_staged(tmp.as_str())?;
     let flags = OpenFlags::WRITE
@@ -765,7 +765,7 @@ pub fn write_geometry_sidecar(
     if sidecar_path.is_empty() || sidecar_path.as_bytes().contains(&0) {
         return Err(ReadFileError::InvalidPath);
     }
-    let path = with alloc = alloc { sidecar_temp(sidecar_path, pid) };
+    let path = { sidecar_temp(sidecar_path, pid) };
     let tmp = &path.0;
     let encoded = geom.encode();
     std::fs::write(tmp.as_str(), encoded).map_err(|_| ReadFileError::Os(blaze_sys::Errno::Io))?;
@@ -925,7 +925,7 @@ pub fn clone_and_patch_launcher(
     let slot = expected.bytes.get(off..off.saturating_add(STUB_SLOT_SIZE))
         .ok_or(ClonePatchError::Slot("slot out of bounds"))?;
 
-    let path = with alloc = alloc {
+    let path = {
         let mut path = guard(String::with_capacity(output_path.len().saturating_add(32)), alloc);
         match output_path.rsplit_once('/') {
             Some((dir, file)) => format_into(&mut path.0, format_args!("{dir}/.{file}.blaze-jit-{pid}.tmp")),
@@ -1376,7 +1376,7 @@ mod tests {
             pgo_key: [0x33; 32],
             launcher_digest: [0x44; 32],
         };
-        let payload = with alloc = alloc { original.encode() };
+        let payload = { original.encode() };
         let encoded = &payload.0;
         assert!(encoded.len() < STUB_SLOT_SIZE - STUB_SLOT_HEADER);
         assert!(encoded.as_str().contains("\npackage_hex=68656c6c6f\nbin_hex=68656c6c6f\n"));
@@ -1393,7 +1393,7 @@ mod tests {
             sdk_root: None,
             ..original.clone()
         };
-        let only_encoded = with alloc = alloc { blaze_home_only.encode() };
+        let only_encoded = { blaze_home_only.encode() };
         let only_decoded = JitBuildManifest::decode(only_encoded.0.as_bytes(), &frame)
             .map_err(|err| err.to_string())?;
         assert_eq!(only_decoded, blaze_home_only);

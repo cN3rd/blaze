@@ -245,7 +245,7 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
             self.set_any(AnyWhy::Depth);
             return;
         }
-        with alloc = self.names.1 {
+        { let alloc = self.names.1;
             self.names.0.push(name);
         }
     }
@@ -255,7 +255,7 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
             self.set_any(AnyWhy::Depth);
             return;
         }
-        with alloc = self.nested.1 {
+        { let alloc = self.nested.1;
             self.nested.0.reserve(1);
             self.nested.0.push(call);
         }
@@ -397,7 +397,7 @@ impl<'d, 'a> MacroWrites<'d, 'a> {
                 writes.set_any(AnyWhy::NestedCall);
             }
             check_table::<Written<'d>>(writes.names.0.len(), sub.names.0.len(), Table::Tokens)?;
-            with alloc = writes.names.1 {
+            { let alloc = writes.names.1;
                 writes.names.0.extend_from_slice(&sub.names.0);
             }
             if sub.from_input {
@@ -614,7 +614,7 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
     /// The atoms of the template operations `from..to`.
     fn atoms(&self, from: u32, to: u32, depth: usize, out: &mut MacroWrites<'d, 'a>) -> Guarded<'a, CapVec<Atom>> {
         let mut atoms = guard(CapVec::<Atom>::new(), self.alloc);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.atoms_into(from, to, depth, out, &mut atoms.0);
         }
         atoms
@@ -999,7 +999,7 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
         for op in ops {
             match *op {
                 Op::Tok(tok) if matches!(self.d.kind(tok), TokenKind::Ident { .. }) => {
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         call.literals.0.push(self.d.text(tok));
                     }
                 }
@@ -1015,7 +1015,7 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
 
     /// One attribute's inside.
     fn attr(&self, atoms: &[Atom], depth: usize, flags: &mut AttrFlags, out: &mut MacroWrites<'d, 'a>) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.attr_in(atoms, depth, flags, out);
         }
     }
@@ -1142,7 +1142,7 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
 
     /// An inline `mod m { .. }`: what leaves its body.
     fn module(&self, from: u32, to: u32, depth: usize, flags: AttrFlags, out: &mut MacroWrites<'d, 'a>) {
-        let mut sub = with alloc = self.alloc {
+        let mut sub = { let alloc = self.alloc;
             MacroWrites::empty(out.content)
         };
         let inner = self.atoms(from, to, depth + 1, &mut sub);
@@ -1167,7 +1167,7 @@ impl<'p, 'd, 'a> Walk<'p, 'd, 'a> {
 
     /// A `use` tree (no `use`, no `;`); `parent`: the segment before its braces.
     fn use_tree(&self, atoms: &[Atom], parent: Option<Seg<'d>>, depth: usize, out: &mut MacroWrites<'d, 'a>) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.use_tree_in(atoms, parent, depth, out);
         }
     }

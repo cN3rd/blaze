@@ -70,7 +70,7 @@ impl<'a> Text<'a> {
 
     /// Copy a string into the result's allocator.
     pub fn from_str_in(text: &str, alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::new(text) }
+        { Self::new(text) }
     }
 
     /// Borrow the UTF-8 contents.
@@ -123,12 +123,12 @@ pub struct Scratch<'a, T>(Guarded<'a, Vec<T>>);
 impl<'a, T> Scratch<'a, T> {
     /// Bind the allocator at a driver boundary.
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::new() }
+        { Self::new() }
     }
 
     /// Reserve up to 64 MiB initially. Larger hints grow as elements arrive.
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::with_capacity(capacity) }
+        { Self::with_capacity(capacity) }
     }
 
     /// Copy a slice into the result's allocator.
@@ -136,7 +136,7 @@ impl<'a, T> Scratch<'a, T> {
     where
         T: Clone,
     {
-        with alloc = alloc { Self(guard(Vec::from_slice(values), alloc)) }
+        { Self(guard(Vec::from_slice(values), alloc)) }
     }
 
     pub(crate) fn alloc(&self) -> Alloc<'a> {
@@ -145,7 +145,7 @@ impl<'a, T> Scratch<'a, T> {
 
     /// Grow with the grant already held for cleanup.
     pub fn push_in(&mut self, #[blaze::consumes] value: T) {
-        with alloc = self.alloc() { self.0.0.push(value) }
+        { let alloc = self.alloc(); self.0.0.push(value) }
     }
 
     pub(crate) fn new(alloc: Alloc<'a>) -> Self {
@@ -201,7 +201,7 @@ pub(crate) fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: All
 
     impl fmt::Write for Writer<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            with alloc = self.1 {
+            { let alloc = self.1;
                 self.0.push_str(text);
             }
             Ok(())
@@ -217,7 +217,7 @@ pub(crate) fn format_scratch<'a>(
     args: fmt::Arguments<'_>,
 ) -> Guarded<'a, String> {
     let mut buffer = guard(String::new(), alloc);
-    with alloc = alloc {
+    {
         format_into(&mut buffer.0, args);
     }
     buffer

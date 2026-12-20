@@ -97,7 +97,7 @@ where
     ) {
         return formatted;
     }
-    let lib_path = with alloc = lib_paths.1 {
+    let lib_path = { let alloc = lib_paths.1;
         *lib_paths.0.entry(tabled).or_insert_with(|| {
             let lib = records.key_beginning(tabled.0.to_be_bytes())?;
             let item = blaze_ladder::front2::item_shown::ItemShown::of_lib(records, lib);
@@ -184,8 +184,8 @@ pub(super) fn materialize_positionless<'a, E: core::fmt::Display>(
     heap: &'static blaze_own::Heap,
 ) -> Result<RecordView<'a>, ExportCliError> {
     let scratch = heap.alloc();
-    let mut encoded = with alloc = scratch { crate::guarded::Scratch::new() };
-    let out = with alloc = scratch {
+    let mut encoded = { let alloc = scratch; crate::guarded::Scratch::new() };
+    let out = { let alloc = scratch;
         materialize_record_bytes(bytes, |item, site| source(ItemKey(item), site), &mut encoded)
     }
     .map_err(|err| match err {
@@ -236,12 +236,12 @@ pub(super) fn push_datum<'a>(
     bump: Bump<'a>,
     heap: &'static blaze_own::Heap,
 ) -> Result<(), CliError> {
-    let first_datum = with alloc = heap.alloc() { seen_data.insert(target) };
+    let first_datum = { let alloc = heap.alloc(); seen_data.insert(target) };
     if first_datum {
         let view = DatumView::read(datum_bytes)
             .map_err(|why| box_err(ExportCliError::Decode { symbol: target.symbol.0, what: "datum record", shown: owned_fmt(format_args!("{why}"), frame, heap.alloc()) }, heap))?;
         let datum = datum_to_export(target, &view, bump, heap).map_err(|e| box_err(e, heap))?;
-        with alloc = heap.alloc() { data.push(datum); }
+        { let alloc = heap.alloc(); data.push(datum); }
         if target.space == Space::Tls {
             *tls_count += 1;
         }
@@ -468,8 +468,8 @@ pub(super) fn materialize_positionless_shared<'a, E: core::fmt::Display>(
     scratch: Alloc<'_>,
     shared: SharedAlloc<'static>,
 ) -> Result<AssembledRecord<'a>, AssembleWorkerError> {
-    let mut encoded_tmp = with alloc = scratch { crate::guarded::Scratch::new() };
-    let out = with alloc = scratch {
+    let mut encoded_tmp = { let alloc = scratch; crate::guarded::Scratch::new() };
+    let out = { let alloc = scratch;
         materialize_record_bytes(bytes, |item, site| source(ItemKey(item), site), &mut encoded_tmp)
     }
     .map_err(|err| match err {
@@ -515,7 +515,7 @@ pub(super) fn format_symbol_name_lib_shared<'n>(
     lib_paths: &mut CapMap<ItemKey, Option<String<SharedAlloc<'static>>>>,
     shared: SharedAlloc<'static>,
 ) -> String<SharedAlloc<'static>> {
-    let cached = with alloc = shared.local() {
+    let cached = { let alloc = shared.local();
         lib_paths.entry(tabled).or_insert_with(|| {
             let lib = records.key_beginning(tabled.0.to_be_bytes())?;
             let item = blaze_ladder::front2::item_shown::ItemShown::of_lib(records, lib);
@@ -576,7 +576,7 @@ pub(super) fn assemble_one_row<'a, 'n>(
             return Ok(ans);
         }
         let ans = records.source_position(item, site, row_alloc)?;
-        with alloc = shared.local() { pos_cache.insert((item, site), ans); }
+        { let alloc = shared.local(); pos_cache.insert((item, site), ans); }
         Ok(ans)
     };
     let decode_datum = |target: Target, datum_bytes: &'a [u8], datums: &mut Vec<AssembledDatum<'a>, SharedAlloc<'static>>| -> Result<(), AssembleWorkerError> {
@@ -793,7 +793,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
     let shared = heap.shared();
     let inputs_slice = assemble_inputs;
     let row_count = inputs_slice.len();
-    let dispatch_order = with alloc = heap.alloc() { lpt_assemble_dispatch_order(inputs_slice) };
+    let dispatch_order = { let alloc = heap.alloc(); lpt_assemble_dispatch_order(inputs_slice) };
     let dispatch_slice = dispatch_order.as_slice();
     let format_symbols_in_workers = maker.program().is_none();
     let num_chunks = row_count / ASSEMBLE_CHUNK_SIZE + usize::from(row_count % ASSEMBLE_CHUNK_SIZE != 0);
@@ -845,8 +845,8 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                     Err(_) => return Ok(Err(AssembleWorkerError::Frame)),
                 };
                 let alloc = shared.local();
-                let mut lib_paths = with alloc = alloc { crate::guarded::guard(CapMap::with_capacity(256), alloc) };
-                let mut pos_cache = with alloc = alloc { crate::guarded::guard(CapMap::with_capacity(128), alloc) };
+                let mut lib_paths = { crate::guarded::guard(CapMap::with_capacity(256), alloc) };
+                let mut pos_cache = { crate::guarded::guard(CapMap::with_capacity(128), alloc) };
                 let mut local: Vec<(usize, Result<AssembledRow<'p>, AssembleWorkerError>), SharedAlloc<'static>> =
                     Vec::with_capacity_in(est_per_worker, shared);
 
@@ -923,7 +923,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
         let mut item_paths: Map<ItemKey, Option<&'p str>, FixedState, Alloc<'_>> =
             Map::new(MapOpts { hasher: FixedState, alloc: heap.alloc(), capacity: Some(row_count / 4) });
         let alloc = heap.alloc();
-        let mut lib_paths = with alloc = alloc {
+        let mut lib_paths = {
             crate::guarded::guard(CapMap::with_capacity(row_count / 8), alloc)
         };
         for row in 0..row_count {
@@ -949,7 +949,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                     sym_frame,
                     export_bump,
                 );
-                with alloc = heap.alloc() { symbol_names.push((symbol, sym_name)); }
+                { let alloc = heap.alloc(); symbol_names.push((symbol, sym_name)); }
             }
         }
     }
@@ -1008,7 +1008,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
             let Some(input) = inputs_slice.get(row_idx) else {
                 return Err(box_err(ExportCliError::AssembleRow { row: row_idx, what: "missing symbol input" }, heap));
             };
-            with alloc = heap.alloc() { symbol_names.push((input.symbol, export_bump.alloc_str(name.as_str()))); }
+            { let alloc = heap.alloc(); symbol_names.push((input.symbol, export_bump.alloc_str(name.as_str()))); }
         }
         if let Some((sym, rec, tier)) = assembled.func {
             let view = match rec {
@@ -1030,14 +1030,14 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                     view
                 }
             };
-            with alloc = heap.alloc() { functions.push(RecordFunction { symbol: sym, record: view, tier }); }
+            { let alloc = heap.alloc(); functions.push(RecordFunction { symbol: sym, record: view, tier }); }
         }
         for d in assembled.datums {
-            let first_datum = with alloc = heap.alloc() { seen_data.insert(d.target) };
+            let first_datum = { let alloc = heap.alloc(); seen_data.insert(d.target) };
             if first_datum {
                 let words = export_bump.alloc_slice_copy(d.words.as_slice());
                 let outside = export_bump.alloc_slice_copy(d.outside.as_slice());
-                with alloc = heap.alloc() {
+                { let alloc = heap.alloc();
                     data.push(Data { target: d.target, bytes: d.bytes, align: d.align, words, outside, place: d.place });
                 }
                 if d.target.space == Space::Tls {
@@ -1076,7 +1076,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
     let mut item_paths: Map<ItemKey, Option<&'p str>, FixedState, Alloc<'_>> =
         Map::new(MapOpts { hasher: FixedState, alloc: heap.alloc(), capacity: Some(assemble_inputs.len() / 4) });
     let alloc = heap.alloc();
-    let mut lib_paths = with alloc = alloc {
+    let mut lib_paths = {
         crate::guarded::guard(CapMap::with_capacity(assemble_inputs.len() / 8), alloc)
     };
     let mut sym_frame = Frame::with_reserve(16 << 20, bstd::mem::Tag::Other)
@@ -1115,7 +1115,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                 &mut sym_frame,
                 export_bump,
             );
-            with alloc = heap.alloc() { symbol_names.push((symbol, sym_name)); }
+            { let alloc = heap.alloc(); symbol_names.push((symbol, sym_name)); }
         }
         match input.payload {
             AssemblePayload::LtoCached { raw_lto_bytes } => {
@@ -1134,7 +1134,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                 if !*detected_tls && code_touches_tls(&view, tls_getter_sym, tls_desc_sym) {
                     *detected_tls = true;
                 }
-                with alloc = heap.alloc() { functions.push(RecordFunction { symbol, record: view, tier: Tier::Optimized }); }
+                { let alloc = heap.alloc(); functions.push(RecordFunction { symbol, record: view, tier: Tier::Optimized }); }
                 hdr.each_vtable(|vtable_sym, datum_bytes| {
                     push_datum(
                         data,
@@ -1162,7 +1162,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                 if !*detected_tls && code_touches_tls(&view, tls_getter_sym, tls_desc_sym) {
                     *detected_tls = true;
                 }
-                with alloc = heap.alloc() { functions.push(RecordFunction { symbol, record: view, tier: Tier::Optimized }); }
+                { let alloc = heap.alloc(); functions.push(RecordFunction { symbol, record: view, tier: Tier::Optimized }); }
                 for (vtable_sym, datum_bytes) in vtable_data.iter() {
                     push_datum(
                         data,
@@ -1190,7 +1190,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                 if !*detected_tls && code_touches_tls(&view, tls_getter_sym, tls_desc_sym) {
                     *detected_tls = true;
                 }
-                with alloc = heap.alloc() { functions.push(RecordFunction { symbol, record: view, tier: Tier::Fast }); }
+                { let alloc = heap.alloc(); functions.push(RecordFunction { symbol, record: view, tier: Tier::Fast }); }
             }
             AssemblePayload::DeadStripped => {}
             AssemblePayload::Entry { entry_bytes } => {
@@ -1211,7 +1211,7 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                         if !*detected_tls && code_touches_tls(&view, tls_getter_sym, tls_desc_sym) {
                             *detected_tls = true;
                         }
-                        with alloc = heap.alloc() { functions.push(RecordFunction { symbol, record: view, tier: Tier::Fast }); }
+                        { let alloc = heap.alloc(); functions.push(RecordFunction { symbol, record: view, tier: Tier::Fast }); }
                         statics::each_vtable_datum(
                             entry_bytes,
                             |vtable_sym, datum_bytes| {
@@ -1321,18 +1321,18 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
     frame: &Frame,
     heap: &'static blaze_own::Heap,
 ) -> Result<AssembledProgram<'p>, CliError> {
-    let mut functions = with alloc = heap.alloc() { crate::guarded::Scratch::with_capacity(outcomes.len() + 2) };
-    let mut symbol_names = with alloc = heap.alloc() { crate::guarded::Scratch::with_capacity(outcomes.len() + 2) };
+    let mut functions = { let alloc = heap.alloc(); crate::guarded::Scratch::with_capacity(outcomes.len() + 2) };
+    let mut symbol_names = { let alloc = heap.alloc(); crate::guarded::Scratch::with_capacity(outcomes.len() + 2) };
     let crate_names = build_crate_name_map(list, heap.shared());
-    let mut data = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
+    let mut data = { let alloc = heap.alloc(); crate::guarded::Scratch::new() };
     let alloc = heap.alloc();
-    let mut seen_data = with alloc = alloc {
+    let mut seen_data = {
         crate::guarded::guard(blaze_hash::cap::Set::with_capacity(outcomes.len() / 4), alloc)
     };
     let mut tls_count = 0usize;
     let mut detected_tls = tls_keys.is_some();
 
-    let mut assemble_inputs = with alloc = alloc { crate::guarded::Scratch::with_capacity(outcomes.len()) };
+    let mut assemble_inputs = { crate::guarded::Scratch::with_capacity(outcomes.len()) };
     for (row, outcome) in outcomes.iter().enumerate() {
         let symbol = walk.symbol(row);
         let tabled = walk.tabled(row);
@@ -1389,7 +1389,7 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
                 ));
             }
         };
-        with alloc = alloc {
+        {
             assemble_inputs.push(AssembleRowInput { symbol, tabled, kind, payload });
         }
     }
@@ -1447,8 +1447,8 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
     drop(assemble_inputs);
     drop(seen_data);
 
-    let mut late_tls_program_roots = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
-    let mut late_tls_toolchain_roots = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
+    let mut late_tls_program_roots = { let alloc = heap.alloc(); crate::guarded::Scratch::new() };
+    let mut late_tls_toolchain_roots = { let alloc = heap.alloc(); crate::guarded::Scratch::new() };
     let tls_runtime = match tls_keys {
         Some((getter_key, ender_key)) => {
             let tls_getter_sym = blaze_ladder::symbols::tls_getter_symbol();
@@ -1473,8 +1473,8 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
                     heap,
                 )
                 .map_err(|e| box_err(e, heap))?;
-                with alloc = heap.alloc() { functions.push(RecordFunction { symbol: sym, record: view, tier: Tier::Fast }); }
-                with alloc = heap.alloc() { symbol_names.push((sym, sym_name)); }
+                { let alloc = heap.alloc(); functions.push(RecordFunction { symbol: sym, record: view, tier: Tier::Fast }); }
+                { let alloc = heap.alloc(); symbol_names.push((sym, sym_name)); }
             }
             Some(TlsRuntime { descriptor: tls_desc_sym, ender: tls_ender_sym })
         }
@@ -1508,11 +1508,11 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
                     heap,
                 )
                 .map_err(|e| box_err(e, heap))?;
-                with alloc = heap.alloc() { functions.push(RecordFunction { symbol: sym, record: view, tier: Tier::Fast }); }
-                with alloc = heap.alloc() { symbol_names.push((sym, sym_name)); }
+                { let alloc = heap.alloc(); functions.push(RecordFunction { symbol: sym, record: view, tier: Tier::Fast }); }
+                { let alloc = heap.alloc(); symbol_names.push((sym, sym_name)); }
             }
-            with alloc = heap.alloc() { late_tls_program_roots.extend_from_slice(tls_codes.reached().as_slice()); }
-            with alloc = heap.alloc() { late_tls_toolchain_roots.extend_from_slice(tls_codes.toolchain_made().as_slice()); }
+            { let alloc = heap.alloc(); late_tls_program_roots.extend_from_slice(tls_codes.reached().as_slice()); }
+            { let alloc = heap.alloc(); late_tls_toolchain_roots.extend_from_slice(tls_codes.toolchain_made().as_slice()); }
             Some(TlsRuntime { descriptor: tls_desc_sym, ender: tls_ender_sym })
         }
         None => None,

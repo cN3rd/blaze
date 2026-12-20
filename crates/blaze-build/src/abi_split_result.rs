@@ -97,7 +97,7 @@ pub struct SplitColdVariantPlan<A: Allocator> {
 impl<A: Allocator> Drop for SplitColdVariantPlan<A> {
     fn drop(&mut self) {
         let erased = blaze_own::Erased::new(&self.alloc);
-        with alloc = erased.handle() { self.arms.clear_and_free(); }
+        { let alloc = erased.handle(); self.arms.clear_and_free(); }
     }
 }
 
@@ -130,7 +130,7 @@ fn hot_field<A: Allocator + Copy>(
                 let Some(offset) = i.checked_mul(stride).and_then(|n| at.checked_add(n)) else {
                     return Ok(false);
                 };
-                with alloc = cx.scratch { pending.push((element, offset)); }
+                { let alloc = cx.scratch; pending.push((element, offset)); }
             }
             return Ok(true);
         }
@@ -141,7 +141,7 @@ fn hot_field<A: Allocator + Copy>(
             return Ok(false);
         }
         let mut children = crate::guarded::scratch(CapVec::new(), cx.scratch);
-        with alloc = cx.scratch { layouts.field_types(ty, cx, &mut children) }.map_err(crate::shims::layout_error)?;
+        ({ let alloc = cx.scratch; layouts.field_types(ty, cx, &mut children) }).map_err(crate::shims::layout_error)?;
         if children.len() != idx(len) {
             return Ok(false);
         }
@@ -153,7 +153,7 @@ fn hot_field<A: Allocator + Copy>(
             if layouts.field_bit_layout(id, i).is_some() {
                 return Ok(false);
             }
-            with alloc = cx.scratch { pending.push((child, offset)); }
+            { let alloc = cx.scratch; pending.push((child, offset)); }
         }
         return Ok(true);
     }
@@ -211,11 +211,11 @@ impl<A: Allocator + Copy> SplitColdVariantPlan<A> {
         let malformed = || BuildError::Malformed { what: "invalid split enum layout" };
         let tag_offset = i32::try_from(tag_offset).map_err(|_| malformed())?;
         let mut types = crate::guarded::scratch(CapVec::new(), cx.scratch);
-        with alloc = cx.scratch { layouts.field_types(result, cx, &mut types) }.map_err(crate::shims::layout_error)?;
+        ({ let alloc = cx.scratch; layouts.field_types(result, cx, &mut types) }).map_err(crate::shims::layout_error)?;
         let owner = layouts.alloc();
         let erased = blaze_own::Erased::new(&owner);
         let arena = erased.handle();
-        let mut arms = with alloc = arena {
+        let mut arms = { let alloc = arena;
             crate::guarded::scratch(CapVec::with_capacity(adt.variants.len()), arena)
         };
         let mut lanes = [None; 2];
@@ -277,7 +277,7 @@ impl<A: Allocator + Copy> SplitColdVariantPlan<A> {
                     let n = u32::try_from(n).map_err(|_| malformed())?;
                     let at = layouts.field_offset(variant, n).and_then(|offset| offset.checked_sub(start))
                         .ok_or_else(malformed)?;
-                    with alloc = cx.scratch { pending.push((ty, at)); }
+                    { let alloc = cx.scratch; pending.push((ty, at)); }
                     while let Some((child, offset)) = pending.pop() {
                         if !hot_field(layouts, cx, child, offset, &mut initialized, &mut lanes, &mut pending)? {
                             return Ok(None);
@@ -288,7 +288,7 @@ impl<A: Allocator + Copy> SplitColdVariantPlan<A> {
                 cold_size = cold_size.max(size);
                 cold_align = cold_align.max(align);
             }
-            with alloc = arena { arms.push(Arm { index, bits, payload, coldness, initialized }); }
+            { let alloc = arena; arms.push(Arm { index, bits, payload, coldness, initialized }); }
         }
         if cold_size <= 16 || !arms.iter().any(|a| a.coldness == VariantColdness::Hot) {
             return Ok(None);
@@ -731,7 +731,7 @@ pub(crate) fn lower<R, P: Allocator>(
     let original_places = air_column_start(view.places.len(), if call { 5 } else { 3 })?;
     let original_operands = air_column_start(view.operands.len(), 2)?;
     let mut tys = crate::guarded::guard(PortableTys::new(), scratch);
-    let transport = with alloc = scratch { extend_types(view, &mut tys.0, plan, boundary) }?;
+    let transport = { let alloc = scratch; extend_types(view, &mut tys.0, plan, boundary) }?;
     let Transport { pointer, wire, operation, .. } = transport;
     let mut locals = crate::guarded::scratch(CapVec::new(), scratch);
     let mut places = crate::guarded::scratch(CapVec::new(), scratch);
@@ -739,7 +739,7 @@ pub(crate) fn lower<R, P: Allocator>(
     let mut statements = crate::guarded::scratch(CapVec::new(), scratch);
     let mut operands = crate::guarded::scratch(CapVec::new(), scratch);
     let mut callees = crate::guarded::scratch(CapVec::new(), scratch);
-    with alloc = scratch {
+    { let alloc = scratch;
         places.extend_from_slice(view.places);
         blocks.extend_from_slice(view.blocks);
         statements.extend_from_iter((0..view.stmt_len()).map(|i| *view.statement_at(i)));
@@ -753,7 +753,7 @@ pub(crate) fn lower<R, P: Allocator>(
     };
     let (result, rest) = view.locals.split_first().ok_or_else(malformed)?;
     let result_ty = result.ty;
-    with alloc = scratch {
+    { let alloc = scratch;
         // Local 0 remains the ABI return. Insert cold_out_ptr at 1 and move
         // the source result to the end, after all original parameters.
         let end = Local(original_locals + 1);
@@ -828,7 +828,7 @@ pub(crate) fn lower<R, P: Allocator>(
         }
     }
     if let Boundary::Call { statement } = boundary {
-        with alloc = scratch {
+        { let alloc = scratch;
             let call = Block(air_column_start(blocks.len(), 2)?);
             let call_stmt = air_column_start(statements.len(), 2)?;
             let row = statements.get_mut(idx(statement)).ok_or_else(malformed)?;
@@ -882,7 +882,7 @@ pub(crate) fn lower<R, P: Allocator>(
     let Some(PortableTy::Adt { item, args }) = view.tys.get(result_ty) else { return Err(malformed()) };
     // This private, body-local operation is identified by its fresh callee
     // index. Its type reference never enters the function reference table.
-    with alloc = scratch { callees.push(Callee::Intrinsic { item, args }); }
+    { let alloc = scratch; callees.push(Callee::Intrinsic { item, args }); }
     let overlay = LoweringView {
         tys: tys.0.view(), locals: &locals, places: &places, blocks: &blocks,
         statements: &statements, stmt_order: None, operands: &operands, callees: &callees, ..view
@@ -1311,7 +1311,7 @@ mod tests {
         hot_index: u32,
     ) -> VerifiedFunc<Alloc<'static>> {
         let alloc = Alloc::global();
-        with alloc = alloc {
+        {
             let mut tys = PortableTys::new();
             let byte = tys.push(PortableTy::U8);
             let hot = if zst { tys.push(PortableTy::Unit) } else { byte };

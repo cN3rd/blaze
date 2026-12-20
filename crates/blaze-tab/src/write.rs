@@ -153,7 +153,7 @@ pub fn write_with<'a, A: Allocator>(
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
     let mut out = String::new_in(alloc);
-    with alloc = alloc { render(value, &mut out, options) }?;
+    ({ render(value, &mut out, options) })?;
     Ok(out)
 }
 
@@ -236,11 +236,11 @@ impl Output for CapOutput<'_, '_> {
     }
 
     fn push(&mut self, ch: char) {
-        with alloc = self.alloc { self.text.push(ch) };
+        { let alloc = self.alloc; self.text.push(ch) };
     }
 
     fn push_str(&mut self, text: &str) {
-        with alloc = self.alloc { self.text.push_str(text) };
+        { let alloc = self.alloc; self.text.push_str(text) };
     }
 
     fn push_hex(&mut self, bytes: &[u8]) {

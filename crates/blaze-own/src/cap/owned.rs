@@ -306,14 +306,14 @@ impl<T, I: LenIdx, A: OwnerAlloc> Owner<VecIdx<T, I>, A> {
     }
 
     pub fn with_capacity_in(capacity: usize, provider: A) -> Self {
-        with alloc = provider.handle() {
+        { let alloc = provider.handle();
             // SAFETY: the retained handle supplied this allocation.
             unsafe { Self::from_parts(VecIdx::with_capacity(capacity), provider) }
         }
     }
 
     pub fn from_slice_in(items: &[T], provider: A) -> Self where T: Clone {
-        with alloc = provider.handle() {
+        { let alloc = provider.handle();
             // SAFETY: the retained handle supplied this allocation.
             unsafe { Self::from_parts(VecIdx::from_slice(items), provider) }
         }
@@ -332,27 +332,27 @@ impl<T, I: LenIdx, A: OwnerAlloc> Owner<VecIdx<T, I>, A> {
     }
 
     pub fn push_in(&mut self, value: T) {
-        with alloc = self.alloc.handle() { self.value.push(value); }
+        { let alloc = self.alloc.handle(); self.value.push(value); }
     }
 
     pub fn reserve_in(&mut self, additional: usize) {
-        with alloc = self.alloc.handle() { self.value.reserve(additional); }
+        { let alloc = self.alloc.handle(); self.value.reserve(additional); }
     }
 
     pub fn extend_from_slice_in(&mut self, items: &[T]) where T: Clone {
-        with alloc = self.alloc.handle() { self.value.extend_from_slice(items); }
+        { let alloc = self.alloc.handle(); self.value.extend_from_slice(items); }
     }
 
     pub fn extend_in(&mut self, items: impl IntoIterator<Item = T>) {
-        with alloc = self.alloc.handle() { self.value.extend_from_iter(items); }
+        { let alloc = self.alloc.handle(); self.value.extend_from_iter(items); }
     }
 
     pub fn insert_shift_in(&mut self, index: usize, value: T) {
-        with alloc = self.alloc.handle() { self.value.insert_shift(index, value); }
+        { let alloc = self.alloc.handle(); self.value.insert_shift(index, value); }
     }
 
     pub fn resize_in(&mut self, len: usize, value: T) where T: Clone {
-        with alloc = self.alloc.handle() { self.value.resize(len, value); }
+        { let alloc = self.alloc.handle(); self.value.resize(len, value); }
     }
 }
 
@@ -370,7 +370,7 @@ impl<T: Clone, I: LenIdx, A: OwnerAlloc> Clone for Owner<VecIdx<T, I>, A> {
 
 impl<T, A: OwnerAlloc> Owner<Box<T>, A> {
     pub fn new_in(value: T, provider: A) -> Self {
-        with alloc = provider.handle() {
+        { let alloc = provider.handle();
             // SAFETY: the retained handle supplied this allocation.
             unsafe { Self::from_parts(Box::new(value), provider) }
         }
@@ -390,7 +390,7 @@ impl<C: Columns, A: OwnerAlloc> Owner<Soa<C>, A> {
     }
 
     pub fn push_in(&mut self, row: C) {
-        with alloc = self.alloc.handle() { self.value.push(row); }
+        { let alloc = self.alloc.handle(); self.value.push(row); }
     }
 
     pub fn column_mut<const I: usize>(&mut self) -> &mut [<C as ColumnAt<I>>::T]
@@ -407,7 +407,7 @@ impl<C: Columns, A: OwnerAlloc> Owner<Soa<C>, A> {
 
 impl<C: CloneColumns, A: OwnerAlloc> Clone for Owner<Soa<C>, A> {
     fn clone(&self) -> Self {
-        with alloc = self.alloc.handle() {
+        { let alloc = self.alloc.handle();
             // SAFETY: the clone was allocated with this same handle.
             unsafe { Self::from_parts(self.value.clone_in(), self.alloc) }
         }
@@ -421,14 +421,14 @@ impl<I: LenIdx, A: OwnerAlloc> Owner<StringIdx<I>, A> {
     }
 
     pub fn from_str_in(text: &str, provider: A) -> Self {
-        with alloc = provider.handle() {
+        { let alloc = provider.handle();
             // SAFETY: the retained handle supplied this allocation.
             unsafe { Self::from_parts(StringIdx::from_str(text), provider) }
         }
     }
 
     pub fn push_str_in(&mut self, text: &str) {
-        with alloc = self.alloc.handle() { self.value.push_str(text); }
+        { let alloc = self.alloc.handle(); self.value.push_str(text); }
     }
 
     pub fn as_str(&self) -> &str {

@@ -764,7 +764,7 @@ fn block_id(b: usize) -> Result<u32> {
 
 /// The block of each instruction, by layout.
 fn block_of<'a>(view: &View<'_>, scratch: Alloc<'a>) -> Result<GuardedVec<'a, u32>> {
-    let mut of = guard_vec(with alloc = scratch { Vec::from_elem(0u32, view.len()) }, scratch);
+    let mut of = guard_vec({ let alloc = scratch; Vec::from_elem(0u32, view.len()) }, scratch);
     for b in 0..view.blocks() {
         let id = block_id(b)?;
         of.get_mut(view.block(Block(id))).ok_or_else(|| block(b, "invalid block range"))?.fill(id);
@@ -865,7 +865,7 @@ fn semantics<A: Allocator>(view: &View<'_>, alloc: &A) -> Result {
         Ordinary,
         Return,
     }
-    let mut incoming = guard_vec(with alloc = scratch { Vec::from_elem(Incoming::Empty, view.blocks()) }, scratch);
+    let mut incoming = guard_vec({ let alloc = scratch; Vec::from_elem(Incoming::Empty, view.blocks()) }, scratch);
     for b in 0..view.blocks() {
         let b_u32 = block_id(b)?;
         let mut bad = None;
@@ -967,7 +967,7 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
     let is_device_helper = own_conv == Some(Conv::GpuDevice);
     let arena = Erased::new(alloc);
     let scratch = arena.handle();
-    let mut val_level = guard_vec(with alloc = scratch { Vec::from_elem(UNIFORM, view.len()) }, scratch);
+    let mut val_level = guard_vec({ let alloc = scratch; Vec::from_elem(UNIFORM, view.len()) }, scratch);
     let mut required = guard_vec(Vec::new(), scratch);
     // Classify stage legality, result uniformity floors and convergence in one exhaustive pass.
     for (at, level) in val_level.iter_mut().enumerate() {
@@ -994,11 +994,11 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
                 return Err(inst(view, at, "`gpu_deriv` is only valid in `gpu_fragment` or `gpu_device` functions"));
             }
             Op::GpuDiscard => {}
-            Op::GpuDeriv => with alloc = scratch { required.push((at, SUBGROUP)) },
+            Op::GpuDeriv => { let alloc = scratch; required.push((at, SUBGROUP)) },
             Op::GpuBarrier => {
                 let scope = *view.data.get(at).ok_or_else(|| func("missing barrier scope"))?;
                 let subgroup = (scope & gpu_barrier::SCOPE_MASK) == gpu_barrier::SCOPE_SUBGROUP;
-                with alloc = scratch { required.push((at, if subgroup { SUBGROUP } else { UNIFORM })) };
+                { let alloc = scratch; required.push((at, if subgroup { SUBGROUP } else { UNIFORM })) };
             }
             Op::TexSample => {
                 let mut o = view.operands(at);
@@ -1011,7 +1011,7 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
                     ));
                 }
                 if implicit {
-                    with alloc = scratch { required.push((at, SUBGROUP)) };
+                    { let alloc = scratch; required.push((at, SUBGROUP)) };
                 }
             }
             Op::GpuBuiltin => {
@@ -1027,7 +1027,7 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
                 };
             }
             Op::SubgroupOp => {
-                with alloc = scratch { required.push((at, SUBGROUP)) };
+                { let alloc = scratch; required.push((at, SUBGROUP)) };
                 let Some(kind) = SubgroupKind::from_word(view.operands(at).imm()) else {
                     return Err(inst(view, at, "a `subgroup_op` with an unknown kind"));
                 };
@@ -1059,7 +1059,7 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
                 // nor a signature carries its attributes. Without a verified, freely movable
                 // PURE call, assume the helper could contain a workgroup barrier.
                 if !view.flags(at).contains(Flags::PURE) {
-                    with alloc = scratch { required.push((at, UNIFORM)) };
+                    { let alloc = scratch; required.push((at, UNIFORM)) };
                 }
                 if matches!(op, Op::Call | Op::CallIndirect) {
                     *level = VARYING;
@@ -1096,7 +1096,7 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
     if skip_convergence_plant || required.is_empty() {
         return Ok(());
     }
-    let mut blk_level = guard_vec(with alloc = scratch { Vec::from_elem(UNIFORM, view.blocks()) }, scratch);
+    let mut blk_level = guard_vec({ let alloc = scratch; Vec::from_elem(UNIFORM, view.blocks()) }, scratch);
     verify_gpu_convergence(view, cfg, of, alloc, &mut val_level, &mut blk_level)?;
     for &(at, req) in required.iter() {
         let b = *of.get(at).ok_or_else(|| func("missing instruction block"))?;
@@ -1141,12 +1141,12 @@ fn verify_gpu_convergence<A: Allocator>(
 ) -> Result {
     let arena = Erased::new(alloc);
     let scratch = arena.handle();
-    let mut first = guard_vec(with alloc = scratch { Vec::from_elem(usize::MAX, view.len()) }, scratch);
+    let mut first = guard_vec({ let alloc = scratch; Vec::from_elem(usize::MAX, view.len()) }, scratch);
     let mut uses = guard_vec(Vec::new(), scratch);
     let mut invalid_link = false;
     let mut link = |def: usize, user: usize| {
         if let Some(head) = first.get_mut(def) {
-            with alloc = scratch { uses.push((user, *head)) };
+            { let alloc = scratch; uses.push((user, *head)) };
             *head = uses.len() - 1;
         } else {
             invalid_link = true;
@@ -1190,18 +1190,18 @@ fn verify_gpu_convergence<A: Allocator>(
     let Ok(exit) = u32::try_from(view.blocks()) else {
         return Err(func("GPU exit block overflow"));
     };
-    let mut next = guard_vec(with alloc = scratch { Vec::with_capacity(postdom.blocks) }, scratch);
+    let mut next = guard_vec({ let alloc = scratch; Vec::with_capacity(postdom.blocks) }, scratch);
     for b in 0..postdom.blocks {
         let Ok(id) = u32::try_from(b) else {
             return Err(func("postdominator index overflow"));
         };
-        with alloc = scratch { next.push(id) }
+        { let alloc = scratch; next.push(id) }
     }
     let mut work = guard_vec(Vec::new(), scratch);
     for level in [VARYING, SUBGROUP] {
         for (at, &seed) in val_level.iter().enumerate() {
             if seed == level && cfg.is_reachable(*of.get(at).ok_or_else(|| func("missing instruction block"))?) {
-                with alloc = scratch { work.push(at) };
+                { let alloc = scratch; work.push(at) };
             }
         }
         while let Some(at) = work.pop() {
@@ -1211,7 +1211,7 @@ fn verify_gpu_convergence<A: Allocator>(
                 let current = val_level.get_mut(user).ok_or_else(|| func("missing GPU value level"))?;
                 if *current < level {
                     *current = level;
-                    with alloc = scratch { work.push(user) };
+                    { let alloc = scratch; work.push(user) };
                 }
                 edge = following;
             }
@@ -1239,7 +1239,7 @@ fn verify_gpu_convergence<A: Allocator>(
                     let current = val_level.get_mut(term).ok_or_else(|| func("missing GPU value level"))?;
                     if *current < level {
                         *current = level;
-                        with alloc = scratch { work.push(term) };
+                        { let alloc = scratch; work.push(term) };
                     }
                     let parent = postdom.idom(c);
                     let link = next.get_mut(crate::index(c)).ok_or_else(|| func("invalid postdominator link"))?;
@@ -1733,7 +1733,7 @@ fn types<A: Allocator>(
             let arena = Erased::new(alloc);
             let scratch = arena.handle();
             let mut seen = guard_vec(Vec::new(), scratch);
-            check_literal(view, o, op, ty, |value| with alloc = scratch { seen.push(value) })?;
+            check_literal(view, o, op, ty, |value| { let alloc = scratch; seen.push(value) })?;
             seen.sort_unstable();
             need(seen.windows(2).all(|it| it.first() != it.last()), "two cases of one value")
         }

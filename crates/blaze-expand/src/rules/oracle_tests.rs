@@ -420,7 +420,7 @@ fn matcher_refuses_growth_without_publishing_a_position() {
     let refusing = FailAt::at(alloc(), 0);
     let storage = Erased::new(&refusing);
     let mut rows = super::guard(super::CapVec::new(), storage.handle());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         assert_eq!(
             super::push_match(&mut rows.0, 7u32),
             Err(super::Bound::Stream(StreamError::TooLarge { table: Table::Tokens }))

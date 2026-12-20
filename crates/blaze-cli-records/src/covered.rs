@@ -320,12 +320,12 @@ pub fn written_path<'n>(
 pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, listed: &[Listed<'n>], alloc: Alloc<'n>) -> Scratch<'n, WrittenBy<'n>> {
     let crate_key = NamesSource::crate_key(records, 0);
     let blocks = match crate_key {
-        Some(krate) => with alloc = alloc { block_stops(records, krate, listed) },
-        None => with alloc = alloc { Scratch::new() },
+        Some(krate) => { block_stops(records, krate, listed) },
+        None => { Scratch::new() },
     };
     let harness_call = crate_key.map(blaze_scope::task::proc_macro_harness_call);
     let stop = |at: ItemKey| blocks.binary_search_by(|b| b.0.cmp(&at)).is_ok();
-    let mut calls = with alloc = alloc { Scratch::new() };
+    let mut calls = { Scratch::new() };
     for l in listed.iter().filter(|l| l.entry.is_none()) {
         // From the items row alone (front2 source.rs `Records::text_at`, plus `m.written_by` for a
         // member written by a macro call inside an `impl`/`trait` block): `place_of` reads the
@@ -340,11 +340,11 @@ pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, list
             if harness_call == Some(call) {
                 continue;
             }
-            with alloc = alloc { calls.push((call, *l)); }
+            { calls.push((call, *l)); }
         }
     }
     calls.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.body.cmp(&b.1.body)));
-    let mut out: Scratch<'n, WrittenBy<'n>> = with alloc = alloc { Scratch::with_capacity(calls.len()) };
+    let mut out: Scratch<'n, WrittenBy<'n>> = { Scratch::with_capacity(calls.len()) };
     let mut last: Option<(ItemKey, &'n str, Result<Up, &'static str>)> = None;
     for (call, l) in calls.iter().copied() {
         let (by, up) = match last {
@@ -370,7 +370,7 @@ pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, list
             Ok(Up::Stopped(_)) => continue,
             Err(why) => Err(why),
         };
-        with alloc = alloc { out.push(WrittenBy { listed: l, call, by, top }); }
+        { out.push(WrittenBy { listed: l, call, by, top }); }
     }
     out
 }
@@ -478,7 +478,7 @@ impl InBlocksError {
 /// cannot be walked, is no block's and is not here ([`written_by`] says where it is).
 pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, listed: &[Listed<'n>], alloc: Alloc<'n>) -> Result<Scratch<'n, InBlock<'n>>, InBlocksError> {
     let krate = NamesSource::crate_key(records, 0).ok_or(InBlocksError::NoCrateKey)?;
-    let blocks = with alloc = alloc { block_stops(records, krate, listed) };
+    let blocks = { block_stops(records, krate, listed) };
     let stop = |at: ItemKey| blocks.binary_search_by(|b| b.0.cmp(&at)).is_ok();
     // Each body of a block: (its key, the body whose block it is in, it, skip_self, stmt_block, is_free_inside).
     // A free fn/const/static in a block is skipped (already checked by its enclosing body's
@@ -495,7 +495,7 @@ pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, liste
     // `thread_local_inner!`) IS emitted so its block-module library key and its inner `static`s
     // (`__RUST_STD_INTERNAL_VAL`) are checked and listed in `covers`; `engine_bodies.rs` dedups
     // any duplicate finding already reported via `each_from`.
-    let mut links = with alloc = alloc { Scratch::new() };
+    let mut links = { Scratch::new() };
     for l in listed.iter().filter(|l| l.entry.is_none()) {
         let Some(At::Expansion(call)) = body_text_at(records, l.body) else { continue };
         let Ok(Up::Stopped(block)) = walk_up(texts, call, &mut |_, _| {}, &stop) else { continue };
@@ -514,7 +514,7 @@ pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, liste
                 .and_then(|m| NamesSource::module_path(records, m))
                 .map_or(false, |path| path.split("::").any(|seg| seg.starts_with(blaze_scope::expanded_blocks::EXPANSION_BLOCK)));
         let skip_self = is_free_value_or_fn && (call == block || in_stmt_block);
-        with alloc = alloc {
+        {
             links.push((key, owner_of_block, *l, skip_self, in_stmt_block, is_free_inside));
         }
     }
@@ -528,7 +528,7 @@ pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, liste
         }
     }
     links.truncate(kept);
-    let mut out: Scratch<'n, InBlock<'n>> = with alloc = alloc { Scratch::with_capacity(links.len()) };
+    let mut out: Scratch<'n, InBlock<'n>> = { Scratch::with_capacity(links.len()) };
     for &(key, within, listed, skip_self, _, is_free_inside) in links.iter() {
         // Up through the bodies of blocks, at most one step a body of a block (rule 18).
         let mut owner = within;
@@ -546,7 +546,7 @@ pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, liste
         if skip_self || (is_free_inside && under_stmt_block) {
             continue;
         }
-        with alloc = alloc { out.push(InBlock { listed, key, within, owner }); }
+        { out.push(InBlock { listed, key, within, owner }); }
     }
     out.sort_unstable_by(|a, b| a.owner.cmp(&b.owner).then(a.key.cmp(&b.key)));
     Ok(out)

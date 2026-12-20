@@ -71,11 +71,11 @@ pub(crate) fn lines(
         }
         // The crates: each waited `CrateScope` the names step knows, by name and side, sorted
         // and without repeats; every other waited task counted.
-        let mut crates = with alloc = alloc { crate::guarded::Scratch::with_capacity(group.waited.len()) };
+        let mut crates = { crate::guarded::Scratch::with_capacity(group.waited.len()) };
         let mut others = 0usize;
         for &task in group.waited.iter() {
             if let (Kind::CrateScope, Some(label)) = (task.kind, names.and_then(|names| names.crate_at(task.subject).map(|at| names.crate_label(at)))) {
-                with alloc = alloc { crates.push(label); }
+                { crates.push(label); }
             } else {
                 others += 1;
             }

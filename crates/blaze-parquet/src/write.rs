@@ -187,7 +187,7 @@ impl Plan {
 fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec<SchemaElement<A>>, ParquetError> {
     let storage = Erased::new(&alloc);
     let element = |name: &str| -> Result<SchemaElement<A>, ParquetError> {
-        let name = with alloc = storage.handle() {
+        let name = { let alloc = storage.handle();
             match cap::String::try_from_str(name) {
                 Ok(name) => name,
                 Err(error) => return Err(refused_alloc(error)),
@@ -210,7 +210,7 @@ fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec
     let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(storage.handle()));
     let mut root = element("schema")?;
     root.num_children = Some(checked_size(fields.len(), "too many schema fields")?);
-    with alloc = storage.handle() { out.try_push(root).map_err(|r| refused_alloc(r.why))?; }
+    { let alloc = storage.handle(); out.try_push(root).map_err(|r| refused_alloc(r.why))?; }
     for field in fields {
         let leaf = Leaf::of(field.ty, field.nullable);
         let rep = if field.nullable { repetition::OPTIONAL } else { repetition::REQUIRED };
@@ -225,16 +225,16 @@ fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec
             list.num_children = Some(1);
             list.converted = Some(converted::LIST);
             list.logical = Some(Logical::List);
-            with alloc = storage.handle() { out.try_push(list).map_err(|r| refused_alloc(r.why))?; }
+            { let alloc = storage.handle(); out.try_push(list).map_err(|r| refused_alloc(r.why))?; }
             let mut repeated = element("list")?;
             repeated.repetition = Some(repetition::REPEATED);
             repeated.num_children = Some(1);
-            with alloc = storage.handle() { out.try_push(repeated).map_err(|r| refused_alloc(r.why))?; }
+            { let alloc = storage.handle(); out.try_push(repeated).map_err(|r| refused_alloc(r.why))?; }
             value.repetition = Some(repetition::REQUIRED);
         } else {
             value.repetition = Some(rep);
         }
-        with alloc = storage.handle() { out.try_push(value).map_err(|r| refused_alloc(r.why))?; }
+        { let alloc = storage.handle(); out.try_push(value).map_err(|r| refused_alloc(r.why))?; }
     }
     Ok(LinearGuard::dismiss(out))
 }
@@ -375,7 +375,7 @@ fn text_limit_counts_earlier_pages_before_appending() -> Result<(), ParquetError
     let storage = Erased::new(&TestHeap);
     let mut chunk = Chunk::new(Leaf::of(Type::One(Scalar::Text), false), TestHeap);
     chunk.chunk_text_bytes = crate::compress::MOST_PAGE - 1;
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         chunk.text("a", false)?;
         assert!(matches!(chunk.text("b", false), Err(ParquetError::TooLarge { .. })));
     }
@@ -848,7 +848,7 @@ impl<A: Allocator + Copy> Chunk<A> {
         self.uncompressed = self.uncompressed.checked_add(head.len())
             .and_then(|size| size.checked_add(body_len)).ok_or_else(|| too_large("chunk size overflow"))?;
         let storage = Erased::new(&self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             self.pages.try_extend_from_slice(head).map_err(refused_alloc)?;
             self.pages.try_extend_from_slice(stored).map_err(refused_alloc)?;
         }
@@ -887,7 +887,7 @@ impl<A: Allocator + Copy> Chunk<A> {
         let code = plan.code(self.leaf.kind());
         if !self.encodings.contains(&code) {
             let storage = Erased::new(&self.alloc);
-            with alloc = storage.handle() { self.encodings.try_push(code).map_err(|r| refused_alloc(r.why))?; }
+            { let alloc = storage.handle(); self.encodings.try_push(code).map_err(|r| refused_alloc(r.why))?; }
         }
         let header = PageHeader {
             ty: page::DATA_PAGE,
@@ -1004,7 +1004,7 @@ impl<A: Allocator + Copy> Writer<A> {
     pub fn new(fields: &[Field<A>], options: Options, alloc: A) -> Result<Self, ParquetError> {
         let state = WriteState::new(fields, options, alloc)?;
         let storage = Erased::new(&alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             match cap::Vec::try_from_slice(&MAGIC) {
                 Ok(out) => Ok(Self { state, out, failure: None }),
                 Err(error) => Err(refused_alloc(error)),
@@ -1071,7 +1071,7 @@ impl<A: Allocator + Copy> WriteState<A> {
             alloc,
         };
         let storage = Erased::new(&writer.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             writer.chunks.try_reserve(fields.len().min(1024)).map_err(refused_alloc)?;
             writer.fields.try_reserve(fields.len().min(1024)).map_err(refused_alloc)?;
             for field in fields {
@@ -1102,7 +1102,7 @@ impl<A: Allocator + Copy> WriteState<A> {
         while start < rows {
             let take = (rows - start).min(self.options.row_group_rows.max(1) - self.group_rows);
             let storage = Erased::new(&self.alloc);
-            with alloc = storage.handle() {
+            { let alloc = storage.handle();
                 for (chunk, column) in self.chunks.iter_mut().zip(batch.columns()) {
                     chunk.push(column, start..start + take, &self.options)?;
                 }
@@ -1149,7 +1149,7 @@ impl<A: Allocator + Copy> WriteState<A> {
                 path.try_push(String::try_from_str_in("element", self.alloc).map_err(refused_alloc)?).map_err(|r| refused_alloc(r.why))?;
             }
             let storage = Erased::new(&self.alloc);
-            let encodings = with alloc = storage.handle() {
+            let encodings = { let alloc = storage.handle();
                 let mut encodings = match cap::Vec::try_with_capacity(chunk.encodings.len().saturating_add(2)) {
                     Ok(encodings) => encodings,
                     Err(error) => return Err(refused_alloc(error)),
@@ -1227,7 +1227,7 @@ impl<A: Allocator + Copy> WriteState<A> {
             created_by: None,
             column_orders: self.fields.len(),
         };
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let creator = match cap::String::try_from_str(self.options.created_by) {
                 Ok(creator) => creator,
                 Err(error) => return Err(refused_alloc(error)),

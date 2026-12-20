@@ -69,7 +69,7 @@ fn frame_escape_blocks<'a>(view: &View<'_>, alloc: Alloc<'a>) -> ScratchVecGuard
             *slot = next;
             Some(())
         };
-        let mut escaped = with alloc = alloc { vec_filled(view.blocks(), false) };
+        let mut escaped = { vec_filled(view.blocks(), false) };
         for (b, (&reach, escape)) in reachable.iter().zip(escaped.as_mut_slice()).enumerate() {
             if !reach {
                 continue;
@@ -136,7 +136,7 @@ fn frame_escape_blocks<'a>(view: &View<'_>, alloc: Alloc<'a>) -> ScratchVecGuard
         }
         flood_blocks(view, escaped.as_mut_slice(), &mut work, cx)?;
         Some(escaped)
-    }).unwrap_or_else(|| with alloc = alloc { vec_filled(view.blocks(), true) })
+    }).unwrap_or_else(|| { vec_filled(view.blocks(), true) })
 }
 
 fn escapes_frame(view: &View<'_>, inst: usize, taint: &[bool]) -> bool {
@@ -344,11 +344,11 @@ fn tail_call_sites<'a>(
     alloc: Alloc<'a>,
 ) -> ScratchVecGuard<'a, bool> {
     let len = view.len();
-    let mut is_tail = with alloc = alloc { scratch_vec(Vec::with_capacity(len)) };
+    let mut is_tail = { scratch_vec(Vec::with_capacity(len)) };
     let mut may_escape = false;
     for inst in 0..len {
         let op = view.op(inst);
-        with alloc = alloc { is_tail.0.push(matches!(op, Op::TailCall | Op::TailCallIndirect)); }
+        { is_tail.0.push(matches!(op, Op::TailCall | Op::TailCallIndirect)); }
         may_escape |= frame_address(op) || matches!(op, Op::TargetIntrinsic | Op::Asm | Op::AsmBr);
     }
     let func_sig = view.sig(SigId(view.head.sig));

@@ -124,7 +124,7 @@ pub struct SiteClient<'a> {
 
 impl<'a> SiteClient<'a> {
     pub fn new(alloc: Alloc<'a>) -> Result<Self, EcsError> {
-        with alloc = alloc {
+        {
             // Every fallible setup step must release the world before the arena goes away.
             let mut world = guard_in(World::new()?, alloc);
             let w = &mut world.0;
@@ -182,7 +182,7 @@ impl<'a> SiteClient<'a> {
             loop {
                 let doc = read_search_doc(&mut rest, alloc)?;
                 if !doc.url.is_empty() && !doc.title.is_empty() {
-                    with alloc = alloc {
+                    {
                         docs.0.try_push(doc).map_err(|err| SearchError::Capacity(err.why))?;
                     }
                 }
@@ -232,7 +232,7 @@ impl<'a> SiteClient<'a> {
                 }
             }
             if matched_all {
-                with alloc = alloc {
+                {
                     scored.0.try_push((score, idx)).map_err(|err| err.why)?;
                 }
             }
@@ -370,7 +370,7 @@ impl<'a> SiteClient<'a> {
 
         out.try_push(']')?;
         let alloc = self.search_docs.1;
-        with alloc = alloc {
+        {
             self.world.0.set(self.ui_ent, next_ui)?;
         }
         Ok(())

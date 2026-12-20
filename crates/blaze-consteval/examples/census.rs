@@ -111,7 +111,7 @@ struct Writer<'s>(&'s mut String, Alloc<'static>);
 
 impl core::fmt::Write for Writer<'_> {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
-        with alloc = self.1 { self.0.push_str(text) };
+        { let alloc = self.1; self.0.push_str(text) };
         Ok(())
     }
 }
@@ -495,7 +495,7 @@ fn since(clock: &Clock, from: Instant) -> Duration {
 
 #[bstd::main(src = dir("."), env(CENSUS_SHOW))]
 fn main(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, src: Dir<ReadOnly>, env: Env) -> Result<(), Error> {
-    with alloc = heap.alloc() { census(cx, out, args, clock, src, env) }
+    { let alloc = heap.alloc(); census(cx, out, args, clock, src, env) }
 }
 
 fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: Env, alloc: Alloc<'static>)

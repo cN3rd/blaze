@@ -194,12 +194,12 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             if md.foreign || md.unread || md.text == FragId::MAX {
                 continue;
             }
-            let scope = with alloc = alloc { self.scope(&ix, key) };
-            let mut tables = with alloc = alloc { self.module_tables(m, &anon[idx(m)]) }
+            let scope = { self.scope(&ix, key) };
+            let mut tables = { self.module_tables(m, &anon[idx(m)]) }
                 .map_err(|error| TablesError { module: key, error })?;
             if let Some((s, _)) = scope.as_ref() {
                 u32::try_from(s.0.textual.len()).map_err(|_| TablesError { module: key, error: BuildError::TooLarge { table: "textual" } })?;
-                tables.textual = with alloc = alloc { textual_table(&s.0) };
+                tables.textual = { textual_table(&s.0) };
             }
             visit(tables).map_err(|error| TablesError { module: key, error })?;
         }

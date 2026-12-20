@@ -134,14 +134,14 @@ impl<'a> LockedPkg<'a> {
 impl<'a> ArenaGuard<'a, LockedPkg<'a>> {
     /// Reserve the known package count before the host verifies individual artifacts.
     pub fn try_reserve_exact(&mut self, arena: &Arena<'a>, additional: usize) -> Result<(), EnvError> {
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             self.rows.try_reserve_exact(additional).map_err(EnvError::from)
         }
     }
 
     /// Add a package from the host's artifact verification loop.
     pub fn try_push(&mut self, arena: &Arena<'a>, pkg: LockedPkg<'a>) -> Result<(), EnvError> {
-        with alloc = arena.alloc() { self.append(pkg) }
+        { let alloc = arena.alloc(); self.append(pkg) }
     }
 }
 
@@ -397,7 +397,7 @@ fn unescape_field<'a>(raw: &'a str, line: u32, arena: Arena<'a>) -> Result<&'a s
         } else {
             next
         };
-        with alloc = arena.alloc() { out.try_push(ch) }?;
+        ({ let alloc = arena.alloc(); out.try_push(ch) })?;
     }
     arena.try_put_str(out.as_str()).map_err(EnvError::from)
 }
@@ -488,7 +488,7 @@ pub fn verify_and_decode_lock<'a>(
                 });
             }
             let pkg = parse_pkg_row(row, line_no)?;
-            with alloc = arena.alloc() { packages.append(pkg) }?;
+            ({ let alloc = arena.alloc(); packages.append(pkg) })?;
         } else if let Some(rest) = raw_line.strip_prefix("var=") {
             if vars.len() >= MAX_LOCK_VARS {
                 return Err(EnvError::BoundsExceeded {
@@ -503,7 +503,7 @@ pub fn verify_and_decode_lock<'a>(
                 });
             };
             let v = unescape_field(raw_v, line_no, arena)?;
-            with alloc = arena.alloc() { vars.append(EnvVar { key: k, value: v }) }?;
+            ({ let alloc = arena.alloc(); vars.append(EnvVar { key: k, value: v }) })?;
         } else {
             return Err(EnvError::MalformedWireLine {
                 line: line_no,

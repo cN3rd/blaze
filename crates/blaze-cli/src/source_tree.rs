@@ -1716,29 +1716,29 @@ mod tests {
             let formula = store.write_object(ObjectKind::Blob, b"formula bytes").expect("formula");
             let file_link = store.write_object(ObjectKind::Blob, b"../formula.rb").expect("file link");
             let dir_link = store.write_object(ObjectKind::Blob, target.as_bytes()).expect("directory link");
-            let mut scratch = with alloc = alloc { Scratch::new() };
-            with alloc = alloc {
+            let mut scratch = { Scratch::new() };
+            ({
                 encode_tree_into(&[
                     TreeBuildEntry { mode: 0o120000, name: b"rg.rb", oid: file_link },
                 ], &mut scratch)
-            }.expect("brew tree");
+            }).expect("brew tree");
             let brew = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("store brew");
-            with alloc = alloc {
+            ({
                 encode_tree_into(&[
                     TreeBuildEntry { mode: 0o040000, name: b"brew", oid: brew },
                     TreeBuildEntry { mode: 0o100755, name: b"formula.rb", oid: formula },
                 ], &mut scratch)
-            }.expect("pkg tree");
+            }).expect("pkg tree");
             let pkg = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("store pkg");
-            with alloc = alloc {
+            ({
                 encode_tree_into(&[
                     TreeBuildEntry { mode: 0o120000, name: b"HomebrewFormula", oid: dir_link },
                     TreeBuildEntry { mode: 0o040000, name: b"pkg", oid: pkg },
                 ], &mut scratch)
-            }.expect("root tree");
+            }).expect("root tree");
             let root = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("store root");
             let author = Signature { name: "Blaze", email: "blaze@ix.dev", timestamp: 1_700_000_000, tz: "+0000" };
-            with alloc = alloc { encode_commit_into(root, &[], author, author, "remote links", &mut scratch); }
+            { encode_commit_into(root, &[], author, author, "remote links", &mut scratch); }
             let commit = store.write_object(ObjectKind::Commit, scratch.as_slice()).expect("commit");
             let oids = [commit, root, pkg, brew, formula, file_link, dir_link];
             let mut pack = blaze_own::Vec::new_in(alloc);
@@ -1795,23 +1795,23 @@ panic = "abort"
         let manifest = store.write_object(ObjectKind::Blob, manifest).expect("manifest blob");
         let lib = store.write_object(ObjectKind::Blob, lib).expect("lib blob");
         let helper = store.write_object(ObjectKind::Blob, helper).expect("helper blob");
-        let mut scratch = with alloc = alloc { Scratch::new() };
-        with alloc = alloc {
+        let mut scratch = { Scratch::new() };
+        ({
             encode_tree_into(&[
                 TreeBuildEntry { mode: 0o100644, name: b"lib.rs", oid: lib },
                 TreeBuildEntry { mode: 0o100644, name: b"helper.rs", oid: helper },
             ], &mut scratch)
-        }.expect("src tree");
+        }).expect("src tree");
         let src = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("store src tree");
-        with alloc = alloc {
+        ({
             encode_tree_into(&[
                 TreeBuildEntry { mode: 0o100644, name: b"Cargo.toml", oid: manifest },
                 TreeBuildEntry { mode: 0o040000, name: b"src", oid: src },
             ], &mut scratch)
-        }.expect("root tree");
+        }).expect("root tree");
         let root_oid = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("store root tree");
         let author = Signature { name: "Blaze", email: "blaze@ix.dev", timestamp: 1_700_000_000, tz: "+0000" };
-        with alloc = alloc { encode_commit_into(root_oid, &[], author, author, "remote commit", &mut scratch); }
+        { encode_commit_into(root_oid, &[], author, author, "remote commit", &mut scratch); }
         let commit_oid = store.write_object(ObjectKind::Commit, scratch.as_slice()).expect("store commit");
         let oids = [commit_oid, root_oid, src, manifest, lib, helper];
         let mut pack_bytes = blaze_own::Vec::new_in(alloc);

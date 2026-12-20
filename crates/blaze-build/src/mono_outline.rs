@@ -97,7 +97,7 @@ fn is_concrete<A: Allocator + Copy>(tys: PTys<'_>, mut ty: PTy, owner: ItemKey, 
             | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => {}
         }
         let start = pending.len();
-        let children = with alloc = erased.handle() { each_child_cap(tys, node, &mut pending) };
+        let children = { let alloc = erased.handle(); each_child_cap(tys, node, &mut pending) };
         if children.is_err()
             || pending.iter().skip(start).any(|child| child.0 >= ty.0)
         {
@@ -239,7 +239,7 @@ pub(crate) fn lower_region<A: Allocator + Copy>(
     if region.key != target.region_key {
         return Err(malformed("a monomorphic outlined region with a mismatched key"));
     }
-    let (mut params, mut inputs) = with alloc = arena {
+    let (mut params, mut inputs) = { let alloc = arena;
         (
             scratch_vec(CapVec::with_capacity(region.live_ins().len()), arena),
             scratch_vec(CapVec::with_capacity(region.live_ins().len()), arena),
@@ -257,7 +257,7 @@ pub(crate) fn lower_region<A: Allocator + Copy>(
             &mut signature_types,
             scratch,
         )?;
-        with alloc = arena {
+        { let alloc = arena;
             params.push(live.pat);
             inputs.push(input);
         }
@@ -304,7 +304,7 @@ pub(crate) fn lower_region<A: Allocator + Copy>(
                     .checked_sub(split)
                     .ok_or_else(|| malformed("an outlined suffix past its statement list"))?,
             };
-            with alloc = arena { suffix_exprs.extend_from_slice(body.exprs); }
+            { let alloc = arena; suffix_exprs.extend_from_slice(body.exprs); }
             *suffix_exprs.get_mut(block.ix()).ok_or_else(|| malformed("a missing suffix block"))? =
                 Expr::Block { stmts, tail, scope };
             (block, suffix_exprs.as_slice())
@@ -374,15 +374,15 @@ pub fn plan_mono_outlines<'a>(
     let tys = checked.types.view();
     let owner = body.owner;
     let arena = alloc;
-    let mut reflection_items = with alloc = arena {
+    let mut reflection_items = { let alloc = arena;
         scratch_vec(CapVec::from_slice(opts.reflection_items), arena)
     };
     reflection_items.as_mut_slice().sort_unstable();
 
     // 1. Precompute concreteness & trivial-Copy for every `PatId`'s local type.
-    let mut pat_concrete = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
-    let mut pat_copy = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
-    let mut pat_simple_bind = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
+    let mut pat_concrete = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
+    let mut pat_copy = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
+    let mut pat_simple_bind = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
 
     for (i, &pat) in body.pats.iter().enumerate() {
         if checked.pat_ty.get(i).map_or(false, |&ty| is_concrete(tys, ty, owner, alloc)) {
@@ -402,14 +402,14 @@ pub fn plan_mono_outlines<'a>(
     }
 
     // 2. Build postorder of expressions reachable from `body.root` (iterative, zero recursion).
-    let mut visited = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, n_exprs), arena) };
-    let mut postorder = with alloc = arena {
+    let mut visited = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, n_exprs), arena) };
+    let mut postorder = { let alloc = arena;
         scratch_vec(CapVec::with_capacity(n_exprs), arena)
     };
     let mut stack = scratch_vec(CapVec::<(ExprId, bool)>::new(), arena);
     let mut children = scratch_vec(CapVec::<ExprId>::new(), arena);
     if body.root.ix() < n_exprs {
-        with alloc = arena { stack.push((body.root, false)); }
+        { let alloc = arena; stack.push((body.root, false)); }
     }
     while let Some((e, expanded)) = stack.pop() {
         let ix = e.ix();
@@ -417,19 +417,19 @@ pub fn plan_mono_outlines<'a>(
             return Ok(MonoOutlinePlan::empty_in(alloc));
         };
         if expanded {
-            with alloc = arena { postorder.push(e); }
+            { let alloc = arena; postorder.push(e); }
             continue;
         }
         if *seen != 0 {
             continue;
         }
         *seen = 1;
-        with alloc = arena { stack.push((e, true)); }
+        { let alloc = arena; stack.push((e, true)); }
         children.clear();
-        with alloc = arena { collect_expr_children(body, expr, &mut children); }
+        { let alloc = arena; collect_expr_children(body, expr, &mut children); }
         for &c in children.iter().rev() {
             if visited.get(c.ix()) == Some(&0) {
-                with alloc = arena { stack.push((c, false)); }
+                { let alloc = arena; stack.push((c, false)); }
             }
         }
     }
@@ -437,13 +437,13 @@ pub fn plan_mono_outlines<'a>(
     // 3. Bottom-up pass over `postorder`: compute per-expression concreteness, AST node count,
     //    `has_return`, `has_break_or_continue`, and record `borrowed_pats` / `mutated_pats` /
     //    `moved_in_branch_pats`.
-    let mut expr_concrete = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, n_exprs), arena) };
-    let mut expr_size = with alloc = arena { scratch_vec(CapVec::from_elem(0u32, n_exprs), arena) };
-    let mut expr_has_return = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, n_exprs), arena) };
+    let mut expr_concrete = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, n_exprs), arena) };
+    let mut expr_size = { let alloc = arena; scratch_vec(CapVec::from_elem(0u32, n_exprs), arena) };
+    let mut expr_has_return = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, n_exprs), arena) };
 
-    let mut pat_borrowed = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
-    let mut pat_mutated = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
-    let mut roots = with alloc = arena { scratch_vec(CapVec::from_elem(None, n_exprs), arena) };
+    let mut pat_borrowed = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
+    let mut pat_mutated = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
+    let mut roots = { let alloc = arena; scratch_vec(CapVec::from_elem(None, n_exprs), arena) };
 
     for &e in postorder.iter() {
         let ix = e.ix();
@@ -456,7 +456,7 @@ pub fn plan_mono_outlines<'a>(
 
         // Compute children stats.
         children.clear();
-        with alloc = arena { collect_expr_children(body, expr, &mut children); }
+        { let alloc = arena; collect_expr_children(body, expr, &mut children); }
         let mut size = 1u32;
         let mut kids_concrete = true;
         let mut has_ret = matches!(expr, Expr::Return { .. });
@@ -497,7 +497,7 @@ pub fn plan_mono_outlines<'a>(
     }
 
     let mut plan = MonoOutlinePlan::empty_in(alloc);
-    let mut covered = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, n_exprs), arena) };
+    let mut covered = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, n_exprs), arena) };
 
     // 4. Candidate 1: Root block concrete suffix (`fn f<P: ...>(p: P, ...) { let x = p.as_ref(); <suffix> }`).
     let sig_output_concrete = is_concrete(sig.types, sig.output, owner, alloc);
@@ -554,9 +554,9 @@ pub fn plan_mono_outlines<'a>(
                 }
 
                 // Ensure any `break`/`continue` in the suffix targets a loop/block INSIDE the suffix.
-                let mut suffix_set = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, n_exprs), arena) };
-                let mut suffix_declared = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
-                let mut suffix_used = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
+                let mut suffix_set = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, n_exprs), arena) };
+                let mut suffix_declared = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
+                let mut suffix_used = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
                 mark_suffix_sets(
                     body,
                     suffix,
@@ -604,7 +604,7 @@ pub fn plan_mono_outlines<'a>(
                     }
                     plan.stats.outlined_regions += 1;
                     plan.stats.total_exprs_outlined += suffix_exprs;
-                    with alloc = arena { plan.regions.0.push(MonoRegion {
+                    { let alloc = arena; plan.regions.0.push(MonoRegion {
                         index: region_index,
                         key,
                         kind: MonoRegionKind::BlockSuffix { block: body.root, split_stmt: split },
@@ -649,9 +649,9 @@ pub fn plan_mono_outlines<'a>(
         probes += 1;
         // No outer adjustments on `e` (e.g., if `e` has `NeverToAny`, we outline `e` itself and
         // lowering preserves the `NeverToAny` adjustment).
-        let mut sub_set = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, n_exprs), arena) };
-        let mut sub_declared = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
-        let mut sub_used = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
+        let mut sub_set = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, n_exprs), arena) };
+        let mut sub_declared = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
+        let mut sub_used = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, n_pats), arena) };
         mark_expr_sets(body, e, &mut sub_set, &mut sub_declared, &mut sub_used, alloc);
 
         if !targets_contained(body, &sub_set) {
@@ -676,7 +676,7 @@ pub fn plan_mono_outlines<'a>(
             let (Ok(id), Some(&ty)) = (u32::try_from(p), checked.local_ty.get(p)) else {
                 return Ok(MonoOutlinePlan::empty_in(alloc));
             };
-            with alloc = arena { live_ins.0.push(LiveIn { pat: PatId(id), ty, is_copy: true }); }
+            { let alloc = arena; live_ins.0.push(LiveIn { pat: PatId(id), ty, is_copy: true }); }
             if !matches!(u32::try_from(live_ins.0.len()), Ok(len) if len <= opts.max_live_ins) {
                 ok = false;
                 break;
@@ -707,7 +707,7 @@ pub fn plan_mono_outlines<'a>(
         plan.stats.outlined_regions += 1;
         plan.stats.cold_regions += 1;
         plan.stats.total_exprs_outlined = plan.stats.total_exprs_outlined.saturating_add(expr_count);
-        with alloc = arena { plan.regions.0.push(MonoRegion {
+        { let alloc = arena; plan.regions.0.push(MonoRegion {
             index: region_index,
             key,
             kind: MonoRegionKind::ColdExpr { expr: e },
@@ -867,7 +867,7 @@ fn is_break_target(body: &BodyView<'_>, block: ExprId) -> bool {
 fn collect_expr_children(body: &BodyView<'_>, expr: Expr, out: &mut CapVec<ExprId>, alloc: Alloc<'_>)
 {
     let result = visit_expr_children(body, expr, |child| {
-        with alloc = alloc { out.push(child); }
+        { out.push(child); }
         Ok::<(), core::convert::Infallible>(())
     });
     match result {
@@ -1225,7 +1225,7 @@ fn pat_tree_concrete<A: Allocator + Copy>(
     let erased = Erased::new(alloc);
     let arena = erased.handle();
     let mut stack = scratch_vec(CapVec::<PatId>::new(), arena);
-    with alloc = arena { stack.push(root); }
+    { let alloc = arena; stack.push(root); }
     while let Some(p) = stack.pop() {
         let ix = p.ix();
         if pat_concrete.get(ix) != Some(&1) {
@@ -1240,10 +1240,10 @@ fn pat_tree_concrete<A: Allocator + Copy>(
             Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Regex { .. } => {}
             Pat::Bind { sub, .. } => {
                 if let Some(s) = sub {
-                    with alloc = arena { stack.push(s); }
+                    { let alloc = arena; stack.push(s); }
                 }
             }
-            Pat::Ref { inner, .. } => with alloc = arena { stack.push(inner) },
+            Pat::Ref { inner, .. } => { let alloc = arena; stack.push(inner) },
             Pat::Tuple { elems, .. }
             | Pat::TupleStruct { elems, .. }
             | Pat::Or { alts: elems }
@@ -1251,22 +1251,22 @@ fn pat_tree_concrete<A: Allocator + Copy>(
                 let Some(list) = crate::checked_lookup::list(body.pat_lists, elems) else {
                     return false;
                 };
-                with alloc = arena { stack.extend_from_slice(list); }
+                { let alloc = arena; stack.extend_from_slice(list); }
             }
             Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                 let Some(list) = crate::checked_lookup::list(body.field_pats, fields) else {
                     return false;
                 };
                 for fp in list {
-                    with alloc = arena { stack.push(fp.pat); }
+                    { let alloc = arena; stack.push(fp.pat); }
                 }
             }
             Pat::Range { lo, hi, .. } => {
                 if let Some(l) = lo {
-                    with alloc = arena { stack.push(l); }
+                    { let alloc = arena; stack.push(l); }
                 }
                 if let Some(h) = hi {
-                    with alloc = arena { stack.push(h); }
+                    { let alloc = arena; stack.push(h); }
                 }
             }
         }
@@ -1319,7 +1319,7 @@ fn mark_pat_declared<A: Allocator + Copy>(
     let erased = Erased::new(alloc);
     let arena = erased.handle();
     let mut stack = scratch_vec(CapVec::<PatId>::new(), arena);
-    with alloc = arena { stack.push(root); }
+    { let alloc = arena; stack.push(root); }
     while let Some(p) = stack.pop() {
         let ix = p.ix();
         let Some(&pat) = body.pats.get(ix) else { continue };
@@ -1329,31 +1329,31 @@ fn mark_pat_declared<A: Allocator + Copy>(
                     *flag = 1;
                 }
                 if let Some(s) = sub {
-                    with alloc = arena { stack.push(s); }
+                    { let alloc = arena; stack.push(s); }
                 }
             }
-            Pat::Ref { inner, .. } => with alloc = arena { stack.push(inner) },
+            Pat::Ref { inner, .. } => { let alloc = arena; stack.push(inner) },
             Pat::Tuple { elems, .. }
             | Pat::TupleStruct { elems, .. }
             | Pat::Or { alts: elems }
             | Pat::Slice { elems, .. } => {
                 if let Some(list) = crate::checked_lookup::list(body.pat_lists, elems) {
-                    with alloc = arena { stack.extend_from_slice(list); }
+                    { let alloc = arena; stack.extend_from_slice(list); }
                 }
             }
             Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                 if let Some(list) = crate::checked_lookup::list(body.field_pats, fields) {
                     for fp in list {
-                        with alloc = arena { stack.push(fp.pat); }
+                        { let alloc = arena; stack.push(fp.pat); }
                     }
                 }
             }
             Pat::Range { lo, hi, .. } => {
                 if let Some(l) = lo {
-                    with alloc = arena { stack.push(l); }
+                    { let alloc = arena; stack.push(l); }
                 }
                 if let Some(h) = hi {
-                    with alloc = arena { stack.push(h); }
+                    { let alloc = arena; stack.push(h); }
                 }
             }
             Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Regex { .. } => {}
@@ -1373,7 +1373,7 @@ fn mark_expr_sets<A: Allocator + Copy>(
     let arena = erased.handle();
     let mut stack = scratch_vec(CapVec::<ExprId>::new(), arena);
     let mut kids = scratch_vec(CapVec::<ExprId>::new(), arena);
-    with alloc = arena { stack.push(root); }
+    { let alloc = arena; stack.push(root); }
     while let Some(e) = stack.pop() {
         let ix = e.ix();
         let (Some(&expr), Some(flag)) = (body.exprs.get(ix), expr_set.get_mut(ix)) else { continue };
@@ -1416,7 +1416,7 @@ fn mark_expr_sets<A: Allocator + Copy>(
             | Expr::Asm { .. } => {}
         }
         kids.clear();
-        with alloc = arena {
+        { let alloc = arena;
             collect_expr_children(body, expr, &mut kids);
             stack.extend_from_slice(&kids);
         }
@@ -1518,11 +1518,11 @@ fn collect_root_suffix_live_ins<'a>(
     // Track declaration order of all outer bindings (params first, then prefix `let` statements).
     let arena = alloc;
     let mut decl_order = scratch_vec(CapVec::<PatId>::new(), arena);
-    let mut prefix_stmt_of = with alloc = arena { scratch_vec(CapVec::from_elem(None, body.pats.len()), arena) };
+    let mut prefix_stmt_of = { let alloc = arena; scratch_vec(CapVec::from_elem(None, body.pats.len()), arena) };
 
     for &p in body.params {
         if matches!(body.pats.get(p.ix())?, Pat::Bind { sub: None, .. }) {
-            with alloc = arena { decl_order.push(p); }
+            { let alloc = arena; decl_order.push(p); }
         }
     }
     for (s_idx, &sid) in prefix_stmts.iter().enumerate() {
@@ -1530,14 +1530,14 @@ fn collect_root_suffix_live_ins<'a>(
         // Never read an uninitialized value to make a helper argument.
         let Some(&Stmt::Let { pat, init: Some(_), .. }) = body.stmts.get(sid.ix()) else { continue };
         if matches!(body.pats.get(pat.ix())?, Pat::Bind { sub: None, .. }) {
-            with alloc = arena { decl_order.push(pat); }
+            { let alloc = arena; decl_order.push(pat); }
             *prefix_stmt_of.get_mut(pat.ix())? = Some(s_idx);
         }
     }
 
     // Collect live-ins in declaration order.
     let mut live_ins = guard(CapVec::new(), arena);
-    let mut in_live = with alloc = arena { scratch_vec(CapVec::from_elem(0u8, body.pats.len()), arena) };
+    let mut in_live = { let alloc = arena; scratch_vec(CapVec::from_elem(0u8, body.pats.len()), arena) };
     let mut earliest_non_copy_prefix_stmt: Option<usize> = None;
 
     for &p in decl_order.iter() {
@@ -1573,7 +1573,7 @@ fn collect_root_suffix_live_ins<'a>(
                 }
             }
         }
-        with alloc = arena { live_ins.0.push(LiveIn { pat: p, ty: *checked.local_ty.get(ix)?, is_copy }); }
+        { let alloc = arena; live_ins.0.push(LiveIn { pat: p, ty: *checked.local_ty.get(ix)?, is_copy }); }
         *in_live.get_mut(ix)? = 1;
         if !matches!(u32::try_from(live_ins.0.len()), Ok(len) if len <= max_live_ins) {
             return None;

@@ -153,7 +153,7 @@ pub fn check_planted<A: Allocator + Copy>(
     let proof = if moves.is_empty() && borrows.is_empty() {
         if plant == Plant::None && within_tcb_witness_budget(flow) {
             let erased = Erased::new(alloc);
-            let certificate = with alloc = erased.handle() { certify_flow(flow) };
+            let certificate = { let alloc = erased.handle(); certify_flow(flow) };
             match certificate {
                 Ok((_, tcb_proof)) => Some(Checked { tier, tcb_proof: Some(tcb_proof) }),
                 Err(err) => {

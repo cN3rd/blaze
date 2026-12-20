@@ -154,7 +154,7 @@ pub(crate) fn emit_record_sourced<'a>(
         let why = "an address word asked of placement (the record form places none)";
         return Err(RecordEmitError::Emit(EmitError::Record { why }));
     }
-    with alloc = alloc {
+    {
         let mut record = Emitted::new_in(alloc);
         record.code.extend_from_slice(&out.bytes);
         record.relro.extend_from_slice(&form.relro);

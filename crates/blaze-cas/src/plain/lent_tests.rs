@@ -524,7 +524,7 @@ mod batch_crc_and_presorted_tests {
         let fast_lent = open_lent(Sim::new(101, Faults::default()), 1001, &frame);
 
         let index_tag = ReservedTag::Index.tag();
-        with alloc = Alloc::of(&frame) {
+        { let alloc = Alloc::of(&frame);
             // Keep all index bytes in one allocation and borrow only after the last append.
             let mut packed = Vec::new();
             let mut indexes = Vec::with_capacity(48);
@@ -607,7 +607,7 @@ mod batch_crc_and_presorted_tests {
         let shuffled = ShuffledPar::from_seed(4, 123);
 
         // Cold store fast path (zero committed segments): 64 records in one batch.
-        with alloc = Alloc::of(&frame) {
+        { let alloc = Alloc::of(&frame);
             let mut payloads = Vec::with_capacity(64 * 127);
             let mut records = Vec::with_capacity(64);
             for i in 0..64u32 {

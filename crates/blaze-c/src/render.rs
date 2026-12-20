@@ -112,7 +112,7 @@ pub struct Rendered<'a> {
 impl Drop for Rendered<'_> {
     fn drop(&mut self) {
         replace_linear(&mut self.rust, String::new()).drop_with(self.alloc);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.findings.clear_and_free();
         }
     }
@@ -125,7 +125,7 @@ fn append(out: &mut String, args: core::fmt::Arguments<'_>, alloc: Alloc<'_>) {
 
     impl core::fmt::Write for Sink<'_, '_> {
         fn write_str(&mut self, text: &str) -> core::fmt::Result {
-            with alloc = self.1 { self.0.push_str(text); }
+            { let alloc = self.1; self.0.push_str(text); }
             Ok(())
         }
     }

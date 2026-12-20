@@ -353,7 +353,7 @@ pub fn run_sibling_blaze_capture(
     stdin_bytes: Option<&[u8]>,
     shared: SharedAlloc<'static>,
 ) -> Result<SiblingBlazeOutput, PipeText> {
-    let exe = with alloc = shared.local() { locate_sibling_blaze(host, env) }
+    let exe = { let alloc = shared.local(); locate_sibling_blaze(host, env) }
         .map_err(|msg| PipeText::from_str_in(msg.as_str(), shared))?;
     let (exit_code, stdout, stderr) =
         capture_sibling(exe.as_str(), argv, stdin_bytes, MAX_SESSION_FRAME_BYTES, shared)
@@ -684,7 +684,7 @@ mod tests {
         let shared = blaze_own::testing::heap().shared();
         assert!(read_sibling_pipe(&b"bad\xfe"[..], "stdout", MAX_SESSION_FRAME_BYTES, shared).is_err());
         let alloc = blaze_own::testing::heap().alloc();
-        let oversized = with alloc = alloc { guard(Vec::from_elem(b' ', MAX_SESSION_FRAME_BYTES + 1), alloc) };
+        let oversized = { guard(Vec::from_elem(b' ', MAX_SESSION_FRAME_BYTES + 1), alloc) };
         let bytes = oversized.0.as_slice();
         assert!(read_sibling_pipe(bytes, "stderr", MAX_SESSION_FRAME_BYTES, shared).is_err());
         assert!(read_sibling_pipe(bytes, "stdout", bytes.len(), shared).is_ok());
@@ -693,7 +693,7 @@ mod tests {
     #[test]
     fn rejects_malformed_store_rows_instead_of_returning_partial_data() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             for json in [
                 r#"{"rows":[null]}"#,
                 r#"{"rows":[{}]}"#,
@@ -714,7 +714,7 @@ mod tests {
     fn parses_store_usage_json_into_seven_column_repl_table() {
         let alloc = blaze_own::testing::heap().alloc();
         let json = r#"{"root":"~/.blaze","total_bytes":16384,"rows":[{"path":"~/.blaze","kind":"home","bytes":16384,"human":"16.0K","pct":100,"records":2,"reclaimable_bytes":3072},{"path":"store/CodeRecord","kind":"record","bytes":4096,"human":"4.0K","pct":25,"records":1,"reclaimable_bytes":0}]}"#;
-        with alloc = alloc {
+        {
             let tbl = match parse_store_usage_json_to_table(json, Some("└── ~/.blaze\n")) {
                 Ok(table) => guard(table, alloc),
                 Err(msg) => panic!("store JSON failed: {}", guard(msg, alloc).0.as_str()),

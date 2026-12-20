@@ -679,7 +679,7 @@ impl Sink<'_, '_> {
     pub(crate) fn report_arg(&mut self, range: Span, arg: u32) {
         if self.refused.is_none() {
             let cand = Cand { template: self.template, range, arg: Some(Arg::Int(arg)), plan: Plan::None };
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 let result = self.cands.try_push(cand);
                 let _ = self.record(result);
             }
@@ -830,7 +830,7 @@ impl LocalMacros {
                     scoped |= macro_bit;
                 }
             }
-            with alloc = alloc { bindings = self.bind(view, start, MacroMask { textual: 0, scoped }); }
+            { bindings = self.bind(view, start, MacroMask { textual: 0, scoped }); }
         });
         bindings?;
         Ok((i, dependencies))
@@ -2472,7 +2472,7 @@ pub(crate) mod tests {
                 text, toks, match_pos: &[NO_MATCH_POS; 3], saw_allow_attr: false,
                 local_allows: &[], scope: FILE.in_blaze_edition(),
             };
-            with alloc = storage.handle() {
+            { let alloc = storage.handle();
                 let mut cands = blaze_own::cap::Vec::new();
                 let mut fixes = blaze_own::cap::Vec::new();
                 let result = super::edition_unit(&rules, &view, &mut cands, &mut fixes);
@@ -2698,7 +2698,7 @@ pub(crate) mod tests {
         }
         let Ok(fixed) = crate::apply_all(text, &out, alloc) else { panic!("invalid fix for {text:?}") };
         assert_eq!(fixed.as_str(), expected);
-        with alloc = alloc { fixed.free(); }
+        { fixed.free(); }
     }
 
     /// The kind names `rule` finds in `text` (a file's root scope).

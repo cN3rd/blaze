@@ -127,7 +127,7 @@ pub fn encode_profile<'id, A: Allocator>(
     log: &GenerationLog<'id>,
 ) -> Result<EncodedProfile<'id>, ProfileError> {
     let erased = Erased::new(brand.alloc());
-    with alloc = erased.handle() { encode(brand.brand(), registry, log) }
+    { let alloc = erased.handle(); encode(brand.brand(), registry, log) }
 }
 
 fn encode<'id>(
@@ -461,7 +461,7 @@ pub fn decode_profile<'id, A: Allocator>(
     wire: &[u8],
 ) -> Result<DecodedProfile<'id>, ProfileError> {
     let erased = Erased::new(brand.alloc());
-    with alloc = erased.handle() { decode(brand, wire) }
+    { let alloc = erased.handle(); decode(brand, wire) }
 }
 
 fn decode<'id, A: Allocator>(

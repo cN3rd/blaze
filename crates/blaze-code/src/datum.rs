@@ -193,7 +193,7 @@ fn release_names(#[blaze::consumes] names: Names<'_>) {
 
 impl Drop for Datum<'_> {
     fn drop(&mut self) {
-        with alloc = self.names.alloc {
+        { let alloc = self.names.alloc;
             self.bytes.clear_and_free();
             self.targets.clear_and_free();
             self.words.clear_and_free();
@@ -218,7 +218,7 @@ impl<'a> Datum<'a> {
     /// ([`DatumError::NoName`]).
     pub fn target(&mut self, target: Target) -> u32 {
         let index = target_index(self.targets.len());
-        with alloc = self.names.alloc { self.targets.push(target); }
+        { let alloc = self.names.alloc; self.targets.push(target); }
         index
     }
 
@@ -240,7 +240,7 @@ impl<'a> Datum<'a> {
             // A length past a u32 is refused at the seal (`TooLarge`); saturated here.
             let start = u32::try_from(self.names.text.len()).unwrap_or(u32::MAX);
             let len = u32::try_from(name.len()).unwrap_or(u32::MAX);
-            with alloc = self.names.alloc {
+            { let alloc = self.names.alloc;
                 self.names.text.extend_from_slice(name.as_bytes());
                 let _ = self.names.index.insert(symbol, (start, len));
             }
@@ -252,7 +252,7 @@ impl<'a> Datum<'a> {
     /// words sorted by offset, one name per C name target in target order; every rule checked
     /// once here.
     pub fn seal(self) -> Result<SealedDatum<'a>, DatumError> {
-        with alloc = self.names.alloc { self.seal_in() }
+        { let alloc = self.names.alloc; self.seal_in() }
     }
 
     fn seal_in(mut self, alloc: Alloc<'a>) -> Result<SealedDatum<'a>, DatumError> {

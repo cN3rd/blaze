@@ -211,7 +211,7 @@ pub fn reads_digest_from_records(
         h.update(&m.0.0).update(&[u8::from(names.anonymous(*m))]);
         match names.scope(*m) {
             Some(view) => {
-                let scope = with alloc = alloc { guard(ScopeBuilder::from(&view), alloc) };
+                let scope = { guard(ScopeBuilder::from(&view), alloc) };
                 let bytes = scope.0.write(alloc)?;
                 h.update(&[1]).update(&count(bytes.len())).update(&bytes);
             }
@@ -404,8 +404,8 @@ fn finish_body<'a>(
         BodyHost::Records(records, _) => records.names.key(),
     };
     // The ordinals: the body's written blocks in text order, as crate::blocks numbers them.
-    let nested = with alloc = alloc { blaze_zir::nested::scan(text) };
-    let ordinals = with alloc = alloc {
+    let nested = { blaze_zir::nested::scan(text) };
+    let ordinals = {
         block_ordinals(krate, at, &nested)
     };
     let ordinals = ordinals.0.as_slice();

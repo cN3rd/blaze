@@ -352,7 +352,7 @@ impl<'n> LinksBuilder<'n> {
     /// cell (rustc's `Duplicate` is the solve's finding, not a second row), and two names under
     /// one key is a collision of the key, never a merge (rule 21).
     pub fn write<'o>(&self, alloc: Alloc<'o>) -> Result<RecordBytes<'o>, BuildError> {
-        with alloc = alloc {
+        {
             self.write_record()
         }
     }
@@ -847,28 +847,28 @@ impl<'a> ImportsBuilder<'a> {
 
     /// The `use` at `index` binds the cell `(ns, ..)` (key `cell`) to `def`, as visible as `vis`.
     pub fn resolved(&mut self, cell: [u8; CELL], ns: Namespace, def: Def, vis: Visibility, index: u32) {
-        with alloc = self.rows.alloc() {
+        { let alloc = self.rows.alloc();
             self.rows.push((cell, ns, def, vis, index));
         }
     }
 
     /// A trait whose methods are in scope here (declared, imported, `as _`).
     pub fn trait_in_scope(&mut self, def: ItemKey) {
-        with alloc = self.traits.alloc() {
+        { let alloc = self.traits.alloc();
             self.traits.push(def);
         }
     }
 
     /// A glob's source module or enum: its traits are in scope here too.
     pub fn glob_source(&mut self, source: ItemKey) {
-        with alloc = self.sources.alloc() {
+        { let alloc = self.sources.alloc();
             self.sources.push(source);
         }
     }
 
     /// The `use` at `index` failed at `segment`.
     pub fn finding(&mut self, index: u32, segment: u32, why: Unresolved) {
-        with alloc = self.findings.alloc() {
+        { let alloc = self.findings.alloc();
             self.findings.push((index, segment, why));
         }
     }
@@ -880,7 +880,7 @@ impl<'a> ImportsBuilder<'a> {
     }
 
     pub fn write<'o>(&mut self, alloc: Alloc<'o>) -> Result<RecordBytes<'o>, BuildError> {
-        with alloc = alloc {
+        {
             self.write_record()
         }
     }
@@ -1105,7 +1105,7 @@ mod tests {
         }
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut b = LinearGuard::new(LinksBuilder::new(module(1), Table::Outline), |table| table.drop_with(alloc));
             let def = Def { key: module(9), kind: DefKind::Other };
             b.def(cell(3), Namespace::Types, "Three", def, Visibility::Public, Origin::Declared, 0);
@@ -1141,7 +1141,7 @@ mod tests {
     #[test]
     fn glob_order_and_repetition_preserve_the_entire_record() -> Result<(), BuildError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut a = LinearGuard::new(LinksBuilder::new(module(1), Table::Outline), |table| table.drop_with(alloc));
             let mut b = LinearGuard::new(LinksBuilder::new(module(1), Table::Outline), |table| table.drop_with(alloc));
             for name in ["alpha", "beta"] {

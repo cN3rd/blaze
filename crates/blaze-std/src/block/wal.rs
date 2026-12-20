@@ -309,7 +309,7 @@ impl<P: Planted<StoragePlant>> RingWal<P> {
                 core_error(BlockOp::Read, None, BlockKind::Corrupt { what: "WAL replay offset overflow" })
             })?;
             let payload_len = idx(len);
-            let resized = with alloc = handle { scratch.try_resize(payload_len, 0) };
+            let resized = { let alloc = handle; scratch.try_resize(payload_len, 0) };
             resized.map_err(|error| {
                 core_error(BlockOp::Read, None, BlockKind::Stopped(scratch_oom(error, "WAL replay")))
             })?;

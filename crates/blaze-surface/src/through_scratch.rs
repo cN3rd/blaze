@@ -240,7 +240,7 @@ pub fn through_in<'w, W: Sources<'w>>(
     source: Def,
     scratch: &mut ThroughScratch<'_>,
 ) -> Result<Option<Passed>, Through<W::Stop>> {
-    with alloc = scratch.alloc {
+    { let alloc = scratch.alloc;
         walk_sources(sources, source, scratch)
     }
 }

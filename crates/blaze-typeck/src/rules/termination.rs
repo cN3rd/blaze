@@ -35,12 +35,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             if let Expr::Continue { target } | Expr::Break { target, .. } = node
                 && (matches!(node, Expr::Continue { .. }) || matches!(body.expr(target)?, Expr::Block { .. }))
             {
-                with alloc = self.alloc { bypassed.try_push(target) }.map_err(|e| table_alloc(e.why))?;
+                ({ let alloc = self.alloc; bypassed.try_push(target) }).map_err(|e| table_alloc(e.why))?;
             }
         }
         bypassed.sort_unstable();
         let mut bindings = crate::scratch_vec(self.alloc);
-        with alloc = self.alloc { bindings.try_resize(loops.len(), None) }.map_err(table_alloc)?;
+        ({ let alloc = self.alloc; bindings.try_resize(loops.len(), None) }).map_err(table_alloc)?;
 
         // Only these two parents can establish an iterator binding. The loop
         // bucket is sorted by expression id, independent of lexical nesting.
@@ -99,7 +99,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             // ForIndices describes a binding, not progress. Its lowered loop
             // must also advance the iterator and break on exhaustion.
             if !self.finite_for(id, inner, binding)? && !self.monotone_while(id, inner)? {
-                with alloc = self.alloc { out.try_push(id) }.map_err(|e| table_alloc(e.why))?;
+                ({ let alloc = self.alloc; out.try_push(id) }).map_err(|e| table_alloc(e.why))?;
             }
         }
         Ok(())
@@ -145,7 +145,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         let mut calls = crate::scratch_vec(self.alloc);
         for &site in self.call_sites.iter() {
             if site.callee == body.owner && site.enclosing_closure.is_none() {
-                with alloc = self.alloc { calls.try_push(site) }.map_err(|e| table_alloc(e.why))?;
+                ({ let alloc = self.alloc; calls.try_push(site) }).map_err(|e| table_alloc(e.why))?;
             }
         }
         if calls.is_empty() { return Ok(false) }
@@ -166,7 +166,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             for &expr in components {
                 let Some(local) = self.measure_local(expr)? else { return Ok(false) };
                 let Some(slot) = body.params.iter().position(|&p| p == local) else { return Ok(false) };
-                with alloc = self.alloc { order.try_push(slot) }.map_err(|e| table_alloc(e.why))?;
+                ({ let alloc = self.alloc; order.try_push(slot) }).map_err(|e| table_alloc(e.why))?;
             }
         }
         self.ranks_calls(&calls, &order, descent)

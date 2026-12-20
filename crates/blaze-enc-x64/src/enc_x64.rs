@@ -1705,7 +1705,7 @@ mod tests {
     fn bmi2_shifts_select_distinct_prefixes_with_extended_operands() {
         use super::Bmi2Shift;
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut buf = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
             for (op, vex) in [(Bmi2Shift::Shl, 0xb1), (Bmi2Shift::Ashr, 0xb2), (Bmi2Shift::Lshr, 0xb3)] {
                 super::bmi2_shiftx(&mut buf, true, op, R10, R11, super::R9);
@@ -1719,7 +1719,7 @@ mod tests {
     fn sized_alu_selects_byte_and_word_encodings_with_low_byte_rex() {
         use super::{OperandWidth, SizedAlu};
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut buf = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
             for (op, byte, word) in [
                 (SizedAlu::Add, 0x00, 0x01),
@@ -1738,7 +1738,7 @@ mod tests {
     fn extended_sib_and_rip_relative_offsets_have_distinct_encodings() {
         use super::{R12, R13};
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut buf = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
             // R12 is an index when REX.X is set. R13 needs disp8 even at offset zero.
             load_sib_disp(&mut buf, 8, R10, R13, R12, 3, 0);
@@ -1772,7 +1772,7 @@ mod tests {
     #[test]
     fn evex_disp8_requires_an_exact_multiple_of_the_tuple_size() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut buf = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
             super::avx512_vmovdqu64_load(&mut buf, 0, RSP, 1);
             assert_eq!(buf.as_slice(), &[0x62, 0xf1, 0xfe, 0x48, 0x6f, 0x84, 0x24, 1, 0, 0, 0]);
@@ -1791,7 +1791,7 @@ mod tests {
     #[test]
     fn encodes_prefetcht0_addressing_modes() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut buf = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
 
             prefetcht0(&mut buf, RDI, 0);
@@ -1822,7 +1822,7 @@ mod tests {
     #[test]
     fn encodes_vpshufb_xmm_and_ymm() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut buf = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
 
             vpshufb_xmm(&mut buf, 0, 1, 2);
@@ -1841,7 +1841,7 @@ mod tests {
     #[test]
     fn encodes_sse42_crc32_all_widths() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut buf = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
 
             crc32_rr(&mut buf, super::OperandWidth::B8, RAX, RCX);
@@ -1876,7 +1876,7 @@ mod tests {
     #[test]
     fn encodes_fma3_vfmadd231_128_and_256() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut buf = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
 
             vfmadd231ps_xmm(&mut buf, 0, 1, 2);
@@ -1903,7 +1903,7 @@ mod tests {
     #[test]
     fn encodes_vpmin_vpmax_i32_and_u32_128_and_256() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut buf = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
 
             vpminsd(&mut buf, false, 0, 1, 2);
@@ -1938,7 +1938,7 @@ mod tests {
     #[test]
     fn encodes_dotprod_helpers() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut buf = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
 
             vpmaddubsw_xmm(&mut buf, 0, 1, 2);
@@ -1977,7 +1977,7 @@ mod tests {
     #[test]
     fn encodes_fp_conversions_sqrt_bitwise_and_sse41_round() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut buf = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
 
             // cvtss2sd xmm0, xmm1 => F3 0F 5A C1
@@ -2040,7 +2040,7 @@ mod tests {
     #[test]
     fn encodes_sized_atomics_bsr_bsf_alu_and_jump_table_movsxd() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut buf = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
 
             // bsr rax, rdi => 48 0F BD C7; bsf eax, edi => 0F BC C7
@@ -2118,7 +2118,7 @@ mod tests {
     #[test]
     fn encodes_i128_carry_shift_and_fs_tls_ops() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut buf = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
 
             // adc r11, rsi => 49 11 F3; sbb r11, rsi => 49 19 F3; adc r11, 0 => 49 83 D3 00

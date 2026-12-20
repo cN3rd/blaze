@@ -94,7 +94,7 @@ mod macos_procfd {
         // The list's room from libproc's own first answer (the table and 20 spare); a descriptor
         // opened between the two calls past the spare is not listed, as with any snapshot.
         let room = proc_fd_list_capacity(raw).map_err(|errno| refused(listed, pid, errno))?;
-        with alloc = alloc {
+        {
             let mut fds = guard(Vec::from_elem(proc_fdinfo::default(), room), alloc);
             let got = proc_list_fds(raw, fds.as_mut_slice()).map_err(|errno| refused(listed, pid, errno))?;
             fds.get_mut().0.truncate(got);
@@ -156,7 +156,7 @@ fn io_refused(call: &'static str, pid: u32, error: &io::Error) -> ResourcesError
 
 #[cfg(target_os = "linux")]
 fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Result<(), ResourcesError> {
-    with alloc = alloc {
+    {
         let pid = facts.pid;
         // A decimal i32 and the longest table name fit in this path.
         let mut path = FixedString::<64>::new();

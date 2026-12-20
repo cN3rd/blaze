@@ -523,10 +523,10 @@ fn view_inner<'a>(
     allow_stored: bool,
     alloc: Alloc<'a>,
 ) -> Result<Viewed<'a>, DepViewError> {
-    let resolved = with alloc = alloc { resolve(Sight::Wasm, producers, deps) }?;
+    let resolved = { resolve(Sight::Wasm, producers, deps) }?;
     let mut mounts: Vec<Mounted> = Vec::new();
     for &(mount, producer) in resolved.serve.iter() {
-        mounts.push(with alloc = alloc { mounted(mount, producer, reader, allow_stored) }?);
+        mounts.push({ mounted(mount, producer, reader, allow_stored) }?);
     }
     mounts.sort_by(|a, b| a.parts.cmp(&b.parts));
     // One mount serves every pair under it (two pairs under one `OUT_DIR`, say).

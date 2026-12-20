@@ -111,7 +111,7 @@ fn run(cx: &Cx, io: Io, heap: bstd::mem::Heap) -> Result<Status, Error> {
 
     let frame = cx.frame();
     let erased = blaze_own::Erased::new(frame);
-    let raw = with alloc = erased.handle() {
+    let raw = { let alloc = erased.handle();
         let mut raw = Scratch::with_capacity(args.len().min(64));
         raw.extend_from_iter(args.each());
         raw

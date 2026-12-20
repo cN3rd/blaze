@@ -145,9 +145,9 @@ fn x86_64_lir_optimizer_to_elf64_export_end_to_end() -> common::TestResult<()> {
         let mut elf_a = guard_bytes(Vec::new());
         let mut elf_b = guard_bytes(Vec::new());
         let mut elf_c = guard_bytes(Vec::new());
-        let (summary, _) = with alloc = alloc { export_records_par(&prog, Platform::LinuxX86_64, &mut elf_a, &SequentialExportRunner) }?;
-        with alloc = alloc { export_records_par(&prog, Platform::LinuxX86_64, &mut elf_b, &SequentialExportRunner) }?;
-        with alloc = alloc { export_records_par(&prog_rev, Platform::LinuxX86_64, &mut elf_c, &SequentialExportRunner) }?;
+        let (summary, _) = { export_records_par(&prog, Platform::LinuxX86_64, &mut elf_a, &SequentialExportRunner) }?;
+        ({ export_records_par(&prog, Platform::LinuxX86_64, &mut elf_b, &SequentialExportRunner) })?;
+        ({ export_records_par(&prog_rev, Platform::LinuxX86_64, &mut elf_c, &SequentialExportRunner) })?;
 
         assert_eq!(elf_a.as_slice(), elf_b.as_slice(), "{mode}: x86-64 ELF64 export must be deterministic");
         assert_eq!(elf_a.as_slice(), elf_c.as_slice(), "{mode}: x86-64 ELF64 export must be order-independent");

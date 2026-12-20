@@ -60,7 +60,7 @@ pub fn runner(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> Runner
 /// [`TOOLCHAIN_CLASS`] or [`NO_WASM_CLASS`] is in it, else wasm; and its least
 /// [`NO_WASM_CLASS`] unit. The walk keeps its own stack (no recursion) and visits each unit once.
 pub fn closure(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> Closure {
-    with alloc = alloc {
+    {
         classify_closure(graph, script)
     }
 }
@@ -112,7 +112,7 @@ fn classify_closure(graph: &UnitGraph<'_>, script: UnitId, alloc: Alloc<'_>) -> 
 /// Whether `script`'s transitive dependency closure contains a unit of package `target_name`
 /// (e.g. `"cmake"`). Iterative walk with a visited set; sans-IO.
 pub fn closure_has_crate(graph: &UnitGraph<'_>, script: UnitId, target_name: &str, alloc: Alloc<'_>) -> bool {
-    with alloc = alloc {
+    {
         contains_crate(graph, script, target_name)
     }
 }

@@ -128,7 +128,7 @@ impl BlockTraits {
     /// `own` is in scope in every block too (a member's own trait, [`super::own_trait`]): each
     /// kept list gets it, still sorted; lists shared by blocks stay shared.
     pub fn add(&mut self, own: ItemKey, alloc: Alloc<'static>) {
-        with alloc = alloc {
+        {
             let mut keys = Covariant::new(Vec::new(), alloc);
             let mut scopes = Covariant::new(Vec::with_capacity(self.scopes.len()), alloc);
             // Old range to new, for each distinct range met.
@@ -386,7 +386,7 @@ fn keep_list(keys: &mut Vec<ItemKey>, last: &mut Option<(usize, usize)>, list: &
 /// `krate`) whose list is not `module_traits` (sorted checker keys, the body's `traits`).
 /// Every kept list is in `alloc`; the scratch too.
 pub fn of<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, _krate: usize, module_traits: &[ItemKey], alloc: Alloc<'static>) -> BlockTraits {
-    with alloc = alloc {
+    {
         collect(names, locals, owner, module, module_traits)
     }
 }

@@ -181,7 +181,7 @@ fn run_events<'s>(
     let mut starts = vector::<u32>(scratch);
     let mut bytes = vector::<u8>(scratch);
     if expand.is_some() && !m.out.buffers.0.mark_starts.is_empty() {
-        with alloc = scratch {
+        { let alloc = scratch;
             starts.extend_from_slice(&m.out.buffers.0.mark_starts);
             bytes.extend_from_slice(&m.out.buffers.0.mark_bytes);
         }
@@ -228,7 +228,7 @@ fn run_events<'s>(
         let cfg = m.lend_cfg();
         while locals.len() < m.local_macro_count() {
             let added = m.local_macro(locals.len(), &generated, &starts, &bytes);
-            with alloc = scratch { locals.push(added) };
+            { let alloc = scratch; locals.push(added) };
         }
         let Some(path) = request.path_range.get(m.text()) else {
             m.return_cfg(cfg);
@@ -248,7 +248,7 @@ fn run_events<'s>(
             expansions: m.expansions(),
         };
         let local = super::by_name::local_index(call.path, call.path_mark, call.locals);
-        let expansion = with alloc = alloc { expand.expand_body(call, &mut *cfg, &mut out) };
+        let expansion = { expand.expand_body(call, &mut *cfg, &mut out) };
         m.return_cfg(cfg);
         match expansion {
             Expansion::Expanded => {
@@ -283,7 +283,7 @@ fn run_events<'s>(
                     m.parse_error();
                     return;
                 };
-                with alloc = scratch {
+                { let alloc = scratch;
                     levels.reserve(1);
                     let toks = Toks::Input { ranges, marked, pos: 0, end };
                     levels.push(Level { caller_end: m.last_end, output, steps: BindingStream::default(), toks });
@@ -627,7 +627,7 @@ impl<'z> ZirFeed<'z, '_> {
                     }
                     let capacity = tokens.raw.len().checked_add(Tokens::PAD)?;
                     core::alloc::Layout::array::<u32>(capacity).ok()?;
-                    let words = with alloc = scratch {
+                    let words = { let alloc = scratch;
                         let mut words = guard(Vec::<u32>::with_capacity(capacity.min(1024)), scratch);
                         words.extend_from_slice(tokens.raw);
                         words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]);
@@ -649,7 +649,7 @@ impl<'z> ZirFeed<'z, '_> {
                 range.get(m.text())?;
                 m.lazy(kind, range);
             } else {
-                with alloc = self.closes.alloc() {
+                { let alloc = self.closes.alloc();
                     self.closes.push(Close { at: end, token_end: span.end, kind });
                 }
                 m.enter(kind);
@@ -751,7 +751,7 @@ fn feed_zir_item(
     };
     let scratch = m.scratch_allocator();
     let mut ends = vector::<Close>(scratch);
-    let valid = with alloc = scratch { valid_item_events(zir, start, end, &mut ends) };
+    let valid = { let alloc = scratch; valid_item_events(zir, start, end, &mut ends) };
     if !valid {
         m.parse_error();
         return;
@@ -883,7 +883,7 @@ impl ZirFile {
 #[test]
 fn item_preflight_rejects_unknown_tags_and_conflicting_token_flags() -> Result<(), &'static str> {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut file = guard(with alloc = alloc { ZirFile::parse("fn f() {}") }.map_err(|_| "parse failed")?, alloc);
+    let mut file = guard({ ZirFile::parse("fn f() {}") }.map_err(|_| "parse failed")?, alloc);
     let root = file.item_sig_range.first().ok_or("missing item")?.start;
     let start = usize::try_from(root).map_err(|_| "invalid item index")?;
     let size = usize::try_from(*file.data.get(start).ok_or("missing item data")? >> 32)
@@ -891,7 +891,7 @@ fn item_preflight_rejects_unknown_tags_and_conflicting_token_flags() -> Result<(
     let end = start.checked_add(size).ok_or("invalid item extent")?;
     let valid = |file: &ZirFile| {
         let mut ends = vector::<Close>(alloc);
-        with alloc = alloc { valid_item_events(file.view(), start, end, &mut ends) }
+        { valid_item_events(file.view(), start, end, &mut ends) }
     };
     assert!(valid(&file));
     *file.flags.get_mut(start).ok_or("missing flags")? |= inst_flags::TOKEN;

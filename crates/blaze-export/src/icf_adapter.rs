@@ -129,7 +129,7 @@ pub(crate) fn verify_icf_soundness(
     rep: &[u32],
 ) -> Result<(), VerifyError> {
     let records = Records { source: Inputs { members, data }, order, by_symbol, by_target, data_dedup };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         crate::icf_core::verify(&records, rep)
     }
 }
@@ -176,7 +176,7 @@ mod tests {
         check: impl FnOnce(&[u32], u32) -> TestResult,
     ) -> TestResult<usize> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut bytes = LinearGuard::new(CapVec::with_capacity(count), move |v| v.drop_with(alloc));
             for p in 0..count {
                 let mut emitted = Emitted::new_in(alloc);
@@ -209,7 +209,7 @@ mod tests {
             let mut work = RefinementWork::default();
             let plan = LinearGuard::new(
                 fold_records(&records, &[], false, &Jobs(&SequentialExportRunner), true, &mut work)?,
-                move |v| with alloc = alloc { v.free() },
+                move |v| { v.free() },
             );
             assert_eq!(verify_icf_soundness(
                 records.source.members, records.order, records.by_symbol, &[], &[], None, plan.rep.as_slice(),

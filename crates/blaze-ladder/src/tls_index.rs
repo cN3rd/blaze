@@ -90,7 +90,7 @@ impl TlsVars {
         if u64::from(next) >= index::CAP {
             return Err(cap);
         }
-        with alloc = self.order.get().1 {
+        { let alloc = self.order.get().1;
             self.order.push(key);
         }
         Ok(next)
@@ -108,7 +108,7 @@ impl TlsVars {
     ) -> Result<(DataRecord<Global>, OwnedVec<'static, (ItemKey, DataRecord<Global>)>), RunError> {
         let alloc = Alloc::global();
         let mut found = guard(CapVec::new(), alloc);
-        with alloc = alloc {
+        {
             for (key, record) in values.iter().chain(program.static_records()) {
                 if program.static_item(*key).is_some_and(|s| s.thread_local) {
                     found.0.push((*key, record));

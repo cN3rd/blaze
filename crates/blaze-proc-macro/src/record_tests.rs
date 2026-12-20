@@ -50,7 +50,7 @@ fn short_reads_do_not_replace_a_valid_list() {
     let other = b"other list";
     let mut whole = other.to_vec();
     whole.extend_from_slice(&ContentId::of(super::SEAL, other).0);
-    let result = with alloc = blaze_own::testing::heap().alloc() {
+    let result = { let alloc = blaze_own::testing::heap().alloc();
         store.files.repair_sealed(lock, &name, other, &whole, None, false)
     };
     assert!(matches!(result, Err(FilesError::OtherBytes { .. })));
@@ -289,7 +289,7 @@ fn run_concurrent_repair_trial(plant: RecordPlant) -> Result<(), &'static str> {
     let frame = blaze_mem::Frame::new(blaze_mem::Tag::Other).map_err(|_| "frame")?;
     let erased = blaze_own::Erased::new(&frame);
     let f_alloc = erased.handle();
-    let repair_res = with alloc = f_alloc { s_clean.repair_c_probe_after_invalid(&name, want_b) };
+    let repair_res = { let alloc = f_alloc; s_clean.repair_c_probe_after_invalid(&name, want_b) };
     let _ = std::fs::remove_dir_all(&dir_path);
     match repair_res {
         Err(FilesError::OtherBytes { .. }) => Ok(()),
@@ -356,7 +356,7 @@ fn c_probe_repair_sim_program(io: &Io, plant: RecordPlant) -> Result<(), FilesEr
         // commit MUST be rejected with `OtherBytes` once it enters the locked repair check.
         let mut conflict = std::vec::Vec::from(want);
         conflict.push(0x5A);
-        match (with alloc = alloc { store.repair_c_probe_after_invalid(&name, &conflict) }) {
+        match ({ store.repair_c_probe_after_invalid(&name, &conflict) }) {
             Err(FilesError::OtherBytes { .. }) => {}
             Ok(()) => assert!(
                 false,
@@ -581,7 +581,7 @@ fn c_probe_cross_world_sim_program(io: &Io, planted_shared_temp: bool) -> Result
 
     let seal_payload = |body: &[u8]| {
         let seal = blaze_ids::ContentId::of(super::SEAL, body).0;
-        with alloc = alloc {
+        {
             let mut out = crate::guarded::Scratch::with_capacity(body.len() + seal.len());
             out.extend_from_slice(body);
             out.extend_from_slice(&seal);
@@ -815,7 +815,7 @@ fn zero_production_native_world_or_io_native_in_proc_macro_src() {
     let src_root = manifest_root.subdir(&bstd::path::Path::new("src").required("src"));
     let cx = src_io.cx(core::time::Duration::from_secs(60), bstd::mem::TASK_FRAME).required("cx");
     let alloc = blaze_own::testing::heap().alloc();
-    let mut files = with alloc = alloc { crate::guarded::Scratch::new() };
+    let mut files = { crate::guarded::Scratch::new() };
     let limits = bstd::fs::WalkLimits { folders: 256, entries: 4096, depth: 16 };
     src_root
         .walk(&cx, None, limits, cx.frame(), |entries, enter| {
@@ -827,7 +827,7 @@ fn zero_production_native_world_or_io_native_in_proc_macro_src() {
                 let name = entries.name(i);
                 if name.ends_with(".rs") && name != "tests.rs" && !name.ends_with("_tests.rs") {
                     let rel = entries.path(i).required("walk rel path");
-                    with alloc = alloc { files.push(rel); }
+                    { files.push(rel); }
                 }
             }
             Ok::<_, bstd::fs::FsError>(())

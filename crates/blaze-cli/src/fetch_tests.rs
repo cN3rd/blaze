@@ -232,8 +232,8 @@ fn a_tampered_archive_in_cargos_cache_is_refused_and_named() {
     let unit = unit_c(lockfile.units);
     let env = env(&io, CHECKOUT);
     let mut cargo = CargoCache::new();
-    let mut tries = with alloc = env.heap.alloc() { crate::guarded::Scratch::new() };
-    with alloc = env.heap.alloc() { tries.push(Try { place: STORE_PLACE, miss: Miss::Absent }); }
+    let mut tries = { let alloc = env.heap.alloc(); crate::guarded::Scratch::new() };
+    { let alloc = env.heap.alloc(); tries.push(Try { place: STORE_PLACE, miss: Miss::Absent }); }
     let adopted = adopt_local(&cx, &root, &mut cargo, &env, unit, &mut tries).expect("no error of the tool's");
     assert!(!adopted, "a tampered archive is never adopted");
     assert!(held_bytes(&cx, &root, unit).is_none(), "nothing is written at the unit's key");
@@ -518,8 +518,8 @@ fn a_git_db_without_the_pinned_commit_or_tampered_is_refused_and_named() {
     let unit = unit_g(lockfile.units).expect("the lock's git unit");
     let env = env(&io, CHECKOUT);
     let mut cargo = CargoCache::new();
-    let mut tries = with alloc = env.heap.alloc() { crate::guarded::Scratch::new() };
-    with alloc = env.heap.alloc() { tries.push(Try { place: STORE_PLACE, miss: Miss::Absent }); }
+    let mut tries = { let alloc = env.heap.alloc(); crate::guarded::Scratch::new() };
+    { let alloc = env.heap.alloc(); tries.push(Try { place: STORE_PLACE, miss: Miss::Absent }); }
     let adopted = adopt_local(&cx, &root, &mut cargo, &env, unit, &mut tries).expect("no tool error");
     assert!(!adopted, "missing and tampered git dbs are never adopted");
     assert!(held_bytes(&cx, &root, unit).is_none(), "nothing written to sources store");
@@ -624,7 +624,7 @@ fn a_symlink_inside_cargos_git_db_is_refused_by_confined_reads() -> Result<(), c
         };
         let unit = unit_g(lockfile.units).expect("git unit");
         let mut cargo = CargoCache::new();
-        let mut tries = with alloc = native_env.heap.alloc() { crate::guarded::Scratch::new() };
+        let mut tries = { let alloc = native_env.heap.alloc(); crate::guarded::Scratch::new() };
         let adopted = adopt_local(&cx, &root, &mut cargo, &native_env, unit, &mut tries)?;
         assert!(!adopted, "no symlinked repo, pack dir, or pack/idx file may be followed or adopted");
         assert!(held_bytes(&cx, &root, unit).is_none(), "nothing written to sources store");
@@ -640,7 +640,7 @@ fn a_symlink_inside_cargos_git_db_is_refused_by_confined_reads() -> Result<(), c
         std::fs::write(real_pack_dir.join(pack_name), pack.as_slice()).expect("write real pack");
         std::fs::write(real_pack_dir.join(idx_name), idx.as_slice()).expect("write real idx");
         let mut cargo_ok = CargoCache::new();
-        let mut tries_ok = with alloc = native_env.heap.alloc() { crate::guarded::Scratch::new() };
+        let mut tries_ok = { let alloc = native_env.heap.alloc(); crate::guarded::Scratch::new() };
         let adopted_ok = adopt_local(&cx, &root, &mut cargo_ok, &native_env, unit, &mut tries_ok)?;
         assert!(adopted_ok, "pack-only Cargo git/db must adopt over native confined reads");
         let held = held_bytes(&cx, &root, unit).expect("record written");
@@ -667,12 +667,12 @@ fn a_symlink_inside_cargos_git_db_is_refused_by_confined_reads() -> Result<(), c
         };
         let other_unit = unit_g(other_lockfile.units).expect("other git unit");
         {
-            let mut prime_tries = with alloc = native_env.heap.alloc() { crate::guarded::Scratch::new() };
+            let mut prime_tries = { let alloc = native_env.heap.alloc(); crate::guarded::Scratch::new() };
             assert!(!adopt_local(&cx, &root, &mut cargo_bad, &native_env, other_unit, &mut prime_tries)?);
         }
         std::fs::remove_file(bad_pack_dir.join(pack_name)).expect("remove real pack");
         std::os::unix::fs::symlink(outside.join("objects/pack").join(pack_name), bad_pack_dir.join(pack_name)).expect("symlink pack");
-        let mut tries_bad = with alloc = native_env.heap.alloc() { crate::guarded::Scratch::new() };
+        let mut tries_bad = { let alloc = native_env.heap.alloc(); crate::guarded::Scratch::new() };
         let adopted_bad = adopt_local(&cx, &root, &mut cargo_bad, &native_env, unit, &mut tries_bad)?;
         assert!(!adopted_bad, "symlinked .pack must be refused");
         assert!(

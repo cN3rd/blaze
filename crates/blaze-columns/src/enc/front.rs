@@ -478,7 +478,7 @@ mod tests {
 
     fn column(strs: &[&[u8]]) -> Bytes {
         let mut out = buffer();
-        with alloc = global() { encode_front(strs, &mut out) }.expect("a sorted set is written");
+        ({ let alloc = global(); encode_front(strs, &mut out) }).expect("a sorted set is written");
         out
     }
 
@@ -547,13 +547,13 @@ mod tests {
     fn the_writer_refuses_an_unsorted_or_repeated_string_by_index() {
         let mut out = buffer();
         let unsorted: [&[u8]; 2] = [b"b", b"a"];
-        assert_eq!(with alloc = global() { encode_front(&unsorted, &mut out) }, Err(FrontError::NotIncreasing { index: 1, duplicate: false }));
+        assert_eq!({ let alloc = global(); encode_front(&unsorted, &mut out) }, Err(FrontError::NotIncreasing { index: 1, duplicate: false }));
         let repeated: [&[u8]; 3] = [b"a", b"b", b"b"];
-        assert_eq!(with alloc = global() { encode_front(&repeated, &mut out) }, Err(FrontError::NotIncreasing { index: 2, duplicate: true }));
+        assert_eq!({ let alloc = global(); encode_front(&repeated, &mut out) }, Err(FrontError::NotIncreasing { index: 2, duplicate: true }));
         let owned: Vec<Vec<u8>> = (0..=BUCKET).map(|i| vec![b'a' + u8::try_from(i).unwrap_or(0)]).collect();
         let mut across: Vec<&[u8]> = owned.iter().map(Vec::as_slice).collect();
         across.swap(BUCKET - 1, BUCKET);
-        assert_eq!(with alloc = global() { encode_front(&across, &mut out) }, Err(FrontError::NotIncreasing { index: BUCKET, duplicate: false }));
+        assert_eq!({ let alloc = global(); encode_front(&across, &mut out) }, Err(FrontError::NotIncreasing { index: BUCKET, duplicate: false }));
     }
 
     #[test]
@@ -661,7 +661,7 @@ mod tests {
         let front = column(&strs);
         let mut plain = buffer();
         let mut best = buffer();
-        let choice = with alloc = global() {
+        let choice = { let alloc = global();
             encode_strs(&strs, StrPolicy { only: Some(StrScheme::Plain), ..StrPolicy::RECORD }, &mut *plain)
                 .expect("the plain column is written");
             encode_strs(&strs, StrPolicy::RECORD, &mut *best).expect("the chooser's column is written")

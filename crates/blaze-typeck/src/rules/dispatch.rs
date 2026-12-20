@@ -627,7 +627,7 @@ pub(crate) fn run<'a, W: World, C: TypeCtx>(
         const_paths: &mut const_paths,
     };
     if enabled(lints.active.0, WhileImmutableCondition) && !pass.machine.defs.is_empty() {
-        with alloc = alloc { pass.const_paths.try_resize(body.exprs.len(), false) }.map_err(table_alloc)?;
+        ({ pass.const_paths.try_resize(body.exprs.len(), false) }).map_err(table_alloc)?;
         for &(at, def) in pass.machine.defs.iter() {
             if let crate::diag::At::Expr(e) = at {
                 let slot = pass.const_paths.get_mut(e.ix())
@@ -639,13 +639,13 @@ pub(crate) fn run<'a, W: World, C: TypeCtx>(
     if lints.active.0 & LOCAL_BLOCK_RULES != 0
         || (lints.source.is_some() && enabled(lints.active.0, UnusedVariables))
     {
-        with alloc = alloc { pass.used.try_resize(body.pats.len(), 0) }.map_err(table_alloc)?;
+        ({ pass.used.try_resize(body.pats.len(), 0) }).map_err(table_alloc)?;
     }
     if lints.active.0 & (BINARY_RULES | OutOfBoundsIndexing.bit() | ManualMemcpy.bit()
         | InvertedSaturatingSub.bit() | UninitVec.bit()) != 0
         && !body.call_arg_ints.is_empty()
     {
-        with alloc = alloc { pass.ints.try_resize(body.exprs.len(), LintRow::MISSING) }.map_err(table_alloc)?;
+        ({ pass.ints.try_resize(body.exprs.len(), LintRow::MISSING) }).map_err(table_alloc)?;
         for (i, &(expr, _)) in body.call_arg_ints.iter().enumerate() {
             if let Some(slot) = pass.ints.get_mut(expr.ix()) {
                 *slot = LintRow::new(i)?;
@@ -737,7 +737,7 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
                 }
                 let local = mask & LOCAL_BLOCK_RULES;
                 if local != 0 {
-                    with alloc = self.machine.alloc { pending_blocks.try_push((stmts, tail, local)) }
+                    ({ let alloc = self.machine.alloc; pending_blocks.try_push((stmts, tail, local)) })
                         .map_err(|r| table_alloc(r.why))?;
                 }
             }
@@ -790,7 +790,7 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
     pub fn report(&mut self, rule: Rule, at: Range) {
         if self.failure.is_none() {
             let row = TypedLintFinding { lint: rule.id(), at };
-            if let Err(r) = (with alloc = self.machine.alloc { self.findings.try_push(row) }) {
+            if let Err(r) = ({ let alloc = self.machine.alloc; self.findings.try_push(row) }) {
                 self.failure = Some(r.why);
             }
         }

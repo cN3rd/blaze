@@ -52,7 +52,7 @@ const FLAG_CHECK_C: &str = "int main(void) { return 0; }\n";
 /// `ar` names its object), three compiles, an `ar cq` and an `ar s`; `static=foo` in `OUT_DIR`.
 fn script_record(alloc: Alloc<'_>) -> GuardedVec<'_, u8> {
     let mut outputs = Outputs::new_in(OUT, alloc);
-    let o = |name: &str| with alloc = alloc {
+    let o = |name: &str| {
         let mut path = guard(blaze_own::cap::String::from_str(OUT), alloc);
         path.0.push('/');
         path.0.push_str(name);
@@ -72,7 +72,7 @@ fn script_record(alloc: Alloc<'_>) -> GuardedVec<'_, u8> {
         &["ar", "sD", lib],
     ];
     for argv in requests {
-        outputs.c_requests.push(with alloc = alloc { request(argv, 0) });
+        outputs.c_requests.push({ request(argv, 0) });
     }
     // The one `OUT_DIR` state the requests saw: the flag check's source, which the script then
     // removed (it is in no file of the record).
@@ -425,10 +425,10 @@ fn a_cl_style_record_is_refused_by_name() {
     obj.push_str("/x-curve25519.o");
     let mut fo = GuardedString::from_str_in("-Fo", alloc);
     fo.push_str(obj.as_str());
-    outputs.c_requests.push(with alloc = alloc { request(&["cc", "-nologo", "-MD", "-Z7", "-Brepro", "-I", "/package/include", fo.as_str(), "-c", "/package/crypto/curve25519/curve25519.c"], 0) });
+    outputs.c_requests.push({ request(&["cc", "-nologo", "-MD", "-Z7", "-Brepro", "-I", "/package/include", fo.as_str(), "-c", "/package/crypto/curve25519/curve25519.c"], 0) });
     let mut lib = GuardedString::from_str_in(OUT, alloc);
     lib.push_str("/libring_core.a");
-    outputs.c_requests.push(with alloc = alloc { request(&["ar", "cqD", lib.as_str(), obj.as_str()], 0) });
+    outputs.c_requests.push({ request(&["ar", "cqD", lib.as_str(), obj.as_str()], 0) });
     outputs.c_states.push(CState { entries: GuardedVec::new_in(alloc) });
     let mut bytes = GuardedVec::new_in(alloc);
     outputs.encode_into(&mut bytes);
@@ -443,7 +443,7 @@ fn a_cl_style_record_is_refused_by_name() {
 fn the_archive_is_deterministic_and_reads_as_bsd() {
     let alloc = blaze_own::testing::heap().alloc();
     let members: [(&str, &[u8]); 2] = [("a.o", b"abc".as_slice()), ("a-long-member-name-x.o", b"0123".as_slice())];
-    let (one, two) = with alloc = alloc {
+    let (one, two) = {
         let mut one = Scratch::new();
         let mut two = Scratch::new();
         for name in ["../x.o", "/x.o", "a\0b.o", "C:/x.o"] {
@@ -531,7 +531,7 @@ impl CCompiler for PerState<'_> {
 fn state_record<'a>(requests: &[(&[&str], u32)], states: &[&[(&str, Option<&str>)]], finals: &[(&str, &str)], alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
     let mut outputs = Outputs::new_in(OUT, alloc);
     for (argv, state) in requests {
-        outputs.c_requests.push(with alloc = alloc { request(argv, *state) });
+        outputs.c_requests.push({ request(argv, *state) });
     }
     for entries in states {
         let mut held = GuardedVec::new_in(alloc);
@@ -716,13 +716,13 @@ fn the_built_key_moves_with_each_input() {
     assert_ne!(tree, key(9, &toolchain(7), pinned, &["static=foo"], &dep, Some([5; 32])), "a changed tool or OS build is another built record");
     let alloc = blaze_own::testing::heap().alloc();
     let record = script_record(alloc);
-    let payload = with alloc = alloc {
+    let payload = {
         let mut payload = Scratch::with_capacity(record.len() + 1);
         payload.push(1);
         payload.extend_from_slice(&record);
         payload
     };
-    let built = with alloc = alloc {
+    let built = {
         let mut built = Scratch::new();
         encode_built(&payload, &mut built);
         built
@@ -743,7 +743,7 @@ fn the_dependency_trees_a_request_names_are_found() {
         &["cc", "-iquote=/deps/zstd/x", "-DP=a/deps/no", "-I/package/i", "-o", "/target/debug/build/foo-1/out/b.o", "-c", "/deps/lz4/b.c"],
     ];
     for argv in requests {
-        outputs.c_requests.push(with alloc = alloc { request(argv, 0) });
+        outputs.c_requests.push({ request(argv, 0) });
     }
     outputs.c_states.push(CState { entries: GuardedVec::new_in(alloc) });
     let mut bytes = GuardedVec::new_in(alloc);

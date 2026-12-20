@@ -45,7 +45,7 @@ pub fn replay<'a, W: World>(world: &W, body: &BodyView<'_>, kept: &ReadList<'_>,
     let digests = kept.rows.column::<1>();
     for (&q, &was) in questions.iter().zip(digests.iter()) {
         let holes = reads.hole_count();
-        let answer = with alloc = alloc { ask(&mut reads, body, q, &mut names) };
+        let answer = { ask(&mut reads, body, q, &mut names) };
         match answer {
             Ok(Asked::Answered) => {}
             Ok(Asked::Unaskable) => return Ok(Replay::Unaskable(q)),

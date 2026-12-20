@@ -26,7 +26,7 @@ pub struct GateSet<A: Allocator> {
 impl<A: Allocator> Drop for GateSet<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.needs.clear_and_free();
         }
     }
@@ -61,7 +61,7 @@ impl<A: Allocator> GateSet<A> {
     pub fn of(needs: impl IntoIterator<Item = Need>, alloc: A) -> GateSet<A> {
         let mut set = GateSet { needs: Vec::new(), alloc };
         let erased = Erased::new(&set.alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             for n in needs {
                 set.needs.push(n);
             }

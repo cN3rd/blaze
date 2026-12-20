@@ -645,7 +645,7 @@ impl Par for FilePar<'_> {
                     let scope = self.cx.scope();
                     scope.narrow_workers(self.workers, bstd::task::Class::Foreground);
                     let helpers = par_workers.saturating_sub(1).min(miss_count.saturating_sub(1));
-                    let mut jobs = with alloc = alloc { blaze_own::cap::Vec::with_capacity(helpers) };
+                    let mut jobs = { blaze_own::cap::Vec::with_capacity(helpers) };
                     for _ in 0..helpers {
                         let job = scope.may_overlap("names: outline module file", 64 << 10, move |_| {
                             let mut local: std::vec::Vec<(usize, blaze_scope::resolve::SharedOutline<'static>), blaze_own::SharedAlloc<'static>> =
@@ -660,7 +660,7 @@ impl Par for FilePar<'_> {
                             }
                             Ok::<_, core::convert::Infallible>(local)
                         });
-                        with alloc = alloc { jobs.push(job); }
+                        { jobs.push(job); }
                     }
                     let mut miss_slots = blaze_scope::GuardedVec::from_iter_in(
                         (0..miss_count).map(|_| None), heap.local(),
@@ -736,7 +736,7 @@ impl Par for FilePar<'_> {
         let scope = self.cx.scope();
         scope.narrow_workers(self.workers, bstd::task::Class::Foreground);
         let helpers = par_workers.saturating_sub(1).min(n.saturating_sub(1));
-        let mut jobs = with alloc = alloc { blaze_own::cap::Vec::with_capacity(helpers) };
+        let mut jobs = { blaze_own::cap::Vec::with_capacity(helpers) };
         for _ in 0..helpers {
             let job = scope.may_overlap("names: outline module file", 64 << 10, move |_| {
                 let mut local: std::vec::Vec<(usize, blaze_scope::resolve::SharedOutline<'static>), blaze_own::SharedAlloc<'static>> =
@@ -752,7 +752,7 @@ impl Par for FilePar<'_> {
                 }
                 Ok::<_, core::convert::Infallible>(local)
             });
-            with alloc = alloc { jobs.push(job); }
+            { jobs.push(job); }
         }
         // Caller participates immediately via atomic index stealing (zero per-file spawn wait).
         let mut slots = blaze_scope::GuardedVec::from_iter_in((0..n).map(|_| None), heap.local());
@@ -897,7 +897,7 @@ fn blocks_differential(
                 env: env.map(|env| (job.at, env)),
                 envs: None,
                 read: RefCell::new(std::vec::Vec::new()),
-                unread: RefCell::new(with alloc = own.arena().alloc() { crate::guarded::Scratch::new() }),
+                unread: RefCell::new({ let alloc = own.arena().alloc(); crate::guarded::Scratch::new() }),
                 data: RefCell::new(std::vec::Vec::new()),
                 left: RefCell::new(std::vec::Vec::new()),
                 procs: crate::job_texts::Procs::of(job.procs),
@@ -911,7 +911,7 @@ fn blocks_differential(
             let par = FilePar { bump, cx: &span, meter: metered, heap: job.kept, workers: job.workers, oracle: NamesOracle::Off, now, seen: RefCell::new(None), in_par_map: AtomicUsize::new(0), failure: blaze_core::lock::Lock::new("names.parallel_failure", None), block_scopes: blaze_scope::surface::BlockScopes::Modules, outlines: None };
             // The differential's two solves take bytes and check them again: an oracle's path,
             // off the command's (`--block-scopes=bodies` only).
-            let deps = with alloc = alloc {
+            let deps = {
                 let mut deps = crate::guarded::Scratch::with_capacity(job.deps.len());
                 deps.extend_from_iter(job.deps.iter().map(|proof| proof.bytes()));
                 deps
@@ -955,7 +955,7 @@ fn blocks_differential(
             env: env.map(|env| (job.at, env)),
             envs: None,
             read: RefCell::new(std::vec::Vec::new()),
-            unread: RefCell::new(with alloc = own.arena().alloc() { crate::guarded::Scratch::new() }),
+            unread: RefCell::new({ let alloc = own.arena().alloc(); crate::guarded::Scratch::new() }),
             data: RefCell::new(std::vec::Vec::new()),
             left: RefCell::new(std::vec::Vec::new()),
             procs: crate::job_texts::Procs::of(job.procs),
@@ -967,7 +967,7 @@ fn blocks_differential(
             activity: job.board.map(|board| (board, job.clock)),
         };
         let par = FilePar { bump, cx: &span, meter: metered, heap: job.kept, workers: job.workers, oracle: NamesOracle::Off, now, seen: RefCell::new(None), in_par_map: AtomicUsize::new(0), failure: blaze_core::lock::Lock::new("names.parallel_failure", None), block_scopes: blaze_scope::surface::BlockScopes::Modules, outlines: None };
-        let deps = with alloc = alloc {
+        let deps = {
             let mut deps = crate::guarded::Scratch::with_capacity(job.deps.len());
             deps.extend_from_iter(job.deps.iter().map(|proof| proof.bytes()));
             deps
@@ -1092,7 +1092,7 @@ fn resolve_single_pass(
         env: env.map(|env| (job.at, env)),
         envs: None,
         read: RefCell::new(std::vec::Vec::new()),
-        unread: RefCell::new(with alloc = frame.arena().alloc() { crate::guarded::Scratch::new() }),
+        unread: RefCell::new({ let alloc = frame.arena().alloc(); crate::guarded::Scratch::new() }),
         data: RefCell::new(std::vec::Vec::new()),
         left: RefCell::new(std::vec::Vec::new()),
         procs: crate::job_texts::Procs::of(job.procs),
@@ -1228,7 +1228,7 @@ fn resolve_single_pass(
     // The crate's failed dependencies (each handed as an error record, engine_names.rs): a path
     // that fails behind one (written into it, or through a glob or import that failed into it)
     // waits on it, counted, never a finding (plan row A8, rule 19; blaze-scope waits_on.rs).
-    let failed_deps = with alloc = alloc {
+    let failed_deps = {
         let mut failed_deps = crate::guarded::Scratch::new();
         failed_deps.extend_from_iter(job.input.deps.iter().filter_map(|(called, at)| {
             let (key, name) = blaze_scope::crate_scope::error_record_crate(job.deps.get(*at)?.bytes())?;

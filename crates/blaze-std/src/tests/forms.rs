@@ -108,7 +108,7 @@ fn rows_are_two_arrays() {
     use crate::rows::Lists;
     let (_io, cx) = task();
     let erased = Erased::new(cx.frame());
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut rows = Lists::<u32>::new();
         rows.push_slice(&[1u32, 2]);
         rows.push_slice(&[3u32]);
@@ -123,7 +123,7 @@ fn many_strings_are_one_buffer() {
     use crate::text::FixedString;
     let (_io, cx) = task();
     let erased = Erased::new(cx.frame());
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut s = CapString::from_str("blaze");
         s.push_str("-cap");
         assert_eq!(s.as_str(), "blaze-cap");
@@ -142,7 +142,7 @@ fn a_soa_keeps_a_column_a_field() -> Result<(), SoaPushError<Point>> {
     assert!(crate::soa::verify_soa_row_schema::<Point>());
     let (_io, cx) = task();
     let erased = Erased::new(cx.frame());
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut pairs = TupleSoa::<(u32, u64)>::new();
         pairs.push((1, 2));
         assert_eq!(pairs.len(), 1);
@@ -175,7 +175,7 @@ fn the_ordered_maps_say_which_they_are() {
     use crate::set::BTreeSet;
     let (_io, cx) = task();
     let erased = Erased::new(cx.frame());
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut flat = FlatMap::<u32, &str>::new();
         assert_eq!(flat.insert(1u32, "one"), None);
         assert_eq!(flat.insert(2u32, "two"), None);
@@ -229,7 +229,7 @@ fn canonical_containers_round_trip_with_an_allocator_capability() {
 
     let (_io, cx) = task();
     let erased = Erased::new(cx.frame());
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let buckets = Buckets::<u32, 2>::from_tagged_slice(&[(1, 7), (0, 3)]);
         assert_eq!(buckets.bucket(0), &[3]);
         assert_eq!(buckets.bucket(1), &[7]);
@@ -582,11 +582,11 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
     let xct = LinearGuard::new(
-        with alloc = scratch { xchacha.encrypt_in([3u8; 24], b"ad", b"hi") }.expect("xseal"),
+        { let alloc = scratch; xchacha.encrypt_in([3u8; 24], b"ad", b"hi") }.expect("xseal"),
         move |v| v.drop_with(scratch),
     );
     let opened = LinearGuard::new(
-        with alloc = scratch { xchacha.decrypt_in([3u8; 24], b"ad", xct.as_slice()) }.expect("xopen"),
+        { let alloc = scratch; xchacha.decrypt_in([3u8; 24], b"ad", xct.as_slice()) }.expect("xopen"),
         move |v| v.drop_with(scratch),
     );
     assert_eq!(opened.as_slice(), b"hi");
@@ -605,9 +605,9 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     }
 
     let mut dns_pkt = LinearGuard::new(crate::cap::Vec::<u8>::new(), move |v| v.drop_with(scratch));
-    with alloc = scratch {
+    ({ let alloc = scratch;
         crate::dns::encode_query_into(0x1234, "example.com", crate::dns::RecordType::A, true, &mut dns_pkt)
-    }.expect("dns enc");
+    }).expect("dns enc");
     let dns_msg = crate::dns::decode_message_in(dns_pkt.as_slice(), crate::dns::DnsLimits::USUAL, alloc)
         .expect("dns dec");
     assert_eq!(dns_msg.header.id, 0x1234);
@@ -659,7 +659,7 @@ fn unified_using_alloc_soa_table_and_columnar_primitives_round_trip() -> Result<
     let counting = blaze_own::testing::Counting::new(blaze_own::testing::TestHeap);
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
         let mut tsoa = TupleSoa::<(u64, u32)>::new();
         tsoa.push((100, 1));
         tsoa.push((200, 2));

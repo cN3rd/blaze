@@ -168,13 +168,13 @@ impl WalkFailureCollector {
             items: Scratch<'static, (&'a str, ItemKey, [u8; 32])>,
         }
         let alloc = self.alloc.local();
-        let mut groups = with alloc = alloc { Scratch::new() };
+        let mut groups = { Scratch::new() };
         let mut by_signature = blaze_own::BTreeMap::new_in(self.alloc);
         for entry in entries.iter() {
             let sig = normalize_signature(entry.message.as_str());
             let at = *by_signature.entry((entry.is_panic, sig)).or_insert_with(|| {
                 let at = groups.len();
-                with alloc = alloc {
+                {
                     groups.push(Group {
                         signature: sig,
                         is_panic: entry.is_panic,
@@ -186,7 +186,7 @@ impl WalkFailureCollector {
             });
             let group = groups.get_mut(at).ok_or(fmt::Error)?;
             group.count += 1;
-            with alloc = alloc { group.items.push((entry.symbol_name.as_str(), entry.item, entry.symbol)); }
+            { group.items.push((entry.symbol_name.as_str(), entry.item, entry.symbol)); }
         }
         groups.sort_unstable_by(|a, b| {
             b.count

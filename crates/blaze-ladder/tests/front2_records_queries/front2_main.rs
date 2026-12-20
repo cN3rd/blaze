@@ -660,7 +660,7 @@ fn the_entry_programs_as_far_as_each_gets() {
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let mut missed = Covariant::new(CapVec::<String>::new(), alloc);
     thread::scope(|s| {
-        let mut handles = with alloc = alloc { Covariant::new(CapVec::with_capacity(programs.len()), alloc) };
+        let mut handles = { Covariant::new(CapVec::with_capacity(programs.len()), alloc) };
         for (shape, text) in programs {
             let shelf = shelf.as_str();
             let tc = &tc;
@@ -704,13 +704,13 @@ fn the_entry_programs_as_far_as_each_gets() {
                 };
                 (out_line, miss)
             });
-            with alloc = alloc { handles.push(handle); }
+            { handles.push(handle); }
         }
         for handle in handles.into_items() {
             let (out_line, miss) = handle.join().must("worker thread");
             out.push_str(&out_line);
             if let Some(m) = miss {
-                with alloc = alloc { missed.push(m); }
+                { missed.push(m); }
             }
         }
     });

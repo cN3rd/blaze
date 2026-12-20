@@ -1320,7 +1320,7 @@ mod tests {
     #[test]
     fn flow_soundness_suite_proves_real_blaze_flow_rules_and_catches_dave_plummer_bug() {
         let alloc = test_alloc();
-        let reports = with alloc = alloc { verify_flow_soundness_suite() };
+        let reports = { verify_flow_soundness_suite() };
         assert_eq!(
             reports.len(),
             7,

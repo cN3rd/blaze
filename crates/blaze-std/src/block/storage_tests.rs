@@ -433,7 +433,7 @@ fn run_storage_dst(tape: &Tape, plant: StoragePlant) -> Result<(), Broken<Storag
                 // Compact verified WAL records straight to slab without re-hashing.
                 let erased = Erased::new(System);
                 let handle = erased.handle();
-                let result = with alloc = handle { wal.compact_to_slab(&mut io, &mut slab) };
+                let result = { let alloc = handle; wal.compact_to_slab(&mut io, &mut slab) };
                 let (compacted, next_wm) = match result {
                     Ok(res) => res,
                     Err(err) if matches!(err.kind, BlockKind::Past { .. }) => continue,
@@ -565,7 +565,7 @@ fn wal_wrap_around_compaction_and_stale_tail_truncation() {
         }
         let erased = Erased::new(System);
         let handle = erased.handle();
-        let result = with alloc = handle { wal.compact_to_slab(&mut io, &mut slab) };
+        let result = { let alloc = handle; wal.compact_to_slab(&mut io, &mut slab) };
         let (compacted, next_wm) = result.expect("compact");
         let compacted = LinearGuard::new(compacted, move |v| v.drop_with(handle));
         assert_eq!(compacted.len(), 5);

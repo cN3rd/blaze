@@ -222,7 +222,7 @@ mod tests {
             assert!(used_after_outer > 0);
 
             let inner_sum = outer.nested(|inner| {
-                with alloc = inner.alloc() {
+                { let alloc = inner.alloc();
                     let bump = inner.bump();
                     let mut v = cap::Vec::with_capacity(64);
                     for i in 0..64u64 {
@@ -244,7 +244,7 @@ mod tests {
 
             // A second nested sub-region via explicit `nested` reuses the rolled-back space cleanly.
             let second_inner = outer.nested(|inner2| {
-                let b = with alloc = inner2.alloc() { cap::Box::new(7u64) };
+                let b = { let alloc = inner2.alloc(); cap::Box::new(7u64) };
                 let value = *b;
                 b.drop_with(inner2.bump());
                 assert!(inner2.used() > used_after_outer);
@@ -278,7 +278,7 @@ mod tests {
             assert_eq!(drops.get(), 0);
             drop(owner);
             assert_eq!(drops.get(), 1);
-            let owner = with alloc = region.alloc() { cap::Box::new(CountDrop(&drops)) };
+            let owner = { let alloc = region.alloc(); cap::Box::new(CountDrop(&drops)) };
             owner.drop_with(region.bump());
             assert_eq!(drops.get(), 2);
         });
@@ -317,7 +317,7 @@ mod tests {
         assert!(before > 0);
 
         let sum = with_nested_region(&mut frame, |inner| {
-            with alloc = inner.alloc() {
+            { let alloc = inner.alloc();
                 let bump = inner.bump();
                 let mut v = cap::Vec::with_capacity(32);
                 v.extend_from_slice(&[5u64, 15, 25]);
@@ -418,7 +418,7 @@ mod tests {
 
         let total = with_region(&mut frame, 0, |r| {
             let arena = r.arena();
-            with alloc = arena.alloc() {
+            { let alloc = arena.alloc();
                 let mut v = cap::Vec::with_capacity(64);
                 for i in 0..64u64 {
                     v.push(i);

@@ -247,7 +247,7 @@ fn verify_names_in<'e, 'p>(
     // Intern components in listing order. The first conflicting entry determines the
     // diagnostic, including which descendant established a directory before a file.
     // Fold once per path and borrow keys from that storage, even for deep paths.
-    with alloc = alloc {
+    {
         let mut folded = cap::Vec::try_with_capacity(entries.len().min(4096))
             .map_err(TreeProblem::Alloc)?;
         for entry in entries {

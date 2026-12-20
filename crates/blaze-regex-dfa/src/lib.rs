@@ -1846,7 +1846,7 @@ pub fn check_regex_match_planted<A: Allocator + Copy>(
     // share a single capability whose provider lives through their teardown.
     let output = alloc;
     let erased = Erased::new(output);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         check_in(arms, has_wildcard, limits, output, plant)
     }
 }
@@ -2183,7 +2183,7 @@ mod tests {
         assert_eq!(bindings[1].name.as_str(), "rest");
         assert!(captures[1].bindings.is_empty());
 
-        let matched = with alloc = a { report.compiled.match_and_capture("/v2/users/42") }
+        let matched = { let alloc = a; report.compiled.match_and_capture("/v2/users/42") }
             .expect("match_and_capture")
             .expect("matched arm 0");
         let matched = scratch(matched, a);
@@ -2193,7 +2193,7 @@ mod tests {
             &[("ver", Some("2")), ("rest", Some("users/42"))]
         );
 
-        let health = with alloc = a { report.compiled.match_and_capture("/health") }
+        let health = { let alloc = a; report.compiled.match_and_capture("/health") }
             .expect("health")
             .expect("matched arm 1");
         let health = scratch(health, a);
@@ -2206,11 +2206,11 @@ mod tests {
             RegexArm { pattern: r"(?<y>a*)c" },
         ];
         let opt_rep = check_regex_match(&opt_arms, true, RegexDfaLimits::SHIPPED, a).expect("opt");
-        let m_absent = with alloc = a { opt_rep.compiled.match_and_capture("b") }
+        let m_absent = { let alloc = a; opt_rep.compiled.match_and_capture("b") }
             .expect("b").expect("arm 0");
         let m_absent = scratch(m_absent, a);
         assert_eq!(m_absent.captures.as_slice(), &[("x", None)]);
-        let m_empty = with alloc = a { opt_rep.compiled.match_and_capture("c") }
+        let m_empty = { let alloc = a; opt_rep.compiled.match_and_capture("c") }
             .expect("c").expect("arm 1");
         let m_empty = scratch(m_empty, a);
         assert_eq!(m_empty.captures.as_slice(), &[("y", Some(""))]);
@@ -2226,7 +2226,7 @@ mod tests {
         let events = every_failure(&TestHeap, |provider| {
             let erased = Erased::new(provider);
             let alloc = erased.handle();
-            let matched = with alloc = alloc { report.compiled.match_and_capture("abcde") }?
+            let matched = { report.compiled.match_and_capture("abcde") }?
                 .expect("the pattern matches the entire input");
             let matched = scratch(matched, alloc);
             assert_eq!(matched.captures.len(), 5);
@@ -2308,7 +2308,7 @@ mod tests {
         let a = heap().alloc();
         let mut limits = RegexDfaLimits::SHIPPED;
         let mut pattern = scratch(CapString::new(), a);
-        with alloc = a {
+        { let alloc = a;
             pattern.try_push_str("(?<").expect("group");
             for _ in 0..limits.regex.most_pattern_bytes - 6 {
                 pattern.try_push('x').expect("name");

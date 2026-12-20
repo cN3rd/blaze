@@ -592,7 +592,7 @@ impl Ed25519SigningKey {
         if pem.len() > MAX_KEY_PEM {
             return Err(SshKeyError::Malformed);
         }
-        let raw = with alloc = alloc {
+        let raw = {
             decode_pem_block(
                 pem,
                 b"-----BEGIN OPENSSH PRIVATE KEY-----",
@@ -830,7 +830,7 @@ fn verify_sshsig_parts(
     if armored_sig.len() > MAX_SSHSIG_ARMOR {
         return Err(SshKeyError::Malformed);
     }
-    let wire = with alloc = alloc {
+    let wire = {
         decode_pem_block(
             armored_sig,
             b"-----BEGIN SSH SIGNATURE-----",
@@ -864,7 +864,7 @@ fn verify_sshsig_parts(
         return Err(SshKeyError::UnsupportedAlgorithm);
     }
     let sig64 = crate::read_array(sig_bytes).ok_or(SshKeyError::UnsupportedAlgorithm)?;
-    let preimage = with alloc = alloc { build_sshsig_preimage(prefix, suffix) }?;
+    let preimage = { build_sshsig_preimage(prefix, suffix) }?;
     blaze_ed25519::verify(&pk32, &preimage, &sig64).map_err(|reason| match reason {
         Refused::KeyEncoding(_) | Refused::REncoding(_) | Refused::SNotBelowOrder => SshKeyError::Malformed,
         Refused::KeySmallOrder | Refused::KeyMixedOrder | Refused::RSmallOrder
@@ -916,7 +916,7 @@ pub fn verify_git_commit_ssh<'a>(
     signed_commit: &[u8],
     alloc: Alloc<'a>,
 ) -> Result<[u8; 32], SshKeyError> {
-    with alloc = alloc {
+    {
         verify_git_commit(signed_commit)
     }
 }

@@ -46,7 +46,7 @@ fn attrs<'a, 's>(
     attrs: &'a [RawAttr],
     expected: &str,
 ) -> Result<GuardedVec<'s, MetaItem<'a>>, Declined> {
-    let mut items = with alloc = stream.allocator() { GuardedVec::<MetaItem<'a>>::empty() };
+    let mut items = { let alloc = stream.allocator(); GuardedVec::<MetaItem<'a>>::empty() };
     for attr in attrs {
         match attr.path.as_str() {
             path if path == expected => {

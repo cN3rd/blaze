@@ -134,7 +134,7 @@ fn opposite_extreme_formants_preserve_endpoints_and_midpoint() {
 fn direct_g2p_bounds_input_even_when_no_phonemes_are_emitted() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let bytes = [b'!'; crate::frontend::MAX_INPUT_BYTES + 1];
         let word = core::str::from_utf8(&bytes).expect("ASCII punctuation");
         let mut phones = LinearGuard::new(blaze_own::cap::CompactVec::new(), |v| v.drop_with(erased.handle()));
@@ -157,7 +157,7 @@ fn direct_g2p_bounds_input_even_when_no_phonemes_are_emitted() {
 fn frontend_normalizes_numbers_abbreviations_and_plans_prosody() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         // 1. Prompt showcase sentence
         let plan = plan_utterance("Blaze 2040 runs on GPU at 24 kHz!", ProsodyOpts { .. })
             .expect("plan Blaze 2040 sentence");
@@ -211,7 +211,7 @@ fn frontend_normalizes_numbers_abbreviations_and_plans_prosody() {
 fn klatt_synthesizes_clean_audio_and_valid_wav_pcm16_and_float32() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let plan =
             plan_utterance("Hello from Blaze GPU text to speech.", ProsodyOpts { .. })
                 .expect("plan showcase speech");
@@ -292,7 +292,7 @@ fn klatt_synthesizes_clean_audio_and_valid_wav_pcm16_and_float32() {
 fn distinct_spectral_formant_peaks_for_vowels_a_i_u() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         // Synthesize 250 ms (25 frames) of steady /a/ (AA), /i/ (IY), /u/ (UW) at 120 Hz.
         let track_a =
             synthesize_sustained_phoneme(Phoneme::AA, 120.0, 25, SynthOpts { .. })
@@ -349,7 +349,7 @@ fn distinct_spectral_formant_peaks_for_vowels_a_i_u() {
 fn gpu_vocoder_pipeline_verifies_kernels_and_matches_cpu_bit_exact() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         // 1. Build all 5 neural TTS vocoder kernels in Stage A AIR and verify via `blaze-gpu-emit`.
         let kernels = VocoderKernelBundle::compile_and_verify(100_000)
             .expect("verify all 5 vocoder GPU kernels");
@@ -506,7 +506,7 @@ fn gpu_vocoder_pipeline_verifies_kernels_and_matches_cpu_bit_exact() {
 fn double_run_wav_determinism_blake3_and_zero_leaks() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let text = "Hello from Blaze GPU text to speech. Blaze 2040 runs at 24 kHz!";
         let wav_a = synthesize_text_to_wav(
             text,
@@ -536,7 +536,7 @@ fn double_run_wav_determinism_blake3_and_zero_leaks() {
 fn oov_g2p_stereo_wav_and_typed_refusals() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         // 1. Out-of-vocabulary English G2P rules (digraphs, -tion, -igh, silent-e, negative numbers, commas).
         let plan = plan_utterance("Bright action, -42, coding!", ProsodyOpts { .. })
             .expect("plan OOV sentence");

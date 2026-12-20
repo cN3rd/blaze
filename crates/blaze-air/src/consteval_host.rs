@@ -940,7 +940,7 @@ mod tests {
     #[test]
     fn pair_and_nested_call_publish_reusable_records() -> Result<(), Error> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let byte = arena.prim(PrimType::U8)?;
             let word = arena.prim(PrimType::U32)?;
@@ -1020,7 +1020,7 @@ mod tests {
     #[test]
     fn late_reflection_invalidates_archived_arguments_and_constants() -> Result<(), Error> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let inner_key = TypeKey::of_named("app::Inner");
             let outer_key = TypeKey::of_named("app::Outer");
@@ -1066,7 +1066,7 @@ mod tests {
     #[test]
     fn edits_invalidate_both_callee_and_parent_records() -> Result<(), Error> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let byte = arena.prim(PrimType::U8)?;
             let word = arena.prim(PrimType::U32)?;
@@ -1096,7 +1096,7 @@ mod tests {
     #[test]
     fn recursive_digest_terminates_and_missing_lazy_callee_disables_reuse() -> Result<(), Error> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let byte = arena.prim(PrimType::U8)?;
             let args = [Value::Type(byte)];
@@ -1122,7 +1122,7 @@ mod tests {
     #[test]
     fn cache_rejects_same_result_key_with_conflicting_field_docs() -> Result<(), Error> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut first = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let mut second = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let args = [Value::Type(first.prim(PrimType::U8)?)];
@@ -1151,7 +1151,7 @@ mod tests {
     #[test]
     fn unrelated_growth_preserves_hits_but_conflicting_intermediate_structs_miss() -> Result<(), Error> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut first = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let mut second = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let byte = first.prim(PrimType::U8)?;
@@ -1193,7 +1193,7 @@ mod tests {
     #[test]
     fn synthesis_overflow_skips_publication_even_when_types_already_exist() -> Result<(), Error> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let names = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"];
             assert_eq!(names.len(), MAX_CACHED_SYNTH_DEPS);
@@ -1217,7 +1217,7 @@ mod tests {
     #[test]
     fn cache_record_cannot_be_relabelled_for_other_arguments() -> Result<(), Error> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let byte = arena.prim(PrimType::U8)?;
             let word = arena.prim(PrimType::U32)?;
@@ -1236,7 +1236,7 @@ mod tests {
     #[test]
     fn type_constants_resolve_by_key_in_the_active_arena() -> Result<(), Error> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut first = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let mut second = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let byte = first.prim(PrimType::U8)?;
@@ -1269,7 +1269,7 @@ mod tests {
     #[test]
     fn type_only_rejects_strings_before_checking_caller_storage() {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let bodies = [(A, Expr::Const(Value::Str("literal"))), (B, Expr::Arg(1))];
             let mut host = Host { bodies: &bodies, ..Host::default() };
@@ -1291,7 +1291,7 @@ mod tests {
     #[test]
     fn mismatched_arena_slot_is_recomputed() -> Result<(), Error> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut first = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let mut second = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let byte = first.prim(PrimType::U8)?;
@@ -1315,7 +1315,7 @@ mod tests {
     #[test]
     fn mismatches_identify_only_direct_arguments() {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let args = [Value::Int(0), Value::Bool(false), Value::Int(2)];
             let one = Expr::Const(Value::Int(1));
@@ -1344,7 +1344,7 @@ mod tests {
     #[test]
     fn enum_payload_and_out_of_range_tags_have_distinct_errors() {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let invalid = |value| Error::InvalidDiscriminant { arg_index: None, value };
             for (body, expected) in [
@@ -1368,7 +1368,7 @@ mod tests {
     #[test]
     fn enum_implicit_discriminant_follows_explicit_tag() -> Result<(), Error> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let body = Expr::BuildEnum {
                 repr: EnumRepr::U8,
@@ -1387,7 +1387,7 @@ mod tests {
     #[test]
     fn conditional_is_lazy_and_arithmetic_is_checked() {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let one = Expr::Const(Value::Int(1));
             let add = Expr::Add(&Expr::Arg(0), &one);
@@ -1409,7 +1409,7 @@ mod tests {
     #[test]
     fn direct_and_mutual_cycles_report_the_repeated_invocation() -> Result<(), Error> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let args = [Value::Type(arena.prim(PrimType::U32)?)];
             let key = comptime_invocation_key(A, &arena, &args);
@@ -1433,7 +1433,7 @@ mod tests {
     #[test]
     fn independent_fuel_and_depth_limits() {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let bodies = [(A, Expr::Call { function: B, args: &[] }), (B, Expr::Const(Value::Bool(true)))];
             let mut host = Host { bodies: &bodies, ..Host::default() };
@@ -1451,7 +1451,7 @@ mod tests {
     #[test]
     fn canonical_digest_uses_type_keys_and_utf8_byte_lengths() -> Result<(), Error> {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let mut other = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let byte = arena.prim(PrimType::U8)?;

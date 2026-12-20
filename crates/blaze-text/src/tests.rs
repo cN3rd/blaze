@@ -73,7 +73,7 @@ impl fmt::Display for TextBroken {
 
 fn text(write: impl FnOnce(&mut crate::put::TextSink<'_, '_>)) -> StdString {
     let cx = heap();
-    let out = with alloc = cx {
+    let out = { let alloc = cx;
         crate::frame_text_in(|sink| {
             write(&mut *sink);
             sink
@@ -559,7 +559,7 @@ fn quoted_strings_borrow_unless_escaped() {
 
     let counting = Counting::new(heap());
     let erased = Erased::new(&counting);
-    with alloc = erased.provide() {
+    { let alloc = erased.provide();
         match parse_quoted("\"abc\"!") {
             Ok((unquoted, rest)) => {
                 assert!(unquoted.is_borrowed());
@@ -626,7 +626,7 @@ fn quoted_strings_borrow_unless_escaped() {
 #[test]
 fn combinators_compose() {
     let cx = heap();
-    with alloc = cx {
+    { let alloc = cx;
         let mut out = cap::Vec::new();
         let rest = sep_by("1, 2, 3]", ", ", &mut out, u32::parse);
         let first = <[u32; 3]>::try_from(out.as_slice());
@@ -710,7 +710,7 @@ fn human_units() {
 fn check_vec<T>(items: impl IntoIterator<Item = T>, check: impl FnOnce(&cap::Vec<T>)) {
     let cx = heap();
     let mut v = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<T>| v.drop_with(cx));
-    with alloc = cx { v.extend_from_iter(items) };
+    { let alloc = cx; v.extend_from_iter(items) };
     check(&v);
 }
 
@@ -1199,7 +1199,7 @@ fn the_arena_forms_match_format() {
         let mut test_arena = blaze_own::testing::TestArena::new(blaze_own::testing::TestArenaOpts { chunk: 16 << 10 });
         {
             let arena = test_arena.arena();
-            let grown = with alloc = arena.alloc() {
+            let grown = { let alloc = arena.alloc();
                 crate::frame_text_in(|out| {
                     out.reserve(want.len());
                     out.str(name);

@@ -220,7 +220,7 @@ pub fn longest_chain<A: Allocator + Copy>(
     plant: impl Planted<ChainPlant>,
 ) -> Result<Option<ChainReport>, TelemetryError> {
     let scratch = Erased::new(alloc);
-    with alloc = scratch.handle() { walk(tasks, waits, partial, plant) }
+    { let alloc = scratch.handle(); walk(tasks, waits, partial, plant) }
 }
 
 fn walk(

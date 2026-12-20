@@ -160,7 +160,7 @@ impl<'a> Asked<'a> {
         let name_len = u16::try_from(name.len()).map_err(|_| KeptError::AtomTooLong)?;
         let value_len = u16::try_from(value.map_or(0, str::len)).map_err(|_| KeptError::AtomTooLong)?;
         let count = self.count.checked_add(1).ok_or(KeptError::TooLarge)?;
-        with alloc = self.bytes.1 {
+        { let alloc = self.bytes.1;
             let bytes = &mut self.bytes.0;
             let additional = ATOM_HEAD + usize::from(name_len) + usize::from(value_len);
             narrow(bytes.len() + additional)?;
@@ -358,7 +358,7 @@ impl<'e> KeptEntry<'e> {
 /// record root is built: the set keeps columns.
 pub fn write_entry<'b>(arena: Arena<'b>, asked: &Asked<'_>, expansion: &Expansion<'_>, maps: &OriginMaps<'_>) -> Result<GuardedVec<'b, u8>, KeptError> {
     let alloc = arena.alloc();
-    let columns = with alloc = alloc {
+    let columns = {
         expansion.write_columns()
     };
     let tokens = expansion.token_record(arena, maps).map_err(|error| KeptError::TokenRecord { error })?;
@@ -372,7 +372,7 @@ pub fn write_entry<'b>(arena: Arena<'b>, asked: &Asked<'_>, expansion: &Expansio
     }
     let tokens_at = align_up(end, TOKENS_ALIGN).map_err(KeptError::TokenAlignment)?;
     let total = tokens_at.checked_add(tokens.len()).ok_or(KeptError::TooLarge)?;
-    with alloc = alloc {
+    {
         let mut storage = guard(CapVec::<u8>::try_with_capacity(total).map_err(KeptError::OutOfMemory)?, alloc);
         let out = &mut storage.0;
         out.extend_from_slice(&asked.count.to_le_bytes());

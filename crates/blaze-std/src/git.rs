@@ -206,7 +206,7 @@ impl Repo {
                         *count = count.saturating_add(u32::try_from(len).unwrap_or(u32::MAX));
                     }
                     let io0 = clock.now();
-                    let got = with alloc = alloc { self.execute(cx, &scratch, want) }?;
+                    let got = { self.execute(cx, &scratch, want) }?;
                     scratch.reset();
                     *total_us = total_us.saturating_add(elapsed_us(io0));
                     let f0 = clock.now();
@@ -235,7 +235,7 @@ impl Repo {
             match machine.poll()? {
                 Step::Done(status) => return Ok(status),
                 Step::Need(want) => {
-                    let got = with alloc = alloc { self.execute(cx, &scratch, want) }?;
+                    let got = { self.execute(cx, &scratch, want) }?;
                     scratch.reset();
                     machine.feed(got)?;
                 }

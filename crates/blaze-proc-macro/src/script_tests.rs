@@ -95,7 +95,7 @@ fn checkout(name: &str, files: &[(&str, &str)]) -> (PathBuf, Tree) {
 fn ask(tree: &Tree, folder: &str, args: &[&str]) -> (Result<(i32, String), git::Refused>, Vec<Read>) {
     let alloc = blaze_own::testing::heap().alloc();
     let mut reads = Vec::new();
-    let answered = with alloc = alloc { git::answer(git::question(args), folder, tree.vcs(), &mut GitView::new(tree, &mut reads, alloc)) };
+    let answered = { git::answer(git::question(args), folder, tree.vcs(), &mut GitView::new(tree, &mut reads, alloc)) };
     (answered.map(|answer| (answer.code, answer.stdout.as_str().to_owned())), reads)
 }
 
@@ -117,7 +117,7 @@ fn git_view_never_passes_through_a_linked_folder() {
     assert_eq!(view.stat("inner/last").map(|stat| stat.kind), Some(git::FileKind::Symlink));
     assert!(view.stat("link/secret").is_none());
     assert!(view.stat("inner/../link/secret").is_none());
-    with alloc = alloc {
+    {
         let mut names = crate::guarded::Scratch::new();
         view.list("link", &mut names);
         assert!(names.is_empty());
@@ -133,7 +133,7 @@ fn git_view_never_passes_through_a_linked_folder() {
 
 #[test]
 fn streaming_git_answer_matches_the_record_encoding() {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let answer = git::Answer {
             code: -1,
             stdout: blaze_build_script::guarded::GuardedString::from_str("file\0name"),
@@ -217,7 +217,7 @@ fn no_repository_is_gits_own_answer() {
     let alloc = blaze_own::testing::heap().alloc();
     let full = |tree: &Tree, folder: &str, args: &[&str]| {
         let mut reads = Vec::new();
-        let answered = with alloc = alloc { git::answer(git::question(args), folder, tree.vcs(), &mut GitView::new(tree, &mut reads, alloc)) };
+        let answered = { git::answer(git::question(args), folder, tree.vcs(), &mut GitView::new(tree, &mut reads, alloc)) };
         let answer = answered.unwrap_or_else(|why| panic!("git {args:?} in {folder:?}: {why}"));
         (answer.code, answer.stdout.as_str().to_owned(), answer.stderr, reads)
     };

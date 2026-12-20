@@ -93,7 +93,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             i += 1;
             let t = self.ty.resolve(v)?;
             if !self.is_ty_var(t) && !self.is_err(t) {
-                with alloc = self.alloc { out.value_mut().try_push((k, t)) }
+                ({ let alloc = self.alloc; out.value_mut().try_push((k, t)) })
                     .map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }
@@ -109,7 +109,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Err(CheckError::Limit(Limit::Steps).into());
         }
         let v = self.fresh()?;
-        with alloc = self.alloc { self.deferred.value_mut().defining.try_push((k, v)) }.map_err(|r| crate::error::table_alloc(r.why))?;
+        ({ let alloc = self.alloc; self.deferred.value_mut().defining.try_push((k, v)) }).map_err(|r| crate::error::table_alloc(r.why))?;
         Ok(v)
     }
 
@@ -169,7 +169,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Err(CheckError::Limit(Limit::Steps).into());
         }
         for i in (0..n).rev() {
-            with alloc = self.alloc { work.try_push(self.ty.list_get(args, i)) }.map_err(|r| crate::error::table_alloc(r.why))?;
+            ({ let alloc = self.alloc; work.try_push(self.ty.list_get(args, i)) }).map_err(|r| crate::error::table_alloc(r.why))?;
         }
         let mut met = 0usize;
         while let Some(t) = work.pop() {
@@ -187,7 +187,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let available = (MOST_GOAL_NODES - met).saturating_sub(work.len());
             self.bounded_ty_children(v, &mut kids, available)?;
             while let Some(k) = kids.pop() {
-                with alloc = self.alloc { work.try_push(k) }.map_err(|r| crate::error::table_alloc(r.why))?;
+                ({ let alloc = self.alloc; work.try_push(k) }).map_err(|r| crate::error::table_alloc(r.why))?;
             }
             if let Some((_, Some(env))) = self.closure_witness(v) {
                 // The undecided requirement may belong to a captured opaque.
@@ -195,7 +195,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 if work.len() >= MOST_GOAL_NODES - met {
                     return Err(CheckError::Limit(Limit::Steps).into());
                 }
-                with alloc = self.alloc { work.try_push(env) }.map_err(|r| crate::error::table_alloc(r.why))?;
+                ({ let alloc = self.alloc; work.try_push(env) }).map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }
         Ok(None)

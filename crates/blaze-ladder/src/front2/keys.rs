@@ -151,7 +151,7 @@ impl Keys {
         self.origins.clear();
         self.locals.clear();
         if self.locals.capacity() > 256 {
-            with alloc = self.locals.get().1 {
+            { let alloc = self.locals.get().1;
                 self.locals.shrink_to(64);
             }
         }
@@ -240,7 +240,7 @@ impl Keys {
     /// key is never filed with two kinds.
     pub fn local(&mut self, key: LibKey, kind: super::locals::LocalKind) -> Result<ItemKey, KeyClash> {
         let k = self.item(key)?;
-        with alloc = self.locals.get().1 {
+        { let alloc = self.locals.get().1;
             self.locals.insert(k, kind);
         }
         Ok(k)

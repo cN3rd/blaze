@@ -1257,7 +1257,7 @@ fn decode_name_in_planted<A: Allocator + Copy>(
                 {
                     return Err(DnsError::CompressionLoop { offset: target });
                 }
-                with alloc = scratch { visited_segments.try_push((seg_start, cur_seg_end)) }
+                ({ let alloc = scratch; visited_segments.try_push((seg_start, cur_seg_end)) })
                     .map_err(|r| DnsError::Alloc(r.why))?;
             }
 
@@ -1363,7 +1363,7 @@ mod tests {
         let h = heap();
         let alloc = h.alloc();
         let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
-        assert_eq!(with alloc = alloc { encode_query_into(0x1234, "example.com", RecordType::A, true, &mut wire) }, Ok(()));
+        assert_eq!({ encode_query_into(0x1234, "example.com", RecordType::A, true, &mut wire) }, Ok(()));
 
         let decoded = match decode_message_in(wire.as_slice(), DnsLimits::USUAL, alloc) {
             Ok(m) => m,
@@ -1519,7 +1519,7 @@ mod tests {
         };
 
         let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
-        assert_eq!(with alloc = alloc { encode_message_into(&msg, &mut wire) }, Ok(()));
+        assert_eq!({ encode_message_into(&msg, &mut wire) }, Ok(()));
 
         let decoded = match decode_message_in(wire.as_slice(), DnsLimits::USUAL, alloc) {
             Ok(m) => m,
@@ -1635,7 +1635,7 @@ mod tests {
         }
         long_label.push_str(".com");
         assert_eq!(
-            with alloc = alloc { encode_query_into(1, long_label.as_str(), RecordType::A, true, &mut wire) },
+            { encode_query_into(1, long_label.as_str(), RecordType::A, true, &mut wire) },
             Err(DnsError::LabelTooLong { len: 64 })
         );
         assert!(wire.is_empty());
@@ -1651,7 +1651,7 @@ mod tests {
             }
         }
         assert_eq!(
-            with alloc = alloc { encode_query_into(1, long_name.as_str(), RecordType::A, true, &mut wire) },
+            { encode_query_into(1, long_name.as_str(), RecordType::A, true, &mut wire) },
             Err(DnsError::NameTooLong { len: 257 })
         );
         assert!(wire.is_empty());
@@ -1859,7 +1859,7 @@ mod tests {
 
             let original = Message { header, questions, answers, authorities, additionals };
             let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
-            with alloc = alloc { encode_message_into(&original, &mut wire) }.map_err(|e| {
+            ({ encode_message_into(&original, &mut wire) }).map_err(|e| {
                 Broke::Oracle(format_in!(alloc, "encode_message_into failed: {e}").as_str().into())
             })?;
             let decoded =

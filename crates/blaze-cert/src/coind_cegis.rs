@@ -78,7 +78,7 @@ fn format_machine_spec_bytes<'a>(
     alloc: Alloc<'a>,
 ) -> Guarded<'a, String> {
     let mut out = guard(String::new(), alloc);
-    with alloc = alloc {
+    {
         out.get_mut().push_str("coind:");
         out.get_mut().push_str(name);
         for (prefix, widths) in [("|state:[", state_widths), ("|event:[", event_widths)] {
@@ -102,7 +102,7 @@ fn add_named_vars<'a>(
     widths: &[(&str, u8)],
     alloc: Alloc<'a>,
 ) -> Guarded<'a, Vec<BvId>> {
-    with alloc = alloc {
+    {
         let mut out = guard(Vec::with_capacity(widths.len().min(1024)), alloc);
         append_named_vars(b, prefix, widths, out.get_mut());
         out
@@ -137,7 +137,7 @@ fn add_state_frames<'a>(
     alloc: Alloc<'a>,
 ) -> Guarded<'a, Vec<BvId>> {
     let mut frames = guard(Vec::new(), alloc);
-    with alloc = alloc {
+    {
         for frame in 0..count {
             let prefix = format_scratch(alloc, format_args!("s{frame}::"));
             append_named_vars(b, prefix.as_str(), widths, frames.get_mut());
@@ -151,12 +151,12 @@ fn extract_ce_param_values<'a>(
     params: &[(&str, u8)],
     alloc: Alloc<'a>,
 ) -> Option<Guarded<'a, Vec<u64>>> {
-    let mut vals = with alloc = alloc { guard(Vec::with_capacity(params.len().min(1024)), alloc) };
+    let mut vals = { guard(Vec::with_capacity(params.len().min(1024)), alloc) };
     for (pos, &(name, width)) in params.iter().enumerate() {
         let value = lookup_bv(ce, name)
             .or_else(|| ce.bv_values.as_slice().get(pos).map(|entry| entry.2))?
             & width_mask(width);
-        with alloc = alloc {
+        {
             vals.get_mut().push(value);
         }
     }
@@ -389,7 +389,7 @@ fn seal_coinduction<'a>(
     };
 
     CoindVerdict::Proved {
-        name: with alloc = alloc { Guarded::from_str(name) },
+        name: { Guarded::from_str(name) },
         init_cert,
         step_cert,
         envelope,
@@ -769,7 +769,7 @@ pub fn prove_coinductive_k_induction<'a, S: TransitionSystem>(
     let missing_frame = || KIndVerdict::Refused {
         reason: format_scratch(alloc, format_args!("k-induction `{sys_name}` missing state frame")),
     };
-    let mut base_certs = with alloc = alloc { guard(Vec::with_capacity(idx(max_k)), alloc) };
+    let mut base_certs = { guard(Vec::with_capacity(idx(max_k)), alloc) };
     let mut k: u32 = 1;
     while k <= max_k {
         let base_depth = k - 1;
@@ -798,7 +798,7 @@ pub fn prove_coinductive_k_induction<'a, S: TransitionSystem>(
 
         match prove_bv(&base_b, opts, alloc) {
             BvVerdict::Proved(cert) => {
-                with alloc = alloc {
+                {
                     base_certs.get_mut().push(cert);
                 }
             }
@@ -859,7 +859,7 @@ pub fn prove_coinductive_k_induction<'a, S: TransitionSystem>(
                 let impl_desc =
                     format_scratch(alloc, format_args!("coind_k_induction:{sys_name}:k={k}"));
                 let manifest = EffectManifest::pure_total();
-                let envelope = with alloc = alloc {
+                let envelope = {
                     let mut bases = guard(Vec::with_capacity(k_usize), alloc);
                     for (depth, cert) in (0..k).zip(base_certs.as_slice()) {
                         let (cnf, lrat) = cert_cnf_lrat(cert);
@@ -892,7 +892,7 @@ pub fn prove_coinductive_k_induction<'a, S: TransitionSystem>(
                     }
                 };
                 return KIndVerdict::Proved {
-                    name: with alloc = alloc { Guarded::from_str(sys_name) },
+                    name: { Guarded::from_str(sys_name) },
                     k,
                     base_certs,
                     step_cert,
@@ -1126,7 +1126,7 @@ pub fn prove_liveness_rank<'a, L: LivenessSpec>(
     };
 
     LivenessVerdict::Proved {
-        name: with alloc = alloc { Guarded::from_str(sys_name) },
+        name: { Guarded::from_str(sys_name) },
         rank_cert,
         envelope,
         verified,
@@ -1584,7 +1584,7 @@ struct ObsEquivPool<'a> {
 impl<'a> ObsEquivPool<'a> {
     fn new_in(stride: usize, alloc: Alloc<'a>) -> Self {
         let cap = 2048usize;
-        with alloc = alloc {
+        {
             Self {
                 nodes: guard(Vec::with_capacity(512), alloc),
                 sig_data: guard(Vec::with_capacity(512 * stride.min(128)), alloc),
@@ -1602,7 +1602,7 @@ impl<'a> ObsEquivPool<'a> {
     fn grow_buckets(&mut self, alloc: Alloc<'a>) -> Option<()> {
         let new_cap = self.buckets.len().checked_mul(2)?;
         let mask = new_cap.checked_sub(1)?;
-        let mut next = with alloc = alloc { guard(Vec::from_elem(0u32, new_cap), alloc) };
+        let mut next = { guard(Vec::from_elem(0u32, new_cap), alloc) };
         for i in 0..self.nodes.len() {
             let h = hash_signature(self.sig_slice(i)?);
             let mut slot = h.truncate_to::<usize>() & mask;
@@ -1622,7 +1622,7 @@ impl<'a> ObsEquivPool<'a> {
             return None;
         }
         if self.stride == 0 {
-            with alloc = alloc {
+            {
                 self.nodes.get_mut().push(expr);
             }
             return Some(true);
@@ -1639,7 +1639,7 @@ impl<'a> ObsEquivPool<'a> {
             if entry == 0 {
                 let Ok(id) = len32(count) else { return None };
                 *self.buckets.get_mut().as_mut_slice().get_mut(slot)? = id;
-                with alloc = alloc {
+                {
                     self.nodes.get_mut().push(expr);
                     self.sig_data.get_mut().extend_from_slice(outs);
                 }
@@ -1784,7 +1784,7 @@ fn seed_initial_corpus<'a>(
         if eval_b.eval_pred(req_pred, eval_env, &[])
             && !corpus_contains(corpus.as_slice(), num_params, corpus_len, row)
         {
-            with alloc = alloc {
+            {
                 corpus.get_mut().extend_from_slice(row);
             }
             corpus_len += 1;
@@ -1838,7 +1838,7 @@ fn enumerate_candidate_for_corpus<'a>(
 ) -> RoundSearchResult<'a> {
     let num_params = params.len();
     let mut pool = ObsEquivPool::new_in(corpus_len, alloc);
-    let mut scratch_storage = with alloc = alloc {
+    let mut scratch_storage = {
         guard(Vec::with_capacity(corpus_len.min(4096)), alloc)
     };
     let scratch_outs = scratch_storage.get_mut();
@@ -1851,7 +1851,7 @@ fn enumerate_candidate_for_corpus<'a>(
     // Every depth shares one corpus, pool, and budget. Stop at the first passing candidate.
     let mut consider = |expr, store: bool, pool: &mut ObsEquivPool<'a>, checked: &mut u32| {
         *checked = checked.checked_add(1)?;
-        with alloc = alloc {
+        {
             eval_expr_across_corpus(expr, out_width, corpus, num_params, corpus_len, pool, scratch_outs)?;
         }
         if scratch_outs.len() != corpus_len {
@@ -1860,7 +1860,7 @@ fn enumerate_candidate_for_corpus<'a>(
         if passes_corpus(
             eval_b, ens_pred, corpus, num_params, corpus_len, scratch_outs.as_slice(), eval_env,
         ) {
-            let prog = with alloc = alloc {
+            let prog = {
                 extract_minimal_program(pool.nodes.as_slice(), expr, out_width)?
             };
             return Some(RoundSearchResult { candidate: Some(prog), checked: *checked, pruned });
@@ -2067,14 +2067,14 @@ pub fn synthesize_verified_impl<'a, S: SynthSpec>(
         return SynthVerdict::NotFound { candidates_checked: 0, cegis_rounds: 0 };
     }
 
-    let mut eval_storage = with alloc = alloc {
+    let mut eval_storage = {
         guard(Vec::from_elem(0u64, num_params + 1), alloc)
     };
     let eval_env = eval_storage.get_mut().as_mut_slice();
     let (mut corpus, mut corpus_len) =
         seed_initial_corpus(&eval_b, eval_req, params, eval_env, alloc);
 
-    let param_names = with alloc = alloc {
+    let param_names = {
         let mut names = guard(Vec::with_capacity(num_params.min(1024)), alloc);
         names.get_mut().extend_from_iter(params.iter().map(|&(name, _)| name));
         names
@@ -2135,7 +2135,7 @@ pub fn synthesize_verified_impl<'a, S: SynthSpec>(
                 match verify_pcc_envelope(&envelope, &manifest, alloc) {
                     Ok(verified) => {
                         return SynthVerdict::Synthesized {
-                            name: with alloc = alloc { Guarded::from_str(spec_name) },
+                            name: { Guarded::from_str(spec_name) },
                             program,
                             rust_source,
                             cert,
@@ -2173,7 +2173,7 @@ pub fn synthesize_verified_impl<'a, S: SynthSpec>(
                         cegis_rounds,
                     };
                 }
-                with alloc = alloc {
+                {
                     corpus.get_mut().extend_from_slice(ce_inputs.as_slice());
                 }
                 corpus_len += 1;
@@ -2795,7 +2795,7 @@ pub fn synthesize_cic_spec<'a>(
     opts: CegisOpts,
     alloc: Alloc<'a>,
 ) -> SynthVerdict<'a> {
-    let checked = with alloc = alloc { DynamicBvSpec::try_from_cic(spec_fn) };
+    let checked = { DynamicBvSpec::try_from_cic(spec_fn) };
     let Ok(dyn_spec) = checked else {
         return SynthVerdict::NotFound { candidates_checked: 0, cegis_rounds: 0 };
     };

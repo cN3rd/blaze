@@ -507,7 +507,7 @@ impl<'a> LayoutByteMap<'a> {
         }
         let n = Cast::<u32, usize>::widen(size);
         let mut map = Self::zst(align, alloc);
-        with alloc = alloc {
+        {
             map.bytes.try_resize(n, BitValidity::AllBitsValid)?;
             if size > 0 {
                 map.spans.try_reserve_exact(1)?;
@@ -527,7 +527,7 @@ impl<'a> LayoutByteMap<'a> {
     pub fn char_layout(alloc: Alloc<'a>) -> Result<Self, PodViolation> {
         let mut map = Self::zst(4, alloc);
         let b2 = ValidByteRanges::single_range(0, 0x10);
-        with alloc = alloc {
+        {
             map.bytes.try_extend_from_slice(&[
                 BitValidity::AllBitsValid,
                 BitValidity::AllBitsValid,
@@ -570,7 +570,7 @@ impl<'a> LayoutByteMap<'a> {
         } else {
             BitValidity::Restricted { valid_ranges }
         };
-        with alloc = alloc {
+        {
             map.bytes.try_reserve_exact(1)?;
             map.bytes.try_push(validity)?;
             map.spans.try_reserve_exact(1)?;
@@ -619,7 +619,7 @@ impl<'a> LayoutByteMap<'a> {
         }
         let n = Cast::<u32, usize>::widen(size);
         let mut map = Self::zst(align, alloc);
-        with alloc = alloc { map.bytes.try_resize(n, BitValidity::InvalidPadding)?; }
+        { map.bytes.try_resize(n, BitValidity::InvalidPadding)?; }
         map.flags.non_exhaustive_enum = true;
         Ok(map)
     }
@@ -656,7 +656,7 @@ impl<'a> LayoutByteMap<'a> {
         if total == 0 {
             return Ok(map);
         }
-        with alloc = alloc { map.bytes.try_reserve_exact(total_usize)?; }
+        { map.bytes.try_reserve_exact(total_usize)?; }
         let mut idx = 0u32;
         while idx < count {
             let base = idx.checked_mul(stride).ok_or(PodViolation::LayoutOverflow)?;
@@ -667,7 +667,7 @@ impl<'a> LayoutByteMap<'a> {
     }
 
     fn append_layout(&mut self, child: &LayoutByteMap<'_>, base: u32, field: Option<u32>) -> Result<(), PodViolation> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.bytes.try_extend_from_slice(child.bytes())?;
             for &c in child.constraints() {
                 let offset = base.checked_add(c.offset).ok_or(PodViolation::LayoutOverflow)?;
@@ -734,7 +734,7 @@ impl<'a> LayoutByteMap<'a> {
             if aligned > MAX_LAYOUT_BYTES {
                 return Err(PodViolation::LayoutOverflow);
             }
-            with alloc = alloc {
+            {
                 map.bytes.try_resize(Cast::<u32, usize>::widen(aligned), BitValidity::InvalidPadding)?;
             }
             cursor = aligned;
@@ -755,7 +755,7 @@ impl<'a> LayoutByteMap<'a> {
         if total > MAX_LAYOUT_BYTES {
             return Err(PodViolation::LayoutOverflow);
         }
-        with alloc = alloc {
+        {
             map.bytes.try_resize(Cast::<u32, usize>::widen(total), BitValidity::InvalidPadding)?;
         }
 
@@ -801,7 +801,7 @@ impl<'a> LayoutByteMap<'a> {
             self.flags.first_unsized_or_opaque = Some(field);
             return Ok(());
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.constraints.try_push(ScalarConstraint {
                 offset: 0,
                 len,
@@ -826,7 +826,7 @@ impl<'a> LayoutByteMap<'a> {
             self.flags.first_unsized_or_opaque = Some(field);
             return Ok(());
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.constraints.try_push(ScalarConstraint {
                 offset: 0,
                 len,

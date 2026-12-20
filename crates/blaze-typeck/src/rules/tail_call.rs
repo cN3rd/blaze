@@ -216,7 +216,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
         };
         if let Some((inputs, output, abi)) = noted {
-            with alloc = self.alloc { self.deferred.value_mut().tail_calls.try_push(PendingTailCall { at: e, inputs, output, abi }) }.map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; self.deferred.value_mut().tail_calls.try_push(PendingTailCall { at: e, inputs, output, abi }) }).map_err(|r| table_alloc(r.why))?;
         }
         Ok(())
     }
@@ -275,7 +275,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn sig_as_fn_ptr(&mut self, inputs: TyList, output: Ty, abi: Abi) -> Result<Ty, Stop> {
         let mut all = crate::scratch_vec::<Ty>(self.alloc);
         let n = self.ty.list_len(inputs);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             for i in 0..n {
                 all.try_push(self.ty.list_get(inputs, i)).map_err(|r| table_alloc(r.why))?;
             }
@@ -308,7 +308,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut work = crate::scratch_vec::<(Ty, Ty)>(alloc);
         let mut xs = crate::scratch_vec::<Ty>(alloc);
         let mut ys = crate::scratch_vec::<Ty>(alloc);
-        with alloc = alloc { work.try_push((a, b)) }.map_err(|r| table_alloc(r.why))?;
+        ({ work.try_push((a, b)) }).map_err(|r| table_alloc(r.why))?;
         let mut steps = 0u32;
         while let Some((x, y)) = work.pop() {
             steps += 1;
@@ -327,7 +327,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if xs.len() != ys.len() {
                 return Ok(false);
             }
-            with alloc = alloc { work.try_extend_from_iter(xs.iter().copied().zip(ys.iter().copied())) }
+            ({ work.try_extend_from_iter(xs.iter().copied().zip(ys.iter().copied())) })
                 .map_err(table_alloc)?;
         }
         Ok(true)

@@ -53,7 +53,7 @@ fn tool_rpc_releases_partial_and_complete_frames() {
 
     let counting = blaze_own::testing::Counting::new(heap());
     let erased = blaze_own::Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         // The argument list and cwd are live when the last input byte is missing.
         assert!(GuestRpcMsg::decode(&frame.as_slice()[..frame.len() - 1]).is_err());
         assert!(counting.allocations() > 0);
@@ -190,7 +190,7 @@ fn run_guest_workload(
     }));
 
     // 6. Capture ReadLog & output digests from the trap sequence before RPC resets.
-    let read_log_digest = with alloc = alloc { sentry.read_log().digest().expect("read log digest") };
+    let read_log_digest = { sentry.read_log().digest().expect("read log digest") };
     let output_digest = sentry.output_digest(alloc);
 
     // 7. Persistent pooled worker RPCs (`MacroExpandRpc` + `SpawnToolRpc`) over `RpcRing`.
@@ -213,7 +213,7 @@ fn run_guest_workload(
         .try_pop_frame(&mut scratch)
         .expect("pop macro rpc")
         .expect("macro frame present");
-    let decoded_req = with alloc = alloc { GuestRpcMsg::decode(&scratch[..popped_len]) }.expect("decode macro rpc");
+    let decoded_req = { GuestRpcMsg::decode(&scratch[..popped_len]) }.expect("decode macro rpc");
     let macro_reply = sentry.handle_rpc(&decoded_req);
     let mut macro_reply_bytes = GuardedVec::new_in(alloc);
     macro_reply.encode(&mut macro_reply_bytes).expect("encode guest RPC");
@@ -237,7 +237,7 @@ fn run_guest_workload(
         .try_pop_frame(&mut scratch)
         .expect("pop tool rpc")
         .expect("tool frame present");
-    let decoded_req = with alloc = alloc { GuestRpcMsg::decode(&scratch[..popped_len]) }.expect("decode tool rpc");
+    let decoded_req = { GuestRpcMsg::decode(&scratch[..popped_len]) }.expect("decode tool rpc");
     let tool_reply = sentry.handle_rpc(&decoded_req);
     let mut tool_reply_bytes = GuardedVec::new_in(alloc);
     tool_reply.encode(&mut tool_reply_bytes).expect("encode guest RPC");
@@ -787,7 +787,7 @@ fn pooled_vm_1024_invocations_over_rpc_ring_with_clean_ephemeral_reset() {
             .try_pop_frame(&mut decode_scratch)
             .expect("ring pop")
             .expect("frame present");
-        let wire_msg = with alloc = alloc { GuestRpcMsg::decode(&decode_scratch[..n]) }.expect("decode rpc");
+        let wire_msg = { GuestRpcMsg::decode(&decode_scratch[..n]) }.expect("decode rpc");
         let reply = sentry.handle_rpc(&wire_msg);
 
         // After handle_rpc (which calls reset_ephemeral_state), `/tmp/leak_check.txt` MUST be gone!
@@ -836,7 +836,7 @@ fn sentry_from_spawn_request_integrates_with_spawn_answer() {
     use crate::tests::{list, s};
 
     let alloc = heap();
-    let req = with alloc = alloc {
+    let req = {
         SpawnRequest::new(
             cid(1234),
             Personality::Linux,
@@ -867,7 +867,7 @@ fn sentry_from_spawn_request_integrates_with_spawn_answer() {
         host_mtime_ns: 1700000000,
         host_origin_path: "/host/any/main.c",
     }];
-    let mut sentry = with alloc = alloc { DeterministicSentry::from_request(&req, &mounts) }
+    let mut sentry = { DeterministicSentry::from_request(&req, &mounts) }
         .expect("sentry from SpawnRequest");
     req.drop_with(alloc);
 
@@ -906,7 +906,7 @@ fn sentry_from_spawn_request_integrates_with_spawn_answer() {
     // Refuse the final payload after allocating the output table and its path.
     let failures = blaze_own::testing::FailAt::at(blaze_own::testing::Counting::new(heap()), 2);
     let owner = blaze_own::Erased::new(&failures);
-    with alloc = owner.handle() {
+    { let alloc = owner.handle();
         if let Ok(rows) = sentry.collect_written() {
             rows.drop_with_alloc_elems(owner.handle());
             panic!("expected refused file payload");
@@ -921,7 +921,7 @@ fn sentry_from_spawn_request_integrates_with_spawn_answer() {
         failures.inner().assert_empty();
     }
 
-    let answer = with alloc = alloc {
+    let answer = {
         SpawnAnswer::new(
             Status::Code(0),
             list([]),

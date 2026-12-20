@@ -203,7 +203,7 @@ fn project<'a>(
     b.flags = view.flags;
     b.origins = view.origins;
     b.lir.head = view.lir.head;
-    with alloc = alloc {
+    {
         for &id in view.tys.list_words() {
             b.tys.push_list(&[AirTy(id)]);
         }

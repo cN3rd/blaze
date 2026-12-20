@@ -430,7 +430,7 @@ fn erased_closure_does_not_occupy_a_runtime_ordinal_or_capture_slot() {
     };
     assert!(checked.diags.is_empty(), "{:?}", checked.diags);
     assert_eq!(checked.closures.len(), 2);
-    let projected = with alloc = alloc { project_exec(&body, &checked) };
+    let projected = { project_exec(&body, &checked) };
     let exec = crate::tests::present(crate::tests::success(projected));
     assert_eq!(exec.expr(erased), None);
     let runtime = crate::tests::present(exec.expr(live));
@@ -449,7 +449,7 @@ fn erased_closure_does_not_occupy_a_runtime_ordinal_or_capture_slot() {
     assert_eq!(exec.verification().checked.closures.column::<0>(), &[erased, live]);
     for fn_mode in [FnMode::Spec, FnMode::Proof] {
         let logical = BodyView { fn_mode, ..body };
-        let projected = with alloc = alloc { project_exec(&logical, &checked) };
+        let projected = { project_exec(&logical, &checked) };
         assert!(crate::tests::success(projected).is_none());
     }
 }

@@ -69,7 +69,7 @@ impl Item<'_, '_, '_> {
     pub fn to_value_in<B: Allocator + Clone>(&self, alloc: B) -> Value<B> {
         let owner = alloc;
         let erased = Erased::new(&owner);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut stack = cap::Vec::new();
             let mut item = *self;
             loop {

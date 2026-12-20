@@ -1845,7 +1845,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut transport = match SimComputeTransport::try_new_in(
                 SimTransportConfig::DEFAULT,
                 |spec, cas, out| deterministic_task_exec(ORACLE_DOMAIN, spec, cas, out),
@@ -1879,7 +1879,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut store = LinearGuard::new(MemBlobStore::new(), |v| v.drop_with(alloc));
             let digest = b3::hash(b"expected");
             assert!(matches!(store.try_insert_verified(digest, b"wrong"),
@@ -1897,7 +1897,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut blobs = LinearGuard::new(MemBlobStore::new(), |v| v.drop_with(alloc));
             let b0 = match blobs.try_insert_bytes(b"merkle-heads-crate-root-v1") {
                 Ok(d) => d,
@@ -2062,7 +2062,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut blobs = LinearGuard::new(MemBlobStore::new(), |v| v.drop_with(alloc));
             let b0 = match blobs.try_insert_bytes(b"hedged-merkle-subtree-payload") {
                 Ok(d) => d,
@@ -2342,7 +2342,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut blobs = LinearGuard::new(MemBlobStore::new(), |v| v.drop_with(alloc));
             let b0 = match blobs.try_insert_bytes(b"typed-failure-blob-v1") {
                 Ok(d) => d,

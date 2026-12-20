@@ -342,7 +342,7 @@ pub struct CodePool<'a> {
 
 impl Drop for CodePool<'_> {
     fn drop(&mut self) {
-        with alloc = self.opts.alloc.local() {
+        { let alloc = self.opts.alloc.local();
             // Direct-call storage belongs to the pool, like the row array itself.
             for row in self.rows.iter_mut() {
                 row.direct.clear_and_free();
@@ -372,7 +372,7 @@ impl<'a> CodePool<'a> {
             #[cfg(test)]
             plant: Plant::None,
         };
-        with alloc = a.local() {
+        { let alloc = a.local();
             pool.children.try_reserve_exact(opts.children).map_err(|cause| Error::Allocation { column: "children", cause })?;
             pool.workers.try_reserve_exact(opts.workers).map_err(|cause| Error::Allocation { column: "workers", cause })?;
             pool.worker_affinity.try_reserve_exact(opts.workers).map_err(|cause| Error::Allocation { column: "affinity", cause })?;
@@ -438,7 +438,7 @@ impl<'a> CodePool<'a> {
         out.try_reserve(1).map_err(|cause| Error::Allocation { column: "actions", cause })?;
         let id = self.rows.len();
         let a = self.opts.alloc;
-        with alloc = a.local() {
+        { let alloc = a.local();
             self.rows.try_reserve(1).map_err(|cause| Error::Allocation { column: "rows", cause })?;
             let probe = Probe { key, seed: self.opts.hash_seed };
             if let Some(previous) = self.index.insert(probe, id).map_err(Error::Index)? {
@@ -690,7 +690,7 @@ impl<'a> CodePool<'a> {
                     break;
                 }
                 if callee != row.key && row.direct.last() != Some(&callee) {
-                    with alloc = self.opts.alloc.local() {
+                    { let alloc = self.opts.alloc.local();
                         row.direct.try_push(callee).map_err(|err| Error::Allocation { column: "direct calls", cause: err.why })?;
                     };
                 }

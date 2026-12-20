@@ -80,7 +80,7 @@ impl<'a> Names<'a> {
     }
 
     fn clone_in<'b>(&self, alloc: Alloc<'b>) -> Names<'b> {
-        with alloc = alloc {
+        {
             Names {
                 bytes: guard(self.bytes.0.clone_in(), alloc),
                 helpers: guard(self.helpers.0.clone_in(), alloc),
@@ -253,7 +253,7 @@ impl<'a> MacroDefinition<'a> {
         alloc: Alloc<'a>,
     ) -> Result<MacroDefinition<'a>, StreamError> {
         let mut names = Names::empty(alloc);
-        let proc_name = with alloc = alloc {
+        let proc_name = {
             let name = push_text(&mut names.bytes.0, proc_name, Table::Text)?;
             let count = helpers.size_hint().0;
             crate::limit::check_table::<Text>(0, count, Table::Text)?;

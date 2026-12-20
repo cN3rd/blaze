@@ -179,7 +179,7 @@ pub unsafe fn apply_overlay_from_paths(
 
     let exe_path = std::env::current_exe().map_err(StartupOverlayError::CurrentExe)?;
     let alloc = crate::PROCESS_ALLOC.handle();
-    let bytes = with alloc = alloc { blaze_own::cap::Vec::try_from_elem(0u8, 64 * 1024) }
+    let bytes = { blaze_own::cap::Vec::try_from_elem(0u8, 64 * 1024) }
         .map_err(|cause| StartupOverlayError::Plan(OverlayApplyError::Allocation { what: "executable header", cause }))?;
     let mut exe_head = crate::guarded::guard(bytes, alloc);
     let read_error = |error| StartupOverlayError::ReadCurrentExe { path: exe_path.clone(), error };
@@ -523,7 +523,7 @@ impl GotPageRwGuard {
     ) -> Result<Self, StartupOverlayError> {
         let mask = !(page_size - 1);
         let alloc = crate::PROCESS_ALLOC.handle();
-        let pages = with alloc = alloc { blaze_own::cap::Vec::try_with_capacity(swaps.len()) }
+        let pages = { blaze_own::cap::Vec::try_with_capacity(swaps.len()) }
             .map_err(|cause| StartupOverlayError::Plan(OverlayApplyError::Allocation { what: "GOT pages", cause }))?;
         let mut guard = Self { pages: crate::guarded::guard(pages, alloc), unlocked: 0, page_size };
         let addrs = &mut guard.pages.get_mut().0;
@@ -533,7 +533,7 @@ impl GotPageRwGuard {
             let ptr = NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(page_addr)).ok_or(
                 StartupOverlayError::MprotectFailed { addr: page_addr, len: page_size, errno: 14 },
             )?;
-            with alloc = alloc { addrs.push(ptr); }
+            { addrs.push(ptr); }
         }
         // Swaps are in symbol order. Avoid scanning all prior pages for each slot.
         addrs.sort_unstable();
@@ -671,7 +671,7 @@ mod tests {
         entry: OverlayEntryIn<'_>,
     ) -> crate::guarded::Guarded<'static, blaze_own::cap::Vec<u8>> {
         let alloc = blaze_own::testing::heap().alloc();
-        let bytes = with alloc = alloc {
+        let bytes = {
             encode_overlay(slots.platform(), slots.binary_uuid(), slots.generation(), &[entry])
                 .expect("encode BZOV01")
         };
@@ -681,7 +681,7 @@ mod tests {
     fn make_const_fn(platform: Platform, val: u16) -> blaze_tier::record::RecordBytes<'static> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut rec = Emitted::new_in(alloc);
-        with alloc = alloc {
+        {
             if platform.is_x86_64() {
                 rec.code.push(0xB8); // mov eax, imm32
                 rec.code.extend_from_slice(&u32::from(val).to_le_bytes());
@@ -864,7 +864,7 @@ mod tests {
         let slots = baseline(symbol);
         let slot = slots.slot_of(symbol).expect("slot");
         let mut rec = Emitted::new_in(alloc);
-        with alloc = alloc {
+        {
             rec.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xe5, 0x57, 0x56, 0x5e, 0x5f, 0x5d, 0xc3]);
         }
         rec.frame = 16;

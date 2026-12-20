@@ -322,7 +322,7 @@ impl Advisory {
         // Keep the fence's leading newline in the TOML for end-of-input diagnostics.
         let front = rest.get(..=prefix.len()).ok_or_else(no_end)?;
         let grant = alloc;
-        let parsed = blaze_toml::Document::with_parsed(front, blaze_toml::Limits::CARGO, Global, |doc| with alloc = grant {
+        let parsed = blaze_toml::Document::with_parsed(front, blaze_toml::Limits::CARGO, Global, |doc| { let alloc = grant;
             let doc = doc.root();
             if let Some(item) = doc.children().find(|it| !["advisory", "affected", "versions"].contains(&it.key())) {
                 return Err(bad(format!(
@@ -640,7 +640,7 @@ fn advisory_index_uses_sparse_package_identity() {
     let first = b"```toml\n[advisory]\nid='RUSTSEC-2024-0001'\npackage='Foo-Bar'\ndate='2024-01-01'\n[versions]\n```\n# First";
     let second = b"```toml\n[advisory]\nid='RUSTSEC-2024-0002'\npackage='foo-bar'\ndate='2024-01-01'\n[versions]\n```\n# Second";
     let alloc = blaze_own::testing::heap().alloc();
-    let db = with alloc = alloc { Database::parse(&[
+    let db = { Database::parse(&[
         ("crates/foo-bar/RUSTSEC-2024-0002.md", second),
         ("crates/Foo-Bar/RUSTSEC-2024-0001.md", first),
     ]).unwrap() };

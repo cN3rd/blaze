@@ -160,7 +160,7 @@ pub(crate) fn append_record(
 // The proc-macro record cache supplies its own output buffer.
 impl RecordBytes for (&mut Vec<u8>, Alloc<'_>) {
     fn append_bytes(&mut self, bytes: &[u8]) {
-        with alloc = self.1 { self.0.extend_from_slice(bytes) }
+        { let alloc = self.1; self.0.extend_from_slice(bytes) }
     }
 }
 

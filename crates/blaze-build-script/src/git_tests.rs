@@ -262,14 +262,14 @@ fn install(mem: &mut Mem, pack: &[u8], idx: &[u8], sum: [u8; 20]) {
 }
 
 fn read(mem: &mut Mem, oid: &Oid) -> Result<(Kind, std::vec::Vec<u8>), Refused> {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let mut store = Store::open(".git", mem)?;
         store.read(oid, mem, |kind, body| (kind, body.to_vec()))
     }
 }
 
 fn ask(mem: &mut Mem, folder: &str, args: &[&str]) -> Result<std::string::String, Refused> {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         answer(question(args), folder, Vcs::Served, mem).map(|a| a.stdout.as_str().to_string())
     }
 }
@@ -641,7 +641,7 @@ fn corrupt_pack_index_cannot_answer_a_lookup_or_abbreviation() {
     let mut mem = Mem::default();
     install(&mut mem, &pack, &bytes, sum);
     assert!(matches!(refused_why(read(&mut mem, &ids[0].0)), (StoreFile::Idx(_), StoreWhy::Id { .. })));
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let mut store = Store::open(".git", &mut mem).required("open object store");
         assert!(matches!(store.abbrev(&ids[0].0, &mut mem), Err(Refused::Store { file: StoreFile::Idx(_), .. })));
     }
@@ -808,7 +808,7 @@ fn write_index(mem: &mut Mem, version: u32, entries: &[(&str, &[u8], i64)], at_t
 
 fn porcelain(mem: &mut Mem, untracked: bool) -> Result<std::string::String, Refused> {
     let alloc = Alloc::global();
-    let text = with alloc = alloc { status(".git", ".git", "", untracked, false, TREE, mem) }?;
+    let text = { status(".git", ".git", "", untracked, false, TREE, mem) }?;
     Ok(text.0.as_str().to_string())
 }
 
@@ -871,7 +871,7 @@ fn index_untracked_uses_negation_nested_and_info_exclude_rules() {
     mem.put("excluded.txt", b"x");
     assert_eq!(porcelain(&mut mem, true).required("Git status"), "?? important.tmp\n?? nested/\n");
     let alloc = Alloc::global();
-    let text = with alloc = alloc { status(".git", ".git", "", true, true, TREE, &mut mem) };
+    let text = { status(".git", ".git", "", true, true, TREE, &mut mem) };
     let text = text.required("Git status");
     assert_eq!(text.0.as_str(), "?? important.tmp\n?? nested/kept.txt\n?? nested/other.txt\n");
 }
@@ -882,7 +882,7 @@ fn hostile_index_paths_outside_the_worktree() {
     for path in ["../x", "/etc/passwd", "a/../../x", ".git/config", "a//b", "A/.GIT/x", "a\rb", "a\nb", "a\\b", "dir/C:x"] {
         let bytes = index(2, &[(path, b"x", 1000)]);
         let alloc = Alloc::global();
-        assert!(matches!(with alloc = alloc { parse_index(&bytes) }, Err(Refused::IndexPath { at: 12 })), "{path}");
+        assert!(matches!({ parse_index(&bytes) }, Err(Refused::IndexPath { at: 12 })), "{path}");
     }
 }
 
@@ -891,7 +891,7 @@ fn index_leaves_cannot_also_be_directories() {
     let alloc = Alloc::global();
     for version in [2, 4] {
         let bytes = index(version, &[("a", b"x", 1000), ("a-b", b"y", 1000), ("a/c", b"z", 1000)]);
-        assert!(matches!(with alloc = alloc { parse_index(&bytes) }, Err(Refused::IndexPath { .. })));
+        assert!(matches!({ parse_index(&bytes) }, Err(Refused::IndexPath { .. })));
     }
 }
 
@@ -906,7 +906,7 @@ fn gitlink_replacements_and_child_changes_cannot_answer_clean() {
     bytes[end..].copy_from_slice(&sum);
     mem.put(".git/index", &bytes);
     let alloc = Alloc::global();
-    with alloc = alloc {
+    {
         let start = Gen { journal: [0; 24], at: 1 };
         let old = status_after(None, None, false, false, ".git", ".git", "", |_, _| Ok(TREE), start, &mut mem, StatusPlant::None).required("status after changes");
         assert!(old.answer.text.is_empty());
@@ -934,7 +934,7 @@ fn hostile_index_v4_entry_ending_at_the_checksum() {
     bytes.extend_from_slice(&[0u8; 62]);
     bytes.extend_from_slice(&[0x80u8; 20]);
     let alloc = Alloc::global();
-    assert!(matches!(with alloc = alloc { parse_index(&bytes) }, Err(Refused::IndexMalformed { .. })));
+    assert!(matches!({ parse_index(&bytes) }, Err(Refused::IndexMalformed { .. })));
 }
 
 // ---- (c) property ----
@@ -1026,7 +1026,7 @@ fn mutated_reads(tape: &Tape) -> Result<(), Oid> {
         }
         let alloc = Alloc::global();
         // Mutations may be refused. Any accepted index must still be strictly ordered.
-        let parsed = with alloc = alloc { parse_index(&files[2]) };
+        let parsed = { parse_index(&files[2]) };
         if let Ok(index) = parsed {
             assert!(index.entries.windows(2).all(|pair| {
                 matches!(pair, [a, b] if a.path.as_bytes() < b.path.as_bytes())
@@ -1119,7 +1119,7 @@ mod after {
             mem.put(&format!("d/e/g{at:02}.txt"), b"x");
         }
         let mut counting = Counting::new(&mut mem);
-        let status_text = with alloc = alloc { status(".git", ".git", "", true, true, TREE, &mut counting) };
+        let status_text = { status(".git", ".git", "", true, true, TREE, &mut counting) };
         let status_text = status_text.required("the status");
         let text = status_text.0.as_str();
         assert!(text.contains("?? d/f00.txt\n") && text.contains("?? d/e/g31.txt\n"), "{text}");
@@ -1427,13 +1427,13 @@ mod after {
                 false => covered,
             });
             let mut counting = Counting::new(&mut self.mem);
-            let after = with alloc = alloc {
+            let after = {
                 status_after(self.previous.as_ref(), covered.as_ref(), true, all, ".git", ".git", "", |_, _| Ok(TREE), now, &mut counting, plant)
             };
             let after = after
                 .map_err(|why| Broken::Harness(format!("the status after refused: {why:?}")))?;
             let asked = core::mem::take(&mut counting.asked);
-            let whole = with alloc = alloc { whole(".git", ".git", "", true, all, TREE, &mut self.mem) };
+            let whole = { whole(".git", ".git", "", true, all, TREE, &mut self.mem) };
             let whole = whole.map_err(|why| Broken::Harness(format!("the whole status refused: {why:?}")))?;
             match after.made {
                 Made::Whole(why) if !expected.contains(&why) => return Err(Broken::Oracle(StatusBroken::WholeWithoutReason { why })),

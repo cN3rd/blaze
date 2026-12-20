@@ -81,7 +81,7 @@ fn signature_precedence_and_plan_identity() {
 #[test]
 fn affected_dispatches_append_changed_and_unrecorded_entries_in_id_order() {
     let alloc = heap().alloc();
-    with alloc = alloc {
+    {
         let mut tests = Tests::new();
         let new = UnifiedDispatch::from_facts(TEST, UNIT);
         let old = UnifiedDispatch::from_facts(TestId([2; 32]), TYPED);
@@ -125,7 +125,7 @@ fn affected_dispatches_append_changed_and_unrecorded_entries_in_id_order() {
 #[test]
 fn legacy_record_cannot_settle_a_redeclared_simulation() {
     let alloc = heap().alloc();
-    with alloc = alloc {
+    {
         let mut suite = Tests::new();
         let code = CodeId([3; 32]);
         suite.declare(TEST);
@@ -141,7 +141,7 @@ fn legacy_record_cannot_settle_a_redeclared_simulation() {
 #[test]
 fn stale_unit_completion_cannot_settle_a_redeclared_simulation() {
     let alloc = heap().alloc();
-    with alloc = alloc {
+    {
         let mut tests = Tests::new();
         let unit = UnifiedDispatch::from_facts(TEST, UNIT);
         let strict = UnifiedDispatch::from_facts(TEST, SIM.with_error_union_variants(2))
@@ -162,7 +162,7 @@ fn stale_unit_completion_cannot_settle_a_redeclared_simulation() {
 #[test]
 fn only_property_and_simulation_entries_get_a_shrinker() {
     assert_eq!(UnifiedDispatch::DEFAULT_SHRINK_RUNS, PropertyConfig::DEFAULT.most_shrink_runs);
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         let config = PropertyConfig { most_shrink_runs: 23 };
         let typed = UnifiedDispatch::from_facts(TEST, TYPED).with_shrink_runs(23);
         let direct = Property::new(TEST, config);
@@ -197,7 +197,7 @@ fn simulation_dispatch_requires_recovery_for_each_error_variant() {
 
     let dispatch = UnifiedDispatch::from_facts(TEST, SIM.with_error_union_variants(2))
         .with_shrink_runs(17);
-    let plan = with alloc = heap().alloc() {
+    let plan = { let alloc = heap().alloc();
         let property = must_some(Property::for_unified(dispatch), "simulation property");
         must_some(property.sim_check_plan(), "simulation plan").with_cases(1)
     };

@@ -74,7 +74,7 @@ fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)]) -> Result
     let alloc = blaze_own::testing::heap().alloc();
     let mut e = Emitted::new_in(alloc);
     code_of(&mut e, code);
-    with alloc = alloc {
+    {
         for &(at, target) in sites {
             let index = e.target(target);
             e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
@@ -97,7 +97,7 @@ fn sealed(e: Emitted<'static>) -> Result<RecordBytes<'static>, FormError> {
 }
 
 fn code_of(e: &mut Emitted<'_>, code: &[u32]) {
-    with alloc = e.allocator() {
+    { let alloc = e.allocator();
         for &inst in code {
             e.code.extend_from_slice(&inst.to_le_bytes());
         }
@@ -134,18 +134,18 @@ fn records_prog<'r>(
 /// Exports `bzcode10` records both sequentially and in parallel, checking byte-for-byte determinism.
 fn export_seq_and_par(named: &[(&str, &[u8])], data: &[Data<'_>], platform: Platform) -> crate::TestResult<(TestBytes, TestBytes)> {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut v2s = LinearGuard::new(CapVec::new(), move |v: CapVec<RecordFunction<'_>>| with alloc = alloc { v.free() });
-    with alloc = alloc {
+    let mut v2s = LinearGuard::new(CapVec::new(), move |v: CapVec<RecordFunction<'_>>| { v.free() });
+    {
         for &(name, bytes) in named {
             v2s.push(RecordFunction { symbol: sym(name), record: read(bytes)?, tier: Tier::Fast });
         }
     }
     let program = records_prog("tiny", &v2s, data, Entry::CMain { main: sym("main") }, Panic::Unwind, None, None);
     let mut seq = guard_bytes(CapVec::new());
-    with alloc = alloc { export_records(&program, platform, &mut seq) }?;
+    ({ export_records(&program, platform, &mut seq) })?;
     let mut par = guard_bytes(CapVec::new());
     let runner = ThreadExportRunner::new_forced(4);
-    with alloc = alloc { export_records_par(&program, platform, &mut par, &runner) }?;
+    ({ export_records_par(&program, platform, &mut par, &runner) })?;
     Ok((seq, par))
 }
 
@@ -192,7 +192,7 @@ fn branch_calls_are_direct_and_c_names_get_one_stub() -> crate::TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     let mut m = Emitted::new_in(alloc);
     code_of(&mut m, &[STP, MOV_FP, BL_0, BL_0, LDP, RET]);
-    with alloc = alloc {
+    {
         m.targets.push(func("second"));
         m.targets.push(Target { space: Space::Outside, symbol: sym("exit") });
         m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::Branch26, target: 0, addend: 0 });
@@ -208,7 +208,7 @@ fn branch_calls_are_direct_and_c_names_get_one_stub() -> crate::TestResult {
         Member { symbol: sym("main"), record: read(main.as_slice())?, tier: Some(Tier::Optimized) },
         Member { symbol: sym("second"), record: read(second.as_slice())?, tier: Some(Tier::Optimized) },
     ];
-    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0, alloc)?, move |v| with alloc = alloc { v.free() });
+    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0, alloc)?, move |v| { v.free() });
     let home = |name: &str| laid.placed.iter().find(|p| p.symbol == sym(name)).map(|p| p.at).ok_or("missing placed function");
     let (mh, sh) = (home("main")?, home("second")?);
     let at = |pc: u64| read32(&laid.text, pc - laid.text_at);
@@ -226,7 +226,7 @@ fn branch_calls_are_direct_and_c_names_get_one_stub() -> crate::TestResult {
     ];
     let program = records_prog("tiny", &fs, &[], Entry::CMain { main: sym("main") }, Panic::Unwind, None, None);
     let mut file = guard_bytes(CapVec::new());
-    let summary = with alloc = alloc { export_records(&program, Platform::MacosArm64, &mut file) }?;
+    let summary = { export_records(&program, Platform::MacosArm64, &mut file) }?;
     assert_eq!((summary.optimized, summary.fast), (2, 0));
     let facts = check::macho(&file)?;
     assert_eq!(facts.binds, 1);
@@ -234,7 +234,7 @@ fn branch_calls_are_direct_and_c_names_get_one_stub() -> crate::TestResult {
     // Parallel export matches sequential export byte-for-byte.
     let mut file_par = guard_bytes(CapVec::new());
     let runner = ThreadExportRunner::new_forced(4);
-    with alloc = alloc { export_records_par(&program, Platform::MacosArm64, &mut file_par, &runner) }?;
+    ({ export_records_par(&program, Platform::MacosArm64, &mut file_par, &runner) })?;
     assert_eq!(file.as_slice(), file_par.as_slice());
 
     Ok(())
@@ -248,7 +248,7 @@ fn polls_are_removed_and_their_page_is_not_bound() -> crate::TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     let mut m = Emitted::new_in(alloc);
     code_of(&mut m, &[MOV_W0_42, ADRP_X16, LDR_XZR_X16, RET]);
-    with alloc = alloc {
+    {
         m.targets.push(Target { space: Space::Outside, symbol: sym("blaze_poll_page") });
         m.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::Page21, target: 0, addend: 0 });
         m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::PageOff12 { scale: 3 }, target: 0, addend: 0 });
@@ -259,7 +259,7 @@ fn polls_are_removed_and_their_page_is_not_bound() -> crate::TestResult {
     }
     let main = sealed(m)?;
     let members = [Member { symbol: sym("main"), record: read(main.as_slice())?, tier: Some(Tier::Optimized) }];
-    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0, alloc)?, move |v| with alloc = alloc { v.free() });
+    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0, alloc)?, move |v| { v.free() });
     let at = |pc: u64| read32(&laid.text, pc - laid.text_at);
     assert_eq!((at(laid.entry + 4), at(laid.entry + 8)), (NOP, NOP));
     assert_eq!(laid.imports.len(), 0);
@@ -276,7 +276,7 @@ fn optimized_equals_export_with_rust_tls() -> crate::TestResult {
     let desc_target = Target { space: Space::Static, symbol: desc_sym };
     let tls_init = Target { space: Space::Tls, symbol: sym("TLS_INIT") };
     let tls_zero = Target { space: Space::Tls, symbol: sym("TLS_ZERO") };
-    let main_v2 = with alloc = alloc {
+    let main_v2 = {
         let mut e = Emitted::new_in(alloc);
         code_of(&mut e, &[ADRP_X0, LDR_X0, ADRP_X0, LDR_X0, ADRP_X0, LDR_X0, MOV_W0_42, RET]);
         e.relro.resize(8, 0);
@@ -306,8 +306,8 @@ fn optimized_equals_export_with_rust_tls() -> crate::TestResult {
     for platform in [Platform::MacosArm64, Platform::LinuxArm64] {
         let mut a = guard_bytes(CapVec::new());
         let mut b = guard_bytes(CapVec::new());
-        with alloc = alloc { export_records(&prog_v2, platform, &mut a) }?;
-        with alloc = alloc { export_records_par(&prog_v2, platform, &mut b, &runner) }?;
+        ({ export_records(&prog_v2, platform, &mut a) })?;
+        ({ export_records_par(&prog_v2, platform, &mut b, &runner) })?;
         assert_eq!(&a[..], &b[..], "export_records and export_records_par must match byte-for-byte with Rust TLS on {platform:?}");
         match platform {
             Platform::MacosArm64 => {
@@ -353,7 +353,7 @@ fn pgo_c3_hot_chain_clustering_and_tail_call_branch26() -> crate::TestResult {
     ];
     let hot = [sym("hot_a"), sym("hot_b"), sym("hot_c")];
     let profile = Profile { digest: [0x5A; 32], hot: &hot };
-    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), Some(profile), macho::plan(), 0, alloc)?, move |v| with alloc = alloc { v.free() });
+    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), Some(profile), macho::plan(), 0, alloc)?, move |v| { v.free() });
     // C3 clusters hot_a and hot_c before hot_b and both cold functions.
     let [a, c, b, cold1, cold2] = laid.placed.as_slice() else { return Err("expected five placements".into()) };
     assert_eq!((a.symbol, c.symbol, b.symbol), (sym("hot_a"), sym("hot_c"), sym("hot_b")));
@@ -377,20 +377,20 @@ fn pgo_c3_hot_chain_clustering_and_tail_call_branch26() -> crate::TestResult {
     ];
     let program = records_prog("pgo_c3", &fs, &[], Entry::CMain { main: sym("main") }, Panic::Abort, None, Some(profile));
     let mut macho_out = guard_bytes(CapVec::new());
-    with alloc = alloc { export_records(&program, Platform::MacosArm64, &mut macho_out) }?;
+    ({ export_records(&program, Platform::MacosArm64, &mut macho_out) })?;
     check::macho(&macho_out)?;
     let mut elf_out = guard_bytes(CapVec::new());
-    with alloc = alloc { export_records(&program, Platform::LinuxArm64, &mut elf_out) }?;
+    ({ export_records(&program, Platform::LinuxArm64, &mut elf_out) })?;
     check::elf(&elf_out)?;
 
     // Verify `export_records_par_with_slots` + `export_records_par_macho_delta` works natively on `Branch26` records!
     let mut base_out = guard_bytes(CapVec::new());
     let runner = ThreadExportRunner::new_forced(2);
-    let (_, _, slots) = with alloc = alloc { export_records_par_with_slots(&program, Platform::MacosArm64, &mut base_out, &runner) }?;
+    let (_, _, slots) = { export_records_par_with_slots(&program, Platform::MacosArm64, &mut base_out, &runner) }?;
     let slots = slots.ok_or("missing macOS slot table")?;
     assert_eq!(base_out.as_slice(), macho_out.as_slice());
     let hot_c_new_bytes = rec(&[MOV_W0_42, RET], &[], &[])?;
-    let delta = with alloc = alloc {
+    let delta = {
         export_records_par_macho_delta(
             base_out.as_slice(),
             &slots,
@@ -425,7 +425,7 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
     let ext_stdout = Target { space: Space::Outside, symbol: sym("stdout") };
 
     let mut m = Emitted::new_in(alloc);
-    with alloc = alloc {
+    {
         m.code.extend_from_slice(&[
             0x55, // 0: push rbp
             0x48, 0x89, 0xE5, // 1: mov rbp, rsp
@@ -450,14 +450,14 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
     let main_rec = sealed(m)?;
 
     let mut h = Emitted::new_in(alloc);
-    with alloc = alloc {
+    {
         h.is_x86_64 = true;
         h.code.extend_from_slice(&[0xB8, 42, 0, 0, 0, 0xC3]); // mov eax, 42; ret
     }
     let helper_rec = sealed(h)?;
 
     let mut tf = Emitted::new_in(alloc);
-    with alloc = alloc {
+    {
         tf.code.extend_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]); // jmp [rip + helper@GOTPCREL] -> relax 90 E9
         tf.targets.push(func("helper"));
         tf.relocs.push(Reloc { at: 2, in_relro: false, kind: RelocKind::GotPc32, target: 0, addend: -4 });
@@ -481,7 +481,7 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
         Member { symbol: sym("helper"), record: read(helper_rec.as_slice())?, tier: Some(Tier::Optimized) },
         Member { symbol: sym("tail_fn"), record: read(tail_rec.as_slice())?, tier: Some(Tier::Optimized) },
     ];
-    let laid = LinearGuard::new(lay_out(&members, &data, sym("main"), None, elf::plan_x86_64(), 0, alloc)?, move |v| with alloc = alloc { v.free() });
+    let laid = LinearGuard::new(lay_out(&members, &data, sym("main"), None, elf::plan_x86_64(), 0, alloc)?, move |v| { v.free() });
     let home = |name: &str| laid.placed.iter().find(|p| p.symbol == sym(name)).map(|p| p.at).ok_or("missing placed function");
     let (mh, hh, th) = (home("main")?, home("helper")?, home("tail_fn")?);
     let ans_at = laid.data_home(st).ok_or("missing static data")?;
@@ -523,10 +523,10 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
     let mut out1 = guard_bytes(CapVec::new());
     let mut out2 = guard_bytes(CapVec::new());
     let mut out3 = guard_bytes(CapVec::new());
-    let summary = with alloc = alloc { export_records(&prog, Platform::LinuxX86_64, &mut out1) }?;
+    let summary = { export_records(&prog, Platform::LinuxX86_64, &mut out1) }?;
     let runner = ThreadExportRunner::new_forced(4);
-    with alloc = alloc { export_records_par(&prog, Platform::LinuxX86_64, &mut out2, &runner) }?;
-    with alloc = alloc { export_records(&prog_rev, Platform::LinuxX86_64, &mut out3) }?;
+    ({ export_records_par(&prog, Platform::LinuxX86_64, &mut out2, &runner) })?;
+    ({ export_records(&prog_rev, Platform::LinuxX86_64, &mut out3) })?;
     assert_eq!(out1.as_slice(), out2.as_slice(), "x86-64 ELF export must be deterministic across parallel workers");
     assert_eq!(out1.as_slice(), out3.as_slice(), "x86-64 ELF export must be order-independent");
     assert_eq!(summary.platform, Platform::LinuxX86_64);
@@ -538,13 +538,13 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
 
     // Exercise RustMain, LangStart, and Variant II PT_TLS + tls_init on x86-64.
     let mut ls = Emitted::new_in(alloc);
-    with alloc = alloc {
+    {
         ls.is_x86_64 = true;
         ls.code.extend_from_slice(&[0x31, 0xC0, 0xC3]);
     }
     let ls_rec = sealed(ls)?;
     let mut ender = Emitted::new_in(alloc);
-    with alloc = alloc {
+    {
         ender.is_x86_64 = true;
         ender.code.extend_from_slice(&[0xC3]);
     }
@@ -569,7 +569,7 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
     ] {
         let mut out = guard_bytes(CapVec::new());
         let p = records_prog("tls_x64", &tls_fs, &tls_data, entry, Panic::Abort, tls_rt, None);
-        with alloc = alloc { export_records(&p, Platform::LinuxX86_64, &mut out) }?;
+        ({ export_records(&p, Platform::LinuxX86_64, &mut out) })?;
         let f = check::elf_x86_64(&out)?;
         assert_eq!(f.tls, Some((0, 16, 16)), "x86-64 PT_TLS must reserve 16-byte own+hosted ROOT slots aligned to 16");
     }
@@ -585,7 +585,7 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
 fn x86_64_planted_bugs_are_caught_by_elf_checker() -> crate::TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     let mut m = Emitted::new_in(alloc);
-    with alloc = alloc {
+    {
         m.is_x86_64 = true;
         m.code.extend_from_slice(&[0x31, 0xC0, 0xC3]); // xor eax, eax; ret
     }
@@ -595,29 +595,29 @@ fn x86_64_planted_bugs_are_caught_by_elf_checker() -> crate::TestResult {
 
     // Baseline clean x86-64 ELF passes.
     let mut clean = guard_bytes(CapVec::new());
-    with alloc = alloc { export_records(&prog, Platform::LinuxX86_64, &mut clean) }?;
+    ({ export_records(&prog, Platform::LinuxX86_64, &mut clean) })?;
     check::elf_x86_64(&clean)?;
 
     // Control 1: Wrong `e_machine`.
     let mut wrong_machine = guard_bytes(CapVec::new());
-    with alloc = alloc {
+    ({
         export_with_plant(&prog, Platform::LinuxX86_64, &mut wrong_machine, Plant::WrongElfMachine)
-    }?;
+    })?;
     assert!(check::elf_x86_64(&wrong_machine).is_err(), "WrongElfMachine must be caught by elf_x86_64");
     assert!(check::elf(&wrong_machine).is_err(), "WrongElfMachine with x86-64 PT_INTERP/relocs must fail check::elf");
 
     // Control 2: Wrong relocation architecture codes inside EM_X86_64.
     let mut wrong_reloc = guard_bytes(CapVec::new());
-    with alloc = alloc {
+    ({
         export_with_plant(&prog, Platform::LinuxX86_64, &mut wrong_reloc, Plant::WrongElfRelocArch)
-    }?;
+    })?;
     assert!(
         matches!(check::elf_x86_64(&wrong_reloc), Err(CheckError::Field { what: "a relocation's type", .. })),
         "WrongElfRelocArch must be caught by elf_x86_64"
     );
 
     // Control 3: Corrupted PT_INTERP path (swap `/lib64/ld-linux-x86-64.so.2` -> `/lib/ld-linux-aarch64.so.1`).
-    let mut bad_interp = guard_bytes(with alloc = alloc { CapVec::from_slice(&clean) });
+    let mut bad_interp = guard_bytes({ CapVec::from_slice(&clean) });
     let needle = b"/lib64/ld-linux-x86-64.so.2";
     let at = bad_interp.windows(needle.len()).position(|w| w == needle).ok_or("missing interpreter in clean x86-64 ELF")?;
     bad_interp[at..at + 6].copy_from_slice(b"/lib32");
@@ -631,7 +631,7 @@ fn x86_64_planted_bugs_are_caught_by_elf_checker() -> crate::TestResult {
     let bad_fs = [RecordFunction { symbol: sym("main"), record: read(arm_rec.as_slice())?, tier: Tier::Optimized }];
     let bad_prog = RecordsProgramIn { functions: &bad_fs, ..prog };
     let mut out = guard_bytes(CapVec::new());
-    assert!(matches!(with alloc = alloc { export_records(&bad_prog, Platform::LinuxX86_64, &mut out) }, Err(ExportError::Place(_))));
+    assert!(matches!({ export_records(&bad_prog, Platform::LinuxX86_64, &mut out) }, Err(ExportError::Place(_))));
     Ok(())
 }
 
@@ -664,7 +664,7 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
     let address = Addr56::new(text_at).ok_or("text address exceeds 56 bits")?;
     let bytes_len = usize::try_from(init_end - page)?;
     let d_off = usize::try_from(data_at - page)?;
-    let img = with alloc = alloc {
+    let img = {
         let mut bytes = CapVec::new();
         bytes.resize(bytes_len, 0u8);
         bytes[d_off..d_off + 48].copy_from_slice(&desc.to_bytes());
@@ -718,7 +718,7 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
     };
 
     let mut so = guard_bytes(CapVec::new());
-    let written = with alloc = alloc { native_so::write(&img, "libx64test.so", &mut so) };
+    let written = { native_so::write(&img, "libx64test.so", &mut so) };
     img.drop_with(alloc);
     assert_eq!(written, Ok(()));
     assert_eq!(u16::from_le_bytes([so[18], so[19]]), elf::EM_X86_64, "native .so must stamp EM_X86_64");
@@ -734,7 +734,7 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
     // Verify `.rela.dyn` contains x86-64 relocation codes (RELATIVE=8, GLOB_DAT=6, 64=1, TPOFF64=18).
     let shoff = usize::try_from(u64::from_le_bytes(so[40..48].try_into()?))?;
     let shnum = usize::from(u16::from_le_bytes([so[60], so[61]]));
-    let mut rel_types = LinearGuard::new(CapVec::new(), move |v: CapVec<u64>| with alloc = alloc { v.free() });
+    let mut rel_types = LinearGuard::new(CapVec::new(), move |v: CapVec<u64>| { v.free() });
     for s in 0..shnum {
         let h = shoff + s * 64;
         let kind = u32::from_le_bytes(so[h + 4..h + 8].try_into()?);
@@ -745,7 +745,7 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
             let mut cur = off;
             while cur < off + sz {
                 let info = u64::from_le_bytes(so[cur + 8..cur + 16].try_into()?);
-                with alloc = alloc {
+                {
                     rel_types.push(info & 0xFFFF_FFFF);
                 }
                 cur += 24;
@@ -762,7 +762,7 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
 fn icf_branches(code: &[u32], sites: &[(u32, Target)]) -> Result<RecordBytes<'static>, FormError> {
     let mut emitted = Emitted::new_in(blaze_own::testing::heap().alloc());
     code_of(&mut emitted, code);
-    with alloc = emitted.allocator() {
+    { let alloc = emitted.allocator();
         for &(at, target) in sites {
             let target = emitted.target(target);
             emitted.relocs.push(Reloc {
@@ -777,7 +777,7 @@ fn icf_thunk(code: &[u32], target: Target) -> Result<RecordBytes<'static>, FormE
     let mut emitted = Emitted::new_in(blaze_own::testing::heap().alloc());
     code_of(&mut emitted, code);
     let target = emitted.target(target);
-    with alloc = emitted.allocator() {
+    { let alloc = emitted.allocator();
         emitted.relocs.push(Reloc {
             at: 0, in_relro: false, kind: RelocKind::Page21, target, addend: 0,
         });
@@ -856,16 +856,16 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
         let mut by_target = [0, 1, 2, 3];
         by_target.sort_unstable_by_key(|&i| data[idx(i)].target);
         let runner = ThreadExportRunner::new_forced(2 + tape.index(3, "export worker count"));
-        with alloc = alloc {
+        {
             let dedup = LinearGuard::new(
                 icf::dedup_readonly_data(&data, &by_target, &[false; 4], &[false; 4], &[]).map_err(ExportError::from)?,
-                move |v| with alloc = alloc { v.free() },
+                move |v| { v.free() },
             );
             let plan = LinearGuard::new(
                 icf::fold_records_fixed_point_par(
                     &members, &order, &by_symbol, &data, &by_target, Some(&dedup), &[], false, &runner, NoPlant,
                 )?,
-                move |v| with alloc = alloc { v.free() },
+                move |v| { v.free() },
             );
             assert_eq!(icf::verify_icf_soundness(
                 &members, &order, &by_symbol, &data, &by_target, Some(&dedup), plan.rep.as_slice(),
@@ -881,7 +881,7 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
 
             let pinned_dedup = LinearGuard::new(
                 icf::dedup_readonly_data(&data, &by_target, &[false; 4], &[false; 4], &[r_b.symbol]).map_err(ExportError::from)?,
-                move |v| with alloc = alloc { v.free() },
+                move |v| { v.free() },
             );
             assert_ne!(pinned_dedup.rep[0], pinned_dedup.rep[1]);
             let pinned_plan = LinearGuard::new(
@@ -889,7 +889,7 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
                     &members, &order, &by_symbol, &data, &by_target, Some(&pinned_dedup),
                     &[sym("leaf_b")], false, &runner, NoPlant,
                 )?,
-                move |v| with alloc = alloc { v.free() },
+                move |v| { v.free() },
             );
             assert_eq!(pinned_plan.rep[2], 2);
             assert_ne!(pinned_plan.rep[1], pinned_plan.rep[2]);
@@ -899,14 +899,14 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
                 icf::fold_records_fixed_point_par(
                     &members, &[5, 6], &by_symbol, &[], &[], None, &[], false, &SequentialExportRunner, NoPlant,
                 )?,
-                move |v| with alloc = alloc { v.free() },
+                move |v| { v.free() },
             );
             assert_eq!(recursive_only.rep.as_slice(), &[0, 0]);
             assert_eq!(recursive_only.stats.icf_rounds, 1);
 
             let laid = LinearGuard::new(
                 lay_out(&members, &data, sym("main"), None, macho::plan(), 0, alloc)?,
-                move |v| with alloc = alloc { v.free() },
+                move |v| { v.free() },
             );
             let data_at = |target| laid.placed_data.iter().find(|p| p.target == target).map(|p| p.at).ok_or("missing placed data");
             let folded_data = data_at(r_a)?;
@@ -921,9 +921,9 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
         );
         let mut seq = guard_bytes(CapVec::new());
         let mut par = guard_bytes(CapVec::new());
-        let exported = with alloc = alloc { export_records(&program, Platform::MacosArm64, &mut seq) }?;
+        let exported = { export_records(&program, Platform::MacosArm64, &mut seq) }?;
         let (parallel, _) =
-            with alloc = alloc { export_records_par(&program, Platform::MacosArm64, &mut par, &runner) }?;
+            { export_records_par(&program, Platform::MacosArm64, &mut par, &runner) }?;
         assert!(exported.icf_merged_fns >= 3);
         assert!(exported.rodata_deduped_bytes > 0);
         assert!(exported.icf_param_merged_fns > 0);
@@ -940,7 +940,7 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
         );
         let mut permuted = guard_bytes(CapVec::new());
         let (permuted_export, _) =
-            with alloc = alloc { export_records_par(&permuted_program, Platform::MacosArm64, &mut permuted, &runner) }?;
+            { export_records_par(&permuted_program, Platform::MacosArm64, &mut permuted, &runner) }?;
         assert_eq!(exported, permuted_export);
         assert_eq!(seq.as_slice(), permuted.as_slice());
         Ok(())
@@ -969,12 +969,12 @@ fn the_oracle_catches_merge_non_identical_icf() {
         let order = [0, 1, 2, 3];
         let mut by_symbol = order;
         by_symbol.sort_unstable_by_key(|&i| members[idx(i)].symbol);
-        with alloc = alloc {
+        {
             let clean = LinearGuard::new(
                 icf::fold_records_fixed_point_par(
                     &members, &order, &by_symbol, &[], &[], None, &[], false, &SequentialExportRunner, NoPlant,
                 )?,
-                move |v| with alloc = alloc { v.free() },
+                move |v| { v.free() },
             );
             let verify = |plan: &icf::IcfPlan| {
                 icf::verify_icf_soundness(
@@ -989,7 +989,7 @@ fn the_oracle_catches_merge_non_identical_icf() {
                     &members, &order, &by_symbol, &[], &[], None, &[], false, &SequentialExportRunner,
                     Plant::MergeNonIdenticalIcf,
                 )?,
-                move |v| with alloc = alloc { v.free() },
+                move |v| { v.free() },
             );
             assert_eq!(planted.rep.as_slice(), &[0, 0, 2, 3]);
             assert_eq!(verify(&planted), Err(icf::VerifyError::InvalidFold { canonical: 0, member: 1 }));

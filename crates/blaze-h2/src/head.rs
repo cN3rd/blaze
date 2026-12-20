@@ -80,7 +80,7 @@ impl<'a> Fields<'a> {
         let end = boundary.checked_add(value.len()).ok_or_else(overflow)?;
         let name_end = crate::wire_len("HTTP/2 field name end", boundary)?;
         let value_end = crate::wire_len("HTTP/2 field value end", end)?;
-        with alloc = self.bytes.alloc() {
+        { let alloc = self.bytes.alloc();
             self.bytes.vec_mut().try_reserve(additional)?;
             self.spans.vec_mut().try_reserve(1)?;
             self.bytes.vec_mut().try_extend_from_slice(name)?;

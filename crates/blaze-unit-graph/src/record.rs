@@ -566,7 +566,7 @@ pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'
                     return r.refuse("unknown target flags");
                 }
                 let nr = r.count(4)?;
-                with alloc = alloc {
+                {
                     req_scratch.values_mut().try_reserve(nr).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
                     for _ in 0..nr {
                         let required = r.str_ref()?;
@@ -600,7 +600,7 @@ pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'
             true
         } else {
             feat_scratch.clear();
-            with alloc = alloc {
+            {
                 feat_scratch.values_mut().try_reserve(nf).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
                 for _ in 0..nf {
                     feat_scratch.push(r.str_ref()?);
@@ -791,7 +791,7 @@ impl From<core::num::TryFromIntError> for NotItsCfg {
 
 impl Writer<'_> {
     fn bytes(&mut self, bytes: &[u8]) -> Result<(), NotItsCfg> {
-        with alloc = self.0.alloc() {
+        { let alloc = self.0.alloc();
             self.0.values_mut().try_extend_from_slice(bytes)?;
             Ok(())
         }

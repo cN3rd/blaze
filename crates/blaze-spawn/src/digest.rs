@@ -91,9 +91,9 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut scratch = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
         let files: [(&[u8], &[u8]); 2] = [(b"a.rs", b"fn a() {}"), (b"src/b.rs", b"")];
-        let got = with alloc = alloc { tree_digest(files, &mut scratch) }.unwrap();
+        let got = { tree_digest(files, &mut scratch) }.unwrap();
         let mut want = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
-        with alloc = alloc {
+        {
             for (path, bytes) in files {
                 let len = u32::try_from(path.len()).expect("fixture path length fits in u32");
                 want.extend_from_slice(&len.to_le_bytes());
@@ -109,7 +109,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut scratch = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
         let files: [(&[u8], &[u8]); 2] = [(b"b", b""), (b"a", b"")];
-        let result = with alloc = alloc { tree_digest(files, &mut scratch) };
+        let result = { tree_digest(files, &mut scratch) };
         assert_eq!(result, Err(TreeError::Unsorted { at: 1 }));
     }
 

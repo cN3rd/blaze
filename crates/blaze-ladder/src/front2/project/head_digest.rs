@@ -279,7 +279,7 @@ pub fn want_digest_in<'n, N: crate::front2::source::NamesSource<'n>>(names: N, k
         let origin = |key| opaque_origin(names, keys, store, key);
         let digest = head_record::reader_digest_with_origins(head, store.tys.view(), alloc, &origin)
             .map_err(|error| HeadDigestError::Record { want, at, error })?;
-        with alloc = alloc {
+        {
             digests.push(digest);
         }
     }
@@ -352,7 +352,7 @@ pub fn import_with_opaque_origins<'n, 'a, N: NamesSource<'n>>(
     text_of: &mut dyn FnMut(HeadAt) -> Option<&'n str>, alloc: Alloc<'static>, out: Alloc<'a>,
 ) -> Result<Covariant<'a, Vec<(HeadAt, Head<'n>)>>, FreezeError> {
     let boxed = import_with_opaque_origins_boxed(names, keys, store, frozen, text_of, alloc, out)?;
-    with alloc = out {
+    { let alloc = out;
         let mut heads = Covariant::new(Vec::with_capacity(boxed.len()), out);
         for (at, head) in boxed.into_items() {
             heads.push((at, blaze_own::Box::into_inner(head)));
@@ -407,7 +407,7 @@ pub fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
             &mut |s| store.locals.keep_text(s),
             verify_text,
             &mut |key, origin| {
-                with alloc = out {
+                { let alloc = out;
                     origins.push((key, origin, false));
                 }
                 Ok(())
@@ -420,7 +420,7 @@ pub fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
                 if preds.is_none() {
                     return Err(rec(HeadRecordError::MissingOpaqueRow { key: *key, origin: Box::new(origin) }));
                 }
-                with alloc = out {
+                { let alloc = out;
                     origins.push((*key, origin, true));
                 }
             }
@@ -430,7 +430,7 @@ pub fn import_with_opaque_origins_boxed_verified<'n, 'a, N: NamesSource<'n>>(
                 | Head::Impl { .. } | Head::Alias { .. } | Head::AliasRefused { .. }
                 | Head::FnRefused { .. } | Head::TraitAlias { .. }) => {}
         }
-        with alloc = out { heads.push((entry.at, head)); }
+        { let alloc = out; heads.push((entry.at, head)); }
     }
     verify_opaque_origins(names, keys, store, want, &mut origins)?;
     Ok(heads)
@@ -517,10 +517,10 @@ fn verify_opaque_origins<'n, N: NamesSource<'n>>(
 /// A trait's associated types' item bounds (filed in `Store::preds` under each type's key) are
 /// no head of their own kind yet (`HeadAt`), so not listed.
 pub fn want_heads<'a>(store: &crate::front2::heads::Store<'_>, want: Want, alloc: Alloc<'a>) -> Covariant<'a, Vec<HeadAt>> {
-    with alloc = alloc {
+    {
         let mut out = Covariant::new(Vec::new(), alloc);
         // The owner keys are sorted (singletons or the sorted trait members below).
-        let opaques_of = |owners: &[ItemKey], out: &mut Vec<HeadAt>| with alloc = alloc {
+        let opaques_of = |owners: &[ItemKey], out: &mut Vec<HeadAt>| {
             let mut found = Covariant::new(Vec::new(), alloc);
             found.extend_from_iter(store.opaques.iter().filter(|(_, (owner, _))| owners.binary_search(owner).is_ok()).map(|(k, _)| *k));
             found.sort_unstable();

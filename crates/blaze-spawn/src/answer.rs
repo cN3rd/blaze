@@ -297,7 +297,7 @@ impl SpawnAnswer {
         );
         answer.stdout.try_extend_from_slice(stdout).map_err(Malformed::Allocation)?;
         answer.stderr.try_extend_from_slice(stderr).map_err(Malformed::Allocation)?;
-        take.record_list(&mut answer.written, |take| with alloc = alloc {
+        take.record_list(&mut answer.written, |take| {
             let path = take.str("written")?;
             let bytes = match take.u8()? {
                 0 => None,
@@ -314,7 +314,7 @@ impl SpawnAnswer {
             };
             Ok(Written { path: LinearGuard::dismiss(path), bytes })
         })?;
-        take.record_list(&mut answer.seen, |take| with alloc = alloc {
+        take.record_list(&mut answer.seen, |take| {
             let kind = take.u8()?;
             let path = take.str("seen")?;
             match kind {

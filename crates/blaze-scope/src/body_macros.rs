@@ -127,8 +127,8 @@ impl<'d, 'p: 'd> Scoped<'d, 'p> {
     where
         'd: 'a,
     {
-        let mut segments = LinearGuard::new(Vec::new(), move |v: Vec<&str>| with alloc = alloc { v.free() });
-        with alloc = alloc {
+        let mut segments = LinearGuard::new(Vec::new(), move |v: Vec<&str>| { v.free() });
+        {
             segments.extend_from_iter(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
         }
         let absolute = path.trim_start().starts_with(':');

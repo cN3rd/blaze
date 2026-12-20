@@ -898,7 +898,7 @@ impl<'id, C: Columns + Copy> CapCopyRows<'id, C> for crate::cap::Soa<C> {
     #[inline]
     fn from_elem_in<A: Allocator>(alloc: &BrandedAlloc<'id, A>, row: C, len: usize) -> Self {
         let erased = Erased::new(alloc.alloc());
-        with alloc = erased.handle() { Self::from_elem(row, len) }
+        { let alloc = erased.handle(); Self::from_elem(row, len) }
     }
 
     #[inline]
@@ -908,7 +908,7 @@ impl<'id, C: Columns + Copy> CapCopyRows<'id, C> for crate::cap::Soa<C> {
         len: usize,
     ) -> Result<Self, AllocFailure> {
         let erased = Erased::new(alloc.alloc());
-        with alloc = erased.handle() { Self::try_from_elem(row, len) }
+        { let alloc = erased.handle(); Self::try_from_elem(row, len) }
     }
 
     #[track_caller]
@@ -920,7 +920,7 @@ impl<'id, C: Columns + Copy> CapCopyRows<'id, C> for crate::cap::Soa<C> {
         row: C,
     ) {
         let erased = Erased::new(alloc.alloc());
-        with alloc = erased.handle() { self.resize(new_len, row); }
+        { let alloc = erased.handle(); self.resize(new_len, row); }
     }
 
     #[inline]
@@ -931,6 +931,6 @@ impl<'id, C: Columns + Copy> CapCopyRows<'id, C> for crate::cap::Soa<C> {
         row: C,
     ) -> Result<(), AllocFailure> {
         let erased = Erased::new(alloc.alloc());
-        with alloc = erased.handle() { self.try_resize(new_len, row) }
+        { let alloc = erased.handle(); self.try_resize(new_len, row) }
     }
 }

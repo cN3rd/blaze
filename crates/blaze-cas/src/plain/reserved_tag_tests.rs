@@ -85,7 +85,7 @@ fn fold(w: &mut World<'_>, puts: &[u32]) -> Result<bool, String> {
 /// One history with the look-alike filed under `tag`.
 fn history(tag: Tag, root: &Frame) -> Result<Walk, String> {
     let mut w = World { sim: Sim::new(67, Faults::default()), next: 0, plant: Plant::None, root };
-    with alloc = Alloc::of(root) {
+    { let alloc = Alloc::of(root);
         let payload = targets_as_keys();
         let mut puts = Vec::new();
         puts.extend_from_iter(core::iter::once(OWNER).chain(TARGETS).chain(DEAD));
@@ -163,7 +163,7 @@ fn the_oracle_catches_an_expansion_under_the_index_tag() {
 #[test]
 fn the_walk_follows_exactly_what_the_registry_calls_an_index() {
     let root = test_root();
-    with alloc = Alloc::of(&root) {
+    { let alloc = Alloc::of(&root);
         let mut wrong = Vec::new();
         for tag in ReservedTag::ALL.iter().map(|it| it.tag()).chain(core::iter::once(Tag(1))) {
             let walk = history(tag, &root).unwrap_or_else(|why| panic!("the history of tag {}: {why}", tag.0));
@@ -184,7 +184,7 @@ fn the_walk_follows_exactly_what_the_registry_calls_an_index() {
 fn every_reserved_tag_round_trips_through_the_store() {
     let root = test_root();
     let mut w = World { sim: Sim::new(71, Faults::default()), next: 0, plant: Plant::None, root: &root };
-    with alloc = Alloc::of(&root) {
+    { let alloc = Alloc::of(&root);
         let mut tagged = Vec::with_capacity(ReservedTag::ALL.len());
         for (at, it) in ReservedTag::ALL.iter().enumerate() {
             tagged.push((40_000 + must_ok(u32::try_from(at), "reserved tag index fits u32"), *it));

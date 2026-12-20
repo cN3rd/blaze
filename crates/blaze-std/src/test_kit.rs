@@ -171,11 +171,11 @@ impl<T> List<T> {
     }
 
     pub fn with_capacity(capacity: usize) -> List<T> {
-        with alloc = arena().alloc() { List(VecDeque::with_capacity(capacity)) }
+        { let alloc = arena().alloc(); List(VecDeque::with_capacity(capacity)) }
     }
 
     pub fn push(&mut self, value: T) {
-        with alloc = arena().alloc() { self.0.push_back(value) }
+        { let alloc = arena().alloc(); self.0.push_back(value) }
     }
 
     pub fn extend_from_slice(&mut self, items: &[T])
@@ -236,7 +236,7 @@ impl<T> FromIterator<T> for List<T> {
 
 impl<T> Extend<T> for List<T> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, items: I) {
-        with alloc = arena().alloc() { self.0.extend(items) }
+        { let alloc = arena().alloc(); self.0.extend(items) }
     }
 }
 
@@ -397,15 +397,15 @@ impl Text {
     }
 
     pub fn with_capacity(bytes: usize) -> Text {
-        with alloc = arena().alloc() { Text(String::with_capacity(bytes)) }
+        { let alloc = arena().alloc(); Text(String::with_capacity(bytes)) }
     }
 
     pub fn push_str(&mut self, text: &str) {
-        with alloc = arena().alloc() { self.0.push_str(text) }
+        { let alloc = arena().alloc(); self.0.push_str(text) }
     }
 
     pub fn push(&mut self, char: char) {
-        with alloc = arena().alloc() { self.0.push(char) }
+        { let alloc = arena().alloc(); self.0.push(char) }
     }
 
     pub fn as_str(&self) -> &str {
@@ -440,7 +440,7 @@ impl Borrow<str> for Text {
 
 impl From<&str> for Text {
     fn from(text: &str) -> Text {
-        with alloc = arena().alloc() { Text(String::from_str(text)) }
+        { let alloc = arena().alloc(); Text(String::from_str(text)) }
     }
 }
 

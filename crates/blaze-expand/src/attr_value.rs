@@ -97,7 +97,7 @@ pub fn attr_literal<'a>(expr: &str, edition: Edition, bump: Bump<'a>) -> Result<
     // All nested calls share one parser word table for the original stream.
     let mut words = None;
     let mut work = guard(Vec::<Piece>::new(), alloc);
-    with alloc = alloc {
+    {
         let root = Piece { start: 0, end: stream.len(), depth: 0, top: true };
         read_piece(&stream, root, &mut value, &mut work.0, &mut words, bump)?;
         while let Some(piece) = work.0.pop() {

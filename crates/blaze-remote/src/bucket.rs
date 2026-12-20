@@ -41,7 +41,7 @@ impl<'a, T> Payload<'a, T> {
     where
         T: Clone,
     {
-        let data = with alloc = alloc { cap::Vec::try_from_slice(items)? };
+        let data = { cap::Vec::try_from_slice(items)? };
         Ok(Self::seal(data, alloc))
     }
 
@@ -57,7 +57,7 @@ impl<'a> Payload<'a, u8> {
     }
 
     pub(crate) fn try_extend_from_slice(&mut self, bytes: &[u8]) -> Result<(), AllocFailure> {
-        with alloc = self.alloc { self.data.try_extend_from_slice(bytes) }
+        { let alloc = self.alloc; self.data.try_extend_from_slice(bytes) }
     }
 }
 
@@ -208,7 +208,7 @@ impl<'a, T> Messages<'a, T> {
     pub fn push(&mut self, item: T) {
         self.delivered = self.delivered.saturating_add(1);
         if self.failure.is_none() {
-            let result = with alloc = self.alloc { self.pending.try_push_back(item) };
+            let result = { let alloc = self.alloc; self.pending.try_push_back(item) };
             if let Err(refused) = result {
                 self.failure = Some(refused.why);
             }

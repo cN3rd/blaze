@@ -79,7 +79,7 @@ impl DropWith<Alloc<'_>> for RequestId {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'_>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -167,7 +167,7 @@ impl DropWith<Alloc<'_>> for Step<'_> {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'_>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 

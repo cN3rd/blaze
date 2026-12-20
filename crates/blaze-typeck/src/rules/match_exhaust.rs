@@ -718,7 +718,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(false);
         }
         let mut covered = crate::scratch_vec::<bool>(self.alloc);
-        with alloc = self.alloc { covered.try_resize(variants, false) }.map_err(table_alloc)?;
+        ({ let alloc = self.alloc; covered.try_resize(variants, false) }).map_err(table_alloc)?;
         'arm: for row in norm {
             let pat = match row.first() {
                 Some(&Cell::Pat(pat)) => pat,
@@ -761,10 +761,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn arms_contain_regex(&self, arms: &[Arm]) -> Result<bool, Stop> {
         let limit = self.body.pats.len().saturating_add(1);
         let mut stack = crate::scratch_vec::<PatId>(self.alloc);
-        with alloc = self.alloc { stack.try_reserve(16) }.map_err(table_alloc)?;
+        ({ let alloc = self.alloc; stack.try_reserve(16) }).map_err(table_alloc)?;
         for arm in arms {
             stack.clear();
-            with alloc = self.alloc { stack.try_push(arm.pat) }.map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; stack.try_push(arm.pat) }).map_err(|r| table_alloc(r.why))?;
             let mut steps = 0usize;
             while let Some(pid) = stack.pop() {
                 steps += 1;
@@ -774,14 +774,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 match self.body.pat(pid)? {
                     Pat::Regex { .. } => return Ok(true),
                     Pat::Bind { sub: Some(s), .. } | Pat::Ref { inner: s, .. } => {
-                        with alloc = self.alloc { stack.try_push(s) }.map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; stack.try_push(s) }).map_err(|r| table_alloc(r.why))?;
                     }
                     Pat::Or { alts } => {
                         let list = self.body.pat_list(alts)?;
                         if list.len().saturating_add(stack.len()) > MAX_STEPS - steps {
                             return Err(CheckError::Limit(Limit::Steps).into());
                         }
-                        with alloc = self.alloc { stack.try_extend_from_slice(list) }.map_err(table_alloc)?;
+                        ({ let alloc = self.alloc; stack.try_extend_from_slice(list) }).map_err(table_alloc)?;
                     }
                     Pat::Missing
                     | Pat::Wild
@@ -815,12 +815,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     ) -> Result<(), Stop> {
         let limit = self.body.pats.len().saturating_add(1);
         let mut regex_arms = crate::scratch_vec::<RegexArm<'_>>(self.alloc);
-        with alloc = self.alloc { regex_arms.try_reserve(arms.len()) }.map_err(table_alloc)?;
+        ({ let alloc = self.alloc; regex_arms.try_reserve(arms.len()) }).map_err(table_alloc)?;
         let mut regex_pats = crate::scratch_vec::<PatId>(self.alloc);
-        with alloc = self.alloc { regex_pats.try_reserve(arms.len()) }.map_err(table_alloc)?;
+        ({ let alloc = self.alloc; regex_pats.try_reserve(arms.len()) }).map_err(table_alloc)?;
         let mut has_wildcard = false;
         let mut work = crate::scratch_vec::<PatId>(self.alloc);
-        with alloc = self.alloc { work.try_reserve(16) }.map_err(table_alloc)?;
+        ({ let alloc = self.alloc; work.try_reserve(16) }).map_err(table_alloc)?;
 
         for arm in arms {
             if has_wildcard {
@@ -831,7 +831,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 continue;
             }
             work.clear();
-            with alloc = self.alloc { work.try_push(arm.pat) }.map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; work.try_push(arm.pat) }).map_err(|r| table_alloc(r.why))?;
             let mut steps = 0usize;
             while let Some(pid) = work.pop() {
                 steps += 1;
@@ -843,7 +843,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         has_wildcard |= scratch.is_catch_all(pid, pat);
                     }
                     Pat::Bind { sub: Some(inner), .. } | Pat::Ref { inner, .. } => {
-                        with alloc = self.alloc { work.try_push(inner) }.map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; work.try_push(inner) }).map_err(|r| table_alloc(r.why))?;
                     }
                     Pat::Or { alts } => {
                         let list = self.body.pat_list(alts)?;
@@ -851,7 +851,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             return Err(CheckError::Limit(Limit::Steps).into());
                         }
                         for &alt in list.iter().rev() {
-                            with alloc = self.alloc { work.try_push(alt) }.map_err(|r| table_alloc(r.why))?;
+                            ({ let alloc = self.alloc; work.try_push(alt) }).map_err(|r| table_alloc(r.why))?;
                         }
                     }
                     Pat::Regex { first, len } => {
@@ -859,8 +859,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             return Err(CheckError::Limit(Limit::Steps).into());
                         }
                         let pattern = self.body.regex_text_at(first, len)?;
-                        with alloc = self.alloc { regex_arms.try_push(RegexArm { pattern }) }.map_err(|r| table_alloc(r.why))?;
-                        with alloc = self.alloc { regex_pats.try_push(pid) }.map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; regex_arms.try_push(RegexArm { pattern }) }).map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; regex_pats.try_push(pid) }).map_err(|r| table_alloc(r.why))?;
                     }
                     Pat::Missing
                     | Pat::Tuple { .. }
@@ -2047,7 +2047,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
             };
             if let RankedRange::Closed(lo, hi) = range {
-                with alloc = self.alloc { intervals.try_push((lo, hi, row)) }.map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; intervals.try_push((lo, hi, row)) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         if !domain.covered(intervals.as_mut_slice()) {
@@ -2061,9 +2061,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // Dense ranks skip the surrogate gap. Coverage guarantees a cut at zero.
         let mut cuts = crate::scratch_vec::<u128>(self.alloc);
         for &(lo, hi, _) in intervals.iter() {
-            with alloc = self.alloc { cuts.try_push(lo) }.map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; cuts.try_push(lo) }).map_err(|r| table_alloc(r.why))?;
             if hi < domain.last {
-                with alloc = self.alloc { cuts.try_push(hi.saturating_add(1)) }.map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; cuts.try_push(hi.saturating_add(1)) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         cuts.sort_unstable();
@@ -2667,10 +2667,10 @@ mod tests {
                 };
                 let tuple = b.tuple_pat(&[range, tail]);
                 let pat = b.bind_typed_sub("pair", ty, Some(tuple));
-                with alloc = alloc { patterns.try_push(pat) }.map_err(|r| super::table_alloc(r.why))?;
+                ({ patterns.try_push(pat) }).map_err(|r| super::table_alloc(r.why))?;
             }
             let rest = b.bind("rest");
-            with alloc = alloc { patterns.try_push(rest) }.map_err(|r| super::table_alloc(r.why))?;
+            ({ patterns.try_push(rest) }).map_err(|r| super::table_alloc(r.why))?;
             let checked = check_match_record(fx, union, b, &patterns, &[])?;
             assert!(checked.diags.is_empty(), "{lower_flags:?}: {:?}", checked.diags);
             let residual = present(checked.local_ty.get(rest.ix()).copied());

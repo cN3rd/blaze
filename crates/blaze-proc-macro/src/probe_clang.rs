@@ -1413,13 +1413,13 @@ impl HermeticClangProbe {
         let verified = self.ensure_verified(bound, &clock, probe_began, alloc)?;
 
         let (stage_cx, _) = self.make_cx(bound, &clock, probe_began, "before staging", alloc)?;
-        let (dir_name, task_rel, task_dir) = with alloc = alloc {
+        let (dir_name, task_rel, task_dir) = {
             make_unique_task_dir(&work_root, &clock, &stage_cx)
         }?;
         let task_real = format_scratch(alloc, format_args!("{}/{}", self.work_root.as_str(), dir_name.0.as_str()));
         let guard = TaskDirGuard { io: &self.io, work_root: &work_root, task_rel, cleaned: false };
 
-        let run_res = with alloc = alloc {
+        let run_res = {
             self.run_in_task_dir(
                 bound,
                 probe,
@@ -1916,14 +1916,14 @@ mod tests {
                     } else {
                         panic!("unknown source sha {sha_hex}");
                     };
-                    let rel = with alloc = alloc {
+                    let rel = {
                         super::placeholder_filename(s).0.as_str().to_owned()
                     };
                     let sha = blaze_sha256::digest(bytes);
                     spawned_args.push(format!("{out_dir}/{rel}"));
                     file_map.push((rel, sha, bytes));
                 } else if s.starts_with(c_tasks_probe::OUTPUT) {
-                    with alloc = alloc {
+                    {
                         let rel = super::placeholder_filename(s);
                         spawned_args.push(format!("{out_dir}/{}", rel.0.as_str()));
                     }
@@ -1975,7 +1975,7 @@ mod tests {
 
             let empty_sdk = blaze_build_script::facts::sdk_id_digest("");
             let aid = answerer.id(alloc).required("answerer id");
-            let subject = with alloc = alloc { cc_probe_subject(&aid, &pin.sha256, &empty_sdk, &resolved.key) };
+            let subject = { cc_probe_subject(&aid, &pin.sha256, &empty_sdk, &resolved.key) };
             assert_eq!(
                 parse_cc_probe_subject(subject.as_str()),
                 Some(CcProbeSubject { answerer: aid, clang: pin.sha256, sdk: empty_sdk, key: resolved.key })
@@ -2065,7 +2065,7 @@ mod tests {
     #[test]
     fn selective_c_probe_invalidation_and_active_identity_checks() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc { selective_c_probe_invalidation_and_active_identity_checks_inner(); }
+        { selective_c_probe_invalidation_and_active_identity_checks_inner(); }
     }
 
     fn selective_c_probe_invalidation_and_active_identity_checks_inner(alloc: blaze_own::Alloc<'_>) {
@@ -2876,7 +2876,7 @@ mod tests {
                 ReaperCore::new(MAX_WORKERS, MAX_PENDING, plant, blaze_own::testing::heap().shared());
             // Active simulated workers: `(item_id, permanently_wedged)`.
             let alloc = blaze_own::testing::heap().alloc();
-            let mut workers = with alloc = alloc { crate::guarded::Scratch::new() };
+            let mut workers = { crate::guarded::Scratch::new() };
             let mut reaped = 0usize;
             let mut stuck_total = 0usize;
             let mut retired = 0usize;
@@ -2893,7 +2893,7 @@ mod tests {
                         if fail_spawn {
                             core.on_spawn_failed(first);
                         } else {
-                            with alloc = alloc {
+                            {
                                 workers.push(first);
                                 while let Some(extra) = core.take_spawnable() {
                                     workers.push(extra);
@@ -2961,7 +2961,7 @@ mod tests {
             // Recover any items queued during earlier transient spawn failures once OS thread
             // spawn succeeds again (`take_spawnable`).
             while let Some(item) = core.take_spawnable() {
-                with alloc = alloc {
+                {
                     workers.push(item);
                 }
             }
@@ -3675,7 +3675,7 @@ mod tests {
             clang_sha256: [1u8; 32],
         };
         let key = c_tasks_probe::ProbeKey(ContentId::of("test", b"k"));
-        let subj = with alloc = alloc {
+        let subj = {
             blaze_build_script::facts::cc_probe_subject(&ContentId::of("test", b"a"), &[1u8; 32], &[0u8; 32], &key)
         };
         let err = crate::fact_pins::fact_now_with_probes(subj.as_str(), None, Some(&probes), alloc)
@@ -4085,7 +4085,7 @@ mod tests {
             let shared = blaze_own::testing::heap().shared();
             // InodeRecord owns shared byte buffers. Copy only at the record boundary.
             // Span > 1 KiB (multiple simulated disk sectors) so unsynced/direct writes tear on power cuts.
-            let needed = with alloc = shared.local() {
+            let needed = { let alloc = shared.local();
                 let mut bytes = crate::guarded::Scratch::new();
                 for j in 0..48usize {
                     let s = std::format!("libprobe_sim_{idx}_{j:02}.so.1\0");
@@ -4236,7 +4236,7 @@ mod tests {
                     ctime_nsec: 1,
                 };
                 let shared = blaze_own::testing::heap().shared();
-                let needed = with alloc = shared.local() {
+                let needed = { let alloc = shared.local();
                     let mut bytes = crate::guarded::Scratch::new();
                     for j in 0..32u32 {
                         let s = std::format!("libsim_{idx}_{j:02}.so.1\0");

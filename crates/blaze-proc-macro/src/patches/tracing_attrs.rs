@@ -125,7 +125,7 @@ fn parse_fields<'a>(
 ) -> Result<GuardedVec<'a, Field>, Declined> {
     let alloc = stream.allocator();
     let syntax = SyntaxExtents::new(stream, alloc);
-    let mut fields = with alloc = alloc { GuardedVec::<Field>::empty() };
+    let mut fields = { GuardedVec::<Field>::empty() };
     while at < end {
         let shorthand = field_mode(stream, &mut at);
         let start = at;
@@ -184,7 +184,7 @@ fn parse_args<'a>(args: Option<&TokenStream<'a>>, path: &str) -> Result<Instrume
         match key {
             "skip" if options.skip.is_none() && !options.skip_all => {
                 let close = paren(stream, at, end)?;
-                let mut skip = with alloc = stream.allocator() { GuardedVec::empty() };
+                let mut skip = { let alloc = stream.allocator(); GuardedVec::empty() };
                 at += 1;
                 while at < close {
                     if !is_any_ident(stream, at) {
@@ -280,7 +280,7 @@ fn records_value(stream: &TokenStream<'_>, mut at: usize, end: usize, patch: u32
 fn parameter_fields<'a>(
     stream: &TokenStream<'a>, mut at: usize, end: usize, skip_all: bool, patch: u32,
 ) -> Result<GuardedVec<'a, Field>, Declined> {
-    let mut fields = with alloc = stream.allocator() { GuardedVec::empty() };
+    let mut fields = { let alloc = stream.allocator(); GuardedVec::empty() };
     while at < end {
         let next = find_top_level(stream, at, end, &[',']);
         let mut name = at;

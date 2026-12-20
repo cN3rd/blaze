@@ -54,7 +54,7 @@ impl crate::PortableTys<'_> {
         let alloc = self.alloc();
         let mut members = crate::scratch_vec(alloc);
         let mut push = |member| {
-            with alloc = alloc { members.try_push(member) }.map_err(|r| crate::error::table_alloc(r.why))
+            ({ members.try_push(member) }).map_err(|r| crate::error::table_alloc(r.why))
         };
         let mut position = 0;
         for literal in view.union_literal_members(ty)? {
@@ -95,7 +95,7 @@ impl crate::PTys<'_> {
         for &member in self.list(members)? {
             let ty = lower(cx, member)?;
             if ty != Ty::NEVER {
-                with alloc = alloc { raw.try_push(substitute(ty)) }.map_err(|r| crate::error::table_alloc(r.why))?;
+                ({ raw.try_push(substitute(ty)) }).map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }
         let union = UnionTy::from_members(cx, &raw, alloc)?;
@@ -321,7 +321,7 @@ pub fn check_union_match_arms<'a>(
     let scratch = cx.tys.allocator();
 
     let mut raw_arms = crate::scratch_vec::<MatchArm>(scratch);
-    with alloc = scratch { raw_arms.try_extend_from_iter(arms.iter().map(|input| input.arm)) }
+    ({ let alloc = scratch; raw_arms.try_extend_from_iter(arms.iter().map(|input| input.arm)) })
         .map_err(|cause| UnionTryError::Allocation(cause.into()))?;
     let exhaustiveness = check_match_exhaustiveness(cx, scrutinee, &raw_arms, alloc)?;
 
@@ -589,7 +589,7 @@ mod tests {
             UnionMatchArmInput { pat: PatId(1), arm: MatchArm::member(parse_err) },
             UnionMatchArmInput { pat: PatId(2), arm: MatchArm::catch_all() },
         ];
-        let result = with alloc = alloc { check_union_match_arms(&mut cx, &u3, &arms) };
+        let result = { check_union_match_arms(&mut cx, &u3, &arms) };
         let Ok(dec) = result else {
             panic!("expected exhaustive narrowing to succeed");
         };
@@ -621,7 +621,7 @@ mod tests {
             UnionMatchArmInput { pat: PatId(10), arm: MatchArm::member(io_err) },
             UnionMatchArmInput { pat: PatId(11), arm: MatchArm::catch_all() },
         ];
-        let result = with alloc = alloc { check_union_match_arms(&mut cx, &u3, &arms_forward) };
+        let result = { check_union_match_arms(&mut cx, &u3, &arms_forward) };
         let Ok(fwd_dec) = result else {
             panic!("expected residual narrowing to succeed");
         };
@@ -653,7 +653,7 @@ mod tests {
             UnionMatchArmInput { pat: PatId(20), arm: MatchArm::guarded_member(io_err) },
             UnionMatchArmInput { pat: PatId(21), arm: MatchArm::member(parse_err) },
         ];
-        let result = with alloc = alloc { check_union_match_arms(&mut cx, &u3, &arms_incomplete) };
+        let result = { check_union_match_arms(&mut cx, &u3, &arms_incomplete) };
         let Ok(inc_dec) = result else {
             panic!("expected non-exhaustive analysis result");
         };

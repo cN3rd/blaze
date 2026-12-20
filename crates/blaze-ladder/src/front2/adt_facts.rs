@@ -146,7 +146,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         let at = self.fields.len();
         let refused = (self.rows.len() >= MOST_ADTS).then_some(AdtFactsRefusal::TooMany);
         h.tag(u8::from(refused.is_some()));
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.rows.push(InRow { key, lang, lifetimes, generics, declared: (0, 0), fields: (at, at), input: h, refused, orefused: None });
         }
     }
@@ -159,7 +159,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         h.tag(0xff);
         hash_refusal(&mut h, why);
         let at = self.fields.len();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.rows.push(InRow { key, lang: AdtLang::Plain, lifetimes: 0, generics: 0, declared: (0, 0), fields: (at, at), input: h, refused: Some(why), orefused: None });
         }
     }
@@ -211,7 +211,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         let Some(row) = self.rows.last_mut() else { return };
         match laid {
             Ok((laid, col)) => {
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     fields.push(FieldIn { laid, col });
                 }
                 row.fields.1 = fields.len();
@@ -233,7 +233,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         match laid {
             Ok((laid, col)) => {
                 let seq = decls.len();
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     decls.push(Decl { owner: row.key, seq, kind: DeclKind::Type { laid, col, region } });
                 }
             }
@@ -262,7 +262,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         hash_region(&mut row.input, short);
         let owner = row.key;
         let seq = self.decls.len();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.decls.push(Decl { owner, seq, kind: DeclKind::Region { long, short } });
         }
     }
@@ -276,7 +276,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
             use blaze_zir::TypeParamVariance;
             let from = self.declared.len();
             current.input.tag(0xfa);
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 for declared in row.declared_variance.iter() {
                     let constraint = match declared {
                         TypeParamVariance::Inferred => Solving::Bi,
@@ -344,7 +344,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     /// Retain the laid fields for a diagnostic if a covariance assertion fails.
     pub(super) fn solve_asserted(&mut self) -> AdtFactsTable<'a> {
         let alloc = self.alloc;
-        with alloc = alloc {
+        {
             self.solve_inner()
         }
     }
@@ -357,7 +357,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         let row = self.rows.as_slice().get(at)?;
         let fields = self.fields.as_slice().get(row.fields.0..row.fields.1)?;
         let look = Look { rows: &self.rows, table };
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut ctx = guard(Vec::new(), self.alloc);
             let mut out = guard(Vec::new(), self.alloc);
             out.0.resize(table.variances(key)?.len(), Solving::Bi);
@@ -964,7 +964,7 @@ impl<'a> ImpliedInput<'a> {
                 let mut h = StableHasher::new(IMPLIED_DOMAIN);
                 h.u32(ADT_FACTS_VERSION);
                 h.u128(who);
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.whos.push((who, h));
                 }
                 self.whos.len() - 1
@@ -990,7 +990,7 @@ impl<'a> ImpliedInput<'a> {
             return;
         }
         let c0 = self.cols.len();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.cols.extend_from_slice(col);
             self.pieces.push(((lo, self.laid.len()), (c0, self.cols.len())));
         }
@@ -1118,7 +1118,7 @@ fn lay_hashed<F: Arity + ?Sized>(
     }
     let lo = laid.len();
     let len = u32::try_from(col.len()).unwrap_or(u32::MAX);
-    let result = with alloc = alloc { lay_out(tys, ty, arity, len, laid) };
+    let result = { lay_out(tys, ty, arity, len, laid) };
     h.u64(blaze_own::Int::widen_to::<u64>(laid.len() - lo));
     for node in laid.as_slice().get(lo..).ok_or(LaidError::Bound { ty })? {
         hash_node(h, node);

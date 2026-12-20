@@ -35,7 +35,7 @@ enum Held {
 /// each answer against a fresh scratch's (and the reference walk's, so the oracle is itself
 /// checked).
 fn held_agrees(tape: &Tape, held: Held) -> Result<(), Broke> {
-    with alloc = heap() {
+    { let alloc = heap();
         check_held(tape, held)
     }
 }
@@ -84,7 +84,7 @@ fn a_held_scratch_answers_as_a_fresh_one() {
 /// node 9; every edge written `repeat` times (the same source again: the same reached set), every
 /// chain `chain` modules long (the node, then modules no visibility names).
 fn ring(chain: u32, repeat: u32) -> ScratchVec<'static, Spec> {
-    with alloc = heap() {
+    { let alloc = heap();
         ring_graph(chain, repeat)
     }
 }

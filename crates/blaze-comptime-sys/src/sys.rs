@@ -688,7 +688,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             first_unreaped: 0,
             buffers: LinearGuard::new((buffers, alloc), release),
         };
-        with alloc = alloc {
+        {
             for (at, stream) in [(0, None), (1, Some(Stream::Out)), (2, Some(Stream::Err))] {
                 sys.buffers.0.opens.push(Some(Open { desc: Desc::Std(stream), refs: 1 }));
                 sys.buffers.0.fds.push(Some(at));
@@ -731,7 +731,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         if let Err(error) = self.guest.step(now, event) {
             return Err(self.broke(Fault::Guest(error)));
         }
-        with alloc = self.buffers.1 {
+        { let alloc = self.buffers.1;
             let got = match self.take() {
                 Ok(got) => got,
                 Err(fault) => return Err(self.broke(fault)),
@@ -933,7 +933,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     }
 
     fn path_owned(&self) -> Vec<u8> {
-        with alloc = self.buffers.1 { Vec::from_slice(&self.buffers.0.path) }
+        { let alloc = self.buffers.1; Vec::from_slice(&self.buffers.0.path) }
     }
 
     /// The host has confirmed the open. Only now publish truncation to every alias.
@@ -1290,7 +1290,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     fn bind(&mut self, number: usize, open: u32) {
         while self.buffers.0.fds.len() <= number {
-            with alloc = self.buffers.1 { self.buffers.0.fds.push(None); }
+            { let alloc = self.buffers.1; self.buffers.0.fds.push(None); }
         }
         let buffers = &mut self.buffers.0;
         buffers.fds[number] = Some(open);
@@ -1319,7 +1319,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     desc.drop_with(self.buffers.1);
                     return Err(Errno::MFile);
                 };
-                with alloc = self.buffers.1 { self.buffers.0.opens.push(Some(Open { desc, refs: 1 })); }
+                { let alloc = self.buffers.1; self.buffers.0.opens.push(Some(Open { desc, refs: 1 })); }
                 at
             }
         };
@@ -1352,10 +1352,10 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         open.refs -= 1;
         if open.refs == 0 {
             let open = take_option(&mut self.buffers.0.opens[at]).ok_or(Errno::BadF)?;
-            with alloc = alloc { self.buffers.0.free_opens.push(slot); }
+            { self.buffers.0.free_opens.push(slot); }
             match &open.desc {
                 Desc::File { file, .. } => {
-                    with alloc = alloc { self.held -= self.buffers.0.files.release(*file); }
+                    { self.held -= self.buffers.0.files.release(*file); }
                 }
                 Desc::Dir { names: bytes, .. } => {
                     self.held -= byte_count(bytes.len());
@@ -1365,7 +1365,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     p.readers -= 1;
                     if p.readers == 0 {
                         self.held -= byte_count(p.bytes.len() - p.at);
-                        with alloc = alloc { p.bytes.clear_and_free(); }
+                        { p.bytes.clear_and_free(); }
                         p.at = 0;
                     }
                 }
@@ -1374,7 +1374,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     p.writers -= 1;
                     if p.writers == 0 && p.readers == 0 {
                         self.held -= byte_count(p.bytes.len() - p.at);
-                        with alloc = alloc { p.bytes.clear_and_free(); }
+                        { p.bytes.clear_and_free(); }
                         p.at = 0;
                     }
                 }
@@ -1404,7 +1404,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 let file = *file;
                 let desc = Desc::File { file, at: *offset, append: *append, access: *access };
                 self.buffers.0.files.slots[file].refs += 1;
-                with alloc = alloc {
+                {
                     self.buffers.0.opens.push(Some(Open { desc, refs: 1 }));
                 }
                 self.bind(number, fresh);
@@ -1614,7 +1614,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     pub fn open(&mut self, at: i32, path: &[u8], flags: i32) -> Result<(), Fault> {
         self.begin()?;
         let c = consts(self.os);
-        let resolved = with alloc = self.buffers.1 { self.resolve_into_path(at, path) };
+        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(at, path) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
@@ -1791,7 +1791,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     fn look(&mut self, at: i32, path: &[u8], pending: Pending) -> Result<(), Fault> {
         self.begin()?;
-        let resolved = with alloc = self.buffers.1 { self.resolve_into_path(at, path) };
+        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(at, path) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
@@ -1851,7 +1851,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                         pipe.at = 0;
                     }
                 }
-                with alloc = alloc { pipe.bytes.extend_from_slice(bytes); }
+                { pipe.bytes.extend_from_slice(bytes); }
                 self.held += count;
                 self.finish(Ok(Ret::Int(count.cast_signed())))
             }
@@ -1880,11 +1880,11 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 }
                 // The bytes are kept for the shadow until the host says done.
                 buffers.path2.clear();
-                with alloc = alloc { buffers.path2.extend_from_slice(bytes); }
+                { buffers.path2.extend_from_slice(bytes); }
                 let pending = Pending::WriteOut { open, len, at: data_at, moves: at.is_none() };
                 if path.is_empty() {
                     self.pending = pending;
-                    return with alloc = alloc { self.advance(Got::Done) };
+                    return { self.advance(Got::Done) };
                 }
                 ask_guest(
                     &mut self.guest,
@@ -1920,7 +1920,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 let pending = Pending::SetLen { open, len: size.cast_unsigned() };
                 if path.is_empty() {
                     self.pending = pending;
-                    return with alloc = self.buffers.1 { self.advance(Got::Done) };
+                    return { let alloc = self.buffers.1; self.advance(Got::Done) };
                 }
                 let call = Call::SetLen { path, len };
                 if !self.guest.wire_limits().call_fits(&call) {
@@ -1951,7 +1951,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     pub fn rename(&mut self, from_at: i32, from: &[u8], to_at: i32, to: &[u8]) -> Result<(), Fault> {
         self.begin()?;
-        let resolved = with alloc = self.buffers.1 { self.resolve_into_path(to_at, to) };
+        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(to_at, to) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
@@ -1959,7 +1959,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         // can reuse `self.buffers.0.path` and `self.buffers.0.path2` for `from` without any heap allocation.
         let buffers = &mut self.buffers.0;
         swap_linear(&mut buffers.path, &mut buffers.scratch);
-        let resolved = with alloc = self.buffers.1 { self.resolve_into_path(from_at, from) };
+        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(from_at, from) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
@@ -1981,7 +1981,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     fn path_call(&mut self, at: i32, path: &[u8], call: impl for<'p> Fn(&'p [u8]) -> Call<'p>) -> Result<(), Fault> {
         self.begin()?;
-        let resolved = with alloc = self.buffers.1 { self.resolve_into_path(at, path) };
+        let resolved = { let alloc = self.buffers.1; self.resolve_into_path(at, path) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
@@ -2064,7 +2064,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             return self.finish(Err(Errno::NameTooLong));
         }
         self.buffers.0.path2.clear();
-        with alloc = self.buffers.1 { self.buffers.0.path2.extend_from_slice(name); }
+        { let alloc = self.buffers.1; self.buffers.0.path2.extend_from_slice(name); }
         self.ask(&call, Pending::Getenv)
     }
 
@@ -2085,7 +2085,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             if !overwrite && self.buffers.0.vars[at].set {
                 return Ok(());
             }
-            with alloc = alloc {
+            {
                 self.buffers.0.vars[at].assign(name, value.unwrap_or(&[]), value.is_some());
             }
             take_option(&mut self.buffers.0.env_all).drop_with(alloc);
@@ -2097,7 +2097,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         if self.buffers.0.vars.len() >= native(self.limits.most_env) {
             return Err(Errno::NoMem);
         }
-        with alloc = alloc {
+        {
             let mut var = Var { previous: None, text: Vec::new(), name_len: 0, set: false };
             var.assign(name, value.unwrap_or(&[]), value.is_some());
             self.buffers.0.insert_var(var);
@@ -2229,7 +2229,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             }
             None => {
                 let Ok(index) = u32::try_from(self.buffers.0.pipes.len()) else { return Err(Errno::MFile) };
-                with alloc = self.buffers.1 { self.buffers.0.pipes.push(Pipe { bytes: Vec::new(), at: 0, writers: 1, readers: 1 }); }
+                { let alloc = self.buffers.1; self.buffers.0.pipes.push(Pipe { bytes: Vec::new(), at: 0, writers: 1, readers: 1 }); }
                 index
             }
         };
@@ -2263,7 +2263,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         };
         let fresh = Actions { dup2: Vec::new(), chdir: None };
         if index == len {
-            with alloc = self.buffers.1 { self.buffers.0.actions.push(Some(fresh)); }
+            { let alloc = self.buffers.1; self.buffers.0.actions.push(Some(fresh)); }
         } else {
             replace_linear(&mut self.buffers.0.actions[index], Some(fresh)).drop_with(self.buffers.1);
         }
@@ -2284,7 +2284,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         }
         let alloc = self.buffers.1;
         let action = self.buffers.0.actions.get_mut_at(native(actions)).and_then(Option::as_mut).ok_or(Errno::Inval)?;
-        with alloc = alloc { action.dup2.push((fd, to)); }
+        { action.dup2.push((fd, to)); }
         Ok(())
     }
 
@@ -2297,7 +2297,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         }
         let alloc = self.buffers.1;
         let action = self.buffers.0.actions.get_mut_at(native(actions)).and_then(Option::as_mut).ok_or(Errno::Inval)?;
-        with alloc = alloc {
+        {
             if let Some(dir) = &mut action.chdir {
                 if path.starts_with(b"/") {
                     dir.clear();
@@ -2346,7 +2346,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             },
             None => None,
         };
-        let resolved = with alloc = alloc { self.spawn_sinks(act) };
+        let resolved = { self.spawn_sinks(act) };
         let sinks = match resolved {
             Ok(sinks) => sinks,
             Err(errno) => return self.finish(Err(errno)),
@@ -2355,9 +2355,9 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         let dir = actions.and_then(|at| buffers.actions[native(at)].as_ref()).and_then(|action| action.chdir.as_ref());
         let cwd = if let Some(path) = dir {
             buffers.scratch.clear();
-            with alloc = alloc { buffers.scratch.extend_from_slice(path); }
+            { buffers.scratch.extend_from_slice(path); }
             let raw = self.scratch_owned();
-            let res = with alloc = alloc { self.resolve_into_path(consts(self.os).at_fdcwd, &raw) };
+            let res = { self.resolve_into_path(consts(self.os).at_fdcwd, &raw) };
             replace_linear(&mut self.buffers.0.scratch, raw).drop_with(alloc);
             if let Err(errno) = res {
                 return self.finish(Err(errno));

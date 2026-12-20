@@ -118,7 +118,7 @@ impl<'id> SpecEnv<'id> {
         };
         def.definition_digest = SpecDigest::from_spec_def(ir, def, params)?;
         let pos = self.specs.as_slice().partition_point(|d| d.symbol < symbol);
-        with alloc = *alloc.alloc() {
+        { let alloc = *alloc.alloc();
             self.specs.try_reserve(1).map_err(|_| VerifyError::AllocFailure)?;
             self.params.try_extend_from_slice(params).map_err(|_| VerifyError::AllocFailure)?;
             self.specs.try_insert_shift(pos, def).map_err(|_| VerifyError::AllocFailure)?;
@@ -142,7 +142,7 @@ impl<'id> SpecEnv<'id> {
             contract_digest: SpecDigest::from_proof_contract(ir, params, requires, ensures, decreases)?,
         };
         let pos = self.lemmas.as_slice().partition_point(|c| c.symbol < symbol);
-        with alloc = *alloc.alloc() {
+        { let alloc = *alloc.alloc();
             self.lemmas.try_reserve(1).map_err(|_| VerifyError::AllocFailure)?;
             self.params.try_extend_from_slice(params).map_err(|_| VerifyError::AllocFailure)?;
             self.lemmas.try_insert_shift(pos, contract).map_err(|_| VerifyError::AllocFailure)?;
@@ -268,7 +268,7 @@ impl<'a, C: Copy + Ord> Walk<'a, C> {
     }
 
     fn push(&mut self, ctx: C, node: Option<Node>) -> Result<(), VerifyError> {
-        with alloc = *self.seen.allocator() { self.pending.try_push((ctx, node)) }.map_err(|_| VerifyError::AllocFailure)
+        ({ let alloc = *self.seen.allocator(); self.pending.try_push((ctx, node)) }).map_err(|_| VerifyError::AllocFailure)
     }
 
     fn next(
@@ -360,12 +360,12 @@ pub(crate) fn argument_domain<'id>(
             if let Some(lo) = lo {
                 let bound = ir.const_int(lo, alloc)?;
                 let guard = ir.le(bound, arg, alloc)?;
-                with alloc = *alloc.alloc() { guards.try_push(guard) }.map_err(|_| VerifyError::AllocFailure)?;
+                ({ let alloc = *alloc.alloc(); guards.try_push(guard) }).map_err(|_| VerifyError::AllocFailure)?;
             }
             if let Some(hi) = hi {
                 let bound = ir.const_int(hi, alloc)?;
                 let guard = ir.le(arg, bound, alloc)?;
-                with alloc = *alloc.alloc() { guards.try_push(guard) }.map_err(|_| VerifyError::AllocFailure)?;
+                ({ let alloc = *alloc.alloc(); guards.try_push(guard) }).map_err(|_| VerifyError::AllocFailure)?;
             }
         }
     }
@@ -437,11 +437,11 @@ pub fn instantiate_spec_definitions<'id>(
                             Some(domain) => ir.implies(domain, equation, alloc)?,
                             None => equation,
                         };
-                        with alloc = scratch { hypotheses.try_push(equation) }.map_err(|_| VerifyError::AllocFailure)?;
+                        ({ let alloc = scratch; hypotheses.try_push(equation) }).map_err(|_| VerifyError::AllocFailure)?;
                         if digests.try_insert(def.definition_digest).map_err(|_| VerifyError::AllocFailure)? {
-                            with alloc = scratch {
+                            ({ let alloc = scratch;
                                 result.unfolded_spec_digests.try_push(def.definition_digest)
-                            }
+                            })
                                 .map_err(|_| VerifyError::AllocFailure)?;
                         }
                         walk.push(next, Some(Node::Expr(body)))?;

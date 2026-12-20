@@ -1200,7 +1200,7 @@ dep::make_body_macro_fn!();
         for &(name, f) in &positive_fns {
             let got = checked(&names, prepared, &mut front.keys, &front.index, &mut store, f);
             if got != "clean" {
-                with alloc = test_alloc { failed.push(format!("{name} (names): {got}")); }
+                { let alloc = test_alloc; failed.push(format!("{name} (names): {got}")); }
             }
         }
         for &(name, f, expect) in &negative_fns {
@@ -1217,7 +1217,7 @@ dep::make_body_macro_fn!();
     for &(name, f) in &positive_fns {
         let got = checked(records, prepared, &mut front.keys, &front.index, &mut store, f);
         if got != "clean" {
-            with alloc = test_alloc { failed.push(format!("{name} (records): {got}")); }
+            { let alloc = test_alloc; failed.push(format!("{name} (records): {got}")); }
         }
     }
     for &(name, f, expect) in &negative_fns {

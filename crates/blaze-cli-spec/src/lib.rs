@@ -208,7 +208,7 @@ impl Drop for CliSpec<'_> {
 impl<'a> CliSpec<'a> {
     pub fn empty_in(command: &str, source: SpecSource, alloc: Alloc<'a>) -> Self {
         Self {
-            command: with alloc = alloc { String::from_str(command) },
+            command: { String::from_str(command) },
             flags: Vec::new(),
             subcommands: Vec::new(),
             source,
@@ -228,7 +228,7 @@ impl<'a> CliSpec<'a> {
         }
         // Temporary indexes use the caller's allocator. Destination rows
         // must grow in the same allocator that will drop them.
-        with alloc = alloc {
+        {
             let mut longs = BTreeMap::<&str, Option<usize>>::new();
             let mut shorts = BTreeMap::<&str, Option<usize>>::new();
             for flag in other.flags.iter() {
@@ -256,7 +256,7 @@ impl<'a> CliSpec<'a> {
                 let i = if let Some(i) = slot.as_deref().copied().flatten()
                     && let Some(existing) = self.flags.get_mut_at(i)
                 {
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         if existing.description.is_empty() {
                             existing.description.push_str(&flag.description);
                         }
@@ -270,7 +270,7 @@ impl<'a> CliSpec<'a> {
                     i
                 } else {
                     let i = self.flags.len();
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         self.flags.push(flag.clone_in());
                     }
                     if let Some(slot) = slot {
@@ -303,13 +303,13 @@ impl<'a> CliSpec<'a> {
                     .and_then(|i| self.subcommands.get_mut_at(i))
                 {
                     if existing.description.is_empty() {
-                        with alloc = self.alloc {
+                        { let alloc = self.alloc;
                             existing.description.push_str(&sub.description);
                         }
                     }
                 } else {
                     let _previous = names.insert(key, Some(self.subcommands.len()));
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         self.subcommands.push(sub.clone_in());
                     }
                 }

@@ -360,7 +360,7 @@ impl DropWith<Alloc<'_>> for CapturePlaces<'_> {
 }
 
 fn append<T: Copy>(out: &mut Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), CheckError> {
-    with alloc = alloc { out.try_push(value) }.map_err(|r| table_alloc(r.why))
+    ({ out.try_push(value) }).map_err(|r| table_alloc(r.why))
 }
 
 fn projections(arena: &[Proj], start: u32, len: u32) -> Option<&[Proj]> {
@@ -537,7 +537,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             done: Map::new(),
         }, alloc);
         let cp = owner.value_mut();
-        with alloc = alloc {
+        {
             cp.adjust_ix.try_reserve_exact(rows.len()).map_err(table_alloc)?;
             for (row, &e) in rows.iter().enumerate() {
                 append(&mut cp.adjust_ix, (e, crate::table_index(row)?), alloc)?;
@@ -576,7 +576,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             Err(Halt::Gap(g)) => Err(g),
             Err(Halt::Stop(s)) => return Err(s),
         };
-        let _ = with alloc = self.alloc { cp.done.try_insert(owner, got) }.map_err(|r| table_alloc(r.why))?;
+        let _ = { let alloc = self.alloc; cp.done.try_insert(owner, got) }.map_err(|r| table_alloc(r.why))?;
         Ok(got)
     }
 
@@ -592,7 +592,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let places = cp.places(p);
         let alloc = self.alloc;
         let mut strongest = LinearGuard::new(Map::<PatId, CaptureKind>::new(), |m| m.drop_with(alloc));
-        with alloc = alloc { strongest.try_reserve(places.len()) }.map_err(table_alloc)?;
+        ({ strongest.try_reserve(places.len()) }).map_err(table_alloc)?;
         let mut whole = true;
         for c in places {
             if c.len != 0 {
@@ -606,25 +606,25 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                     }
                 }
                 None => {
-                    let _ = with alloc = alloc { strongest.try_insert(c.base, row_mode) }.map_err(|r| table_alloc(r.why))?;
+                    let _ = { strongest.try_insert(c.base, row_mode) }.map_err(|r| table_alloc(r.why))?;
                 }
             }
         }
         let existing = self.captures.len().saturating_sub(first);
         let mut seen = LinearGuard::new(Set::<PatId>::new(), |s| s.drop_with(alloc));
-        with alloc = alloc { seen.try_reserve(existing.saturating_add(strongest.len()).min(MAX_BODY_NODES)) }
+        ({ seen.try_reserve(existing.saturating_add(strongest.len()).min(MAX_BODY_NODES)) })
             .map_err(table_alloc)?;
         let rows = self.captures.get_mut(first..).ok_or(CheckError::Limit(Limit::Table))?;
         for (_, pat, kind) in rows {
             let pat = *pat;
-            let _ = with alloc = alloc { seen.try_insert(pat) }.map_err(|r| table_alloc(r.why))?;
+            let _ = { seen.try_insert(pat) }.map_err(|r| table_alloc(r.why))?;
             match strongest.get(&pat).copied() {
                 Some(mode) => *kind = mode,
                 None => whole = false,
             }
         }
         for c in places {
-            let fresh = with alloc = alloc { seen.try_insert(c.base) }.map_err(|r| table_alloc(r.why))?;
+            let fresh = { seen.try_insert(c.base) }.map_err(|r| table_alloc(r.why))?;
             if fresh {
                 let mode = strongest.get(&c.base).copied().unwrap_or_else(|| c.mode.row());
                 self.captures.try_push((owner, c.base, mode)).map_err(|r| table_alloc(r.why))?;
@@ -646,13 +646,13 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     pub(crate) fn places_tuple(&mut self, cp: &CapturePlaces<'a>, first: usize, p: Precise) -> Result<Ty, Stop> {
         let places = cp.places(p);
         let mut tys = crate::scratch_vec::<Ty>(self.alloc);
-        with alloc = self.alloc { tys.try_reserve_exact(places.len()) }.map_err(table_alloc)?;
+        ({ let alloc = self.alloc; tys.try_reserve_exact(places.len()) }).map_err(table_alloc)?;
         let alloc = self.alloc;
         let mut whole_moves = LinearGuard::new(Set::<PatId>::new(), |s| s.drop_with(alloc));
         for c in places {
             append(&mut tys, c.stored, self.alloc)?;
             if c.len == 0 && c.mode == PlaceMode::ByValue {
-                let _ = with alloc = alloc { whole_moves.try_insert(c.base) }.map_err(|r| table_alloc(r.why))?;
+                let _ = { whole_moves.try_insert(c.base) }.map_err(|r| table_alloc(r.why))?;
             }
         }
         for &(_, base, kind) in self.captures.get(first..).ok_or(CheckError::Limit(Limit::Table))? {
@@ -874,7 +874,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 append(&mut cp.tasks, Task::Consume(operand), self.alloc)?;
             }
             Expr::Repeat { elem, .. } => append(&mut cp.tasks, Task::Consume(elem), self.alloc)?,
-            Expr::Break { value, .. } | Expr::Return { value } => with alloc = self.alloc { cp.tasks.try_extend_from_iter(value.map(Task::Consume)) }.map_err(table_alloc)?,
+            Expr::Break { value, .. } | Expr::Return { value } => { let alloc = self.alloc; cp.tasks.try_extend_from_iter(value.map(Task::Consume)) }.map_err(table_alloc)?,
             Expr::Become { value } => append(&mut cp.tasks, Task::Consume(value), self.alloc)?,
             // A comparison takes its operands by reference (rustc's autoref of `PartialEq` and
             // `PartialOrd`, present when the closure is analysed); the others by value.
@@ -957,7 +957,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 append(&mut cp.tasks, Task::Consume(receiver), self.alloc)?;
             }
             Expr::Block { stmts, tail, .. } => {
-                with alloc = self.alloc { cp.tasks.try_extend_from_iter(tail.map(Task::Consume)) }.map_err(table_alloc)?;
+                ({ let alloc = self.alloc; cp.tasks.try_extend_from_iter(tail.map(Task::Consume)) }).map_err(table_alloc)?;
                 for &s in b.stmt_list(stmts)?.iter().rev() {
                     if b.ghost_let(s) {
                         continue;
@@ -966,7 +966,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                         // `walk_local`: the initializer is walked, its place matched, then the
                         // `else` block.
                         Stmt::Let { pat, init: Some(init), else_, .. } => {
-                            with alloc = self.alloc { cp.tasks.try_extend_from_iter(else_.map(Task::Consume)) }.map_err(table_alloc)?;
+                            ({ let alloc = self.alloc; cp.tasks.try_extend_from_iter(else_.map(Task::Consume)) }).map_err(table_alloc)?;
                             append(&mut cp.tasks, Task::Pat { pat, init, guard: false, plain_let: true }, self.alloc)?;
                             let need = if self.binds_ref_mut(pat, &mut cp.pats)? { Mutbl::Mut } else { Mutbl::Not };
                             append(&mut cp.tasks, Task::Walk(init, need), self.alloc)?;
@@ -977,7 +977,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 }
             }
             Expr::If { cond, then, else_ } => {
-                with alloc = self.alloc { cp.tasks.try_extend_from_iter(else_.map(Task::Consume)) }.map_err(table_alloc)?;
+                ({ let alloc = self.alloc; cp.tasks.try_extend_from_iter(else_.map(Task::Consume)) }).map_err(table_alloc)?;
                 append(&mut cp.tasks, Task::Consume(then), self.alloc)?;
                 append(&mut cp.tasks, Task::Consume(cond), self.alloc)?;
             }
@@ -993,7 +993,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                         need = Mutbl::Mut;
                     }
                     append(&mut cp.tasks, Task::Consume(arm.body), self.alloc)?;
-                    with alloc = self.alloc { cp.tasks.try_extend_from_iter(arm.guard.map(Task::Consume)) }.map_err(table_alloc)?;
+                    ({ let alloc = self.alloc; cp.tasks.try_extend_from_iter(arm.guard.map(Task::Consume)) }).map_err(table_alloc)?;
                     append(&mut cp.tasks, Task::Pat { pat: arm.pat, init: scrutinee, guard: arm.guard.is_some(), plain_let: false }, self.alloc)?;
                 }
                 append(&mut cp.tasks, Task::Walk(scrutinee, need), self.alloc)?;
@@ -1082,7 +1082,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             let start = crate::table_index(cp.arena.len())?;
             let run = projections(&cp.done_arena, c.start, c.len)
                 .ok_or(CheckError::Malformed(Malformed::Expr(child)))?;
-            with alloc = self.alloc { cp.arena.try_extend_from_slice(run) }.map_err(table_alloc)?;
+            ({ let alloc = self.alloc; cp.arena.try_extend_from_slice(run) }).map_err(table_alloc)?;
             let place = PlaceRef { base: c.base, base_ty: c.base_ty, start, len: c.len };
             match c.mode {
                 PlaceMode::ByValue => self.consume_or_copy(cp, Some(place), At::Expr(child))?,
@@ -1353,7 +1353,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 }
             }
         };
-        let _ = with alloc = self.alloc { cp.copy_cache.try_insert(t, answer) }.map_err(|r| table_alloc(r.why))?;
+        let _ = { let alloc = self.alloc; cp.copy_cache.try_insert(t, answer) }.map_err(|r| table_alloc(r.why))?;
         Ok(answer)
     }
 
@@ -1644,7 +1644,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 break;
             }
         }
-        let _ = with alloc = self.alloc { cp.destructors.try_insert(k, answer) }.map_err(|r| table_alloc(r.why))?;
+        let _ = { let alloc = self.alloc; cp.destructors.try_insert(k, answer) }.map_err(|r| table_alloc(r.why))?;
         Ok(answer)
     }
 

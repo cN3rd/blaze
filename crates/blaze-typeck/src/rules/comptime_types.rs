@@ -280,9 +280,9 @@ impl<H: ConstEvalHost> ComptimeTypeEvaluatorHook for AirComptimeEvaluatorHook<'_
             fuel: limits.fuel.checked_sub(args.len()).ok_or(Failure::FuelExhausted)?,
             max_depth: limits.max_depth.min(blaze_comptime::MAX_CYCLE_DEPTH),
         };
-        with alloc = alloc {
+        ({
             consteval_host::eval_comptime_type_only(self.host, arena, function, args, limits)
-        }.map_err(|error| match error {
+        }).map_err(|error| match error {
             Error::Cycle { function, args_digest } => Failure::Cycle { function, args_digest },
             Error::UnknownFunction(key) => Failure::UnknownFunction(key),
             Error::IntOverflow => Failure::IntOverflow,
@@ -411,9 +411,9 @@ impl ComptimeTypeEvaluatorHook for MappedFields {
         if remaining < fields.len() {
             return Err(ComptimeEvalFailure::FuelExhausted);
         }
-        with alloc = alloc {
+        {
             Ok(synthesize_mapped_fields(arena, function, *target, self.repr, |a, fty, al| {
-                with alloc = al { a.generic_app(self.ctor_key, self.ctor_name.kept(), &[fty]) }
+                { let alloc = al; a.generic_app(self.ctor_key, self.ctor_name.kept(), &[fty]) }
             })?)
         }
     }
@@ -697,7 +697,7 @@ impl DropWith<Alloc<'_>> for ResolvedComptimeType {
             Self::Struct(s) => {
                 // The public result escapes the parser scope. Both the box and the
                 // ZIR slab require the caller's original allocation grant.
-                let value = with alloc = alloc { s.into_inner() };
+                let value = { s.into_inner() };
                 value.drop_with(alloc);
             }
             Self::KeyOfEnum(_) | Self::FieldType(_) => {}
@@ -2872,7 +2872,7 @@ mod tests {
         let alloc = test_alloc();
         let function = TypeKey::of_named("app::Identity");
         let bodies = [(function, Expr::Arg(0))];
-        with alloc = alloc {
+        {
             let mut resolver = LinearGuard::new(
                 ComptimeTypeResolver::with_builtins()?, move |r: ComptimeTypeResolver| r.drop_with(alloc),
             );
@@ -2901,7 +2901,7 @@ mod tests {
         let nominal = Expr::BuildStruct { repr: StructRepr::Rust, fields: &fields };
         let edition = Edition::Edition2024;
         let ext = Extensions::ALL_BLAZE;
-        with alloc = alloc {
+        {
             for (first, second) in [
                 (Expr::Arg(0), Expr::Arg(1)),
                 (Expr::Arg(0), nominal),
@@ -2944,7 +2944,7 @@ mod tests {
         let function = TypeKey::of_named("app::Select");
         let a = TypeKey::of_named("app::A");
         let b = TypeKey::of_named("app::B");
-        with alloc = alloc {
+        {
             let mut resolver = LinearGuard::new(
                 ComptimeTypeResolver::with_builtins()?,
                 move |r: ComptimeTypeResolver| r.drop_with(alloc),
@@ -2993,7 +2993,7 @@ mod tests {
         let edition = Edition::Edition2024;
         let extensions = BlazeEdition::Blaze2026_11.default_extensions();
         let mut previous = None;
-        with alloc = alloc {
+        {
             for alias_name in ["BytePair", "RenamedPair"] {
                 let mut resolver = LinearGuard::new(
                     ComptimeTypeResolver::with_builtins()?, move |r: ComptimeTypeResolver| r.drop_with(alloc),
@@ -3056,7 +3056,7 @@ mod tests {
         let alloc = test_alloc();
         let first = TypeKey::of_named("first");
         let second = TypeKey::of_named("second");
-        with alloc = alloc {
+        {
             let mut resolver = LinearGuard::new(
                 ComptimeTypeResolver::with_builtins()?, move |r: ComptimeTypeResolver| r.drop_with(alloc),
             );
@@ -3130,7 +3130,7 @@ mod tests {
         let alloc = test_alloc();
         let ext = Extensions::ALL_BLAZE;
         let edition = Edition::Edition2024;
-        with alloc = alloc {
+        {
             let file = LinearGuard::new(
                 lower_file(b"type A = Partial(A);", edition, ext).map_err(lowering_error)?,
                 move |r: blaze_zir::ZirFile| r.drop_with(alloc),
@@ -3159,7 +3159,7 @@ mod tests {
     #[test]
     fn mutual_alias_cycles_fail_before_any_synthesis() -> Result<(), ComptimeTypeError> {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             for src in [
                 b"type A = B; type B = A;".as_slice(),
                 b"type A = C; type B = A; type C = B;",
@@ -3186,7 +3186,7 @@ mod tests {
     #[test]
     fn ordinary_alias_chain_does_not_evaluate_dependencies() -> Result<(), ComptimeTypeError> {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let file = LinearGuard::new(
                 lower_file(b"type A = B; type B = u32;", Edition::Edition2024, Extensions::ALL_BLAZE)
                     .map_err(lowering_error)?,
@@ -3208,7 +3208,7 @@ mod tests {
     #[test]
     fn invalid_applications_fail_before_evaluating_dependencies() -> Result<(), ComptimeTypeError> {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let unknown = ComptimeTypeError::UnknownComptimeFn { name: TextHead::of("Bogus") };
             let invalid_lifetime = ComptimeTypeError::Synthesis(TypeSynthesisError::InvalidLifetime {
                 lifetime: TextHead::of("B"),
@@ -3249,7 +3249,7 @@ mod tests {
         let alloc = test_alloc();
         let edition = Edition::Edition2024;
         let ext = Extensions::ALL_BLAZE;
-        with alloc = alloc {
+        {
             let mut resolver = LinearGuard::new(ComptimeTypeResolver::with_builtins()?,
                 move |r: ComptimeTypeResolver| r.drop_with(alloc));
             let flag = resolver.arena.prim(PrimType::Bool)?;
@@ -3296,7 +3296,7 @@ mod tests {
     #[test]
     fn fileless_alias_roots_share_one_revision_until_a_body_changes() -> Result<(), ComptimeTypeError> {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut resolver = LinearGuard::new(ComptimeTypeResolver::with_builtins()?,
                 move |r: ComptimeTypeResolver| r.drop_with(alloc));
             let mut previous = None;
@@ -3333,7 +3333,7 @@ mod tests {
     #[test]
     fn qualified_call_normalizes_path_whitespace() -> Result<(), ComptimeTypeError> {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let src = b"type Patch = bstd :: reflect :: Partial(User); type Compact = bstd::reflect::Partial(User);";
             let file = LinearGuard::new(
                 lower_file(src, Edition::Edition2024, Extensions::ALL_BLAZE).map_err(lowering_error)?,
@@ -3364,7 +3364,7 @@ mod tests {
     #[test]
     fn resolver_outlives_each_alias_view() -> Result<(), ComptimeTypeError> {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut resolver = LinearGuard::new(ComptimeTypeResolver::with_builtins()?,
                 move |r: ComptimeTypeResolver| r.drop_with(alloc));
             {
@@ -3450,7 +3450,7 @@ mod tests {
         let edition = Edition::Edition2024;
         let extensions = Extensions::ALL_BLAZE;
         let function = TypeKey::of_named("app::choose");
-        with alloc = alloc {
+        {
             let mut r = LinearGuard::new(ComptimeTypeResolver::with_builtins()?,
                 move |r: ComptimeTypeResolver| r.drop_with(alloc));
             let flag = r.arena.prim(PrimType::Bool)?;
@@ -3546,7 +3546,7 @@ mod tests {
         let alloc = test_alloc();
         let function = TypeKey::of_named("choose");
         let edition = Edition::Edition2024;
-        with alloc = alloc {
+        {
             let mut r = LinearGuard::new(ComptimeTypeResolver::with_builtins()?,
                 move |r: ComptimeTypeResolver| r.drop_with(alloc));
             assert_eq!(failure(r.eval_comptime_fn_call(&mut Branch, function, &[], Default::default(),
@@ -3576,7 +3576,7 @@ mod tests {
     fn registered_generic_type_expression_uses_the_evaluator_key() -> Result<(), ComptimeTypeError> {
         let alloc = test_alloc();
         let function = TypeKey::of_named("app::Wrap");
-        with alloc = alloc {
+        {
             let mut r = LinearGuard::new(ComptimeTypeResolver::with_builtins()?,
                 move |r: ComptimeTypeResolver| r.drop_with(alloc));
             let flag = r.arena.prim(PrimType::Bool)?;
@@ -3618,7 +3618,7 @@ mod tests {
         let alloc = test_alloc();
         let edition = Edition::Edition2024;
         let ext = Extensions::ALL_BLAZE;
-        with alloc = alloc {
+        {
             let mut resolver = LinearGuard::new(
                 ComptimeTypeResolver::with_builtins()?,
                 move |r: ComptimeTypeResolver| r.drop_with(alloc),
@@ -3673,7 +3673,7 @@ mod tests {
         let alloc = test_alloc();
         let edition = Edition::Edition2024;
         let ext = Extensions::ALL_BLAZE;
-        with alloc = alloc {
+        {
             let mut resolver = LinearGuard::new(
                 ComptimeTypeResolver::with_builtins()?,
                 move |r: ComptimeTypeResolver| r.drop_with(alloc),
@@ -3737,7 +3737,7 @@ mod tests {
             }
         "#;
 
-        with alloc = alloc {
+        {
             let plain_file = LinearGuard::new(
                 lower_file(b"type Plain = Fn(u32);", Edition::Edition2024, Extensions::NONE).map_err(lowering_error)?,
                 move |r: blaze_zir::ZirFile| r.drop_with(alloc),
@@ -3906,7 +3906,7 @@ mod tests {
             }
         "#;
 
-        with alloc = alloc {
+        {
             let mut resolver = LinearGuard::new(
                 ComptimeTypeResolver::with_builtins()?,
                 move |r: ComptimeTypeResolver| r.drop_with(alloc),
@@ -3977,7 +3977,7 @@ mod tests {
             }
         "#;
 
-        with alloc = alloc {
+        {
             let mut resolver = LinearGuard::new(
                 ComptimeTypeResolver::with_builtins()?,
                 move |r: ComptimeTypeResolver| r.drop_with(alloc),
@@ -4034,7 +4034,7 @@ mod tests {
             type UserKeys = KeyOf<User>;
         "#;
 
-        with alloc = alloc {
+        {
             let fresh_src = b"type LeakedCheckKeys = KeyOf<User>;";
             let fresh_file = LinearGuard::new(
                 lower_file(fresh_src, Edition::Edition2024, ext).map_err(lowering_error)?,
@@ -4255,7 +4255,7 @@ mod tests {
             type WirePacket = Archived<Packet>;
         "#;
 
-        with alloc = alloc {
+        {
             let file = LinearGuard::new(
                 lower_file(src, Edition::Edition2024, ext).map_err(lowering_error)?,
                 move |r: blaze_zir::ZirFile| r.drop_with(alloc),

@@ -141,7 +141,7 @@ fn parts(n: u32) -> KeyParts {
 
 /// Instance `n`'s one entry (rule 21): 1 to 300 bytes.
 fn entry(n: u32) -> Scratch<'static, u8> {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let mut out = Scratch::new();
         out.extend_from_iter((0..1 + (bstd::int::idx(n) * 41) % 300).map(|i| bstd::int::idx(n).wrapping_mul(151).wrapping_add(i).to_le_bytes()[0]));
         out
@@ -339,7 +339,7 @@ fn a_key_without_an_input_is_caught_by_the_two_values_refusal() -> TestResult<()
 /// process crashes, power cuts, a full fresh-open oracle, and 3 planted-bug controls (Rule 23).
 #[test]
 fn dst_lease_rearm_manifest_adoption_and_gc_protocol() {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         run_lease_rearm_manifest_adoption_and_gc_dst();
     }
 }
@@ -400,7 +400,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
             open(SharedSim(std::rc::Rc::clone(sim)), boot, nonce, durable).map_err(|e| told(alloc, "open failed", e))
         };
         let big_entry = |id: u32| -> Scratch<'static, u8> {
-            with alloc = alloc {
+            {
                 let mut out = Scratch::with_capacity(4096);
                 out.extend_from_iter((0..4096).map(|i| bstd::int::idx(id).wrapping_mul(67).wrapping_add(i).wrapping_mul(13).to_le_bytes()[0]));
                 out

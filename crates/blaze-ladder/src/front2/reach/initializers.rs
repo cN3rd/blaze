@@ -112,13 +112,13 @@ impl Initializers {
         if !self.firsts_read {
             self.firsts_read = true;
             for c in firsts {
-                with alloc = alloc {
+                {
                     self.note(AMBIENT, c, todo);
                 }
             }
         }
         for (body, c) in bodies.get(self.bodies_read..).unwrap_or(&[]) {
-            with alloc = alloc {
+            {
                 self.note(body.owner, c, todo);
             }
         }
@@ -164,7 +164,7 @@ impl Initializers {
             };
             let c = checked;
             self.coerced.read(&c);
-            with alloc = alloc {
+            {
                 let mut more = guard(CapVec::new(), alloc);
                 self.note(k, &c, &mut more.0);
                 more.0.sort_unstable_by(|a, b| b.1.cmp(&a.1));

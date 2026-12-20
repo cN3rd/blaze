@@ -515,7 +515,7 @@ impl Drop for Layout<'_> {
     fn drop(&mut self) {
         let alloc = self.alloc;
         replace_linear(&mut self.manifests, CapVec::new()).drop_with(alloc);
-        with alloc = alloc {
+        {
             for entries in self.listings.values_mut() {
                 take_option(entries).drop_with(alloc);
             }
@@ -584,7 +584,7 @@ impl<'a> Layout<'a> {
             None => Answer::Missing,
         };
         self.by_path.insert(path.clone_in(self.alloc), id.0);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.manifests.push((path, answer));
         }
         Ok(())
@@ -598,7 +598,7 @@ impl<'a> Layout<'a> {
             return;
         };
         let alloc = self.alloc;
-        with alloc = alloc {
+        {
             let slot = self.listings.entry(dir).or_insert(None);
             let Some(entries) = entries else {
                 take_option(slot).drop_with(alloc);

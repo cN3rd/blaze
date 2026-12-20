@@ -295,7 +295,7 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             if md.foreign || md.unread || md.text == FragId::MAX {
                 continue;
             }
-            let Some((scope, unknown)) = (with alloc = alloc { self.scope(&ix, key) }) else { continue };
+            let Some((scope, unknown)) = ({ self.scope(&ix, key) }) else { continue };
             if unknown > 0 {
                 return Err(Disagreement::Unknown { module: key, count: unknown });
             }

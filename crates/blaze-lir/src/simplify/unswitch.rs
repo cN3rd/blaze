@@ -167,8 +167,8 @@ fn find_inner_loop_guard_candidate<'a, A: Allocator + Copy>(
         let mut outside_preds = 0u32;
         let mut outer_entry_blk = NONE;
         let mut inner_latches = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<u32>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+            move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free() },
         );
         let mut self_loop = false;
         for &p in preds.get(ih_idx).unwrap_or(&[]) {
@@ -179,7 +179,7 @@ fn find_inner_loop_guard_candidate<'a, A: Allocator + Copy>(
                 outside_preds += 1;
                 outer_entry_blk = p;
             } else {
-                with alloc = wave_alloc { inner_latches.push(p) };
+                { let alloc = wave_alloc; inner_latches.push(p) };
             }
         }
         if self_loop
@@ -208,22 +208,22 @@ fn find_inner_loop_guard_candidate<'a, A: Allocator + Copy>(
         }
         let mut init_args: GuardedVec<'_, u32> = scratch_vec(n_params, wave_alloc);
         for k in 0..n_params {
-            with alloc = wave_alloc { init_args.push(at(view.extra, oe_at + 2 + k)) };
+            { let alloc = wave_alloc; init_args.push(at(view.extra, oe_at + 2 + k)) };
         }
 
         // Collect all blocks in the inner natural sub-loop rooted at `ih`.
         let mut inner_blocks: GuardedVec<'_, u32> = scratch_vec(0, wave_alloc);
         let mut work = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<u32>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+            move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free() },
         );
         set_at(in_inner, ih_idx, true);
-        with alloc = wave_alloc { inner_blocks.push(ih) };
+        { let alloc = wave_alloc; inner_blocks.push(ih) };
         for &l in inner_latches.iter() {
             if !at(in_inner, to_idx(l)) {
                 set_at(in_inner, to_idx(l), true);
-                with alloc = wave_alloc { inner_blocks.push(l) };
-                with alloc = wave_alloc { work.push(l) };
+                { let alloc = wave_alloc; inner_blocks.push(l) };
+                { let alloc = wave_alloc; work.push(l) };
             }
         }
         let mut bad_inner = false;
@@ -235,8 +235,8 @@ fn find_inner_loop_guard_candidate<'a, A: Allocator + Copy>(
                 }
                 if !at(in_inner, to_idx(p)) {
                     set_at(in_inner, to_idx(p), true);
-                    with alloc = wave_alloc { inner_blocks.push(p) };
-                    with alloc = wave_alloc { work.push(p) };
+                    { let alloc = wave_alloc; inner_blocks.push(p) };
+                    { let alloc = wave_alloc; work.push(p) };
                 }
             }
             if bad_inner {
@@ -362,7 +362,7 @@ fn find_inner_loop_guard_candidate<'a, A: Allocator + Copy>(
                     break;
                 }
             }
-            with alloc = wave_alloc { exit_args.push(ea) };
+            { let alloc = wave_alloc; exit_args.push(ea) };
         }
         if !exit_args_ok {
             for &ib in inner_blocks.iter() {
@@ -528,8 +528,8 @@ fn collect_copy_reach<'a>(
     let (folded_target, _, _) = br_arm_target(view, br_inst, take_then, to_idx);
 
     set_at(&mut in_copy, to_idx(header), true);
-    with alloc = wave_alloc { copy_blocks.push(header) };
-    with alloc = wave_alloc { work.push(header) };
+    { let alloc = wave_alloc; copy_blocks.push(header) };
+    { let alloc = wave_alloc; work.push(header) };
 
     while let Some(u) = work.pop() {
         if u == br_blk {
@@ -537,8 +537,8 @@ fn collect_copy_reach<'a>(
             if at(in_loop, ti) {
                 if !at(&in_copy, ti) {
                     set_at(&mut in_copy, ti, true);
-                    with alloc = wave_alloc { copy_blocks.push(folded_target) };
-                    with alloc = wave_alloc { work.push(folded_target) };
+                    { let alloc = wave_alloc; copy_blocks.push(folded_target) };
+                    { let alloc = wave_alloc; work.push(folded_target) };
                 }
             } else {
                 set_at(&mut exit_from_copy, ti, true);
@@ -551,8 +551,8 @@ fn collect_copy_reach<'a>(
                     if at(in_loop, ti) {
                         if !at(&in_copy, ti) {
                             set_at(&mut in_copy, ti, true);
-                            with alloc = wave_alloc { copy_blocks.push(edge.block) };
-                            with alloc = wave_alloc { work.push(edge.block) };
+                            { let alloc = wave_alloc; copy_blocks.push(edge.block) };
+                            { let alloc = wave_alloc; work.push(edge.block) };
                         }
                     } else {
                         set_at(&mut exit_from_copy, ti, true);
@@ -578,7 +578,7 @@ fn collect_outside_reach<'a>(
     for b in 0..blocks {
         if at(seeds, b) && !at(in_loop, b) {
             set_at(&mut reach, b, true);
-            with alloc = wave_alloc { work.push(to_u32(b)) };
+            { let alloc = wave_alloc; work.push(to_u32(b)) };
         }
     }
     while let Some(u) = work.pop() {
@@ -588,7 +588,7 @@ fn collect_outside_reach<'a>(
                 let ti = to_idx(edge.block);
                 if !at(in_loop, ti) && !at(&reach, ti) {
                     set_at(&mut reach, ti, true);
-                    with alloc = wave_alloc { work.push(edge.block) };
+                    { let alloc = wave_alloc; work.push(edge.block) };
                 }
             }
         });
@@ -761,10 +761,10 @@ fn analyze_invariant_br<'a, A: Allocator + Copy>(
                             return;
                         }
                         if seen_shared_escaped_vals.insert(v) {
-                            with alloc = wave_alloc { shared_escaped_vals.push(v) };
+                            { let alloc = wave_alloc; shared_escaped_vals.push(v) };
                         }
                         if shared_user_blocks.last() != Some(&b_u32) {
-                            with alloc = wave_alloc { shared_user_blocks.push(b_u32) };
+                            { let alloc = wave_alloc; shared_user_blocks.push(b_u32) };
                         }
                     } else {
                         // Dead outside block using a loop-defined value: reject so `verify()` never sees `NONE`.
@@ -891,7 +891,7 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
     // search need only inspect users of the (bounded) loop's own definitions.
     let mut use_offsets = scratch_filled(view.len().saturating_add(1), 0u32, wave_alloc);
     let mut users: GuardedVec<'_, u32> = scratch_vec(0, wave_alloc);
-    if !build_csr(&mut use_offsets, &mut *users, |v, n| with alloc = wave_alloc { v.resize(n, NONE) }, |emit| {
+    if !build_csr(&mut use_offsets, &mut *users, |v, n| { let alloc = wave_alloc; v.resize(n, NONE) }, |emit| {
         for (inst, &user) in inst_block.iter().enumerate() {
             for_each_use(view, inst, |v| {
                 if at(&inst_block, to_idx(v)) != user {
@@ -909,14 +909,14 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
     for h in 1..blocks {
         let header = to_u32(h);
         let mut latches = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<u32>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+            move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free() },
         );
         let mut outside_preds = 0u32;
         let mut preheader = NONE;
         for &p in preds.get(h).unwrap_or(&[]) {
             if p >= header {
-                with alloc = wave_alloc { latches.push(p) };
+                { let alloc = wave_alloc; latches.push(p) };
             } else {
                 outside_preds += 1;
                 preheader = p;
@@ -936,12 +936,12 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
         let mut loop_blocks: GuardedVec<'_, u32> = scratch_vec(0, wave_alloc);
         let mut work: GuardedVec<'_, u32> = scratch_vec(0, wave_alloc);
         set_at(&mut in_loop, h, true);
-        with alloc = wave_alloc { loop_blocks.push(header) };
+        { let alloc = wave_alloc; loop_blocks.push(header) };
         for &l in latches.iter() {
             if !at(&in_loop, to_idx(l)) {
                 set_at(&mut in_loop, to_idx(l), true);
-                with alloc = wave_alloc { loop_blocks.push(l) };
-                with alloc = wave_alloc { work.push(l) };
+                { let alloc = wave_alloc; loop_blocks.push(l) };
+                { let alloc = wave_alloc; work.push(l) };
             }
         }
         let mut malformed = false;
@@ -953,8 +953,8 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
                 }
                 if !at(&in_loop, to_idx(p)) {
                     set_at(&mut in_loop, to_idx(p), true);
-                    with alloc = wave_alloc { loop_blocks.push(p) };
-                    with alloc = wave_alloc { work.push(p) };
+                    { let alloc = wave_alloc; loop_blocks.push(p) };
+                    { let alloc = wave_alloc; work.push(p) };
                 }
             }
             if malformed {
@@ -1008,7 +1008,7 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
             each(view, term, |item| {
                 if let Item::Edge(edge) = item {
                     if !at(&in_loop, to_idx(edge.block)) && seen_exit_blocks.insert(edge.block) {
-                        with alloc = wave_alloc { exit_blocks.push(edge.block) };
+                        { let alloc = wave_alloc; exit_blocks.push(edge.block) };
                     }
                 }
             });
@@ -1098,7 +1098,7 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
                     }
                 }
                 if escapes {
-                    with alloc = wave_alloc { escaped_vals.push(to_u32(inst)) };
+                    { let alloc = wave_alloc; escaped_vals.push(to_u32(inst)) };
                 }
             }
         }
@@ -1156,24 +1156,24 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
             }
             for &lb in loop_blocks.iter() {
                 if lb < inner_header && !at(&in_inner, to_idx(lb)) {
-                    with alloc = wave_alloc { l_true_blocks.push(lb) };
+                    { let alloc = wave_alloc; l_true_blocks.push(lb) };
                 }
             }
-            with alloc = wave_alloc { l_true_blocks.push(inner_body) };
+            { let alloc = wave_alloc; l_true_blocks.push(inner_body) };
             for &ib in inner_blocks.iter() {
                 if ib != inner_header && ib != inner_body {
-                    with alloc = wave_alloc { l_true_blocks.push(ib) };
+                    { let alloc = wave_alloc; l_true_blocks.push(ib) };
                 }
             }
-            with alloc = wave_alloc { l_true_blocks.push(inner_header) };
+            { let alloc = wave_alloc; l_true_blocks.push(inner_header) };
             for &lb in loop_blocks.iter() {
                 if lb > inner_header && !at(&in_inner, to_idx(lb)) {
-                    with alloc = wave_alloc { l_true_blocks.push(lb) };
+                    { let alloc = wave_alloc; l_true_blocks.push(lb) };
                 }
             }
             for &lb in loop_blocks.iter() {
                 if !at(&in_inner, to_idx(lb)) {
-                    with alloc = wave_alloc { l_false_blocks.push(lb) };
+                    { let alloc = wave_alloc; l_false_blocks.push(lb) };
                 }
             }
         }
@@ -1433,8 +1433,8 @@ pub fn unswitch_loops<A: Allocator + Copy>(
                             *dst = src;
                         }
                         let mut pre_aliases = blaze_own::LinearGuard::new(
-                            with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-                            move |v: blaze_own::cap::Vec<(u32, u32)>| with alloc = wave_alloc { v.free() },
+                            { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+                            move |v: blaze_own::cap::Vec<(u32, u32)>| { let alloc = wave_alloc; v.free() },
                         );
                         let mut pre_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
                         let ih_params = v.params(Block(*inner_header));
@@ -1449,7 +1449,7 @@ pub fn unswitch_loops<A: Allocator + Copy>(
                                     set_at(&mut pre_map, ih_params.start + k, mapped);
                                 } else {
                                     set_at(&mut pre_map, ih_params.start + k, NONE);
-                                    with alloc = wave_alloc { pre_aliases.push((to_u32(ih_params.start + k), arg)) };
+                                    { let alloc = wave_alloc; pre_aliases.push((to_u32(ih_params.start + k), arg)) };
                                 }
                             } else if is_pure_const(&v, ai) {
                                 let existing = at(&pre_map, ai);
@@ -1693,8 +1693,8 @@ pub fn unswitch_loops<A: Allocator + Copy>(
                         // Rotated bottom latch check: emit fresh params, guard body, and `Br`
                         // passing those params back to `inner_body_true` (or exiting to `inner_exit_true`).
                         let mut ih_true_params = blaze_own::LinearGuard::new(
-                            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(ih_params.len()) },
-                            move |v: blaze_own::cap::Vec<u32>| with alloc = wave_alloc { v.free() },
+                            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(ih_params.len()) },
+                            move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free() },
                         );
                         for k in 0..ih_params.len() {
                             let hp = ih_params.start + k;
@@ -1706,7 +1706,7 @@ pub fn unswitch_loops<A: Allocator + Copy>(
                             func.attrs.push(0);
                             func.locs.push(at(v.locs, hp));
                             set_at(&mut val_map_true, hp, p_idx);
-                            with alloc = wave_alloc { ih_true_params.push(p_idx) };
+                            { let alloc = wave_alloc; ih_true_params.push(p_idx) };
                         }
                         for inst in ih_params.end..term {
                             let nv = copy_with_exit_args(
@@ -1826,15 +1826,15 @@ pub fn unswitch_loops<A: Allocator + Copy>(
                         }
                         // Substitute `ih_params` with mapped `init_args`, then jump straight to `inner_exit_false`!
                         let mut false_aliases = blaze_own::LinearGuard::new(
-                            with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-                            move |v: blaze_own::cap::Vec<(u32, u32)>| with alloc = wave_alloc { v.free() },
+                            { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+                            move |v: blaze_own::cap::Vec<(u32, u32)>| { let alloc = wave_alloc; v.free() },
                         );
                         let mut local_false_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
                         for (k, &arg) in init_args.iter().enumerate() {
                             let mapped_arg = at(&val_map_false, to_idx(arg));
                             set_at(&mut val_map_false, ih_params.start + k, mapped_arg);
                             if mapped_arg == NONE {
-                                with alloc = wave_alloc { false_aliases.push((to_u32(ih_params.start + k), arg)) };
+                                { let alloc = wave_alloc; false_aliases.push((to_u32(ih_params.start + k), arg)) };
                             }
                         }
                         let extra_esc: &[u32] = if plan.direct_exit == Some(*inner_exit) {

@@ -202,7 +202,7 @@ fn the_draws_keep_their_promises() {
         }
         let text = tape.text(sizes.clone(), "text");
         let alloc = testing::heap().alloc();
-        let name = with alloc = alloc { tape.name(sizes.clone(), "name") };
+        let name = { tape.name(sizes.clone(), "name") };
         let name_len = name.chars().count();
         name.drop_with(alloc);
         for (what, count) in [("text", text.chars().count()), ("name", name_len)] {

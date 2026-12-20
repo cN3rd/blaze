@@ -129,6 +129,6 @@ fn append<T: Copy>(column: &mut CompactVec<T>, values: &[T], alloc: Alloc<'_>) -
 
 #[inline]
 fn spush<T: Copy>(arena: Arena<'_>, column: &mut CompactVec<T>, value: T) -> Result<(), CondError> {
-    with alloc = arena.alloc() { append(column, &[value])? };
+    { let alloc = arena.alloc(); append(column, &[value])? };
     Ok(())
 }

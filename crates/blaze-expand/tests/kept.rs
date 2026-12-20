@@ -428,7 +428,7 @@ fn a_row_off_by_one_is_caught_by_the_round_trip() {
     let made = derive_like(3);
     let set = ok(write_set(&mut sources(&made), blaze_own::testing::heap().alloc()), "a set");
     assert!(reads_back(&ok(KeptSet::open(&set), "the set opens"), &made), "the unplanted set reads back");
-    let planted = with alloc = blaze_own::testing::heap().alloc() {
+    let planted = { let alloc = blaze_own::testing::heap().alloc();
         ok(write_set_planted(&mut sources(&made), SetPlant::RowOffByOne), "a planted set")
     };
     let opened = ok(KeptSet::open(&planted), "the planted set opens: its rows are in order");

@@ -1357,7 +1357,7 @@ mod tests {
         let domain = rect(&[4]);
         let fail = blaze_own::testing::FailAt::at(TestHeap, 0);
         let provider = blaze_own::Erased::new(&fail);
-        let decision = with alloc = provider.handle() { domain.feasibility(SolverBudget::DEFAULT) };
+        let decision = { let alloc = provider.handle(); domain.feasibility(SolverBudget::DEFAULT) };
         assert!(matches!(decision, Feasibility::Allocation(blaze_own::AllocFailure::Refused { .. })));
         assert!(matches!(
             super::require_unsat(decision, PolyhedralError::Unknown),
@@ -1368,7 +1368,7 @@ mod tests {
     #[test]
     fn one_dimensional_dependences_and_gcd_disjoint_accesses() {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let domain = rect(&[8]);
             let i = AffineExpr::var(0);
             let one = AffineExpr::constant(1);
@@ -1402,7 +1402,7 @@ mod tests {
     #[test]
     fn byte_dependence_matches_ordered_iteration_pairs() {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             for a in -5..=5 {
                 for b in -5..=5 {
                     for offset in -12..=12 {
@@ -1459,7 +1459,7 @@ mod tests {
     #[test]
     fn gemm_and_stencil_loop_bands() {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let [m, n, k] = [0, 1, 2].map(AffineExpr::var);
             let gemm = [
                 AffineAccess::read_2d(0, m, k),
@@ -1516,10 +1516,10 @@ mod tests {
             must_ok(domain.add_constraint(must_some(constraint)));
         }
         let alloc = heap().alloc();
-        let proof = with alloc = alloc { must_ok(prove_bounds_in_range(&domain, &j, &n)) };
+        let proof = { must_ok(prove_bounds_in_range(&domain, &j, &n)) };
         assert_eq!(proof.depth(), 2);
         assert_eq!(
-            with alloc = alloc { prove_bounds_in_range(&domain, &i, &i) },
+            { prove_bounds_in_range(&domain, &i, &i) },
             Err(PolyhedralError::BoundsViolation { is_lower: false }),
         );
 
@@ -1572,7 +1572,7 @@ mod tests {
         let alloc = heap().alloc();
         let budget = SolverBudget::DEFAULT;
         let policy = SolverPolicy::SOUND;
-        with alloc = alloc {
+        {
             let equation = row(2, 3, 1, true);
             let x_ge_zero = row(-1, 0, 0, false);
             let x_le_two = row(1, 0, 2, false);
@@ -1602,7 +1602,7 @@ mod tests {
         let subscript = must_some(innermost.checked_add(last_param));
         let mut access = [AffineAccess::write_1d(0, subscript)];
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mask = 1 << (MAX_DIMS - 1);
             let proof = must_ok(prove_level_independence(&domain, &access, mask));
             assert_eq!(proof.independent_mask(), mask);
@@ -1625,7 +1625,7 @@ mod tests {
         // The real system has the point (1/2, 0), but no integer point.
         let no_splits = SolverBudget { max_splinters: 0, ..SolverBudget::DEFAULT };
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             assert_eq!(solve_rows(&rows, no_splits, SolverPolicy::SOUND), Feasibility::Unknown);
             assert_eq!(
                 solve_rows(&rows, SolverBudget::DEFAULT, SolverPolicy::SOUND),
@@ -1647,7 +1647,7 @@ mod tests {
         // the (-5, 3) pair has zero slack at (0, 0).
         let no_splits = SolverBudget { max_splinters: 0, ..SolverBudget::DEFAULT };
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             assert_eq!(solve_rows(&rows, no_splits, SolverPolicy::SOUND), Feasibility::Unknown);
             assert_eq!(
                 solve_rows(&rows, SolverBudget::DEFAULT, SolverPolicy::SOUND),
@@ -1877,7 +1877,7 @@ mod tests {
     fn lattice_oracle_and_planted_solver_failures() {
         let alloc = heap().alloc();
         blaze_sim::controls(Config::cases(300), |tape: &Tape, plant: PolyhedralPlant| {
-            with alloc = alloc { check_controls(tape, plant) }
+            { check_controls(tape, plant) }
         });
     }
 }

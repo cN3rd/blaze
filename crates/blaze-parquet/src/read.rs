@@ -299,7 +299,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
         let (meta, data_end) = footer(bytes, alloc)?;
         let mut schema = Schema { leaves: cap::Vec::new(), fields: cap::Vec::new(), alloc };
         let storage = Erased::new(alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             leaves(&meta.schema, schema.alloc, &mut schema.leaves, &mut schema.fields)?;
         }
         for group in meta.row_groups.iter() {
@@ -413,7 +413,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
     pub fn read_all(&self) -> Result<Vec<Batch<A>, A>, ParquetError> {
         let storage = Erased::new(self.schema.alloc);
         let mut all = scratch(storage.handle());
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             all.try_extend_from_iter(0..self.fields().len()).map_err(|why| allocation("", why))?;
         }
         let mut out = Vec::try_with_capacity_in(self.row_groups().min(INITIAL_CAPACITY), self.schema.alloc)
@@ -553,7 +553,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
                         leaf.plain_size(name, count, size)?;
                     }
                     let body = self.inflate(name, meta.codec, &header, size, stored, &mut inflated)?;
-                    with alloc = storage.handle() {
+                    { let alloc = storage.handle();
                         state.page(body, &data, counts, dict.as_ref(), &mut defs, &mut reps)?;
                     }
                 }

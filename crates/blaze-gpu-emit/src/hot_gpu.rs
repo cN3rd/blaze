@@ -1055,7 +1055,7 @@ mod tests {
         let failing = FailAt::at(&counting, 2);
         let erased = Erased::new(&failing);
         let handle = erased.handle();
-        with alloc = handle {
+        { let alloc = handle;
             let fields = [
                 UniformFieldSpec { name: "x", field_type_hash: 1, offset: 0, size: 4, align: 4 },
                 UniformFieldSpec { name: "y", field_type_hash: 1, offset: 4, size: 4, align: 4 },
@@ -1077,7 +1077,7 @@ mod tests {
     fn uniform_layout_checks_offsets_padding_and_schema() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let hash = super::UniformSchemaHash(1);
             let vector = UniformFieldSpec {
                 name: "v", field_type_hash: 1, offset: 0, size: 12, align: 16,
@@ -1109,7 +1109,7 @@ mod tests {
     fn snapshot_pairs_preserve_first_matches_and_order_by_key() -> Result<(), blaze_own::AllocFailure> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let pairs = pair_snapshots(&[3, 1, 3, 4], &[3, 2, 3], |value| *value)?;
             assert_eq!(pairs.as_slice(), &[
                 SnapshotPair::Removed((1, &1)),
@@ -1211,7 +1211,7 @@ mod tests {
 
         let erased = Erased::new(&counting);
         let handle = erased.handle();
-        with alloc = handle {
+        { let alloc = handle;
             let u_fields_v1 = [
                 UniformFieldSpec {
                     name: "time",

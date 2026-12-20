@@ -237,7 +237,7 @@ pub fn encode_blzcap<'id, A: Allocator>(
     alloc: &BrandedAlloc<'id, A>,
 ) -> Result<EncodedManifest<'id>, ManifestError> {
     let erased = Erased::new(alloc.alloc());
-    let bytes = with alloc = erased.handle() { encode_bytes(policy)? };
+    let bytes = { let alloc = erased.handle(); encode_bytes(policy)? };
     Ok(EncodedManifest { bytes, _brand: alloc.brand() })
 }
 
@@ -245,7 +245,7 @@ struct Scratch<'a, T>(Vec<T>, Alloc<'a>);
 
 impl<T> Drop for Scratch<'_, T> {
     fn drop(&mut self) {
-        with alloc = self.1 { self.0.clear_and_free(); }
+        { let alloc = self.1; self.0.clear_and_free(); }
     }
 }
 

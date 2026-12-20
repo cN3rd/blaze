@@ -1096,7 +1096,7 @@ mod tests {
     fn native_dylib_rejects_inconsistent_tables_and_word_fixups() -> crate::TestResult {
         use crate::native_dylib::{DylibError, write};
         let alloc = alloc();
-        with alloc = alloc {
+        {
             let mut img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
             let mut out = LinearGuard::new(Vec::new(), |v| v.free());
             let id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -1118,7 +1118,7 @@ mod tests {
     #[test]
     fn native_regions_must_be_unique_and_stay_aligned() {
         let alloc = alloc();
-        with alloc = alloc {
+        {
             let mut img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
             let program = LinearGuard::new(laid(&[]), |v| v.free());
             assert!(super::place_blocks(&program, &img, PAGE).is_ok());
@@ -1141,7 +1141,7 @@ mod tests {
     fn elf_tls_accepts_zero_size_endpoint_only_up_to_template_end() -> Result<(), MergeError> {
         use blaze_native::image::TlsReloc;
         let alloc = alloc();
-        with alloc = alloc {
+        {
             let mut img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
             img.platform = NativePlatform::LinuxX86_64;
             img.words[0] = b"rust_six";
@@ -1162,7 +1162,7 @@ mod tests {
     #[test]
     fn native_words_follow_word_order_and_first_placement() -> Result<(), MergeError> {
         let alloc = alloc();
-        with alloc = alloc {
+        {
             let mut img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
             img.words.push(b"_rust_two");
             let six = Symbol::of_name("rust_six");
@@ -1181,7 +1181,7 @@ mod tests {
     #[test]
     fn word_becomes_direct_address() -> Result<(), MergeError> {
         let alloc = alloc();
-        with alloc = alloc {
+        {
             let img = LinearGuard::new(image(true), |i| i.drop_with(alloc));
             let program = LinearGuard::new(laid(&[(Symbol::of_name("rust_six"), 0x5000)]), |v| v.free());
             let libs = super::libraries(&img)?;
@@ -1201,7 +1201,7 @@ mod tests {
     #[test]
     fn merged_program_has_init_and_import() -> Result<(), MergeError> {
         let alloc = alloc();
-        with alloc = alloc {
+        {
             let img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
             let program = LinearGuard::new(laid(&[(Symbol::of_name("rust_six"), 0x5000)]), |v| v.free());
             let libs = super::libraries(&img)?;
@@ -1224,7 +1224,7 @@ mod tests {
     #[test]
     fn two_exports_of_one_name_refused() -> Result<(), MergeError> {
         let alloc = alloc();
-        with alloc = alloc {
+        {
             let img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
             let program = LinearGuard::new(laid(&[]), |v| v.free());
             let two = [
@@ -1244,7 +1244,7 @@ mod tests {
     #[test]
     fn program_import_the_image_defines_is_direct() -> Result<(), MergeError> {
         let alloc = alloc();
-        with alloc = alloc {
+        {
             let img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
             let with = |name: &'static str| {
                 let mut program = LinearGuard::new(laid(&[(Symbol::of_name("rust_six"), 0x5000)]), |v| v.free());
@@ -1269,7 +1269,7 @@ mod tests {
     #[test]
     fn native_eh_pointer_must_fit_the_copied_region() {
         let alloc = alloc();
-        with alloc = alloc {
+        {
             let mut img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
             let program = LinearGuard::new(laid(&[]), |v| v.free());
             // The copied region is 0x4008..0x4028. Even the following terminator is off limits.
@@ -1296,7 +1296,7 @@ mod tests {
     #[test]
     fn native_rows_join_the_one_unwind_info() -> crate::TestResult {
         let alloc = alloc();
-        with alloc = alloc {
+        {
             let img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
             let program = LinearGuard::new(laid(&[]), |v| v.free());
             let outside = Outside { image: &img, shift: SHIFT };

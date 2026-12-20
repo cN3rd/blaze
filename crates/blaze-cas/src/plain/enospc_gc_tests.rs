@@ -368,7 +368,7 @@ fn recover_unroot_holed(
     let mut recovered = open_proc(sim, next_id, boot, durable, u64::MAX, true, plant, root)?;
     let had_lost = !recovered.report().lost.is_empty();
     if had_lost {
-        with alloc = blaze_own::Alloc::of(root) {
+        { let alloc = blaze_own::Alloc::of(root);
             let holed = recovered.holed_roots();
             if !holed.is_empty() {
                 for name in holed.iter() {

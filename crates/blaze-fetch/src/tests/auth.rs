@@ -110,7 +110,7 @@ impl CredentialProcess for ScriptedProcess {
     ) -> Result<ProcessOutput, ProcessFailure> {
         let a = self::alloc();
         self.last_program = Some(OwnString::from_str_in(program, a));
-        with alloc = a {
+        { let alloc = a;
             self.last_args.clear();
             for &s in args {
                 self.last_args.push(OwnString::from_str_in(s, a));
@@ -172,7 +172,7 @@ fn token_redaction_and_store_key_invariance() {
     assert!(matches!(AuthToken::new_in(huge.as_str(), a), Err(TokenRefused::TooLong { .. })));
 
     // ProcessOutput DebugForm redacts stdout.
-    with alloc = a {
+    { let alloc = a;
         let output = ScriptedProcess::ok(SECRET_TOKEN.as_bytes())
             .run("helper", &[], &[], &[], 1000, SECRET_TOKEN.len())
             .expect("scripted token");
@@ -596,7 +596,7 @@ fn index_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
                 }
                 let IndexEffect::Http { ask, authorization, .. } = effect else { unreachable!() };
                 let sent = authorization.map(|t| OwnString::from_str_in(t.as_header_value(), a));
-                with alloc = a { pending.push((ask, sent)); }
+                { let alloc = a; pending.push((ask, sent)); }
             }
             Some(IndexEffect::Write { file, .. }) => index.written(file, Ok(())),
             None if !pending.is_empty() => {
@@ -731,7 +731,7 @@ impl FetchIo for PrivateCrateIo<'_> {
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(AUTHORIZATION_HEADER))
             .map(|(_, v)| OwnString::from_str_in(v, self.alloc));
-        with alloc = self.alloc { self.wire.push_back((ask, auth)); }
+        { let alloc = self.alloc; self.wire.push_back((ask, auth)); }
     }
     fn wait(&mut self, _until_ns: Option<u64>) -> Woke<'_> {
         let Some((ask, sent_auth)) = self.wire.pop_front() else {

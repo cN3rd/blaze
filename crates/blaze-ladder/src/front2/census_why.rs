@@ -64,7 +64,7 @@ pub struct WhyBlock<'a> {
 
 impl<'a> WhyBlock<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> WhyBlock<'a> {
-        let lines = with alloc = alloc {
+        let lines = {
             Covariant::new(Vec::with_capacity(MOST_LINES), alloc)
         };
         WhyBlock { lines, more: 0, alloc }
@@ -77,7 +77,7 @@ impl<'a> WhyBlock<'a> {
             self.more += 1;
             return;
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut said = Covariant::new(String::new(), alloc);
             if TextWriter(&mut said, alloc).write_fmt(args).is_err() {
                 said.clear();
@@ -114,7 +114,7 @@ struct TextWriter<'s, 'a>(&'s mut String, Alloc<'a>);
 
 impl fmt::Write for TextWriter<'_, '_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        with alloc = self.1 {
+        { let alloc = self.1;
             self.0.push_str(text);
         }
         Ok(())
@@ -123,7 +123,7 @@ impl fmt::Write for TextWriter<'_, '_> {
 
 /// `text` on one line (each newline a space), cut at `most` characters with `...` after.
 pub fn flat_cut<'a>(text: &str, most: usize, alloc: Alloc<'a>) -> Covariant<'a, String> {
-    with alloc = alloc {
+    {
         let mut out = Covariant::new(String::with_capacity(text.len().min(most.saturating_add(3))), alloc);
         for (n, c) in text.chars().enumerate() {
             if n == most {
@@ -139,7 +139,7 @@ pub fn flat_cut<'a>(text: &str, most: usize, alloc: Alloc<'a>) -> Covariant<'a, 
 /// The links of a refusal's chain (`text` cut at each of [`LINKS`]), INNERMOST FIRST: the
 /// last thing needed leads. A text with no marker is one link.
 pub fn chain_links<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Covariant<'a, Vec<&'t str>> {
-    with alloc = alloc {
+    {
         let mut links = Covariant::new(Vec::with_capacity(4), alloc);
         links.extend_from_iter(chain_parts(text));
         links.reverse();
@@ -165,7 +165,7 @@ fn chain_parts(text: &str) -> impl Iterator<Item = &str> {
 /// `text` on character boundaries.
 pub fn marked_line<'a>(text: &str, start: usize, end: usize, alloc: Alloc<'a>) -> Option<(usize, Covariant<'a, String>)> {
     let (number, parts) = marked_parts(text, start, end)?;
-    with alloc = alloc {
+    {
         let mut out = Covariant::new(String::with_capacity(parts.iter().map(|part| part.len()).sum()), alloc);
         for part in parts {
             out.push_str(part);
@@ -204,7 +204,7 @@ pub fn failed_segment(why: &str) -> Option<usize> {
 
 /// The segments of a written path, each without its generic arguments (`a::B<T>` is `a`, `B`).
 pub fn plain_segments<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Covariant<'a, Vec<&'t str>> {
-    with alloc = alloc { segment_scratch(written) }
+    { segment_scratch(written) }
 }
 
 fn each_plain_segment<'t>(written: &'t str, mut each: impl FnMut(&'t str)) {
@@ -245,7 +245,7 @@ fn each_plain_segment<'t>(written: &'t str, mut each: impl FnMut(&'t str)) {
 fn segment_scratch<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Covariant<'a, Vec<&'t str>> {
     let mut out = Covariant::new(Vec::with_capacity(4), alloc);
     each_plain_segment(written, |segment| {
-        with alloc = alloc {
+        {
             out.push(segment);
         }
     });
@@ -254,7 +254,7 @@ fn segment_scratch<'t, 'a>(written: &'t str, alloc: Alloc<'a>) -> Covariant<'a, 
 
 /// Each `ItemKey(..)` token of `text`, in order, each once.
 pub fn key_tokens<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Covariant<'a, Vec<&'t str>> {
-    with alloc = alloc {
+    {
         let mut out = Covariant::new(Vec::with_capacity(4), alloc);
         let mut seen = Covariant::new(blaze_hash::cap::Set::new(), alloc);
         for token in key_parts(text) {
@@ -304,7 +304,7 @@ pub fn why_of<'n, 'a>(names: &'n Names<'n>, row: &LeftOut, alloc: Alloc<'a>) -> 
     if let Front2Refusal::Check(CheckFail::Gap { gaps, .. }) = &row.refusal {
         if let Some(Gap::RefusedImpl { impl_, why, .. }) = gaps.first() {
             if why.contains("Resolve(Path(PathError") {
-                with alloc = alloc {
+                {
                     header_path(names, *impl_, why, &mut block);
                 }
                 return block;
@@ -318,7 +318,7 @@ pub fn why_of<'n, 'a>(names: &'n Names<'n>, row: &LeftOut, alloc: Alloc<'a>) -> 
                 return block;
             }
             TyWhy::Program(said, _) if said.contains("its head was refused") => {
-                with alloc = alloc {
+                {
                     member_head(names, *item, said, &mut block);
                 }
                 return block;
@@ -326,7 +326,7 @@ pub fn why_of<'n, 'a>(names: &'n Names<'n>, row: &LeftOut, alloc: Alloc<'a>) -> 
             TyWhy::Unsupported(said, r) | TyWhy::UnsupportedIn(said, _, r) => {
                 let text = names.item_text(*item).map(|t| t.text);
                 block.line(format_args!("the item {}: its head was refused: {said}", ItemShown::of_lib(names, *item)));
-                with alloc = alloc {
+                {
                     refused_range(names, *item, None, text, u32_idx(r.start), u32_idx(r.end), &mut block);
                 }
                 return block;
@@ -338,12 +338,12 @@ pub fn why_of<'n, 'a>(names: &'n Names<'n>, row: &LeftOut, alloc: Alloc<'a>) -> 
         }
     }
     if row.whole.contains("ConstPath(") || row.whole.contains("Nested {") || LINKS.first().is_some_and(|m| row.whole.contains(*m)) {
-        with alloc = alloc {
+        {
             const_chain(names, &row.whole, &mut block);
         }
         return block;
     }
-    with alloc = alloc {
+    {
         other(names, row, &mut block);
     }
     block

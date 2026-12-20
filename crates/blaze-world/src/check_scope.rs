@@ -288,7 +288,7 @@ pub fn check_scope<'w, 'a>(world: &World<'w>, owner: usize, no_core: bool, alloc
 /// therefore releases a call's bytes around it (blaze-cli body_types.rs `owner_wants`, a frame
 /// scope), or hands a heap that frees them. A refusal is [`ScopeError::Memory`], never a panic.
 pub fn check_scope_in<'n, 'a, G: CrateGraph<'n>>(graph: &G, owner: usize, no_core: bool, alloc: Alloc<'a>) -> Result<CheckScope<'a>, ScopeError<'n>> {
-    with alloc = alloc { walk(graph, owner, no_core) }
+    { walk(graph, owner, no_core) }
 }
 
 fn walk<'n, 'a, G: CrateGraph<'n>>(graph: &G, owner: usize, no_core: bool, alloc: Alloc<'a>) -> Result<CheckScope<'a>, ScopeError<'n>> {
@@ -351,7 +351,7 @@ pub struct WorkspaceScopes<'n, 'a> {
 
 impl<'n, 'a> WorkspaceScopes<'n, 'a> {
     pub fn new<G: CrateGraph<'n>>(graph: &G, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        with alloc = alloc { Self::build(graph) }
+        { Self::build(graph) }
     }
 
     fn build<G: CrateGraph<'n>>(graph: &G, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
@@ -748,7 +748,7 @@ mod tests {
     fn sparse_scopes_share_cycles_and_skip_empty_words() {
         let alloc = blaze_own::testing::heap().alloc();
         let graph = Sparse;
-        let closure = with alloc = alloc { DependencyClosure::new(&graph) };
+        let closure = { DependencyClosure::new(&graph) };
         let closure = match closure {
             Ok(Ok(closure)) => closure,
             Ok(Err(at)) => panic!("closure: {at}"),

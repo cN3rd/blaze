@@ -8,7 +8,7 @@ use crate::ToValue;
 fn a_cap_vec_writes_what_a_slice_writes() {
     testing::with_arena(|arena| {
         let alloc = arena.alloc();
-        with alloc = alloc {
+        {
             let items: [u32; 4] = [3, 0, u32::MAX, 7];
             let new = cap::Vec::from_slice(&items);
             let expected = items.as_slice().to_value(alloc);
@@ -29,7 +29,7 @@ fn a_cap_vec_writes_what_a_slice_writes() {
 fn a_cap_string_writes_what_a_str_writes() {
     testing::with_arena(|arena| {
         let alloc = arena.alloc();
-        with alloc = alloc {
+        {
             for text in ["", "a", "naïve \u{1f525} text"] {
                 let new = cap::String::from_str(text);
                 let expected = text.to_value(alloc);
@@ -47,14 +47,14 @@ fn a_cap_string_writes_what_a_str_writes() {
 fn a_box_writes_what_its_value_writes() {
     testing::with_arena(|arena| {
         let alloc = arena.alloc();
-        with alloc = alloc {
+        {
             let text = cap::Box::new("boxed");
             assert_eq!(ToValue::to_value(&text, alloc), "boxed".to_value(alloc));
             text.free();
             let mut list = LinearGuard::new(
                 cap::Box::new(cap::Vec::new()),
                 |b: cap::Box<cap::Vec<i64>>| {
-                    with alloc = alloc { b.into_inner().drop_with(alloc) }
+                    { b.into_inner().drop_with(alloc) }
                 },
             );
             let empty = ToValue::to_value(&*list, alloc);
@@ -69,7 +69,7 @@ fn a_box_writes_what_its_value_writes() {
 fn a_flat_set_writes_its_sorted_values() {
     testing::with_arena(|arena| {
         let alloc = arena.alloc();
-        with alloc = alloc {
+        {
             let mut set = cap::FlatSet::new();
             assert!(ToValue::to_value(&set, alloc).as_list().is_some_and(|items| items.is_empty()));
             for value in [5u8, 1, 9, 1, 3] {
@@ -86,7 +86,7 @@ fn a_flat_set_writes_its_sorted_values() {
 fn a_flat_map_writes_a_map_in_key_order() {
     testing::with_arena(|arena| {
         let alloc = arena.alloc();
-        with alloc = alloc {
+        {
             let mut map = cap::FlatMap::new();
             assert!(ToValue::to_value(&map, alloc).as_map().is_some_and(|m| m.is_empty()));
             for (key, value) in [("b", 0u32), ("a", 1), ("c", 3)] {

@@ -59,7 +59,7 @@ pub fn strip_ansi_and_overstrike_in(raw: &str, alloc: Alloc<'_>) -> String {
 
 /// Parse `--help` / `-h` output for `command` into flags and subcommands allocated in `alloc`.
 pub fn parse_help_output_in<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
-    with alloc = alloc { parse_help(command, raw) }
+    { parse_help(command, raw) }
 }
 
 fn parse_help<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
@@ -433,7 +433,7 @@ mod tests {
     #[test]
     fn controls_do_not_escape_help_or_erase_a_line_boundary() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let clean = strip_ansi_and_overstrike_in("雪\x08é\x1b]0;title\x07\u{9b}31m!\0\n\x08next");
             assert_eq!(clean.as_str(), "é! \nnext");
             clean.free();

@@ -736,7 +736,7 @@ pub fn format_pinned_cross_clang_cfg<'a>(
     shelf: Shelf<'_>,
     alloc: Alloc<'a>,
 ) -> GuardedString<'a> {
-    with alloc = alloc { pinned_cross_clang_cfg(verified, shown, shelf) }
+    { pinned_cross_clang_cfg(verified, shown, shelf) }
 }
 
 fn pinned_cross_clang_cfg<'a>(
@@ -794,13 +794,13 @@ pub struct Shelf<'s> {
 impl<'s> Shelf<'s> {
     /// The programs a native script may start: `clang` (also as `clang++`) and `llvm-ar`.
     pub fn programs<'a>(&self, alloc: Alloc<'a>) -> [GuardedString<'a>; 3] {
-        ["bin/clang", "bin/clang++", "bin/llvm-ar"].map(|program| with alloc = alloc { join_output(&[self.dir, "/", program]) })
+        ["bin/clang", "bin/clang++", "bin/llvm-ar"].map(|program| { join_output(&[self.dir, "/", program]) })
     }
     /// clang's resource dir (builtin headers such as `stdarg.h`): `<dir>/lib/clang/<major>`,
     /// what the shelf's `clang -print-resource-dir` prints. The shelf's clang binary finds it
     /// itself; libclang loaded in a script's process (bindgen) does not, so it is named.
     pub fn resource_dir<'a>(&self, alloc: Alloc<'a>) -> GuardedString<'a> {
-        with alloc = alloc { join_output(&[self.dir, "/lib/clang/", self.clang_major]) }
+        { join_output(&[self.dir, "/lib/clang/", self.clang_major]) }
     }
 }
 
@@ -906,7 +906,7 @@ pub fn format_linux_clang_cfg<'a>(
     shelf: Shelf<'_>,
     alloc: Alloc<'a>,
 ) -> GuardedString<'a> {
-    with alloc = alloc { linux_clang_cfg(sdk, link, shown, shelf) }
+    { linux_clang_cfg(sdk, link, shown, shelf) }
 }
 
 fn linux_clang_cfg<'a>(
@@ -1029,7 +1029,7 @@ pub const DETERMINISTIC_SCRIPT_ENV: [(&str, &str); 5] = [
 /// package are mapped, the debug folder is `.`; `-MD` leaves each object's header list beside
 /// it ([`depfile_reads`]), which the runner reads into the read list and removes. Sorted by name.
 pub fn c_env<'a>(c: &CInputs<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)> {
-    let text = |parts: &[&str]| with alloc = alloc { join_output(parts) };
+    let text = |parts: &[&str]| { join_output(parts) };
     // bindgen reads shlex words. cc reads them only with CC_SHELL_ESCAPED_FLAGS.
     // Leave ordinary paths verbatim, including for consumers of the raw env.
     let word = |path: &str| {
@@ -1137,7 +1137,7 @@ pub fn depfile_reads<'a>(text: &str, out: &mut GuardedVec<'a, GuardedString<'a>>
         text.get(at + 1..).filter(|rest| rest.as_bytes().first().is_some_and(u8::is_ascii_whitespace))
     }) else { return };
     let mut word = GuardedString::new_in(alloc);
-    with alloc = alloc {
+    {
         let mut chars = deps.chars().peekable();
         while let Some(c) = chars.next() {
             match c {

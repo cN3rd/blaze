@@ -205,7 +205,7 @@ pub fn unwind_info(rows: &[Row], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<
     let s = shape(rows).map_err(AppendError::Index)?;
     let len = s.len().map_err(AppendError::Index)?;
     let start = out.len();
-    with alloc = alloc {
+    {
         out.try_reserve(len).map_err(AppendError::Allocation)?;
         if let Err(error) = emit_index(rows, s, |word| out.extend_from_slice(&word.to_le_bytes())) {
             out.truncate(start);
@@ -889,7 +889,7 @@ mod tests {
     #[test]
     fn failed_header_append_preserves_existing_bytes() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut out = Vec::new();
             out.push(42);
             assert!(eh_frame_hdr(&FRAME, 0, u64::MAX, &mut out).is_err());

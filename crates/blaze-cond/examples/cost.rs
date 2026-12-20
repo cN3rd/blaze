@@ -87,7 +87,7 @@ struct Writer<'s, 'a>(&'s mut CompactString, Alloc<'a>);
 
 impl core::fmt::Write for Writer<'_, '_> {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
-        with alloc = self.1 { self.0.push_str(text) };
+        { let alloc = self.1; self.0.push_str(text) };
         Ok(())
     }
 }
@@ -206,7 +206,7 @@ fn measure(cx: &Cx, out: &Out, clock: &Clock, src: &Dir<ReadOnly>, path: &str, m
     let mut held = cx.bytes();
     src.read_all(cx, &Path::new(path)?, &mut held)?;
     let text = core::str::from_utf8(held.as_slice())?;
-    with alloc = arena.alloc() { measure_in(cx, out, clock, path, text, arena) }
+    { let alloc = arena.alloc(); measure_in(cx, out, clock, path, text, arena) }
 }
 
 fn measure_in(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &str, arena: Arena<'_>, alloc: Alloc<'_>) -> Result<(), Error>
@@ -416,7 +416,7 @@ impl Rng {
 fn random(cx: &Cx, out: &Out, clock: &Clock, mem: &Mem) -> Result<(), Error> {
     let room = mem.arena("blaze-cond cost: random", ARENA_BYTES)?;
     let arena = room.as_arena();
-    with alloc = arena.alloc() { random_in(cx, out, clock, arena) }
+    { let alloc = arena.alloc(); random_in(cx, out, clock, arena) }
 }
 
 fn random_in(cx: &Cx, out: &Out, clock: &Clock, arena: Arena<'_>, alloc: Alloc<'_>) -> Result<(), Error>

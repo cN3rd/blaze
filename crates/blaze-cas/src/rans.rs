@@ -203,7 +203,7 @@ mod tests {
     use blaze_sim::Config;
 
     fn round_trip(input: &[u8]) -> usize {
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             let encoded = must_ok(encode(input), "encode rANS input");
             let model = frequencies(input);
             assert_eq!(model.iter().sum::<u32>(), if input.is_empty() { 0 } else { TOTAL });
@@ -219,7 +219,7 @@ mod tests {
 
     #[test]
     fn rans_round_trips_short_constant_and_seeded_inputs() {
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             for len in [0, 1, 2, 3, 4, 5, 15, 16, 17, 255, 256, 257, 4095, 4096, 4097] {
                 let constant = Vec::from_elem(255, len);
                 assert_eq!(round_trip(&constant), if len == 0 { 0 } else { 3 });
@@ -250,7 +250,7 @@ mod tests {
         blaze_sim::check(Config::cases(128), |tape| {
             let len = must_ok(usize::try_from(tape.below(1025, "rANS input length")), "input length");
             let alphabet = 1 + tape.below(256, "rANS alphabet size");
-            with alloc = blaze_own::testing::heap().alloc() {
+            { let alloc = blaze_own::testing::heap().alloc();
                 let mut input = Vec::with_capacity(len);
                 input.extend_from_iter((0..len)
                     .map(|_| must_ok(u8::try_from(tape.below(alphabet, "rANS symbol")), "input symbol")));
@@ -266,7 +266,7 @@ mod tests {
         for at in [0, 1] {
             let alloc = FailAt::at(&root, at);
             let erased = Erased::new(&alloc);
-            with alloc = erased.handle() {
+            { let alloc = erased.handle();
                 let result = encode(&input);
                 assert!(matches!(&result, Err(Error::Allocation(_))));
             }
@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn rans_compresses_structured_record_columns() {
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             let mut input = Vec::new();
             for row in 0..4096u32 {
                 for field in [row % 13, row, row / 4, 0, 0, 0, 0, 0] {
@@ -291,7 +291,7 @@ mod tests {
 
     #[test]
     fn rans_rejects_bad_models_states_and_stream_lengths() {
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             let mut input = Vec::with_capacity(1025);
             input.extend_from_iter((0..7u8).cycle().take(1025));
             let encoded = must_ok(encode(&input), "encode rANS input");

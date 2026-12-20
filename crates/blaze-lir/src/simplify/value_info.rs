@@ -1661,12 +1661,12 @@ impl<'c, 'id> CompactCfg<'c, 'id> {
         let blocks = view.blocks();
 
         let mut in_start = LinearGuard::new(
-            with alloc = scratch_alloc { Vec::from_elem(0u32, blocks + 1) },
-            move |v: Vec<_>| with alloc = scratch_alloc { v.free() },
+            { let alloc = scratch_alloc; Vec::from_elem(0u32, blocks + 1) },
+            move |v: Vec<_>| { let alloc = scratch_alloc; v.free() },
         );
         let mut targets_only = LinearGuard::new(
-            with alloc = scratch_alloc { Vec::from_elem(true, blocks) },
-            move |v: Vec<_>| with alloc = scratch_alloc { v.free() },
+            { let alloc = scratch_alloc; Vec::from_elem(true, blocks) },
+            move |v: Vec<_>| { let alloc = scratch_alloc; v.free() },
         );
         set_at(targets_only.as_mut_slice(), 0, false);
         for b in 0..blocks {
@@ -1684,12 +1684,12 @@ impl<'c, 'id> CompactCfg<'c, 'id> {
         let dummy = InEdge { pred: 0, ordinal: NONE, args_start: 0 };
         let mut in_edges = LinearGuard::new(
             Vec::new(),
-            move |v: Vec<InEdge>| with alloc = scratch_alloc { v.free() },
+            move |v: Vec<InEdge>| { let alloc = scratch_alloc; v.free() },
         );
         build_csr::<InEdge, _>(
             in_start.as_mut_slice(),
             &mut *in_edges,
-            |v, n| with alloc = scratch_alloc { v.resize(n, dummy); },
+            |v, n| { let alloc = scratch_alloc; v.resize(n, dummy); },
             |emit| {
                 for &pred in &inner.rpo {
                     each(view, view.terminator(Block(pred)), |item| {
@@ -1713,11 +1713,11 @@ impl<'c, 'id> CompactCfg<'c, 'id> {
 
         let mut dom_preorder = LinearGuard::new(
             if inner.dom_settled && blocks > 0 {
-                with alloc = scratch_alloc { Vec::from_elem(NONE, inner.rpo.len()) }
+                { let alloc = scratch_alloc; Vec::from_elem(NONE, inner.rpo.len()) }
             } else {
                 Vec::new()
             },
-            move |v: Vec<_>| with alloc = scratch_alloc { v.free() },
+            move |v: Vec<_>| { let alloc = scratch_alloc; v.free() },
         );
         if inner.dom_settled && blocks > 0 {
             for &b in inner.rpo.iter() {
@@ -1746,10 +1746,10 @@ impl<'c, 'id> CompactCfg<'c, 'id> {
         let scratch_allocator = Erased::new(alloc.alloc());
         let scratch_alloc = scratch_allocator.handle();
         let Self { dom_preorder, in_start, in_edges, targets_only, .. } = self;
-        let _targets = LinearGuard::new(targets_only, move |v: Vec<_>| with alloc = scratch_alloc { v.free() });
-        let _edges = LinearGuard::new(in_edges, move |v: Vec<_>| with alloc = scratch_alloc { v.free() });
-        let _start = LinearGuard::new(in_start, move |v: Vec<_>| with alloc = scratch_alloc { v.free() });
-        with alloc = scratch_alloc { dom_preorder.free(); }
+        let _targets = LinearGuard::new(targets_only, move |v: Vec<_>| { let alloc = scratch_alloc; v.free() });
+        let _edges = LinearGuard::new(in_edges, move |v: Vec<_>| { let alloc = scratch_alloc; v.free() });
+        let _start = LinearGuard::new(in_start, move |v: Vec<_>| { let alloc = scratch_alloc; v.free() });
+        { let alloc = scratch_alloc; dom_preorder.free(); }
     }
 
     #[inline]
@@ -2379,8 +2379,8 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
         let scratch_allocator = Erased::new(alloc.alloc());
         let scratch_alloc = scratch_allocator.handle();
         let Self { insts, inst_state, block_state, cur_entries, next_entries, .. } = self;
-        let _next = LinearGuard::new(next_entries, move |v: Vec<_>| with alloc = scratch_alloc { v.free() });
-        let _cur = LinearGuard::new(cur_entries, move |v: Vec<_>| with alloc = scratch_alloc { v.free() });
+        let _next = LinearGuard::new(next_entries, move |v: Vec<_>| { let alloc = scratch_alloc; v.free() });
+        let _cur = LinearGuard::new(cur_entries, move |v: Vec<_>| { let alloc = scratch_alloc; v.free() });
         let _block = LinearGuard::new(block_state, move |v| v.free(alloc));
         inst_state.free(alloc);
         insts
@@ -3224,16 +3224,16 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
         }
         let mut assumptions = LinearGuard::new(
             Vec::new(),
-            move |v: Vec<RefEntry>| with alloc = scratch_alloc { v.free() },
+            move |v: Vec<RefEntry>| { let alloc = scratch_alloc; v.free() },
         );
         let mut param_acc = LinearGuard::new(
             Vec::new(),
-            move |v: Vec<(ValFact, bool)>| with alloc = scratch_alloc { v.free() },
+            move |v: Vec<(ValFact, bool)>| { let alloc = scratch_alloc; v.free() },
         );
         // Reusable per-block buffer holding edge refinements computed ONCE per incoming edge.
         let mut edge_refs_buf = LinearGuard::new(
             Vec::new(),
-            move |v: Vec<EdgeRefinements>| with alloc = scratch_alloc { v.free() },
+            move |v: Vec<EdgeRefinements>| { let alloc = scratch_alloc; v.free() },
         );
 
         for &b in self.cfg.rpo.iter() {
@@ -3272,7 +3272,7 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
                             }
                             let span = (to_u32(assumptions.len()), to_u32(out.len));
                             set_at(self.block_state.assume_spans_mut(), pi, span);
-                            with alloc = scratch_alloc { assumptions.extend_from_slice(out.entries()); }
+                            { let alloc = scratch_alloc; assumptions.extend_from_slice(out.entries()); }
                         } else {
                             let offset = to_idx(start);
                             if let Some(entries) = assumptions.get(offset..offset + to_idx(len)) {
@@ -3283,7 +3283,7 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
                         }
                         self.derive_edge_refinements(edge, out, &mut work)
                     };
-                    with alloc = scratch_alloc { edge_refs_buf.push(er); }
+                    { let alloc = scratch_alloc; edge_refs_buf.push(er); }
                 }
             }
 
@@ -3391,7 +3391,7 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
                     set_at(ref_stamps, to_idx(entry.val), self.cur_round_id);
                 }
             }
-            with alloc = scratch_alloc { self.next_entries.extend_from_slice(refs.entries()); }
+            { let alloc = scratch_alloc; self.next_entries.extend_from_slice(refs.entries()); }
             let rlen = to_u32(refs.entries().len());
             let nrd = if rlen > 0 {
                 b
@@ -3428,7 +3428,7 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
                     let n_params = params.end - params.start;
                     param_acc.clear();
                     for _ in 0..n_params {
-                        with alloc = scratch_alloc { param_acc.push((ValFact::UNKNOWN_ANY, false)); }
+                        { let alloc = scratch_alloc; param_acc.push((ValFact::UNKNOWN_ANY, false)); }
                     }
                     for (ei, edge) in edges.iter().enumerate() {
                         let er_opt = edge_refs_buf.get(ei).filter(|er| !er.is_empty());
@@ -3817,19 +3817,19 @@ impl<'id> ValueInfo<'id> {
             if analyzer.cur_entries.is_empty() {
                 Vec::new()
             } else {
-                with alloc = scratch_alloc { Vec::from_elem(0u64, crate::arith::ceil_div_usize(len, 64)) }
+                { let alloc = scratch_alloc; Vec::from_elem(0u64, crate::arith::ceil_div_usize(len, 64)) }
             },
-            move |v: Vec<_>| with alloc = scratch_alloc { v.free() },
+            move |v: Vec<_>| { let alloc = scratch_alloc; v.free() },
         );
         let mut val_ref_off = LinearGuard::new(
             if analyzer.cur_entries.is_empty() {
                 Vec::new()
             } else {
-                with alloc = scratch_alloc { Vec::from_elem(0u32, len + 1) }
+                { let alloc = scratch_alloc; Vec::from_elem(0u32, len + 1) }
             },
-            move |v: Vec<_>| with alloc = scratch_alloc { v.free() },
+            move |v: Vec<_>| { let alloc = scratch_alloc; v.free() },
         );
-        let mut val_ref_entries = LinearGuard::new(Vec::new(), move |v: Vec<_>| with alloc = scratch_alloc { v.free() });
+        let mut val_ref_entries = LinearGuard::new(Vec::new(), move |v: Vec<_>| { let alloc = scratch_alloc; v.free() });
         if !analyzer.cur_entries.is_empty() {
             let cur_spans = analyzer.block_state.cur_spans();
             for &b in cfg.dom_preorder.iter() {
@@ -3857,10 +3857,10 @@ impl<'id> ValueInfo<'id> {
                 }
             }
             let total_refs = to_idx(at(val_ref_off.as_slice(), len, 0));
-            with alloc = scratch_alloc { val_ref_entries.resize(total_refs, ValRefEntry::EMPTY); }
+            { let alloc = scratch_alloc; val_ref_entries.resize(total_refs, ValRefEntry::EMPTY); }
             let mut val_csr = LinearGuard::new(
-                with alloc = scratch_alloc { Soa::<(u32, u32)>::from_elem((0u32, NONE), len) },
-                move |s: Soa<(u32, u32)>| with alloc = scratch_alloc { s.free() },
+                { let alloc = scratch_alloc; Soa::<(u32, u32)>::from_elem((0u32, NONE), len) },
+                move |s: Soa<(u32, u32)>| { let alloc = scratch_alloc; s.free() },
             );
             let (val_fill, val_top) = val_csr.columns_mut();
             let widths = analyzer.insts.widths();
@@ -3965,9 +3965,9 @@ impl<'id> ValueInfo<'id> {
         let scratch_allocator = Erased::new(alloc.alloc());
         let scratch_alloc = scratch_allocator.handle();
         let Self { insts, block_dom, has_ref, val_ref_off, val_ref_entries, .. } = self;
-        let _entries = LinearGuard::new(val_ref_entries, move |v: Vec<_>| with alloc = scratch_alloc { v.free() });
-        let _off = LinearGuard::new(val_ref_off, move |v: Vec<_>| with alloc = scratch_alloc { v.free() });
-        let _has_ref = LinearGuard::new(has_ref, move |v: Vec<_>| with alloc = scratch_alloc { v.free() });
+        let _entries = LinearGuard::new(val_ref_entries, move |v: Vec<_>| { let alloc = scratch_alloc; v.free() });
+        let _off = LinearGuard::new(val_ref_off, move |v: Vec<_>| { let alloc = scratch_alloc; v.free() });
+        let _has_ref = LinearGuard::new(has_ref, move |v: Vec<_>| { let alloc = scratch_alloc; v.free() });
         let _block_dom = LinearGuard::new(block_dom, move |v| v.free(alloc));
         insts.free(alloc);
     }
@@ -4598,7 +4598,7 @@ mod tests {
         let scratch = heap.handle();
         let mut facts = scratch_vec(0, scratch);
         for c in 0..16u128 {
-            with alloc = scratch { facts.push(ValFact::constant(c, m)) };
+            { let alloc = scratch; facts.push(ValFact::constant(c, m)) };
         }
         for (lo, hi) in [
             (0u128, 1u128),
@@ -4615,7 +4615,7 @@ mod tests {
             (10, 15),
             (12, 14),
         ] {
-            with alloc = scratch { facts.push(ValFact::from_range(lo, hi, m)) };
+            { let alloc = scratch; facts.push(ValFact::from_range(lo, hi, m)) };
         }
         for (zeros, ones) in [
             (!m | 0b0001, 0u128),        // even
@@ -4626,10 +4626,10 @@ mod tests {
             (!m, 0b0101),                // bits 0 and 2 set
             (!m | 0b1010, 0b0001),       // bits 1,3 clear, bit 0 set
         ] {
-            with alloc = scratch { facts.push(ValFact::from_bits(KnownBits { zeros, ones }, m)) };
+            { let alloc = scratch; facts.push(ValFact::from_bits(KnownBits { zeros, ones }, m)) };
         }
         for (slo, shi) in [(-2i128, 2i128), (-4, 3), (-8, 2), (-8, 6), (-7, 7), (-3, -1)] {
-            with alloc = scratch { facts.push(ValFact::from_signed_range(slo, shi, m)) };
+            { let alloc = scratch; facts.push(ValFact::from_signed_range(slo, shi, m)) };
         }
 
         let check_invariants = |f: ValFact, mask: u128, label: &str| {
@@ -4969,7 +4969,7 @@ mod tests {
             let entry = b.create_block(BlockKind::Normal);
             let mut case_blks = scratch_vec(k, scratch);
             for _ in 0..k {
-                with alloc = scratch { case_blks.push(b.create_block(BlockKind::Normal)) };
+                { let alloc = scratch; case_blks.push(b.create_block(BlockKind::Normal)) };
             }
             let default_blk = b.create_block(BlockKind::Normal);
             let merge = b.create_block(BlockKind::Normal);
@@ -4989,7 +4989,7 @@ mod tests {
             let mut cases = scratch_vec(k, scratch);
             for (i, &cb) in case_blks.iter().enumerate() {
                 let cv = u128::try_from(i).unwrap_or(0);
-                with alloc = scratch { cases.push((cv, (cb, &[][..]))) };
+                { let alloc = scratch; cases.push((cv, (cb, &[][..]))) };
             }
             b.switch(scrutinee, (default_blk, &[]), &cases);
 
@@ -5031,11 +5031,11 @@ mod tests {
             let mut lefts = scratch_vec(depth, scratch);
             let mut rights = scratch_vec(depth, scratch);
             for _ in 0..depth {
-                with alloc = scratch { heads.push(b.create_block(BlockKind::Normal)) };
-                with alloc = scratch { lefts.push(b.create_block(BlockKind::Normal)) };
-                with alloc = scratch { rights.push(b.create_block(BlockKind::Normal)) };
+                { let alloc = scratch; heads.push(b.create_block(BlockKind::Normal)) };
+                { let alloc = scratch; lefts.push(b.create_block(BlockKind::Normal)) };
+                { let alloc = scratch; rights.push(b.create_block(BlockKind::Normal)) };
             }
-            with alloc = scratch { heads.push(b.create_block(BlockKind::Normal)) };
+            { let alloc = scratch; heads.push(b.create_block(BlockKind::Normal)) };
             let cold = b.create_block(BlockKind::Normal);
 
             b.begin(entry);

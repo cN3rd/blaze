@@ -356,7 +356,7 @@ impl<'a> DeferredReads<'a> {
         self.opaque.try_reserve(1).ok()?;
         let key = Self::symbol(name);
         if self.opaque.insert(key) {
-            with alloc = *self.callers.allocator() { self.pending.try_push(key).ok() }?;
+            ({ let alloc = *self.callers.allocator(); self.pending.try_push(key).ok() })?;
         }
         Some(())
     }
@@ -379,7 +379,7 @@ impl<'a> DeferredReads<'a> {
         self.callers.try_reserve(1).ok()?;
         let alloc = *self.callers.allocator();
         let aliases = self.callers.entry(original).or_insert_with(Vec::new);
-        with alloc = alloc { aliases.try_push(alias).ok() }
+        { aliases.try_push(alias).ok() }
     }
 
     /// Merge only units in the requested closure. Imported templates can
@@ -392,7 +392,7 @@ impl<'a> DeferredReads<'a> {
         self.opaque.try_reserve(other.opaque.len()).ok()?;
         for &name in other.opaque.iter() {
             if self.opaque.insert(name) {
-                with alloc = *self.callers.allocator() { self.pending.try_push(name).ok() }?;
+                ({ let alloc = *self.callers.allocator(); self.pending.try_push(name).ok() })?;
             }
         }
         for (&original, aliases) in other.callers.iter() {
@@ -523,7 +523,7 @@ impl<'a> DeferredReads<'a> {
                 for &caller in callers.iter() {
                     self.opaque.try_reserve(1).ok()?;
                     if self.opaque.insert(caller) {
-                        with alloc = *self.callers.allocator() { self.pending.try_push(caller).ok() }?;
+                        ({ let alloc = *self.callers.allocator(); self.pending.try_push(caller).ok() })?;
                     }
                 }
             }
@@ -566,7 +566,7 @@ pub fn macro_inputs<'t, 'a>(
             }
             let bytes = crate::lit::bytes(part, alloc, false).ok()?;
             let decoded = core::str::from_utf8(&bytes).ok()?;
-            with alloc = alloc { value.try_push_str(decoded) }.ok()?;
+            ({ value.try_push_str(decoded) }).ok()?;
             if !concat {
                 break;
             }
@@ -600,7 +600,7 @@ pub fn macro_inputs<'t, 'a>(
         if end.as_bytes() != [close] {
             return None;
         }
-        with alloc = alloc { reads.0.try_reserve(1) }.ok()?;
+        ({ reads.0.try_reserve(1) }).ok()?;
         let value = MacroText(LinearGuard::dismiss(value), PhantomData);
         let input = if name == "include" {
             MacroInput::Source(value)
@@ -609,7 +609,7 @@ pub fn macro_inputs<'t, 'a>(
         } else {
             MacroInput::Env(value)
         };
-        with alloc = alloc { reads.0.push(input) }
+        { reads.0.push(input) }
     }
     source.next().is_none().then_some(reads)
 }
@@ -690,7 +690,7 @@ impl CrateInputs {
     /// In-memory names expose complete expansion outputs by macro call.
     pub fn expansions(&mut self, rows: &mut [(ContentId, ContentId)], alloc: Alloc<'_>) -> Option<()> {
         self.hash.update(b"x");
-        let result = with alloc = alloc { write_rows(&mut self.hash, rows) };
+        let result = { write_rows(&mut self.hash, rows) };
         self.valid &= result.is_some();
         result
     }
@@ -718,7 +718,7 @@ pub fn closure(
     }
     let mut hash = Hasher::new("blaze code identity resolved closure 1");
     hash.update(&owner.0.to_le_bytes()).part(definition.as_bytes()).id(&home);
-    with alloc = alloc { write_rows(&mut hash, crates) }?;
+    ({ write_rows(&mut hash, crates) })?;
     let id = hash.finish();
     (id.0 != [0; 32]).then_some(id)
 }

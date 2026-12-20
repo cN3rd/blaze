@@ -274,7 +274,7 @@ fn drive<'a>(
     let mut res = Resolution::new(lock, target_desc, host_desc, ask, resolver, alloc);
     let mut members: Buffer<'a, Member<'a>> = Buffer::new_in(alloc);
     let mut member_dirs = LinearGuard::new(
-        with alloc = alloc { cap::Vec::<Option<&'a str>>::from_elem(None, lock.packages.len()) },
+        { cap::Vec::<Option<&'a str>>::from_elem(None, lock.packages.len()) },
         |v| v.drop_in_bump(),
     );
 
@@ -377,7 +377,7 @@ fn drive<'a>(
     let mut cli: Option<StageEnvTable<'a>> = None;
     let empty: &'a [(&'a str, &'a str)] = &[];
     let mut vars = LinearGuard::new(
-        with alloc = alloc { cap::Vec::<&'a [(&'a str, &'a str)]>::from_elem(empty, unit_crates_val.crates.len()) },
+        { cap::Vec::<&'a [(&'a str, &'a str)]>::from_elem(empty, unit_crates_val.crates.len()) },
         |v| v.drop_in_bump(),
     );
     let mut generated: Buffer<'a, Option<(String, Generated<'a>)>> =
@@ -442,7 +442,7 @@ fn drive<'a>(
                 stored
             } else {
                 let stored = read_capture(build_root, dir.as_str(), script_key, bump)?;
-                with alloc = alloc { captures.insert(locator, stored); }
+                { captures.insert(locator, stored); }
                 stored
             };
             *vars_slot = join_script(c, capture.output, capture.digest, native, bump)?;
@@ -497,7 +497,7 @@ fn drive<'a>(
                             alloc,
                         ))
                     })?;
-                    with alloc = alloc { loaded_packs.insert(krate, pv); }
+                    { loaded_packs.insert(krate, pv); }
                     pv
                 };
                 SourcePlace::Pack(pack_view, String::new())
@@ -708,7 +708,7 @@ fn capture_exclusion<'a>(
         }
         let mut rel = LinearGuard::new(cap::String::new(), |s| s.drop_in_bump());
         let alloc = bump.alloc();
-        with alloc = alloc {
+        {
             for part in output.iter().skip(base.len()) {
                 if !rel.is_empty() { rel.push('/'); }
                 rel.push_str(part);
@@ -764,13 +764,13 @@ fn capture_tree<'a>(
     let alloc = bump.alloc();
     let mut exclusions = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| v.drop_in_bump());
     if let Some(paths) = outputs {
-        with alloc = alloc {
+        {
             exclusions.push(".git");
             exclusions.push("target");
         }
         for output in paths.iter() {
             if let Some(relative) = capture_exclusion(tree.root, output, bump)? {
-                with alloc = alloc { exclusions.push(relative); }
+                { exclusions.push(relative); }
             }
         }
     }
@@ -784,7 +784,7 @@ fn capture_tree<'a>(
             let bytes = tree.read_file(path)?;
             key.part(&bytes);
             if outputs.is_none() {
-                with alloc = alloc { files.push((path, bump.alloc_slice_copy(&bytes))); }
+                { files.push((path, bump.alloc_slice_copy(&bytes))); }
             }
         }
     }
@@ -838,7 +838,7 @@ fn script_inputs<'a, R: Records<'a>>(
     let bump = workspace.bump;
     let alloc = bump.alloc();
     let mut needed = LinearGuard::new(
-        with alloc = alloc { cap::Vec::<bool>::from_elem(false, graph.units.len()) },
+        { cap::Vec::<bool>::from_elem(false, graph.units.len()) },
         |v| v.drop_in_bump(),
     );
     let invalid_unit = |id: UnitId| BootstrapError::UnitGraph(fmt_msg(
@@ -877,7 +877,7 @@ fn script_inputs<'a, R: Records<'a>>(
     }
     let manifest = ContentId::of("blaze-bootstrap workspace manifest 1", &workspace.read_file("Cargo.toml")?);
     let mut trees = LinearGuard::new(
-        with alloc = alloc { cap::Vec::<Option<ScriptInputs<'a>>>::from_elem(None, members.len()) },
+        { cap::Vec::<Option<ScriptInputs<'a>>>::from_elem(None, members.len()) },
         |v| v.drop_in_bump(),
     );
     for &id in topo {
@@ -1201,7 +1201,7 @@ impl<'a> WorkspaceFs<'a> for StageWorkspace<'_, 'a> {
             }
             #[cfg(not(mblaze))]
             let directory = kind.is_dir();
-            with alloc = alloc { rows.push((self.bump.alloc_str(name), directory)); }
+            { rows.push((self.bump.alloc_str(name), directory)); }
         }
         Ok(self.bump.alloc_slice_copy(rows.as_slice()))
     }
@@ -1763,12 +1763,12 @@ impl<'a> SourceTexts<'a> for OfflineTexts<'a> {
                 let Some(capacity) = dir.len().checked_add(rest.len()) else {
                     return Found::Unknown(self.unread(path, String::from("offline source path too long")));
                 };
-                let storage = with alloc = alloc { cap::String::try_with_capacity(capacity) };
+                let storage = { cap::String::try_with_capacity(capacity) };
                 let Ok(storage) = storage else {
                     return Found::Unknown(self.unread(path, String::from("cannot allocate offline source path")));
                 };
                 let mut full = LinearGuard::new(storage, move |s| s.drop_with(alloc));
-                with alloc = alloc {
+                {
                     full.push_str(dir.as_str());
                     full.push_str(rest);
                 }

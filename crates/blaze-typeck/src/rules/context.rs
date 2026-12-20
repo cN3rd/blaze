@@ -386,7 +386,7 @@ impl<'a> ContextEnv<'a> {
         };
         let mut raw_params = crate::scratch_vec::<ContextParam>(alloc);
         for &req in using_params {
-            with alloc = alloc { raw_params.try_push(req.to_context_param()) }.map_err(|r| allocation(r.why))?;
+            ({ raw_params.try_push(req.to_context_param()) }).map_err(|r| allocation(r.why))?;
         }
         let clause = ContextClause::from_params_in(raw_params.as_slice(), alloc).map_err(|err| {
             ContextDiagnostic {
@@ -404,7 +404,7 @@ impl<'a> ContextEnv<'a> {
                 kind: ContextDiagKind::from_context_error(err, None),
             })?;
             let origin = ContextBindingOrigin::FnUsingParam { owner, param_index };
-            with alloc = alloc { env.origins.try_push(origin) }.map_err(|r| allocation(r.why))?;
+            ({ env.origins.try_push(origin) }).map_err(|r| allocation(r.why))?;
         }
         Ok(LinearGuard::dismiss(env))
     }
@@ -446,7 +446,7 @@ impl<'a> ContextEnv<'a> {
             kind: ContextDiagKind::Allocation(cause.into()),
         };
         // Reserve before bind publishes the next monotonically increasing ID.
-        with alloc = alloc { self.origins.try_reserve(1) }.map_err(allocation)?;
+        ({ self.origins.try_reserve(1) }).map_err(allocation)?;
         let id = self.scope.bind(binding.to_context_param()).map_err(|err| ContextDiagnostic {
             at: with_expr,
             callee: None,
@@ -454,7 +454,7 @@ impl<'a> ContextEnv<'a> {
         })?;
         // ContextScope issues monotonically increasing IDs, even across frame pops.
         let origin = ContextBindingOrigin::WithExpr { with_expr, value_expr: binding.value_expr };
-        with alloc = alloc { self.origins.try_push(origin) }.map_err(|r| allocation(r.why))?;
+        ({ self.origins.try_push(origin) }).map_err(|r| allocation(r.why))?;
         Ok(id)
     }
 
@@ -610,7 +610,7 @@ pub fn resolve_call_contexts<'a>(
     };
     let mut raw_params = crate::scratch_vec::<ContextParam>(alloc);
     for &req in callee_using {
-        with alloc = alloc { raw_params.try_push(req.to_context_param()) }.map_err(|r| allocation(r.why))?;
+        ({ raw_params.try_push(req.to_context_param()) }).map_err(|r| allocation(r.why))?;
     }
     let clause = ContextClause::from_params_in(raw_params.as_slice(), alloc).map_err(|err| {
         ContextDiagnostic {
@@ -690,7 +690,7 @@ pub fn resolve_call_contexts<'a>(
             abi_param_index: slot.abi_param_index,
             passing_mode: slot.passing_mode,
         };
-        with alloc = alloc { args.try_push(arg) }.map_err(|r| allocation(r.why))?;
+        ({ args.try_push(arg) }).map_err(|r| allocation(r.why))?;
     }
 
     Ok(CallContextResolution {

@@ -676,7 +676,7 @@ mod tests {
 
         // 1. Record and seal into BZTR01\0\0 wire bytes.
         let sealed = LinearGuard::new(
-            with alloc = alloc {
+            {
                 let mut rec = LinearGuard::new(CapabilityRecorder::new(code_id), |r: CapabilityRecorder| {
                     r.drop_with(alloc);
                 });
@@ -715,7 +715,7 @@ mod tests {
 
         // 2. Verify-once open and replay all 5 events deterministically.
         let mut replayer = LinearGuard::new(
-            with alloc = alloc {
+            {
                 CapabilityReplayer::open_for_code(sealed.as_slice(), &code_id)
                     .expect("valid BZTR01 trace")
             },
@@ -811,38 +811,38 @@ mod tests {
 
         // 6. Any tampered byte (payload, header code_id, or magic) is refused on open.
         let mut tampered_payload = LinearGuard::new(
-            with alloc = alloc { sealed.clone_in() },
+            { sealed.clone_in() },
             |v: Vec<u8>| v.drop_with(alloc),
         );
         let last_idx = tampered_payload.len() - 1;
         tampered_payload.as_mut_slice()[last_idx] ^= 0x01;
-        let payload_err = with alloc = alloc {
+        let payload_err = {
             CapabilityReplayer::open(tampered_payload.as_slice()).unwrap_err()
         };
         assert!(matches!(payload_err, ReplayError::DigestMismatch { .. }));
 
         let mut tampered_header = LinearGuard::new(
-            with alloc = alloc { sealed.clone_in() },
+            { sealed.clone_in() },
             |v: Vec<u8>| v.drop_with(alloc),
         );
         tampered_header.as_mut_slice()[8] ^= 0x80;
-        let header_err = with alloc = alloc {
+        let header_err = {
             CapabilityReplayer::open(tampered_header.as_slice()).unwrap_err()
         };
         assert!(matches!(header_err, ReplayError::DigestMismatch { .. }));
 
         let mut bad_magic = LinearGuard::new(
-            with alloc = alloc { sealed.clone_in() },
+            { sealed.clone_in() },
             |v: Vec<u8>| v.drop_with(alloc),
         );
         bad_magic.as_mut_slice()[0] = b'X';
-        let magic_err = with alloc = alloc {
+        let magic_err = {
             CapabilityReplayer::open(bad_magic.as_slice()).unwrap_err()
         };
         assert!(matches!(magic_err, ReplayError::InvalidMagic { .. }));
 
         let wrong_code = hash_capability_input(b"code", b"other-binary-v2");
-        let code_err = with alloc = alloc {
+        let code_err = {
             CapabilityReplayer::open_for_code(sealed.as_slice(), &wrong_code).unwrap_err()
         };
         assert_eq!(
@@ -850,7 +850,7 @@ mod tests {
             ReplayError::CodeIdMismatch { expected: wrong_code, recorded: code_id }
         );
 
-        let short_err = with alloc = alloc {
+        let short_err = {
             CapabilityReplayer::open(&sealed.as_slice()[..TRACE_HEADER_LEN - 1]).unwrap_err()
         };
         assert_eq!(

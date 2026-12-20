@@ -1667,7 +1667,7 @@ fn edge_at<'l, R>(
     let target = flags.target_triple()?;
     let target_given = flags.target.is_some();
     let darwin_sysroot_env = var("BLAZE_SYSROOT_AARCH64_APPLE_DARWIN")?;
-    let target_sysroot_var = with alloc = heap.alloc() { blaze_build_script::toolchain::pinned_sysroot_env_var(target.as_str()) };
+    let target_sysroot_var = { let alloc = heap.alloc(); blaze_build_script::toolchain::pinned_sysroot_env_var(target.as_str()) };
     let target_sysroot_env = var(target_sysroot_var.as_str())?;
     // Keep an explicitly set empty flag variable distinct too. The graph only hashes the cfgs
     // the flags changed, while their presence alone disables declarative build scripts.
@@ -2235,8 +2235,8 @@ impl ScopedUnits {
             return None;
         }
         let n = list.len();
-        let mut allowed = with alloc = alloc { guard(CapVec::from_elem(false, n), alloc) };
-        let mut stack = with alloc = alloc { Scratch::new() };
+        let mut allowed = { guard(CapVec::from_elem(false, n), alloc) };
+        let mut stack = { Scratch::new() };
         match scope {
             CheckScope::Whole => return None,
             CheckScope::Bin { package, root } | CheckScope::Export { package, root } => {
@@ -2248,7 +2248,7 @@ impl ScopedUnits {
                         && !allowed.0[at]
                     {
                         allowed.0[at] = true;
-                        with alloc = alloc { stack.push(at); }
+                        { stack.push(at); }
                     }
                 }
             }
@@ -2270,7 +2270,7 @@ impl ScopedUnits {
                     }
                     if !allowed.0[at] {
                         allowed.0[at] = true;
-                        with alloc = alloc { stack.push(at); }
+                        { stack.push(at); }
                     }
                 }
                 // Selected integration/bench tests expose `CARGO_BIN_EXE_<bin>` for their own
@@ -2286,7 +2286,7 @@ impl ScopedUnits {
                             && !allowed.0[at]
                         {
                             allowed.0[at] = true;
-                            with alloc = alloc { stack.push(at); }
+                            { stack.push(at); }
                         }
                     }
                 }
@@ -2298,7 +2298,7 @@ impl ScopedUnits {
             for dep in list.deps(at).chain(sysroot) {
                 if let Some(slot) = allowed.0.get_mut(dep).filter(|slot| !**slot) {
                     *slot = true;
-                    with alloc = alloc { stack.push(dep); }
+                    { stack.push(dep); }
                 }
             }
         }
@@ -2324,7 +2324,7 @@ impl ScopedUnits {
         };
         let scoped = scoped?;
         let n = list.len();
-        let mut allowed = with alloc = alloc { guard(CapVec::from_elem(false, n), alloc) };
+        let mut allowed = { guard(CapVec::from_elem(false, n), alloc) };
         for at in 0..n {
             if list.member(at)
                 && scoped.allows(at)
@@ -2347,7 +2347,7 @@ impl ScopedUnits {
     }
 
     pub(crate) fn from_allowed(allowed: &[bool], alloc: blaze_own::Alloc<'static>) -> ScopedUnits {
-        let allowed = with alloc = alloc { guard(CapVec::from_slice(allowed), alloc) };
+        let allowed = { guard(CapVec::from_slice(allowed), alloc) };
         ScopedUnits { allowed }
     }
 }
@@ -7569,7 +7569,7 @@ fn checking<'f, 's: 'f>(
             found_places.sort_unstable_by_key(|(file, _)| *file);
             let found_units = match plan_list {
                 Some(list) if !found_places.is_empty() => crate::engine_body_plan::found_units(list, scoped.as_ref(), heap.alloc()),
-                Some(_) | None => with alloc = heap.alloc() { crate::guarded::Scratch::new() },
+                Some(_) | None => { let alloc = heap.alloc(); crate::guarded::Scratch::new() },
             };
             let found_edges = crate::engine_body_plan::found_edges(&found_units, &found_places, heap.alloc());
             let reach = match bodies.plan_reach(cx, &mut store, graph, plan_list, scoped.as_ref(), &outlined, &found_edges, crate::engine_bodies::ReachFrom::MembersRecord, heap.alloc()) {
@@ -8110,7 +8110,7 @@ fn checking<'f, 's: 'f>(
             found_places.sort_unstable_by_key(|(file, _)| *file);
             let found_units = match plan_list {
                 Some(list) if !found_places.is_empty() => crate::engine_body_plan::found_units(list, scoped.as_ref(), heap.alloc()),
-                Some(_) | None => with alloc = heap.alloc() { crate::guarded::Scratch::new() },
+                Some(_) | None => { let alloc = heap.alloc(); crate::guarded::Scratch::new() },
             };
             let found_edges = crate::engine_body_plan::found_edges(&found_units, &found_places, heap.alloc());
             let reach = bodies.plan_reach(cx, &mut store, graph, plan_list, scoped.as_ref(), &outlined, &found_edges, crate::engine_bodies::ReachFrom::Walk, heap.alloc())?;
@@ -9141,7 +9141,7 @@ fn checking<'f, 's: 'f>(
                 return true;
             }
             let memory = blaze_own::Alloc::from(alloc);
-            let result = with alloc = memory { blaze_engine::LastAnswer::readers(&finished.answer, cell) };
+            let result = { let alloc = memory; blaze_engine::LastAnswer::readers(&finished.answer, cell) };
             match result {
                 Ok(readers) => crate::guarded::guard(readers, memory).0.iter().any(|reader| *reader != name),
                 Err(error) => {
@@ -9254,7 +9254,7 @@ fn checking<'f, 's: 'f>(
         // Keep auxiliary listings, world and dependency caches beside the answer. Each page
         // pins its own fact references, including typed records and body semantic dependencies.
         let mut merged_beside = heads.listing_keys(heap.alloc());
-        with alloc = heap.alloc() {
+        { let alloc = heap.alloc();
             merged_beside.extend_from_slice(&frames);
             merged_beside.extend_from_iter(upstream.globals.keys());
             if let Some(names_stage) = names.as_ref() {
@@ -10352,7 +10352,7 @@ fn certificate_checked(
         from_last: true,
         unreadable: None,
         #[cfg(test)]
-        undefined_reads: (with alloc = heap.alloc() { crate::guarded::Scratch::new() }, 0, 0),
+        undefined_reads: ({ let alloc = heap.alloc(); crate::guarded::Scratch::new() }, 0, 0),
         #[cfg(test)]
         heads: (0, 0, 0),
         #[cfg(test)]
@@ -10519,7 +10519,7 @@ fn eager_rank_mask<'f>(
     if rank_count == 0 {
         return None;
     }
-    let mut eager_rank = with alloc = frame.arena().alloc() { GuardedVec::from_elem(false, rank_count) };
+    let mut eager_rank = { let alloc = frame.arena().alloc(); GuardedVec::from_elem(false, rank_count) };
     let mut any_eager = false;
     for at in 0..list.len() {
         if list.member(at) && eager_bodies.allows(at) {
@@ -10761,7 +10761,7 @@ fn prune_lazy_demand_heads(
     raw_aliases.sort_unstable();
     raw_aliases.dedup();
     let mut crate_aliases: GuardedVec<'_, &[&str]> =
-        with alloc = scratch.arena().alloc() { GuardedVec::from_elem(&[], crate_count) };
+        { let alloc = scratch.arena().alloc(); GuardedVec::from_elem(&[], crate_count) };
     let mut tmp_aliases: GuardedVec<'_, &str> = GuardedVec::new_in(scratch.arena().alloc());
     for group in crate::adjacent_runs(&raw_aliases, |a, b| a.0 == b.0) {
         let Some(first) = group.first() else { continue };
@@ -10776,8 +10776,8 @@ fn prune_lazy_demand_heads(
     // Map each outlined Rust file to its owning scoped workspace member crate via BFS over
     // `Locate::File` child module edges starting from each scoped member crate root.
     let mut owner_crate: GuardedVec<'_, Option<usize>> =
-        with alloc = scratch.arena().alloc() { GuardedVec::from_elem(None, outlined_count) };
-    let mut is_crate_root_file = with alloc = scratch.arena().alloc() { GuardedVec::from_elem(false, outlined_count) };
+        { let alloc = scratch.arena().alloc(); GuardedVec::from_elem(None, outlined_count) };
+    let mut is_crate_root_file = { let alloc = scratch.arena().alloc(); GuardedVec::from_elem(false, outlined_count) };
     let mut bfs_queue: GuardedVec<'_, usize> = GuardedVec::new_in(scratch.arena().alloc());
     // The lazy graph gives a file one crate ID. Reuse an identical root and
     // alias set, but keep all heads if a file has two resolution contexts.
@@ -10973,7 +10973,7 @@ fn entry_tasks<'f>(
     let plan = compute_reachable_body_names(source_files.as_slice(), entry_root, entry_items, &scratch)?;
     let mut roots = GuardedVec::new_in(frame.arena().alloc());
     let mut cold = GuardedVec::new_in(frame.arena().alloc());
-    let mut views = with alloc = heap.alloc() { Scratch::new() };
+    let mut views = { let alloc = heap.alloc(); Scratch::new() };
     for &(one, record) in &eager_files {
         let cuts = match crate::engine_plan_cfg::file_cuts(one, heap.alloc()) {
             Ok(cuts) => cuts,
@@ -10997,7 +10997,7 @@ fn entry_tasks<'f>(
             };
             let cut = crate::engine_plan_cfg::part_cut(cuts.as_ref(), part);
             // This file has an eager rank. Like plan_views, emit no row when all views cut it.
-            with alloc = heap.alloc() { reach_ref.views_into(one.name, cut, &mut views); }
+            { let alloc = heap.alloc(); reach_ref.views_into(one.name, cut, &mut views); }
             for at in 0..views.len() {
                 let view = <blaze_drive::view::Production as blaze_drive::view::ViewPlan>::view_of(&views, at);
                 names.push(blaze_drive::view::at_view(part.name, view));
@@ -11135,8 +11135,8 @@ impl ReadersByCrate {
         rows: impl Iterator<Item = &'a [u32]> + Clone,
         alloc: blaze_own::Alloc<'static>,
     ) -> Result<Self, CliError> {
-        let mut offsets = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { offsets.resize(crates.checked_add(1).ok_or_else(scope_overflow)?, 0usize); }
+        let mut offsets = { Scratch::new() };
+        { offsets.resize(crates.checked_add(1).ok_or_else(scope_overflow)?, 0usize); }
         for &producer in rows.clone().flatten() {
             let at = idx(producer);
             if at >= crates {
@@ -11149,8 +11149,8 @@ impl ReadersByCrate {
             total = total.checked_add(*offset).ok_or_else(scope_overflow)?;
             *offset = total;
         }
-        let mut readers = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { readers.resize(total, 0usize); }
+        let mut readers = { Scratch::new() };
+        { readers.resize(total, 0usize); }
         // Fill backwards from the exclusive ends, leaving the row starts in place.
         for (reader, row) in rows.enumerate() {
             for &producer in row {
@@ -11295,7 +11295,7 @@ impl ScopeIndex {
                 let scope = scopes.get(c, false);
                 if let Ok(checked) = &scope {
                     for dep in checked.crates() {
-                        with alloc = alloc { deps.push(u32::try_from(dep).map_err(|_| scope_overflow())?); }
+                        { deps.push(u32::try_from(dep).map_err(|_| scope_overflow())?); }
                     }
                 }
                 Ok(ScopeRow {
@@ -11319,7 +11319,7 @@ impl ScopeIndex {
     }
 
     fn add_aliases(&mut self, alloc: blaze_own::Alloc<'static>, physical: Name, slots: impl Iterator<Item = Name>) {
-        with alloc = alloc {
+        {
             let group = self.alias_groups.len();
             let start = self.alias_slots.len();
             self.slot_aliases.push((physical, group));
@@ -11340,7 +11340,7 @@ impl ScopeIndex {
         pairs: &mut GuardedVec<'_, (Name, u32)>,
         alloc: blaze_own::Alloc<'static>,
     ) -> Result<Self, CliError> {
-        with alloc = alloc {
+        {
             let mut scope_names = Scratch::with_capacity(crate_count);
             let mut impl_names = Scratch::with_capacity(crate_count);
             let mut checkout_roots = Scratch::with_capacity(crate_count);
@@ -11804,7 +11804,7 @@ impl ScopeIndex {
         }
         Self::from_rows(crates.len(), |c, deps| {
             let (scope, tables, member, checkout, closure) = crates[c];
-            with alloc = alloc { deps.extend_from_slice(closure); }
+            { deps.extend_from_slice(closure); }
             Ok(ScopeRow { scope, tables, checkout: checkout.then_some(scope), member, scoped: member, valid: true })
         }, sigs.iter().chain(bodies).copied(), &mut pairs, alloc).expect("scope index")
     }
@@ -14624,7 +14624,7 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
         {
             if let (Some(followed_ref), Some(root_dir)) = (followed, last_root) {
                 let g = heap.alloc();
-                let wave_sig_files = with alloc = g {
+                let wave_sig_files = { let alloc = g;
                     let mut files = Scratch::new();
                     for task in wave_tasks.iter() {
                         if task.planned.name.kind == Kind::Signature && task.planned.file.kind == Kind::FileItems {
@@ -14636,7 +14636,7 @@ fn ready_pre_heads<'f: 'm, 'r, 'm>(
                     files
                 };
                 if !wave_sig_files.is_empty() {
-                    let wave_closed = with alloc = g {
+                    let wave_closed = { let alloc = g;
                         let mut roots = Scratch::new();
                         if let Some(reach) = bodies.reach() {
                             reach.roots_reaching(wave_sig_files.as_slice(), &mut roots);
@@ -15048,11 +15048,11 @@ fn ready_drive<'d, 'f: 'm, 'r, 's, 'w, 'm>(
         return Err(EngineCheckError::ReadyHost { task: name, what: "its run panicked on the ready driver's workers (engine_ready_check.rs `Workers`)" }.into());
     }
     let column_alloc = blaze_own::Alloc::from(alloc);
-    let owed_tasks = crate::guarded::guard(with alloc = column_alloc { blaze_engine::LastAnswer::owed(&finished.answer).map_err(EngineError::from)? }, column_alloc);
+    let owed_tasks = crate::guarded::guard({ let alloc = column_alloc; blaze_engine::LastAnswer::owed(&finished.answer).map_err(EngineError::from)? }, column_alloc);
     if let Some(planned) = owed_tasks.0.iter().find(|planned| names.binary_search(&planned.name).is_err()) {
         return Err(EngineCheckError::ReadyHost { task: planned.name, what: "owed by the ready scope: the forward wake did not enter it, and the edit moved its key or a cell it reads (engine_ready_edit.rs `wake`)" }.into());
     }
-    let owed_cells = crate::guarded::guard(with alloc = column_alloc { blaze_engine::LastAnswer::owed_cells(&finished.answer).map_err(EngineError::from)? }, column_alloc);
+    let owed_cells = crate::guarded::guard({ let alloc = column_alloc; blaze_engine::LastAnswer::owed_cells(&finished.answer).map_err(EngineError::from)? }, column_alloc);
     if let Some((cell, _)) = owed_cells.0.iter().find(|(cell, _)| names.binary_search(&cell.of).is_err()) {
         return Err(EngineCheckError::ReadyHost { task: cell.of, what: "a cell it defines is owed by the ready scope: the forward wake did not enter its definer (engine_ready_edit.rs `wake`)" }.into());
     }
@@ -15551,7 +15551,7 @@ fn audit_answer(
     scratch: SharedAlloc<'_>,
     alloc: blaze_own::Alloc<'static>,
 ) -> Result<(UndefinedReads, u32, u32), CliError> {
-    let mut undefined = (with alloc = alloc { crate::guarded::Scratch::new() }, 0u32, 0u32);
+    let mut undefined = ({ crate::guarded::Scratch::new() }, 0u32, 0u32);
     let mut heads = 0u32;
     let mut lint_rows = 0u32;
     let mut names = SVec::new_in(scratch);
@@ -15577,7 +15577,7 @@ fn audit_answer(
             } else {
                 undefined.1 = undefined.1.saturating_add(1);
                 if undefined.0.len() < 8 {
-                    with alloc = alloc { undefined.0.push((name, id)); }
+                    { undefined.0.push((name, id)); }
                 }
             }
         }
@@ -15905,7 +15905,7 @@ fn write_causal_provenance(
 ) -> Result<(), CliError> {
     let erased = blaze_own::Erased::new(frame);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let n = causes.len();
         let manifest_path = manifest_paths(rows, frame);
 
@@ -16439,7 +16439,7 @@ fn publish_standing_units<'f>(
     record.reads.extend(graph.reads.iter().map(|(id, out)| (id.of, *out)));
     record.parts.extend(macro_parts.iter().map(|(name, source)| blaze_drive::Part { name: *name, locate: Locate::Source(*source), place: 0 }));
     record.payload.extend_from_slice(view.payload);
-    with alloc = frame.arena().alloc() { records.push(crate::engine_units::Published { name, source: graph.source, wave: 1, made: Ok(record) }); }
+    { let alloc = frame.arena().alloc(); records.push(crate::engine_units::Published { name, source: graph.source, wave: 1, made: Ok(record) }); }
     records.sort_unstable_by_key(|one| one.name);
     let units_read = u32::try_from(records.len()).unwrap_or(u32::MAX);
     Some(crate::engine_units::Discovered {
@@ -16453,7 +16453,7 @@ fn publish_standing_units<'f>(
             stood: true,
             ..crate::engine_units::PlanRows::default()
         },
-        owed: with alloc = frame.arena().alloc() { Scratch::new() },
+        owed: { let alloc = frame.arena().alloc(); Scratch::new() },
     })
 }
 
@@ -16547,7 +16547,7 @@ fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
 
     let cx = cx.span(crate::engine_units::UNITS_STAGE_SPAN);
     let alloc = env.heap.alloc();
-    let mut records = with alloc = frame.arena().alloc() { Scratch::with_capacity(stored.root.units.len()) };
+    let mut records = { let alloc = frame.arena().alloc(); Scratch::with_capacity(stored.root.units.len()) };
     let mut saw_root_units = false;
     let mut chosen_units: Option<blaze_ids::ContentId> = None;
     let mut graph_info = None;
@@ -16575,7 +16575,7 @@ fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
                 }
                 let mut rec = crate::work::Made::new_in(name, frame);
                 rec.out = row.out;
-                with alloc = frame.arena().alloc() { records.push(crate::engine_units::Published { name, source: units, wave: 0, made: Ok(rec) }); }
+                { let alloc = frame.arena().alloc(); records.push(crate::engine_units::Published { name, source: units, wave: 0, made: Ok(rec) }); }
             }
             Kind::UnitGraph => {
                 if name != Name::unit_graph() || row.key != tools.key(name, &row.source) {
@@ -16585,7 +16585,7 @@ fn try_read_back_units_without_layout<'f, 's, 'r, 'q>(
             }
             Kind::Fetch => {
                 let Some(fetch) = standing_fetch(name, &row, &tools, frame) else { return Ok(None) };
-                with alloc = frame.arena().alloc() { records.push(fetch); }
+                { let alloc = frame.arena().alloc(); records.push(fetch); }
             }
             Kind::FileItems | Kind::ModuleScope | Kind::Group | Kind::Expansion | Kind::Signature
             | Kind::ImplBucket | Kind::BodyCheck | Kind::Code | Kind::Test | Kind::CrateScope
@@ -16774,7 +16774,7 @@ fn try_read_back_units_without_graph<'f, 's, 'r, 'q>(
         return Ok(None);
     };
     let cx = cx.span(crate::engine_units::UNITS_STAGE_SPAN);
-    let mut records = with alloc = frame.arena().alloc() { Scratch::with_capacity(stored.root.units.len()) };
+    let mut records = { let alloc = frame.arena().alloc(); Scratch::with_capacity(stored.root.units.len()) };
     let units_to_check = core::iter::once((Name::units(), &laid.root))
         .chain(laid.members.iter().map(|(name, member)| (*name, member)));
     for (name, unit) in units_to_check {
@@ -16799,7 +16799,7 @@ fn try_read_back_units_without_graph<'f, 's, 'r, 'q>(
         if row.failed || row.phase.stage != Stage::Units || row.key != tools.key(name, &units) || row.out != done.out {
             return Ok(None);
         }
-        with alloc = frame.arena().alloc() { records.push(crate::engine_units::Published { name, source: units, wave: 0, made }); }
+        { let alloc = frame.arena().alloc(); records.push(crate::engine_units::Published { name, source: units, wave: 0, made }); }
     }
     let graph_name = Name::unit_graph();
     let graph_row = stored.row(graph_name, request).map_err(crate::engine_answer::page_error)?;
@@ -16823,7 +16823,7 @@ fn try_read_back_units_without_graph<'f, 's, 'r, 'q>(
             return Err(EngineCheckError::MissingIndexedRow { name }.into());
         };
         let Some(fetch) = standing_fetch(name, &row, &tools, frame) else { return Ok(None) };
-        with alloc = frame.arena().alloc() { records.push(fetch); }
+        { let alloc = frame.arena().alloc(); records.push(fetch); }
     }
 
     let (view, sections) = match crate::engine_units::stored_graph_at(&cx, store, graph_record)? {
@@ -18341,7 +18341,7 @@ fn splice_outline<'a, 'h, A: core::alloc::Allocator + Copy>(
         // Keep the cold grouping canonical. The lexer cuts only after a
         // complete top-level brace or semicolon with compatible lookahead.
         // Preserve the lookahead token at a noninitial leaf.
-        let cuts = with alloc = erased.handle() { blaze_zir::split_top_level(new_changed_text) };
+        let cuts = { let alloc = erased.handle(); blaze_zir::split_top_level(new_changed_text) };
         if !top_trivia_equal
             || old_changed_text.as_bytes().last() != new_changed_text.as_bytes().last()
             || cuts.len() > REGION_PARTS
@@ -18526,7 +18526,7 @@ fn tail() {}";
     );
     let whole = parse(before);
     assert!(whole.errors().is_empty());
-    let ranges = with alloc = erased.handle() { blaze_zir::split_top_level(before) };
+    let ranges = { let alloc = erased.handle(); blaze_zir::split_top_level(before) };
     let tree = outline_regions(edition.byte(), 0, before, &ranges, &whole, &scratch, alloc).expect("cold tree");
     assert_eq!(tree.pages.len(), 3);
     let record = |text: &str| {
@@ -18642,7 +18642,7 @@ fn outline_source_regions<'h>(
     let erased = blaze_own::Erased::new(scratch);
     let par = FileOutlinePool { cx, workers, alloc, refusal: std::sync::OnceLock::new() };
     let chunks = usize::try_from(workers.get()).unwrap_or(usize::MAX);
-    let (whole, ranges) = with alloc = erased.handle() {
+    let (whole, ranges) = { let alloc = erased.handle();
         blaze_zir::file_items::outline_parallel_with_ranges(
             text, edition.syntax, blaze_zir::Bodies::Skipped, edition.extensions(text), chunks, &par,
         )
@@ -18983,8 +18983,8 @@ mod ready_notes_tests {
         let heads = crate::engine_heads::HeadsStage::new(reads);
         let lints = crate::engine_lints::LintsStage::new(None, id);
         let discovered = crate::engine_units::Discovered {
-            published: with alloc = frame.arena().alloc() { crate::guarded::Scratch::new() }, names: None, units: Default::default(),
-            cause: crate::engine_units::UnitsCause::ReadBack, plan: Default::default(), owed: with alloc = frame.arena().alloc() { crate::guarded::Scratch::new() },
+            published: { let alloc = frame.arena().alloc(); crate::guarded::Scratch::new() }, names: None, units: Default::default(),
+            cause: crate::engine_units::UnitsCause::ReadBack, plan: Default::default(), owed: { let alloc = frame.arena().alloc(); crate::guarded::Scratch::new() },
         };
         let skipped = super::Skipped {
             files: SVec::new_in(alloc), external: SVec::new_in(alloc), targets: SVec::new_in(alloc), carried: true,
@@ -19056,7 +19056,7 @@ mod ready_notes_tests {
         let block_size = core::mem::size_of::<blaze_zir::nested::Block>();
         let count = (TASK_FRAME / block_size) + 4096;
         let erased = blaze_own::Erased::new(&frame);
-        let mut blocks: crate::guarded::Scratch<'_, blaze_zir::nested::Block> = with alloc = erased.handle() {
+        let mut blocks: crate::guarded::Scratch<'_, blaze_zir::nested::Block> = { let alloc = erased.handle();
             let mut blocks = crate::guarded::Scratch::new();
             blocks.try_reserve(count).expect("outline frame must accept > 64 MiB of nested::Block");
             blocks
@@ -19069,7 +19069,7 @@ mod ready_notes_tests {
             close: 1,
         };
         for _ in 0..count {
-            with alloc = erased.handle() { blocks.push(zero); }
+            { let alloc = erased.handle(); blocks.push(zero); }
         }
         assert_eq!(blocks.len(), count);
         assert!(frame.peak() > TASK_FRAME, "peak {} must exceed 64 MiB TASK_FRAME {}", frame.peak(), TASK_FRAME);

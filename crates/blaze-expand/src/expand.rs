@@ -558,7 +558,7 @@ mod edition_policy_tests {
         ) -> Result<Produced<'a>, HostError> {
             self.ran.set(true);
             let tokens = crate::ok(lex("Made", SITE.edition, alloc));
-            with alloc = alloc {
+            {
                 let mut origins = GuardedVec::empty();
                 origins.push(TokenOrigin::Made(Transparency::Transparent));
                 Ok(Produced {

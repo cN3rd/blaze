@@ -844,7 +844,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             return Err(CongruenceError::Limit);
         }
         let alloc = self.alloc;
-        let (id, _) = with alloc = alloc { self.congruence.intern_canon_term(words) }?;
+        let (id, _) = { self.congruence.intern_canon_term(words) }?;
         Ok(CanonicalTermId { id, generation: self.congruence_generation })
     }
 
@@ -866,7 +866,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         // MAX is terminal: no further public IDs can be issued.
         self.congruence_generation = self.congruence_generation.saturating_add(1);
         let alloc = self.alloc;
-        with alloc = alloc { self.congruence.clear() }
+        { self.congruence.clear() }
         self.congruence_inputs.clear();
         self.congruence_keys.clear();
         self.congruence_reads.clear();
@@ -951,13 +951,13 @@ impl<'a, E: Emit> Solver<'a, E> {
         let ask = Ask::new(facts);
         let init_cap = clauses.len().saturating_mul(2).min(MAX_ENV);
         let storage = self.alloc;
-        let mut clauses_buf = with alloc = storage { guard(CapVec::try_with_capacity(init_cap).map_err(SolveError::Allocation)?, storage) };
+        let mut clauses_buf = { let alloc = storage; guard(CapVec::try_with_capacity(init_cap).map_err(SolveError::Allocation)?, storage) };
         let all = &mut clauses_buf.0;
-        let mut seen = with alloc = storage {
+        let mut seen = { let alloc = storage;
             guard(blaze_hash::cap::Set::<Clause>::try_with_capacity(init_cap).map_err(SolveError::Allocation)?, storage)
         };
         let mut enqueue = |tys: &T, all: &mut CapVec<Clause>, c: Clause| -> Result<(), Stop> {
-            let inserted = with alloc = storage {
+            let inserted = { let alloc = storage;
                 seen.0.try_insert(c).map_err(|e| SolveError::Allocation(e.why))?
             };
             if !inserted {
@@ -979,7 +979,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                 }
                 Ok(())
             })?;
-            with alloc = storage { all.try_push(c).map_err(|e| SolveError::Allocation(e.why))?; }
+            { let alloc = storage; all.try_push(c).map_err(|e| SolveError::Allocation(e.why))?; }
             Ok(())
         };
         for &c in clauses {
@@ -999,7 +999,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         // The key: the clauses' canonical words (rule 21), in the given order.
         self.words.clear();
         let mut universe = 0u32;
-        with alloc = storage {
+        { let alloc = storage;
             for c in all.iter() {
                 self.words.try_push(c.bound).map_err(|e| SolveError::Allocation(e.why))?;
                 self.canon.clear();
@@ -1042,7 +1042,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let ws = crate::error::row(self.env_words.len())?;
         let end = crate::error::row(self.env_clauses.len().saturating_add(all.len()))?;
         let words_end = crate::error::row(self.env_words.len().saturating_add(self.words.len()))?;
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.env_map.try_reserve(1).map_err(SolveError::Allocation)?;
             self.env_rows.try_reserve(1).map_err(SolveError::Allocation)?;
             self.env_properties.try_reserve(1).map_err(SolveError::Allocation)?;
@@ -1318,7 +1318,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         }
         let mut terms = guard(CapVec::new(), self.alloc);
         pred_terms(&*tys, f.goal.pred, &mut |t| {
-            with alloc = self.alloc { terms.0.push(t); }
+            { let alloc = self.alloc; terms.0.push(t); }
             Ok(())
         })?;
         let alias = if let Pred::Projection { alias, .. } | Pred::NormalizesTo { alias, .. } = f.goal.pred {
@@ -1434,7 +1434,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                     let count = self.reads.seg.from(reads_lo).len();
                     if marker.is_some() {
                         self.marker_reads.try_reserve(1).map_err(SolveError::Allocation)?;
-                        with alloc = self.alloc {
+                        { let alloc = self.alloc;
                             self.marker_pool.try_reserve(count).map_err(SolveError::Allocation)?;
                         }
                     }
@@ -1541,7 +1541,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let EmptyEnvMarker { ty, marker } = key;
         let s = self.marker_pool.len();
         let rs = self.reads.seg.from(reads_lo);
-        with alloc = self.alloc { self.marker_pool.extend_from_slice(rs); }
+        { let alloc = self.alloc; self.marker_pool.extend_from_slice(rs); }
         self.marker_reads.insert((ty.0, marker.code()), (s, rs.len(), holds));
         let k = tys.markers(ty).with(marker, holds);
         tys.set_markers(ty, k);
@@ -1551,7 +1551,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let Some(r) = ans else { return Ok(Answer::No) };
         self.resp_goals.clear();
         let origs = self.origs.get(crate::index(orig_lo)..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
-        let ok = with alloc = self.alloc {
+        let ok = { let alloc = self.alloc;
             self.resps.apply(tys, &mut self.decode, &mut self.deferred, r, origs, &mut self.resp_goals)?
         };
         if !ok {
@@ -1583,7 +1583,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             self.scratch.stats.canon_skipped += 1;
             return Ok(input);
         }
-        with alloc = self.alloc { canon::goal_input(tys, &mut self.canon, &mut self.words, mode, goal)?; }
+        { let alloc = self.alloc; canon::goal_input(tys, &mut self.canon, &mut self.words, mode, goal)?; }
         self.scratch.stats.canonicalized += 1;
         self.scratch.stats.canon_words += crate::len64(self.words.len());
         let input = self.inputs.intern(&self.words)?;
@@ -1616,12 +1616,12 @@ impl<'a, E: Emit> Solver<'a, E> {
                 };
                 let key = crate::search::hash_words(tail) ^ env.rotate_left(17) ^ u64::from(*mode_word);
                 if let Some(keys) = &mut self.root_keys {
-                    with alloc = self.alloc { keys.push(key); }
+                    { let alloc = self.alloc; keys.push(key); }
                 }
             }
         }
         let orig_lo = crate::error::row(self.origs.len())?;
-        with alloc = self.alloc { self.origs.try_extend_from_slice(&self.canon.orig).map_err(SolveError::Allocation)?; }
+        { let alloc = self.alloc; self.origs.try_extend_from_slice(&self.canon.orig).map_err(SolveError::Allocation)?; }
         // `why_no` frames the goal again, so each goal under it is seen (why_no.rs).
         if !self.why_on {
             if let Some(e) = self.inputs.lookup(input, self.limit, true) {
@@ -1653,8 +1653,8 @@ impl<'a, E: Emit> Solver<'a, E> {
         self.share_new.clear();
         self.share_refused_pending = [0; 6];
         self.steps_at = self.steps_now();
-        let mut snaps = with alloc = self.alloc { guard(CapVec::with_capacity(16), self.alloc) };
-        let mut probes = with alloc = self.alloc { guard(CapVec::with_capacity(16), self.alloc) };
+        let mut snaps = { let alloc = self.alloc; guard(CapVec::with_capacity(16), self.alloc) };
+        let mut probes = { let alloc = self.alloc; guard(CapVec::with_capacity(16), self.alloc) };
         let r = self.push_frame(tys, &mut snaps.0, &mut probes.0, input, mode, self.limit, PathKind::Inductive)
             .and_then(|()| self.drive(tys, src, &mut snaps.0, &mut probes.0));
         self.sharing = false;
@@ -1828,7 +1828,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             return Err(SolveError::Limit(Limit::CanonicalSize));
         }
         out.clear();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             out.push(share::SOLVER_CODE_ID);
             out.push(self.limit);
             out.push(*mode);
@@ -1847,7 +1847,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let mut words = guard(replace_linear(&mut self.share_key, CapVec::new()), self.alloc);
         let alloc = self.alloc;
         let id = self.key_words(input, &mut words.0).ok().and_then(|()| {
-            with alloc = alloc { self.congruence.intern_canon_goal_key(&words.0).ok().map(|(id, _)| id) }
+            { self.congruence.intern_canon_goal_key(&words.0).ok().map(|(id, _)| id) }
         });
         swap_linear(&mut self.share_key, &mut words.0);
         if let Some(id) = id {
@@ -1858,7 +1858,7 @@ impl<'a, E: Emit> Solver<'a, E> {
 
     fn copy_reads(&self, ids: &[u32], out: &mut CapVec<Read>) -> Result<(), SolveError> {
         out.clear();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             for &id in ids {
                 out.push(self.reads.read(id).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?);
             }
@@ -1875,7 +1875,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             && self.copy_reads(self.reads.seg.from(root_lo), &mut got.0.reads).is_ok()
         {
             got.0.words.clear();
-            with alloc = self.alloc { got.0.words.extend_from_slice(self.resps.words_of(ans)); }
+            { let alloc = self.alloc; got.0.words.extend_from_slice(self.resps.words_of(ans)); }
             self.learn_projection(facts, &key.0, self.resps.certainty(ans), &got.0.words, &got.0.reads, depth);
         }
         swap_linear(&mut self.share_key, &mut key.0);
@@ -1903,7 +1903,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             Some(value)
         };
         let storage = self.alloc;
-        with alloc = storage {
+        { let alloc = storage;
             // One retry after clearing stale evidence. Re-intern both operands
             // because no node or label survives the reset.
             for _ in 0..2 {
@@ -2075,7 +2075,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let mut digest = key.digest;
         got.clear();
         let Some(table) = src.goals() else { return Ok(Shared::Miss) };
-        let exact = match table.get(key, &mut |g| with alloc = self.alloc { got.fill(g) }) {
+        let exact = match table.get(key, &mut |g| { let alloc = self.alloc; got.fill(g) }) {
             Ok(found) => found,
             Err(ShareRefused::Collision { digest }) => return Err(Stop::Error(SolveError::Share(ShareError::Collision { digest }))),
             Err(ShareRefused::Full { .. }) => false,
@@ -2097,7 +2097,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             self.key_words(representative, &mut words.0)?;
             digest = share::key_digest(&words.0);
             let rep = GoalKey { digest, words: &words.0 };
-            match table.get(rep, &mut |g| with alloc = self.alloc { got.fill(g) }) {
+            match table.get(rep, &mut |g| { let alloc = self.alloc; got.fill(g) }) {
                 Ok(true) => {}
                 Ok(false) | Err(ShareRefused::Full { .. }) => return Ok(Shared::Miss),
                 Err(ShareRefused::Collision { digest }) => return Err(Stop::Error(SolveError::Share(ShareError::Collision { digest }))),
@@ -2109,7 +2109,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             }
             let storage = self.alloc;
             let mut proof = guard(CapVec::new(), storage);
-            let explains = with alloc = storage {
+            let explains = { let alloc = storage;
                 self.congruence.explain_goal(key.words, &mut proof.0) == Ok(class)
                     && self.congruence.explain_goal(rep.words, &mut proof.0) == Ok(class)
             };
@@ -2131,7 +2131,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                 let Some(reads) = self.congruence_reads.get(proof.reads_lo..proof.reads_hi) else {
                     return Ok(Shared::Miss);
                 };
-                with alloc = self.alloc { got.reads.extend_from_slice(reads); }
+                { let alloc = self.alloc; got.reads.extend_from_slice(reads); }
             }
             if got.required_depth >= self.limit {
                 return Ok(Shared::Miss);
@@ -2189,14 +2189,14 @@ impl<'a, E: Emit> Solver<'a, E> {
             }
         }
         self.scratch.stats.shared_hits += 1;
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.share_hits.push(GoalHit { key: digest, reads_digest: representative_reads_digest });
         }
         if opts.audit {
             // THE AUDIT: the hit is solved again by the caller (`evaluate_root`), the fresh
             // solve's reads are the ones recorded, and `share_after` compares.
             let hit_reads = if plant || opts.one_read_only { share::reads_digest(&[]) } else { got.reads_digest };
-            let words = with alloc = self.alloc { guard(CapVec::from_slice(&got.words), self.alloc) };
+            let words = { let alloc = self.alloc; guard(CapVec::from_slice(&got.words), self.alloc) };
             return Ok(Shared::Audit(Audit { key: digest, ans: got.ans, words, reads_digest: got.reads_digest, hit_reads }));
         }
         let ans = match got.ans {
@@ -2207,7 +2207,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             if matches!(replay_mode, share::ReplayMode::Standard) {
                 for &r in got.reads.iter() {
                     let id = self.reads.intern(r)?;
-                    with alloc = self.alloc { self.share_ids.push(id); }
+                    { let alloc = self.alloc; self.share_ids.push(id); }
                 }
             }
             // SOUND WITH TODAY'S ENGINE (plan row A4, this piece): the hit ALSO appends the
@@ -2268,7 +2268,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                                 id
                             }
                         };
-                        with alloc = self.alloc { self.share_ids.push(id); }
+                        { let alloc = self.alloc; self.share_ids.push(id); }
                     }
                     continue;
                 }
@@ -2284,7 +2284,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                         let mut cached_id = None;
                         if same_scope && record_ids {
                             let id = self.reads.intern(*r)?;
-                            with alloc = self.alloc { self.share_ids.push(id); }
+                            { let alloc = self.alloc; self.share_ids.push(id); }
                             cached_id = Some(id);
                         }
                         if same_scope
@@ -2460,7 +2460,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let nested_lo = crate::error::row(self.nested_ids.len())?;
         *self.inputs.on_stack.get_mut(crate::index(input)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))? = at;
         self.scratch.stats.frames += 1;
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             snaps.push(tys.snapshot());
             probes.push(None);
             self.frames.push(Frame {
@@ -2683,7 +2683,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                 return Err(Stop::Error(SolveError::Malformed(Malformed::Canonical { at: 0 })));
             }
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.origs.try_extend_from_slice(self.decode.slots()).map_err(SolveError::Allocation)?;
         }
         let vars = crate::error::row(self.decode.slots().len())?;
@@ -2746,7 +2746,7 @@ impl<'a, E: Emit> Solver<'a, E> {
 
     /// Moves the goals a rule added into the pending list.
     fn take_added(&mut self) -> Result<(), SolveError> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.goals.try_reserve(self.added.len()).map_err(SolveError::Allocation)?;
             for a in self.added.iter() {
                 self.goals.push(Pending { pred: a.pred, bound: a.bound, source: a.source, via_only: a.via_only, done: false, reach: a.reach });
@@ -2765,7 +2765,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             let previous = s.cands.get(crate::index(f.cands_lo)..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
             let mut out = guard(replace_linear(&mut s.cands_buf, CapVec::new()), s.alloc);
             out.0.clear();
-            with alloc = s.alloc { out.0.try_extend_from_slice(previous).map_err(SolveError::Allocation)?; }
+            { let alloc = s.alloc; out.0.try_extend_from_slice(previous).map_err(SolveError::Allocation)?; }
             let mut st = f.tstate;
             let res = {
                 let mut cx = s.cx(tys, facts, top)?;
@@ -2790,7 +2790,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             Ok((res?, st))
         })?;
         self.cands.truncate(crate::index(f.cands_lo));
-        with alloc = self.alloc { self.cands.try_extend_from_slice(&self.cands_buf).map_err(SolveError::Allocation)?; }
+        { let alloc = self.alloc; self.cands.try_extend_from_slice(&self.cands_buf).map_err(SolveError::Allocation)?; }
         self.take_added()?;
         let fr = self.frames.get_mut(top).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         fr.tstate = st;
@@ -2834,7 +2834,7 @@ impl<'a, E: Emit> Solver<'a, E> {
             for i in f.goals_lo..f.fgoals_hi {
                 let g = *self.goals.get(crate::index(i)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
                 if !g.done {
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         self.goals.try_push(g).map_err(|e| SolveError::Allocation(e.why))?;
                     }
                 }
@@ -2863,7 +2863,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                 })?;
                 self.scratch.stats.impl_candidates += crate::len64(self.cands_buf.iter().filter(|c| matches!(c.source, Source::Impl(_))).count());
                 self.added.clear();
-                with alloc = self.alloc { self.cands.try_extend_from_slice(&self.cands_buf).map_err(SolveError::Allocation)?; }
+                { let alloc = self.alloc; self.cands.try_extend_from_slice(&self.cands_buf).map_err(SolveError::Allocation)?; }
                 return Ok(());
             }
         }
@@ -2884,7 +2884,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                     res
                 })?;
                 self.added.clear();
-                with alloc = self.alloc { self.cands.try_extend_from_slice(&self.cands_buf).map_err(SolveError::Allocation)?; }
+                { let alloc = self.alloc; self.cands.try_extend_from_slice(&self.cands_buf).map_err(SolveError::Allocation)?; }
                 if !self.cands_buf.is_empty() {
                     return Ok(());
                 }
@@ -2977,7 +2977,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let fr = self.frames.get_mut(top).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         self.goals.truncate(crate::index(fr.fgoals_hi));
         if let Some(r) = resp {
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 self.dones.try_push(Done { cand: fr.cand, resp: r }).map_err(|e| SolveError::Allocation(e.why))?;
             }
             // In non-coherence modes, `trait_goals::merge` unconditionally selects a winning
@@ -3158,7 +3158,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let certainty = if normalizes && shallow == Certainty::Yes && !goals_c.is_overflow() {
             for g in self.goals.get(crate::index(f.probe_lo)..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?.iter() {
                 if !g.done && !g.via_only {
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         self.resp_goals.try_push(RespGoal { source: g.source, bound: g.bound, pred: g.pred })
                             .map_err(|e| SolveError::Allocation(e.why))?;
                     }
@@ -3174,7 +3174,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         }
         let end = f.vars_lo.checked_add(f.vars).ok_or(SolveError::Limit(Limit::Table))?;
         let vals = self.origs.get(crate::index(f.vars_lo)..crate::index(end)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             Ok(self.resps.make_for_input(
                 &*tys, &mut self.canon, &mut self.tmp, vals, &self.resp_goals, certainty, Via::None, f.input_universe,
             )?)
@@ -3204,7 +3204,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         };
         self.resp_goals.clear();
         let origs = self.origs.get(orig_lo..).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
-        let ok = with alloc = self.alloc {
+        let ok = { let alloc = self.alloc;
             self.resps.apply(tys, &mut self.decode, &mut self.deferred, r, origs, &mut self.resp_goals)?
         };
         self.origs.truncate(orig_lo);
@@ -3219,7 +3219,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         }
         let identity = self.resps.vars_identity(r);
         let c = self.resps.certainty(r);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.goals.try_reserve(self.resp_goals.len()).map_err(SolveError::Allocation)?;
             for g in self.resp_goals.iter() {
                 self.goals.push(Pending { pred: g.pred, bound: g.bound, source: g.source, via_only: false, done: false, reach: Reach::Nth(u32::MAX) });
@@ -3299,7 +3299,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let goal = Goal { env: f.goal.env, pred: g.pred, bound: g.bound };
         let input = self.input_of(&*tys, f.mode, goal)?;
         let orig_lo = crate::error::row(self.origs.len())?;
-        with alloc = self.alloc { self.origs.try_extend_from_slice(&self.canon.orig).map_err(SolveError::Allocation)?; }
+        { let alloc = self.alloc; self.origs.try_extend_from_slice(&self.canon.orig).map_err(SolveError::Allocation)?; }
         let fr = self.frames.get_mut(top).ok_or_else(bad)?;
         fr.call_orig_lo = orig_lo;
         let vars = crate::error::row(self.canon.orig.len())?;
@@ -3414,7 +3414,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let bad = || SolveError::Malformed(crate::error::bad_pred());
         let &f = self.frames.get(top).ok_or_else(bad)?;
         self.merge_dones.clear();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.merge_dones.try_extend_from_slice(self.dones.get(crate::index(f.dones_lo)..).ok_or_else(bad)?)
                 .map_err(SolveError::Allocation)?;
         }
@@ -3619,7 +3619,7 @@ impl<'a, E: Emit> Solver<'a, E> {
                     Some(Refuse::Overflow) => *overflow += 1,
                     Some(Refuse::Scope) => *scope += 1,
                     Some(Refuse::Full) => *full += 1,
-                    None => with alloc = self.alloc {
+                    None => { let alloc = self.alloc;
                         self.share_new.push(NewGoal { input: f.input, entry });
                     },
                 }
@@ -4093,7 +4093,7 @@ fn step_for_fields_structural<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, conta
                 return Ok(Step::No);
             }
             let mut fields = guard(CapVec::new(), cx.alloc);
-            with alloc = cx.alloc { crate::builtin::adt_fields(cx, adt_def, adt_args, &mut fields.0) }?;
+            ({ let alloc = cx.alloc; crate::builtin::adt_fields(cx, adt_def, adt_args, &mut fields.0) })?;
             add_for_fields_goals(cx, trait_, args_after_self, &fields.0, true)?;
             Ok(Step::Done(Certainty::Yes))
         }
@@ -4311,7 +4311,7 @@ mod env_tests {
         let mut reads = Vec::new_in(alloc);
         let mut rows = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
         let clauses = &mut rows.0;
-        with alloc = alloc {
+        {
             for i in 0..MAX_ENV {
                 clauses.push(Clause { pred: Pred::DynCompatible(Def(u128::from(crate::len64(i)))), bound: 0 });
             }

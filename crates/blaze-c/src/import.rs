@@ -143,7 +143,7 @@ impl<F> Drop for Import<'_, F> {
     fn drop(&mut self) {
         replace_linear(&mut self.probe, String::new()).drop_with(self.alloc);
         replace_linear(&mut self.opened, String::new()).drop_with(self.alloc);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.opened_at.clear_and_free();
         }
     }
@@ -220,8 +220,8 @@ impl<'a, #[blaze::linear] F: CFrontEnd<'a>> Import<'a, F> {
                 let start = narrow(self.opened.len()).ok_or(ImportError::Reads(ReadsError::TooMany))?;
                 let end = self.opened.len().checked_add(path.as_str().len()).and_then(narrow)
                     .ok_or(ImportError::Reads(ReadsError::TooMany))?;
-                with alloc = self.alloc { self.opened.push_str(path.as_str()); }
-                with alloc = self.alloc { self.opened_at.push((place.root, start, end)); }
+                { let alloc = self.alloc; self.opened.push_str(path.as_str()); }
+                { let alloc = self.alloc; self.opened_at.push((place.root, start, end)); }
                 // The field, not `front_mut`: `place` borrows the probe's text beside it.
                 let stepped = self.front.as_mut().ok_or(ImportError::OutOfState { state: self.state })?
                     .step(now, FrontInput::File { file, place, text });
@@ -286,7 +286,7 @@ impl<'a, #[blaze::linear] F: CFrontEnd<'a>> Import<'a, F> {
         self.state = ImportState::Failed;
         let place = e.file.and_then(|f| self.opened_at.get(at(f.0))).and_then(|&(root, start, end)| {
             let path = self.opened.as_str().get(at(start)..at(end))?;
-            let text = with alloc = self.alloc { String::from_str(path) };
+            let text = { let alloc = self.alloc; String::from_str(path) };
             Some((root, text))
         });
         ImportError::Front { alloc: self.alloc, place, at: e.at, fault: e.fault }
@@ -304,7 +304,7 @@ impl<'a, #[blaze::linear] F: CFrontEnd<'a>> Import<'a, F> {
         let Some(dir) = search.get(self.dir) else {
             return Ok(false);
         };
-        with alloc = self.alloc { dir.join(name, &mut self.probe); }
+        { let alloc = self.alloc; dir.join(name, &mut self.probe); }
         if let Err(error) = RelPath::new(self.probe.as_str()) {
             return Err(self.front_error(FrontError { file: None, at: 0, fault: FrontFault::Path(error) }));
         }
@@ -340,7 +340,7 @@ impl<'a, #[blaze::linear] F: CFrontEnd<'a>> Import<'a, F> {
                     Err(e) => return Err(self.front_error(e)),
                 };
                 validate_target(&decls, &self.abi).map_err(ImportError::Model)?;
-                let record = with alloc = self.alloc { encode(&decls, NoPlant) }.map_err(|e| {
+                let record = { let alloc = self.alloc; encode(&decls, NoPlant) }.map_err(|e| {
                     self.state = ImportState::Failed;
                     ImportError::Model(e)
                 })?;
@@ -436,6 +436,6 @@ pub fn import<'a, #[blaze::linear] F: CFrontEnd<'a>>(
     let imported = machine.finish()?;
     // No unit yet: the expansion side does not hand the import its site, so `UnitKey::of` has
     // no input to be computed from here; bodies and header-local variables are findings.
-    let rendered = with alloc = alloc { render(imported.record.as_slice(), request, None) }.map_err(ImportError::Render)?;
+    let rendered = { render(imported.record.as_slice(), request, None) }.map_err(ImportError::Render)?;
     Ok(Expansion { imported, rendered })
 }

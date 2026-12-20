@@ -539,7 +539,7 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
         };
         let handle = plan.alloc.handle();
         // 1. Validate descriptors & detect duplicate field_ids without recursion or stops.
-        with alloc = handle {
+        { let alloc = handle;
             plan.by_id.try_reserve_exact(fields.len()).map_err(SoaLayoutError::allocation)?;
         }
         for (i, fi) in fields.iter().enumerate() {
@@ -570,7 +570,7 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
                     bits: fi.bits_per_elem,
                 });
             }
-            with alloc = handle {
+            { let alloc = handle;
                 plan.by_id.try_push((fi.field_id, i)).map_err(|err| SoaLayoutError::allocation(err.why))?;
             }
         }
@@ -660,7 +660,7 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
         pending.as_mut_slice().sort_unstable_by(PendingCol::cmp_layout);
 
         // 4. Finalize physical columns, prefix byte sums, and slab alignment.
-        with alloc = handle {
+        { let alloc = handle;
             plan.physical_cols.try_reserve_exact(pending.len())
                 .map_err(SoaLayoutError::allocation)?;
         }
@@ -670,7 +670,7 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
                 return Err(SoaLayoutError::TooManyColumns { count: pending.len() });
             };
             plan.slab_align = plan.slab_align.max(col.elem_align);
-            with alloc = handle {
+            { let alloc = handle;
                 plan.physical_cols.try_push(PhysicalCol {
                     col_idx,
                     elem_size: col.elem_size,
@@ -686,7 +686,7 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
         }
 
         // 5. Build logical `ColumnPlace` table in declaration order pointing into final `col_idx`s.
-        with alloc = handle {
+        { let alloc = handle;
             plan.places.try_reserve_exact(fields.len()).map_err(SoaLayoutError::allocation)?;
         }
 
@@ -721,7 +721,7 @@ impl<A: Allocator + Copy> SoaLayoutPlan<A> {
                 let col_idx = column(f.align, PhysicalColKind::Direct { field_id })?;
                 SoaColStorage::Direct { col_idx, size: f.size, align: f.align }
             };
-            with alloc = handle {
+            { let alloc = handle;
                 plan.places.try_push(ColumnPlace { field_id, storage })
                     .map_err(|err| SoaLayoutError::allocation(err.why))?;
             }

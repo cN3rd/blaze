@@ -52,7 +52,7 @@ pub fn eval_interval<A: Allocator + Copy>(
     var_bounds: &[Interval],
 ) -> Result<Interval, AlgebraError> {
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         let mut memo = filled_table(g.root_len(root)?, None)?;
         eval_interval_iter(g, root, var_bounds, &mut memo)?;
         Ok(memo.get(u32_to_usize(root.0)).copied().flatten().unwrap_or(Interval::ENTIRE))
@@ -269,7 +269,7 @@ pub fn prune_branches<A: Allocator + Copy>(
 ) -> Result<ExprId, AlgebraError> {
     let n = g.root_len(root)?;
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         let mut intervals = filled_table(n, None)?;
         eval_interval_iter(g, root, var_bounds, &mut intervals)?;
         let mut memo = filled_table(n, None)?;

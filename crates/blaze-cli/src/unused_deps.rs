@@ -1445,7 +1445,7 @@ pub(crate) fn collect<'a>(
                     (code_targets.as_slice(), code_used.as_mut_slice(), &mut code_complete)
                 };
                 let task_alloc = erased.handle();
-                let result = with alloc = task_alloc { finished.answer.file_tasks(file_name) };
+                let result = { let alloc = task_alloc; finished.answer.file_tasks(file_name) };
                 let Ok(tasks) = result else {
                     *complete = false;
                     continue;

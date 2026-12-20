@@ -27,7 +27,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::new() }
+        { Self::new() }
     }
 
     pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
@@ -35,7 +35,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::with_capacity(capacity) }
+        { Self::with_capacity(capacity) }
     }
 
     pub fn as_slice(&self) -> &[T] {
@@ -53,7 +53,7 @@ impl<'a, T> GuardedVec<'a, T> {
     // Leave element parameters unmarked so Blaze rejects raw linear values.
     // Teardown runs ordinary element drops and only frees the outer buffer.
     pub fn push(&mut self, value: T) {
-        with alloc = self.alloc() { self.0.0.push(value) }
+        { let alloc = self.alloc(); self.0.0.push(value) }
     }
 
     pub fn pop(&mut self) -> Option<T> {
@@ -104,7 +104,7 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
     }
 
     pub fn from_slice_in(values: &[T], alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::from_slice(values) }
+        { Self::from_slice(values) }
     }
 
     pub fn from_elem(value: T, len: usize, alloc: Alloc<'a>) -> Self {
@@ -112,17 +112,17 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
     }
 
     pub fn extend_from_slice(&mut self, values: &[T]) {
-        with alloc = self.alloc() { self.0.0.extend_from_slice(values) }
+        { let alloc = self.alloc(); self.0.0.extend_from_slice(values) }
     }
 
     pub fn resize(&mut self, len: usize, value: T) {
-        with alloc = self.alloc() { self.0.0.resize(len, value) }
+        { let alloc = self.alloc(); self.0.0.resize(len, value) }
     }
 }
 
 impl<T> Extend<T> for GuardedVec<'_, T> {
     fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
-        with alloc = self.alloc() { self.0.0.extend_from_iter(iter) }
+        { let alloc = self.alloc(); self.0.0.extend_from_iter(iter) }
     }
 }
 
@@ -204,7 +204,7 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::new() }
+        { Self::new() }
     }
 
     pub fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
@@ -212,7 +212,7 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn from_str_in(text: &str, alloc: Alloc<'a>) -> Self {
-        with alloc = alloc { Self::from_str(text) }
+        { Self::from_str(text) }
     }
 
     pub fn as_str(&self) -> &str {
@@ -220,7 +220,7 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn push_str(&mut self, text: &str) {
-        with alloc = self.0.1 { self.0.0.push_str(text) }
+        { let alloc = self.0.1; self.0.0.push_str(text) }
     }
 
     pub fn clear(&mut self) {
@@ -230,15 +230,15 @@ impl<'a> GuardedString<'a> {
 
 impl<'a, T> GuardedVec<'a, T> {
     pub fn reserve(&mut self, additional: usize) {
-        with alloc = self.alloc() { self.0.0.reserve(additional) }
+        { let alloc = self.alloc(); self.0.0.reserve(additional) }
     }
 
     pub fn try_reserve(&mut self, additional: usize) -> Result<(), blaze_own::AllocFailure> {
-        with alloc = self.alloc() { self.0.0.try_reserve(additional) }
+        { let alloc = self.alloc(); self.0.0.try_reserve(additional) }
     }
 
     pub fn try_push(&mut self, value: T) -> Result<(), blaze_own::Refused<T>> {
-        with alloc = self.alloc() { self.0.0.try_push(value) }
+        { let alloc = self.alloc(); self.0.0.try_push(value) }
     }
 
     pub fn remove_swap(&mut self, index: usize) -> Option<T> {

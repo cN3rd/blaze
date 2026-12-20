@@ -364,7 +364,7 @@ pub fn unit_crates<'a>(
     triple: &'a str,
     alloc: Alloc<'a>,
 ) -> Result<UnitCrates<'a>, UnitsError<'a>> {
-    with alloc = alloc { unit_crates_in(graph, lock, members, toolchain, triple) }
+    { unit_crates_in(graph, lock, members, toolchain, triple) }
 }
 
 fn unit_crates_in<'a>(

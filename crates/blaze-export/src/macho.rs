@@ -2078,7 +2078,7 @@ pub fn macho_aux_digest(
     h.update(&u64::try_from(identifier.len()).unwrap_or(u64::MAX).to_le_bytes());
     h.update(identifier.as_bytes());
 
-    with alloc = alloc {
+    {
         let mut canon = CapVec::new();
         for &(sym, name) in symbol_names {
             let (slen, _) = sanitized_info(name);
@@ -2340,7 +2340,7 @@ pub(crate) fn try_patch_macho_observed(
     observe: &mut impl FnMut(PatchEvent),
     alloc: Alloc<'_>,
 ) -> Result<PatchOutcome, ExportError> {
-    with alloc = alloc {
+    {
         patch_macho_in_place(existing_image, plan, uuid_seed, observe)
     }
 }
@@ -2512,7 +2512,7 @@ mod par_tests {
     #[test]
     fn chained_starts_can_omit_a_large_bss_tail_but_not_a_used_page() -> crate::TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let large = (u64::from(u16::MAX) + 1) * PAGE;
             let segs = [
                 ChainSeg { vm: PAGE, vm_size: large, fixups: true },
@@ -2549,7 +2549,7 @@ mod par_tests {
     #[test]
     fn macho_write_native_par_is_byte_identical_across_worker_counts_with_fixups_eh_and_symtab() -> crate::TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             assert_macho_parallel_determinism()
         }
     }
@@ -2701,7 +2701,7 @@ mod par_tests {
     #[test]
     fn macho_delta_patch_link_matches_full_rebuild_bit_for_bit_and_rejects_every_skip_reason() -> crate::TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             assert_macho_delta_matches_rebuild()
         }
     }

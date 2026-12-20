@@ -346,7 +346,7 @@ impl<'a> Facts<'a> {
         if at.checked_add(len).is_none_or(|end| end > limits.most_text) {
             return Err(Full::Text { most: limits.most_text });
         }
-        with alloc = self.table.1 {
+        { let alloc = self.table.1;
             self.table.0.text.extend_from_slice(name);
             self.table.0.rows.insert_shift(pos, Row { kind, at, len, value });
         }
@@ -411,7 +411,7 @@ impl<'a> Findings<'a> {
         if at.checked_add(len).is_none_or(|end| end > limits.most_text) {
             return;
         }
-        with alloc = self.table.1 {
+        { let alloc = self.table.1;
             self.table.0.text.extend_from_slice(name);
             self.table.0.rows.push(Row { kind: (call, grant), at, len, value: None });
         }
@@ -572,7 +572,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
     }
 
     pub fn step(&mut self, now: Nanos, event: Event<'_>) -> Result<(), HostError> {
-        with alloc = self.buffers.1 { self.advance(now, event) }
+        { let alloc = self.buffers.1; self.advance(now, event) }
     }
 
     fn advance(&mut self, now: Nanos, event: Event<'_>, alloc: Alloc<'_>) -> Result<(), HostError> {
@@ -946,7 +946,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                     }
                     // The digest covers all admitted names, including those past the cap.
                     if listing_fits && want == Some(Want::List) {
-                        with alloc = grant {
+                        { let alloc = grant;
                             listing_fits = append_word(&mut work.spare, wire, &[name.as_bytes()]);
                         }
                     }
@@ -1422,7 +1422,7 @@ mod tests {
             WireLimits { most_frame: 7, ..WireLimits::SHIPPED },
         ] {
             let mut out = guard(Vec::new(), heap);
-            with alloc = heap {
+            { let alloc = heap;
                 assert!(!append_word(&mut out.0, wire, &[b"A", b"=", b"12"]));
                 assert!(out.0.is_empty());
                 assert!(append_word(&mut out.0, wire, &[b"A", b"=", b"1"]));

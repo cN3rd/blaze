@@ -316,7 +316,7 @@ fn per_fn_make_uses_bump_frame_not_global_heap() {
     for &tag in &tag_keys {
         let ty = must_ok(ground.intern(PNode::Adt(tag, List::EMPTY)), "intern tag");
         let list = must_ok(ground.intern_list(&[ty]), "intern list");
-        with alloc = a {
+        { let alloc = a;
             let mut buf = EntryBuffer::new(CapVec::new(), a);
             must_ok(encode_instance_into(mix_key, list, ground.view(), &mut buf), "encode");
             encoded_names.push(buf);
@@ -325,14 +325,14 @@ fn per_fn_make_uses_bump_frame_not_global_heap() {
     for uint in [UintTy::U8, UintTy::U16, UintTy::U32, UintTy::U64] {
         let ty = must_ok(ground.intern(PNode::Uint(uint)), "intern uint");
         let list = must_ok(ground.intern_list(&[ty]), "intern list");
-        with alloc = a {
+        { let alloc = a;
             let mut buf = EntryBuffer::new(CapVec::new(), a);
             must_ok(encode_instance_into(mix_key, list, ground.view(), &mut buf), "encode");
             encoded_names.push(buf);
         }
     }
 
-    let mut out = with alloc = a { EntryBuffer::new(CapVec::with_capacity(64 << 10), a) };
+    let mut out = { let alloc = a; EntryBuffer::new(CapVec::with_capacity(64 << 10), a) };
     // Warm up one more call so reusable per-worker buffers are at steady-state capacity.
     must_ok(maker.make(&grant, mix_key, &encoded_names[0], &mut out), "warmup make");
     assert!(!out.is_empty());
@@ -341,7 +341,7 @@ fn per_fn_make_uses_bump_frame_not_global_heap() {
     let measured_fns = encoded_names.len() - 1;
     // Keep the first output by swapping buffers. A snapshot allocation inside
     // measure would charge the test's copy to the compiler.
-    let mut first_entry = with alloc = a { EntryBuffer::new(CapVec::with_capacity(out.capacity()), a) };
+    let mut first_entry = { let alloc = a; EntryBuffer::new(CapVec::with_capacity(out.capacity()), a) };
     let (_, used) = blaze_alloc_count::measure(|| {
         for (idx, inst_name) in encoded_names[1..].iter().enumerate() {
             out.clear();

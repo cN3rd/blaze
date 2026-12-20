@@ -552,7 +552,7 @@ fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame, 
 #[test]
 fn a_thousand_commands_keep_what_roots_reach_wait_on_no_cleanup_and_hold_twice_the_live_bytes() {
     let root = test_root();
-    with alloc = Alloc::of(&root) {
+    { let alloc = Alloc::of(&root);
         let out = history(1, Plant::None, 1000, 3, &root);
         assert!(out.errors.is_empty(), "{:?}", out.errors.as_slice());
         assert!(out.problems.is_empty(), "{:?}", out.problems.as_slice());
@@ -583,7 +583,7 @@ fn a_thousand_commands_keep_what_roots_reach_wait_on_no_cleanup_and_hold_twice_t
 #[test]
 fn the_oracle_catches_a_skipped_root_a_lease_that_never_expires_and_cleanup_under_the_lock() {
     let root = test_root();
-    with alloc = Alloc::of(&root) {
+    { let alloc = Alloc::of(&root);
         let out = history(2, Plant::ReachSkipsRoot, 240, 3, &root);
         assert!(out.caught(), "the planted reach that skips a root went unseen");
         println!("cleanup, planted ReachSkipsRoot: caught ({} unreadable, {} errors)", out.problems.len(), out.errors.len());
@@ -603,7 +603,7 @@ fn the_oracle_catches_a_skipped_root_a_lease_that_never_expires_and_cleanup_unde
 #[test]
 fn a_commit_a_slice_lands_under_carries_its_records_forward_and_a_skipped_carry_is_caught() {
     let root = test_root();
-    with alloc = Alloc::of(&root) {
+    { let alloc = Alloc::of(&root);
         let out = history(5, Plant::None, 600, 4, &root);
         assert!(out.errors.is_empty(), "{:?}", out.errors.as_slice());
         assert!(out.problems.is_empty(), "{:?}", out.problems.as_slice());
@@ -664,7 +664,7 @@ fn torn(plant: Plant) -> (u32, u32) {
     for power in [false, true] {
         for at in 0..2_000u64 {
             let root = test_root();
-            let cut = with alloc = Alloc::of(&root) {
+            let cut = { let alloc = Alloc::of(&root);
                 let (problems, cut) = cut_history(plant, Some(at), power, &root);
                 if !problems.is_empty() {
                     bad += 1;
@@ -685,7 +685,7 @@ fn torn(plant: Plant) -> (u32, u32) {
 #[test]
 fn every_cut_of_a_folded_slice_keeps_what_roots_reach_and_an_early_unlink_is_caught() {
     let root = test_root();
-    with alloc = Alloc::of(&root) {
+    { let alloc = Alloc::of(&root);
         let (problems, _) = cut_history(Plant::None, None, false, &root);
         assert!(problems.is_empty(), "the uncut history: {:?}", problems.as_slice());
     }

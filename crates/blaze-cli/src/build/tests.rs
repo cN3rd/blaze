@@ -401,7 +401,7 @@ fn parse_output_target_handles_relative_and_absolute_paths() {
 
 fn position_record(alloc: Alloc<'_>, item: u128, site: u32) -> blaze_tier::record::RecordBytes<'_> {
     let mut rec = TierEmitted::new_in(alloc);
-    with alloc = alloc {
+    {
         rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); // ret
         rec.relro.extend_from_slice(&[0u8; 8]);
         for (at, field) in [(0, PositionField::Line), (4, PositionField::Col)] {
@@ -470,13 +470,13 @@ fn materialize_positionless_patches_line_and_column_slots() {
 
 fn writable_datum(alloc: Alloc<'_>, fill: u8, func_target: Target) -> crate::guarded::Scratch<'_, u8> {
     let mut d = Datum::new_in(DatumPlace::Writable, 3, alloc);
-    with alloc = alloc {
+    {
         d.bytes.extend_from_slice(&[fill; 16]);
         let idx = d.target(func_target);
         d.words.push(blaze_code::record::Word { at: 0, target: OWN_DATUM, addend: 8 });
         d.words.push(blaze_code::record::Word { at: 8, target: idx, addend: 0 });
     }
-    let mut bytes = with alloc = alloc { crate::guarded::Scratch::new() };
+    let mut bytes = { crate::guarded::Scratch::new() };
     must_ok(d.seal(), "seal datum").encode(&mut (&mut *bytes, alloc));
     bytes
 }
@@ -526,13 +526,13 @@ fn code_touches_tls_detects_space_tls_and_getter() {
     let desc = CodeSymbol::of_name("tls_desc");
 
     let mut plain = TierEmitted::new_in(alloc);
-    with alloc = alloc { plain.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); }
+    { plain.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); }
     let plain_bytes = encode_record(&must_ok(seal_record(plain), "seal"), alloc);
     let plain_view = must_ok(read_record(plain_bytes.as_slice()), "read");
     assert!(!code_touches_tls(&plain_view, getter, desc));
 
     let mut with_tls = TierEmitted::new_in(alloc);
-    with alloc = alloc {
+    {
         with_tls.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
         with_tls.targets.push(Target { space: Space::Tls, symbol: CodeSymbol::of_name("var") });
     }
@@ -805,9 +805,9 @@ fn steal_next_lpt_batch_claims_heavy_head_one_by_one_and_covers_all_indices_once
 
     let mut seen = [0u8; 40];
     let alloc = blaze_own::testing::heap().alloc();
-    let mut ranges = with alloc = alloc { crate::guarded::Scratch::new() };
+    let mut ranges = { crate::guarded::Scratch::new() };
     while let Some((s, e)) = steal_next_lpt_batch(&next, single_prefix, tail_batch, count) {
-        with alloc = alloc { ranges.push((s, e)); }
+        { ranges.push((s, e)); }
         for slot in &mut seen[s..e] {
             *slot += 1;
         }
@@ -1151,7 +1151,7 @@ fn cli_lto_runner_parallel_workers_match_sequential_lto() {
                 .par_map(count, shared, |idx, scratch| {
                     hits[idx].fetch_add(1, Ordering::Relaxed);
                     // Exercise per-worker scratch frame reset/allocation.
-                    with alloc = scratch {
+                    { let alloc = scratch;
                         let mut tmp = crate::guarded::Scratch::with_capacity(16);
                         for k in 0..16u64 {
                             tmp.push(must_ok(u64::try_from(idx), "idx").wrapping_mul(31).wrapping_add(k));
@@ -1674,7 +1674,7 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
 
         let mut sched: blaze_ladder::run::closure::AffinityScheduler<'_, usize> =
             blaze_ladder::run::closure::AffinityScheduler::new_in(workers, cap, low_water, alloc);
-        let (mut running, mut completed) = with alloc = alloc {
+        let (mut running, mut completed) = {
             let mut running = crate::guarded::Scratch::with_capacity(workers);
             for _ in 0..workers {
                 running.push(crate::guarded::Scratch::new());
@@ -1702,11 +1702,11 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
                 let job_id = next_job;
                 next_job += 1;
                 if let Some((w, id)) = sched.enqueue(tabled, job_id) {
-                    with alloc = alloc { running[w].push(id); }
+                    { running[w].push(id); }
                 }
             }
             while let Some((w, id)) = sched.next_refill() {
-                with alloc = alloc { running[w].push(id); }
+                { running[w].push(id); }
             }
 
             // Core zero-starvation invariant: whenever queued work exists, NO worker may sit
@@ -1723,10 +1723,10 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
             }
 
             // Complete one job from a randomly chosen non-empty worker.
-            let mut busy = with alloc = alloc { crate::guarded::Scratch::with_capacity(workers) };
+            let mut busy = { crate::guarded::Scratch::with_capacity(workers) };
             for w in 0..workers {
                 if !running[w].is_empty() {
-                    with alloc = alloc { busy.push(w); }
+                    { busy.push(w); }
                 }
             }
             if busy.is_empty() {
@@ -1738,10 +1738,10 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
             completed[finished] += 1;
             sched.on_complete(w);
             while let Some(id) = sched.next_dispatch_for(w) {
-                with alloc = alloc { running[w].push(id); }
+                { running[w].push(id); }
             }
             while let Some((rw, id)) = sched.next_refill() {
-                with alloc = alloc { running[rw].push(id); }
+                { running[rw].push(id); }
             }
         }
 
@@ -1764,7 +1764,7 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
             sched.disable_stealing_for_test();
         }
         let giant_key = ItemKey(0xDEAD_BEEF_CAFE_BABEu128);
-        let mut in_prog = with alloc = alloc {
+        let mut in_prog = {
             let mut queues = crate::guarded::Scratch::with_capacity(workers);
             for _ in 0..workers {
                 queues.push(crate::guarded::guard(blaze_own::cap::VecDeque::new(), alloc));
@@ -1774,11 +1774,11 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
         for id in 0..total {
             let dur = if id == 0 { 40usize } else { 1usize };
             if let Some((w, job)) = sched.enqueue(giant_key, (id, dur)) {
-                with alloc = alloc { in_prog[w].0.push_back(job); }
+                { in_prog[w].0.push_back(job); }
             }
         }
         while let Some((w, job)) = sched.next_refill() {
-            with alloc = alloc { in_prog[w].0.push_back(job); }
+            { in_prog[w].0.push_back(job); }
         }
         let mut ticks = 0usize;
         let mut idle_worker_ticks_while_queued = 0usize;
@@ -1800,13 +1800,13 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
                         done += 1;
                         sched.on_complete(w);
                         while let Some(job) = sched.next_dispatch_for(w) {
-                            with alloc = alloc { in_prog[w].0.push_back(job); }
+                            { in_prog[w].0.push_back(job); }
                         }
                     }
                 }
             }
             while let Some((w, job)) = sched.next_refill() {
-                with alloc = alloc { in_prog[w].0.push_back(job); }
+                { in_prog[w].0.push_back(job); }
             }
             assert!(ticks < 500, "bounded simulation progress");
         }
@@ -2050,10 +2050,10 @@ fn cli_export_runner_parallel_matches_sequential_macho_and_elf() {
             }
         })
         .collect();
-    let mut encoded = with alloc = alloc { crate::guarded::Scratch::with_capacity(num_fns) };
+    let mut encoded = { crate::guarded::Scratch::with_capacity(num_fns) };
     for i in 0..num_fns {
         let mut r = TierEmitted::new_in(alloc);
-        with alloc = alloc {
+        {
             r.code.extend_from_slice(&stp.to_le_bytes());
             r.code.extend_from_slice(&mov_fp.to_le_bytes());
             let call_at = must_ok(u32::try_from(r.code.len()), "code offset fits u32");
@@ -2086,7 +2086,7 @@ fn cli_export_runner_parallel_matches_sequential_macho_and_elf() {
         }
         must_ok(declare_record(&mut r, &TestBuildDeclares), "declare");
         let buf = encode_record(&must_ok(seal_record(r), "seal"), alloc);
-        with alloc = alloc { encoded.push(buf); }
+        { encoded.push(buf); }
     }
     let funcs: std::vec::Vec<RecordFunction<'_>> = syms
         .iter()
@@ -2138,14 +2138,14 @@ fn cli_export_runner_parallel_matches_sequential_macho_and_elf() {
             progress: None,
         };
         for platform in [Platform::MacosArm64, Platform::LinuxArm64] {
-            let mut out_1 = with alloc = alloc { crate::guarded::Scratch::new() };
-            let mut out_4 = with alloc = alloc { crate::guarded::Scratch::new() };
+            let mut out_1 = { crate::guarded::Scratch::new() };
+            let mut out_4 = { crate::guarded::Scratch::new() };
             let (exp_1, _) = must_ok(
-                with alloc = alloc { blaze_export::export_records_par(&prog, platform, &mut out_1, &runner_1) },
+                { blaze_export::export_records_par(&prog, platform, &mut out_1, &runner_1) },
                 "1-worker export_records_par",
             );
             let (exp_4, _) = must_ok(
-                with alloc = alloc { blaze_export::export_records_par(&prog, platform, &mut out_4, &runner_4) },
+                { blaze_export::export_records_par(&prog, platform, &mut out_4, &runner_4) },
                 "4-worker export_records_par",
             );
             assert_eq!(exp_1, exp_4);
@@ -2189,7 +2189,7 @@ fn dst_result<T, #[blaze::linear] E: fmt::Display>(
 ///    split-brain immediately.
 #[test]
 fn lir_stub_write_before_publish_crash_resume_and_gc_dst() {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         run_lir_stub_write_before_publish_dst();
     }
 }
@@ -2533,7 +2533,7 @@ fn walk_edge_cache_persists_separates_exact_cert_vs_closed_and_refuses_corrupt()
     let closed_b = [0x44u8; 32];
     let producer = [0x55u8; 32];
     let verified = crate::test_cache::VerifiedCache::new(heap.alloc());
-    let mut roots = with alloc = alloc { crate::guarded::Scratch::new() };
+    let mut roots = { crate::guarded::Scratch::new() };
 
     // Cold load: empty cache.
     let mut rec = must_ok(WalkEdgeRecorder::load_in(
@@ -2679,7 +2679,7 @@ fn lpt_assemble_dispatch_order_places_largest_first_with_deterministic_symbol_ti
         },
     ];
 
-    let order = with alloc = alloc { lpt_assemble_dispatch_order(&inputs) };
+    let order = { lpt_assemble_dispatch_order(&inputs) };
     // Row 3 (256B) first, then tie between row 2 (32B, sym_lo) before row 1 (32B, sym_hi),
     // then row 0 (8B) last.
     assert_eq!(order.as_slice(), &[3, 2, 1, 0]);
@@ -2884,7 +2884,7 @@ fn jit_root_budget_commits_boot_tables_once() {
             name: crate::start_list::ListName::of(&jit_boot_shape),
             tables: [ids_table, native_cas],
         };
-        let extra_keys = with alloc = alloc {
+        let extra_keys = {
             let mut keys = crate::guarded::Scratch::with_capacity(2);
             keys.extend_from_slice(&[pgo_ptr, pgo_rec]);
             keys
@@ -2935,7 +2935,7 @@ fn jit_root_budget_commits_boot_tables_once() {
 /// `lent` by `HomeLtoCache` (`NoFallbackLirBuilder` never hits `ExportLtoError::MissingBuiltLir`).
 #[test]
 fn export_walk_blzlir02_survives_mid_walk_concurrent_gc_without_missing_built_lir() {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         run_export_walk_concurrent_gc_dst();
     }
 }
@@ -3195,7 +3195,7 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
 
     // 1. Positionless x86-64 `bzcode10` record (`ret` = 0xC3).
     let mut x64_clean = TierEmitted::new_in(alloc);
-    with alloc = alloc { x64_clean.code.push(0xC3); }
+    { x64_clean.code.push(0xC3); }
     let x64_clean_bytes = encode_record(&must_ok(seal_x86_64_record(x64_clean), "seal x86_64 clean"), alloc);
 
     assert!(
@@ -3205,7 +3205,7 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
 
     // 2. Position-bearing x86-64 `bzcode10` record must be rejected.
     let mut x64_pos = TierEmitted::new_in(alloc);
-    with alloc = alloc {
+    {
         x64_pos.code.push(0xC3);
         x64_pos.relro.extend_from_slice(&[0u8; 4]);
         x64_pos.position_slots.push(PositionRow {
@@ -3225,12 +3225,12 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
     // 3. Positionless AArch64 `bzcode10` records are accepted; position-bearing AArch64 and
     //    corrupt/legacy payloads are rejected.
     let mut arm_clean = TierEmitted::new_in(alloc);
-    with alloc = alloc { arm_clean.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); }
+    { arm_clean.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); }
     let arm_clean_bytes = encode_record(&must_ok(seal_record(arm_clean), "seal arm64 clean"), alloc);
     assert!(is_positionless_opt_record(arm_clean_bytes.as_slice()));
 
     let mut arm_pos = TierEmitted::new_in(alloc);
-    with alloc = alloc {
+    {
         arm_pos.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
         arm_pos.relro.extend_from_slice(&[0u8; 4]);
         arm_pos.position_slots.push(PositionRow {
@@ -3259,7 +3259,7 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
         heap.alloc(),
     );
     let lent = must_ok(open(sim, cfg, heap.alloc()), "open sim store");
-    let mut dep_typed_toolchain = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
+    let mut dep_typed_toolchain = { let alloc = heap.alloc(); crate::guarded::Scratch::new() };
 
     let clean_key = CasKey(ContentId::of("test x64 opt cas clean", b"k1"));
     let saved = must_ok(persist_public_toolchain_opt_record(
@@ -3305,7 +3305,7 @@ fn write_export_outputs_overlapped_and_delta_stage1_early_bailout_skips_binary_r
     // Build a valid minimal Mach-O program + its `BLZSLT01` sidecar via `export_records_with_slots`.
     let sym = CodeSymbol::of_name("delta_stage1_main");
     let mut rec = TierEmitted::new_in(alloc);
-    with alloc = alloc { rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); } // ret
+    { rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes()); } // ret
     must_ok(declare_record(&mut rec, &TestBuildDeclares), "declare");
     let rec_bytes = encode_record(&must_ok(seal_record(rec), "seal"), alloc);
     let funcs = [RecordFunction {
@@ -3329,11 +3329,11 @@ fn write_export_outputs_overlapped_and_delta_stage1_early_bailout_skips_binary_r
         symbol_names: &[],
         producer: Some("blaze test"),
     };
-    let mut exe_out = with alloc = alloc { crate::guarded::Scratch::new() };
-    let (_exported, slot_table) = must_ok(with alloc = alloc {
+    let mut exe_out = { crate::guarded::Scratch::new() };
+    let (_exported, slot_table) = must_ok({
         blaze_export::export_records_with_slots(&prog_a, Platform::MacosArm64, &mut exe_out)
     }, "export with slots");
-    let slot_bytes = must_ok(with alloc = alloc { must_some(slot_table, "slot table").encode() }, "encode BLZSLT01");
+    let slot_bytes = must_ok({ must_some(slot_table, "slot table").encode() }, "encode BLZSLT01");
     let slot_bytes = blaze_ladder::Covariant::new(slot_bytes, alloc);
 
     // `prog_b` changes `Panic::Abort` -> `Panic::Unwind` so `records_delta_inputs_digest` differs.
@@ -3418,7 +3418,7 @@ fn aot_link_publishes_cold_images_and_patches_warm_function_slots() {
     let helper = CodeSymbol::of_name("aot_image_helper");
     let encode = |value: u32, nops: usize| {
         let mut record = TierEmitted::new_in(alloc);
-        with alloc = alloc {
+        {
             record.code.extend_from_slice(&(0x5280_0000 | (value << 5)).to_le_bytes()); // mov w0, imm
             for _ in 0..nops {
                 record.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes()); // nop
@@ -3611,12 +3611,12 @@ fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() 
     let desc = blaze_ladder::symbols::tls_desc_symbol();
 
     let mut plain_x64 = TierEmitted::new_in(alloc);
-    with alloc = alloc { plain_x64.code.push(0xC3); }
+    { plain_x64.code.push(0xC3); }
     let plain_bytes = encode_record(&must_ok(seal_x86_64_record(plain_x64), "seal plain x64"), alloc);
     assert!(!code_touches_tls(&must_ok(read_record(plain_bytes.as_slice()), "view"), getter, desc));
 
     let mut getter_x64 = TierEmitted::new_in(alloc);
-    with alloc = alloc {
+    {
         getter_x64.code.push(0xC3);
         getter_x64.targets.push(Target { space: Space::Func, symbol: getter });
     }
@@ -3625,7 +3625,7 @@ fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() 
     assert!(code_touches_tls(&must_ok(read_record(getter_bytes.as_slice()), "view"), getter, desc));
 
     let mut desc_x64 = TierEmitted::new_in(alloc);
-    with alloc = alloc {
+    {
         desc_x64.code.push(0xC3);
         desc_x64.targets.push(Target { space: Space::Static, symbol: desc });
     }

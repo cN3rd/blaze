@@ -645,7 +645,7 @@ pub(crate) fn shown_segments<'a, 'n, S: NamesSource<'n>>(
 ) -> Option<crate::Covariant<'a, blaze_own::cap::Vec<&'n str>>> {
     let Ok(mut named) = names.written_module(module, 0) else { return None };
     let mut path = names.module_path(named)?;
-    with alloc = alloc {
+    {
         let mut segments = crate::Covariant::new(blaze_own::cap::Vec::new(), alloc);
         loop {
             let segment = path.rsplit("::").next().filter(|s| !s.is_empty())?;

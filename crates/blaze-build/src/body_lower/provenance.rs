@@ -69,7 +69,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let refs = &mut self.work.0.referents;
         if refs.len() <= place.index() {
             let len = place.index().checked_add(1).ok_or(malformed("an AIR referent index overflow"))?;
-            with alloc = self.air.1 {
+            { let alloc = self.air.1;
                 refs.resize(len, None);
             }
         }
@@ -121,7 +121,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let mut seen = PtyMap::new_in(self.backing);
         let mut current = Some((ty, query, 0u32));
         let mut remaining = crate::drop_facts::SEEN_CAP;
-        with alloc = self.air.1 {
+        { let alloc = self.air.1;
             while let Some((field, query, depth)) = current.take().or_else(|| pending.pop()) {
                 // After crossing the qualifying edge, the stronger query
                 // subsumes the initial one. Revisit only in the other direction.

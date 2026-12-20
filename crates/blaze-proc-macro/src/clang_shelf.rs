@@ -1087,7 +1087,7 @@ pub fn ensure_shelf_with(
 
     let required_members = toolchain::shelf_members_for(paths.sysroot);
     let alloc = heap.alloc();
-    let archive_members = with alloc = alloc {
+    let archive_members = {
         let mut members = Scratch::new();
         for member in required_members {
             members.try_push(cat_str(&[&paths.archive_top, "/", member]))
@@ -1110,7 +1110,7 @@ pub fn ensure_shelf_with(
     //     `lib/libclang.so -> libclang.so.23.1 -> libclang.so.23.1.4` when an unpacker did not
     //     expand wildcards or a symlink targets a different name), refusing escaping targets or
     //     cycles loudly so no extracted symlink in the published shelf is ever dangling.
-    (with alloc = alloc {
+    ({
         resolve_dangling_symlinks(&archive_path, &stage_path, &paths.archive_top, unpacker)
     }).map_err(
         |detail| ClangShelfError::Unpack {
@@ -1231,7 +1231,7 @@ fn resolve_stage_symlink_target(
 #[test]
 fn staged_library_links_resolve_to_literal_members_only() {
     let alloc = blaze_own::testing::heap().alloc();
-    let resolve = |target: &str| with alloc = alloc {
+    let resolve = |target: &str| {
         resolve_stage_symlink_target(Path::new("lib/alias"), Path::new(target))
     };
     assert_eq!(resolve("../bin/clang").as_deref(), Ok("bin/clang"));
@@ -1757,7 +1757,7 @@ fn hash_file(path: &Path, alloc: Alloc<'_>) -> io::Result<(u64, [u8; 32])> {
     }
     let mut file = file.take(meta.len() + 1);
     let mut sha = blaze_sha256::Sha256::new();
-    let mut buf = with alloc = alloc {
+    let mut buf = {
         let mut buf = Scratch::new();
         buf.try_resize(HASH_BUF_BYTES, 0u8).map_err(|err| io::Error::new(io::ErrorKind::OutOfMemory, err))?;
         buf

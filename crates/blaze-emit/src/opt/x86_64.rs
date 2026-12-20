@@ -666,12 +666,12 @@ impl<'a, const WIDTH: u32> SpillSlotPool<'a, WIDTH> {
         // instruction. Only an end strictly before that definition is free.
         let alloc = self.trees.allocator();
         let mut claim_in = |tree: &mut SpillTree<'a>, span: usize| -> u32 {
-            let leaf: usize = with alloc = alloc { tree.claim_leaf(span, start, end) };
+            let leaf: usize = { tree.claim_leaf(span, start, end) };
             if let Some(&base) = tree.bases.as_slice().get(leaf) {
                 return base;
             }
             let base: u32 = *num_spills;
-            with alloc = alloc { tree.bases.0.push(base); }
+            { tree.bases.0.push(base); }
             *num_spills += WIDTH;
             base
         };
@@ -683,11 +683,11 @@ impl<'a, const WIDTH: u32> SpillSlotPool<'a, WIDTH> {
             span *= 2;
         }
         let mut tree: SpillTree<'a> = SpillTree {
-            bases: with alloc = alloc { scratch_vec(cap::Vec::with_capacity(span)) },
-            min_until: with alloc = alloc { scratch_vec(cap::Vec::with_capacity(2 * span - 1)) },
+            bases: { scratch_vec(cap::Vec::with_capacity(span)) },
+            min_until: { scratch_vec(cap::Vec::with_capacity(2 * span - 1)) },
         };
         let base: u32 = claim_in(&mut tree, span);
-        with alloc = alloc { self.trees.0.push(tree); }
+        { self.trees.0.push(tree); }
         base
     }
 }
@@ -2222,9 +2222,9 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
             CallMode::DirectBl => (x64::call_rel32(&mut (&mut *buf, alloc)), RelocKind::Pc32),
             CallMode::GotSlot => (x64::call_rip_got(&mut (&mut *buf, alloc)), RelocKind::GotPc32),
         };
-        with alloc = out.allocator() { out.relocs.push(Reloc { at: u32_of(disp), in_relro: false, kind, target, addend: -4 }); }
+        { let alloc = out.allocator(); out.relocs.push(Reloc { at: u32_of(disp), in_relro: false, kind, target, addend: -4 }); }
         if record_unwind {
-            with alloc = out.allocator() {
+            { let alloc = out.allocator();
                 out.unwind.push(blaze_code::unwind::Row {
                     start,
                     len: u32_of(buf.len()) - start,
@@ -2860,7 +2860,7 @@ fn emit_opt_x64_inner<'a>(
         let range = view.block(Block(0));
         for inst in view.params(Block(0)).end..range.end {
             if view.op(inst) == Op::Asm {
-                effects.merge(with alloc = alloc { asm::emit_naked(&view, names, call_mode, &mut out, &mut code.0, inst)? });
+                effects.merge({ asm::emit_naked(&view, names, call_mode, &mut out, &mut code.0, inst)? });
             } else if view.op(inst) == Op::Unreachable {
                 break;
             } else {
@@ -2925,7 +2925,7 @@ fn emit_opt_x64_inner<'a>(
     // call must stay in this frame so that a second exception terminates.
     let mut cleanup = guard_scratch(cap::Vec::new(), alloc);
     if (0..blocks).any(|b| view.block_kind(Block(u32_of(b))).is_landing()) {
-        with alloc = alloc { cleanup.0.resize(blocks, false); }
+        { cleanup.0.resize(blocks, false); }
         super::misel::mark_cleanup_blocks(&view, cleanup.as_mut_slice(), |_| true, alloc)?;
     }
     let mut tail_calls = detect_tail_calls_x64(&view, call_mode == CallMode::DirectBl, alloc);
@@ -3023,24 +3023,24 @@ fn emit_opt_x64_inner<'a>(
         const X64_FRAME_LIMIT: u64 = 0x7fff_ffff;
         let packed = crate::pass::frame::pack_slots(view, slot_base, X64_FRAME_LIMIT, alloc)
             .map_err(|err| super::slot_error(TIER, err))?;
-        let mut packed_slots = with alloc = alloc { scratch_vec(cap::Vec::<i32>::with_capacity(packed.slot_at.len())) };
+        let mut packed_slots = { scratch_vec(cap::Vec::<i32>::with_capacity(packed.slot_at.len())) };
         for &off in packed.slot_at.as_slice() {
             let Ok(off_i32) = i32::try_from(off) else {
                 return Err(FRAME_OVERFLOW);
             };
-            with alloc = alloc { packed_slots.0.push(off_i32); }
+            { packed_slots.0.push(off_i32); }
         }
         (packed_slots, packed.end)
     } else {
         let mut linear_cursor = slot_base;
-        let mut linear_slots = with alloc = alloc { scratch_vec(cap::Vec::<i32>::with_capacity(view.slots.len())) };
+        let mut linear_slots = { scratch_vec(cap::Vec::<i32>::with_capacity(view.slots.len())) };
         for slot in view.slots {
             let align = 1u64 << slot.align.min(12);
             linear_cursor = align_u64(linear_cursor, align).ok_or(FRAME_OVERFLOW)?;
             let Ok(off) = i32::try_from(linear_cursor) else {
                 return Err(FRAME_OVERFLOW);
             };
-            with alloc = alloc { linear_slots.0.push(off); }
+            { linear_slots.0.push(off); }
             linear_cursor += u64::from(slot.size);
         }
         (linear_slots, linear_cursor)
@@ -4137,7 +4137,7 @@ fn emit_opt_x64_inner<'a>(
     let loc_of = inst_soa.loc_of();
     let (_block_depth, is_loop_header, block_byte_off) = blk_soa.columns_mut();
     let is_loop_header: &[bool] = is_loop_header;
-    let emitted = with alloc = alloc {
+    let emitted = {
         emit_x64_body(
             view,
             names,
@@ -5900,7 +5900,7 @@ pub(crate) fn emit_x64_intrinsic_trap<'a>(
     let Ok(at) = u32::try_from(buf.len()) else {
         return Err(TierError::TooLarge { tier: TIER, what: "x86-64 trap offset exceeds u32" });
     };
-    with alloc = out.allocator() {
+    { let alloc = out.allocator();
         out.traps.push(TrapRow {
             at,
             kind: TrapKind::Intrinsic,
@@ -9634,7 +9634,7 @@ mod tests {
     fn packed_conversions_encode_mandatory_prefix_before_rex() {
         use super::X64VecConvKind as Kind;
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut code = scratch_vec(cap::Vec::new());
             for kind in [Kind::DqToPs, Kind::PsToDq, Kind::PsToPd, Kind::PdToPs, Kind::DqToPd] {
                 super::emit_packed_conversion(&mut code.0, kind, super::XMM14, super::XMM15);
@@ -9726,7 +9726,7 @@ mod tests {
     #[test]
     fn parallel_copy_drains_fanout_before_disjoint_cycles() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             use super::X64Loc::GprSpill;
             let mut code = scratch_vec(cap::Vec::with_capacity(22));
             let mut moves = scratch_vec(cap::Vec::with_capacity(21));
@@ -9760,7 +9760,7 @@ mod tests {
     #[test]
     fn parallel_copy_validates_physical_spill_writers_before_eliding_identities() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             use super::X64Loc::{GprSpill, VecSpill, XmmSpill};
             let mut code = scratch_vec(cap::Vec::new());
             let mut moves = scratch_vec(cap::Vec::with_capacity(3));
@@ -9791,7 +9791,7 @@ mod tests {
     #[test]
     fn parallel_copy_rejects_width_mismatch_before_cycle_save() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             use super::X64Loc::{Vec256Spill, VecSpill};
             let mut moves = scratch_vec(cap::Vec::with_capacity(2));
             moves.0.push((VecSpill(0), Vec256Spill(2)));
@@ -9806,7 +9806,7 @@ mod tests {
     #[test]
     fn parallel_copy_swaps_gpr_and_xmm_spills() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut moves = scratch_vec(cap::Vec::with_capacity(2));
             moves.0.push((super::X64Loc::GprSpill(0), super::X64Loc::GprSpill(1)));
             moves.0.push((super::X64Loc::XmmSpill(1), super::X64Loc::XmmSpill(0)));
@@ -9824,7 +9824,7 @@ mod tests {
     #[test]
     fn parallel_copy_preserves_both_halves_of_vector_source() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             for half in 0..2u32 {
                 let mut moves = scratch_vec(cap::Vec::with_capacity(2));
                 moves.0.push((super::X64Loc::GprSpill(half), super::X64Loc::GprSpill(2 + half)));
@@ -9845,7 +9845,7 @@ mod tests {
     #[test]
     fn parallel_copy_drains_two_readers_before_vector_store() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut moves = scratch_vec(cap::Vec::with_capacity(3));
             moves.0.push((super::X64Loc::VecSpill(0), super::X64Loc::VecSpill(2)));
             moves.0.push((super::X64Loc::GprSpill(2), super::X64Loc::GprSpill(0)));
@@ -9866,7 +9866,7 @@ mod tests {
     #[test]
     fn parallel_copy_refuses_before_overwriting_a_live_save() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut moves = scratch_vec(cap::Vec::with_capacity(3));
             for (dst, src) in [(0u32, 3u32), (2, 5), (4, 1)] {
                 moves.0.push((super::X64Loc::VecSpill(dst), super::X64Loc::VecSpill(src)));
@@ -10650,7 +10650,7 @@ mod tests {
     #[test]
     fn enforces_arch_aware_tail_call_limits_sysv64_6_gpr_vs_win64_4_slots() {
         let alloc = test_alloc();
-        let build_tail_candidate = |conv: Conv, n_args: usize| with alloc = alloc {
+        let build_tail_candidate = |conv: Conv, n_args: usize| {
             let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
             let mut params = scratch_vec(cap::Vec::with_capacity(n_args));
             for _ in 0..n_args {

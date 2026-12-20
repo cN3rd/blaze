@@ -2066,7 +2066,7 @@ pub extern \"C\" fn main() -> i32 {
         let mut fn_items = Covariant::new(CapVec::new(), alloc);
         (&names).each_item(0, &mut |item, _| {
             if (&names).kind_of_item(item) == Some(blaze_surface::ItemKind::Function) {
-                with alloc = alloc { fn_items.push(item) };
+                { fn_items.push(item) };
             }
         });
         for &item in &fn_items {
@@ -2079,7 +2079,7 @@ pub extern \"C\" fn main() -> i32 {
                 assert!(borrows.refused.is_none(), "{fn_name}: borrow refused: {:?}", borrows.refused);
             }
             let bytes = verdict.typed.must("typed record encoded").must("clean typed record");
-            with alloc = alloc {
+            {
                 encoded_records.entry(checker_of(item)).or_insert(bytes);
             }
         }
@@ -2551,7 +2551,7 @@ pub extern \"C\" fn main() -> i32 {
     // 2. Build `Names` once for `ProjectWorld` and `LazyProgram`.
     let heap = blaze_own::testing::heap();
     let alloc = heap.alloc();
-    let text = with alloc = alloc {
+    let text = {
         let mut text = Covariant::new(CapString::with_capacity(RECORDS_HEAD.len() + body.len()), alloc);
         text.push_str(RECORDS_HEAD);
         text.push_str(body);
@@ -2603,7 +2603,7 @@ pub extern \"C\" fn main() -> i32 {
                 assert!(false, "{body_ref:?}: missing clean typed record");
                 return;
             };
-            with alloc = alloc {
+            {
                 encoded_records.entry(key).or_insert(bytes);
             }
         }
@@ -2753,7 +2753,7 @@ fn for_fields_rejects_bad_call_site_and_unbounded_body_at_definition_time() {
     let check_fn_fails = |label: &str, body_src: &str, target_fn: &str| {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        let src = with alloc = alloc {
+        let src = {
             let mut src = Covariant::new(CapString::with_capacity(RECORDS_HEAD.len() + body_src.len()), alloc);
             src.push_str(RECORDS_HEAD);
             src.push_str(body_src);
@@ -3020,7 +3020,7 @@ pub extern \"C\" fn main() -> i32 {
         let mut fn_items = Covariant::new(CapVec::new(), alloc);
         (&names).each_item(0, &mut |item, _| {
             if (&names).kind_of_item(item) == Some(blaze_surface::ItemKind::Function) {
-                with alloc = alloc { fn_items.push(item) };
+                { fn_items.push(item) };
             }
         });
         for &item in &fn_items {
@@ -3033,7 +3033,7 @@ pub extern \"C\" fn main() -> i32 {
                 assert!(borrows.refused.is_none(), "{fn_name}: borrow refused: {:?}", borrows.refused);
             }
             let bytes = verdict.typed.must("typed record encoded").must("clean typed record");
-            with alloc = alloc {
+            {
                 encoded_records.entry(checker_of(item)).or_insert(bytes);
             }
         }
@@ -3579,9 +3579,9 @@ pub extern "C" fn main() -> i32 {
         (&names).each_item(0, &mut |item, _| {
             let kind = (&names).kind_of_item(item);
             if kind == Some(blaze_surface::ItemKind::Function) {
-                with alloc = alloc { fn_items.push(item) };
+                { fn_items.push(item) };
             } else if kind == Some(blaze_surface::ItemKind::Impl) {
-                with alloc = alloc { impl_items.push(item) };
+                { impl_items.push(item) };
             }
         });
         for &item in &fn_items {
@@ -3594,7 +3594,7 @@ pub extern "C" fn main() -> i32 {
             assert!(verdict.gaps.is_empty(), "{fn_name}: check gaps: {:?}", verdict.gaps);
             assert!(verdict.refused.is_none(), "{fn_name}: check refused: {:?}", verdict.refused);
             let bytes = verdict.typed.must("typed record encoded").must("clean typed record");
-            with alloc = alloc {
+            {
                 encoded_records.entry(checker_of(item)).or_insert(bytes);
             }
         }
@@ -3602,7 +3602,7 @@ pub extern "C" fn main() -> i32 {
             let mut member_names = Covariant::new(CapVec::new(), alloc);
             (&names).each_member(imp, &mut |m| {
                 if let (blaze_surface::ItemKind::Function, Some(n)) = (m.kind, m.name) {
-                    with alloc = alloc { member_names.push(n) };
+                    { member_names.push(n) };
                 }
             });
             for &mname in &member_names {
@@ -3615,7 +3615,7 @@ pub extern "C" fn main() -> i32 {
                 assert!(verdict.refused.is_none(), "impl member {mname}: check refused: {:?}", verdict.refused);
                 let bytes = verdict.typed.must("typed record encoded").must("clean typed record");
                 let mk = blaze_ladder::front2::keys::member_key_of(checker_of(imp), blaze_ladder::front2::keys::MemberKind::Fn, mname);
-                with alloc = alloc {
+                {
                     encoded_records.entry(mk).or_insert(bytes);
                 }
             }

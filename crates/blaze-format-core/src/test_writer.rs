@@ -15,7 +15,7 @@ impl WriterIn for TestHeap {
     type Buffer = TestBytes;
 
     fn buffer(self, capacity: usize) -> TestBytes {
-        with alloc = heap().alloc() { TestBytes(Vec::with_capacity(capacity)) }
+        { let alloc = heap().alloc(); TestBytes(Vec::with_capacity(capacity)) }
     }
 }
 
@@ -45,7 +45,7 @@ impl TestBytes {
 
 impl Drop for TestBytes {
     fn drop(&mut self) {
-        with alloc = heap().alloc() { self.0.clear_and_free() }
+        { let alloc = heap().alloc(); self.0.clear_and_free() }
     }
 }
 
@@ -61,15 +61,15 @@ impl WriteBuffer for TestBytes {
     }
 
     fn reserve(&mut self, additional: usize) {
-        with alloc = heap().alloc() { self.0.reserve(additional) }
+        { let alloc = heap().alloc(); self.0.reserve(additional) }
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        with alloc = heap().alloc() { self.0.extend_from_slice(bytes) }
+        { let alloc = heap().alloc(); self.0.extend_from_slice(bytes) }
     }
 
     fn resize(&mut self, len: usize, fill: u8) {
-        with alloc = heap().alloc() { self.0.resize(len, fill) }
+        { let alloc = heap().alloc(); self.0.resize(len, fill) }
     }
 
     fn as_mut_slice(&mut self) -> &mut [u8] {

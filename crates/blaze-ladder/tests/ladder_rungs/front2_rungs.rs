@@ -134,7 +134,7 @@ fn every_x_rung_runs_right() {
         println!("{line}");
         append_out(&line);
         if word == "WRONG" {
-            with alloc = a {
+            { let alloc = a;
                 wrong.push(line);
             }
         }

@@ -700,7 +700,7 @@ impl<'b> CanonicalProbe<'b, '_> {
     /// into the script's guest paths in a single left-to-right pass, unescaping `$$` -> literal
     /// `$` so literal text like `$OUT_DIR` or `$IN0.c` emitted by Clang is preserved verbatim.
     pub fn unspell(&self, text: &str, spawn: &Spawn<'_>, alloc: Alloc<'b>) -> GuardedString<'b> {
-        let pairs = with alloc = alloc { spellings(&self.paths, spawn) };
+        let pairs = { spellings(&self.paths, spawn) };
         let mut out = GuardedString::new_in(alloc);
         let mut at = 0usize;
         'scan: while let Some(rest) = text.get(at..) {
@@ -1128,9 +1128,9 @@ pub fn canonicalize<'b, 's>(
     mut file: impl FnMut(&str) -> Option<[u8; 32]>,
     alloc: Alloc<'b>,
 ) -> Result<CanonicalProbe<'b, 's>, ProbeRefused<'b>> {
-    let asked = with alloc = alloc { asked(blaze_hex::encode_array_str(clang, &mut [0; 64]), spawn, &mut file) };
+    let asked = { asked(blaze_hex::encode_array_str(clang, &mut [0; 64]), spawn, &mut file) };
     if !spawn.stdin.is_empty() {
-        return Err(ProbeRefused { why: ProbeWhy::Stdin, row: with alloc = alloc { row_json(&asked.row) } });
+        return Err(ProbeRefused { why: ProbeWhy::Stdin, row: { row_json(&asked.row) } });
     }
     let has_env_package_input = asked
         .row
@@ -1157,7 +1157,7 @@ pub fn canonicalize<'b, 's>(
         }
         if let Some(prev) = prev_flag.take() {
             if prev == "-D" {
-                let (clock, disallowed) = with alloc = alloc { macro_tokens(arg) };
+                let (clock, disallowed) = { macro_tokens(arg) };
                 if clock {
                     has_host_dep_arg = true;
                     break;
@@ -1192,7 +1192,7 @@ pub fn canonicalize<'b, 's>(
             continue;
         }
         if let Some(macro_def) = arg.strip_prefix("-D").filter(|s| !s.is_empty()) {
-            let (clock, disallowed) = with alloc = alloc { macro_tokens(macro_def) };
+            let (clock, disallowed) = { macro_tokens(macro_def) };
             if clock {
                 has_host_dep_arg = true;
                 break;
@@ -1230,10 +1230,10 @@ pub fn canonicalize<'b, 's>(
     let uses_unbound_sdk = (!spawn.sdk.is_empty() && spawn.sdk_id.is_empty())
         || spawn.env.iter().any(|(k, v)| *k == "SDKROOT" && *v != spawn.sdk);
     if has_host_dep_arg {
-        return Err(ProbeRefused { why: ProbeWhy::HostDependent, row: with alloc = alloc { row_json(&asked.row) } });
+        return Err(ProbeRefused { why: ProbeWhy::HostDependent, row: { row_json(&asked.row) } });
     }
     if has_env_package_input || has_arg_package_input || uses_unbound_sdk || prev_flag.is_some() {
-        return Err(ProbeRefused { why: ProbeWhy::PackageInput, row: with alloc = alloc { row_json(&asked.row) } });
+        return Err(ProbeRefused { why: ProbeWhy::PackageInput, row: { row_json(&asked.row) } });
     }
     let key = probe_key(answerer_id, clang, spawn.sdk_id, &asked.row, &asked.exec_args, &asked.exec_env);
     Ok(CanonicalProbe {
@@ -1377,8 +1377,8 @@ pub fn resolve<'a, 'b>(
     snapshot.id(&probe.key.0);
     // Encounter order is the placeholder order. Guest paths are intentionally absent.
     for (_, bytes) in sources.iter() {
-        if let Some(why) = (with alloc = alloc { disallowed_probe_source(bytes) }) {
-            let refused = ProbeRefused { why, row: with alloc = alloc { row_json(&probe.row) } };
+        if let Some(why) = ({ disallowed_probe_source(bytes) }) {
+            let refused = ProbeRefused { why, row: { row_json(&probe.row) } };
             return Err(message(format_args!("{refused}")));
         }
         snapshot.part(bytes);
@@ -1416,7 +1416,7 @@ pub fn resolve<'a, 'b>(
             if u32::try_from(ans.stdout.len()).is_err() || u32::try_from(ans.stderr.len()).is_err() {
                 return Err(GuardedString::from_str_in("c-probe output exceeds the record stream length limit", alloc));
             }
-            let encoded = with alloc = alloc {
+            let encoded = {
                 let mut encoded = Scratch::new();
                 encode_answer(&ans, &mut encoded);
                 encoded
@@ -1447,7 +1447,7 @@ impl<'a> Table<'a> {
     pub fn parse(bytes: &[u8], alloc: Alloc<'a>) -> Result<Table<'a>, TableError> {
         let reader = Reader::new_in(bytes, Limits::SHIPPED, alloc).map_err(|e| TableError { at: e.at, why: TableWhy::Json(e.what) })?;
         let mut parse = Parse { reader, at: 0 };
-        let mut rows = with alloc = alloc { Scratch::new() };
+        let mut rows = { Scratch::new() };
         parse.want_map()?;
         let mut seen = [false; 5];
         while let Some(key) = parse.key()? {
@@ -1472,17 +1472,17 @@ impl<'a> Table<'a> {
                 3 => {
                     parse.want_map()?;
                     while parse.key()?.is_some() {
-                        with alloc = alloc { parse.text()?; }
+                        { parse.text()?; }
                     }
                 }
                 4 => {
                     parse.want(Event::StartList, "a list of rows")?;
-                    while let Some(row) = (with alloc = alloc { parse.row() })? {
-                        with alloc = alloc { rows.push(row); }
+                    while let Some(row) = ({ parse.row() })? {
+                        { rows.push(row); }
                     }
                     // Sort references so rows() retains source order and diagnostics
                     // still identify the first repeated row in the input.
-                    let mut order = with alloc = alloc { GuardedVec::from_iter(rows.iter().enumerate()) };
+                    let mut order = { GuardedVec::from_iter(rows.iter().enumerate()) };
                     order.sort_unstable_by(|a, b| compare_keys(a.1, b.1).then(a.0.cmp(&b.0)));
                     if let Some(row) = order.iter().zip(order.iter().skip(1))
                         .filter(|(a, b)| compare_keys(a.1, b.1).is_eq())
@@ -1493,7 +1493,7 @@ impl<'a> Table<'a> {
                     }
                 }
                 _ => {
-                    with alloc = alloc { parse.text()?; }
+                    { parse.text()?; }
                 }
             }
         }
@@ -1525,9 +1525,9 @@ impl<'a> Table<'a> {
         mut file: impl FnMut(&str) -> Option<[u8; 32]>,
         alloc: Alloc<'b>,
     ) -> Result<Answered<'b>, ProbeRefused<'b>> {
-        let mut asked = with alloc = alloc { asked(blaze_hex::encode_array_str(clang, &mut [0; 64]), spawn, &mut file) };
+        let mut asked = { asked(blaze_hex::encode_array_str(clang, &mut [0; 64]), spawn, &mut file) };
         if !spawn.stdin.is_empty() {
-            return Err(ProbeRefused { why: ProbeWhy::Stdin, row: with alloc = alloc { row_json(&asked.row) } });
+            return Err(ProbeRefused { why: ProbeWhy::Stdin, row: { row_json(&asked.row) } });
         }
         // Form 1 has no escaping for literal placeholder names. Never let a literal
         // macro or prefix-map value impersonate a guest-path substitution.
@@ -1536,7 +1536,7 @@ impl<'a> Table<'a> {
             .any(|segment| matches!(segment, Segment::Literal(text) if
                 [MOUNT, OUT_DIR, SDKROOT, INPUT, OUTPUT].iter().any(|token| text.as_str().contains(*token))));
         if ambiguous {
-            return Err(ProbeRefused { why: ProbeWhy::NoRow, row: with alloc = alloc { row_json(&asked.row) } });
+            return Err(ProbeRefused { why: ProbeWhy::NoRow, row: { row_json(&asked.row) } });
         }
         let mut row = self.rows.iter().find(|row| compare_keys(row, &asked.row).is_eq());
         // The shipped table records the original /package spelling. Only substitute
@@ -1544,16 +1544,16 @@ impl<'a> Table<'a> {
         if row.is_none() && asked.exec_args.iter().flatten().any(|s| matches!(s, Segment::Mount)) {
             for arg in asked.row.args.iter_mut() {
                 if arg.as_str().contains(MOUNT) {
-                    *arg = with alloc = alloc { replaced(arg.as_str(), &[(MOUNT, "/package")]) };
+                    *arg = { replaced(arg.as_str(), &[(MOUNT, "/package")]) };
                 }
             }
             row = self.rows.iter().find(|row| compare_keys(row, &asked.row).is_eq());
         }
         let Some(row) = row else {
-            return Err(ProbeRefused { why: ProbeWhy::NoRow, row: with alloc = alloc { row_json(&asked.row) } });
+            return Err(ProbeRefused { why: ProbeWhy::NoRow, row: { row_json(&asked.row) } });
         };
         let Answer::Known { code, stdout, stderr } = &row.answer else {
-            return Err(ProbeRefused { why: ProbeWhy::Pending, row: with alloc = alloc { row_json(&asked.row) } });
+            return Err(ProbeRefused { why: ProbeWhy::Pending, row: { row_json(&asked.row) } });
         };
         let back = |text: &str| asked.unspell(text, spawn, alloc);
         Ok(Answered { code: *code, stdout: back(stdout.as_str()), stderr: back(stderr.as_str()) })
@@ -1575,8 +1575,8 @@ impl<'b> Asked<'b, '_> {
     /// `text` (an answer as the table spells it) as the script's guest paths spell it: each
     /// placeholder, longest first (`$IN10` before `$IN1`), then the folders.
     fn unspell(&self, text: &str, spawn: &Spawn<'_>, alloc: Alloc<'b>) -> GuardedString<'b> {
-        let pairs = with alloc = alloc { spellings(&self.paths, spawn) };
-        with alloc = alloc { replaced(text, &pairs) }
+        let pairs = { spellings(&self.paths, spawn) };
+        { replaced(text, &pairs) }
     }
 }
 

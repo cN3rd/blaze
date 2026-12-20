@@ -54,7 +54,7 @@ fn sealing_releases_the_name_index_and_scratch_on_success_and_error() {
     let counting = Counting::new(heap().alloc());
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         for invalid in [false, true] {
             let mut d = Datum::new_in(Place::ReadOnly, 3, alloc);
             d.outside("puts");
@@ -78,7 +78,7 @@ fn sealing_releases_the_name_index_and_scratch_on_success_and_error() {
 #[test]
 fn a_datum_round_trips_and_fills() -> Result<(), DatumError> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut plain = Datum::new_in(Place::ReadOnly, 0, alloc);
         plain.bytes.extend_from_slice(b"Hello, world!\n");
         let bytes = encode(plain);
@@ -125,7 +125,7 @@ fn a_datum_round_trips_and_fills() -> Result<(), DatumError> {
 #[test]
 fn a_datum_that_breaks_the_form_is_refused_by_name() -> Result<(), DatumError> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let base = || {
             let mut d = Datum::new_in(Place::Writable, 3, alloc);
             d.bytes.extend_from_slice(&[0; 16]);
@@ -195,7 +195,7 @@ fn a_datum_that_breaks_the_form_is_refused_by_name() -> Result<(), DatumError> {
 #[test]
 fn bytes_that_are_no_datum_do_not_read() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut d = Datum::new_in(Place::ReadOnly, 3, alloc);
         d.bytes.extend_from_slice(&[0; 16]);
         let a = d.target(func("f"));
@@ -255,7 +255,7 @@ impl Words for ByName<'_> {
 #[test]
 fn a_datum_names_a_c_name_by_its_text() -> Result<(), DatumError> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let table = |puts_first: bool| {
             let mut d = Datum::new_in(Place::ReadOnly, 3, alloc);
             d.bytes.extend_from_slice(&[0; 24]);
@@ -348,7 +348,7 @@ fn datum_weak_and_strong_outside_targets_round_trip_and_fill() {
     }
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut d = Datum::new_in(Place::ReadOnly, 3, alloc);
         d.bytes.extend_from_slice(&[0; 32]);
         let t_strong = d.outside("puts");
@@ -390,7 +390,7 @@ fn datum_weak_and_strong_outside_targets_round_trip_and_fill() {
 #[test]
 fn datum_requires_canonical_padding_and_exact_section_lengths() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut d = Datum::new_in(Place::ReadOnly, 0, alloc);
         d.bytes.push(7);
         d.target(func("f"));
@@ -421,7 +421,7 @@ fn datum_requires_canonical_padding_and_exact_section_lengths() {
 #[test]
 fn datum_rejects_nul_and_overlong_name_rows() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut d = Datum::new_in(Place::ReadOnly, 0, alloc);
         d.weak_outside("a\0b");
         assert!(matches!(d.seal(), Err(DatumError::Names { .. })));
@@ -442,7 +442,7 @@ fn datum_rejects_nul_and_overlong_name_rows() {
 #[test]
 fn datum_addresses_cannot_wrap() -> Result<(), DatumError> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let symbol = Symbol::of_name("p");
         let mut d = Datum::new_in(Place::ReadOnly, 3, alloc);
         d.bytes.extend_from_slice(&[0; 8]);
@@ -480,7 +480,7 @@ fn datum_addresses_cannot_wrap() -> Result<(), DatumError> {
 #[should_panic(expected = "datum target index out of range")]
 fn target_row_stride_cannot_wrap() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut d = Datum::new_in(Place::ReadOnly, 0, alloc);
         d.target(func("f"));
         let bytes = encode(d);
@@ -496,7 +496,7 @@ fn target_row_stride_cannot_wrap() {
 #[should_panic(expected = "datum word index out of range")]
 fn word_row_stride_cannot_wrap() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut d = Datum::new_in(Place::ReadOnly, 3, alloc);
         d.bytes.extend_from_slice(&[0; 8]);
         d.words.push(Word { at: 0, target: OWN_DATUM, addend: 0 });

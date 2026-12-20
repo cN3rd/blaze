@@ -2203,7 +2203,7 @@ mod tests {
     fn scalar_operations_preserve_width_or_refuse_unsupported_math() -> Result<(), &'static str> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             for (ty, op, expected) in [
                 (AirGpuTy::I64, BinaryOp::Shr, Some("shr.s64 %v2, %v0, %r_tmp;")),
                 (AirGpuTy::U64, BinaryOp::Shr, Some("shr.u64 %v2, %v0, %r_tmp;")),
@@ -2275,7 +2275,7 @@ mod tests {
         use crate::gpu::{CuteLayoutAnnotation, CuteTileAnnotation};
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut m_guard = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
             let m = &mut *m_guard;
             let port = |elem| (
@@ -2310,7 +2310,7 @@ mod tests {
     fn declarations_are_entry_local_and_require_addressable_storage() -> Result<(), &'static str> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut m_guard = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
             let m = &mut *m_guard;
             for (name, ty) in [
@@ -2358,7 +2358,7 @@ mod tests {
     fn precision_boundaries_survive_ptx_lowering() -> Result<(), &'static str> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             for policy in [NumericPolicy::STRICT, NumericPolicy::RELAXED] {
                 let mut m_guard = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
                 let m = &mut *m_guard;
@@ -2405,7 +2405,7 @@ mod tests {
     fn fused_reduce_consumes_the_typed_map_result() -> Result<(), &'static str> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             for (dst, op) in [
                 (ScalarTy::U64, MonoidOp::Add),
                 (ScalarTy::Bool, MonoidOp::Add),
@@ -2475,7 +2475,7 @@ mod tests {
     fn pointer_select_and_branch_ports_keep_full_addresses() -> Result<(), &'static str> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut m_guard = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
             let m = &mut *m_guard;
             let ptr = (

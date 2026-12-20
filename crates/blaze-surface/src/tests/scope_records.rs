@@ -50,7 +50,7 @@ fn vis(tape: &Tape) -> Visibility {
 
 /// A drawn scope's bindings: at most one per (namespace, name), in a drawn order.
 pub(super) fn bindings(tape: &Tape) -> ScratchVec<'static, ScopeEntry<&'static str>> {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         draw_bindings(tape)
     }
 }
@@ -92,7 +92,7 @@ pub(super) enum Plant {
 /// order.
 pub(super) fn write_scope(rows: &[ScopeEntry<&str>], plant: Plant) -> std::vec::Vec<u8, Alloc<'static>> {
     let heap = blaze_own::testing::heap().alloc();
-    with alloc = heap {
+    { let alloc = heap;
         let mut out = LinearGuard::new(ScopeBuilder::new(key(200)), |scope| scope.drop_with(heap));
         out.bindings.extend_from_slice(rows);
         out.marks.extend_from_slice(&[TextualMark { child: key(202), len: 1 }, TextualMark { child: key(201), len: 0 }]);
@@ -208,7 +208,7 @@ fn full_scope<'alloc>(tape: &Tape, alloc: Alloc<'alloc>) -> ScopeBuilder<'alloc,
 #[test]
 fn a_scope_round_trips_through_its_record() {
     let heap = blaze_own::testing::heap().alloc();
-    blaze_sim::check(Config::cases(300), |tape| with alloc = heap {
+    blaze_sim::check(Config::cases(300), |tape| { let alloc = heap;
         let mut scope = LinearGuard::new(full_scope(tape), |scope| scope.drop_with(heap));
         let bytes = scope.write(heap).map_err(|error| Broke::Oracle(error.to_string()))?;
         let buffer = Aligned::copy_from(&bytes);
@@ -246,8 +246,8 @@ fn a_globs_digest_moves_with_every_input_and_nothing_else() {
 #[test]
 fn module_decls_round_trip_in_source_order() {
     let heap = blaze_own::testing::heap().alloc();
-    blaze_sim::check(Config::cases(300), |tape| with alloc = heap {
-        let written = |tape: &Tape| with alloc = heap {
+    blaze_sim::check(Config::cases(300), |tape| { let alloc = heap;
+        let written = |tape: &Tape| { let alloc = heap;
             match tape.below(7, "written vis") {
                 0 => WrittenVis::Private,
                 1 => WrittenVis::Pub,
@@ -330,8 +330,8 @@ fn module_decls_round_trip_in_source_order() {
 fn moved_names_keep_their_allocator_across_declarations_and_errors() {
     let heap = blaze_own::testing::heap().alloc();
     let names = blaze_own::Erased::new(blaze_own::testing::Counting::new(heap));
-    let path = || with alloc = names.handle() { Path::from_segments(PathKind::Crate, ["m"]) };
-    with alloc = heap {
+    let path = || { let alloc = names.handle(); Path::from_segments(PathKind::Crate, ["m"]) };
+    { let alloc = heap;
         let mut scope = LinearGuard::new(ScopeBuilder::new(key(1)), |scope| scope.drop_with(heap));
         {
             let mut decls = LinearGuard::new(DeclsBuilder::new(), |decls| decls.drop_with(heap));
@@ -376,7 +376,7 @@ fn a_crate_root_reads_back_sorted_and_refuses_two_crates_of_one_name() -> Result
     };
     let core = Dep { name: "core", krate: CrateItemKey(ContentId([7; 32])), root: key(7) };
     let alloc_dep = Dep { name: "alloc", krate: CrateItemKey(ContentId([8; 32])), root: key(8) };
-    let build = |deps: [Dep<&'static str>; 2]| with alloc = heap {
+    let build = |deps: [Dep<&'static str>; 2]| { let alloc = heap;
         let mut out = LinearGuard::new(CrateRootBuilder::new(head, heap), move |root| root.drop_with(heap));
         for dep in deps {
             out.extern_prelude.push((dep.name, dep.root));
@@ -391,7 +391,7 @@ fn a_crate_root_reads_back_sorted_and_refuses_two_crates_of_one_name() -> Result
         out.macro_exports.push(("m", key(30), MacroShapes::ATTR.with(CallShape::FnLike)));
         out
     };
-    with alloc = heap {
+    { let alloc = heap;
         let bytes = build([core, alloc_dep]).write(heap)?;
         assert_eq!(bytes, build([alloc_dep, core]).write(heap)?, "two orders, two records");
         let buffer = Aligned::copy_from(&bytes);

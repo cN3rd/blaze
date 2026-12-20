@@ -62,7 +62,7 @@ fn sequence(name: &str, strings: Strings, max: u32, steps: &[Step<'_>]) {
     for (k, step) in steps.iter().enumerate() {
         let fields: Vec<Field<'_>> =
             step.fields.iter().map(|(n, v)| Field::new(n.as_bytes(), v.as_bytes())).collect();
-        with alloc = alloc() {
+        { let alloc = alloc();
             let mut out = cap::Vec::new();
             ok(encoder.encode(fields.iter().copied(), &mut out), "encode");
             assert_eq!(bytes(out.as_slice()), step.block, "{name} block {}: the encoder's bytes differ from the RFC's", k + 1);
@@ -83,7 +83,7 @@ fn sequence(name: &str, strings: Strings, max: u32, steps: &[Step<'_>]) {
 fn c1_integers() {
     let cases: [(u32, u8, &[u8]); 3] = [(10, 5, &[0x0a]), (1337, 5, &[0x1f, 0x9a, 0x0a]), (42, 8, &[0x2a])];
     for (value, n, want) in cases {
-        with alloc = alloc() {
+        { let alloc = alloc();
             let mut out = cap::Vec::new();
             ok(put_int(&mut out, 0, n, value), "put");
             assert_eq!(bytes(out.as_slice()), want, "{value} with a {n}-bit prefix");
@@ -135,7 +135,7 @@ fn c2_2_literal_without_indexing() {
 fn c2_3_literal_never_indexed() {
     let block = cat(&[&[0x10, 0x08], b"password", &[0x06], b"secret"]);
     let mut encoder = Encoder::agreed(4096, Strings::Raw, alloc());
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut out = cap::Vec::new();
         ok(encoder.encode([Field::sensitive(b"password", b"secret")].into_iter(), &mut out), "encode");
         assert_eq!(bytes(out.as_slice()), block);
@@ -326,7 +326,7 @@ fn the_huffman_code_is_appendix_b() {
 #[test]
 fn every_byte_round_trips_through_huffman() {
     let all: Vec<u8> = (0..=255).collect();
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut coded = cap::Vec::new();
         ok(huffman::encode(&all, &mut coded), "encode");
         assert_eq!(coded.as_slice().len(), huffman::encoded_len(&all));
@@ -341,7 +341,7 @@ fn every_byte_round_trips_through_huffman() {
 fn bad_huffman_is_refused() {
     use crate::hpack::Halt;
     let refused = |input: &[u8]| {
-        with alloc = alloc() {
+        { let alloc = alloc();
             let mut out = cap::Vec::new();
             huffman::decode(input, &mut out).err()
         }
@@ -414,7 +414,7 @@ fn size_updates_are_checked() {
 #[test]
 fn integer_boundaries_and_redundant_groups() {
     for n in 1..=8 {
-        with alloc = alloc() {
+        { let alloc = alloc();
             let mut out = cap::Vec::new();
             ok(put_int(&mut out, 0, n, u32::MAX), "maximum");
             assert_eq!(get_int(out.as_slice(), &mut 0, n), Ok(u32::MAX));
@@ -425,7 +425,7 @@ fn integer_boundaries_and_redundant_groups() {
         }
     }
     for n in [0, 9, 32, 255] {
-        with alloc = alloc() {
+        { let alloc = alloc();
             let mut out = cap::Vec::new();
             assert!(put_int(&mut out, 0, n, 1).is_err());
         }
@@ -480,7 +480,7 @@ fn a_large_list_budget_does_not_lift_the_decoded_field_limit() -> Result<(), cra
         for (len, over) in [(65_503usize, false), (65_504, true)] {
             let value = alloc::vec![b'a'; len];
             let mut encoder = Encoder::agreed(4096, strings, alloc());
-            with alloc = alloc() {
+            { let alloc = alloc();
                 let mut block = cap::Vec::new();
                 let fields = [Field::new(b"x", &value), Field::new(b"y", b"z")];
                 encoder.encode(fields.into_iter(), &mut block)?;

@@ -69,7 +69,7 @@ pub fn file_left_reads<'a, S: SourceTexts<'a> + ?Sized>(sources: &S, krate: usiz
             continue;
         }
         let mut path = guard(String::new(), alloc);
-        with alloc = alloc {
+        {
             if let Some(tree) = tree {
                 path.0.push_str(tree);
                 path.0.push('/');

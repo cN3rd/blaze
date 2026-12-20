@@ -2014,7 +2014,7 @@ impl<'p, 'a> Lay<'p, 'a> {
 }
 
 pub fn lay<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: Alloc<'a>) -> Result<Image<'a>, LayoutError<'a>> {
-    with alloc = alloc { lay_image(plan, inputs, layout) }
+    { lay_image(plan, inputs, layout) }
 }
 
 fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: Alloc<'a>) -> Result<Image<'a>, LayoutError<'a>> {
@@ -2655,7 +2655,7 @@ mod x86_64_tests {
     fn elf_tls_flags_and_symbol_extents() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut b = ElfObjBuilder::new(EM_X86_64);
-        let mut bytes = with alloc = alloc {
+        let mut bytes = {
             b.data.push(1);
             b.sym("end", 1, 6, 3, 1, 0);
             b.build()
@@ -2663,15 +2663,15 @@ mod x86_64_tests {
         let shoff = usize::try_from(u64::from_le_bytes(bytes[40..48].try_into().expect("e_shoff"))).expect("index");
         let flags = shoff + 3 * 64 + 8;
         bytes[flags..flags + 8].copy_from_slice(&0x403u64.to_le_bytes());
-        let obj = with alloc = alloc { object::read(Platform::LinuxX86_64, &bytes).expect("zero-sized TLS endpoint") };
+        let obj = { object::read(Platform::LinuxX86_64, &bytes).expect("zero-sized TLS endpoint") };
         let obj = LinearGuard::new(obj, |value| value.drop_with(alloc));
         assert_eq!(obj.sections[3].kind, SectionKind::ThreadData);
 
-        let bad = with alloc = alloc {
+        let bad = {
             b.sym("past_end", 1, 1, 3, 1, u64::MAX);
             b.build()
         };
-        let result = with alloc = alloc { object::read(Platform::LinuxX86_64, &bad) };
+        let result = { object::read(Platform::LinuxX86_64, &bad) };
         match result {
             Ok(object) => {
                 object.drop_with(alloc);
@@ -2685,7 +2685,7 @@ mod x86_64_tests {
     fn tlv_descriptors_require_complete_fixup_pairs() {
         let alloc = blaze_own::testing::heap().alloc();
         for (size, paired) in [(16usize, false), (24, false), (24, true)] {
-            let bytes = with alloc = alloc {
+            let bytes = {
                 let mut b = ElfObjBuilder::new(EM_AARCH64);
                 b.data.resize(size, 0);
                 if paired {
@@ -2719,7 +2719,7 @@ mod x86_64_tests {
     #[test]
     fn descriptor_export_has_one_definition() {
         let alloc = blaze_own::testing::heap().alloc();
-        let bytes = with alloc = alloc {
+        let bytes = {
             let mut b = ElfObjBuilder::new(EM_X86_64);
             b.text.push(0xc3);
             b.sym("__blaze_native_v1", 1, 2, 1, 0, 1);
@@ -2744,7 +2744,7 @@ mod x86_64_tests {
     #[test]
     fn oversized_section_padding_is_refused_before_materializing() {
         let alloc = blaze_own::testing::heap().alloc();
-        let bytes = with alloc = alloc {
+        let bytes = {
             let mut b = ElfObjBuilder::new(EM_X86_64);
             b.text.push(0xc3);
             b.build()
@@ -2782,7 +2782,7 @@ mod x86_64_tests {
     fn arm64_branch_alignment_precedes_veneer_selection() {
         let alloc = blaze_own::testing::heap().alloc();
         for (offset, target) in [(0usize, 2), (2, 6), (0, 4)] {
-            let bytes = with alloc = alloc {
+            let bytes = {
                 let mut b = ElfObjBuilder::new(EM_AARCH64);
                 b.text.resize(12, 0);
                 b.text[offset..offset + 4].copy_from_slice(&0x9400_0000u32.to_le_bytes());
@@ -2838,7 +2838,7 @@ mod x86_64_tests {
     #[test]
     fn elf_init_array_fixups_follow_priority_then_object_then_section() {
         let alloc = blaze_own::testing::heap().alloc();
-        let object = |entries: &[(&'static str, &'static str)]| with alloc = alloc {
+        let object = |entries: &[(&'static str, &'static str)]| {
             let mut b = ElfObjBuilder::new(EM_X86_64);
             for &(section, name) in entries {
                 let off = u64::try_from(b.text.len()).expect("function offset");
@@ -2934,14 +2934,14 @@ mod x86_64_tests {
     #[test]
     fn x86_64_elf_object_read_layout_stubs_got_and_tls() {
         let alloc = blaze_own::testing::heap().alloc();
-        let bytes = with alloc = alloc { x86_64_fixture() };
+        let bytes = { x86_64_fixture() };
 
         // Cross-arch guard: reading an EM_X86_64 object for LinuxArm64 MUST fail.
         assert!(matches!(
-            with alloc = alloc { object::read(Platform::LinuxArm64, &bytes).map(|obj| obj.drop_with(alloc)) },
+            { object::read(Platform::LinuxArm64, &bytes).map(|obj| obj.drop_with(alloc)) },
             Err(ReadError::Unsupported { value: 62, at: 18, .. })
         ));
-        let obj = with alloc = alloc { object::read(Platform::LinuxX86_64, &bytes).expect("x86_64 ET_REL read") };
+        let obj = { object::read(Platform::LinuxX86_64, &bytes).expect("x86_64 ET_REL read") };
         let obj = LinearGuard::new(obj, |value| value.drop_with(alloc));
         assert_eq!(obj.relocs.len(), 9);
 
@@ -3004,7 +3004,7 @@ mod x86_64_tests {
         assert_eq!(target_of_rel32(text_reg.at + 37), tls_got);
 
         // Local-exec TLS (`R_X86_64_TPOFF32`) must be refused cleanly.
-        let le_bytes = with alloc = alloc {
+        let le_bytes = {
             let mut le = ElfObjBuilder::new(EM_X86_64);
             le.text.extend_from_slice(&[0x48, 0x8D, 0x80, 0, 0, 0, 0, 0xC3]);
             le.tdata.extend_from_slice(&0u64.to_le_bytes());
@@ -3022,9 +3022,9 @@ mod x86_64_tests {
         ));
 
         // Cross-arch guard in the other direction: EM_AARCH64 rejected under LinuxX86_64.
-        let a64_bytes = with alloc = alloc { ElfObjBuilder::new(EM_AARCH64).build() };
+        let a64_bytes = { ElfObjBuilder::new(EM_AARCH64).build() };
         assert!(matches!(
-            with alloc = alloc { object::read(Platform::LinuxX86_64, &a64_bytes).map(|obj| obj.drop_with(alloc)) },
+            { object::read(Platform::LinuxX86_64, &a64_bytes).map(|obj| obj.drop_with(alloc)) },
             Err(ReadError::Unsupported { value: 183, at: 18, .. })
         ));
     }

@@ -439,7 +439,7 @@ impl<A: Allocator> Response<A> {
         let malformed = if line_start == 0 { Why::StatusLine } else { Why::HeaderLine };
         let limit = usize::try_from(most).map_err(Why::Size)?
             .checked_sub(self.interim_bytes).ok_or(Why::HeadOver { most })?;
-        let complete = with alloc = self.alloc.handle() {
+        let complete = { let alloc = self.alloc.handle();
             read_line(&mut self.head, input, at, limit, Why::HeadOver { most }, malformed)
         }?;
         if !complete {
@@ -557,7 +557,7 @@ impl<A: Allocator> Response<A> {
                 }
                 let most = self.limits.most_chunk_line;
                 let over = Why::ChunkLineOver { most };
-                let complete = with alloc = self.alloc.handle() {
+                let complete = { let alloc = self.alloc.handle();
                     read_line(&mut self.line, input, at, usize::from(most), over, Why::ChunkSize)
                 }?;
                 if !complete {
@@ -588,7 +588,7 @@ impl<A: Allocator> Response<A> {
                 let most = self.limits.most_head;
                 let room = most.checked_sub(bytes).ok_or(Why::HeadOver { most })?;
                 let limit = usize::try_from(room).map_err(Why::Size)?;
-                let complete = with alloc = self.alloc.handle() {
+                let complete = { let alloc = self.alloc.handle();
                     read_line(&mut self.line, input, at, limit, Why::HeadOver { most }, Why::HeaderLine)
                 }?;
                 if !complete {
@@ -656,7 +656,7 @@ impl<A: Allocator> Response<A> {
                 name: (field_offset(start)?, field_offset(colon)?),
                 value: (field_offset(v0)?, field_offset(v1)?),
             };
-            with alloc = self.alloc.handle() {
+            { let alloc = self.alloc.handle();
                 self.fields.try_push(field).map_err(|refused| Why::Alloc(refused.why))?;
             }
         }

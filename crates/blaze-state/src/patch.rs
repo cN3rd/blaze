@@ -310,13 +310,13 @@ impl<A: Allocator + Copy> ReloadDelta<A> {
 
     pub fn push_state_update(&mut self, update: StateLayoutUpdate<A>) -> Result<(), HotReloadRefused> {
         let erased = Erased::new(self.alloc);
-        with alloc = erased.handle() { self.state_updates.try_push(update) }
+        ({ let alloc = erased.handle(); self.state_updates.try_push(update) })
             .map_err(|r| HotReloadRefused::Alloc(r.why))
     }
 
     pub fn push_blob_update(&mut self, update: BlobUpdate) -> Result<(), HotReloadRefused> {
         let erased = Erased::new(self.alloc);
-        with alloc = erased.handle() { self.blob_updates.try_push(update) }
+        ({ let alloc = erased.handle(); self.blob_updates.try_push(update) })
             .map_err(|r| HotReloadRefused::Alloc(r.why))
     }
 
@@ -333,7 +333,7 @@ impl<A: Allocator + Copy> ReloadDelta<A> {
     ) -> Result<(), HotReloadRefused> {
         // A refused patch must not leave unreachable names or callees in the pools.
         let erased = Erased::new(self.alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.fn_patches.try_reserve(1)?;
             self.names.try_reserve(fn_name.len())?;
             let callees_start = self.callees.len();
@@ -485,7 +485,7 @@ impl<A: Allocator> HotPatchBatch<A> {
     fn try_new(capacity: usize, generation: GenEpoch, alloc: A) -> Result<Self, HotReloadRefused> {
         let actions = {
             let erased = Erased::new(&alloc);
-            with alloc = erased.handle() { cap::Vec::try_with_capacity(capacity) }?
+            ({ let alloc = erased.handle(); cap::Vec::try_with_capacity(capacity) })?
         };
         Ok(Self {
             actions,
@@ -502,7 +502,7 @@ impl<A: Allocator> HotPatchBatch<A> {
     // Both publication paths reserve the complete upper bound before mutating the session.
     fn push_reserved(&mut self, action: PatchAction<A>) {
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() { self.actions.push(action) }
+        { let alloc = erased.handle(); self.actions.push(action) }
     }
 }
 
@@ -756,7 +756,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         let next_page_id = self.next_page_id.checked_add(1)
             .ok_or_else(|| HotReloadRefused::bound_exceeded("page id", usize::MAX))?;
         let erased = Erased::new(self.alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.pages.try_reserve(1)?;
             self.slots.try_reserve(1)?;
             self.names.try_reserve(fn_name.len())?;
@@ -764,11 +764,11 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         }
         self.ensure_owner()?;
         // Publish the index only after reserving every append below.
-        let _ = with alloc = erased.handle() { self.slot_indices.try_insert(slot_id, self.slots.len()) }
+        let _ = { let alloc = erased.handle(); self.slot_indices.try_insert(slot_id, self.slots.len()) }
             .map_err(|r| HotReloadRefused::Alloc(r.why))?;
         self.next_page_id = next_page_id;
 
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let name_start = self.names.len();
             self.names.push_str(fn_name);
             let name_end = self.names.len();
@@ -815,10 +815,10 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         }
         self.ensure_owner()?;
         let erased = Erased::new(self.alloc);
-        with alloc = erased.handle() { self.states.try_reserve(1) }?;
-        let _ = with alloc = erased.handle() { self.state_indices.try_insert(state_id, self.states.len()) }
+        ({ let alloc = erased.handle(); self.states.try_reserve(1) })?;
+        let _ = { let alloc = erased.handle(); self.state_indices.try_insert(state_id, self.states.len()) }
             .map_err(|r| HotReloadRefused::Alloc(r.why))?;
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.states.push(LiveStateEntry {
                 state_id,
                 layout,
@@ -844,14 +844,14 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         }
         self.ensure_owner()?;
         let erased = Erased::new(self.alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.assets.try_reserve(1)?;
             self.names.try_reserve(name.len())?;
         }
-        let _ = with alloc = erased.handle() { self.asset_indices.try_insert(asset_id, self.assets.len()) }
+        let _ = { let alloc = erased.handle(); self.asset_indices.try_insert(asset_id, self.assets.len()) }
             .map_err(|r| HotReloadRefused::Alloc(r.why))?;
 
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let name_start = self.names.len();
             self.names.push_str(name);
             let name_end = self.names.len();
@@ -1021,12 +1021,12 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         let storage = erased.handle();
         let mut planned_swaps = crate::scratch(storage);
         let mut swap_callees = crate::scratch(storage);
-        with alloc = storage { planned_swaps.try_reserve_exact(delta.fn_patches.len().min(64)) }?;
+        ({ let alloc = storage; planned_swaps.try_reserve_exact(delta.fn_patches.len().min(64)) })?;
 
         // 1. Validate EVERY edited function's slot & `FnSigHash` ABI match.
         let mut edited_slots = LinearGuard::new(cap::BTreeSet::new(), |set| set.drop_with(storage));
         for patch in delta.fn_patches() {
-            let inserted = with alloc = storage { edited_slots.try_insert(patch.slot_id) }
+            let inserted = { let alloc = storage; edited_slots.try_insert(patch.slot_id) }
                 .map_err(|r| HotReloadRefused::Alloc(r.why))?;
             if !inserted {
                 return Err(HotReloadRefused::bound_exceeded("duplicate slot update", 1));
@@ -1061,12 +1061,12 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
             })?;
 
             let callees_start = swap_callees.len();
-            with alloc = storage { swap_callees.try_extend_from_slice(patch_callees) }?;
+            ({ let alloc = storage; swap_callees.try_extend_from_slice(patch_callees) })?;
             let callees_end = swap_callees.len();
 
             let dst_page = new_page_id
                 .ok_or_else(|| HotReloadRefused::bound_exceeded("missing patch page", 0))?;
-            with alloc = storage {
+            { let alloc = storage;
                 planned_swaps
                     .try_push(StagedFnSwap {
                         slot_idx,
@@ -1102,12 +1102,12 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
 
         // 3. Validate EVERY `#[hot_state]` layout update via `diff_raw_layout` before mutating.
         let mut planned_migrations = crate::scratch(storage);
-        with alloc = storage {
+        ({ let alloc = storage;
             planned_migrations.try_reserve_exact(delta.state_updates.len().min(64))
-        }?;
+        })?;
         let mut edited_states = LinearGuard::new(cap::BTreeSet::new(), |set| set.drop_with(storage));
         for upd in delta.state_updates.as_slice() {
-            let inserted = with alloc = storage { edited_states.try_insert(upd.state_id) }
+            let inserted = { let alloc = storage; edited_states.try_insert(upd.state_id) }
                 .map_err(|r| HotReloadRefused::Alloc(r.why))?;
             if !inserted {
                 return Err(HotReloadRefused::bound_exceeded("duplicate state update", 1));
@@ -1129,7 +1129,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
                 plant,
             )?;
             let new_layout = upd.new_layout.try_clone_in(alloc)?;
-            with alloc = storage {
+            { let alloc = storage;
                 planned_migrations
                     .try_push((upd.state_id, plan, new_layout))
                     .map_err(|r| HotReloadRefused::Alloc(r.why))?;
@@ -1138,10 +1138,10 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
 
         // 4. Validate EVERY `ShaderAsset` / `ComptimeBlob` update.
         let mut planned_blobs = crate::scratch(storage);
-        with alloc = storage { planned_blobs.try_reserve_exact(delta.blob_updates.len().min(64)) }?;
+        ({ let alloc = storage; planned_blobs.try_reserve_exact(delta.blob_updates.len().min(64)) })?;
         let mut edited_assets = LinearGuard::new(cap::BTreeSet::new(), |set| set.drop_with(storage));
         for upd in delta.blob_updates.as_slice() {
-            let inserted = with alloc = storage { edited_assets.try_insert(upd.asset_id) }
+            let inserted = { let alloc = storage; edited_assets.try_insert(upd.asset_id) }
                 .map_err(|r| HotReloadRefused::Alloc(r.why))?;
             if !inserted {
                 return Err(HotReloadRefused::bound_exceeded("duplicate asset update", 1));
@@ -1149,7 +1149,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
             let Some(live_asset) = self.asset(upd.asset_id) else {
                 return Err(HotReloadRefused::AssetNotRegistered { asset_id: upd.asset_id });
             };
-            with alloc = storage {
+            { let alloc = storage;
                 planned_blobs
                     .try_push((upd.asset_id, live_asset.content_hash, upd.new_hash))
                     .map_err(|r| HotReloadRefused::Alloc(r.why))?;
@@ -1230,7 +1230,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
             if page_id != PageId(self.next_page_id) {
                 return Err(HotReloadRefused::bound_exceeded("stale staged slot table", 0));
             }
-            with alloc = erased.handle() { self.pages.try_reserve(1) }?;
+            ({ let alloc = erased.handle(); self.pages.try_reserve(1) })?;
             let Ok(slot_refs) = u32::try_from(staged.planned_swaps.len()) else {
                 return Err(HotReloadRefused::bound_exceeded("page slot references", usize::MAX));
             };
@@ -1262,7 +1262,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
             .ok_or_else(|| HotReloadRefused::bound_exceeded("patch actions", usize::MAX))?;
         let mut batch = HotPatchBatch::try_new(capacity, next_epoch, alloc)?;
         let callee_base = self.inlined_callees.len();
-        with alloc = erased.handle() { self.inlined_callees.try_reserve(staged.swap_callees.len()) }?;
+        ({ let alloc = erased.handle(); self.inlined_callees.try_reserve(staged.swap_callees.len()) })?;
         let retire_active_bug = plant.has(HotPatchPlant::RetireActiveCodePage);
 
         // The exclusive session borrow spans verification, hook execution and publication.
@@ -1272,7 +1272,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
         // 1. Emit `MapCodePage` FIRST before any slot points at it.
         if let Some((page_id, slot_refs, successor)) = new_page {
             self.next_page_id = successor;
-            with alloc = erased.handle() {
+            { let alloc = erased.handle();
                 self.pages.push(CodePageMeta {
                     page_id,
                     gen_epoch: next_epoch,
@@ -1306,7 +1306,7 @@ impl<A: Allocator + Copy> HotPatchSession<A> {
 
         // 3. Emit `SwapSlotAtomic` and decrement old page reference counts.
         let mut fns_swapped = 0usize;
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.inlined_callees.extend_from_slice(staged.swap_callees.as_slice());
         }
         for swap in staged.planned_swaps.as_slice() {

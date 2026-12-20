@@ -497,7 +497,7 @@ mod tests {
     #[test]
     fn writer_rejects_empty_and_truncated_install_names() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             for name in ["", "lib\0other"] {
                 let cmds = list(name);
                 let mut out = Vec::new();
@@ -512,7 +512,7 @@ mod tests {
     #[test]
     fn writer_rejects_overlapping_sections_and_unrepresentable_alignment() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             for (addr, align) in [(0x4000, 2), (0x4004, 3), (0x4004, 64)] {
                 let mut cmds = list("/usr/lib/libSystem.B.dylib");
                 let second = &mut cmds.sections[1];
@@ -533,7 +533,7 @@ mod tests {
         let header = usize::try_from(HEADER)?;
         let segment = usize::try_from(segment_size(2))?;
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let repeated = [b'x'; 300];
             let Ok(install) = core::str::from_utf8(&repeated) else {
                 panic!("expected a UTF-8 install name");
@@ -590,7 +590,7 @@ mod tests {
         assert_eq!(macho::plan().text_at, 0x5e0);
         let repeated = [b'/'; 300];
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let Ok(name) = core::str::from_utf8(&repeated) else {
                 panic!("expected a UTF-8 install name");
             };

@@ -53,7 +53,7 @@ impl RegionAlloc {
             return Ok(());
         }
         let erased = Erased::new(self);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             // The allocator checks the logical byte limit on both requests. Doubling
             // may exceed it even when the exact number of elements still fits.
             match column.try_reserve(additional) {
@@ -66,7 +66,7 @@ impl RegionAlloc {
     pub(crate) fn push<T>(&self, column: &mut cap::Vec<T>, value: T) -> Result<(), AllocFailure> {
         self.reserve(column, 1)?;
         let erased = Erased::new(self);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             column.try_push(value).map_err(|refused| refused.why)
         }
     }
@@ -74,7 +74,7 @@ impl RegionAlloc {
     /// Infallible like the slab insertion that already assigned this slot.
     pub(crate) fn push_or_fail<T>(&self, column: &mut cap::Vec<T>, value: T) {
         let erased = Erased::new(self);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             if column.try_reserve(1).is_err() {
                 column.reserve_exact(1);
             }
@@ -85,7 +85,7 @@ impl RegionAlloc {
     pub(crate) fn extend(&self, column: &mut cap::Vec<u8>, bytes: &[u8]) -> Result<(), AllocFailure> {
         self.reserve(column, bytes.len())?;
         let erased = Erased::new(self);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             column.try_extend_from_slice(bytes)
         }
     }

@@ -359,7 +359,7 @@ pub struct Words<'s, 'a> {
 impl<'s, 'a> Words<'s, 'a> {
     /// Prepare a token stream for repeated syntax extent reads.
     pub fn new(stream: &'s TokenStream<'_>, alloc: Alloc<'a>) -> Words<'s, 'a> {
-        with alloc = alloc {
+        {
             Self::read(stream)
         }
     }
@@ -465,7 +465,7 @@ impl<'s, 'a> Words<'s, 'a> {
         alloc: Alloc<'b>,
     ) -> Result<Guarded<'b, Vec<Range<usize>>>, ExtentError> {
         let mut out = guard(Vec::<Range<usize>>::new(), alloc);
-        self.visit_list(prefix, range, |piece, _| with alloc = alloc { out.0.push(piece) })?;
+        self.visit_list(prefix, range, |piece, _| { out.0.push(piece) })?;
         Ok(out)
     }
 
@@ -530,7 +530,7 @@ impl<'s, 'a> Words<'s, 'a> {
             .filter(|words| words.len() >= parser::Tokens::PAD)
             .ok_or(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(from) })?;
         let output = prefix.entry().parse(parser::Tokens::new(suffix, true));
-        with alloc = alloc {
+        {
             self.tree_in(prefix, from, output)
         }
     }

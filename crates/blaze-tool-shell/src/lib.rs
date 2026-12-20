@@ -292,7 +292,7 @@ struct RenderText<'a> {
 
 impl core::fmt::Write for RenderText<'_> {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
-        with alloc = self.text.1 {
+        { let alloc = self.text.1;
             self.text.0.try_push_str(text).map_err(|err| {
                 self.failure = Some(err);
                 core::fmt::Error
@@ -516,7 +516,7 @@ fn man(
         let target_label = if install {
             let home = require_home(env, "`blaze man --install`", heap)?;
             let mut dir = xdg_home(env, home, "XDG_DATA_HOME", "/.local/share", erased.handle())?;
-            with alloc = erased.handle() { dir.0.push_str("/man/man1"); }
+            { let alloc = erased.handle(); dir.0.push_str("/man/man1"); }
             dir
         } else {
             format_scratch(erased.handle(), format_args!("{}", out_dir.unwrap_or(".")))
@@ -610,7 +610,7 @@ fn complete(
     if count > MAX_WORDS {
         return Err(CliError::Usage("too many completion words"));
     }
-    let words = with alloc = alloc {
+    let words = {
         let mut words = Scratch::new();
         if let Some(ref owned) = split_owned {
             words.try_extend_from_iter(owned.as_slice().iter().map(|tok| tok.as_str()))
@@ -651,7 +651,7 @@ fn complete(
     let plan = plan_completions_in(&BLAZE_APP, words.as_slice(), cursor_index, alloc)
         .map_err(|err| CliError::context("cannot plan completions", err))?;
 
-    let mut dynamic = with alloc = alloc { Scratch::new() };
+    let mut dynamic = { Scratch::new() };
     for need in plan.dynamic.as_slice() {
         resolve_dynamic_need(
             cx,
@@ -685,7 +685,7 @@ fn complete(
     let mut rendered = render_text(alloc, "cannot format completion candidates", |out| {
         // Keep provider priority and the first description without rescanning the output.
         let mut seen = guard(BTreeSet::new(), alloc);
-        with alloc = alloc {
+        {
             for candidate in plan.static_candidates.as_slice().iter().chain(dynamic.as_slice()) {
                 let value = candidate.value.as_str();
                 if safe_completion_word(value) && seen.0.try_insert(value).map_err(|refused| {
@@ -932,7 +932,7 @@ fn resolve_github_repos<'a>(
             if entry.key.as_str().strip_prefix("github-repo:") == Some(query) {
                 match entry.freshness(now_secs, GITHUB_CACHE_STALE_GRACE_SECS) {
                     CacheFreshness::Fresh => {
-                        with alloc = alloc { out.extend_from_iter(entry.candidates); }
+                        { out.extend_from_iter(entry.candidates); }
                         return;
                     }
                     CacheFreshness::StaleUsable => stale_entry = Some(entry),
@@ -948,7 +948,7 @@ fn resolve_github_repos<'a>(
         alloc,
     ) else {
         if let Some(entry) = stale_entry {
-            with alloc = alloc { out.extend_from_iter(entry.candidates); }
+            { out.extend_from_iter(entry.candidates); }
         }
         return;
     };
@@ -971,13 +971,13 @@ fn resolve_github_repos<'a>(
                 Err(err) => bstd::error::ignored(err, Ignore::CompletionCacheIo),
             }
         }
-        with alloc = alloc { out.extend_from_iter(entry.candidates); }
+        { out.extend_from_iter(entry.candidates); }
         return;
     }
 
     // Timeout, offline, or simulated world: serve stale cache gracefully if available.
     if let Some(entry) = stale_entry {
-        with alloc = alloc { out.extend_from_iter(entry.candidates); }
+        { out.extend_from_iter(entry.candidates); }
     }
 }
 
@@ -1120,7 +1120,7 @@ fn collect_cached_github_prefix<'a>(
             }
             if starts_with_ignore_ascii_case(cand.value.as_str(), prefix.as_str()) {
                 if !out.as_slice().iter().rev().take(added).any(|prior| prior.value.as_str() == cand.value.as_str()) {
-                    with alloc = alloc { out.push(cand); }
+                    { out.push(cand); }
                     added += 1;
                 }
             }
@@ -1248,7 +1248,7 @@ fn fetch_github_candidates_live<'a>(
             let sep = if desc.is_empty() { "" } else { " · " };
             let room = MAX_DESC_BYTES.saturating_sub(desc.0.len()).saturating_sub(sep.len());
             if !item.doc.is_empty() && room >= '…'.len_utf8() {
-                with alloc = alloc { desc.0.push_str(sep); }
+                { desc.0.push_str(sep); }
                 push_truncated_str(&mut desc, item.doc.as_str(), room);
             }
             match Candidate::with_group_in(value.as_str(), desc.as_str(), "github", alloc) {
@@ -1262,11 +1262,11 @@ fn fetch_github_candidates_live<'a>(
 
 fn push_truncated_str(dst: &mut Guarded<'_, Text>, text: &str, max_bytes: usize) {
     if text.len() <= max_bytes {
-        with alloc = dst.1 { dst.0.push_str(text); }
+        { let alloc = dst.1; dst.0.push_str(text); }
         return;
     }
     let Some(budget) = max_bytes.checked_sub('…'.len_utf8()) else { return };
-    with alloc = dst.1 {
+    { let alloc = dst.1;
         dst.0.push_str(bstd::safety::truncate_utf8(text, budget));
         dst.0.push('…');
     }
@@ -1369,23 +1369,23 @@ fn collect_member_dirs<'a>(
     workspace: bstd::toml::Item<'_, '_, '_>,
     alloc: Alloc<'a>,
 ) -> Scratch<'a, Guarded<'a, Text>> {
-    let mut dirs = with alloc = alloc { Scratch::new() };
+    let mut dirs = { Scratch::new() };
     let Some(members) = workspace.get("members").filter(|v| v.is_array()) else { return dirs };
     fn normalize<'d>(item: bstd::toml::Item<'d, '_, '_>) -> Option<&'d str> {
         item.as_str().map(|s| s.trim_start_matches("./").trim_end_matches('/'))
     }
-    let mut patterns = with alloc = alloc { Scratch::new() };
+    let mut patterns = { Scratch::new() };
     for pattern in members.children().filter_map(normalize) {
         if !pattern.is_empty() {
-            with alloc = alloc { patterns.push(pattern); }
+            { patterns.push(pattern); }
         }
     }
     patterns.as_mut_slice().sort_unstable();
     patterns.dedup();
-    let mut excluded = with alloc = alloc { Scratch::new() };
+    let mut excluded = { Scratch::new() };
     if let Some(exclude) = workspace.get("exclude").filter(|v| v.is_array()) {
         for path in exclude.children().filter_map(normalize) {
-            with alloc = alloc { excluded.push(path); }
+            { excluded.push(path); }
         }
         excluded.as_mut_slice().sort_unstable();
     }
@@ -1410,11 +1410,11 @@ fn collect_member_dirs<'a>(
                 let sep = if parent.is_empty() { "" } else { "/" };
                 let member = format_scratch(alloc, format_args!("{parent}{sep}{}", entries.name(i)));
                 if excluded.as_slice().binary_search(&member.as_str()).is_err() {
-                    with alloc = alloc { dirs.push(member); }
+                    { dirs.push(member); }
                 }
             }
         } else if !pattern.contains(['*', '?', '[']) && excluded.as_slice().binary_search(&pattern).is_err() {
-            with alloc = alloc { dirs.push(format_scratch(alloc, format_args!("{pattern}"))); }
+            { dirs.push(format_scratch(alloc, format_args!("{pattern}"))); }
         }
     }
     dirs.as_mut_slice().sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
@@ -1431,7 +1431,7 @@ fn visit_workspace(
 ) {
     let mut buf = Bytes::new_in(frame, "completion manifest read");
     let Some(text) = read_manifest_text(cx, root, "Cargo.toml", &mut buf) else { return };
-    let mut dirs = with alloc = alloc { Scratch::new() };
+    let mut dirs = { Scratch::new() };
     let mut inspect = |dir: Option<&str>, manifest: bstd::toml::Item<'_, '_, '_>| {
         if let Some(name) = manifest.get("package").and_then(|p| p.get("name")).and_then(|v| v.as_str()) {
             visit(dir, manifest, name);
@@ -1466,7 +1466,7 @@ fn push_grouped<'a>(
 ) {
     match Candidate::with_group_in(name, description, group, alloc) {
         Ok(candidate) => {
-            with alloc = alloc { out.push(candidate); }
+            { out.push(candidate); }
         }
         Err(err) => bstd::error::ignored(err, Ignore::WorkspaceScanIo),
     }
@@ -1571,7 +1571,7 @@ fn resolve_workspace_bins<'a>(
         if name.starts_with(query) && workspace_target(name) && has_main(cx, &root, src.as_str()) {
             push_grouped(out, name, "default binary", "bins", alloc);
         }
-        with alloc = alloc { src.0.push_str("/bin"); }
+        { src.0.push_str("/bin"); }
         let Some(entries) = workspace_entries(cx, &root, src.as_str()) else { return };
         for i in 0..entries.len().min(MAX_DIRECTORY_ENTRIES) {
             if out.len() >= limit {
@@ -1798,7 +1798,7 @@ mod tests {
         ] {
             let alloc = heap.alloc();
             let mut line = guard(Text::new(), alloc);
-            with alloc = alloc {
+            {
                 for _ in 0..count {
                     line.0.push_str(chunk);
                 }
@@ -1815,14 +1815,14 @@ mod tests {
         }
         let alloc = heap.alloc();
         let mut path = guard(Text::new(), alloc);
-        with alloc = alloc {
+        {
             path.0.push_str("a");
             for _ in 1..super::MAX_PATH_DEPTH {
                 path.0.push_str("/a");
             }
         }
         let at_limit = super::bounded_path(path.as_str());
-        with alloc = alloc { path.0.push_str("/a"); }
+        { path.0.push_str("/a"); }
         let past_limit = super::bounded_path(path.as_str());
         drop(path);
         assert!(at_limit);

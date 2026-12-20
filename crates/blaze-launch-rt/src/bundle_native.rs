@@ -873,7 +873,7 @@ mod tests {
 
         // Tamper test + planted-bug control (Rule 23):
         // Flip 1 bit in the embedded native payload inside the archive.
-        let mut tampered = with alloc = alloc { guard(wire.get().0.clone_in(), alloc) };
+        let mut tampered = { guard(wire.get().0.clone_in(), alloc) };
         let pos = tampered.as_slice()
             .windows(payload.len())
             .position(|w| w == payload)
@@ -1031,7 +1031,7 @@ mod tests {
             (Region::ThreadZero, ZERO_AT, 0, 0),
             (Region::Zero, ZERO_AT, 16, 3),
         ].map(|(region, at, len, align_log2)| Placed { region, at, len, align_log2 });
-        let mut bytes = with alloc = alloc { cap::Vec::from_elem(0u8, usize::from_ne_bytes((ZERO_AT - START).to_ne_bytes())) };
+        let mut bytes = { cap::Vec::from_elem(0u8, usize::from_ne_bytes((ZERO_AT - START).to_ne_bytes())) };
         let put32 = |buf: &mut [u8], at: u64, v: u32| {
             let i = usize::from_ne_bytes((at - START).to_ne_bytes());
             buf[i..i + 4].copy_from_slice(&v.to_le_bytes());
@@ -1091,7 +1091,7 @@ mod tests {
             )
         };
 
-        let image = with alloc = alloc {
+        let image = {
             let mut regions = cap::Vec::new();
             regions.extend_from_iter(rows);
             guard(Image {
@@ -1114,7 +1114,7 @@ mod tests {
             }, alloc)
         };
         let mut bnl2_file = guard(cap::Vec::new(), alloc);
-        with alloc = alloc { write_bnl2(&image.get().0, IDENT, &mut bnl2_file.get_mut().0) }.expect("write synthetic BNL2");
+        ({ write_bnl2(&image.get().0, IDENT, &mut bnl2_file.get_mut().0) }).expect("write synthetic BNL2");
 
         let target = host_target_triple();
         let archive_name = if cfg!(target_os = "macos") {

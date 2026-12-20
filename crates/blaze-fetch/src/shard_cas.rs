@@ -349,7 +349,7 @@ fn batch_scratch<T>(
     fn release<T>(values: CapVec<T>) {
         values.drop_with(HEAP.handle());
     }
-    with alloc = HEAP.handle() {
+    { let alloc = HEAP.handle();
         let values = CapVec::try_with_capacity(items.len())
             .map_err(|why| Local(alloc::format!("shard batch: {why}")))?;
         let mut scratch: BatchScratch<T> = LinearGuard::new(values, release);

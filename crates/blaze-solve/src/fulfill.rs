@@ -151,7 +151,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
         self.validate_columns()?;
         let id = crate::error::row(self.stamp.len())?;
         self.state.try_reserve(1).map_err(SolveError::Allocation)?;
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.stamp.try_reserve(1).map_err(SolveError::Allocation)?;
             self.queued.try_reserve(1).map_err(SolveError::Allocation)?;
             self.ready.try_reserve(1).map_err(SolveError::Allocation)?;
@@ -173,7 +173,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
         self.vars.clear();
         self.seen_terms.clear();
         let (work, seen, vars) = (&mut self.work, &mut self.seen_terms, &mut self.vars);
-        let mut each = |t: Ty| with alloc = self.alloc {
+        let mut each = |t: Ty| { let alloc = self.alloc;
             crate::fold::visit_with_fuel(tys, work, t, &mut crate::fold::WalkFuel(crate::fold::MAX_WALK), |term, kind, _| {
                 if tys.flags(term).no_infer() || !seen.insert((term, term))? {
                     return Ok(false);
@@ -220,13 +220,13 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
         let stamp = *self.stamp.get(crate::index(ob)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         crate::error::row(self.wait_entries.len().saturating_add(self.vars.len()))?;
         self.wait_head.try_reserve(self.vars.len()).map_err(SolveError::Allocation)?;
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.wait_entries.try_reserve(self.vars.len()).map_err(SolveError::Allocation)?;
         }
         for &v in self.vars.iter() {
             let e = crate::error::row(self.wait_entries.len())?;
             let prev = self.wait_head.insert(v, e).unwrap_or(NONE);
-            with alloc = self.alloc { self.wait_entries.push((ob, stamp, prev)); }
+            { let alloc = self.alloc; self.wait_entries.push((ob, stamp, prev)); }
         }
         Ok(())
     }
@@ -240,7 +240,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
             // changed.
             for (i, (&state, queued)) in self.state.iter().zip(self.queued.iter_mut()).enumerate() {
                 if state == State::Pending && !*queued {
-                    with alloc = self.alloc { self.ready.try_push(crate::error::row(i)?).map_err(|e| SolveError::Allocation(e.why))?; }
+                    { let alloc = self.alloc; self.ready.try_push(crate::error::row(i)?).map_err(|e| SolveError::Allocation(e.why))?; }
                     *queued = true;
                 }
             }
@@ -259,7 +259,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
                     && *self.state.get(index).ok_or_else(bad)? == State::Pending
                     && !*queued
                 {
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         self.ready.try_push(ob).map_err(|e| SolveError::Allocation(e.why))?;
                     }
                     *queued = true;
@@ -313,7 +313,7 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
                 self.next_ready = 0;
                 for (i, &state) in self.state.iter().enumerate() {
                     if state == State::Pending {
-                        with alloc = self.alloc { self.ready.try_push(crate::error::row(i)?).map_err(|e| SolveError::Allocation(e.why))?; }
+                        { let alloc = self.alloc; self.ready.try_push(crate::error::row(i)?).map_err(|e| SolveError::Allocation(e.why))?; }
                     }
                 }
             }

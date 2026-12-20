@@ -114,7 +114,7 @@ fn copy_tree<'a>(
                 }
                 EntryKind::File => {
                     let path = entries.path(i)?;
-                    with alloc = alloc {
+                    {
                         rel_files.try_push(path).map_err(|r| SiteGenError::Alloc(r.why))?;
                     }
                 }

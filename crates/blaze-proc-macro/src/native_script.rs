@@ -314,7 +314,7 @@ mod d96_tests {
             macos_min: "11.0",
         };
         let primary = |kind, sdk| {
-            with alloc = alloc { super::sysroot_primary_read(&make(kind, sdk)) }
+            { super::sysroot_primary_read(&make(kind, sdk)) }
         };
         assert_eq!(primary(Sysroot::LinuxHost, "/usr").0.as_str(), "/usr/include");
         assert_eq!(
@@ -447,9 +447,9 @@ pub(crate) fn walk_tree<'a>(
 ) -> Result<(Scratch<'a, Guarded<'a, CapString>>, Scratch<'a, Guarded<'a, CapString>>), TreeWalkError> {
     let io = root.world();
     let cx = io.cx(Duration::from_secs(60), TASK_FRAME).map_err(TreeWalkError::Start)?;
-    let (mut dirs, mut files) = with alloc = alloc { (Scratch::new(), Scratch::new()) };
+    let (mut dirs, mut files) = { (Scratch::new(), Scratch::new()) };
     root.walk(&cx, None, TREE_LIMITS, cx.frame(), |entries, enter| {
-        with alloc = alloc {
+        {
             for i in 0..entries.len() {
                 let kind = entries.kind(i);
                 let path = entries.path(i)?;
@@ -699,7 +699,7 @@ fn store_out_dir_checked<'a>(
         return Err(failed(format!("host path exceeds the {CHUNK}-byte scan buffer")));
     }
     let keep = max_needle.saturating_sub(1);
-    let (mut tail, mut bridge) = with alloc = alloc {
+    let (mut tail, mut bridge) = {
         (Scratch::with_capacity(keep), Scratch::with_capacity(keep * 2))
     };
     let mut stored = StoredOutputs { peak: 0, files: 0, bytes: 0, present: 0 };
@@ -713,7 +713,7 @@ fn store_out_dir_checked<'a>(
         let cx = io.cx(Duration::from_secs(3600), TASK_FRAME).map_err(|e| named(e.to_string()))?;
         tail.clear();
         let mut scan = |data: &[u8]| -> Result<(), NativeScriptError> {
-            let host = with alloc = alloc {
+            let host = {
                 scan_stream_chunk(data, forbidden_hosts, max_needle, &mut tail, &mut bridge)
             };
             if let Some(host) = host {
@@ -1197,7 +1197,7 @@ mod stored_tests {
                     raw.push_str(&format!("cargo:rustc-env={}={}\n", k.as_str(), v.as_str()));
                 }
             }
-            let pairs = with alloc = alloc { super::build_stdout_pairs(&[], &c, Some(cfg_dir), super::FactStdoutPaths::default(), "/out", "/package") };
+            let pairs = { super::build_stdout_pairs(&[], &c, Some(cfg_dir), super::FactStdoutPaths::default(), "/out", "/package") };
             let mapped = map_paths(raw.as_bytes(), &pairs, alloc);
             std::string::String::from_utf8(mapped.as_slice().to_vec()).required("utf8")
         };
@@ -1243,7 +1243,7 @@ mod stored_tests {
             macos_min: "14.0",
         };
         let env = c_env(&c, alloc);
-        let forbidden = with alloc = alloc { super::build_forbidden_hosts(&c, Some(cfg_dir)) };
+        let forbidden = { super::build_forbidden_hosts(&c, Some(cfg_dir)) };
         let (_io, fs_root) = crate::record::native_fs_root_for_test(&root).required("fs root");
         let out_dir = crate::record::subdir_for_abs(&fs_root, &out).required("out dir");
         for var in ["CC", "CCC_OVERRIDE_OPTIONS", "BINDGEN_EXTRA_CLANG_ARGS"] {
@@ -1290,7 +1290,7 @@ mod stored_tests {
             let raw = format!(
                 "cargo::rustc-env=BSTD_RUSTC={rustc}\ncargo::rustc-env=TOOL_CARGO={cargo}\ncargo::rustc-env=FACTS_DIR={folder}/log\ncargo::rerun-if-changed=build.rs\n"
             );
-            let pairs = with alloc = alloc {
+            let pairs = {
                 super::build_stdout_pairs(
                     &[],
                     &c,
@@ -1350,7 +1350,7 @@ mod stored_tests {
                 let cx = world.cx(Duration::from_secs(60), TASK_FRAME).required("cx");
 
                 let tree = RootKind::Tree { tree: Digest([7; 32]) };
-                let (root_list, spellings, out_id) = with alloc = alloc {
+                let (root_list, spellings, out_id) = {
                     let mut root_list = Scratch::new();
                     let mut spellings = Scratch::<'_, &str>::new();
                     root_list.push(Root { name: "pkg", kind: tree });
@@ -1455,8 +1455,8 @@ mod stored_tests {
     fn script_roots_and_mounts_handle_more_than_255_folders_and_enforce_cap() {
         let alloc = blaze_own::testing::heap().alloc();
         let all_glob = [blaze_roots::Glob::new("**").required("glob")];
-        let mut owned_reads = with alloc = alloc { Scratch::with_capacity(300) };
-        with alloc = alloc {
+        let mut owned_reads = { Scratch::with_capacity(300) };
+        {
             for i in 0..300usize {
                 let mut s = guard(CapString::from_str("/usr/include/sysroot-"), alloc);
                 let digits = [
@@ -1470,15 +1470,15 @@ mod stored_tests {
                 owned_reads.push(s);
             }
         }
-        let mut read_refs = with alloc = alloc { Scratch::with_capacity(300) };
-        with alloc = alloc {
+        let mut read_refs = { Scratch::with_capacity(300) };
+        {
             for s in owned_reads.iter() {
                 read_refs.push(s.0.as_str());
             }
         }
 
         // Unconfined mode with 300 distinct folders + OUT_DIR (301 total roots).
-        let built = (with alloc = alloc {
+        let built = ({
             super::build_script_roots_and_mounts(
                 read_refs.as_slice(),
                 None,
@@ -1507,7 +1507,7 @@ mod stored_tests {
         // Confined mode with 300 distinct folders + confined workspace + OUT_DIR (302 total roots).
         let confined_files = ["src/lib.rs"];
         let confined = super::ConfinedFiles { workspace: "/work/pkg", files: &confined_files };
-        let built_confined = (with alloc = alloc {
+        let built_confined = ({
             super::build_script_roots_and_mounts(
                 read_refs.as_slice(),
                 None,
@@ -1526,8 +1526,8 @@ mod stored_tests {
         assert!(blaze_roots::Mounts::new(&built_confined.mounts, Some(b"/work/pkg"), &roots_c).is_ok());
 
         // Negative control: MOST_ROOTS read folders + OUT_DIR (= MOST_ROOTS + 1) must fail cleanly.
-        let mut over_owned = with alloc = alloc { Scratch::with_capacity(blaze_roots::MOST_ROOTS) };
-        with alloc = alloc {
+        let mut over_owned = { Scratch::with_capacity(blaze_roots::MOST_ROOTS) };
+        {
             for i in 0..blaze_roots::MOST_ROOTS {
                     let mut s = guard(CapString::from_str("/r/d"), alloc);
                     let digits = [
@@ -1543,14 +1543,14 @@ mod stored_tests {
                     over_owned.push(s);
                 }
         }
-        let mut over_refs = with alloc = alloc { Scratch::with_capacity(blaze_roots::MOST_ROOTS) };
-        with alloc = alloc {
+        let mut over_refs = { Scratch::with_capacity(blaze_roots::MOST_ROOTS) };
+        {
             for s in over_owned.iter() {
                 over_refs.push(s.0.as_str());
             }
         }
 
-        let err = (with alloc = alloc {
+        let err = ({
             super::build_script_roots_and_mounts(
                 over_refs.as_slice(),
                 None,
@@ -1942,7 +1942,7 @@ fn collect_outputs<'a>(
 
 /// Runs `script` confined and makes its record's outputs.
 pub fn run_script<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<NativeScriptRun<'a>, NativeScriptError> {
-    with alloc = alloc { run_script_in(script) }
+    { run_script_in(script) }
 }
 
 fn push_exec<'s>(out: &mut CapVec<&'s str>, path: &'s str, alloc: Alloc<'_>) {
@@ -1976,14 +1976,14 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     };
     let run_env = script.env.for_run(jobs, alloc);
     let shim_rustc = script.facts.map(|facts| {
-        with alloc = alloc {
+        {
             let mut path = guard(CapString::from_str(&facts.bin), alloc);
             path.0.push_str("/rustc");
             path
         }
     });
     let shim_cargo = script.facts.map(|facts| {
-        with alloc = alloc {
+        {
             let mut path = guard(CapString::from_str(&facts.bin), alloc);
             path.0.push_str("/cargo");
             path
@@ -2148,7 +2148,7 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     let linux_cfg_dir: Option<&str> = c.linux_clang_cfg.and_then(|cfg| cfg.rsplit_once('/').map(|(dir, _)| dir)).filter(|dir| !dir.is_empty());
     let staged_ld_lld = linux_cfg_dir
         .map(|dir| {
-            with alloc = alloc {
+            {
                 let mut path = guard(CapString::from_str(dir), alloc);
                 path.0.push_str("/ld.lld");
                 path
@@ -2256,7 +2256,7 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     let roots_err = |e: blaze_roots::RootsError| NativeScriptError::Output { program: program(), why: format!("its roots: {e:?}") };
     let all_glob = [blaze_roots::Glob::new("**").map_err(|_| out_err("invalid confined glob"))?];
     let facts_folder = script.facts.map(|facts| facts.folder.as_str());
-    let built = (with alloc = alloc {
+    let built = ({
         build_script_roots_and_mounts(
             reads.as_slice(),
             facts_folder,
@@ -2432,7 +2432,7 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
         cargo: shim_cargo.as_ref().map(|path| path.0.as_str()),
         facts_folder,
     };
-    let pairs = with alloc = alloc { build_stdout_pairs(script.shown, c, linux_cfg_dir, fact_paths, shown_out, shown_package) };
+    let pairs = { build_stdout_pairs(script.shown, c, linux_cfg_dir, fact_paths, shown_out, shown_package) };
     // The capture bound covers the input. If a spelling can expand, account
     // for map_paths' first match at each byte before allocating its result.
     if pairs.iter().any(|(real, shown)| !real.is_empty() && shown.len() > real.len()) {
@@ -2457,7 +2457,7 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     // toolchain, `clang.cfg`, or sysroot/linker path (e.g. `CC`, `CCC_OVERRIDE_OPTIONS`,
     // `BINDGEN_EXTRA_CLANG_ARGS`, or Nix store `RPATH`/`PT_INTERP`), so path-independent keys
     // can never cache machine-specific output bytes (Rule 25).
-    let forbidden_hosts = with alloc = alloc { build_forbidden_hosts(c, linux_cfg_dir) };
+    let forbidden_hosts = { build_forbidden_hosts(c, linux_cfg_dir) };
     store_out_dir_checked(script.fs_root, c.out_dir, script.files, &kept, &mut outputs, file_limits, forbidden_hosts.as_slice(), alloc)?;
     if !headers.is_empty() {
         let sys_root = subdir_for_abs(script.fs_root, c.sysroot)

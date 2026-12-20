@@ -1446,7 +1446,7 @@ mod tests {
         alias_edges: &[AliasEdge],
     ) -> impl core::ops::DerefMut<Target = TypeBorrowCert> {
         let alloc = blaze_own::testing::heap().alloc();
-        let cert = with alloc = alloc {
+        let cert = {
             TypeBorrowCert::seal(function_name, regions, locals, steps, alias_edges)
         };
         LinearGuard::new(cert, move |cert| cert.drop_with(alloc))

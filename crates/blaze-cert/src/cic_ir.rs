@@ -217,7 +217,7 @@ impl<'a> CicFn<'a> {
     /// Create a new empty [`CicFn`] in `alloc`.
     pub fn new_in(name: &str, ret_ty: CicTy, alloc: Alloc<'a>) -> Self {
         Self {
-            name: with alloc = alloc { Guarded::from_str(name) },
+            name: { Guarded::from_str(name) },
             params: CicParams(guard(Vec::new(), alloc)),
             ret_ty,
             exprs: guard(Vec::new(), alloc),
@@ -427,7 +427,7 @@ impl<'a> CicFn<'a> {
             return false;
         }
         let mut memo = guard(Vec::<Option<CheckedExpr>>::new(), self.exprs.allocator());
-        with alloc = self.exprs.allocator() {
+        { let alloc = self.exprs.allocator();
             memo.get_mut().resize(self.exprs.len(), None);
         }
         // Charge expanded size even on cache hits: the concrete evaluator
@@ -1421,7 +1421,7 @@ pub fn falsify_fn<'a>(
         };
         if func.is_theorem {
             if out != EvalVal::Bool(true) {
-                return Some(with alloc = alloc {
+                return Some({
                     Counterexample::new(args, out, format_args!(
                         "theorem `{}` evaluated to {} (expected true)",
                         func.name.as_str(),
@@ -1431,7 +1431,7 @@ pub fn falsify_fn<'a>(
             }
         } else {
             if matches!(out, EvalVal::Trap | EvalVal::Ub) {
-                return Some(with alloc = alloc {
+                return Some({
                     Counterexample::new(args, out, format_args!(
                         "function `{}` evaluated to {} while preconditions held",
                         func.name.as_str(),
@@ -1444,7 +1444,7 @@ pub fn falsify_fn<'a>(
                     return None;
                 };
                 if ok != EvalVal::Bool(true) {
-                    return Some(with alloc = alloc {
+                    return Some({
                         Counterexample::new(args, out, format_args!(
                             "function `{}` violated ensures[{}] (got {}, result = {})",
                             func.name.as_str(),
@@ -1499,7 +1499,7 @@ pub fn falsify_refinement<'a>(
             return None;
         };
         if a_val != b_val {
-            return Some(with alloc = alloc {
+            return Some({
                 Counterexample::new(args, a_val, format_args!(
                     "refinement `{}` -> `{}` failed: before = {}, after = {}",
                     before.name.as_str(),
@@ -2280,7 +2280,7 @@ pub(crate) fn lower_params<'a>(
     prelude: &Prelude,
     func: &CicFn<'_>,
 ) -> Result<LoweredParams<'a>, KernelError> {
-    with alloc = env.alloc() {
+    { let alloc = env.alloc();
         let arity = func.params.len();
         let mut binders = guard(Vec::with_capacity(arity), alloc);
         let mut exprs = guard(Vec::with_capacity(arity), alloc);
@@ -2390,7 +2390,7 @@ mod tests {
         f.set_body(gt);
         f.set_theorem(true);
 
-        let ce = with alloc = a { falsify_fn(&f, 128, 0) }.expect("x > x must be falsified");
+        let ce = { let alloc = a; falsify_fn(&f, 128, 0) }.expect("x > x must be falsified");
         assert_eq!(ce.output, EvalVal::Bool(false));
         assert_eq!(ce.inputs.len(), 1);
     }
@@ -2409,7 +2409,7 @@ mod tests {
         f.add_requires(both);
         f.set_body(px);
 
-        let satisfiable = with alloc = a { check_vacuity(&f, 256, 0) };
+        let satisfiable = { let alloc = a; check_vacuity(&f, 256, 0) };
         assert!(!satisfiable, "x > 10 && x < 5 must be flagged vacuous");
     }
 
@@ -2463,7 +2463,7 @@ mod tests {
     #[test]
     fn binary_corner_grid_includes_signed_division_overflow() {
         let a = alloc();
-        with alloc = a {
+        { let alloc = a;
             for w in [8u8, 32, 64] {
                 let corners = corner_values_for_ty(CicTy::Int(w), &[]);
                 let grid = &corners.as_slice()[..16];
@@ -2487,7 +2487,7 @@ mod tests {
         f_add.set_body(eq);
         f_add.set_theorem(true);
         assert_eq!(eval_fn_checked(&f_add, &[EvalVal::Uint(1)]), None);
-        assert!(with alloc = a { falsify_fn(&f_add, 128, 0) }.is_none());
+        assert!({ let alloc = a; falsify_fn(&f_add, 128, 0) }.is_none());
 
         // `(x << 64) >> 64 == x` overflows `u64` at `x = 1` (in Nat corners).
         let mut f_shl = CicFn::new_in("nat_shl_shr_64", CicTy::Bool, a);
@@ -2500,7 +2500,7 @@ mod tests {
         f_shl.set_body(eq2);
         f_shl.set_theorem(true);
         assert_eq!(eval_fn_checked(&f_shl, &[EvalVal::Uint(1)]), None);
-        assert!(with alloc = a { falsify_fn(&f_shl, 128, 0) }.is_none());
+        assert!({ let alloc = a; falsify_fn(&f_shl, 128, 0) }.is_none());
     }
 
     #[test]
@@ -2555,7 +2555,7 @@ mod tests {
         let z = after_zero.push_expr(CicExpr::UintLit(0));
         after_zero.set_body(z);
 
-        with alloc = a {
+        { let alloc = a;
             assert!(falsify_refinement(&before_ub, &after_zero, 128, 0).is_none());
             assert!(falsify_refinement(&after_zero, &before_ub, 128, 0).is_some());
         }

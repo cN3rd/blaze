@@ -281,7 +281,7 @@ pub(crate) fn names_records_envs<'n>(
             env: envs.owner.map(|env| (0, env)),
             envs: envs.rest,
             read: RefCell::new(read),
-            unread: RefCell::new(with alloc = frame.arena().alloc() { crate::guarded::Scratch::new() }),
+            unread: RefCell::new({ let alloc = frame.arena().alloc(); crate::guarded::Scratch::new() }),
             data: RefCell::new(std::vec::Vec::new()),
             left: RefCell::new(std::vec::Vec::new()),
             procs,
@@ -423,7 +423,7 @@ impl<'b> TestsDeltaCache<'b> {
         entries: &[(Key, blaze_id::CrateItemKey, &[u8])],
         alloc: Alloc<'a>,
     ) -> Option<Scratch<'a, u8>> {
-        let mut sorted = with alloc = alloc {
+        let mut sorted = {
             let mut sorted = Scratch::with_capacity(entries.len());
             sorted.extend_from_slice(entries);
             sorted
@@ -451,7 +451,7 @@ impl<'b> TestsDeltaCache<'b> {
         if isize::try_from(total).is_err() {
             return None;
         }
-        with alloc = alloc {
+        {
             let mut out = Scratch::with_capacity(total);
             out.extend_from_slice(&TEST_INVENTORY_MAGIC);
             out.extend_from_slice(&TEST_INVENTORY_VERSION.to_le_bytes());
@@ -660,10 +660,10 @@ fn encode<'f>(graph: Input, rows: &[(usize, Input)], frame: &'f Frame, scratch: 
     if rows.len() > MOST_ROWS {
         return Err(RunNamesError::Form(FormError::Rows { count: rows.len() }));
     }
-    let mut sorted = with alloc = scratch { Scratch::with_capacity(rows.len()) };
+    let mut sorted = { let alloc = scratch; Scratch::with_capacity(rows.len()) };
     for (at, input) in rows.iter() {
         let at = u32::try_from(*at).map_err(|_| RunNamesError::Form(FormError::Rows { count: *at }))?;
-        with alloc = scratch {
+        { let alloc = scratch;
             sorted.push((at, *input));
         }
     }
@@ -712,7 +712,7 @@ impl Program {
             prefix.copy_from_slice(&key.0.0[..8]);
             crate::engine_seeds::CrateAt { prefix, key, names_at, member: self.list.member(at), closed: false, toolchain: CrateGraph::toolchain(&self.list, at) }
         };
-        with alloc = alloc {
+        {
             let mut closure = Scratch::with_capacity(self.crates.len() + 1);
             let own = self.crates.iter().find(|(at, _)| *at == self.owner).map(|(_, input)| input.at);
             closure.push(at_of(self.owner, own));
@@ -1041,25 +1041,25 @@ impl<'k, 'a> MemberUnitIndex<'k, 'a> {
         rows_cap: usize,
         alloc: Alloc<'a>,
     ) -> Self {
-        let mut unit_counts = with alloc = alloc { guard(Map::<MemberUnitSig<'k>, u32>::with_capacity(units.len()), alloc) };
+        let mut unit_counts = { guard(Map::<MemberUnitSig<'k>, u32>::with_capacity(units.len()), alloc) };
         for unit in units {
             if let Some(sig) = unit_member_sig(unit) {
                 match unit_counts.0.get_mut(&sig) {
                     Some(count) => *count = count.saturating_add(1),
                     None => {
-                        with alloc = alloc {
+                        {
                             unit_counts.0.insert(sig, 1u32);
                         }
                     }
                 }
             }
         }
-        let mut by_sig = with alloc = alloc { guard(Map::<MemberUnitSig<'k>, MemberRowSlot>::with_capacity(rows_cap), alloc) };
+        let mut by_sig = { guard(Map::<MemberUnitSig<'k>, MemberRowSlot>::with_capacity(rows_cap), alloc) };
         for (r, sig) in rows {
             match by_sig.0.get_mut(&sig) {
                 Some(slot) => *slot = MemberRowSlot::Ambiguous,
                 None => {
-                    with alloc = alloc {
+                    {
                         by_sig.0.insert(sig, MemberRowSlot::One(r));
                     }
                 }
@@ -1080,13 +1080,13 @@ impl<'k, 'a> MemberUnitIndex<'k, 'a> {
     }
 
     pub(crate) fn build_scanned(units: &[blaze_unit_graph::record::ScannedUnit<'k>], list: &'k CrateList<'_>, alloc: Alloc<'a>) -> Self {
-        let mut unit_counts = with alloc = alloc { guard(Map::<MemberUnitSig<'k>, u32>::with_capacity(units.len()), alloc) };
+        let mut unit_counts = { guard(Map::<MemberUnitSig<'k>, u32>::with_capacity(units.len()), alloc) };
         for unit in units {
             if let Some(sig) = scanned_unit_member_sig(unit) {
                 match unit_counts.0.get_mut(&sig) {
                     Some(count) => *count = count.saturating_add(1),
                     None => {
-                        with alloc = alloc {
+                        {
                             unit_counts.0.insert(sig, 1u32);
                         }
                     }
@@ -1094,13 +1094,13 @@ impl<'k, 'a> MemberUnitIndex<'k, 'a> {
             }
         }
         let rows_cap = CrateGraph::len(list);
-        let mut by_sig = with alloc = alloc { guard(Map::<MemberUnitSig<'k>, MemberRowSlot>::with_capacity(rows_cap), alloc) };
+        let mut by_sig = { guard(Map::<MemberUnitSig<'k>, MemberRowSlot>::with_capacity(rows_cap), alloc) };
         for r in 0..rows_cap {
             if let Some(sig) = list_member_sig(list, r) {
                 match by_sig.0.get_mut(&sig) {
                     Some(slot) => *slot = MemberRowSlot::Ambiguous,
                     None => {
-                        with alloc = alloc {
+                        {
                             by_sig.0.insert(sig, MemberRowSlot::One(r));
                         }
                     }
@@ -1193,7 +1193,7 @@ fn test_map(
     let world = names.made().ok_or_else(|| RunNamesError::WorldNotMade)?.world();
     let capacity = world.crate_of_unit.len().checked_mul(4)
         .ok_or_else(|| RunNamesError::TestMap { unit: world.crate_of_unit.len(), why: "unit map byte length overflows usize" })?;
-    let mut bytes = with alloc = alloc { Scratch::with_capacity(capacity) };
+    let mut bytes = { Scratch::with_capacity(capacity) };
     for (unit, krate) in world.crate_of_unit.iter().enumerate() {
         let row = match krate {
             None => u32::MAX,
@@ -1204,7 +1204,7 @@ fn test_map(
                 u32::try_from(row).map_err(|_| RunNamesError::TestMap { unit, why: "its crate index exceeds u32" })?
             }
         };
-        with alloc = alloc { bytes.extend_from_slice(&row.to_le_bytes()); }
+        { bytes.extend_from_slice(&row.to_le_bytes()); }
     }
     Ok(bytes)
 }
@@ -1303,18 +1303,18 @@ fn rows_of<'f, 'm>(
     let graph = answered.graph().ok_or_else(|| RunNamesError::NoGraph)?;
     let list = facts.bodies.list(cx, store, &graph, frame).map_err(stored)?.ok_or_else(|| RunNamesError::WorldNotMade)?;
     let alloc = heap.alloc();
-    let mut rows = with alloc = alloc { Scratch::new() };
+    let mut rows = { Scratch::new() };
     // Each crate's build-script row too: what its environment joins when one of its bodies is
     // lowered by need ([`RunEnvs`]). A row naming a script of no kind is skipped here and
     // refused by name at that crate's first `env!` (body_types.rs `owner_script`).
-    let mut scripts = with alloc = alloc { Scratch::new() };
+    let mut scripts = { Scratch::new() };
     for at in 0..CrateGraph::len(&list) {
         if let Some(input) = answered.crate_input(at, blaze_drive::key::crate_scope_name(&list.key(at))) {
-            with alloc = alloc { rows.push((at, input)); }
+            { rows.push((at, input)); }
         }
         if let Ok(Some(script)) = crate::body_types::owner_script(&list, at) {
             if let Some(input) = answered.script_input(at, script) {
-                with alloc = alloc { scripts.push((at, input)); }
+                { scripts.push((at, input)); }
             }
         }
     }
@@ -1353,11 +1353,11 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
     let snapshot = run_snapshot(store)?;
     let delta = prev_cache.and_then(TestsDeltaCache::open);
     let scratch = erased.handle();
-    let mut delta_entries = with alloc = scratch { Scratch::new() };
+    let mut delta_entries = { let alloc = scratch; Scratch::new() };
     let mut delta_dirty = false;
     let alloc = heap.alloc();
-    let mut suites = with alloc = alloc { Scratch::new() };
-    let mut bins = with alloc = alloc { Scratch::new() };
+    let mut suites = { Scratch::new() };
+    let mut bins = { Scratch::new() };
     let mut bin_packages = guard(Set::new(), alloc);
     for unit in units.iter() {
         let index = unit.index;
@@ -1422,7 +1422,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
             if rows.key() != key {
                 return Err(RunNamesError::TestTarget { package, crate_name: name, why: "the tests record belongs to a different unit" });
             }
-            with alloc = scratch {
+            { let alloc = scratch;
                 delta_entries.push((input.at, key, bytes));
             }
             (TestRows::Harness(rows), crate::units::syntax_of(unit.edition.syntax))
@@ -1439,7 +1439,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
             unit.kind,
             blaze_unit_graph::record::ScannedKind::IntegrationTest { .. } | blaze_unit_graph::record::ScannedKind::Bench { .. }
         );
-        with alloc = alloc {
+        {
             if expose_bins {
                 bin_packages.0.insert(package);
             }
@@ -1492,7 +1492,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
                 return Err(RunNamesError::TestMap { unit: index, why: "the mapped binary crate does not belong to this unit" });
             }
             let bin_name = crate::work::held_str(bin_name, frame);
-            with alloc = alloc {
+            {
                 bins.push((
                     Found::Stood(answer, blaze_own::Share::share(&snapshot)),
                     BinUnit { at, key, package, bin_name, edition: records.edition },
@@ -1516,7 +1516,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
         // filtered `-p <pkg>` run updates one suite) while replacing stale entries for any
         // `crate_key` refreshed in this run.
         if let Some(prev) = delta {
-            let mut refreshed_keys = with alloc = scratch {
+            let mut refreshed_keys = { let alloc = scratch;
                 let mut keys = Scratch::with_capacity(delta_entries.len());
                 keys.extend_from_iter(delta_entries.iter().map(|&(_, ck, _)| ck));
                 keys
@@ -1525,7 +1525,7 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
             dedup_sorted(&mut refreshed_keys);
             for (scope_at, ck, raw) in prev.iter() {
                 if refreshed_keys.binary_search(&ck).is_err() {
-                    with alloc = scratch {
+                    { let alloc = scratch;
                         delta_entries.push((scope_at, ck, raw));
                     }
                 }
@@ -1569,22 +1569,22 @@ pub(crate) fn program_of<'m>(
     let no_core = blaze_scope::names_record::NamesRecord::open(records.names_proof).crate_root().head().no_core;
     let scope = blaze_world::check_scope::check_scope_in(&list, owner, no_core, heap.alloc()).map_err(|refused| RunNamesError::Scope { rule: refused.rule() })?;
     let alloc = heap.alloc();
-    let mut crates = with alloc = alloc { Scratch::with_capacity(scope.readers().len()) };
-    let mut scripts = with alloc = alloc { Scratch::new() };
+    let mut crates = { Scratch::with_capacity(scope.readers().len()) };
+    let mut scripts = { Scratch::new() };
     for at in scope.crates() {
-        with alloc = alloc { crates.push((at, input_of(at)?)); }
+        { crates.push((at, input_of(at)?)); }
         // A row naming a script of no kind, or a script with no row in the answer, is refused
         // by name at the crate's first `env!` ([`RunEnvs`]), never here: a crate whose bodies
         // read no environment needs none.
         if let Ok(Some(script)) = crate::body_types::owner_script(&list, at) {
             if let Some(input) = answered.script_input(at, script) {
-                with alloc = alloc { scripts.push((at, input)); }
+                { scripts.push((at, input)); }
             }
         }
     }
     scripts.sort_unstable_by_key(|(at, _)| *at);
-    let mut lang = with alloc = alloc { Scratch::new() };
-    crate::front_load::lang_places_of(&scope, &list, |place| with alloc = alloc { lang.push(place) });
+    let mut lang = { Scratch::new() };
+    crate::front_load::lang_places_of(&scope, &list, |place| { lang.push(place) });
     Ok(Program { graph, list, crates, scripts, lang, owner })
 }
 
@@ -2073,8 +2073,8 @@ mod delta_tests {
         let s1 = Key(ContentId::of("delta scope", b"s1"));
         let s1_new = Key(ContentId::of("delta scope", b"s1_new"));
 
-        let tr0 = with alloc = alloc { make_bzts(ck0) };
-        let tr1 = with alloc = alloc { make_bzts(ck1) };
+        let tr0 = { make_bzts(ck0) };
+        let tr1 = { make_bzts(ck1) };
 
         // Unsorted input must encode deterministically in sorted order.
         let enc_a = TestsDeltaCache::encode(&[(s1, ck1, tr1.as_slice()), (s0, ck0, tr0.as_slice())], alloc).expect("encode a");
@@ -2102,11 +2102,11 @@ mod delta_tests {
         assert_eq!(&empty[0..4], &TEST_INVENTORY_MAGIC);
         assert_eq!(u32::from_le_bytes([empty[4], empty[5], empty[6], empty[7]]), TEST_INVENTORY_VERSION);
 
-        let mut old_magic = with alloc = alloc { guard(Vec::from_slice(empty.as_slice()), alloc) };
+        let mut old_magic = { guard(Vec::from_slice(empty.as_slice()), alloc) };
         old_magic.0[3] = b'0';
         assert!(TestsDeltaCache::open(blaze_scope::resolve::aligned(old_magic.0.as_slice(), bump)).is_none(), "old magic must be refused");
 
-        let mut old_ver = with alloc = alloc { guard(Vec::from_slice(empty.as_slice()), alloc) };
+        let mut old_ver = { guard(Vec::from_slice(empty.as_slice()), alloc) };
         old_ver.0[4..8].copy_from_slice(&0u32.to_le_bytes());
         assert!(TestsDeltaCache::open(blaze_scope::resolve::aligned(old_ver.0.as_slice(), bump)).is_none(), "previous version 0 must be refused");
     }

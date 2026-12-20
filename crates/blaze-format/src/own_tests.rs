@@ -11,7 +11,7 @@ const SIGNED: [i64; 12] = [0, 63, 64, -64, -65, 8191, -8193, (1 << 55) - 1, -(1 
 #[test]
 fn capability_writes_match_std_at_leb_boundaries() {
     let handle = heap().alloc();
-    with alloc = handle {
+    { let alloc = handle;
         for lead in [0usize, 3, 9] {
             for spare in [0usize, 16] {
                 for &value in &UNSIGNED {

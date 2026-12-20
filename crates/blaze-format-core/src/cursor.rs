@@ -649,7 +649,7 @@ fn allocation_refusal_keeps_complete_fields_only() {
 
     let inline = Inline::<64>::new();
     let erased = Erased::new(&inline);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut bytes = Vec::<u8>::new();
         assert_eq!(bytes.try_reserve(64), Ok(()));
         bytes.put_u8(42);
@@ -673,7 +673,7 @@ fn capability_writes_round_trip_and_failed_padding_keeps_the_bytes() {
 
     let inline = Inline::<64>::new();
     let erased = Erased::new(&inline);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut bytes = Vec::<u8>::new();
         bytes.put_uleb(u64::MAX);
         bytes.put_sleb(i64::MIN);

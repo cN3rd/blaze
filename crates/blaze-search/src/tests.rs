@@ -16,7 +16,7 @@ fn heap() -> Alloc<'static> {
 fn collect_tokens(text: &str) -> LinearGuard<cap::Vec<cap::String>, impl FnOnce(cap::Vec<cap::String>)> {
     let a = heap();
     let mut out = LinearGuard::new(cap::Vec::<cap::String>::new(), move |v| v.drop_with_alloc_elems(a));
-    for_each_token(text, |tok, _, _, _| with alloc = a {
+    for_each_token(text, |tok, _, _, _| { let alloc = a;
         out.push(cap::String::from_str(tok));
     });
     out
@@ -179,7 +179,7 @@ fn empty_search_and_zero_limit_preserve_match_metadata() {
 fn personalized_ranks_handle_empty_oversized_and_invalid_seeds() {
     let a = heap();
     let graph = EntityGraph::new_in(a);
-    with alloc = a {
+    { let alloc = a;
         for count in [0, usize::MAX] {
             let ranks = graph.personalized_pagerank(count, &[], 0.85, 20, 1e-4);
             assert!(ranks.is_empty());
@@ -504,7 +504,7 @@ fn frecency_exponential_decay_and_bsg1_roundtrip_and_checksum_rejection() {
     assert_eq!(decoded.events(), ledger.events());
 
     // Bit-flip corruption must fail BLAKE3 checksum
-    with alloc = a {
+    { let alloc = a;
         let mut bytes = cap::Vec::from_slice(encoded.as_slice());
         if let Some(byte) = bytes.get_mut(16) {
             *byte ^= 0x01;
@@ -920,7 +920,7 @@ fn parallel_edges_preserve_small_contributions_and_dangling_mass() {
     }
     graph.add_edge(Edge { dst: DocId(0), ..edge });
     assert_eq!(graph.edge_count(), 0);
-    with alloc = heap() {
+    { let alloc = heap();
         let single = graph.compute_pagerank(1, f32::NAN, 10, 0.0);
         assert_eq!(single.as_slice(), &[1.0]);
 

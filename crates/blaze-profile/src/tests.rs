@@ -562,12 +562,12 @@ fn gc_reclaims_dead_gen_preserves_shared_and_planted_bug_controls() {
         //     used by surviving apps MUST be refused by `apply_gc` by construction! ---
         {
             let mut bad_dead_gens = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
-            with alloc = handle { ok(bad_dead_gens.try_push(g1), "push g1"); }
+            { let alloc = handle; ok(bad_dead_gens.try_push(g1), "push g1"); }
             let mut bad_dead_apps = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
-            with alloc = handle { ok(bad_dead_apps.try_push(blaze_v1), "push blaze_v1"); }
+            { let alloc = handle; ok(bad_dead_apps.try_push(blaze_v1), "push blaze_v1"); }
             let mut bad_dead_records = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
             // Planted bug: naively marks `bstd` (shared with blaze_v2, rg_v1, arbor_v1!) as dead.
-            with alloc = handle { ok(bad_dead_records.try_push(bstd_hash), "push bstd"); }
+            { let alloc = handle; ok(bad_dead_records.try_push(bstd_hash), "push bstd"); }
             let bad_plan = LinearGuard::new(
                 ReclaimPlan {
                     policy: GcPolicy::strict(),
@@ -605,9 +605,9 @@ fn gc_reclaims_dead_gen_preserves_shared_and_planted_bug_controls() {
 
         {
             let mut buggy_gens = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
-            with alloc = handle { ok(buggy_gens.try_push(g1), "push"); }
+            { let alloc = handle; ok(buggy_gens.try_push(g1), "push"); }
             let mut buggy_apps = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
-            with alloc = handle { ok(buggy_apps.try_push(blaze_v1), "push"); }
+            { let alloc = handle; ok(buggy_apps.try_push(blaze_v1), "push"); }
             let buggy_plan = LinearGuard::new(
                 ReclaimPlan {
                     policy: GcPolicy::strict(),
@@ -912,7 +912,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         let store_alloc = alloc;
-        with alloc = handle {
+        { let alloc = handle;
             for &offset in &probe_offsets {
                 let mut corrupted = LinearGuard::new(
                     ok(CompactVec::try_with_capacity(len), "cap"),
@@ -1068,7 +1068,7 @@ fn impossible_wire_sizes_fail_before_allocating() {
         };
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        with alloc = handle {
+        { let alloc = handle;
             // 64 individually legal extents total one byte more than the u32 slab.
             // Only the authenticated prefix is needed to prove the overflow.
             let mut extent = ExtentRef::new(ExtentKind::Executable, STORE_EXTENT_ALIGNMENT, b"x");
@@ -1134,7 +1134,7 @@ fn wire_utf8_error_points_to_first_invalid_byte_in_image() {
     BrandedAlloc::scope(&counting, |brand| {
         let erased = Erased::new(brand.alloc());
         let handle = erased.handle();
-        with alloc = handle {
+        { let alloc = handle;
             let mut body = [0u8; 4 + 32 + 4 + 3 + 4 + 1 + 4 + 24];
             body[0] = 1;
             body[36] = 3;
@@ -1185,7 +1185,7 @@ fn crafted_wire_inner_validation_adversarial() {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         let store_alloc = alloc;
-        with alloc = handle {
+        { let alloc = handle;
             // 1. Forged CodeRecordHash (valid payload digest & valid outer BLAKE3 checksum, wrong key!).
             {
                 let payload = [0x99u8; 32];

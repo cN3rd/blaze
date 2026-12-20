@@ -182,7 +182,7 @@ impl<'l, 'a, A: core::alloc::Allocator + Copy> LockedPackages<'l, 'a, A> {
         };
         let alloc = self.alloc;
         let scratch = blaze_own::Erased::new(alloc);
-        let seen = with alloc = scratch.handle() {
+        let seen = { let alloc = scratch.handle();
             let mut seen = blaze_own::BTreeSet::new_in(self.alloc);
             seen.insert(root);
             let mut stack = crate::guarded::Scratch::new();
@@ -219,7 +219,7 @@ impl<'l, 'a, A: core::alloc::Allocator + Copy> LockedPackages<'l, 'a, A> {
         let lock = self.lock;
         let scratch = blaze_own::Erased::new(alloc);
         let scratch_alloc = scratch.handle();
-        let digest = with alloc = scratch_alloc {
+        let digest = { let alloc = scratch_alloc;
             // Preserve lock order for path_pin without scanning unrelated packages.
             let mut deps = Scratch::new();
             deps.extend_from_iter(dep_packages);
@@ -467,7 +467,7 @@ pub fn package_files_digest_in<A: core::alloc::Allocator>(dir: &Path, alloc: A) 
     let frame = bstd::mem::Frame::new(bstd::mem::Tag::Other)
         .map_err(|error| io_err(dir, IoError::new(ErrorKind::OutOfMemory, error)))?;
     let scratch = blaze_own::Erased::new(&frame);
-    let files = with alloc = scratch.handle() { walk_package_entries(dir)? };
+    let files = { let alloc = scratch.handle(); walk_package_entries(dir)? };
     let mut hasher = FilesHasher::new();
     let mut chunk = [0u8; 64 * 1024];
     for (rel_bytes, full_path) in files.iter() {
@@ -610,7 +610,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
         return Err(ClosureError::NotLocked { name: format!("lock index {}", package.index()), version: String::new() });
     };
     let mut path_cache = blaze_own::BTreeMap::new_in(alloc);
-    let digest = with alloc = scratch_alloc {
+    let digest = { let alloc = scratch_alloc;
         let mut want_feats = Scratch::with_capacity(features.len());
         want_feats.extend_from_iter(features.iter().map(|f| f.as_ref()));
         want_feats.sort_unstable();
@@ -659,7 +659,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
         let push_deps = |u: &blaze_unit_graph::Unit<'_>,
                          visited: &mut [bool],
                          stack: &mut CapVec<usize>| -> Result<(), ClosureError> {
-            with alloc = scratch_alloc {
+            { let alloc = scratch_alloc;
                 for dep in u.deps.iter() {
                     let didx = dep.unit.index();
                     let du = unit_graph.units.get(didx).ok_or_else(missing_root)?;
@@ -681,7 +681,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
         // PackageEdition has two independent inputs to compilation. Preserve both even
         // when a Blaze edition shares its Rust syntax year with another edition.
         let append_inputs = |row: &mut CapString, unit: &blaze_unit_graph::Unit<'_>| {
-            with alloc = scratch_alloc {
+            { let alloc = scratch_alloc;
                 format_into(row, format_args!("{}", unit.edition.syntax));
                 if let Some(blaze) = unit.edition.blaze {
                     format_into(row, format_args!("/{blaze}"));
@@ -706,11 +706,11 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
             push_deps(u, visited, stack)?;
             if let Some(id) = u.build_script {
                 let script = unit_graph.units.get(id.index()).ok_or_else(missing_root)?;
-                with alloc = scratch_alloc {
+                { let alloc = scratch_alloc;
                     row.push_str(" build-script-edition:");
                 }
                 append_inputs(row, script);
-                with alloc = scratch_alloc {
+                { let alloc = scratch_alloc;
                     for feature in sorted_unit_features(script).iter() {
                         format_into(row, format_args!(" script-feature:{}:{feature}", feature.len()));
                     }
@@ -1608,7 +1608,7 @@ mod header_tests {
             ("src/nested/mod.rs", &b"pub const X: &[u8] = b\"\x00\xff\";\n"[..]),
         ];
         expected_entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
-        let wire = with alloc = alloc {
+        let wire = {
             let mut wire = crate::guarded::Scratch::new();
             for (path, bytes) in &expected_entries {
                 wire.extend_from_slice(path.as_bytes());
@@ -1629,7 +1629,7 @@ mod header_tests {
         assert_eq!(files_digest(&mut unsorted), oracle);
 
         // `package_files` + `files_digest` must match oracle.
-        let mut collected = with alloc = alloc { package_files(&dir).required("package_files") };
+        let mut collected = { package_files(&dir).required("package_files") };
         assert_eq!(files_digest(collected.as_mut_slice()), oracle);
 
         // `FilesHasher::finish_hex_in` and `package_files_digest_in` must match oracle as well.
@@ -1656,7 +1656,7 @@ mod header_tests {
             fs::write(dir.join(OsStr::from_bytes(raw)), body).required("write non-utf8");
         }
 
-        let wire = with alloc = alloc {
+        let wire = {
             let mut wire = crate::guarded::Scratch::new();
             for (rel, bytes) in [(&b"bad_\xfe.rs"[..], &b"fe-bytes"[..]), (&b"bad_\xff.rs"[..], &b"ff-bytes"[..])] {
                 wire.extend_from_slice(rel);
@@ -1672,7 +1672,7 @@ mod header_tests {
             oracle,
             "package_files_digest_in must sort and hash colliding non-UTF-8 names by raw relative bytes"
         );
-        let files = with alloc = alloc { package_files(&dir) };
+        let files = { package_files(&dir) };
         assert!(files.is_err(), "package_files must refuse non-UTF-8 paths instead of lossy replacement");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1680,7 +1680,7 @@ mod header_tests {
     #[test]
     fn chunked_file_streaming_matches_update_file_bytes_and_detects_size_mismatch() {
         let alloc = blaze_own::testing::heap().alloc();
-        let payload = with alloc = alloc {
+        let payload = {
             let mut payload = crate::guarded::Scratch::with_capacity(200_000);
             payload.extend_from_iter((0..200_000usize).map(|i| i.wrapping_mul(31).to_le_bytes()[0]));
             payload

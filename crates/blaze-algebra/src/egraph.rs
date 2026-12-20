@@ -163,7 +163,7 @@ pub struct EGraph<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for EGraph<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let _constants = replace_linear(&mut self.const_val, Vec::new());
             let _parents = replace_linear(&mut self.parent, Vec::new());
             // Unvisited classes still need per-list cleanup if deallocation unwinds.
@@ -277,7 +277,7 @@ impl<A: Allocator + Copy> EGraph<A> {
             return cid;
         }
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let mut list = Vec::new();
             list.push(canon);
             self.classes.reserve(1);
@@ -317,7 +317,7 @@ impl<A: Allocator + Copy> EGraph<A> {
             (keep_idx, merge_len)
         };
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let Some(grow) = self.classes.get_mut_at(grow_idx) else { return false };
             grow.reserve(add_len);
             let Some(parent) = self.parent.get_mut(merge_idx) else { return false };
@@ -430,7 +430,7 @@ impl<A: Allocator + Copy> EGraph<A> {
         let fuse_fma = fast && matches!(cost_model, CostModel::CpuFma | CostModel::GpuTranscendental);
         let mut pending_unions = Vec::new();
         let mut queue = |from, to| {
-            with alloc = alloc { pending_unions.push((from, to)) };
+            { pending_unions.push((from, to)) };
         };
         let nclasses = self.classes.len();
 
@@ -1147,7 +1147,7 @@ pub fn expr_cost_with<A: Allocator + Copy>(
 ) -> Result<u32, AlgebraError> {
     let n = g.root_len(root)?;
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         let mut memo = crate::filled_table(n, None)?;
         let dummy = EClassId(0);
         let get_c = |memo: &[Option<u32>], e: ExprId| -> u32 {
@@ -1722,7 +1722,7 @@ pub fn simplify_with_rules<A: Allocator + Copy>(
     let n = g.root_len(root)?;
     let mut eg = EGraph::new_in(g.alloc());
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         let mut memo = crate::filled_table(n, None)?;
         let root_cid = insert_expr(g, root, &mut eg, &mut memo)?;
 

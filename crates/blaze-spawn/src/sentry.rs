@@ -773,7 +773,7 @@ pub struct ReadLog<'a> {
 
 impl Clone for ReadLog<'_> {
     fn clone(&self) -> Self {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut entries = LinearGuard::new(Vec::with_capacity(self.entries.len()), |v: Vec<Seen>| {
                 v.drop_with_alloc_elems(self.alloc);
             });
@@ -814,7 +814,7 @@ impl<'a> ReadLog<'a> {
         if path.len() >= MAX_PATH_LEN {
             return Err(SentryErrno::ENAMETOOLONG);
         }
-        let path = with alloc = self.alloc { String::try_from_str(path) }?;
+        let path = { let alloc = self.alloc; String::try_from_str(path) }?;
         self.push_bounded(Seen::Read { path, digest })
     }
 
@@ -822,7 +822,7 @@ impl<'a> ReadLog<'a> {
         if path.len() >= MAX_PATH_LEN {
             return Err(SentryErrno::ENAMETOOLONG);
         }
-        let path = with alloc = self.alloc { String::try_from_str(path) }?;
+        let path = { let alloc = self.alloc; String::try_from_str(path) }?;
         self.push_bounded(Seen::Miss { path })
     }
 
@@ -830,7 +830,7 @@ impl<'a> ReadLog<'a> {
         if path.len() >= MAX_PATH_LEN {
             return Err(SentryErrno::ENAMETOOLONG);
         }
-        let path = with alloc = self.alloc { String::try_from_str(path) }?;
+        let path = { let alloc = self.alloc; String::try_from_str(path) }?;
         self.push_bounded(Seen::List { path, digest })
     }
 
@@ -838,7 +838,7 @@ impl<'a> ReadLog<'a> {
         if name.len() >= MAX_PATH_LEN || !crate::request::valid_env_entry(name, "") {
             return Err(SentryErrno::EINVAL);
         }
-        let key = with alloc = self.alloc {
+        let key = { let alloc = self.alloc;
             let mut key = LinearGuard::new(
                 String::try_from_str("env:")?,
                 |s: String| s.drop_with(self.alloc),
@@ -857,7 +857,7 @@ impl<'a> ReadLog<'a> {
             row.drop_with(self.alloc);
             return Err(SentryErrno::ENOSPC);
         }
-        let pushed = with alloc = self.alloc { self.entries.try_push(row) };
+        let pushed = { let alloc = self.alloc; self.entries.try_push(row) };
         if let Err(refused) = pushed {
             refused.value.drop_with(self.alloc);
             return Err(SentryErrno::ENOSPC);
@@ -1514,7 +1514,7 @@ impl<'a> DeterministicSentry<'a> {
     /// Builds a deterministic Sentry from [`SentryOpts`], canonicalizing and sorting all mounted
     /// entries while stripping every host inode, host mtime, host path, and host ordering.
     pub fn new(opts: SentryOpts<'_, 'a>) -> Result<DeterministicSentry<'a>, SentryInitError> {
-        with alloc = opts.alloc { Self::initialize(opts) }
+        { let alloc = opts.alloc; Self::initialize(opts) }
     }
 
     fn initialize(opts: SentryOpts<'_, 'a>, alloc: Alloc<'a>) -> Result<Self, SentryInitError> {
@@ -1775,7 +1775,7 @@ impl<'a> DeterministicSentry<'a> {
 
     /// Deterministic virtual syscall / `hvc` trap handler.
     pub fn handle_trap(&mut self, event: TrapEvent<'_>) -> TrapReply<'a> {
-        with alloc = self.alloc { self.dispatch_trap(event) }
+        { let alloc = self.alloc; self.dispatch_trap(event) }
     }
 
     fn dispatch_trap(&mut self, event: TrapEvent<'_>, alloc: Alloc<'a>) -> TrapReply<'a> {
@@ -1837,7 +1837,7 @@ impl<'a> DeterministicSentry<'a> {
     /// Executes one persistent pooled RPC message (`MacroExpandRpc`, `SpawnToolRpc`, or
     /// `ResetEphemeral`), resetting ephemeral state cleanly before each invocation.
     pub fn handle_rpc(&mut self, msg: &GuestRpcMsg<'_>) -> GuestRpcMsg<'a> {
-        with alloc = self.alloc { self.dispatch_rpc(msg) }
+        { let alloc = self.alloc; self.dispatch_rpc(msg) }
     }
 
     fn dispatch_rpc(&mut self, msg: &GuestRpcMsg<'_>, alloc: Alloc<'a>) -> GuestRpcMsg<'a> {

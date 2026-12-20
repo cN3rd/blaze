@@ -197,7 +197,7 @@ pub(super) fn direct_name_in<'a, 'n, S: super::source::NamesSource<'n>>(
             return Ok(None);
         }
     }
-    let start = Start { at: module, abs: false, dollar: None, path: Covariant::new(with alloc = alloc { Vec::from_slice(&[name]) }, alloc) };
+    let start = Start { at: module, abs: false, dollar: None, path: Covariant::new({ Vec::from_slice(&[name]) }, alloc) };
     Ok(Some(UseAt { depth, bound: Some(name), start: Some(start), written: Covariant::new(Vec::new(), alloc), item: module, range }))
 }
 
@@ -407,7 +407,7 @@ fn written_raw<'n, S: super::source::NamesSource<'n>>(
         }
         let mut through = hit.path;
         let prefix = u32::try_from(through.len()).map_err(|_| Why::Unsupported(super::glob_uses::TYPE_THROUGH_GLOB, at))?;
-        with alloc = through.get().1 { through.extend_from_slice(tail) };
+        { let alloc = through.get().1; through.extend_from_slice(tail) };
         let target = resolver.path_with(hit.at, hit.dollar, hit.abs, &through, ns).map_err(|e| Why::Resolve(e, at))?;
         let rest = target.consumed.checked_sub(prefix).ok_or(Why::Unsupported(super::glob_uses::TYPE_THROUGH_GLOB, at))?;
         return Ok(Some(crate::resolve::Target { consumed: rest.checked_add(1).ok_or(Why::Unsupported(super::glob_uses::TYPE_THROUGH_GLOB, at))?, ..target }));
@@ -562,7 +562,7 @@ impl<'a> OwnedHandBlocks<'a> {
     pub(super) fn library(krate: CrateItemKey, body: LibKey, nested: &Nested<'_>, alloc: Alloc<'a>) -> Self {
         // Only nested items and statement calls can introduce a block module.
         // Keep the block ordinals but avoid the library's scratch tables when both are absent.
-        let modules = with alloc = alloc {
+        let modules = {
             let keys = if nested.items.is_empty() && nested.calls.is_empty() {
                 Vec::from_elem(None, nested.blocks.len())
             } else {
@@ -634,8 +634,8 @@ pub(super) fn expanded<'a, E: ExpansionTexts + ?Sized>(
     let written = call.filter(|_| blocks.ordinals.iter().any(Option::is_some));
     let modules: Covariant<'a, Vec<Option<LibKey>>> = if let Some(k) = written {
         let block_count = blocks.nested.blocks.len();
-        let mut modules = Covariant::new(with alloc = alloc { Vec::with_capacity(block_count.min(4096)) }, alloc);
-        with alloc = alloc { modules.resize(block_count, None) };
+        let mut modules = Covariant::new({ Vec::with_capacity(block_count.min(4096)) }, alloc);
+        { modules.resize(block_count, None) };
         for (b, block) in blocks.nested.blocks.iter().enumerate() {
             let Some(ordinal) = blocks.ordinals.get(b).copied().flatten() else { continue };
             // A written block's parent is written (or is block 0) and comes first.
@@ -699,7 +699,7 @@ pub fn build<'a>(
         let s_u32 = u32::try_from(s).map_err(|_| ScopeRefused::Record(TextAt::Row(blaze_zir::body::BadRow { column: "scopes", tag: u16::MAX })))?;
         let ScopeOrigin::Expansion { expansion, .. } = view.scope_origin(ScopeId(s_u32))? else { continue };
         if needed.is_empty() && expansions > 0 {
-            with alloc = alloc {
+            {
                 needed.resize(expansions, false);
             }
         }
@@ -725,19 +725,19 @@ pub fn build<'a>(
     // Each needed expansion in order: a writer's index is below its calls' (the ZirBodyView's rule),
     // so its key and modules are made first.
     let made_len = max_needed.map_or(0, |last| last.saturating_add(1));
-    let mut made = Covariant::new(with alloc = alloc { Vec::with_capacity(made_len.min(4096)) }, alloc);
+    let mut made = Covariant::new({ Vec::with_capacity(made_len.min(4096)) }, alloc);
     for j in 0..made_len {
         if !needed.as_slice().get(j).copied().unwrap_or(false) {
-            with alloc = alloc { made.push(None) };
+            { made.push(None) };
             continue;
         }
         let j_u32 = u32::try_from(j).map_err(|_| ScopeRefused::Record(TextAt::Row(blaze_zir::body::BadRow { column: "expansion_keys", tag: u16::MAX })))?;
         let one = expanded(krate, nested, hand, view, j_u32, &made, alloc)?;
-        with alloc = alloc { made.push(Some(one)) };
+        { made.push(Some(one)) };
     }
     let mut table = ScopeTable {
-        scopes: Covariant::new(with alloc = alloc { Vec::with_capacity(scopes.min(4096)) }, alloc),
-        hand_blocks: Covariant::new(with alloc = alloc { Vec::with_capacity(scopes.min(4096)) }, alloc),
+        scopes: Covariant::new({ Vec::with_capacity(scopes.min(4096)) }, alloc),
+        hand_blocks: Covariant::new({ Vec::with_capacity(scopes.min(4096)) }, alloc),
     };
     for s in 0..scopes {
         let s_u32 = u32::try_from(s).map_err(|_| ScopeRefused::Record(TextAt::Row(blaze_zir::body::BadRow { column: "scopes", tag: u16::MAX })))?;
@@ -781,7 +781,7 @@ pub fn build<'a>(
                 (at, None)
             }
         };
-        with alloc = alloc {
+        {
             table.scopes.push(at);
             table.hand_blocks.push(hand_block);
         }

@@ -491,7 +491,7 @@ impl<'r, 'a> BlzlirBodies<'r, 'a> {
         scratch: Alloc<'a>,
         is_stopped: &dyn Fn() -> bool,
     ) -> Self {
-        with alloc = scratch {
+        { let alloc = scratch;
             let root_id = BodyId(root_sym.0);
             let mut callees = Scratch::new();
             let mut by_id = guard(CapMap::with_capacity(16), alloc);
@@ -692,7 +692,7 @@ fn emit_opt_code_record_with_cache_in<'a>(
         return None;
     }
 
-    with alloc = scratch {
+    { let alloc = scratch;
         let mut funcs = Scratch::with_capacity(built.funcs.len());
         for place in 0..built.funcs.len() {
             funcs.push(resolve_built_callee(&built, place)?);
@@ -1106,8 +1106,8 @@ mod tests {
         assert_ne!(helper_v1.as_slice(), helper_v2.as_slice());
 
         // Verify fast O(1)-skip direct callee scanner sees `sym_helper`.
-        let mut scanned = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { scan_blzlir_direct_callees(caller_blzlir.as_slice(), 8, &mut scanned); }
+        let mut scanned = { Scratch::new() };
+        { scan_blzlir_direct_callees(caller_blzlir.as_slice(), 8, &mut scanned); }
         assert_eq!(scanned.as_slice(), &[sym_helper]);
 
         // Verify Rule 18 byte/entry bounds and zero-clone Arc sharing in `BlzlirBodyCache`.

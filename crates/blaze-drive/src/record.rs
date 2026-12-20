@@ -156,7 +156,7 @@ impl<'a> Encoded<'a> {
 
     fn append(&mut self, chunk: &[u8]) {
         if self.error.is_none() {
-            let result = with alloc = self.alloc { self.bytes.try_extend_from_slice(chunk) };
+            let result = { let alloc = self.alloc; self.bytes.try_extend_from_slice(chunk) };
             if let Err(cause) = result {
                 self.error = Some(EncodeError::Alloc(cause));
             }
@@ -204,7 +204,7 @@ pub fn write_plain<'a>(
     payload: &[u8],
     alloc: Alloc<'a>,
 ) -> Encoded<'a> {
-    with alloc = alloc { write_whole(&Whole { name, source, out, reads, cells: &[], parts: &[], paths: &[], findings: &[], payload, split: None }, payload.len()) }
+    { write_whole(&Whole { name, source, out, reads, cells: &[], parts: &[], paths: &[], findings: &[], payload, split: None }, payload.len()) }
 }
 
 /// What a record lists besides its reads and payload: its parts, the path of each file part,
@@ -231,7 +231,7 @@ pub fn write_listed<'a>(
     alloc: Alloc<'a>,
 ) -> Encoded<'a> {
     let Listed { parts, paths, findings } = *listed;
-    with alloc = alloc { write_whole(&Whole { name, source, out, reads, cells: &[], parts, paths, findings, payload, split: None }, payload.len()) }
+    { write_whole(&Whole { name, source, out, reads, cells: &[], parts, paths, findings, payload, split: None }, payload.len()) }
 }
 
 /// The head of [`write_listed`]'s record for a payload of `payload_len` bytes: every byte before
@@ -240,7 +240,7 @@ pub fn write_listed<'a>(
 pub fn write_listed_head<'a>(name: Name, source: ContentId, out: ContentId, reads: &[(Name, ContentId)], listed: &Listed<'_>, payload_len: usize, alloc: Alloc<'a>) -> Encoded<'a> {
     let Listed { parts, paths, findings } = *listed;
     let whole = Whole { name, source, out, reads, cells: &[], parts, paths, findings, payload: &[], split: None };
-    with alloc = alloc { write_whole(&whole, payload_len) }
+    { write_whole(&whole, payload_len) }
 }
 
 /// The head of [`write_plain`]'s record for a payload of `payload_len` bytes: every byte before
@@ -250,7 +250,7 @@ pub fn write_listed_head<'a>(name: Name, source: ContentId, out: ContentId, read
 /// engine_store.rs); read back by [`open`], or by [`open_parts`] over the two.
 pub fn write_plain_head<'a>(name: Name, source: ContentId, out: ContentId, reads: &[(Name, ContentId)], payload_len: usize, alloc: Alloc<'a>) -> Encoded<'a> {
     let whole = Whole { name, source, out, reads, cells: &[], parts: &[], paths: &[], findings: &[], payload: &[], split: None };
-    with alloc = alloc { write_whole(&whole, payload_len) }
+    { write_whole(&whole, payload_len) }
 }
 
 /// The public result buffer is also the writer's destination. For a split record,
@@ -745,19 +745,19 @@ mod head_tests {
         let a = (name, ContentId([1; 32]));
         let b = (Name::unit_graph(), ContentId([2; 32]));
         for reads in [[a, a], [b, a]] {
-            let bytes = with alloc = alloc { write_shape(name, &reads, &[]) };
+            let bytes = { write_shape(name, &reads, &[]) };
             assert!(matches!(open(bytes.try_as_slice()?), Err(err) if err.why == WireWhy::Unsorted));
         }
         let first = CellRead { name, cell: Cell([1; CELL_BYTES]), saw: a.1 };
         let second = CellRead { cell: Cell([2; CELL_BYTES]), ..first };
         let conflict = CellRead { saw: b.1, ..first };
         for cells in [[first, first], [first, conflict], [second, first], [first, second]] {
-            let shape = with alloc = alloc { write_shape(name, &[a, b], &cells) };
+            let shape = { write_shape(name, &[a, b], &cells) };
             let whole = Whole {
                 name, source: a.1, out: b.1, reads: &[b, a], cells: &cells, parts: &[],
                 paths: &[], findings: &[], payload: &[], split: None,
             };
-            let head = with alloc = alloc { write_whole(&whole, 0) };
+            let head = { write_whole(&whole, 0) };
             let shape = shape.try_as_slice()?;
             let head = head.try_as_slice()?;
             if cells == [first, second] {
@@ -835,7 +835,7 @@ mod head_tests {
         let reads = [(name, ContentId([3; 32]))];
         let cell = Cell([5; CELL_BYTES]);
         let cells = [CellRead::new(name, cell, crate::cells::Seen::Absent)];
-        let bytes = with alloc = alloc { write_shape(name, &reads, &cells) };
+        let bytes = { write_shape(name, &reads, &cells) };
         let Stored::Shape(shape) = crate::ok(open(bytes.try_as_slice()?)) else { panic!("expected shape") };
         assert_eq!(shape.name, name);
         assert!(shape.names().eq([name]));

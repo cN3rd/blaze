@@ -998,7 +998,7 @@ pub(super) fn allocate<const PLANT_SKIP_CONFLICT_EDGE: bool>(
 ) -> Result<(), MRaError> {
     stats.chordal.chordal_fns = 1;
     let mut planted = false;
-    with alloc = alloc {
+    {
         let mut cursors = scratch_vec(Vec::from_elem(0, use_offsets.len()));
         cursors.as_mut_slice().copy_from_slice(use_offsets);
         let mut uses = NextUses { offsets: use_offsets, points: use_points, cursors: cursors.as_mut_slice() };
@@ -1043,7 +1043,7 @@ pub mod testing {
 
     #[cfg(test)]
     fn check_graph(n: usize, edges: &[(usize, usize, ())], want: Option<usize>) {
-        with alloc = test_alloc() {
+        { let alloc = test_alloc();
             let mut off = scratch_vec(Vec::from_elem(0, n + 1));
             let mut adj = scratch_vec(Vec::from_elem((NONE, ()), edges.len() * 2));
             let mut pos = scratch_vec(Vec::from_elem(NONE, n));
@@ -1197,7 +1197,7 @@ pub mod testing {
         if meta.len() != loc.len() || meta.len() != f.vreg_class().len() {
             return Err("allocation has the wrong number of virtual registers");
         }
-        with alloc = test_alloc() {
+        { let alloc = test_alloc();
             let mut busy = scratch_vec(Vec::from_elem(0u64, 2 * f.ops.len()));
             let mut calls = scratch_vec(Vec::from_elem(None, f.ops.len()));
             for &(inst, call) in opts.call_clobbers {
@@ -1466,7 +1466,7 @@ pub mod testing {
                 if frame != 0 { return Err("unexpected passthrough spill"); }
                 // Reproduce the original omission in the certificate too. The
                 // oracle must catch the overwrite without relying on the mask.
-                with alloc = test_alloc() {
+                { let alloc = test_alloc();
                     let mut broken = scratch_vec(Vec::from_elem(*m.first().ok_or("missing passthrough")?, m.len()));
                     broken.as_mut_slice().copy_from_slice(m);
                     broken.as_mut_slice().first_mut().ok_or("missing passthrough")?.forbidden_phys.0 &= !1;
@@ -1542,7 +1542,7 @@ pub mod testing {
             add_imm(&mut f, target, MReg::gpr(1), 0);
             target
         });
-        let mut gprs = with alloc = test_alloc() { scratch_vec(Vec::with_capacity(usize::from(shape.gprs))) };
+        let mut gprs = { let alloc = test_alloc(); scratch_vec(Vec::with_capacity(usize::from(shape.gprs))) };
         for i in 1..=shape.gprs {
             let v = gpr(&mut f);
             if i % 4 == 0 {
@@ -1550,9 +1550,9 @@ pub mod testing {
             } else {
                 add_imm(&mut f, v, base, i);
             }
-            with alloc = test_alloc() { gprs.0.push(v); }
+            { let alloc = test_alloc(); gprs.0.push(v); }
         }
-        let mut fps = with alloc = test_alloc() { scratch_vec(Vec::with_capacity(usize::from(shape.fps))) };
+        let mut fps = { let alloc = test_alloc(); scratch_vec(Vec::with_capacity(usize::from(shape.fps))) };
         for i in 1..=shape.fps {
             let int = gpr(&mut f);
             add_imm(&mut f, int, base, i);
@@ -1560,7 +1560,7 @@ pub mod testing {
             f.push_inst(MOp::FpAlu {
                 op: FpAluOp::Ucvtf { int_wide: true }, dst: v, rn: int, rm: None, ra: None, double: true,
             }, MInstFlags::NONE);
-            with alloc = test_alloc() { fps.0.push(v); }
+            { let alloc = test_alloc(); fps.0.push(v); }
         }
 
         let a_init = gpr(&mut f);
@@ -1650,7 +1650,7 @@ pub mod testing {
         if out.stats.fast_ra_hits != 0 { return Err(Violation("unexpected fast allocation")); }
         if out.spill_bytes != frame { return Err(Violation("incorrect frame size")); }
         let mut writes = 0u64;
-        let mut stores = with alloc = test_alloc() { scratch_vec(Vec::from_elem(None, to_idx(frame / 8))) };
+        let mut stores = { let alloc = test_alloc(); scratch_vec(Vec::from_elem(None, to_idx(frame / 8))) };
         for op in f.ops.iter() {
             let mut valid = Ok(());
             visit_op_uses(op, &f.copy_pairs, |r| {

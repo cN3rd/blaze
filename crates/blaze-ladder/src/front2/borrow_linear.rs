@@ -212,7 +212,7 @@ fn alternatives(
                     entry.moved_in = Some(branch);
                 }
             } else {
-                with alloc = alloc {
+                {
                     uses.0.push(AlternativeUse { local, moved_in: consumes.then_some(branch), reused: false });
                 }
             }
@@ -378,7 +378,7 @@ impl LinearView<'_, '_> {
                     if !self.ty_holds_linear(work_tys.view(), elem, 0) {
                         return Some(Ok(()));
                     }
-                    with alloc = alloc {
+                    {
                         self.resolve_ty_in_work(work_tys, elem, candidates, scratch, branch, depth + 1)
                     }
                 })
@@ -435,7 +435,7 @@ impl LinearView<'_, '_> {
                 }
                 subst_args.0.extend_from_slice(list);
                 let mut saw_linear = false;
-                let result = alternatives(blaze_own::blaze_int::idx(v_count), used, |v, branch| with alloc = alloc {
+                let result = alternatives(blaze_own::blaze_int::idx(v_count), used, |v, branch| {
                     let &(f_start, f_count) = self.s.variants.as_slice().get(blaze_own::blaze_int::idx(v_start).checked_add(v)?)?;
                     let fields = self.s.fields.as_slice().get(blaze_own::blaze_int::idx(f_start)..blaze_own::blaze_int::idx(f_start.checked_add(f_count)?))?;
                     for &(raw_fty, f_holds) in fields {
@@ -543,7 +543,7 @@ impl LinearFacts for LinearView<'_, '_> {
             self.s.scratch_error.set(Some("DropWith resolution scratch is already borrowed"));
             return None;
         };
-        match with_round_scratch(&mut scratch, |alloc| with alloc = alloc {
+        match with_round_scratch(&mut scratch, |alloc| {
             let mut work_tys = tc::PortableTys::new_in(alloc);
             let root_ty = drop_with::copy_ty_into_portable(tys, self_ty, &[], &mut work_tys, alloc, 0)?;
             let mut work_cands = guard(Vec::with_capacity(candidates.len()), alloc);
@@ -721,7 +721,7 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
     g.make(r, langs)?;
     if !g.any_mark {
         // Read all the same: a mark added to any reached ADT changes its answer (rule 21).
-        with alloc = reads.get().1 { file_reads(&g.s, reads) }?;
+        ({ let alloc = reads.get().1; file_reads(&g.s, reads) })?;
         return Ok(None);
     }
     if let Some(why) = g.unmade.take() {
@@ -835,7 +835,7 @@ pub(super) fn summaries<'n, 'a, S: NamesSource<'n>>(
         }
         g.s.drop_with_impls.sort_unstable_by_key(|&(sh, _, _)| sh);
     }
-    with alloc = reads.get().1 { file_reads(&g.s, reads) }?;
+    ({ let alloc = reads.get().1; file_reads(&g.s, reads) })?;
     let mut desugar_containers = Covariant::new(Vec::new(), alloc);
     for lang in [
         "Try",
@@ -1153,7 +1153,7 @@ fn show_marked<'n, 'a, S: NamesSource<'n>>(w: &mut (dyn core::fmt::Write + '_), 
                 }
                 keys.0.clear();
                 let mut steps = 0usize;
-                let reached = with alloc = alloc {
+                let reached = {
                     adts_in(tys, t, false, &mut stack.0, &mut keys.0, &mut steps)
                 };
                 if reached.is_err() {
@@ -1362,7 +1362,7 @@ fn callee_kind<'n, 'a, S: NamesSource<'n>>(
         if inp_idx < 64 && (f.consumes_params & (1u64 << inp_idx)) != 0 {
             continue;
         }
-        used_in_input |= with alloc = alloc {
+        used_in_input |= {
             owned_or_mut_params(tys, langs, inp_ty, &mut stack.0)
         };
     }
@@ -1473,7 +1473,7 @@ pub(super) fn check_body<'n, 'a, S: NamesSource<'n>>(
         Ok(LinearOutcome::Checked(found)) => {
             for &LinearFinding { lo, hi, kind, must_handle } in found.iter() {
                 let code = if must_handle { "must_handle" } else { "linear" };
-                with alloc = verdict.findings.get().1 {
+                { let alloc = verdict.findings.get().1;
                     verdict.findings.push(BorrowDiagnostic { start: lo, end: hi, code, text: words(kind, must_handle), borrowed: None, kept: None });
                 }
             }
@@ -1533,7 +1533,7 @@ mod tests {
         let two = crate::must_ok(store.intern(N::ConstValue { ty: usize_ty, bits: 2 }), "intern two");
         let pair = crate::must_ok(store.intern(N::Array(good, two)), "intern pair");
         let mut needs = guard(Vec::new(), alloc);
-        with alloc = alloc {
+        {
             for key in [CAP_VEC, TOK] {
                 let adt = LinearAdt { mark: Mark::Linear, ..unmarked() };
                 let index = crate::must_ok(u32::try_from(s.nodes.len()), "nodes index fits u32");
@@ -1625,7 +1625,7 @@ mod tests {
         let union = crate::must_ok(store.intern(N::Union(arms)), "intern union");
         let fields = crate::must_ok(store.intern_list(&[either, tok]), "intern fields");
         let after = crate::must_ok(store.intern(N::Tuple(fields)), "intern after");
-        with alloc = alloc {
+        {
             let holds = Holds { fixed: HOLDS_LINEAR, ..Holds::default() };
             for (key, self_ty) in [(CAP_VEC, cap), (TOK, tok)] {
                 let index = crate::must_ok(u32::try_from(s.nodes.len()), "nodes index fits u32");
@@ -1673,7 +1673,7 @@ mod tests {
         let alloc = heap.alloc();
         let mut s = Summaries::new(alloc, false, 0, 0);
         let adt = LinearAdt { mark: Mark::Linear, ..unmarked() };
-        with alloc = alloc {
+        {
             s.index.push((TOK, 0));
             s.nodes.push(Node { key: TOK, adt, variants: Some((0, 0)), inert: false });
         }
@@ -1704,7 +1704,7 @@ mod tests {
             let stored = i != 10;
             let mut steps = 0;
             keys.0.clear();
-            with alloc = alloc {
+            {
                 crate::must_ok(adts_in(tys, ty, false, &mut stack.0, &mut keys.0, &mut steps), "gather stored ADTs");
             }
             assert_eq!(keys.0.contains(&TOK), stored);
@@ -1722,7 +1722,7 @@ mod tests {
         let tys = tc::PTys::flat(&nodes, &[]);
         let mut stack = guard(Vec::new(), alloc);
         let mut keys = guard(Vec::new(), alloc);
-        with alloc = alloc {
+        {
             for ty in [tc::PTy(1), tc::PTy(2)] {
                 let mut steps = 0;
                 let walk = adts_in(tys, ty, false, &mut stack.0, &mut keys.0, &mut steps);
@@ -1744,7 +1744,7 @@ mod tests {
         let alloc = heap.alloc();
         let mut s = Summaries::new(alloc, false, 0, 0);
         let adt = LinearAdt { holder: true, ..unmarked() };
-        with alloc = alloc {
+        {
             s.index.push((CAP_VEC, 0));
             s.nodes.push(Node { key: CAP_VEC, adt, variants: Some((0, 0)), inert: false });
         }

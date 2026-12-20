@@ -256,7 +256,7 @@ impl fmt::Debug for HoleDescription<'_> {
 
 impl fmt::Write for HoleDescription<'_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        with alloc = self.text.1 {
+        { let alloc = self.text.1;
             self.text.0.push_str(text);
         }
         Ok(())
@@ -1309,7 +1309,7 @@ pub fn explore_concrete_ub<'a, A: Allocator>(
     max_states: usize,
     alloc: Alloc<'a>,
 ) -> Option<ConcreteUbTrace<'a>> {
-    with alloc = alloc {
+    {
         explore(flow, max_states)
     }
 }
@@ -2873,7 +2873,7 @@ mod tests {
         assert_ne!(a.fingerprint(), b.fingerprint());
         let counting = blaze_own::testing::Counting::new(crate::test_alloc());
         let erased = blaze_own::Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut nodes = guard(Vec::new());
             let mut hashes = guard(BTreeMap::new());
             let causes = [ConflictCause::NONE; MAX_TRACKED_LOANS];
@@ -2983,7 +2983,7 @@ mod tests {
     fn soundness_hunter_250_random_flows_zero_soundness_holes() {
         let alloc = crate::test_alloc();
 
-        let summary = with alloc = alloc {
+        let summary = {
             run_soundness_hunter_suite(0x50u64.wrapping_mul(0x9e37_79b9_7f4a_7c15), 250)
         };
         assert_eq!(

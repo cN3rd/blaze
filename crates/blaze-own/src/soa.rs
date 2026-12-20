@@ -1572,7 +1572,7 @@ macro_rules! soa {
     // underlying allocator, whose invariant brand is carried by the generated table.
     (@with_alloc $brand:ident, $body:expr) => {{
         let erased = $crate::Erased::new($brand.alloc());
-        with alloc = erased.handle() { $body }
+        { let alloc = erased.handle(); $body }
     }};
     (
         $(#[$meta:meta])*
@@ -2879,7 +2879,7 @@ mod tests {
         assert_eq!(slab.base(), dangling_slab(FIELDS));
         assert_eq!(slab.col_ptr(FIELDS, 0).cast::<u8>().align_offset(align_of::<[u64; 0]>()), 0);
         assert_eq!(slab_layout(FIELDS, 4), None);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             // SAFETY: [u64; 0] is inhabited, needs no writes or drops, and every
             // operation uses the same allocator and schema.
             unsafe {
@@ -2937,7 +2937,7 @@ mod tests {
     fn cap_soa_resize_sort_and_retain_share_one_live_slab() {
         let counting = Counting::new(crate::testing::heap().alloc());
         let erased = crate::Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut rows = crate::cap::Soa::from_elem((2u8, 0u32), 2);
             rows.resize(5, (1, 0));
             rows.column_mut::<1>().copy_from_slice(&[0, 1, 2, 3, 4]);
@@ -3034,7 +3034,7 @@ mod tests {
                     }
                 }
                 owned.push((3, Marker, 5));
-                with alloc = arena.alloc() { rows.push((3, Marker, 5)); }
+                { let alloc = arena.alloc(); rows.push((3, Marker, 5)); }
             }
             crate::DropWith::drop_with(rows, arena);
         });
@@ -3113,7 +3113,7 @@ mod tests {
         let erased = crate::Erased::new(&inline);
         let arena = crate::Arena::of_frame(&erased);
         let mut entries = Entries::from_elem_in(Entry { big: 10, tag: 2, unit: () }, 5, &inline);
-        let mut active = with alloc = arena.alloc() { crate::cap::BitCol::from_elem(false, 5) };
+        let mut active = { let alloc = arena.alloc(); crate::cap::BitCol::from_elem(false, 5) };
 
         let updated: Result<usize, LenMismatch> = with_shared_len(entries.len(), |len| {
             let mut es = (&mut entries).bind_to(len)?;

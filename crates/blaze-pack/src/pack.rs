@@ -686,7 +686,7 @@ impl<'a, S: Sink> Builder<'a, S> {
         } else if room != 0 {
             self.out.room(room, false)?;
         }
-        with alloc = self.index.alloc {
+        { let alloc = self.index.alloc;
             self.index.paths.try_reserve(path.len()).map_err(PackRefused::Alloc)?;
             self.index.rows.try_reserve(1).map_err(PackRefused::Alloc)?;
         }
@@ -713,7 +713,7 @@ impl<'a, S: Sink> Builder<'a, S> {
             self.out.truncate(at);
             return Err(PackRefused::Form { why: "inconsistent sink length" });
         }
-        with alloc = self.index.alloc {
+        { let alloc = self.index.alloc;
             if let Err(error) = self.index.paths.try_extend_from_slice(path.as_bytes()) {
                 self.index.paths.truncate(paths_before);
                 self.out.truncate(at);
@@ -792,7 +792,7 @@ impl<'a, S: Sink> Builder<'a, S> {
         let paths = &self.index.paths;
         self.index.rows.sort_unstable_by_key(|row| path_bytes_at(paths, row.path_at, row.path_len));
         let alloc = self.index.alloc;
-        let tree_digest = with alloc = alloc {
+        let tree_digest = {
             let mut entries = cap::Vec::try_with_capacity(self.index.rows.len())
                 .map_err(PackRefused::Alloc)?;
             for row in self.index.rows.iter() {

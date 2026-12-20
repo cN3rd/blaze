@@ -180,7 +180,7 @@ mod with_sandbox {
         ) -> Result<LazyCallers, MakeError> {
             let graph = names.graph();
             let world = names.world();
-            with alloc = heap.alloc() {
+            { let alloc = heap.alloc();
                 let mut slots = heap_owner(Vec::try_with_capacity(list.len())
                     .map_err(|why| MakeError::Allocation("callers table", why))?, heap);
                 slots.0.extend_from_iter((0..list.len()).map(|_| bstd::sync::PublishOnce::new()));
@@ -201,7 +201,7 @@ mod with_sandbox {
         }
 
         fn keep_err(&self, words: &str) -> CallerError {
-            with alloc = self.heap.alloc() {
+            { let alloc = self.heap.alloc();
                 CallerError(heap_owner(String::from_str(words), self.heap))
             }
         }
@@ -441,8 +441,8 @@ mod with_sandbox {
             let mut crate_names = heap_owner(Vec::new(), self.heap);
             for (at, key, name, module) in entries {
                 procs.add_crate(key, name, "0.1.0", module);
-                with alloc = self.heap.alloc() { keys.0.push((at, key)); }
-                with alloc = self.heap.alloc() {
+                { let alloc = self.heap.alloc(); keys.0.push((at, key)); }
+                { let alloc = self.heap.alloc();
                     crate_names.0.push((key, heap_owner(String::from_str(name), self.heap)));
                 }
             }
@@ -489,7 +489,7 @@ mod with_sandbox {
         let mut keys = heap_owner(Vec::new(), side.heap);
         let mut crate_names = heap_owner(Vec::new(), side.heap);
         let mut register_name = |key, name: &str| -> Result<(), MakeError> {
-            with alloc = side.heap.alloc() {
+            { let alloc = side.heap.alloc();
                 let name = String::try_from_str(name).map_err(|why| MakeError::Allocation("crate name", why))?;
                 crate_names.0.try_push((key, heap_owner(name, side.heap)))
                     .map_err(|err| MakeError::Allocation("crate names", err.why))
@@ -514,7 +514,7 @@ mod with_sandbox {
                 let name = unit.name.as_str();
                 let version = unit.version.as_str();
                 let key = crate::macros::elided_crate_key(name, version);
-                let first = with alloc = alloc { registered.0.insert(key) };
+                let first = { registered.0.insert(key) };
                 if first {
                     if !procs.add_elided_crate(key, name, version) {
                         return Err(MakeError::Module {
@@ -524,7 +524,7 @@ mod with_sandbox {
                     }
                     register_name(key, name)?;
                 }
-                with alloc = alloc { keys.0.try_push((at, key)) }
+                ({ keys.0.try_push((at, key)) })
                     .map_err(|err| MakeError::Allocation("keys", err.why))?;
                 continue;
             }
@@ -555,9 +555,9 @@ mod with_sandbox {
             }
             procs.add_crate_from_store(&modules, key, &identity.package, &identity.version, module);
             if check_elision {
-                with alloc = alloc { registered.0.insert(key); }
+                { registered.0.insert(key); }
             }
-            with alloc = alloc { keys.0.try_push((at, key)) }
+            ({ keys.0.try_push((at, key)) })
                 .map_err(|err| MakeError::Allocation("keys", err.why))?;
             register_name(key, identity.package.as_str())?;
         }

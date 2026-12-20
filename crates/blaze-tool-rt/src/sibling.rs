@@ -261,7 +261,7 @@ pub fn candidate_paths<'a>(
             .any(|input| input.len() > 128 * 1024 || input.contains('\0'))
         || [binary_name, exe_suffix].iter().any(|part| part.contains(['/', '\\', ':', '\0']))
     {
-        return CandidatePaths { paths: with alloc = alloc { Scratch::new() } };
+        return CandidatePaths { paths: { Scratch::new() } };
     }
     let sep = if exe_suffix == ".exe" { '\\' } else { '/' };
     let beside = [binary_name];
@@ -295,7 +295,7 @@ pub fn candidate_paths<'a>(
         })
         .filter(|dir| !dir.is_empty())
         .map(|dir| (dir, beside.as_slice()));
-    with alloc = alloc {
+    {
         let mut paths: Scratch<'a, Guarded<'a, String>> = Scratch::with_capacity(2);
         for (dir, parts) in [local, home].into_iter().flatten() {
             let mut path = guard(String::new(), alloc);
@@ -387,7 +387,7 @@ pub fn render_missing_tool_fix_box<'a>(
         command: missing.tool.build_command(),
         code_lines: &[],
     }];
-    with alloc = alloc {
+    {
         fix_box(&mut rendered.0, &FixBox { title: "fix", options: &options }, caps);
     }
     rendered
@@ -436,7 +436,7 @@ pub fn resolve_external_with<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Guarded<'a, String>, CandidatePaths<'a>> {
     if !valid_subcommand(subcommand) {
-        return Err(CandidatePaths { paths: with alloc = alloc { Scratch::new() } });
+        return Err(CandidatePaths { paths: { Scratch::new() } });
     }
     let binary = format_scratch(alloc, format_args!("blaze-{subcommand}"));
     let mut candidates = candidate_paths(
@@ -482,7 +482,7 @@ pub fn normalize_tool_argv<'a, 'b>(
     let already_has_sub = tail
         .first()
         .is_some_and(|first| accepted_subs.contains(first));
-    with alloc = alloc {
+    {
         let prefix = if already_has_sub { 1 } else { 2 };
         let mut out = Scratch::with_capacity(tail.len().saturating_add(prefix));
         out.push("blaze");

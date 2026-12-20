@@ -504,7 +504,7 @@ impl<A: Allocator + Copy> VfsTxGate<A> {
                     }
                     MigrationPlan::NeedsSynthesizedMigration { prompt_spec, .. } => {
                         let erased = Erased::new(self.alloc);
-                        let prompt = with alloc = erased.handle() {
+                        let prompt = { let alloc = erased.handle();
                             build_migration_prompt_tab(
                                 &prompt_spec,
                                 &self.live_sample,
@@ -563,7 +563,7 @@ impl<A: Allocator + Copy> VfsTxGate<A> {
                 // A request survives suspension, but the driver's answer is only borrowed
                 // for this step. Allocate after checking the phase and before publication.
                 let erased = Erased::new(self.alloc);
-                let source = with alloc = erased.handle() { cap::String::try_from_str(source_rust) };
+                let source = { let alloc = erased.handle(); cap::String::try_from_str(source_rust) };
                 let source_rust = match source {
                     Ok(text) => text,
                     Err(why) => return Ok(Some(self.emit_abort_effect(StateError::Alloc(why))?)),

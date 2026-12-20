@@ -343,7 +343,7 @@ impl<T: SoaRow> Soa<T> {
 impl<'a, T: SoaRow> DropWith<Alloc<'a>> for Soa<T> {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 

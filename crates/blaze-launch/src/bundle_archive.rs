@@ -856,7 +856,7 @@ mod tests {
 
         // Appending into an unaligned non-empty buffer pads relative to archive start.
         let mut prefixed = buffer(alloc);
-        with alloc = alloc { prefixed.extend_from_slice(&[0xee, 0xff, 0x11]); }
+        { prefixed.extend_from_slice(&[0xee, 0xff, 0x11]); }
         encode_into(boot, &[], &mut (&mut *prefixed, alloc)).expect("encode after unaligned prefix");
         let sliced = BundleArchiveView::decode(&prefixed[3..]).expect("decode unaligned-prefix archive");
         assert_eq!(sliced.boot_image(), boot);
@@ -920,7 +920,7 @@ mod tests {
 
         // Tamper detection: flipping 1 bit inside the first native payload must fail BLAKE3 check.
         let mut tampered = buffer(alloc);
-        with alloc = alloc {
+        {
             tampered.reserve(wire.len());
             tampered.extend_from_slice(wire.as_slice());
         }
@@ -1031,7 +1031,7 @@ mod tests {
         );
         good[row + 76] += 1;
         let mut with_trailing = buffer(alloc);
-        with alloc = alloc {
+        {
             with_trailing.reserve(good.len() + 1);
             with_trailing.extend_from_slice(good.as_slice());
             with_trailing.push(0);
@@ -1042,7 +1042,7 @@ mod tests {
         );
 
         let mut bad_pad = buffer(alloc);
-        with alloc = alloc {
+        {
             bad_pad.reserve(good.len());
             bad_pad.extend_from_slice(good.as_slice());
         }

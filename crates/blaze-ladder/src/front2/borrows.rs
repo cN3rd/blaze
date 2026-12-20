@@ -1686,7 +1686,7 @@ pub fn gather_facts_planted<'n, 'a, S: NamesSource<'n>>(
     plant: FactsPlant,
     alloc: Alloc<'a>,
 ) -> BorrowFacts<'a> {
-    with alloc = alloc {
+    {
         gather_facts_in(r, owner, c, langs, plant)
     }
 }
@@ -2338,7 +2338,7 @@ fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Metho
     }
     let mut source = body.typeck.view(r.store.tys.view());
     super::check::configure_body(r, body.module, &mut source);
-    let projected = with alloc = scratch { tc::project_exec(&source, &done) };
+    let projected = { let alloc = scratch; tc::project_exec(&source, &done) };
     let Some(exec) = projected.map_err(|error| FactUnread::Table {
         item: Some(item), what: "a method's executable body", error,
     })? else {
@@ -2488,7 +2488,7 @@ fn shared_view<'n, S: NamesSource<'n>>(
     let mut store = super::tables::head::store_boxed(r.store.sized, r.store.pointers, frame, work);
     // Even a seed or lowering can evaluate a constant with a stalled
     // async witness. Such a nested gather must not enter this flight.
-    with alloc = store.method_views.active.get().1 { store.method_views.active.push(method.key); }
+    { let alloc = store.method_views.active.get().1; store.method_views.active.push(method.key); }
     let host: Option<&'n ViewSources<'n>> = r.store.sources.map(|inner| &*frame.alloc(ViewSources { inner, observed: core::cell::Cell::new(false) }));
     if let Some(host) = host { store.sources = Some(host); }
     store.prepared = r.store.prepared;
@@ -2618,7 +2618,7 @@ fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method
         None
     };
     if let Some(host) = host { r.store.sources = Some(host); }
-    with alloc = r.store.method_views.active.get().1 { r.store.method_views.active.push(key); }
+    { let alloc = r.store.method_views.active.get().1; r.store.method_views.active.push(key); }
     // A transitive edge can come from another worker's probe. Its local
     // signatures and member key origins do not travel with the summary.
     let result = r.with_callee_facts(|r| {
@@ -4155,7 +4155,7 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
     };
     let swap_list = |l: tc::List| -> Option<tc::List> {
         let items = tys.view().list(l).ok()?;
-        with alloc = alloc {
+        {
             let mut out = Covariant::new(Vec::new(), alloc);
             for (i, &it) in items.iter().enumerate() {
                 let sw = swap_one(it)?;
@@ -4626,7 +4626,7 @@ pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
         // This path also runs directly from body_reads, before publication.
         let mut source = body.typeck.view(tc::PTys::EMPTY);
         super::check::configure_body(r, body.module, &mut source);
-        let projected = with alloc = scratch { tc::project_exec(&source, done) };
+        let projected = { let alloc = scratch; tc::project_exec(&source, done) };
         let exec = match projected {
             Ok(Some(exec)) => exec,
             Ok(None) => return Decision::Nothing,
@@ -4823,7 +4823,7 @@ pub(super) fn call_arguments<'a>(
         let through = if ids.len() < names.len() {
             let mut written = Covariant::new(Set::new(), alloc);
             for label in specs.iter().filter_map(|spec| spec.label) {
-                with alloc = alloc { written.try_insert(label) }.map_err(|r| allocation(r.why))?;
+                ({ written.try_insert(label) }).map_err(|r| allocation(r.why))?;
             }
             let last = names.iter().rposition(|name| name.is_some_and(|n| written.contains(&n))).ok_or_else(bad)?;
             last.checked_add(1).ok_or_else(bad)?
@@ -4831,7 +4831,7 @@ pub(super) fn call_arguments<'a>(
             names.len()
         };
         let params = names.get(..through).ok_or_else(bad)?;
-        let plan = with alloc = alloc { tc::bind_named_call_args(params, specs) }
+        let plan = { tc::bind_named_call_args(params, specs) }
             .map_err(|error| match error {
                 tc::ArgBindingError::Alloc(cause) => allocation(cause),
                 tc::ArgBindingError::DuplicateLabel(_) | tc::ArgBindingError::UnknownLabel(_)
@@ -4840,14 +4840,14 @@ pub(super) fn call_arguments<'a>(
             })?;
         let mut plan = LinearGuard::new(plan, |p| p.drop_with(alloc));
         if ids.len() < names.len() {
-            with alloc = alloc { plan.param_to_source.try_resize(names.len(), usize::MAX) }.map_err(allocation)?;
+            ({ plan.param_to_source.try_resize(names.len(), usize::MAX) }).map_err(allocation)?;
             let defaults = head.param_defaults.as_slice().get(receiver..end).ok_or_else(bad)?;
             if plan.param_to_source.iter().zip(defaults).any(|(&source, &default)| source == usize::MAX && !default) {
                 return Err(bad());
             }
         }
         let binding = tc::CallArgBinding { call, plan: LinearGuard::dismiss(plan) };
-        with alloc = alloc { calls.report.bindings.try_push(binding) }.map_err(|r| {
+        ({ calls.report.bindings.try_push(binding) }).map_err(|r| {
             r.value.drop_with(alloc);
             allocation(r.why)
         })?;
@@ -5108,12 +5108,12 @@ fn file_flow<'a>(
         let endpoint = |origin| externals?.iter().find(|(o, _)| *o == origin).map(|&(_, end)| end);
         for m in record.moves.iter() {
             let (code, text) = move_words(m.kind);
-            with alloc = verdict.findings.get().1 { verdict.findings.push(BorrowDiagnostic { start: m.span.lo, end: m.span.hi, code, text, borrowed: None, kept: None }); }
+            { let alloc = verdict.findings.get().1; verdict.findings.push(BorrowDiagnostic { start: m.span.lo, end: m.span.hi, code, text, borrowed: None, kept: None }); }
         }
         // Keep the first placeholder for each origin, as the parameter list does.
         let mut by_origin = Covariant::new(Map::new(), alloc);
         if !of.is_nested(view) && !record.borrows.is_empty() {
-            with alloc = alloc {
+            {
                 for (i, p) in params.iter().enumerate() {
                     by_origin.entry(p.origin).or_insert(i);
                 }
@@ -5179,7 +5179,7 @@ fn file_flow<'a>(
                 Some(blaze_flow::Kept::Signature { .. }) => KeptAt::Signature,
                 Some(blaze_flow::Kept::Unfound) | None => KeptAt::Unfound,
             });
-            with alloc = verdict.findings.get().1 { verdict.findings.push(BorrowDiagnostic { start: span.lo, end: span.hi, code, text, borrowed, kept }); }
+            { let alloc = verdict.findings.get().1; verdict.findings.push(BorrowDiagnostic { start: span.lo, end: span.hi, code, text, borrowed, kept }); }
         }
     }
     if verdict.refused.is_some() {
@@ -5360,7 +5360,7 @@ fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
     let result = super::check::with_round_scratch(&mut slot, |scratch| {
         let mut interiors = AsyncInteriors::new_in(done, scratch);
         let mut rows = Covariant::new(Vec::new(), scratch);
-        let checked = with alloc = scratch { borrows_of(r, body, done, &mut rows, &mut interiors, inspection, plant) };
+        let checked = { let alloc = scratch; borrows_of(r, body, done, &mut rows, &mut interiors, inspection, plant) };
         let decision = if done.stalled.is_empty() || !done.diags.is_empty() {
             Decision::Nothing
         } else if let Some(exec) = tc::CheckedExecBody::from_published(&body.typeck.view(tc::PTys::EMPTY), done) {
@@ -5374,7 +5374,7 @@ fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
         let mut verdict = BorrowVerdict::new_in(alloc);
         verdict.refused = checked.refused;
         verdict.within = checked.within;
-        with alloc = alloc {
+        {
             verdict.findings.extend_from_slice(&checked.findings);
             reads.extend_from_slice(&rows);
         }
@@ -5457,7 +5457,7 @@ mod region_record_tests {
         let a = crate::must_ok(tys.intern(PNode::Bool), "intern fixture type");
         let b = crate::must_ok(tys.intern(PNode::Char), "intern fixture type");
         let mut walk = super::TypeWalk::new(alloc);
-        with alloc = alloc {
+        {
             walk.push(a);
             walk.push(b);
             assert!(!walk.visit(tys.view(), Some(0), |_| unreachable!()));
@@ -8697,7 +8697,7 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
         let verdict = world.check_then(crate::must_some(inferred, "private view caller"), super::Stalls::Decide, alloc, |r, lowered, done| {
             let callee = crate::must_some(done.callees.column::<1>().first(), "relay").0;
             let mut views = super::Covariant::new(super::Vec::new(), alloc);
-            with alloc = alloc {
+            {
                 crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee], &mut views), "receiver view");
             }
             let &(key, param, view) = crate::must_some(views.as_slice().first(), "partial receiver view");
@@ -8745,7 +8745,7 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
                 let callee = done.callees.column::<1>()[0];
                 let expected = crate::must_some(r.store.fns.get(&callee), "callee head").param_views[0];
                 let mut views = super::Covariant::new(super::Vec::new(), alloc);
-                with alloc = alloc { crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee.0], &mut views), "gather callee parameter views"); }
+                { crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee.0], &mut views), "gather callee parameter views"); }
                 assert_eq!(views.as_slice(), &[(callee.0, expected.0, expected.1)]);
                 assert!(r.store.reads.get(callee).is_none());
                 callers += 1;
@@ -8761,7 +8761,7 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
             assert_eq!(expected.len(), 1);
             for _ in 0..20 {
                 let mut views = super::Covariant::new(super::Vec::new(), alloc);
-                with alloc = alloc { crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &items, &mut views), "gather callee parameter views"); }
+                { crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &items, &mut views), "gather callee parameter views"); }
                 assert_eq!(views.as_slice(), expected.as_slice());
             }
         });
@@ -9102,7 +9102,7 @@ mod opaque_output_free_regions_tests {
 
     impl core::fmt::Write for ShowBuffer<'_, '_> {
         fn write_str(&mut self, text: &str) -> core::fmt::Result {
-            with alloc = self.1 {
+            { let alloc = self.1;
                 self.0.push_str(text);
             }
             Ok(())

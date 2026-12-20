@@ -316,7 +316,7 @@ impl<A: Allocator + Copy> ZstdDecoder<A> {
             self.dict_work.truncate(dict_len);
         }
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             decompress_into_core(
                 &mut self.state,
                 &mut self.lit_buf,
@@ -340,7 +340,7 @@ impl<A: Allocator + Copy> ZstdDecoder<A> {
         skip_checksum: bool,
     ) -> Result<(), ZstdError> {
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             decompress_into_core(&mut self.state, &mut self.lit_buf, input, limits, out, skip_checksum, &[])
         }
     }

@@ -203,7 +203,7 @@ impl<'a> SmallTys<'a> {
         } else if len > crate::fold::MAX_WALK {
             Err(SolveError::Limit(crate::error::Limit::Walk))
         } else {
-            with alloc = alloc {
+            {
                 let items = CapVec::try_from_elem(Ty::NONE, len).map_err(SolveError::Allocation)?;
                 Ok(SmallTys::Heap(guard(items, alloc)))
             }
@@ -267,7 +267,7 @@ pub struct Cx<'c, 'a, T: Tys, F: Facts> {
 
 impl<'c, 'a, T: Tys, F: Facts> Cx<'c, 'a, T, F> {
     pub(crate) fn push_candidate(&self, out: &mut CapVec<Cand>, candidate: Cand) -> Result<(), SolveError> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             out.try_push(candidate).map_err(|e| SolveError::Allocation(e.why))
         }
     }
@@ -543,7 +543,7 @@ impl<'c, 'a, T: Tys, F: Facts> Cx<'c, 'a, T, F> {
 
     /// [`Cx::add_from`] under `bound` higher-ranked bound variables (`for<'a, ..>`).
     pub fn add_bound_from(&mut self, source: GoalSource, pred: Pred, bound: u32, reach: Reach) -> Result<(), SolveError> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.added.try_push(Added { source, pred, bound, via_only: false, reach }).map_err(|e| SolveError::Allocation(e.why))
         }
     }
@@ -559,7 +559,7 @@ impl<'c, 'a, T: Tys, F: Facts> Cx<'c, 'a, T, F> {
     /// `TraitGoalProvenVia`).
     pub fn add_via(&mut self, pred: Pred) -> Result<(), SolveError> {
         let reach = Reach::Nth(crate::error::row(self.added.len())?);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.added.try_push(Added { source: GoalSource::Misc, pred, bound: 0, via_only: true, reach }).map_err(|e| SolveError::Allocation(e.why))
         }
     }
@@ -762,13 +762,13 @@ pub fn filter_specialized_impls(
     let storage = m.resps.scratch.alloc;
     let mut maximal = guard(CapVec::<(usize, Def)>::new(), storage);
     let mut keep = guard(CapVec::<bool>::new(), storage);
-    with alloc = storage {
+    { let alloc = storage;
         keep.0.try_reserve(cands.len()).map_err(SolveError::Allocation)?;
         maximal.0.try_reserve(cands.len()).map_err(SolveError::Allocation)?;
     }
     for (i, row) in cands.iter().enumerate() {
         let Source::Impl(a) = row.cand.source else {
-            with alloc = storage { keep.0.push(true); }
+            { let alloc = storage; keep.0.push(true); }
             continue;
         };
         let mut retain = true;
@@ -797,9 +797,9 @@ pub fn filter_specialized_impls(
             }
             j += 1;
         }
-        with alloc = storage { keep.0.push(retain); }
+        { let alloc = storage; keep.0.push(retain); }
         if retain {
-            with alloc = storage { maximal.0.push((i, a)); }
+            { let alloc = storage; maximal.0.push((i, a)); }
         }
     }
     let mut flags = keep.0.iter();
@@ -955,7 +955,7 @@ mod tests {
         let mut rows = guard(CapVec::new(), alloc);
         let row = |id| Done { cand: Cand::new(Source::Impl(Def(id)), Rule::Certain(Certainty::Yes)), resp };
         for id in 0..64 {
-            with alloc = alloc { rows.0.push(row(id)); }
+            { rows.0.push(row(id)); }
         }
         let mut queries = 0;
         filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::NotAllowed, &mut rows.0, &mut |a, b| {
@@ -966,7 +966,7 @@ mod tests {
         assert_eq!(rows.0.len(), 1);
         assert_eq!(rows.0[0].cand.source, Source::Impl(Def(63)));
 
-        with alloc = alloc { rows.0.push(row(64)); }
+        { rows.0.push(row(64)); }
         filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::Allowed, &mut rows.0, &mut |_, _| {
             Ok(true)
         })?;

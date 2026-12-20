@@ -519,7 +519,7 @@ impl<'a> KernelEnv<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> Self {
         let mut levels = guard(Vec::new(), alloc);
         let mut level_intern = ABTreeMap::new_in(alloc);
-        with alloc = alloc {
+        {
             levels.get_mut().push((Level::Zero, false));
         }
         let zero_level = LevelId(0);
@@ -592,7 +592,7 @@ impl<'a> KernelEnv<'a> {
             return id;
         }
         let start = self.name_text.len();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.name_text.get_mut().push_str(name);
             self.name_ranges.get_mut().push(start..self.name_text.len());
             let key = InternedName(Guarded::from_str(name));
@@ -652,7 +652,7 @@ impl<'a> KernelEnv<'a> {
             Level::Max(a, b) => self.is_level_nonzero(a) || self.is_level_nonzero(b),
             Level::IMax(_, b) => self.is_level_nonzero(b),
         };
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.levels.get_mut().push((lvl, nonzero));
         }
         self.level_intern.insert(lvl, id);
@@ -738,7 +738,7 @@ impl<'a> KernelEnv<'a> {
         subst: Option<(&[NameId], &[LevelId])>,
     ) -> Result<LevelId, KernelError> {
         let mut touched = guard(Vec::new(), self.alloc);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.level_memo.get_mut().resize(self.levels.len(), None);
         }
         let result = self.transform_level_rec(l, depth, subst, touched.get_mut());
@@ -812,7 +812,7 @@ impl<'a> KernelEnv<'a> {
         if idx(value.0) >= self.levels.len() {
             return Err(KernelError::DepthExceeded);
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             touched.push(l);
         }
         *self.level_memo.get_mut().get_mut(idx(l.0)).ok_or(KernelError::DepthExceeded)? = Some((value, peak - depth));
@@ -956,7 +956,7 @@ impl<'a> KernelEnv<'a> {
             return Err(KernelError::DepthExceeded);
         }
         if i >= memo.len() {
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 memo.resize(i + 1, None);
             }
         }
@@ -1190,7 +1190,7 @@ impl<'a> KernelEnv<'a> {
                 if let Some(&r) = self.level_list_intern_1.get(&l0) {
                     return Some(r);
                 }
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.level_lists.get_mut().push(l0);
                 }
                 let r = LevelRange { start, len: 1 };
@@ -1201,7 +1201,7 @@ impl<'a> KernelEnv<'a> {
                 if let Some(&r) = self.level_list_intern_2.get(&(l0, l1)) {
                     return Some(r);
                 }
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.level_lists.get_mut().push(l0);
                     self.level_lists.get_mut().push(l1);
                 }
@@ -1214,7 +1214,7 @@ impl<'a> KernelEnv<'a> {
                     let Ok(start) = len32(pos) else { return None };
                     return Some(LevelRange { start, len });
                 }
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.level_lists.get_mut().extend_from_slice(lvls);
                 }
                 Some(LevelRange { start, len })
@@ -1229,7 +1229,7 @@ impl<'a> KernelEnv<'a> {
         let start = kernel_index(self.name_lists.len())?;
         let len = kernel_index(names.len())?;
         start.checked_add(len).ok_or(KernelError::DepthExceeded)?;
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.name_lists.get_mut().extend_from_slice(names);
         }
         Ok(NameRange { start, len })
@@ -1242,7 +1242,7 @@ impl<'a> KernelEnv<'a> {
         let start = kernel_index(self.rec_rules.len())?;
         let len = kernel_index(rules.len())?;
         start.checked_add(len).ok_or(KernelError::DepthExceeded)?;
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.rec_rules.get_mut().extend_from_slice(rules);
         }
         Ok(RuleRange { start, len })
@@ -1271,7 +1271,7 @@ impl<'a> KernelEnv<'a> {
         if !valid || id.0 == u32::MAX {
             return ExprId(u32::MAX);
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.exprs.get_mut().push(e);
         }
         self.expr_intern.insert(e, id);
@@ -1563,7 +1563,7 @@ impl<'a> KernelEnv<'a> {
                 if levels.len > budget.fuel {
                     return Err(KernelError::FuelExhausted);
                 }
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     let mut new_lvls = guard(Vec::with_capacity(idx(levels.len).min(1024)), alloc);
                     let mut changed = false;
                     for i in 0..levels.len {
@@ -1627,7 +1627,7 @@ impl<'a> KernelEnv<'a> {
             budget.tick(depth)?;
             return self.checked_expr(expr);
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let params = guard(Vec::from_slice(self.name_slice(param_range)), alloc);
             let args = guard(Vec::from_slice(levels), alloc);
             self.instantiate_levels_rec(expr, params.as_slice(), args.as_slice(), depth, budget)
@@ -1755,7 +1755,7 @@ impl<'a> KernelEnv<'a> {
 
     /// Unpack an application spine `(((head a_0) a_1) ... a_{n-1})` into `(head, [a_0, ..., a_{n-1}])`.
     pub(crate) fn unpack_app_spine(&self, mut e: ExprId) -> (ExprId, Guarded<'a, Vec<ExprId>>) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut rev_args = guard(Vec::new(), alloc);
             while let Expr::App(f, a) = self.expr(e) {
                 rev_args.get_mut().push(a);
@@ -2731,7 +2731,7 @@ impl<'a> KernelEnv<'a> {
         {
             return Err(invalid);
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut universes = guard(Vec::new(), alloc);
             for &level in levels {
                 universes.get_mut().push(self.mk_level_param(level));
@@ -3043,7 +3043,7 @@ impl<'a> KernelEnv<'a> {
         level_params: &[NameId],
         budget: &mut Budget,
     ) -> Result<(), KernelError> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut params = guard(Vec::new(), alloc);
             for _ in 0..num_params {
                 let (param, rest) = self.open_pi(ind_ty, ind, budget)?;
@@ -3133,7 +3133,7 @@ impl<'a> KernelEnv<'a> {
                 let _sort = self.infer_sort_impl(ty, false, 0, &mut budget)?;
                 let lp_range = self.push_name_range(level_params)?;
                 self.decls.insert(name, StoredDecl::Axiom { level_params: lp_range, ty });
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.decl_order.get_mut().push(name);
                 }
                 Ok(())
@@ -3162,7 +3162,7 @@ impl<'a> KernelEnv<'a> {
                     name,
                     StoredDecl::Def { level_params: lp_range, ty, value, is_theorem, height },
                 );
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.decl_order.get_mut().push(name);
                 }
                 Ok(())
@@ -3193,7 +3193,7 @@ impl<'a> KernelEnv<'a> {
                         ctors: ctors_range,
                     },
                 );
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.decl_order.get_mut().push(name);
                 }
                 Ok(())
@@ -3230,7 +3230,7 @@ impl<'a> KernelEnv<'a> {
                         ty,
                     },
                 );
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.decl_order.get_mut().push(name);
                 }
                 Ok(())
@@ -3272,7 +3272,7 @@ impl<'a> KernelEnv<'a> {
                     },
                 );
 
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.decl_order.get_mut().push(name);
                 }
                 Ok(())
@@ -3294,7 +3294,7 @@ impl<'a> KernelEnv<'a> {
                 }
                 let lp_range = self.push_name_range(level_params)?;
                 self.decls.insert(name, StoredDecl::Quot { level_params: lp_range, ty });
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.decl_order.get_mut().push(name);
                 }
                 Ok(())
@@ -3584,7 +3584,7 @@ impl<'a> KernelEnv<'a> {
         name: NameId,
         allowed_axioms: &[&str],
     ) -> Result<VerifiedTheorem<'a>, KernelError> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let Some(&decl) = self.decls.get(&name) else {
                 return Err(KernelError::UnknownConst(name));
             };
@@ -3856,13 +3856,13 @@ impl<'a> KernelEnv<'a> {
                         let name = lookup_export_name(&exp_names, nidx, line_no)?;
                         let ty = lookup_export_expr(&exp_exprs, ty_idx, line_no)?;
                         ctors.get_mut().clear();
-                        with alloc = self.alloc {
+                        { let alloc = self.alloc;
                             for _ in 0..num_ctors {
                                 let cidx = parse_u32_tok(&mut tokens, line_no)?;
                                 ctors.get_mut().push(lookup_export_name(&exp_names, cidx, line_no)?);
                             }
                         }
-                        let level_params = with alloc = self.alloc {
+                        let level_params = { let alloc = self.alloc;
                             parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no)?
                         };
                         self.check_decl(Decl::Inductive {
@@ -3884,7 +3884,7 @@ impl<'a> KernelEnv<'a> {
                         let name = lookup_export_name(&exp_names, nidx, line_no)?;
                         let ind_name = lookup_export_name(&exp_names, ind_nidx, line_no)?;
                         let ty = lookup_export_expr(&exp_exprs, ty_idx, line_no)?;
-                        let level_params = with alloc = self.alloc {
+                        let level_params = { let alloc = self.alloc;
                             parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no)?
                         };
                         self.check_decl(Decl::Ctor {
@@ -3911,7 +3911,7 @@ impl<'a> KernelEnv<'a> {
                         let ind_name = lookup_export_name(&exp_names, ind_nidx, line_no)?;
                         let ty = lookup_export_expr(&exp_exprs, ty_idx, line_no)?;
                         rules.get_mut().clear();
-                        with alloc = self.alloc {
+                        { let alloc = self.alloc;
                             for _ in 0..num_rules {
                                 let ctor_nidx = parse_u32_tok(&mut tokens, line_no)?;
                                 let nfields = parse_u32_tok(&mut tokens, line_no)?;
@@ -3921,7 +3921,7 @@ impl<'a> KernelEnv<'a> {
                                 rules.get_mut().push(RecRule { ctor_name, nfields, rhs });
                             }
                         }
-                        let level_params = with alloc = self.alloc {
+                        let level_params = { let alloc = self.alloc;
                             parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no)?
                         };
                         self.check_decl(Decl::Recursor {
@@ -3942,7 +3942,7 @@ impl<'a> KernelEnv<'a> {
                         let eidx = parse_u32_tok(&mut tokens, line_no)?;
                         let name = lookup_export_name(&exp_names, nidx, line_no)?;
                         let ty = lookup_export_expr(&exp_exprs, eidx, line_no)?;
-                        let level_params = with alloc = self.alloc {
+                        let level_params = { let alloc = self.alloc;
                             parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no)?
                         };
                         self.check_decl(Decl::Axiom { name, level_params, ty })?;
@@ -3964,7 +3964,7 @@ impl<'a> KernelEnv<'a> {
                                 let _height = parse_u32_tok(&mut tokens, line_no)?;
                             }
                         }
-                        let level_params = with alloc = self.alloc {
+                        let level_params = { let alloc = self.alloc;
                             parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no)?
                         };
                         self.check_decl(Decl::Def {
@@ -3983,7 +3983,7 @@ impl<'a> KernelEnv<'a> {
                         let name = lookup_export_name(&exp_names, nidx, line_no)?;
                         let ty = lookup_export_expr(&exp_exprs, ty_idx, line_no)?;
                         let value = lookup_export_expr(&exp_exprs, val_idx, line_no)?;
-                        let level_params = with alloc = self.alloc {
+                        let level_params = { let alloc = self.alloc;
                             parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no)?
                         };
                         self.check_decl(Decl::Def {
@@ -4000,7 +4000,7 @@ impl<'a> KernelEnv<'a> {
                         let ty_idx = parse_u32_tok(&mut tokens, line_no)?;
                         let name = lookup_export_name(&exp_names, nidx, line_no)?;
                         let ty = lookup_export_expr(&exp_exprs, ty_idx, line_no)?;
-                        let level_params = with alloc = self.alloc {
+                        let level_params = { let alloc = self.alloc;
                             parse_export_name_list(params.get_mut(), &mut tokens, &exp_names, line_no)?
                         };
                         self.check_decl(Decl::Quot { name, level_params, ty })?;
@@ -4126,7 +4126,7 @@ impl<'a> KernelEnv<'a> {
                     "#EC" => {
                         let nidx = parse_u32_tok(&mut tokens, line_no)?;
                         let name = lookup_export_name(&exp_names, nidx, line_no)?;
-                        let lvls = with alloc = self.alloc {
+                        let lvls = { let alloc = self.alloc;
                             let mut lvls = guard(Vec::new(), alloc);
                             for tok in &mut tokens {
                                 let uidx = parse_export_uint::<u32>(tok, line_no)?;
@@ -4203,7 +4203,7 @@ impl<'a> KernelEnv<'a> {
                     }
                     "#ELS" => {
                         let invalid = |kind| KernelError::ExportParseError { line: line_no, kind };
-                        let bytes = with alloc = self.alloc {
+                        let bytes = { let alloc = self.alloc;
                             let mut bytes = guard(Vec::new(), alloc);
                             for hex_tok in &mut tokens {
                                 // from_str_radix accepts a leading plus, but #ELS requires two digits.
@@ -4283,7 +4283,7 @@ impl<'a> KernelEnv<'a> {
     /// A fresh `KernelEnv::new_in(alloc)` loading the returned certificate via `load_export` and
     /// calling `verify_theorem` will independently re-check the theorem and all its dependencies.
     pub fn export_theorem_cert(&self, theorem_name: NameId) -> Result<Guarded<'a, String>, KernelError> {
-        let needed = with alloc = self.alloc {
+        let needed = { let alloc = self.alloc;
             self.dependencies(theorem_name, true, |_| Ok(()))?
         };
         // ProofCertificate owns this buffer directly across the crate boundary.
@@ -4297,7 +4297,7 @@ impl<'a> KernelEnv<'a> {
     }
 
     fn join_name_str(&mut self, parent: NameId, seg: &str) -> NameId {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             if parent.0 == 0 {
                 return self.intern_name(seg);
             }
@@ -4332,7 +4332,7 @@ struct ExportWriter<'env, 'a> {
 impl<'env, 'a> ExportWriter<'env, 'a> {
     fn new(env: &'env KernelEnv<'a>) -> Self {
         let alloc = env.alloc;
-        let out = with alloc = env.alloc { Guarded::from_str("3.0.0\n") };
+        let out = { let alloc = env.alloc; Guarded::from_str("3.0.0\n") };
 
         let mut name_ids = ABTreeMap::new_in(alloc);
         name_ids.insert("", 0);
@@ -4357,13 +4357,13 @@ impl<'env, 'a> ExportWriter<'env, 'a> {
     }
 
     fn push_str(&mut self, text: &str) {
-        with alloc = self.env.alloc {
+        { let alloc = self.env.alloc;
             self.out.get_mut().push_str(text);
         }
     }
 
     fn push(&mut self, ch: char) {
-        with alloc = self.env.alloc {
+        { let alloc = self.env.alloc;
             self.out.get_mut().push(ch);
         }
     }
@@ -4379,7 +4379,7 @@ impl<'env, 'a> ExportWriter<'env, 'a> {
     fn emit_name_str(&mut self, mut name: &'env str) -> u32 {
         // A single certificate token can contain arbitrarily many dots.
         // Walk back to a cached prefix without recursing on the native stack.
-        with alloc = self.env.alloc {
+        { let alloc = self.env.alloc;
             let mut pending = guard(Vec::new(), alloc);
             let mut parent_id = loop {
                 if let Some(&id) = self.name_ids.get(name) {
@@ -4486,7 +4486,7 @@ impl<'env, 'a> ExportWriter<'env, 'a> {
     }
 
     fn emit_expr(&mut self, root: ExprId) -> Result<u32, KernelError> {
-        with alloc = self.env.alloc {
+        { let alloc = self.env.alloc;
             if let Some(&id) = self.expr_ids.get(&root) {
                 return Ok(id);
             }
@@ -4657,7 +4657,7 @@ impl<'env, 'a> ExportWriter<'env, 'a> {
     }
 
     fn emit_name_list(&mut self, range: NameRange) -> Result<Guarded<'a, Vec<u32>>, KernelError> {
-        with alloc = self.env.alloc {
+        { let alloc = self.env.alloc;
             let mut ids = guard(Vec::with_capacity(idx(range.len).min(1024)), alloc);
             for &n in self.env.name_slice(range) {
                 ids.get_mut().push(self.emit_name(n)?);
@@ -4674,7 +4674,7 @@ impl<'env, 'a> ExportWriter<'env, 'a> {
     }
 
     fn emit_decl(&mut self, name: NameId) -> Result<(), KernelError> {
-        with alloc = self.env.alloc {
+        { let alloc = self.env.alloc;
             let Some(&decl) = self.env.decls.get(&name) else {
                 return Err(KernelError::UnknownConst(name));
             };
@@ -4819,7 +4819,7 @@ impl<'env, 'a> ExportWriter<'env, 'a> {
     }
 
     fn push_u64(&mut self, num: u64) {
-        with alloc = self.env.alloc {
+        { let alloc = self.env.alloc;
             format_into(self.out.get_mut(), format_args!("{num}"));
         }
     }

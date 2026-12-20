@@ -291,7 +291,7 @@ impl<'a> DropWith<Alloc<'a>> for Buffers {
 /// search graph answers.
 fn step_auto<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<Step, Stop> {
     let mut buffers = core::mem::replace(&mut cx.scratch.structural, guard(Buffers::new(), cx.alloc));
-    let res = with alloc = buffers.1 { step_auto_in(cx, cand, &mut buffers.0) };
+    let res = { let alloc = buffers.1; step_auto_in(cx, cand, &mut buffers.0) };
     cx.scratch.structural = buffers;
     res
 }
@@ -470,7 +470,7 @@ fn step_wf<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Result<S
         return Ok(Step::Done(Certainty::Ambiguous));
     }
     let mut buffers = core::mem::replace(&mut cx.scratch.structural, guard(Buffers::new(), cx.alloc));
-    let res = with alloc = buffers.1 { step_wf_in(cx, t, k, &mut buffers.0) };
+    let res = { let alloc = buffers.1; step_wf_in(cx, t, k, &mut buffers.0) };
     cx.scratch.structural = buffers;
     res
 }

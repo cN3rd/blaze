@@ -3081,7 +3081,7 @@ pub fn render_usage(out: &mut impl fmt::Write) -> fmt::Result {
 /// `blaze-shell` completions.
 pub fn to_cli_spec_in<'a>(subcommand: Option<&str>, alloc: Alloc<'a>) -> CliSpec<'a> {
     let mut cli = CliSpec::empty_in(BLAZE_APP.name, SpecSource::Manual, alloc);
-    with alloc = alloc {
+    {
         let active = if let Some(sub) = subcommand {
             cli.command.push(' ');
             if let Some(entry) = find_subcommand(sub) {

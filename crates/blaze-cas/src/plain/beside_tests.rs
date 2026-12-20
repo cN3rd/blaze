@@ -93,7 +93,7 @@ fn history(beside: bool, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
 #[test]
 fn an_index_beside_its_owner_keeps_what_was_put_with_it() {
     let root = test_root();
-    with alloc = Alloc::of(&root) {
+    { let alloc = Alloc::of(&root);
         let problems = must_ok(history(true, &root), "the history runs");
         assert!(problems.is_empty(), "{:?}", problems.as_slice());
         std::println!("beside: the owner and its {} records kept through the sweep", BESIDE.len());
@@ -106,7 +106,7 @@ fn an_index_beside_its_owner_keeps_what_was_put_with_it() {
 #[test]
 fn a_root_without_the_index_beside_loses_what_was_put_with_it() {
     let root = test_root();
-    with alloc = Alloc::of(&root) {
+    { let alloc = Alloc::of(&root);
         let problems = must_ok(history(false, &root), "the history runs");
         assert!(problems.iter().any(|it| it.contains("read back after the sweep")), "the missing index beside was not caught: {:?}", problems.as_slice());
         std::println!("beside control: no index beside named: {}", problems[0]);

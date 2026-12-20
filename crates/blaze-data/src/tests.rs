@@ -166,7 +166,7 @@ struct Run {
 
 impl Drop for Run {
     fn drop(&mut self) {
-        with alloc = heap() {
+        { let alloc = heap();
             replace_linear(&mut self.ids, cap::Vec::new()).free();
         }
     }
@@ -182,7 +182,7 @@ impl FromValue<Heap> for Run {
                 if !field.is_null() {
                     field.each(|item| {
                         let id = item.get::<String<Heap>>()?;
-                        with alloc = heap() { ids.push(id); }
+                        { let alloc = heap(); ids.push(id); }
                         Ok::<(), ShapeError<Heap>>(())
                     })?;
                 }
@@ -386,7 +386,7 @@ fn length_first_paths_follow_the_open_maps() {
         .entry("a", Value::array_from([child], heap()))
         .build();
     let mut walk = crate::Walk::new_in(&doc, crate::Order::LengthFirst, heap());
-    with alloc = heap() {
+    { let alloc = heap();
         let mut paths = cap::Vec::new();
         while let Some(visit) = walk.next() {
             if let crate::Visit::Leaf(_) = visit {
@@ -539,7 +539,7 @@ fn map_agrees(tape: &Tape, plant: impl Planted<DataPlant>) -> Result<(), Broken<
     let mut map = Map::new_in(heap());
     let mut model = keys.map(|key| (key, None::<u64>));
     model.sort_unstable();
-    with alloc = heap() {
+    { let alloc = heap();
         let mut first_seen = LinearGuard::new(cap::Vec::<&str>::new(), |v| v.drop_with(heap()));
         let ops = tape.vec(0..=24, "ops", |t| (t.coin("remove"), *t.one_of(&keys, "key"), t.range(0..100, "n")));
         for (remove, key, n) in ops {

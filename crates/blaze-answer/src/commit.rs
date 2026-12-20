@@ -99,7 +99,7 @@ impl<'m> Effects<'m> {
     fn push_segment(&mut self, kind: SegmentKind, #[blaze::consumes] bytes: Vec<u8>) {
         let buffers = &mut *self.buffers;
         let alloc = buffers.alloc;
-        with alloc = alloc {
+        {
             // Own the bytes locally until neither table can fail to grow.
             let segment = bytes;
             let at = SegmentRef::of(kind, &segment);
@@ -115,7 +115,7 @@ impl<'m> Effects<'m> {
         // of the order in which its tasks completed.
         buffers.records.sort_unstable_by_key(|&(name, record)| (name.kind, record, name.subject));
         let alloc = buffers.alloc;
-        with alloc = alloc {
+        {
             buffers.writes.reserve(1);
             let bytes = encode_root(self.serial, tree, &self.lines, summary, &buffers.segments);
             buffers.writes.push(Write::Root { bytes });
@@ -260,7 +260,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
     /// the last answer's stand.
     pub fn owe_cells(&mut self, cells: &[(CellNo, Serial)]) -> Result<(), AnswerError> {
         let alloc = self.buffers.alloc;
-        with alloc = alloc {
+        {
             let mut sorted = Vec::with_capacity(cells.len().min(4096));
             for (i, (cell, at)) in cells.iter().enumerate() {
                 if cell.0 >= self.cells() {
@@ -312,7 +312,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             return Err(AnswerError::Cap { what: "task ids", cap: u64::from(MAX_TASKS) });
         }
         let task = TaskId(self.tasks());
-        with alloc = self.buffers.alloc { self.buffers.dict.push_task(name); }
+        { let alloc = self.buffers.alloc; self.buffers.dict.push_task(name); }
         self.new_tasks.insert(name, task);
         Ok(task)
     }
@@ -327,7 +327,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             return Err(AnswerError::Cap { what: "cell numbers", cap: u64::from(MAX_CELLS) });
         }
         let no = CellNo(self.cells());
-        with alloc = self.buffers.alloc { self.buffers.dict.push_cell(definer, cell); }
+        { let alloc = self.buffers.alloc; self.buffers.dict.push_cell(definer, cell); }
         self.new_cells.insert((definer, cell.0), no);
         Ok(no)
     }
@@ -397,7 +397,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             }
         }
         let alloc = self.buffers.alloc;
-        with alloc = alloc {
+        {
             let mut sorted = Vec::from_slice(defines);
             sorted.sort_unstable_by_key(|(cell, _)| *cell);
             let mut previous = None;
@@ -470,7 +470,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
                 self.moves(task, cell, CellDigest::ABSENT);
             }
         }
-        with alloc = self.buffers.alloc {
+        { let alloc = self.buffers.alloc;
             self.buffers.rows.tomb(task);
             self.index(task, Some(old), None);
         }
@@ -494,7 +494,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             return Ok(());
         }
         let alloc = self.buffers.alloc;
-        with alloc = alloc {
+        {
             let was = Self::distinct(old.into_iter().flat_map(|row| {
                 // A zero-width list stores one base even for 2^24 - 1 reads.
                 // Only one copy participates in the reverse index.
@@ -550,7 +550,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
         let serial = self.serial;
         let mut effects = Effects::new(serial, *lines, alloc);
         swap_linear(&mut effects.buffers.records, &mut self.buffers.records);
-        with alloc = alloc {
+        {
             let buffers = &mut *self.buffers;
             for (kind, entries) in [(SegmentKind::Run, &mut buffers.entries), (SegmentKind::Plans, &mut buffers.plans), (SegmentKind::Findings, &mut buffers.findings)] {
                 let run = encode_run(kind, entries, RunSums::Request, self.plant, serial)?;
@@ -592,7 +592,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
         }
         let refs = &mut effects.buffers.segments;
         let replaced = refs.iter().filter(|one| one.kind.is_whole()).fold(0u16, |mask, one| mask | (1 << one.kind.as_u8()));
-        with alloc = alloc {
+        {
             refs.reserve(self.last.segments().len().min(MAX_SEGMENTS));
             refs.extend_from_iter(self.last.segments().iter().filter(|one| replaced & (1 << one.kind.as_u8()) == 0).copied());
         }
@@ -615,7 +615,7 @@ pub fn compact<'m>(last: &AnswerView<'_>, plant: Plant, alloc: Alloc<'m>) -> Res
     DictBuilder::check_size(last.tasks(), last.cells())?;
     let serial = last.serial();
     let mut effects = Effects::new(serial, last.lines(), alloc);
-    with alloc = alloc {
+    {
         let mut dict = DictBuilder::new(0, 0);
         let mut rows = RowsBuilder::new();
         for t in 0..last.tasks() {
@@ -822,7 +822,7 @@ mod tests {
         let producer = must_ok(first.task(Name { kind: Kind::BodyCheck, subject: ContentId([1; 32]) }), "register task");
         let reader = must_ok(first.task(Name { kind: Kind::BodyCheck, subject: ContentId([2; 32]) }), "register task");
         let row = input(reader);
-        with alloc = alloc {
+        {
             let mut reads = Vec::new();
             reads.extend_from_iter((0..UNCHANGED + 2).map(|i| {
                 must_ok(first.cell(producer, Cell(u128::from(i).to_le_bytes())), "register producer cell")

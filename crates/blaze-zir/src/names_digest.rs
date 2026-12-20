@@ -100,7 +100,7 @@ pub(crate) fn names_digests<C: Compress>(
     // The outline can outlive the scratch that batches its messages.
     let output = out.alloc();
     let additional = items.len().saturating_sub(out.len());
-    with alloc = output { out.reserve(additional) }
+    { let alloc = output; out.reserve(additional) }
     out.clear();
     scratch.clear();
     let mut ends = [0usize; BATCH + 1];
@@ -108,7 +108,7 @@ pub(crate) fn names_digests<C: Compress>(
     for (at, item) in items.iter().enumerate() {
         let calls_macros =
             item.parent.map_or(true, |parent| items.get(parent.at()).map_or(true, |owner| lowered_one_by_one(owner.detail)));
-        let mut sink = Message(|bytes: &[u8]| with alloc = alloc { scratch.extend_from_slice(bytes) });
+        let mut sink = Message(|bytes: &[u8]| { scratch.extend_from_slice(bytes) });
         if let Some(attrs) = attrs.get(item.attrs.to_usize()) {
             message(&mut sink, text, edition, item, attrs, calls_macros);
         } else {
@@ -132,7 +132,7 @@ pub(crate) fn names_digests<C: Compress>(
             let mut digests = [[0u8; 32]; BATCH];
             let Some(digests) = digests.get_mut(..count) else { return };
             C::derive_many(NAMES.context_key(), inputs, digests);
-            with alloc = output {
+            { let alloc = output;
                 out.extend_from_iter(digests.iter().map(|digest| ContentId(*digest)));
             }
             scratch.clear();

@@ -182,12 +182,12 @@ mod tests {
         for i in 0..COUNT {
             distinct_ids.push(ContentId::of("distinct enum owner", &i.to_le_bytes()).0);
         }
-        let mut scratch = with alloc = alloc { guard(Vec::with_capacity(id_col_bound(COUNT)), alloc) };
+        let mut scratch = { guard(Vec::with_capacity(id_col_bound(COUNT)), alloc) };
         let scratch_ptr = scratch.0.as_ptr();
         let scratch_cap = scratch.0.capacity();
         let mut col_out: RecordBytes<'_> = RecordBytes::with_capacity_in(id_col_bound(COUNT), alloc);
         let col_ptr = col_out.as_ptr();
-        let written = with alloc = alloc { encode_opt_id(&distinct_ids, "distinct owners", &mut scratch.0, &mut col_out) }.expect("encode_opt_id");
+        let written = { encode_opt_id(&distinct_ids, "distinct owners", &mut scratch.0, &mut col_out) }.expect("encode_opt_id");
         assert_eq!(scratch.0.as_ptr(), scratch_ptr, "scratch must not reallocate for distinct IDs");
         assert_eq!(scratch.0.capacity(), scratch_cap, "scratch capacity must not grow");
         assert_eq!(col_out.as_ptr(), col_ptr, "column output must not reallocate");
@@ -208,7 +208,7 @@ mod tests {
         out.resize(base_len, 0);
         let out_ptr = out.as_ptr();
         let out_cap = out.capacity();
-        with alloc = alloc { append(&mut out, &enums, COUNT) }.expect("append variants");
+        ({ append(&mut out, &enums, COUNT) }).expect("append variants");
         assert_eq!(out.as_ptr(), out_ptr, "out must not reallocate for distinct 1-variant enums");
         assert_eq!(out.capacity(), out_cap, "out capacity must stay unchanged");
         assert!(out.len() <= base_len + bound, "encoded bytes must fit within encoded_len_bound");

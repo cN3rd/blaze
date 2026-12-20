@@ -12,7 +12,7 @@ fn vector_and_box_return_the_refused_value() {
     let events = every_failure(&TestHeap, |failing| -> Result<(), AllocFailure> {
         let erased = Erased::new(failing);
         let handle = erased.handle();
-        with alloc = handle {
+        { let alloc = handle;
             let mut values = LinearGuard::new(cap::Vec::<usize>::new(), |v| v.drop_with(handle));
             for i in 0..41usize {
                 if let Err(r) = values.try_push(i) {
@@ -70,7 +70,7 @@ fn soa_preserves_both_columns_on_refusal() {
     let events = every_failure(&TestHeap, |failing| -> Result<(), AllocFailure> {
         let erased = Erased::new(failing);
         let handle = erased.handle();
-        with alloc = handle {
+        { let alloc = handle;
             let mut rows = LinearGuard::new(cap::Soa::<(u8, (), u64)>::new(), |s| s.drop_with(handle));
             for i in 0..41u8 {
                 let row = (i, (), !u64::from(i));
@@ -106,7 +106,7 @@ fn row_item_and_end_refusals_roll_back_before_scatter() {
     let events = every_failure(&TestHeap, |failing| -> Result<(), AllocFailure> {
         let erased = Erased::new(failing);
         let handle = erased.handle();
-        with alloc = handle {
+        { let alloc = handle;
             let mut lists = LinearGuard::new(cap::Lists::<usize>::try_with_capacity(1, 1)?, |l| {
                 l.drop_with(handle)
             });
@@ -143,7 +143,7 @@ fn utf8_and_packed_words_stay_whole_on_refusal() {
     let events = every_failure(&TestHeap, |failing| -> Result<(), AllocFailure> {
         let erased = Erased::new(failing);
         let handle = erased.handle();
-        with alloc = handle {
+        { let alloc = handle;
             let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(handle));
             for n in 0..41usize {
                 if let Err(why) = text.try_push('界') {

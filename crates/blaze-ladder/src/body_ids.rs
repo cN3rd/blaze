@@ -125,7 +125,7 @@ pub fn make_lir_stub_entry<'a, 'd>(
         u32::try_from(n).map_err(|_| CodeRecordError::Seal(FormError::TooLarge { what }))
     };
 
-    with alloc = alloc {
+    {
         let mut out = EntryBuffer::new(CapVec::new(), alloc);
         out.extend_from_slice(LIR_STUB_MAGIC);
         out.extend_from_slice(&ENTRY_FORM.to_le_bytes());
@@ -584,7 +584,7 @@ impl<'a> WalkEdgeCache<'a> {
             return Ok(false);
         }
 
-        let (mut sorted_callees, mut sorted_statics, mut sorted_vtables, mut sorted_tls) = with alloc = scratch {
+        let (mut sorted_callees, mut sorted_statics, mut sorted_vtables, mut sorted_tls) = { let alloc = scratch;
             (
                 Covariant::new(CapVec::from_slice(callees), scratch),
                 Covariant::new(CapVec::from_slice(statics), scratch),
@@ -640,12 +640,12 @@ impl<'a> WalkEdgeCache<'a> {
                 .map_err(|_| EntryError::Truncated { what: "WalkEdgeCache name offset" })?;
             let len = u32::try_from(name.len())
                 .map_err(|_| EntryError::Truncated { what: "WalkEdgeCache name length" })?;
-            with alloc = alloc {
+            {
                 self.name_arena.extend_from_slice(name);
                 self.callee_rows.push((tabled, at, len));
             }
         }
-        with alloc = alloc {
+        {
             self.statics.extend_from_slice(sorted_statics.as_slice());
             self.vtables.extend_from_slice(sorted_vtables.as_slice());
             self.thread_locals.extend_from_slice(sorted_tls.as_slice());
@@ -665,7 +665,7 @@ impl<'a> WalkEdgeCache<'a> {
     /// Encodes the entire edge cache into a deterministic `BLZCEG01` byte image (entries sorted
     /// ascending by `(symbol, content_digest)`, Rule 25).
     pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Result<Covariant<'b, CapVec<u8>>, EntryError> {
-        let mut order = with alloc = alloc {
+        let mut order = {
             let mut order = Covariant::new(CapVec::with_capacity(self.entries.len()), alloc);
             order.extend_from_iter(0..self.entries.len());
             order
@@ -683,7 +683,7 @@ impl<'a> WalkEdgeCache<'a> {
             }
         });
 
-        with alloc = alloc {
+        {
             let mut out = Covariant::new(CapVec::new(), alloc);
             out.extend_from_slice(CALL_EDGES_MAGIC);
             out.extend_from_slice(&ENTRY_FORM.to_le_bytes());
@@ -792,7 +792,7 @@ impl<'a> WalkEdgeCache<'a> {
                     .map_err(|_| EntryError::Truncated { what: "BLZCEG01 callee name offset" })?;
                 let len = u32::try_from(d.name.len())
                     .map_err(|_| EntryError::Truncated { what: "BLZCEG01 callee name length" })?;
-                with alloc = alloc {
+                {
                     cache.name_arena.extend_from_slice(d.name);
                     cache.callee_rows.push((d.tabled, at, len));
                 }
@@ -807,7 +807,7 @@ impl<'a> WalkEdgeCache<'a> {
             for chunk in statics_raw.chunks_exact(16) {
                 let mut arr = [0u8; 16];
                 arr.copy_from_slice(chunk);
-                with alloc = alloc {
+                {
                     cache.statics.push(ItemKey(u128::from_le_bytes(arr)));
                 }
             }
@@ -829,7 +829,7 @@ impl<'a> WalkEdgeCache<'a> {
                     return Err(EntryError::VtablesOrder);
                 }
                 last_vt = Some(arr);
-                with alloc = alloc {
+                {
                     cache.vtables.push(Symbol(arr));
                 }
             }
@@ -843,14 +843,14 @@ impl<'a> WalkEdgeCache<'a> {
             for chunk in tls_raw.chunks_exact(16) {
                 let mut arr = [0u8; 16];
                 arr.copy_from_slice(chunk);
-                with alloc = alloc {
+                {
                     cache.thread_locals.push(ItemKey(u128::from_le_bytes(arr)));
                 }
             }
 
             let entry_idx = u32::try_from(cache.entries.len())
                 .map_err(|_| EntryError::Truncated { what: "BLZCEG01 entry index" })?;
-            with alloc = alloc {
+            {
                 cache.entries.push(EdgeEntry {
                     symbol: sym,
                     content_digest: digest,
@@ -946,7 +946,7 @@ pub fn instance_key(
             return None;
         }
     }
-    with alloc = alloc {
+    {
         let mut items = Covariant::new(CapVec::new(), alloc);
         each_item(name, |item| items.push(item)).ok()?;
         items.sort_unstable();
@@ -1096,7 +1096,7 @@ impl<'a> DeclaredList<'a> {
 
     /// A thread-local the entry declares (its record names it): its template is a row.
     pub fn push_thread_local(&mut self, item: ItemKey) {
-        with alloc = self.thread_locals.get().1 {
+        { let alloc = self.thread_locals.get().1;
             self.thread_locals.push(item);
         }
     }
@@ -1108,7 +1108,7 @@ impl<'a> DeclaredList<'a> {
 
     pub fn push(&mut self, tabled: ItemKey, name: &[u8]) {
         let at = self.text.len();
-        with alloc = self.rows.get().1 {
+        { let alloc = self.rows.get().1;
             self.text.extend_from_slice(name);
             self.rows.push((tabled, at, self.text.len()));
         }
@@ -1116,7 +1116,7 @@ impl<'a> DeclaredList<'a> {
 
     /// A static the entry declares (its record names it).
     pub fn push_static(&mut self, item: ItemKey) {
-        with alloc = self.statics.get().1 {
+        { let alloc = self.statics.get().1;
             self.statics.push(item);
         }
     }
@@ -1940,7 +1940,7 @@ impl<'a> Walk<'a> {
     /// The slots doubled (16 at first) and every row filed again.
     fn grow<E>(&mut self, most: usize) -> Result<(), WalkError<E>> {
         let len = self.slots.len().checked_mul(2).ok_or(WalkError::Cap { most })?.max(16);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.slots = Covariant::new(CapVec::from_elem(0, len), self.alloc);
         }
         for (row, symbol) in self.rows.symbols().iter().enumerate() {
@@ -1996,7 +1996,7 @@ impl<'a> Walk<'a> {
             }
         };
         let index = self.depth_nodes.len();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.depth_nodes.push(node);
         }
         Some(index)
@@ -2053,7 +2053,7 @@ impl<'a> Walk<'a> {
                             return Err(WalkError::RecursionLimit { tabled, item, declarer: declarer_fn, depth, limit: self.recursion_limit });
                         }
                         let leaf = self.depth_nodes.len();
-                        with alloc = self.alloc {
+                        { let alloc = self.alloc;
                             self.depth_nodes.push(DepthNode::Leaf(row));
                         }
                         let root = match inherited {
@@ -2078,7 +2078,7 @@ impl<'a> Walk<'a> {
                     depth,
                     depth_root,
                 });
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.arena.extend_from_slice(name);
                 }
                 Ok(row)
@@ -2347,7 +2347,7 @@ impl<'a> Walk<'a> {
         let kinds = self.rows.kinds();
         let tabled_col = self.rows.tabled();
         let names = self.rows.names();
-        let mut callees = with alloc = scratch {
+        let mut callees = { let alloc = scratch;
             Covariant::new(CapVec::with_capacity(declared_rows.len()), scratch)
         };
         let mut statics = Covariant::new(CapVec::new(), scratch);
@@ -2362,7 +2362,7 @@ impl<'a> Walk<'a> {
             let Some(&child_tabled) = tabled_col.get(child) else {
                 continue;
             };
-            with alloc = scratch {
+            { let alloc = scratch;
                 match kind {
                     RowKind::Instance => {
                         if let Some(name_slice) = names.get(child).and_then(|&range| slice_range(self.arena.as_slice(), range)) {
@@ -2457,7 +2457,7 @@ impl<'a> Walk<'a> {
         let symbol = self.rows.symbols().get(row).copied().unwrap_or(Symbol([0u8; 32]));
         name.clear();
         if let Some(slice) = self.rows.names().get(row).and_then(|&range| slice_range(self.arena.as_slice(), range)) {
-            with alloc = name.get().1 {
+            { let alloc = name.get().1;
                 name.extend_from_slice(slice);
             }
         }
@@ -2480,7 +2480,7 @@ impl<'a> Walk<'a> {
                 // name's bytes / 21 long, and `facts` is as long as the distinct items.
                 items.clear();
                 let alloc = items.get().1;
-                with alloc = alloc {
+                {
                     each_item(name.as_slice(), |item| items.push(item)).map_err(|why| WalkError::Name { tabled, why })?;
                 }
                 items.sort_unstable();
@@ -2488,7 +2488,7 @@ impl<'a> Walk<'a> {
                 self.most_name_items = self.most_name_items.max(items.len());
                 facts.clear();
                 for &item in items.iter() {
-                    with alloc = alloc {
+                    {
                         facts.push(ids.crate_fact(item).ok_or(WalkError::NoCrateFact { tabled, item })?);
                     }
                 }
@@ -2630,7 +2630,7 @@ impl<'a> Walk<'a> {
                         self.edges.truncate(start);
                         WalkError::Cap { most }
                     })?;
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         self.edges.push(callee_u32);
                     }
                 }
@@ -2647,7 +2647,7 @@ impl<'a> Walk<'a> {
                         self.edges.truncate(start);
                         WalkError::Cap { most }
                     })?;
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         self.edges.push(static_u32);
                     }
                 }
@@ -2664,7 +2664,7 @@ impl<'a> Walk<'a> {
                         self.edges.truncate(start);
                         WalkError::Cap { most }
                     })?;
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         self.edges.push(tls_u32);
                     }
                 }
@@ -2773,7 +2773,7 @@ impl<'a> Walk<'a> {
                         self.edges.truncate(start);
                         WalkError::Cap { most }
                     })?;
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         self.edges.push(callee_u32);
                     }
                 }
@@ -2962,7 +2962,7 @@ mod tests {
 
     fn name_of<'a>(item: u128, arg: Option<u128>, alloc: Alloc<'a>) -> Covariant<'a, CapVec<u8>> {
         let mut out = Covariant::new(CapVec::new(), alloc);
-        with alloc = alloc {
+        {
             out.extend_from_slice(&item.to_le_bytes());
             match arg {
                 None => out.extend_from_slice(&0u32.to_le_bytes()),
@@ -3022,7 +3022,7 @@ mod tests {
             let (_, callees) = CALLS.iter().find(|(f, _)| *f == tabled.0).ok_or(NameError::Tag { tag: 255, at: 0 })?;
             for &(callee, arg) in callees.iter() {
                 let name = name_of(callee, arg, self.alloc);
-                with alloc = entry.get().1 {
+                { let alloc = entry.get().1;
                     entry.extend_from_slice(&callee.to_le_bytes());
                     entry.extend_from_slice(&crate::must_ok(u32::try_from(name.len()), "instance name length fits u32").to_le_bytes());
                     entry.extend_from_slice(&name);
@@ -3056,7 +3056,7 @@ mod tests {
         fn make(&mut self, _grant: &Fixture, tabled: ItemKey, _name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), NameError> {
             assert_eq!(tabled.0, MAIN, "the statics model has one fn");
             self.fns += 1;
-            with alloc = entry.get().1 {
+            { let alloc = entry.get().1;
                 entry.extend_from_slice(&S.to_le_bytes());
                 entry.extend_from_slice(&u32::MAX.to_le_bytes());
             }
@@ -3064,11 +3064,11 @@ mod tests {
         }
 
         fn make_static(&mut self, _grant: &Fixture, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), NameError> {
-            with alloc = self.statics.get().1 {
+            { let alloc = self.statics.get().1;
                 self.statics.push(item);
             }
             if item.0 == S {
-                with alloc = entry.get().1 {
+                { let alloc = entry.get().1;
                     entry.extend_from_slice(&T.to_le_bytes());
                     entry.extend_from_slice(&u32::MAX.to_le_bytes());
                 }
@@ -3126,7 +3126,7 @@ mod tests {
             let mut model = StaticModel { fns: 0, statics: Covariant::new(CapVec::new(), alloc) };
             let entry = name_of(MAIN, None, alloc);
             crate::must_ok(walk.run((ItemKey(MAIN), &entry), ids, store, &builder(), &producer, &mut model, &Toy, 64), "the statics model walks");
-            let (statics, kinds) = with alloc = alloc {
+            let (statics, kinds) = {
                 let mut kinds = Covariant::new(CapVec::new(), alloc);
                 kinds.extend_from_iter((0..walk.len()).map(|r| (walk.kind(r), walk.symbol(r))));
                 let mut statics = Covariant::new(CapVec::new(), alloc);
@@ -3336,7 +3336,7 @@ mod tests {
         let alloc = erased.handle();
         let mut name = name_of(TWICE, Some(APP), alloc);
         let mut items = Covariant::new(CapVec::new(), alloc);
-        with alloc = alloc {
+        {
             crate::must_ok(each_item(&name, |item| items.push(item)), "a well-formed name");
         }
         assert_eq!(items.as_slice(), &[ItemKey(TWICE), ItemKey(APP)]);
@@ -3378,7 +3378,7 @@ mod tests {
             let mut synthetic_name = name_of(LEAF, Some(synthetic.0), alloc);
             synthetic_name[24] = tag;
             items.clear();
-            with alloc = alloc {
+            {
                 crate::must_ok(each_item(&synthetic_name, |item| items.push(item)), "synthetic argument name");
             }
             assert_eq!(items.as_slice(), &[ItemKey(LEAF)], "synthetic marker {synthetic:?} must not emit a crate fact");
@@ -3404,7 +3404,7 @@ mod tests {
         };
         let witness = crate::must_ok(blaze_build::instance::witness_body_instance(tabled, erased_args, &[bound], &mut ground), "construct witness body instance");
         let mut encoded = Covariant::new(CapVec::new(), alloc);
-        with alloc = alloc {
+        {
             crate::must_ok(crate::symbols::encode_instance_into(witness.item, witness.args, ground.view(), &mut encoded), "encode witness body");
         }
         assert!(key(encoded.as_slice()).is_some(), "could not key a layout-only witness body");
@@ -3483,10 +3483,10 @@ mod tests {
             let depth = u32::from_le_bytes([name[20], name[21], name[22], name[23]]) - 1;
             if depth + 1 < self.stop {
                 let mut callee = Covariant::new(CapVec::new(), self.alloc);
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     r_name(depth + 1, &mut callee);
                 }
-                with alloc = entry.get().1 {
+                { let alloc = entry.get().1;
                     entry.extend_from_slice(&R.to_le_bytes());
                     entry.extend_from_slice(&crate::must_ok(u32::try_from(callee.len()), "recursive callee name length fits u32").to_le_bytes());
                     entry.extend_from_slice(&callee);
@@ -3524,7 +3524,7 @@ mod tests {
             }
             let mut model = RecModel { alloc, stop };
             let mut root = Covariant::new(CapVec::new(), alloc);
-            with alloc = alloc {
+            {
                 r_name(0, &mut root);
             }
             let ran = walk.run((ItemKey(R), &root), &ids, &mut store, &builder(), &producer, &mut model, &Toy, 1 << 16);
@@ -3639,7 +3639,7 @@ mod tests {
                     assert_eq!(split.how(row), How::Making);
                     let mut made = EntryBuffer::new(CapVec::new(), alloc);
                     crate::must_ok(pending.order().make(&mut split_model, &GRANT, split.name(row), &mut made), "made apart from the walk");
-                    with alloc = alloc {
+                    {
                         wave.push((pending, made));
                     }
                 }
@@ -3653,7 +3653,7 @@ mod tests {
 
             assert_eq!((split.len(), split_model.calls, split_store.puts), (serial.len(), serial_model.calls, serial_store.puts));
             let declared = |walk: &Walk<'_>, row: usize| {
-                with alloc = alloc {
+                {
                     let mut out = Covariant::new(CapVec::new(), alloc);
                     out.extend_from_iter(walk.declared(row).iter().map(|&c| walk.symbol(blaze_own::blaze_int::idx(c))));
                     out
@@ -3681,7 +3681,7 @@ mod tests {
             let refused = split.finish::<NameError>(foreign, &[], &ids, &mut split_store, &Toy, 64, &mut scratch).map(|one| one.stepped);
             assert!(matches!(refused, Err(WalkError::NotBegun { tabled: ItemKey(MAIN) })), "control: {refused:?}");
             assert_eq!(split.how(0), before);
-            with alloc = alloc {
+            {
                 crate::guarded::format_into(
                     &mut printed,
                     format_args!("{} {} rows {} makes; ", if recorded { "keyed" } else { "unkeyed" }, split.len(), split_model.calls),
@@ -3905,7 +3905,7 @@ mod tests {
                 self.inner.get(key)
             }
             fn put(&mut self, class: CodeClass, key: CodeKey, entry: &[u8]) -> Result<(), StoreError> {
-                with alloc = self.put_classes.get().1 {
+                { let alloc = self.put_classes.get().1;
                     self.put_classes.push((key, class));
                 }
                 self.inner.put(class, key, entry)
@@ -3914,7 +3914,7 @@ mod tests {
                 self.inner.pointed(key)
             }
             fn point(&mut self, class: CodeClass, key: CodeKey, content: CodeKey) -> Result<(), StoreError> {
-                with alloc = self.point_classes.get().1 {
+                { let alloc = self.point_classes.get().1;
                     self.point_classes.push((key, class));
                 }
                 self.inner.point(class, key, content)
@@ -4014,12 +4014,12 @@ mod tests {
 
         // 2. Populated stub with unsorted/duplicate inputs canonicalizes and round-trips losslessly.
         let mut vt_datum_a = Datum::new_in(Place::ReadOnly, 8, alloc);
-        with alloc = alloc { vt_datum_a.bytes.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]); }
+        { vt_datum_a.bytes.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]); }
         let mut vt_bytes_a = crate::guarded::OwnedVec::new_in(alloc);
         crate::must_ok(vt_datum_a.seal(), "seal vt_a").encode(&mut (&mut *vt_bytes_a, alloc));
 
         let mut vt_datum_b = Datum::new_in(Place::ReadOnly, 8, alloc);
-        with alloc = alloc { vt_datum_b.bytes.extend_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2]); }
+        { vt_datum_b.bytes.extend_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2]); }
         let mut vt_bytes_b = crate::guarded::OwnedVec::new_in(alloc);
         crate::must_ok(vt_datum_b.seal(), "seal vt_b").encode(&mut (&mut *vt_bytes_b, alloc));
 
@@ -4070,7 +4070,7 @@ mod tests {
         assert_eq!(view.vtables_count(), 2);
         assert_eq!(view.reads_count(), 2);
 
-        with alloc = alloc {
+        {
             let mut got_decl = Covariant::new(CapVec::new(), alloc);
             crate::must_ok(view.each_declared(|d| { got_decl.push((d.tabled, d.name)); Ok(()) }, |e| e), "each_declared");
             assert_eq!(got_decl.as_slice(), &[(ItemKey(0x10), &b"alpha"[..]), (ItemKey(0x20), &b"beta"[..])]);
@@ -4106,7 +4106,7 @@ mod tests {
 
         // 3. Corruption, truncation, trailing bytes, and bad magic/form are refused (Rule 3).
         assert_eq!(LirStubView::read(&stub[..stub.len() - 1]).err(), Some(EntryError::Truncated { what: "LIR stub read-list answer" }));
-        with alloc = alloc {
+        {
             let mut with_trailing = Covariant::new(CapVec::from_slice(stub.as_slice()), alloc);
             with_trailing.push(0);
             assert_eq!(LirStubView::read(with_trailing.as_slice()).err(), Some(EntryError::Trailing));
@@ -4225,7 +4225,7 @@ mod tests {
 
         // Corruption / truncation / trailing refusal (Rule 3).
         assert_eq!(WalkEdgeCache::decode(&encoded[..encoded.len() - 1], alloc).err(), Some(EntryError::Truncated { what: "BLZCEG01 thread-locals" }));
-        with alloc = alloc {
+        {
             let mut trailing = Covariant::new(CapVec::from_slice(encoded.as_slice()), alloc);
             trailing.push(0);
             assert_eq!(WalkEdgeCache::decode(trailing.as_slice(), alloc).err(), Some(EntryError::Trailing));

@@ -119,7 +119,7 @@ pub fn prove_fn<'a>(func: &CicFn<'a>, opts: ProveOpts, alloc: Alloc<'a>) -> Prov
         };
     }
     // 1. Vacuity control (before spending proof fuel).
-    if opts.check_vacuity && !(with alloc = alloc { check_vacuity(func, opts.falsify_samples, opts.seed) }) {
+    if opts.check_vacuity && !({ check_vacuity(func, opts.falsify_samples, opts.seed) }) {
         return ProveVerdict::Vacuous {
             reason: format_scratch(
                 alloc,
@@ -133,7 +133,7 @@ pub fn prove_fn<'a>(func: &CicFn<'a>, opts: ProveOpts, alloc: Alloc<'a>) -> Prov
     }
 
     // 2. Falsify-first gate.
-    let counterexample = with alloc = alloc { falsify_fn(func, opts.falsify_samples, opts.seed) };
+    let counterexample = { falsify_fn(func, opts.falsify_samples, opts.seed) };
     if let Some(ce) = counterexample {
         return ProveVerdict::Refuted(ce);
     }
@@ -158,7 +158,7 @@ pub fn prove_fn<'a>(func: &CicFn<'a>, opts: ProveOpts, alloc: Alloc<'a>) -> Prov
         }
     };
 
-    let thm_name = with alloc = alloc {
+    let thm_name = {
         let ident = sanitize_ident(func.name.as_str());
         let name = format_scratch(alloc, format_args!("Blaze.Cert.{}", ident.as_str()));
         env.intern_name(name.as_str())
@@ -220,7 +220,7 @@ pub fn prove_refinement<'a>(
     // 1. Vacuity check if `before` has preconditions.
     if opts.check_vacuity
         && !before.requires.is_empty()
-        && !(with alloc = alloc { check_vacuity(before, opts.falsify_samples, opts.seed) })
+        && !({ check_vacuity(before, opts.falsify_samples, opts.seed) })
     {
         return ProveVerdict::Vacuous {
             reason: format_scratch(
@@ -234,7 +234,7 @@ pub fn prove_refinement<'a>(
     }
 
     // 2. Falsify-first gate.
-    let counterexample = with alloc = alloc { falsify_refinement(before, after, opts.falsify_samples, opts.seed) };
+    let counterexample = { falsify_refinement(before, after, opts.falsify_samples, opts.seed) };
     if let Some(ce) = counterexample {
         return ProveVerdict::Refuted(ce);
     }
@@ -313,7 +313,7 @@ pub fn prove_refinement<'a>(
     } else {
         refines_body
     };
-    let mut req_storage = with alloc = alloc {
+    let mut req_storage = {
         guard(Vec::with_capacity(before.requires.len().min(1024)), alloc)
     };
     let req_props = req_storage.get_mut();
@@ -335,7 +335,7 @@ pub fn prove_refinement<'a>(
                 };
             }
         };
-        with alloc = alloc {
+        {
             req_props.push(req_p);
         }
     }
@@ -379,7 +379,7 @@ pub fn prove_refinement<'a>(
         goal_ty = env.mk_forall(ty, abs);
     }
 
-    let thm_name = with alloc = alloc {
+    let thm_name = {
         let ident = sanitize_ident(name);
         let name = format_scratch(alloc, format_args!("Blaze.Refines.{}", ident.as_str()));
         env.intern_name(name.as_str())
@@ -461,7 +461,7 @@ pub fn prove_param_refinement<'a>(
     }
 
     // 1. Vacuity check.
-    if opts.check_vacuity && !(with alloc = alloc { check_vacuity(func, opts.falsify_samples, opts.seed) }) {
+    if opts.check_vacuity && !({ check_vacuity(func, opts.falsify_samples, opts.seed) }) {
         return ProveVerdict::Vacuous {
             reason: format_scratch(
                 alloc,
@@ -474,7 +474,7 @@ pub fn prove_param_refinement<'a>(
     }
 
     // 2. Falsify-first via synthetic theorem expressing `kind` on `Param(param_idx)`.
-    let counterexample = with alloc = alloc {
+    let counterexample = {
         let synth = build_param_fact_check_fn(func, param_idx, kind);
         falsify_fn(&synth, opts.falsify_samples, opts.seed)
     };
@@ -558,7 +558,7 @@ pub fn prove_param_refinement<'a>(
         goal_ty = env.mk_forall(ty, abs);
     }
 
-    let thm_name = with alloc = alloc {
+    let thm_name = {
         let ident = sanitize_ident(func.name.as_str());
         let base = ident.as_str();
         let name = match kind {
@@ -768,7 +768,7 @@ pub(crate) fn finalize_verified_theorem<'a>(
     }
 
     let fingerprint = compute_cert_fingerprint(thm_str, export_text.as_str());
-    let (theorem_name, axioms) = with alloc = alloc {
+    let (theorem_name, axioms) = {
         let mut axioms = guard(Vec::with_capacity(vt.used_axioms.len().min(1024)), alloc);
         for &ax in vt.used_axioms.as_slice() {
             axioms.get_mut().push(Guarded::from_str(env.name_str(ax)));
@@ -1398,7 +1398,7 @@ fn prove_goal_with_budget<'a>(
 ) -> InternalProve {
     let alloc = env.alloc();
     // 1. Direct proof-producing solver (normalizer, And-split, Bool.rec, Word.rec + Nat.rec peeling).
-    let direct = with alloc = alloc {
+    let direct = {
         let mut hyps = guard(Vec::new(), alloc);
         prove_open_goal(env, prelude, hyps.get_mut(), goal_ty, &mut budget, 0, 0)
     };

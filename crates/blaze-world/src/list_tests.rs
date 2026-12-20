@@ -1107,7 +1107,7 @@ fn cfg_absence_never_aliases_a_string() {
     let encode = |value: Option<&str>| {
         let alloc = a();
         let mut bytes = crate::Scoped::new(blaze_own::cap::Vec::new(), alloc);
-        with alloc = alloc { super::put_cfg(&mut bytes, &[("x", value)]); }
+        { super::put_cfg(&mut bytes, &[("x", value)]); }
         bytes.as_slice().to_vec()
     };
     assert_ne!(encode(None), encode(Some("\0none")));

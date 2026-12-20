@@ -159,7 +159,7 @@ pub fn build_ask<'a>(
     package: Option<&str>,
     alloc: Alloc<'a>,
 ) -> Result<Ask<'a>, BootstrapError<'a>> {
-    let mut roots = with alloc = alloc { Scratch::from_iter(core::iter::empty()) };
+    let mut roots = { Scratch::from_iter(core::iter::empty()) };
     for m in ws.members.iter() {
         if package.map_or(false, |wanted| m.name.as_str() != wanted) {
             continue;
@@ -182,7 +182,7 @@ pub fn build_ask<'a>(
     }
     Ok(Ask {
         roots,
-        features: with alloc = alloc { Scratch::from_iter(core::iter::empty()) },
+        features: { Scratch::from_iter(core::iter::empty()) },
         all_features: false,
         no_default_features: false,
         tests: false,
@@ -231,7 +231,7 @@ pub fn topo_sort<'a>(
     let mut sched = match builder.build_scheduler(PriorityMode::Lpt) {
         Ok(sched) => sched,
         Err(err) => return Err(match err {
-            SchedulerError::CycleDetected => with alloc = alloc { cycle_error(graph) },
+            SchedulerError::CycleDetected => { cycle_error(graph) },
             SchedulerError::UnknownNode(_) | SchedulerError::NodeLimit
             | SchedulerError::NotInFlight(_) | SchedulerError::CriticalPathOverflow(_) => refused(err),
         }),
@@ -335,7 +335,7 @@ pub fn select_target_bin<'a>(
         let id = u32::try_from(idx).map_err(|_| {
             BootstrapError::UnitGraph(fmt_msg(format_args!("binary unit index {idx} exceeds u32"), alloc))
         })?;
-        with alloc = alloc { matches.push((UnitId(id), unit.name.as_str(), bin_name.as_str())); }
+        { matches.push((UnitId(id), unit.name.as_str(), bin_name.as_str())); }
     }
 
     match matches.as_slice() {
@@ -1421,23 +1421,23 @@ fn crate_digest<'a>(
     let mut pending = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| v.drop_in_bump());
     let build = joined(dir, "build.rs", bump);
     if fs.file_exists(build)? {
-        with alloc = alloc { files.push(build); }
+        { files.push(build); }
     }
-    with alloc = alloc { pending.push(joined(dir, "src", bump)); }
+    { pending.push(joined(dir, "src", bump)); }
     if let Some(file) = embedded_member_file(name) {
-        with alloc = alloc { files.push(joined(dir, file, bump)); }
+        { files.push(joined(dir, file, bump)); }
     }
     if let Some(folder) = embedded_directory(name) {
-        with alloc = alloc { pending.push(folder); }
+        { pending.push(folder); }
     }
-    with alloc = alloc { files.extend_from_slice(embedded_files(name)); }
+    { files.extend_from_slice(embedded_files(name)); }
     while let Some(folder) = pending.pop() {
         for &(entry, directory) in fs.list_dir(folder)? {
             let path = joined(folder, entry, bump);
             if directory {
-                with alloc = alloc { pending.push(path); }
+                { pending.push(path); }
             } else {
-                with alloc = alloc { files.push(path); }
+                { files.push(path); }
             }
         }
     }
@@ -1447,7 +1447,7 @@ fn crate_digest<'a>(
     for &file in files.iter() {
         if file.contains('\\') {
             let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_in_bump());
-            with alloc = alloc {
+            {
                 for ch in file.chars() {
                     text.push(if ch == '\\' { '/' } else { ch });
                 }
@@ -1497,7 +1497,7 @@ fn stage_crates<'a>(
             let &dir = indexed.get(name).ok_or_else(|| BootstrapError::Layout(fmt_msg(
                 format_args!("missing CLI stage crate {name} in Cargo.toml"), bump.alloc(),
             )))?;
-            with alloc = alloc { pending.push((name, dir)); }
+            { pending.push((name, dir)); }
         }
     }
     let mut crates: StageMap<'a, &'a str, StageCrate<'a>> = StageMap::new_in(bump);
@@ -1521,10 +1521,10 @@ fn stage_crates<'a>(
                 Location::Workspace(local) => member_dir("", local, bump).ok_or_else(|| invalid_manifest(path, bump))?,
                 Location::External => continue,
             };
-            with alloc = alloc { edges.push((dep.name, next)); }
+            { edges.push((dep.name, next)); }
         }
         let stored = bump.alloc_slice_copy(edges.as_slice());
-        with alloc = alloc { pending.extend_from_slice(stored); }
+        { pending.extend_from_slice(stored); }
         let digest = crate_digest(fs, name, dir, &bytes, bump)?;
         crates.insert(name, StageCrate { dir, digest, edges: stored });
     }
@@ -1549,18 +1549,18 @@ pub fn compute_cli_stage_envs<'a>(
     let alloc = bump.alloc();
     let mut vars = LinearGuard::new(cap::Vec::<(&'a str, &'a str)>::new(), |v| v.drop_in_bump());
     let mut pending = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| v.drop_in_bump());
-    with alloc = alloc { vars.push(("BLAZE_STAGE_SCHEMA", "1")); }
+    { vars.push(("BLAZE_STAGE_SCHEMA", "1")); }
     for spec in SPECS {
         let mut hash = StageHasher::stage(spec.domain_tag, spec.name, &manifest_digest.0);
         let mut closure: StageMap<'a, &'a str, StageDigest> = StageMap::new_in(bump);
-        with alloc = alloc { pending.extend_from_slice(spec.root_crates); }
+        { pending.extend_from_slice(spec.root_crates); }
         while let Some(name) = pending.pop() {
             let krate = crates.get(name).ok_or_else(|| BootstrapError::Layout(fmt_msg(
                 format_args!("missing CLI stage dependency {name}"), bump.alloc(),
             )))?;
             if closure.insert(name, krate.digest).is_none() {
                 for &(edge, _) in krate.edges {
-                    with alloc = alloc { pending.push(edge); }
+                    { pending.push(edge); }
                 }
             }
         }
@@ -1580,7 +1580,7 @@ pub fn compute_cli_stage_envs<'a>(
         }
         let mut hex = [0u8; 64];
         let value = blaze_hex::encode_array_str(&hash.finalize().0, &mut hex);
-        with alloc = alloc { vars.push((spec.env_var, bump.alloc_str(value))); }
+        { vars.push((spec.env_var, bump.alloc_str(value))); }
     }
     Ok(StageEnvTable { vars: bump.alloc_slice_copy(vars.as_slice()) })
 }

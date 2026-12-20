@@ -198,7 +198,7 @@ impl<'a> LazyVfs<'a> {
         opts.limits.most_inodes = opts.limits.most_inodes.min(VfsLimits::SHIPPED.most_inodes);
         opts.limits.most_file_bytes = opts.limits.most_file_bytes.min(VfsLimits::SHIPPED.most_file_bytes);
         opts.limits.most_dir_depth = opts.limits.most_dir_depth.min(VfsLimits::SHIPPED.most_dir_depth);
-        let nodes = with alloc = alloc {
+        let nodes = {
             let mut nodes = Scratch::with_capacity(64);
             nodes.push(VfsNode {
                 ino: ROOT_INO,
@@ -284,7 +284,7 @@ impl<'a> LazyVfs<'a> {
             return Err(VfsError::NoSpc);
         }
         let ino = crate::offset(self.nodes.len()) + 1;
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.nodes.push(VfsNode { ino, parent, name_len, mtime_sec: now_sec, ctime_sec: now_sec, body });
         }
         self.stats.total_inodes = ino;
@@ -323,8 +323,8 @@ impl<'a> LazyVfs<'a> {
         store: &impl ObjectStore<'a>,
         alloc: Alloc<'a>,
     ) -> Result<Scratch<'a, BaseChild<'a>>, VfsError> {
-        let mut raw = with alloc = alloc { Scratch::new() };
-        let Some(kind) = (with alloc = alloc { crate::storage::read_verified(store, &oid, &mut raw) })? else {
+        let mut raw = { Scratch::new() };
+        let Some(kind) = ({ crate::storage::read_verified(store, &oid, &mut raw) })? else {
             return Err(VfsError::Io(GitError {
                 file: GitFile::TreeObject(oid),
                 at: 0,
@@ -339,7 +339,7 @@ impl<'a> LazyVfs<'a> {
             }));
         }
 
-        let mut base_children = with alloc = alloc { Scratch::new() };
+        let mut base_children = { Scratch::new() };
 
         let mut iter = TreeIter::new(oid, &raw);
         while let Some(te) = iter.next_entry()? {
@@ -348,7 +348,7 @@ impl<'a> LazyVfs<'a> {
             if base_children.len() >= capacity {
                 return Err(VfsError::NoSpc);
             }
-            with alloc = alloc {
+            {
                 base_children.push(BaseChild {
                     name: guard(CapString::from_str(name_str), alloc),
                     oid: te.oid,
@@ -383,7 +383,7 @@ impl<'a> LazyVfs<'a> {
         for te in &base_children {
             self.check_child(depth, prefix + te.name.0.len(), te.mode == 0o040000)?;
         }
-        let mut live_children = with alloc = alloc { Scratch::new() };
+        let mut live_children = { Scratch::new() };
         let base_mtime = self.opts.base_mtime_sec;
         for te in &base_children {
             let name_str = te.name.0.as_str();
@@ -392,8 +392,8 @@ impl<'a> LazyVfs<'a> {
                     base_tree: Some(te.oid),
                     gitlink: None,
                     loaded: false,
-                    base_children: with alloc = alloc { Scratch::new() },
-                    children: with alloc = alloc { Scratch::new() },
+                    base_children: { Scratch::new() },
+                    children: { Scratch::new() },
                     subtree_dirty: false,
                     dir_dirty: false,
                 })
@@ -408,8 +408,8 @@ impl<'a> LazyVfs<'a> {
                     base_tree: None,
                     gitlink: Some(te.oid),
                     loaded: true,
-                    base_children: with alloc = alloc { Scratch::new() },
-                    children: with alloc = alloc { Scratch::new() },
+                    base_children: { Scratch::new() },
+                    children: { Scratch::new() },
                     subtree_dirty: false,
                     dir_dirty: false,
                 })
@@ -424,7 +424,7 @@ impl<'a> LazyVfs<'a> {
                 })
             };
             let child_ino = self.alloc_node(dir_ino, name_str.len(), base_mtime, body)?;
-            with alloc = alloc {
+            {
                 live_children.push((guard(CapString::from_str(name_str), alloc), child_ino));
             }
         }
@@ -557,7 +557,7 @@ impl<'a> LazyVfs<'a> {
         let start = usize::try_from(after_cookie).unwrap_or(total).min(total);
         let end = start.saturating_add(max_entries.clamp(1, 65_536)).min(total);
 
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut out = Scratch::with_capacity(end - start);
             for pos in start..end {
                 // Own only the requested names before borrowing the VFS mutably for getattr.
@@ -590,7 +590,7 @@ impl<'a> LazyVfs<'a> {
             return Err(VfsError::NoSpc);
         }
         let mut bytes = Scratch::new_in(self.alloc);
-        let kind = (with alloc = self.alloc { crate::storage::read_verified(store, &oid, &mut bytes) })?
+        let kind = ({ let alloc = self.alloc; crate::storage::read_verified(store, &oid, &mut bytes) })?
             .ok_or(VfsError::NoEnt)?;
         if kind != ObjectKind::Blob || crate::offset(bytes.len()) != size {
             return Err(VfsError::Inval);
@@ -722,7 +722,7 @@ impl<'a> LazyVfs<'a> {
         if let NodeBody::File(ref mut f) = node.body {
             let buf = f.overlay_bytes.as_mut().ok_or(VfsError::Inval)?;
             if end > buf.len() {
-                with alloc = self.alloc { buf.resize(end, 0); }
+                { let alloc = self.alloc; buf.resize(end, 0); }
             }
             buf.as_mut_slice().get_mut(start..end).ok_or(VfsError::NoSpc)?.copy_from_slice(data);
             f.size_hint = Some(crate::offset(buf.len()));
@@ -760,7 +760,7 @@ impl<'a> LazyVfs<'a> {
             self.ensure_file_cow(idx, new_len == 0, store)?;
             if let NodeBody::File(ref mut f) = self.nodes.get_mut(idx).ok_or(VfsError::NoEnt)?.body {
                 let buf = f.overlay_bytes.as_mut().ok_or(VfsError::Inval)?;
-                with alloc = self.alloc { buf.resize(new_len, 0); }
+                { let alloc = self.alloc; buf.resize(new_len, 0); }
                 f.size_hint = Some(new_sz);
                 f.dirty = true;
                 changed_content = true;
@@ -872,7 +872,7 @@ impl<'a> LazyVfs<'a> {
             NewChild::File { mode, .. } => NodeBody::File(FileState {
                 base_oid: None,
                 size_hint: Some(0),
-                overlay_bytes: Some(with alloc = self.alloc { Scratch::new() }),
+                overlay_bytes: Some({ let alloc = self.alloc; Scratch::new() }),
                 mode: if mode & 0o111 != 0 { 0o100755 } else { 0o100644 },
                 dirty: true,
             }),
@@ -880,19 +880,19 @@ impl<'a> LazyVfs<'a> {
                 base_tree: None,
                 gitlink: None,
                 loaded: true,
-                base_children: with alloc = self.alloc { Scratch::new() },
-                children: with alloc = self.alloc { Scratch::new() },
+                base_children: { let alloc = self.alloc; Scratch::new() },
+                children: { let alloc = self.alloc; Scratch::new() },
                 subtree_dirty: true,
                 dir_dirty: true,
             }),
             NewChild::Symlink(target) => NodeBody::Symlink(SymlinkState {
                 base_oid: None,
-                overlay_target: Some(with alloc = self.alloc { copy_bytes(target) }),
+                overlay_target: Some({ let alloc = self.alloc; copy_bytes(target) }),
             }),
         };
         let child_ino = self.alloc_node(dir_ino, name.len(), now_sec, body)?;
         if let NodeBody::Dir(ref mut d) = self.nodes.get_mut(dir_idx).ok_or(VfsError::NoEnt)?.body {
-            with alloc = self.alloc { d.children.insert_shift(pos, (guard(CapString::from_str(name), self.alloc), child_ino)); }
+            { let alloc = self.alloc; d.children.insert_shift(pos, (guard(CapString::from_str(name), self.alloc), child_ino)); }
             d.dir_dirty = true;
         }
         let dir = self.nodes.get_mut(dir_idx).ok_or(VfsError::NoEnt)?;
@@ -1002,7 +1002,7 @@ impl<'a> LazyVfs<'a> {
             }
         } else if matches!(&self.node(idx)?.body, NodeBody::Symlink(_)) {
             let mut target = Scratch::new_in(self.alloc);
-            (with alloc = self.alloc { self.readlink(ino, store, &mut target) })?;
+            ({ let alloc = self.alloc; self.readlink(ino, store, &mut target) })?;
             if !crate::valid_symlink_target(&target, depth) {
                 return Err(VfsError::Inval);
             }
@@ -1111,7 +1111,7 @@ impl<'a> LazyVfs<'a> {
             {
                 Ok(pos) => d.children.get_mut(pos).ok_or(VfsError::Inval)?.1 = src_ino,
                 Err(pos) => {
-                    with alloc = self.alloc { d.children.insert_shift(pos, (guard(CapString::from_str(to_name), self.alloc), src_ino)); }
+                    { let alloc = self.alloc; d.children.insert_shift(pos, (guard(CapString::from_str(to_name), self.alloc), src_ino)); }
                 }
             }
             d.dir_dirty = true;
@@ -1217,7 +1217,7 @@ impl<'a> LazyVfs<'a> {
                 core::cmp::Ordering::Less => {
                     // Present in base tree, deleted in overlay!
                     let b = base.get(bi).ok_or(VfsError::Inval)?;
-                    let path = (with alloc = alloc { join_path(prefix, b.name.0.as_str()) })?;
+                    let path = ({ join_path(prefix, b.name.0.as_str()) })?;
                     if b.mode == 0o040000 {
                         self.collect_base_tree(
                             b.oid,
@@ -1245,14 +1245,14 @@ impl<'a> LazyVfs<'a> {
                     let (lname, child_ino) = d.children.get(li).ok_or(VfsError::Inval)?;
                     let child_ino = *child_ino;
                     if untracked != UntrackedMode::Off {
-                        let path = (with alloc = alloc { join_path(prefix, lname.0.as_str()) })?;
+                        let path = ({ join_path(prefix, lname.0.as_str()) })?;
                         let c_idx = self.slot(child_ino)?;
                         match &self.node(c_idx)?.body {
                             NodeBody::Dir(cd) if cd.gitlink.is_none() => {
                                 if untracked == UntrackedMode::Normal {
                                     if self.dir_has_any_file(child_ino, depth.checked_add(1).ok_or(VfsError::NameTooLong)?, store)? {
                                         let mut path = path;
-                                        with alloc = alloc { path.0.push('/'); }
+                                        { path.0.push('/'); }
                                         counts.untracked = counts.untracked.saturating_add(1);
                                         emit(StatusEntry {
                                             path: Text::from_guard(path),
@@ -1289,7 +1289,7 @@ impl<'a> LazyVfs<'a> {
                 core::cmp::Ordering::Equal => {
                     let b = base.get(bi).ok_or(VfsError::Inval)?;
                     let child_ino = d.children.get(li).ok_or(VfsError::Inval)?.1;
-                    let path = (with alloc = alloc { join_path(prefix, b.name.0.as_str()) })?;
+                    let path = ({ join_path(prefix, b.name.0.as_str()) })?;
                     let c_idx = self.slot(child_ino)?;
                     let base_is_dir = b.mode == 0o040000;
                     let base_is_symlink = (b.mode & 0o170000) == 0o120000;
@@ -1388,8 +1388,8 @@ impl<'a> LazyVfs<'a> {
         if depth > self.opts.limits.most_dir_depth {
             return Err(VfsError::NameTooLong);
         }
-        let mut raw = with alloc = alloc { Scratch::new() };
-        let kind = (with alloc = alloc { crate::storage::read_verified(store, &tree_oid, &mut raw) })?
+        let mut raw = { Scratch::new() };
+        let kind = ({ crate::storage::read_verified(store, &tree_oid, &mut raw) })?
             .ok_or(VfsError::NoEnt)?;
         if kind != ObjectKind::Tree {
             return Err(VfsError::Inval);
@@ -1398,7 +1398,7 @@ impl<'a> LazyVfs<'a> {
         while let Some(te) = iter.next_entry()? {
             let name = component_str(te.name)?;
             validate_component(name)?;
-            let path = (with alloc = alloc { join_path(prefix, name) })?;
+            let path = ({ join_path(prefix, name) })?;
             if te.is_dir() {
                 self.collect_base_tree(
                     te.oid,
@@ -1487,7 +1487,7 @@ impl<'a> LazyVfs<'a> {
             return Ok(());
         }
         for (name, child_ino) in d.children.iter() {
-            let path = (with alloc = alloc { join_path(prefix, name.0.as_str()) })?;
+            let path = ({ join_path(prefix, name.0.as_str()) })?;
             let c_idx = self.slot(*child_ino)?;
             match &self.node(c_idx)?.body {
                 NodeBody::Dir(cd) if cd.gitlink.is_none() => {
@@ -1541,7 +1541,7 @@ impl<'a> LazyVfs<'a> {
         if let Some(oid) = d.base_tree.filter(|_| !d.subtree_dirty) {
             return Ok(oid);
         }
-        let mut inputs = with alloc = self.alloc { Scratch::with_capacity(d.children.len()) };
+        let mut inputs = { let alloc = self.alloc; Scratch::with_capacity(d.children.len()) };
         for (name, child_ino) in d.children.iter() {
             let c_idx = self.slot(*child_ino)?;
             let (mode, oid) = match &self.node(c_idx)?.body {
@@ -1581,11 +1581,11 @@ impl<'a> LazyVfs<'a> {
                     (0o120000, oid)
                 }
             };
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 inputs.push(TreeBuildEntry { mode, name: name.0.as_bytes(), oid });
             }
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut body = Scratch::new();
             encode_tree_into(&inputs, &mut body)?;
             Ok(store.write_object(ObjectKind::Tree, &body)?)

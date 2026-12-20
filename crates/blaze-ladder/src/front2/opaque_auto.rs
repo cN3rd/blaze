@@ -207,13 +207,13 @@ impl<'a> HiddenTable<'a> {
     /// The running check's leak list (the check loop sets it before each round's world).
     pub fn set_leaking(&mut self, leaks: &[ItemKey]) {
         self.leaking.clear();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.leaking.extend_from_slice(leaks);
         }
     }
 
     fn push_defining(&mut self, owner: ItemKey) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.defining.push(owner);
         }
     }
@@ -538,7 +538,7 @@ pub(crate) fn file<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, body: &Bo
     // The witness, its type roots and its ordinal must use the same executable
     // numbering. This hook can run before the front end publishes the record.
     let source = body.verification_body(tc::PTys::EMPTY, done);
-    let projected = with alloc = alloc { tc::project_exec(&source.body, source.checked) };
+    let projected = { tc::project_exec(&source.body, source.checked) };
     let Some(exec) = projected.map_err(|error| CheckFail::Check { owner, error })? else {
         return Ok(());
     };
@@ -564,9 +564,9 @@ pub(crate) fn file<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, body: &Bo
     let head = r.store.fns.get(&owner).ok_or_else(|| gap(owner, HiddenFail::Copy {
         owner, why: "missing function head for the coroutine owner's generic arguments",
     }))?;
-    with alloc = r.store.hidden.alloc {
+    ({ let alloc = r.store.hidden.alloc;
         r.store.hidden.file_row(&view, head, done, exacts.as_ref())
-    }
+    })
     .map_err(|f| gap(owner, f))
 }
 
@@ -687,7 +687,7 @@ fn define_with<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: ItemK
 fn define_work<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: ItemKey, allow_alias: bool) -> Result<(), MakeFail> {
     let alloc = r.store.hidden.alloc;
     let mut stack = guard(CapVec::new(), alloc);
-    with alloc = alloc {
+    {
         stack.0.push(opaque);
         run(r, &mut stack.0, allow_alias)
     }
@@ -1117,7 +1117,7 @@ fn main() {}
         let producer = world.check_then(body("dropped_before"), Stalls::Gap, alloc, |r, lowered, done| {
             let view = lowered.typeck.view(blaze_typeck::PTys::EMPTY);
             let head = crate::must_some(r.store.fns.get(&view.owner), "the defining fn's signature");
-            with alloc = provisional.alloc {
+            { let alloc = provisional.alloc;
                 crate::must_ok(provisional.file_row(&view, head, done, None), "file without flow facts");
             }
             let (ordinal, ..) = crate::must_some(crate::must_ok(done.coroutine_at(&view, view.root), "the root block's facts"), "an async fn");
@@ -1129,7 +1129,7 @@ fn main() {}
         let bytes = world.check_then(body("bytes_only"), Stalls::Gap, alloc, |r, lowered, done| {
             let view = lowered.typeck.view(blaze_typeck::PTys::EMPTY);
             let head = crate::must_some(r.store.fns.get(&view.owner), "the defining fn's signature");
-            with alloc = provisional.alloc {
+            { let alloc = provisional.alloc;
                 crate::must_ok(provisional.file_row(&view, head, done, None), "file without flow facts");
             }
             let (ordinal, ..) = crate::must_some(crate::must_ok(done.coroutine_at(&view, view.root), "the root block's facts"), "an async fn");

@@ -99,7 +99,7 @@ impl<'a> ArrayTheory<'a> {
         if node_id == u32::MAX || !(1..=64).contains(&idx_width) || !(1..=64).contains(&elem_width) {
             return Self::INVALID;
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.bases.get_mut().push(BaseArray {
                 name: guard(String::from_str(name), alloc),
                 elem_width,
@@ -119,7 +119,7 @@ impl<'a> ArrayTheory<'a> {
         if idx_width == 0 || node_id == u32::MAX {
             return Self::INVALID;
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.nodes.get_mut().push(ArrayNode::Store { prev: arr, store_idx, store_val, idx_width, elem_width });
         }
         ArrId(node_id)
@@ -149,7 +149,7 @@ impl<'a> ArrayTheory<'a> {
                     if bv.term_width(store_idx) != idx_width || bv.term_width(store_val) != elem_width {
                         return bv.invalid_term();
                     }
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         layers.get_mut().push((store_idx, store_val));
                     }
                     cur = prev;
@@ -223,7 +223,7 @@ impl<'a> ArrayTheory<'a> {
             self.ackermann_axioms = self.ackermann_axioms.saturating_add(1);
         }
 
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             base.reads.get_mut().push((query_idx, fresh_val));
         }
         fresh_val
@@ -614,7 +614,7 @@ mod tests {
     #[test]
     fn memory_and_array_suite_all_proofs_and_control_pass() {
         let alloc = test_alloc();
-        let reports = with alloc = alloc { verify_memory_and_array_suite() };
+        let reports = { verify_memory_and_array_suite() };
         assert_eq!(reports.len(), 5, "expected 4 QF_ABV positive proofs + 1 planted OOB control");
 
         let manifest = EffectManifest::pure_total();

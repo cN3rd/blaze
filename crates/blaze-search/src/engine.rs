@@ -627,7 +627,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         let initial_terms = self.index.terms.len();
         // Tokenize all fields into per-term per-field counts and track dominant script.
         let scratch = Erased::new(self.index.alloc.clone());
-        with alloc = scratch.handle() {
+        { let alloc = scratch.handle();
             let mut doc_terms = Map::<u32, [u16; FieldKind::COUNT]>::new();
             let mut field_lengths = [0u32; FieldKind::COUNT];
             let mut script_counts = [0u32; 9];
@@ -643,7 +643,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                         }
                     }
                 }
-                for_each_token(field.text, |tok, _, _, _| with alloc = scratch.handle() {
+                for_each_token(field.text, |tok, _, _, _| { let alloc = scratch.handle();
                     if failure.is_some() || tok.is_empty() {
                         return;
                     }
@@ -702,7 +702,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                 return Err(IndexError::DocumentIdsExhausted);
             };
             if existing.is_some() {
-                with alloc = owner.handle() {
+                { let alloc = owner.handle();
                     rec.namespace.clear();
                     rec.namespace.push_str(input.namespace);
                 }
@@ -718,7 +718,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                     .map_err(IndexError::TermIndex)?;
                 let slot = u32::try_from(list.len())
                     .map_err(IndexError::DocumentIndex)?;
-                with alloc = owner.handle() {
+                { let alloc = owner.handle();
                     rec.indexed_terms.push((term_id, slot));
                     list.push(Posting { doc_id, field_tf, doc_slot });
                 }
@@ -744,7 +744,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
     ) -> Result<(), IndexError> {
         let index = &mut self.index;
         let owner = Erased::new(&index.alloc);
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             for (&tid, _) in terms.iter() {
                 let at = usize::try_from(tid).map_err(IndexError::TermIndex)?;
                 let Some(list) = index.postings.get_mut_at(at) else {
@@ -827,7 +827,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         }
         let id = u32::try_from(index.terms.len()).map_err(IndexError::TermIndex)?;
         let owner = Erased::new(&index.alloc);
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             index.terms.try_reserve(1).map_err(IndexError::Allocation)?;
             index.postings.try_reserve(1).map_err(IndexError::Allocation)?;
             let key = cap::String::try_from_str(term).map_err(IndexError::Allocation)?;
@@ -930,7 +930,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         if !personalized && self.graph.authority_doc_count != Some(doc_count) {
             self.recompute_authority();
         }
-        with alloc = output {
+        { let alloc = output;
             let ranks = if personalized {
                 self.graph.personalized_pagerank(
                     doc_count,
@@ -945,7 +945,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
             let authority = if personalized { ranks.as_slice() } else { self.graph.authority.as_slice() };
             let owner = Erased::new(&self.index.alloc);
             BrandedAlloc::scope(&self.index.alloc, |cx| {
-                with alloc = owner.handle() { self.rank(query, authority, cx, output) }
+                { let alloc = owner.handle(); self.rank(query, authority, cx, output) }
             })
         }
     }
@@ -1012,7 +1012,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
 
             // Collect unique term IDs for this branch.
             branch_terms.clear();
-            for_each_token(branch.terms, |tok, _, _, _| with alloc = scratch {
+            for_each_token(branch.terms, |tok, _, _, _| { let alloc = scratch;
                 if let Some(&tid) = self.index.terms.get(tok) {
                     let previous = last_branch.insert(tid, branch_idx);
                     if previous != Some(branch_idx) {
@@ -1155,7 +1155,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         let mut script_counts = [0usize; 9];
         let mut ns_counts = Map::<&str, usize>::new();
 
-        with alloc = output {
+        { let alloc = output;
             let w = query.weights;
             let mut scored = cap::Vec::with_capacity(total_matched.min(MAX_INITIAL_ROWS));
 
@@ -1173,7 +1173,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                 if let Some(c) = script_counts.get_mut(rec.script.index()) {
                     *c += 1;
                 }
-                with alloc = scratch {
+                { let alloc = scratch;
                     *ns_counts.entry(rec.namespace.as_str()).or_insert(0) += 1;
                 }
 

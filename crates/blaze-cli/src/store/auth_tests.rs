@@ -340,7 +340,7 @@ fn logged_in_attaches_bearer_auth_on_ribbon_and_iblt_without_leaking_secret() {
     let counting = Counting::new(TestHeap);
     BrandedAlloc::scope(&counting, |alloc| {
         let erased = Erased::new(alloc.alloc());
-        let ribbon_wire = with alloc = erased.handle() {
+        let ribbon_wire = { let alloc = erased.handle();
             let filter = must_ok(RibbonFilter::from_keys(&[remote_key]), "ribbon");
             let wire = must_ok(filter.encode(), "encode ribbon");
             let copied = wire.as_slice().to_vec();

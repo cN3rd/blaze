@@ -439,7 +439,7 @@ fn staged_diff_batches_shared_trees_once_in_directory_order() {
         Limits { most_worktree_entries: 0, ..Limits::SHIPPED }, alloc, NoPlant,
     );
     diff.step(index, |_| Some(root.as_slice())).expect("root diff");
-    with alloc = alloc {
+    {
         let mut needed = Scratch::new();
         diff.needed_trees(&mut needed).unwrap();
         assert_eq!(needed.as_slice(), &[first, second]);

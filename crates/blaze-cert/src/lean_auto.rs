@@ -2224,7 +2224,7 @@ fn try_logical_non_invertible<'a>(
         if alpha_args.is_empty() {
             if let Expr::Const { name: ind_n, .. } = env.expr(alpha_head) {
                 if let Some(ctors) = env.inductive_ctors(ind_n) {
-                    let ctor_copy = with alloc = env.alloc() {
+                    let ctor_copy = { let alloc = env.alloc();
                         guard(Vec::from_slice(ctors), alloc)
                     };
                     for &c_name in ctor_copy.as_slice() {
@@ -2330,22 +2330,22 @@ fn try_equational_rewrite<'a>(
     // theorems like `Nat.succ_add` match `Nat.add (succ k) a` before delta-unfolding!).
     let mut lhs_subs = guard(Vec::new(), env.alloc());
     let g_lhs_w = env.whnf(g_lhs).unwrap_or(g_lhs);
-    with alloc = env.alloc() {
+    { let alloc = env.alloc();
         collect_subterms(env, g_lhs, lhs_subs.get_mut(), 0);
     }
     if g_lhs != g_lhs_w {
-        with alloc = env.alloc() {
+        { let alloc = env.alloc();
             collect_subterms(env, g_lhs_w, lhs_subs.get_mut(), 0);
         }
     }
 
     let mut rhs_subs = guard(Vec::new(), env.alloc());
     let g_rhs_w = env.whnf(g_rhs).unwrap_or(g_rhs);
-    with alloc = env.alloc() {
+    { let alloc = env.alloc();
         collect_subterms(env, g_rhs, rhs_subs.get_mut(), 0);
     }
     if g_rhs != g_rhs_w {
-        with alloc = env.alloc() {
+        { let alloc = env.alloc();
             collect_subterms(env, g_rhs_w, rhs_subs.get_mut(), 0);
         }
     }
@@ -2757,7 +2757,7 @@ fn collect_backward_candidates<'a>(
     }
 
     if !has_unassigned_non_prop {
-        with alloc = env.alloc() {
+        { let alloc = env.alloc();
             out.push(BackwardCandidate {
                 source_name,
                 expr,
@@ -2813,10 +2813,10 @@ fn collect_backward_candidates<'a>(
                 }
             }
             if !still_non_prop {
-                let binders_copy = with alloc = env.alloc() {
+                let binders_copy = { let alloc = env.alloc();
                     guard(Vec::from_slice(binders.as_slice()), alloc)
                 };
-                with alloc = env.alloc() {
+                { let alloc = env.alloc();
                     out.push(BackwardCandidate {
                         source_name,
                         expr,
@@ -2949,7 +2949,7 @@ fn try_cases_and_induction<'a>(
 /// of function calls, weighting top-level / repeated recursive occurrences highest!).
 fn score_nat_induction_var(env: &KernelEnv<'_>, goal: ExprId, fv_id: u32) -> u32 {
     let mut subs = guard(Vec::new(), env.alloc());
-    with alloc = env.alloc() {
+    { let alloc = env.alloc();
         collect_subterms(env, goal, subs.get_mut(), 0);
     }
     let mut last_arg_hits = 0u32;
@@ -2992,7 +2992,7 @@ fn try_finite_enum_cases<'a>(
     rw_steps: u32,
 ) -> Result<Option<ExprId>, StepAbort> {
     let Some(&rec_n) = idx_env.recursors.get(&ind_n) else { return Ok(None) };
-    let ctors_copy = with alloc = env.alloc() {
+    let ctors_copy = { let alloc = env.alloc();
         let Some(ctors) = env.inductive_ctors(ind_n) else { return Ok(None) };
         guard(Vec::from_slice(ctors), alloc)
     };

@@ -298,7 +298,7 @@ impl<'a> CrateEnv<'a> {
                 return Err(CrateEnvError::Version { krate: facts.crate_name, version });
             }
         }
-        with alloc = alloc {
+        {
             #[cfg(feature = "build-script")]
             let result = Self::build(facts, facts.seen, facts.script);
             #[cfg(not(feature = "build-script"))]
@@ -502,7 +502,7 @@ impl<'a> CrateEnv<'a> {
             SeenRoot::Git { dir } => SeenRoot::Git { dir: bump.alloc_str(dir) },
             SeenRoot::Member { dir } => SeenRoot::Member { dir: bump.alloc_str(dir) },
         };
-        with alloc = bump.alloc() {
+        { let alloc = bump.alloc();
             CrateEnv::build(self.facts(), seen, Some(script))
         }
     }
@@ -918,7 +918,7 @@ mod tests {
         let printed = "cargo:rustc-env=VERSION=7\ncargo:rustc-env=CARGO_PKG_NAME=renamed\ncargo:rustc-env=CARGO_PKG_LICENSE=MIT\n";
         let out = blaze_build_script::Outputs::read(printed.as_bytes(), "/out", blaze_build_script::instr::OutputLimits::DEFAULT, alloc).expect("the instructions read");
         let mut bytes = super::guard(super::Vec::new(), alloc);
-        with alloc = alloc { out.encode(&mut bytes.0) }
+        { out.encode(&mut bytes.0) }
         let record = blaze_build_script::OutputsRef::open(bump.alloc_slice_copy(&bytes.0)).expect("an outputs record");
         let bare = CrateEnv::of(EnvFacts { build_script: true, ..facts("1.0.0") }, alloc).expect("a SemVer version");
         assert_eq!(bare.get("OUT_DIR"), Err(EnvUnknown), "OUT_DIR is unknown before the join");
@@ -932,7 +932,7 @@ mod tests {
         assert!(joined.script().is_some());
         let empty = blaze_build_script::Outputs::read(b"", "/new", blaze_build_script::instr::OutputLimits::DEFAULT, alloc).expect("empty output");
         let mut replacement = super::guard(super::Vec::new(), alloc);
-        with alloc = alloc { empty.encode(&mut replacement.0) }
+        { empty.encode(&mut replacement.0) }
         let next = blaze_build_script::OutputsRef::open(bump.alloc_slice_copy(&replacement.0)).expect("new record");
         let updated = joined.joined(next, bump);
         assert_eq!(updated.get("CARGO_PKG_NAME"), Ok(Some("tempo-node")));

@@ -228,7 +228,7 @@ impl<'a> Promote<'a> {
             if let Some(sum) = self.edges.0.get_mut(&key) {
                 *sum = sum.saturating_add(samples);
             } else {
-                with alloc = self.edges.1 { self.edges.0.insert(key, samples); }
+                { let alloc = self.edges.1; self.edges.0.insert(key, samples); }
             }
         }
         Ok(())
@@ -264,7 +264,7 @@ impl<'a> Promote<'a> {
             0 => return Ok(()),
             1 => &[0],
             _ => {
-                batch = with alloc = self.edges.1 { self.order().ok_or(invalid)? };
+                batch = { let alloc = self.edges.1; self.order().ok_or(invalid)? };
                 batch.as_slice()
             }
         };
@@ -429,12 +429,12 @@ fn saturated_profile_weights_cannot_wrap_the_density_comparison() {
     use crate::test_support::must_ok;
     let heap = blaze_own::testing::heap().alloc();
     let config = Config { hot_bytes: u64::MAX, align: 1, max_cluster: u64::MAX };
-    let mut promote = with alloc = heap { must_ok(Promote::new(2, heat::Config { bound: 1 }, config), "promotion") };
+    let mut promote = { let alloc = heap; must_ok(Promote::new(2, heat::Config { bound: 1 }, config), "promotion") };
     let caller = SlotId(0);
     let callee = SlotId(1);
     promote.samples[0] = u64::MAX;
     promote.samples[1] = u64::MAX;
-    with alloc = heap { promote.edges.0.insert((callee, caller), u64::MAX); }
+    { let alloc = heap; promote.edges.0.insert((callee, caller), u64::MAX); }
     must_ok(promote.ready(caller, CodeRef([1; 32]), u64::MAX - 1), "caller");
     must_ok(promote.ready(callee, CodeRef([2; 32]), 1), "callee");
     let mut out = GuardedVec::new_in(heap);

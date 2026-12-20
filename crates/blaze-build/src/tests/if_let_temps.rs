@@ -34,7 +34,7 @@ use super::{
 fn g_of(b: &mut BodyBuf, value: ExprId) -> ExprId {
     let path = b.path("G");
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.field_inits.0.push(FieldInit { name: Name::of("x"), expr: value });
     }
     b.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None })
@@ -83,7 +83,7 @@ fn place_scrutinee(taken: bool) -> Vec<i32, Global> {
     let one = b.int(1, None);
     let s_path = b.path("S");
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.field_inits.0.push(FieldInit { name: Name::of("failed"), expr: p5 });
         b.field_inits.0.push(FieldInit { name: Name::of("len"), expr: one });
     }
@@ -405,7 +405,7 @@ fn an_edition_2021_while_let_drops_borrowed_scrutinee_temp_on_miss() {
     let p101 = b.pat_int(101);
     let pw = b.pat(Pat::Wild);
     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.arms.0.push(Arm { pat: p101, guard: None, body: a1 });
         b.arms.0.push(Arm { pat: pw, guard: None, body: c });
     }

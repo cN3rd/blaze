@@ -438,7 +438,7 @@ impl<'a> Reader<'a> {
         if crate::wide(keys.len()) > u64::from(self.limits.keys_most) {
             return Err(BatchError::TooManyKeys { keys: crate::wide(keys.len()), most: self.limits.keys_most });
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             // Do not discard the previous batch unless all three buffers can grow.
             self.keys.try_reserve(keys.len().saturating_sub(self.keys.len())).map_err(BatchError::Allocation)?;
             self.answers.try_reserve(keys.len().saturating_sub(self.answers.len())).map_err(BatchError::Allocation)?;
@@ -516,18 +516,18 @@ impl<'a> Reader<'a> {
             }
         }
         let mut ranked = LinearGuard::new(cap::Vec::<(usize, &mut Slot)>::new(), |v| v.drop_with(alloc));
-        with alloc = alloc { ranked.try_reserve(ids.len().min(self.slots.len()))?; }
+        { ranked.try_reserve(ids.len().min(self.slots.len()))?; }
         let mut remaining = self.slots.as_mut_slice();
         while let [slot, rest @ ..] = remaining {
             remaining = rest;
             if let Some(&Some(rank)) = ranks.get(&slot.ask.id) {
-                with alloc = alloc { ranked.push((rank, slot)); }
+                { ranked.push((rank, slot)); }
             }
         }
         // Pop in ascending rank to match the outcome slots in origin::fetch.
         ranked.sort_unstable_by_key(|pair| core::cmp::Reverse(pair.0));
         let mut batch = LinearGuard::new(cap::Vec::<super::origin::BatchRead<'_>>::new(), |v| v.drop_with(alloc));
-        with alloc = alloc { batch.try_reserve(ranked.len())?; }
+        { batch.try_reserve(ranked.len())?; }
         while let Some((_, slot)) = ranked.pop() {
             let read = super::origin::BatchRead {
                 id: slot.ask.id,
@@ -536,7 +536,7 @@ impl<'a> Reader<'a> {
                 into: slot.buf.as_mut_slice(),
                 deadline_ns: slot.ask.deadline_ns,
             };
-            with alloc = alloc { batch.push(read); }
+            { batch.push(read); }
         }
         Ok(f(batch.as_mut_slice()))
     }
@@ -572,7 +572,7 @@ impl<'a> Reader<'a> {
             self.queued += 1;
             let ask = Ask { id: self.next_id, object, at, len, deadline_ns: now.saturating_add(self.limits.ask_ns).min(batch_deadline) };
             self.next_id = self.next_id.wrapping_add(1);
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 if let Err(error) = self.slots.try_reserve(1) {
                     self.fail_all(error.into());
                     return Poll::Done;
@@ -677,13 +677,13 @@ impl<'a> Reader<'a> {
                 let most = u64::from(self.limits.prefix_most);
                 match outcome.and_then(|()| form::decode_prefix(&bytes, most, self.namespace, self.check, self.alloc).map_err(Unfetched::Refused)) {
                     Ok(mut prefixed) => {
-                        with alloc = alloc {
+                        {
                             self.rows.try_reserve(prefixed.rows.len().saturating_sub(self.rows.len()))?;
                             self.summaries.try_reserve(prefixed.summaries.len().saturating_sub(self.summaries.len()))?;
                         }
                         self.head = Held::Yes(prefixed.head);
                         self.manifest = Held::Yes(());
-                        with alloc = alloc {
+                        {
                             self.rows.clear();
                             self.rows.extend_from_slice(&prefixed.rows);
                             self.summaries.clear();
@@ -703,11 +703,11 @@ impl<'a> Reader<'a> {
                 let head = *head;
                 let mut rows = LinearGuard::new(cap::Vec::<Row>::new(), |v| v.drop_with(alloc));
                 self.manifest = match outcome.and_then(|()| form::decode_manifest(&bytes, &head, |row| {
-                    with alloc = alloc { rows.try_push(row).map_err(|error| error.why) }
+                    { rows.try_push(row).map_err(|error| error.why) }
                 }).map_err(Unfetched::Refused)) {
                     Ok(()) => {
                         self.summaries.clear();
-                        with alloc = alloc {
+                        {
                             self.summaries.try_extend_from_iter((0..rows.len()).map(|_| Held::No))?;
                         }
                         replace_linear(&mut self.rows, LinearGuard::dismiss(rows)).drop_with(alloc);
@@ -733,7 +733,7 @@ impl<'a> Reader<'a> {
                     Held::No => Err(Unfetched::Refused(Refused::Digest { object: Object::Index(description.segment) })),
                 });
                 match checked {
-                    Ok(()) => with alloc = alloc {
+                    Ok(()) => {
                         self.pages.try_reserve(1)?;
                         self.pages.push(Page { row, page, bytes: LinearGuard::dismiss(bytes) });
                     },
@@ -810,7 +810,7 @@ impl<'a> Reader<'a> {
             return Err(Unfetched::Limit { what: "the batch's requests", len: u64::from(self.batch_asks) + 1, most: u64::from(self.limits.asks_most) });
         }
         self.batch_asks += 1;
-        with alloc = self.alloc { self.queue.try_push((want, object, at, len)).map_err(|error| error.why)?; }
+        { let alloc = self.alloc; self.queue.try_push((want, object, at, len)).map_err(|error| error.why)?; }
         Ok(())
     }
 
@@ -945,7 +945,7 @@ impl<'a> Reader<'a> {
                                     what: "key and page pairs", len: crate::wide(PROBES_MOST) + 1, most: crate::wide(PROBES_MOST),
                                 });
                             }
-                            with alloc = self.alloc { self.probes.try_push(Probe { key, row, page }).map_err(|error| error.why)?; }
+                            { let alloc = self.alloc; self.probes.try_push(Probe { key, row, page }).map_err(|error| error.why)?; }
                         }
                     }
                     Held::Failed(why) => {
@@ -960,10 +960,10 @@ impl<'a> Reader<'a> {
         // Each page once, in segment and page order.
         let alloc = self.alloc;
         let mut wanted = LinearGuard::new(cap::Vec::<(u32, u32)>::new(), |v| v.drop_with(alloc));
-        with alloc = alloc { wanted.try_reserve(self.probes.len())?; }
+        { wanted.try_reserve(self.probes.len())?; }
         for probe in self.probes.iter() {
             if self.pages.binary_search_by_key(&(probe.row, probe.page), |page| (page.row, page.page)).is_err() {
-                with alloc = alloc { wanted.push((probe.row, probe.page)); }
+                { wanted.push((probe.row, probe.page)); }
             }
         }
         wanted.sort_unstable();
@@ -994,7 +994,7 @@ impl<'a> Reader<'a> {
     }
 
     fn sort_pages(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.pages.sort_unstable_by_key(|page| (page.row, page.page));
         }
     }
@@ -1004,7 +1004,7 @@ impl<'a> Reader<'a> {
         self.sort_pages();
         self.parts.clear();
         let alloc = self.alloc;
-        let mut seen = LinearGuard::new(with alloc = alloc { cap::Vec::try_from_elem(false, self.keys.len())? }, |v| v.drop_with(alloc));
+        let mut seen = LinearGuard::new({ cap::Vec::try_from_elem(false, self.keys.len())? }, |v| v.drop_with(alloc));
         for p in 0..self.probes.len() {
             let probe = *self.probes.as_slice().get(p).ok_or_else(|| Self::invalid("missing probe", crate::wide(p)))?;
             let key = crate::index(probe.key);
@@ -1031,7 +1031,7 @@ impl<'a> Reader<'a> {
             match form::lookup(&page.bytes, row, probe.page, id) {
                 Ok(Some((entry, digest))) => {
                     *found = true;
-                    with alloc = self.alloc { self.parts.try_push(Part { key: probe.key, row: probe.row, entry, digest }).map_err(|error| error.why)?; }
+                    { let alloc = self.alloc; self.parts.try_push(Part { key: probe.key, row: probe.row, entry, digest }).map_err(|error| error.why)?; }
                 }
                 Ok(None) => {}
                 Err(refused) => {
@@ -1100,7 +1100,7 @@ impl<'a> Reader<'a> {
             let (ask_at, ask_len) = if crate::planted(crate::Plant::RangeOffByOne) { (at + 1, end - at) } else { (at, end - at) };
             let segment = self.rows.as_slice().get(crate::index(row)).ok_or_else(|| Self::invalid("missing range row", u64::from(row)))?.segment;
             // `at` is where the parts are measured from; the ask is what goes to the origin.
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 self.ranges.try_reserve(1)?;
                 self.ranges.push(Range { row, at, first: p, end: q, bytes: cap::Vec::new() });
             }

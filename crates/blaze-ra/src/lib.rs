@@ -49,7 +49,7 @@ impl<'a, T> ScratchVecGuard<'a, T> {
 
 impl<T> Drop for ScratchVecGuard<'_, T> {
     fn drop(&mut self) {
-        with alloc = self.1 { self.0.clear_and_free(); }
+        { let alloc = self.1; self.0.clear_and_free(); }
     }
 }
 

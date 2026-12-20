@@ -402,7 +402,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                             self.common.err
                         }
                     };
-                    with alloc = self.alloc { tys.try_push(field_ty) }.map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; tys.try_push(field_ty) }).map_err(|r| table_alloc(r.why))?;
                 }
                 if adt.kind == AdtKind::Union {
                     // The Reference, "Struct patterns": "A struct pattern used to match a union
@@ -456,7 +456,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                             }
                         }
                     };
-                    with alloc = self.alloc { tys.try_push(field_ty) }.map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; tys.try_push(field_ty) }).map_err(|r| table_alloc(r.why))?;
                 }
                 if !rest {
                     let missing = self.record_names(schema).and_then(|names| {
@@ -837,7 +837,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         }
         let mut parents = crate::scratch_vec::<Parent>(self.alloc);
         let mut work = crate::scratch_vec::<PatId>(self.alloc);
-        with alloc = self.alloc { work.try_push(root) }.map_err(|r| table_alloc(r.why))?;
+        ({ let alloc = self.alloc; work.try_push(root) }).map_err(|r| table_alloc(r.why))?;
         let mut steps = 0usize;
         while let Some(cur) = work.pop() {
             if steps >= self.body.pats.len() {
@@ -855,30 +855,30 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                 Pat::Bind { sub, .. } => {
                     if let Some(sub) = sub {
                         admit(1)?;
-                        with alloc = self.alloc { work.try_push(sub) }.map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; work.try_push(sub) }).map_err(|r| table_alloc(r.why))?;
                     }
                 }
                 Pat::Ref { inner, .. } => {
                     admit(1)?;
-                    with alloc = self.alloc { work.try_push(inner) }.map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; work.try_push(inner) }).map_err(|r| table_alloc(r.why))?;
                 }
                 Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Slice { elems, .. } | Pat::Or { alts: elems } => {
                     let children = self.body.pat_list(elems)?;
                     admit(children.len())?;
-                    with alloc = self.alloc { work.try_extend_from_slice(children) }.map_err(table_alloc)?;
+                    ({ let alloc = self.alloc; work.try_extend_from_slice(children) }).map_err(table_alloc)?;
                 }
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     let children = self.body.field_pat_list(fields)?;
                     admit(children.len())?;
                     for fp in children {
-                        with alloc = self.alloc { work.try_push(fp.pat) }.map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; work.try_push(fp.pat) }).map_err(|r| table_alloc(r.why))?;
                     }
                 }
                 Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Range { .. } | Pat::Regex { .. } => {}
             }
             if work.len() > base {
                 let parent = Parent { base, any: matches!(pat, Pat::Or { .. }), result };
-                with alloc = self.alloc { parents.try_push(parent) }.map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; parents.try_push(parent) }).map_err(|r| table_alloc(r.why))?;
                 continue;
             }
             // Finish every parent whose last child has just returned.

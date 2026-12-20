@@ -349,7 +349,7 @@ fn blzpgo_portable_lattice_round_trips_merges_idempotently_and_projects_into_bpg
             panic!("ci portable pgo");
         };
         let ci_pgo = LinearGuard::new(ci_pgo_raw, |p: PortablePgo<'_>| p.free(ba));
-        let Ok(ci_bytes_raw) = (with alloc = alloc { encode_blzpgo(&ci_pgo) }) else {
+        let Ok(ci_bytes_raw) = ({ encode_blzpgo(&ci_pgo) }) else {
             panic!("encode ci blzpgo");
         };
         let ci_bytes = blaze_ladder::Covariant::new(ci_bytes_raw, alloc);
@@ -544,7 +544,7 @@ fn stale_profile_resolution_in_pgo_store_preserves_edited_function_weights() {
             panic!("pgo");
         };
         let pgo = LinearGuard::new(pgo_raw, |p: PortablePgo<'_>| p.free(ba));
-        let Ok(bytes_raw) = (with alloc = alloc { encode_blzpgo(&pgo) }) else {
+        let Ok(bytes_raw) = ({ encode_blzpgo(&pgo) }) else {
             panic!("encode");
         };
         let blzpgo_bytes = blaze_ladder::Covariant::new(bytes_raw, alloc);
@@ -627,7 +627,7 @@ fn pgo_key_bundle_is_identity_when_empty_and_canonical_when_specialized() {
         callee_body_digest: ContentId([0x22; 32]),
         type_arg_shape_digest: ContentId([0x33; 32]),
     };
-    let encoded = must_ok(with alloc = alloc {
+    let encoded = must_ok({
         encode_pgo_record(b"", None, &[(ctx, PGO_OPT_PROMOTE_THRESHOLD + 50)])
     }, "encode bpg3");
     let rec_key = CasKey(ContentId::of(PGO_REC_DOMAIN, encoded.as_slice()));

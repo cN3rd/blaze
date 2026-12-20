@@ -101,7 +101,7 @@ fn storage_live_invalidates_a_loan_carried_across_the_back_edge() {
         let flow = must_ok(b.finish(), "loop with fresh storage");
         let record = must_ok(crate::check(&flow, alloc), "borrow analysis");
         assert!(record.moves.is_empty());
-        let cert = with alloc = alloc { certify_flow(&flow) };
+        let cert = { certify_flow(&flow) };
         let ub = explore_concrete_ub(&flow, DEFAULT_MAX_STATES, alloc);
         if use_after {
             assert!(matches!(must_some(ub, "old reference used").kind,
@@ -656,8 +656,8 @@ fn nested_chain_origins_scale_without_n5_blowup_and_stay_sound() {
     let l_count = 64u32;
     let d_count = 128u32;
     let alloc = crate::test_alloc();
-    let mut edges = with alloc = alloc { crate::guarded(cap::Vec::new()) };
-    with alloc = alloc {
+    let mut edges = { crate::guarded(cap::Vec::new()) };
+    {
         for i in 0..l_count {
             edges.push((crate::flow::Origin(i), crate::flow::Origin(l_count)));
         }
@@ -838,17 +838,17 @@ fn polonius_alpha_lazy_traversal_skips_unreachable_dead_region_point_pairs() {
     b.mentions(2, o_active);
 
     let alloc = crate::test_alloc();
-    let mut dead_origins = with alloc = alloc { crate::guarded(cap::Vec::with_capacity(crate::wide(DEAD_ORIGINS))) };
+    let mut dead_origins = { crate::guarded(cap::Vec::with_capacity(crate::wide(DEAD_ORIGINS))) };
     for i in 0..DEAD_ORIGINS {
         let od = b.origin(false);
         b.mentions(4 + i, od);
-        with alloc = alloc { dead_origins.push(od); }
+        { dead_origins.push(od); }
     }
 
     let entry = b.block();
     let active_blk = b.block();
-    let mut dead_blks = with alloc = alloc { crate::guarded(cap::Vec::with_capacity(DEAD_BLOCKS)) };
-    with alloc = alloc { dead_blks.extend_from_iter((0..DEAD_BLOCKS).map(|_| b.block())); }
+    let mut dead_blks = { crate::guarded(cap::Vec::with_capacity(DEAD_BLOCKS)) };
+    { dead_blks.extend_from_iter((0..DEAD_BLOCKS).map(|_| b.block())); }
     let exit_blk = b.block();
 
     b.start(entry);

@@ -488,7 +488,7 @@ impl<'a, 's, W: Wire> H3Bucket<'a, 's, W> {
                     oversized = true;
                     return;
                 }
-                with alloc = alloc {
+                {
                     if let Err(error) = came.try_extend_from_slice(bytes) {
                         refused = Some(error);
                     } else if let Err(error) = came_ends.try_push((from, came.len())) {
@@ -677,7 +677,7 @@ pub fn encode_tickets(tickets: &[h3::Ticket<'_>], out: &mut cap::Vec<u8>, alloc:
     let len = selected.clone().fold(TICKETS_MAGIC.len() + 2, |len, (ticket, _, _)| {
         len + 2 + ticket.server_name.len() + 8 + 4 + 4 + ticket.bytes.len()
     });
-    with alloc = alloc {
+    {
         out.try_reserve(len)?;
         out.try_extend_from_slice(TICKETS_MAGIC)?;
         out.try_extend_from_slice(&[TICKETS_LAYOUT, kept])?;

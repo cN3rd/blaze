@@ -2719,7 +2719,7 @@ mod tests {
     fn ribbon_single_zero_key_matches_edge_worker_golden_vector() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let ribbon = must(RibbonFilter::from_keys(&[[0; 32]]));
             let wire = must(ribbon.encode());
             let bytes = wire.as_slice();
@@ -2738,7 +2738,7 @@ mod tests {
     fn iblt_wire_round_trips_and_rejects_tamper_and_noncanonical() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let limits = DeltaSyncLimits::SHIPPED;
             let keys = [numbered_key(1), numbered_key(2)];
             let request = IbltMessage::ReconcileReq(must(RatelessSketch::from_keys(&keys, 0, 4, 7)));
@@ -2779,7 +2779,7 @@ mod tests {
     fn exhausted_round_releases_reconcile_slot() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let limits = DeltaSyncLimits { max_reconcile_rounds: 1, ..DeltaSyncLimits::SHIPPED };
             let mut machine = must(DeltaSyncMachine::start(config(limits, 1)));
             let first = must(machine.begin_iblt_reconcile(&[], 7, 8));
@@ -2802,7 +2802,7 @@ mod tests {
     fn completed_pulls_are_reclaimed_without_losing_live_requests() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut machine = must(DeltaSyncMachine::start(config(DeltaSyncLimits::SHIPPED, 1)));
             let first = NamespacedKey { namespace: PUBLIC, key: numbered_key(1) };
             let second = NamespacedKey { namespace: PUBLIC, key: numbered_key(2) };
@@ -2825,7 +2825,7 @@ mod tests {
     fn confirmed_ribbon_waiter_flushes_at_threshold() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut machine = must(DeltaSyncMachine::start(config(DeltaSyncLimits::SHIPPED, 1)));
             machine.drain_actions().drop_with(alloc);
             let key = NamespacedKey { namespace: PUBLIC, key: numbered_key(1) };
@@ -2847,7 +2847,7 @@ mod tests {
     fn out_of_order_confirmations_keep_waiters_and_namespaces_distinct() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let private = must(RecordNamespace::org_private("acme").map_err(DeltaSyncError::from));
             let other = must(RecordNamespace::org_private("other").map_err(DeltaSyncError::from));
             let RecordNamespace::OrgPrivate { org_id } = private else { panic!("expected org") };
@@ -2884,7 +2884,7 @@ mod tests {
     fn ten_thousand_item_peer_reconciles_exact_delta_in_one_rtt() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let limits = DeltaSyncLimits::SHIPPED;
             let mut catalog = must(filled_vec(10_050, [0; 32]));
             for (index, key) in catalog.as_mut_slice().iter_mut().enumerate() {
@@ -3122,7 +3122,7 @@ mod tests {
     fn fault_case(tape: &Tape, plant: DeltaSyncPlants) -> Result<(), Broke> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        let result = with alloc = erased.handle() { network_case(tape, plant) };
+        let result = { let alloc = erased.handle(); network_case(tape, plant) };
         counting.assert_empty();
         result
     }
@@ -3222,7 +3222,7 @@ mod tests {
     fn shared_missing_records_preserve_function_order_and_charge_once() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let first = FunctionCodeRecordRef {
                 fn_id: 1,
                 key: [2; 32],
@@ -3256,7 +3256,7 @@ mod tests {
     fn function_delta_upgrade_1_edit_in_500_fn_5mb_app_transfers_under_1pct_and_fails_closed_on_tamper() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             const FN_COUNT: usize = 500;
             const UNCHANGED_FN_BYTES: u64 = 10_000; // 500 * 10 KB ~= 5 MB full release segment
             const CHANGED_FN_ID: u32 = 237;

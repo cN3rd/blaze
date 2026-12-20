@@ -76,7 +76,7 @@ impl<'c, 'f> View<'c, 'f> {
         call: &Call<'c>,
         frame: &'f Frame,
     ) -> Result<View<'c, 'f>, ExpandError> {
-        with alloc = Alloc::of(frame) {
+        { let alloc = Alloc::of(frame);
             Self::new(call)
         }
     }
@@ -302,7 +302,7 @@ impl<'c, 'f> View<'c, 'f> {
     /// gives those tokens in the whole input ([`words_range`]).
     fn make_window(&mut self, from: u32, to: u32) {
         let alloc = self.window.1;
-        with alloc = alloc {
+        {
             let mut storage = blaze_own::replace_linear(&mut self.window, guard(CapVec::new(), alloc));
             let window = &mut storage.0;
             window.clear();
@@ -815,7 +815,7 @@ mod tests {
     fn a_fragment_costs_by_its_length_not_the_inputs() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut text = guard(CapVec::<u8>::new(), alloc);
-        with alloc = alloc {
+        {
             text.0.extend_from_slice(b"pub(crate) ");
             for _ in 0..40_000 {
                 text.0.extend_from_slice(b"x , ");
@@ -887,7 +887,7 @@ mod tests {
             (kind, text, Edition::E2021)
         };
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut words = guard(CapVec::<u32>::new(), alloc);
             let mut offsets = guard(CapVec::<u32>::new(), alloc);
             let (whole, word_at) = (&mut words.0, &mut offsets.0);

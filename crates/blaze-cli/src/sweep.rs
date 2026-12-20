@@ -126,7 +126,7 @@ fn read_c_probe_reply_with(
     let Ok(len) = usize::try_from(len_u64) else {
         return Ok(crate::engine_script_reads::NONE);
     };
-    let mut raw = with alloc = alloc {
+    let mut raw = {
         let mut raw = crate::guarded::Scratch::with_capacity(len);
         raw.resize(len, 0u8);
         raw
@@ -663,7 +663,7 @@ impl<'f> CapTexts<'f> {
         let index = u32::try_from(self.len()).map_err(|_| AllocFailure::CapacityOverflow {
             what: "sweep text index", len: self.len(), additional: 1,
         })?;
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             self.ends.try_reserve(1)?;
             self.bytes.try_extend_from_slice(text.as_bytes())?;
             if let Err(refused) = self.ends.try_push(end) {
@@ -1290,11 +1290,11 @@ pub struct Listing<'f> {
 
 impl<'f> Listing<'f> {
     pub(crate) fn new(arena: &Arena<'f>) -> Self {
-        Self { names: CapTexts::new(), dirs: with alloc = arena.alloc() { crate::guarded::Scratch::new() } }
+        Self { names: CapTexts::new(), dirs: { let alloc = arena.alloc(); crate::guarded::Scratch::new() } }
     }
 
     pub(crate) fn try_push(&mut self, arena: &Arena<'f>, name: &str, is_dir: bool) -> Result<(), CliError> {
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             self.dirs.try_reserve(1).map_err(|_| CliError::Text { what: "cannot reserve directory entry flags" })?;
             self.names.try_push(arena, name).map_err(|_| CliError::Text { what: "cannot store directory entry names in the 32-bit text slab" })?;
             self.dirs.push(is_dir);
@@ -2660,14 +2660,14 @@ mod tests {
         let path = "main.rs";
         let original = b"fn main() {}";
         let blob = store.write_object(ObjectKind::Blob, original).expect("blob");
-        let mut scratch = with alloc = alloc { crate::guarded::Scratch::new() };
+        let mut scratch = { crate::guarded::Scratch::new() };
         let entries = [TreeBuildEntry { mode: 0o100644, name: path.as_bytes(), oid: blob }];
-        with alloc = alloc { encode_tree_into(&entries, &mut scratch) }.expect("tree");
+        ({ encode_tree_into(&entries, &mut scratch) }).expect("tree");
         let oid = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("root");
         let author = Signature { name: "Blaze", email: "blaze@ix.dev", timestamp: 1, tz: "+0000" };
-        with alloc = alloc { encode_commit_into(oid, &[], author, author, "demo", &mut scratch); }
+        { encode_commit_into(oid, &[], author, author, "demo", &mut scratch); }
         let sha = store.write_object(ObjectKind::Commit, scratch.as_slice()).expect("commit");
-        let mut pack = with alloc = alloc { crate::guarded::Scratch::new() };
+        let mut pack = { crate::guarded::Scratch::new() };
         write_pack_from_store_planted(&store, &[sha, oid, blob], PackWriteOpts::FAST, alloc, &mut pack, blaze_own::planted::NoPlant).expect("pack");
         let imported = SourceTree::open_or_import_remote_pack(sha, pack.as_slice(), heap).expect("import");
         let record = imported.encode_verified().expect("encode verified tree");
@@ -3196,10 +3196,10 @@ mod tests {
         let key_b = ProbeKey(ContentId([0x22; 32]));
         let ans_a = ProbeAnswer { code: 0, stdout: GuardedString::new_in(alloc), stderr: GuardedString::new_in(alloc) };
         let ans_b = ProbeAnswer { code: 0, stdout: GuardedString::from_str_in("ok", alloc), stderr: GuardedString::new_in(alloc) };
-        let mut enc_a = with alloc = alloc { crate::guarded::Scratch::new() };
-        with alloc = alloc { encode_answer(&ans_a, &mut enc_a); }
-        let mut enc_b = with alloc = alloc { crate::guarded::Scratch::new() };
-        with alloc = alloc { encode_answer(&ans_b, &mut enc_b); }
+        let mut enc_a = { crate::guarded::Scratch::new() };
+        { encode_answer(&ans_a, &mut enc_a); }
+        let mut enc_b = { crate::guarded::Scratch::new() };
+        { encode_answer(&ans_b, &mut enc_b); }
         blaze_proc_macro::probe_clang::CProbeStore::put(&dir_store, &key_a, enc_a.as_slice()).expect("put A");
         blaze_proc_macro::probe_clang::CProbeStore::put(&dir_store, &key_b, enc_b.as_slice()).expect("put B");
 
@@ -3207,11 +3207,11 @@ mod tests {
         let active_pin = blaze_proc_macro::probe_clang::active_clang_pin(crate::graph::TRIPLE).unwrap_or([0x55u8; 32]);
         let active_sdk = blaze_build_script::facts::sdk_id_digest("");
         let stale_sdk = blaze_build_script::facts::sdk_id_digest("macos-sdk-14.5");
-        let subj_a = with alloc = alloc { cc_probe_subject(&active_answerer, &active_pin, &active_sdk, &key_a) };
-        let subj_b = with alloc = alloc { cc_probe_subject(&active_answerer, &active_pin, &active_sdk, &key_b) };
+        let subj_a = { cc_probe_subject(&active_answerer, &active_pin, &active_sdk, &key_a) };
+        let subj_b = { cc_probe_subject(&active_answerer, &active_pin, &active_sdk, &key_b) };
         let stale_pin = [0x99u8; 32];
-        let subj_stale = with alloc = alloc { cc_probe_subject(&active_answerer, &stale_pin, &active_sdk, &key_b) };
-        let subj_stale_sdk = with alloc = alloc { cc_probe_subject(&active_answerer, &active_pin, &stale_sdk, &key_b) };
+        let subj_stale = { cc_probe_subject(&active_answerer, &stale_pin, &active_sdk, &key_b) };
+        let subj_stale_sdk = { cc_probe_subject(&active_answerer, &active_pin, &stale_sdk, &key_b) };
         let key_a_hex = subj_a.as_str().rsplit('\n').next().unwrap();
         let key_b_hex = subj_b.as_str().rsplit('\n').next().unwrap();
         let dig_a = canonical_reply_digest(&ans_a);
@@ -3267,8 +3267,8 @@ mod tests {
 
         // Replace ONLY probe A's sealed file with a different answer; probe B stays valid.
         let ans_a2 = ProbeAnswer { code: 1, stdout: GuardedString::new_in(alloc), stderr: GuardedString::from_str_in("bad flag", alloc) };
-        let mut enc_a2 = with alloc = alloc { crate::guarded::Scratch::new() };
-        with alloc = alloc { encode_answer(&ans_a2, &mut enc_a2); }
+        let mut enc_a2 = { crate::guarded::Scratch::new() };
+        { encode_answer(&ans_a2, &mut enc_a2); }
         let mut sealed = std::vec::Vec::with_capacity(enc_a2.len() + 32);
         sealed.extend_from_slice(enc_a2.as_slice());
         sealed.extend_from_slice(&ContentId::of("blaze expansion record seal 1", enc_a2.as_slice()).0);

@@ -351,7 +351,7 @@ impl<'a> TracedGrantBacking<'a> {
         // variable name and deduplicated (later wins, so explicit keyed vars override defaults).
         let run_env = env.for_run(blaze_build_script::Jobs::One, alloc);
         let det = blaze_build_script::toolchain::DETERMINISTIC_SCRIPT_ENV;
-        with alloc = alloc {
+        {
             let tree_mount = guard(OwnString::from_str(seen.mount()), alloc);
             let out_mount = guard(OwnString::from_str(out_dir), alloc);
             let cwd = format_scratch(alloc, format_args!("{seen}"));
@@ -413,7 +413,7 @@ pub struct TracedGrantSlices<'g, 'a> {
 
 impl<'g, 'a> TracedGrantSlices<'g, 'a> {
     pub fn new(backing: &'g TracedGrantBacking<'_>, alloc: Alloc<'a>) -> Result<Self, ComptimeScriptError> {
-        with alloc = alloc {
+        {
             let mut roots = Scratch::with_capacity(2 + backing.deps.len());
             let mut mounts = Scratch::with_capacity(2 + backing.deps.len());
 
@@ -877,7 +877,7 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
                 };
                 let borrowed = pins.as_pins();
                 let answer = facts::answer(&fact, &borrowed, alloc).map_err(|why| refused(why.to_string()))?;
-                let subject = with alloc = alloc { facts::subject(&fact) };
+                let subject = { facts::subject(&fact) };
                 let digest = reply_digest(answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes());
                 self.record_spawn_read(subject.as_str().to_owned(), Some(digest))?;
                 Ok(ProbeReply {
@@ -1377,7 +1377,7 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
                         op: "read(byte count)",
                         errno: i32::from(blaze_sys::Errno::Overflow.raw()),
                     })?;
-                    with alloc = alloc {
+                    {
                         incoming.0.try_extend_from_slice(chunk).map_err(|error| ComptimeScriptError::FrameAllocation {
                             package: script.package.to_owned(),
                             error,
@@ -1480,7 +1480,7 @@ struct SourceHost<'h, 'g, 'a, 's> {
 impl InprocScriptContext<'_, '_, '_, '_, NoPlant> {
     fn exchange(&mut self, call: Call<'_>) -> Result<Option<blaze_comptime::Answer<'_>>, BailReason> {
         let limits = WireLimits::SHIPPED;
-        let request = with alloc = self.alloc {
+        let request = { let alloc = self.alloc;
             let mut request = Scratch::new();
             write_call(&call, &mut request, limits).map_err(BailReason::Wire)?;
             request
@@ -1747,7 +1747,7 @@ impl<P: Planted<ComptimePlant>> InprocFrameHandler for InprocScriptContext<'_, '
         let alloc = self.alloc;
         let package = self.driver.package;
         match self.driver.drain_effects(self.host, now_ns, alloc, |frame| {
-            with alloc = alloc {
+            {
                 reply.try_extend_from_slice(frame).map_err(|error| ComptimeScriptError::Inproc {
                     package: package.to_owned(),
                     why: format!("buffer reply frame: {error}"),
@@ -1945,7 +1945,7 @@ pub unsafe fn run_traced_inproc_fn_planted<'a, P: Planted<ComptimePlant>>(
     let returned = match call_result {
         Ok(Ok(exit_code)) => {
             if !host.state().ended() {
-                let exit_frame = with alloc = alloc {
+                let exit_frame = {
                     let mut exit_frame = Scratch::new();
                     write_call(&Call::Exit { code: exit_code }, &mut exit_frame, WireLimits::SHIPPED).map_err(
                         |error| ComptimeScriptError::Wire { package: script.package.to_owned(), error },

@@ -672,7 +672,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         )?;
         let machine_guard = LinearGuard::new(machine, move |m| m.free(alloc));
         let chunk_count = machine_guard.header().chunks().len();
-        let in_flight = with alloc = grant {
+        let in_flight = { let alloc = grant;
             LinearGuard::new(
                 CapVec::try_from_elem(InFlightChunk::EMPTY, chunk_count)
                     .map_err(StreamExecError::allocation)?,
@@ -726,7 +726,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         alloc: &BrandedAlloc<'id, A>,
     ) -> Result<(), StreamExecError> {
         let erased = Erased::new(alloc.alloc());
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.register_peer_span(id, is_lan, endpoint, stats, AvailabilitySpan::All)
         }
     }
@@ -755,7 +755,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         }
         let word_offset = Self::span_size(self.bitset_words.len())?;
         let erased = Erased::new(alloc.alloc());
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.bitset_words
                 .try_reserve(words.len())
                 .map_err(StreamExecError::allocation)?;
@@ -790,7 +790,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         let block_offset = Self::span_size(self.bloom_blocks.len())?;
         let block_count = Self::span_size(blocks.len())?;
         let erased = Erased::new(alloc.alloc());
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.bloom_blocks
                 .try_reserve(blocks.len())
                 .map_err(StreamExecError::allocation)?;
@@ -3238,7 +3238,7 @@ mod tests {
 
             // Peer 5 holds ONLY chunk 0 in its BLZBLM01 BloomHaveIndex.
             let mut peer_bloom = LinearGuard::new(
-                with alloc = grant { must_ok(BloomHaveIndex::try_default_64k(), "bloom") },
+                { let alloc = grant; must_ok(BloomHaveIndex::try_default_64k(), "bloom") },
                 move |b| b.drop_with(grant),
             );
             peer_bloom.insert(&bundle.chunks()[0].digest);
@@ -3398,7 +3398,7 @@ mod tests {
                                 ChunkSource::WanPeer(_) => 15_000,
                                 ChunkSource::OriginCdn => origin_rtt,
                             });
-                            with alloc = grant { pending.try_push((source, chunk_id, arrival)) }
+                            ({ let alloc = grant; pending.try_push((source, chunk_id, arrival)) })
                                 .map_err(|cause| Broke::Oracle(format!("push pending failed because {}", cause.why)))?;
                         }
                         StreamAction::CancelTransfer { source, chunk_id } => {
@@ -3467,7 +3467,7 @@ mod tests {
                                     ChunkSource::WanPeer(_) => 15_000,
                                     ChunkSource::OriginCdn => origin_rtt,
                                 });
-                                with alloc = grant { pending.try_push((source, chunk_id, arrival)) }
+                                ({ let alloc = grant; pending.try_push((source, chunk_id, arrival)) })
                                     .map_err(|cause| Broke::Oracle(format!("push stolen failed because {}", cause.why)))?;
                             }
                             StreamAction::StartSequentialStream { .. }
@@ -3564,7 +3564,7 @@ mod tests {
                                 ChunkSource::WanPeer(_) => 15_000,
                                 ChunkSource::OriginCdn => origin_rtt,
                             });
-                            with alloc = grant { pending.try_push((source, chunk_id, arrival)) }
+                            ({ let alloc = grant; pending.try_push((source, chunk_id, arrival)) })
                                 .map_err(|cause| Broke::Oracle(format!("push redispatch failed because {}", cause.why)))?;
                         }
                         StreamAction::StartSequentialStream { .. }
@@ -3710,7 +3710,7 @@ mod tests {
     fn run_speculative_race_dst_case(tape: &Tape, plant: RacePlant) -> Result<(), Broke> {
         let counting = Counting::new(TestHeap);
         let erased = blaze_own::Erased::new(&counting);
-        let res = with alloc = erased.handle() {
+        let res = { let alloc = erased.handle();
             const FETCH_COUNT: usize = 12;
             const RETRANSMIT_PENALTY_US: u64 = 120_000;
             let org = RecordNamespace::org_private("race-org").map_err(|cause| Broke::Oracle(format!("org because {}", blaze_text::Shown(cause))))?;

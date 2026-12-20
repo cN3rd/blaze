@@ -550,7 +550,7 @@ pub fn export_lean_theorems<A: Allocator + Copy>(
         if !r.requires.is_empty() {
             format_into(&mut out, format_args!("{} → ", r.requires));
         }
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             if fmt_pat_lean(r.lhs, r.lhs.len() - 1, &mut out).is_none() {
                 return invalid_pattern();
             }

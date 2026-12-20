@@ -120,7 +120,7 @@ impl<'a> DirListing<'a> {
             self.entries.push_in(DirEntry { name_start: 0, name_len: 0, stat });
             return;
         };
-        with alloc = self.names.alloc() { self.names.extend_from_slice(name.as_bytes()) }
+        { let alloc = self.names.alloc(); self.names.extend_from_slice(name.as_bytes()) }
         self.entries.push_in(DirEntry { name_start, name_len, stat });
     }
 
@@ -396,7 +396,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         alloc: Alloc<'a>,
         plant: P,
     ) -> StatusMachine<'a, P> {
-        with alloc = alloc {
+        {
             Self::with_alloc(opts, worktree_kind, plant)
         }
     }
@@ -474,7 +474,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
     /// Advance the state machine until it needs an IO batch or finishes.
     pub fn poll(&mut self) -> Result<Step<'a>, GitError> {
         let alloc = self.alloc;
-        with alloc = alloc {
+        {
             self.poll_with_alloc()
         }
     }
@@ -767,7 +767,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
     /// Feed the driver's reply matching the last [`Want`] returned by [`StatusMachine::poll`].
     pub fn feed(&mut self, got: Got<'a>) -> Result<(), GitError> {
         let alloc = self.alloc;
-        with alloc = alloc {
+        {
             self.feed_with_alloc(got)
         }
     }

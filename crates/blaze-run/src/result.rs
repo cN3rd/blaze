@@ -350,7 +350,7 @@ impl<'r> Verdict<'r> {
         match self {
             Verdict::Pass(pass) => {
                 let len = if pass.output.is_some() { PASS_OUTPUT_LEN } else { PASS_LEN };
-                let mut out = with alloc = alloc { GuardedVec::with_capacity(len) };
+                let mut out = { GuardedVec::with_capacity(len) };
                 out.extend_from_slice(&MAGIC);
                 out.extend_from_slice(&VERSION.to_le_bytes());
                 out.push(PASS);
@@ -378,7 +378,7 @@ impl<'r> Verdict<'r> {
                     field: Capped::Output, len: fail.output.tail.len(), cap: OUTPUT_CAP,
                 })?;
                 let len = FAIL_FIXED + w.text.len() + fail.output.tail.len();
-                let mut out = with alloc = alloc { GuardedVec::with_capacity(len) };
+                let mut out = { GuardedVec::with_capacity(len) };
                 out.extend_from_slice(&MAGIC);
                 out.extend_from_slice(&VERSION.to_le_bytes());
                 out.push(FAIL);

@@ -53,7 +53,7 @@ fn list_head() -> StartHead {
 
 /// Encode individual test rows under [`LISTED`].
 fn listed<'a>(lines: &[Line], alloc: Alloc<'a>) -> CapScratch<'a, u8> {
-    with alloc = alloc {
+    {
         let mut bytes = CapScratch::new();
         start_list::encode_lines(&LISTED, list_head(), lines, &mut bytes).expect("a small list");
         bytes
@@ -69,7 +69,7 @@ pub(super) fn today_rows<'b>(bytes: &'b [u8], alloc: Alloc<'_>) -> TodayRows<'b>
 /// The groups of the list in `bytes`, under its own certificate.
 fn today_groups<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Covariant<'a, CapVec<TodayGroup<'b>>> {
     let mut out = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc { out.extend_from_iter(today_rows(bytes, alloc).groups()); }
+    { out.extend_from_iter(today_rows(bytes, alloc).groups()); }
     out
 }
 
@@ -165,7 +165,7 @@ impl Resolve for Counting<'_> {
         let sym = symbol.0[0];
         match self.asks.iter_mut().find(|(k, _)| *k == sym) {
             Some((_, n)) => *n += 1,
-            None => with alloc = self.asks.get().1 { self.asks.push((sym, 1)) },
+            None => { let alloc = self.asks.get().1; self.asks.push((sym, 1)) },
         }
         let key = CodeKey(blaze_ids::ContentId([symbol.0[0]; 32]));
         Ok(match symbol.0[0] {
@@ -209,7 +209,7 @@ fn a_symbol_is_resolved_once_and_declared_before_published() {
     counting.asks.sort_unstable();
     assert_eq!(counting.asks.as_slice(), [(1, 1), (2, 1), (9, 1)], "a symbol was resolved more than once, or 3 (never needed) was resolved");
     let mut first = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc { first.extend_from_iter(first_lines(&needs).iter().filter_map(Line::code).map(|row| (row.symbol.0[0], row.key.0.0[0], row.record.0[0]))); }
+    { first.extend_from_iter(first_lines(&needs).iter().filter_map(Line::code).map(|row| (row.symbol.0[0], row.key.0.0[0], row.record.0[0]))); }
     assert_eq!(first.as_slice(), [(1, 1, 10), (2, 2, 20)], "the first-answer order");
 
     let rows = [
@@ -468,7 +468,7 @@ impl Make for ToyMaker<'_> {
         if !self.typed {
             return Err(no_typed_record(tabled));
         }
-        with alloc = entry.get().1 {
+        { let alloc = entry.get().1;
             let (_, callees) = CALLS.iter().find(|(f, _)| *f == tabled.0).ok_or(RunError::OneBody { key: tabled, why: "no such fn in the model" })?;
             for &callee in callees.iter() {
                 let name = name_of(callee);
@@ -486,7 +486,7 @@ impl Make for ToyMaker<'_> {
     /// A static's entry: its static rows and its mark (counted with the instances' makes).
     fn make_static(&mut self, _grant: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
         self.calls.set(self.calls.get() + 1);
-        with alloc = entry.get().1 {
+        { let alloc = entry.get().1;
             static_rows(item.0, |bytes| entry.extend_from_slice(bytes));
             entry.extend_from_slice(&item.0.to_le_bytes());
         }
@@ -496,7 +496,7 @@ impl Make for ToyMaker<'_> {
     /// A thread-local's template entry: its mark alone (counted with the others).
     fn make_thread_local(&mut self, _grant: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
         self.calls.set(self.calls.get() + 1);
-        with alloc = entry.get().1 {
+        { let alloc = entry.get().1;
             entry.extend_from_slice(&item.0.to_le_bytes());
         }
         Ok(())
@@ -587,7 +587,7 @@ impl<'t> Front for ToyFront<'t> {
     }
 
     fn statics_named(&self, entry: &[u8], out: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> {
-        for_each_toy_named(entry, |sym| with alloc = out.get().1 { out.push(sym) });
+        for_each_toy_named(entry, |sym| { let alloc = out.get().1; out.push(sym) });
         Ok(())
     }
 
@@ -784,7 +784,7 @@ fn the_personality_is_named_before_the_first_publish() {
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let mut needs = Needs::new(alloc);
-    let mut kept = with alloc = alloc { CapScratch::new() };
+    let mut kept = { CapScratch::new() };
     let mut out = wire_out(alloc);
     let head = ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut out).expect("the roots");
     assert_eq!(head.personality, Some(CodeSymbol(symbol_of(PERSONALITY).0)), "the roots' head names no routine");
@@ -829,20 +829,20 @@ fn a_list_under_todays_certificate_starts_cold() {
     // A row whose file is gone: b, with a record never filed.
     let gone = Row { symbol: symbol_of(B), key: CodeKey(blaze_ids::ContentId([0xb; 32])), record: RecordId([0xee; 32]) };
     rows.push(Line::Code(gone));
-    let mut bytes = with alloc = alloc { CapScratch::new() };
-    with alloc = alloc { start_list::encode_lines(&LISTED, line, &rows, &mut bytes) }.expect("two rows");
+    let mut bytes = { CapScratch::new() };
+    ({ start_list::encode_lines(&LISTED, line, &rows, &mut bytes) }).expect("two rows");
     let start_list::Held::Today(placed) = start_list::read(bytes.as_slice(), alloc).expect("a list").under(&LISTED) else { panic!("today's list read as another's") };
 
     starts.set(0);
     calls.set(0);
     let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let mut needs = Needs::new(alloc);
-    let mut kept = with alloc = alloc { CapScratch::new() };
+    let mut kept = { CapScratch::new() };
     let mut out = wire_out(alloc);
     let entry = ahead_of(Some(placed), &mut lazy, &mut needs, &mut kept, &mut out).expect("placed");
     assert_eq!(entry, line, "the list's head is not the one written");
     let mut kept_lines = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc { kept_lines.extend_from_iter(kept.iter().flat_map(|group| group.view().lines())); }
+    { kept_lines.extend_from_iter(kept.iter().flat_map(|group| group.view().lines())); }
     assert_eq!(kept_lines.as_slice(), &rows[..1], "a row whose record's file is gone was placed");
     // The routine named from the list's head, first: its slot declared, then `Personality`,
     // before the placed row's `Publish`.
@@ -939,7 +939,7 @@ fn a_records_statics_are_told_once_before_its_publish() {
     };
     assert_eq!(declares, [symbol_of(LEAF)], "a static was declared as a slot");
     let mut told = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc { told.extend_from_iter(data.iter().map(|d| d.symbol)); }
+    { told.extend_from_iter(data.iter().map(|d| d.symbol)); }
     assert_eq!(told.as_slice(), [static_of(S), static_of(T)], "the record's statics, its own first, the cycle once");
     assert_eq!(calls.get(), 3, "shout, S and T each made once");
     assert_eq!(lazy.tally(), Tally { reached: 3, found: 0, made: 3, unkeyed: 0, ..Tally::default() });
@@ -963,14 +963,14 @@ fn a_records_statics_are_told_once_before_its_publish() {
     needs.serve(&mut again, &need(Needed::Symbol(symbol_of(SHOUT))), &mut out).expect("served");
     let said = frames(&out);
     let mut kinds = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc { kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or(""))); }
+    { kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or(""))); }
     assert_eq!(kinds.as_slice(), ["Declare", "Data", "Publish"], "{said:?}");
     let datum = |s: u128| data.iter().find(|d| d.symbol == static_of(s)).map(|d| (d.symbol.0[0], d.record.0[0])).expect("told");
     assert_eq!(said[1], format!("Data {:?}", [datum(S), datum(T)]), "the found data are the made data");
     let mut codes = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc { codes.extend_from_iter(first_lines(&needs).iter().filter_map(Line::code).map(|row| row.symbol)); }
+    { codes.extend_from_iter(first_lines(&needs).iter().filter_map(Line::code).map(|row| row.symbol)); }
     let mut kept = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc {
+    {
         kept.extend_from_iter(first_lines(&needs).iter().filter_map(|line| match line {
             Line::Datum(datum) => Some(datum.symbol),
             Line::Code(_) | Line::Named(_) | Line::Values(_) => None,
@@ -1028,7 +1028,7 @@ fn a_record_naming_a_static_told_before_is_a_group_after_its_datum() {
     needs.serve(&mut namers, &inbox, &mut out).expect("served");
     let said = frames(&out);
     let mut kinds = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc { kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or(""))); }
+    { kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or(""))); }
     assert_eq!(kinds.as_slice(), ["Declare", "Data", "Publish", "Declare", "Publish", "Declare", "Publish"], "{said:?}");
     let (one, two, three) = (Symbol([1; 32]), Symbol([2; 32]), Symbol([3; 32]));
     let row = |symbol: Symbol| {
@@ -1119,7 +1119,7 @@ fn the_wire_checker_catches_a_publish_before_its_data() {
     let alloc = erased.handle();
     let mut folder = ToyFolder::default();
     let mut entry: Covariant<'_, CapVec<u8>> = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc {
+    {
         static_rows(SHOUT, |bytes| entry.extend_from_slice(bytes));
         entry.extend_from_slice(&SHOUT.to_le_bytes());
     }
@@ -1184,7 +1184,7 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
     assert!(said.iter().any(|frame| frame.starts_with("Personality")) && said.iter().any(|frame| frame.starts_with("Failed")), "{said:?}");
     assert_eq!(statics_before_publish(&out, &folder), Ok(5), "run 1: {said:?}");
     let mut rows = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc { rows.extend_from_iter(first.iter().filter_map(Line::code).map(|row| row.symbol)); }
+    { rows.extend_from_iter(first.iter().filter_map(Line::code).map(|row| row.symbol)); }
     assert_eq!(rows.as_slice(), [symbol_of(HUB), symbol_of(ECHO), symbol_of(SHOUT), symbol_of(LEAF)], "the start list lost a first answer, a namer of a static or not");
 
     let mut again = wire_out(alloc);
@@ -1212,7 +1212,7 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
     }
     let said = frames(&thready);
     let mut kinds = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc { kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or(""))); }
+    { kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or(""))); }
     assert_eq!(kinds.as_slice(), ["Declare", "Data", "ThreadLocals", "Publish"], "run 3: {said:?}");
     assert_eq!(statics_before_publish(&thready, &folder), Ok(1), "run 3: {said:?}");
     // The control: the same messages with the `ThreadLocals` cut out.
@@ -1221,7 +1221,7 @@ fn every_publish_stands_on_its_statics_on_the_wire() {
     let mut at = 0;
     while let Some((item, len)) = split(&thready[at..]).expect("run 3's frames") {
         if !matches!(Down::decode(item), Ok((_, Down::ThreadLocals { .. }))) {
-            with alloc = alloc { untold.extend_from_slice(&thready[at..at + len]); }
+            { untold.extend_from_slice(&thready[at..at + len]); }
         }
         at += len;
     }
@@ -1255,7 +1255,7 @@ fn a_record_naming_a_vtable_stands_on_its_datum() {
         inbox.extend_from_slice(&need(Needed::Symbol(symbol_of(DYN))));
         needs.serve(&mut lazy, &inbox, &mut out).expect("a record naming a vtable served");
         let mut rows = Covariant::new(CapVec::new(), alloc);
-        with alloc = alloc {
+        {
             rows.extend_from_iter(first_lines(&needs).iter().map(|line| match line {
                 Line::Datum(datum) => ('d', datum.symbol),
                 Line::Named(symbol) => ('n', *symbol),
@@ -1267,7 +1267,7 @@ fn a_record_naming_a_vtable_stands_on_its_datum() {
     };
     let said = frames(&out);
     let mut kinds = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc { kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or(""))); }
+    { kinds.extend_from_iter(said.iter().map(|frame| frame.split(' ').next().unwrap_or(""))); }
     assert_eq!(kinds.as_slice(), ["Declare", "Data", "Publish", "Publish"], "{said:?}");
     assert_eq!(first.as_slice(), [('d', vtable_of(W)), ('n', vtable_of(W)), ('c', symbol_of(DYN))], "a record naming a vtable is not a group with the vtable's datum before its row");
     let mut sent = Covariant::new(CapVec::new(), alloc);
@@ -1275,7 +1275,7 @@ fn a_record_naming_a_vtable_stands_on_its_datum() {
     while let Some((item, len)) = split(&out[at..]).expect("the frames") {
         match Down::decode(item).expect("a message").1 {
             Down::Declare { pairs } => assert!(pairs.iter().any(|it| it.symbol == symbol_of(LEAF)), "the method word's instance was not declared: {said:?}"),
-            Down::Data { data } => with alloc = alloc { sent.extend_from_iter(data.iter().map(|it| (it.symbol, it.record))) },
+            Down::Data { data } => { sent.extend_from_iter(data.iter().map(|it| (it.symbol, it.record))) },
             Down::Publish { .. }
             | Down::Positioned { .. }
             | Down::Failed { .. }
@@ -1300,7 +1300,7 @@ fn a_record_naming_a_vtable_stands_on_its_datum() {
     let mut at = 0;
     while let Some((item, len)) = split(&out[at..]).expect("the frames") {
         if !matches!(Down::decode(item), Ok((_, Down::Data { .. }))) {
-            with alloc = alloc { cut.extend_from_slice(&out[at..at + len]); }
+            { cut.extend_from_slice(&out[at..at + len]); }
         }
         at += len;
     }
@@ -1448,7 +1448,7 @@ impl blaze_screen::Watch for Recorder<'_> {
     fn see(&self, step: blaze_screen::Step<'_>) {
         let mut seen = self.seen.borrow_mut();
         let owner = seen.get().1;
-        with alloc = owner {
+        { let alloc = owner;
             seen.push(format_covariant(owner, format_args!("{step:?}")));
         }
     }
@@ -1552,7 +1552,7 @@ fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
     let r_a = resolving(A);
     let first_seen = first.seen.borrow();
     let mut first_strs = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc { first_strs.extend_from_iter(first_seen.iter().map(|s| s.as_str())); }
+    { first_strs.extend_from_iter(first_seen.iter().map(|s| s.as_str())); }
     assert_eq!(first_strs.as_slice(), [r_main.as_str(), "Answered(Made)", r_a.as_str(), "Answered(Made)", "Answers"]);
     assert_eq!(named.get(), 2, "each fn stepped is named once");
 
@@ -1562,7 +1562,7 @@ fn a_recorded_run_emits_each_first_call_and_how_it_was_answered() {
     drop(again);
     let second_seen = second.seen.borrow();
     let mut second_strs = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc { second_strs.extend_from_iter(second_seen.iter().map(|s| s.as_str())); }
+    { second_strs.extend_from_iter(second_seen.iter().map(|s| s.as_str())); }
     assert_eq!(second_strs.as_slice(), ["Resolving { path: None }", "Answered(Found)"]);
     assert_eq!(named.get(), 2, "a sink that wants no paths had one named");
     println!("run events: first run {:?}; second run {:?}", first_strs.as_slice(), second_strs.as_slice());
@@ -1588,7 +1588,7 @@ fn the_native_library_is_the_first_frame() {
     let (_, first) = Down::decode(split(&out).expect("a frame").expect("one frame").0).expect("a run wire message");
     let Down::Native { words: told, .. } = first else { panic!("the first frame is no Native") };
     let mut pairs = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc { pairs.extend_from_iter(told.iter().map(|it| (it.symbol, it.slot.0))); }
+    { pairs.extend_from_iter(told.iter().map(|it| (it.symbol, it.slot.0))); }
     assert_eq!(pairs.as_slice(), [(words[0], 0), (words[1], 1)], "the words were not numbered in word order");
 
     let mut late = Needs::new(alloc);
@@ -1674,7 +1674,7 @@ fn lazy_native_sends_before_first_foreign_record_and_reuses_declared_slots() {
     let pairs: Covariant<'_, CapVec<(Symbol, u32)>> = {
         let mut p = Covariant::new(CapVec::new(), alloc);
         for it in told.iter() {
-            with alloc = alloc { p.push((it.symbol, it.slot.0)); }
+            { p.push((it.symbol, it.slot.0)); }
         }
         p
     };
@@ -1752,7 +1752,7 @@ fn publish_precomputed_emits_bytes_declare_data_publish_and_answers_later_needs_
             | Down::PatchSlot { .. }
             | Down::UpdateBlob { .. } => "Other",
         };
-        with alloc = alloc { seen.push(kind); }
+        { seen.push(kind); }
         rest = &rest[len..];
     }
     assert_eq!(seen.as_slice(), ["Bytes", "Bytes", "Declare", "Data", "Publish"]);
@@ -1803,8 +1803,8 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
     assert_eq!(rows.len(), 2, "expected MAIN and A rows");
     let Line::Code(main_row) = rows[0] else { panic!("expected code row for MAIN") };
     let Line::Code(a_row) = rows[1] else { panic!("expected code row for A") };
-    let mut bytes = with alloc = alloc { CapScratch::new() };
-    with alloc = alloc { start_list::encode_lines(&LISTED, old_head, &rows, &mut bytes) }.expect("encoded list");
+    let mut bytes = { CapScratch::new() };
+    ({ start_list::encode_lines(&LISTED, old_head, &rows, &mut bytes) }).expect("encoded list");
 
     // Read under a DIFFERENT certificate -> Held::Other(symbols).
     let other_cert = start_list::Certificate::for_tests([0x99; 32]);
@@ -1819,7 +1819,7 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
     calls.set(0);
     let mut lazy = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let mut needs2 = Needs::new(alloc);
-    let mut kept = with alloc = alloc { CapScratch::new() };
+    let mut kept = { CapScratch::new() };
     let mut out2 = wire_out(alloc);
     let head = ahead_of_closed(symbols, &closed, &mut lazy, &mut needs2, &mut kept, &mut out2).expect("ahead_of_closed");
     assert_eq!(starts.get(), 1, "ahead_of_closed must build today's fresh StartHead from roots");
@@ -1839,7 +1839,7 @@ fn ahead_of_closed_places_only_verified_closed_groups_with_fresh_head() {
     let empty_closed = crate::test_cache::VerifiedClosedContents::empty(alloc);
     let mut lazy3 = Lazy::new(&cx, ToyFront { calls: &calls, starts: &starts, clean: true, root: MAIN }, &mut folder, &mut store, builder(), alloc);
     let mut needs3 = Needs::new(alloc);
-    let mut kept3 = with alloc = alloc { CapScratch::new() };
+    let mut kept3 = { CapScratch::new() };
     let mut out3 = wire_out(alloc);
     let _ = ahead_of_closed(symbols, &empty_closed, &mut lazy3, &mut needs3, &mut kept3, &mut out3).expect("empty closed");
     assert!(kept3.is_empty(), "empty VerifiedClosedContents must place zero groups");
@@ -2312,7 +2312,7 @@ fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
         type Error = RunError;
         type Grant = crate::code_pool::PoolGrant<Runnable>;
         fn make(&mut self, _: &Self::Grant, tabled: ItemKey, _: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-            with alloc = entry.get().1 {
+            { let alloc = entry.get().1;
                 if tabled.0 == FAN_ROOT {
                     for i in 0..FAN_COUNT {
                         let callee = FAN_BASE + bstd::int::Cast::<usize, u128>::widen(i);
@@ -2538,7 +2538,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
             type Error = RunError;
             type Grant = crate::code_pool::PoolGrant<Runnable>;
             fn make(&mut self, _: &Self::Grant, tabled: ItemKey, _: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-                with alloc = entry.get().1 {
+                { let alloc = entry.get().1;
                     let push_callee = |c: u128, buf: &mut CapVec<u8>| {
                         let n = name_of(c);
                         buf.extend_from_slice(&c.to_le_bytes());
@@ -2806,7 +2806,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
         type Error = RunError;
         type Grant = crate::code_pool::PoolGrant<Runnable>;
         fn make(&mut self, _: &Self::Grant, tabled: ItemKey, _: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-            with alloc = entry.get().1 {
+            { let alloc = entry.get().1;
                 if tabled.0 == ROOT {
                     for i in 0..TOTAL_CALLEES {
                         let callee = BASE + bstd::int::Cast::<usize, u128>::widen(i);
@@ -3026,7 +3026,7 @@ impl Publication for OptFront<'_> {
         if let Some(vals) = self.opt_values.get(&symbol)
             && blaze_tier::record::read(record).is_ok_and(|v| v.position_slots() != 0)
         {
-            with alloc = values.get().1 { values.extend_from_slice(vals.as_slice()); }
+            { let alloc = values.get().1; values.extend_from_slice(vals.as_slice()); }
             return Ok(false);
         }
         self.inner.for_publication(symbol, record, no_personality, values)
@@ -3072,7 +3072,7 @@ impl<'t> Front for OptFront<'t> {
         self.probed.borrow_mut().push(symbol);
         if let Some(bytes) = self.opt_map.get(&symbol.0) {
             self.hits.set(self.hits.get() + 1);
-            with alloc = out.get().1 { out.extend_from_slice(bytes.as_slice()); }
+            { let alloc = out.get().1; out.extend_from_slice(bytes.as_slice()); }
             let view = blaze_tier::record::read(out.as_slice())
                 .map_err(|why| ParentError::Decode { symbol: symbol.0, why })?;
             Ok(Some(view.verified_bytes()))
@@ -3092,7 +3092,7 @@ fn a_vtable_pointer_can_supply_identical_bytes_under_a_different_symbol() {
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let front = ToyFront { calls: &calls, starts: &starts, clean: true, root: DYN };
     let mut entry = Covariant::new(CapVec::new(), alloc);
-    with alloc = alloc {
+    {
         static_rows(DYN, |bytes| entry.extend_from_slice(bytes));
         entry.extend_from_slice(&DYN.to_le_bytes());
     }
@@ -3130,7 +3130,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     let (calls, starts) = (Cell::new(0), Cell::new(0));
     let front = |id| TierUpFront::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: A }, &lent, isa, machine, id, alloc);
     let mut store = MemoryStore::new_in(alloc);
-    let declare_call = |code: &mut Emitted<'_>, target| with alloc = alloc {
+    let declare_call = |code: &mut Emitted<'_>, target| {
         code.relro.resize(8, 0);
         let symbol = CodeSymbol(symbol_of(target).0);
         code.targets.push(Target { space: Space::Func, symbol });
@@ -3138,7 +3138,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
         code.declared.push(DeclaredRow { symbol, kind: DeclaredKind::Instance, item: target, at: 0, len: 20 });
         code.text.extend_from_slice(&name_of(target));
     };
-    let mut baseline = |item, instruction: u32| with alloc = alloc {
+    let mut baseline = |item, instruction: u32| {
         let mut code = Emitted::new_in(alloc);
         code.code.extend_from_slice(&instruction.to_le_bytes());
         code.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
@@ -3165,7 +3165,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     // D declares SHOUT in its baseline. C's opt-only LEAF edge must fail.
     for (row, target) in [(a, B), (b, A), (c, LEAF), (d, SHOUT), (changed_b, A)] {
         let mut code = Emitted::new_in(alloc);
-        with alloc = alloc { code.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); }
+        { code.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); }
         declare_call(&mut code, target);
         let bytes = record::encoded(&record::seal(code).expect("optimized function"), alloc);
         let deps = [(b.symbol.0, [0x55; 32])];
@@ -3207,8 +3207,8 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
         selected
     };
     let encode = |lines: &[Line]| {
-        let mut bytes = with alloc = alloc { CapScratch::new() };
-        with alloc = alloc { start_list::encode_lines(&LISTED, head, lines, &mut bytes) }.expect("encode baseline list");
+        let mut bytes = { CapScratch::new() };
+        ({ start_list::encode_lines(&LISTED, head, lines, &mut bytes) }).expect("encode baseline list");
         bytes
     };
     let other_producer = LtoProducerId::from_parts([0x17; 32], b"changed driver", b"test");
@@ -3217,7 +3217,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
         let list = encode(&current.map(Line::Code));
         let mut lazy = Lazy::new(&cx, front(id), crate::run_bytes::RunBytes::new(alloc), &mut store, builder(), alloc);
         let mut needs = Needs::new(alloc);
-        let mut kept = with alloc = alloc { CapScratch::new() };
+        let mut kept = { CapScratch::new() };
         let mut out = wire_out(alloc);
         ahead_of(Some(today_rows(&list, alloc)), &mut lazy, &mut needs, &mut kept, &mut out).expect("wire placement");
         let loaded = lazy.image_sources().0;
@@ -3244,7 +3244,7 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     overrides.insert(c.symbol.0, boot_image::OptOverride::new(c, &[], proof, &[]));
     let geometry = Geometry::for_page_size(16_384).expect("geometry");
     // A can declare a cold call to B, but that cannot prove B's inlined body.
-    let mut prefix = with alloc = alloc { crate::guarded::Scratch::new() };
+    let mut prefix = { crate::guarded::Scratch::new() };
     let projected = boot_image::build_from_today_groups_with_opt(
         head, &groups[..1], &reader, &store, Some(&overrides), None, geometry, true, alloc, &mut prefix,
     ).expect("build A without B's proof");
@@ -3254,13 +3254,13 @@ fn startup_cycle_checks_inlined_baselines_and_keeps_unavailable_targets_at_basel
     assert_eq!(projected.slot(0).record_id, a.record.0);
     let changed = encode(&[Line::Code(a), Line::Code(changed_b)]);
     let changed_groups = today_groups(&changed, alloc);
-    let mut stale = with alloc = alloc { crate::guarded::Scratch::new() };
+    let mut stale = { crate::guarded::Scratch::new() };
     boot_image::build_from_today_groups_with_opt(
         head, &changed_groups, &reader, &store, Some(&overrides), None, geometry, false, alloc, &mut stale,
     ).expect("project onto changed baselines");
     let stale = ImageView::verify(&stale).expect("verify changed image");
     assert_eq!(stale.header.opt_slot_count, 0, "neither an old caller nor an old inline proof may cross keys");
-    let mut image = with alloc = alloc { crate::guarded::Scratch::new() };
+    let mut image = { crate::guarded::Scratch::new() };
     let built = boot_image::build_from_today_groups_with_opt(
         head, &groups, &reader, &store, Some(&overrides), None, geometry, false, alloc, &mut image,
     ).expect("build image");
@@ -3311,7 +3311,7 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
     let (calls, starts) = (Cell::new(0), Cell::new(0));
 
     let mut opt = Emitted::new_in(alloc);
-    with alloc = alloc {
+    {
         opt.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
         opt.relro.extend_from_slice(&[0; 8]);
         let target = opt.target(Target { space: Space::Static, symbol: blaze_ladder::symbols::static_symbol(ItemKey(T)) });
@@ -3362,7 +3362,7 @@ fn cached_opt_records_wait_for_static_data_on_demand_and_replay() {
     {
         let mut lazy = Lazy::new(&cx, front(), &mut folder, &mut store, builder(), alloc);
         let mut needs = Needs::new(alloc);
-        let mut kept = with alloc = alloc { CapScratch::new() };
+        let mut kept = { CapScratch::new() };
         ahead_of(Some(today_rows(&list, alloc)), &mut lazy, &mut needs, &mut kept, &mut replay).expect("replay");
         assert_eq!(lazy.image_sources().0.hits.get(), 3);
         assert_eq!(first_lines(&needs), lines);
@@ -3411,7 +3411,7 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
 
     // 2. Provide real sealed opt `CodeRecord`s for BOTH position-free `MAIN` AND positioned `B`
     //    (with a `Position` row resolved via `for_publication`); leave `A` without opt.
-    let opt_main_bytes = with alloc = alloc {
+    let opt_main_bytes = {
         let mut rec = blaze_tier::record::Emitted::new_in(alloc);
         rec.code.extend_from_slice(&0xd280_0540u32.to_le_bytes()); // mov x0, #42
         rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
@@ -3422,7 +3422,7 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
     assert_ne!(opt_main_id, main_row.record, "opt record id must differ from canonical -O0 id");
 
     let opt_b_values = [99u32.to_le_bytes()].concat();
-    let opt_b_bytes = with alloc = alloc {
+    let opt_b_bytes = {
         let mut rec = blaze_tier::record::Emitted::new_in(alloc);
         rec.code.extend_from_slice(&0xd280_0100u32.to_le_bytes()); // mov x0, #8
         rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
@@ -3456,7 +3456,7 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
     };
     let mut lazy = Lazy::new(&cx, front, crate::run_bytes::RunBytes::new(alloc), &mut store, builder(), alloc);
     let mut needs = Needs::new(alloc);
-    let mut kept = with alloc = alloc { CapScratch::new() };
+    let mut kept = { CapScratch::new() };
     let mut out = wire_out(alloc);
 
     let _head = ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut out).expect("ahead_of");
@@ -3519,7 +3519,7 @@ fn place_groups_loads_opt_records_including_positioned_and_preserves_canonical_s
     // then serve both roles, even if the override supplies different coordinates.
     let same_record = OptOverride {
         record: b_row.record,
-        values: with alloc = alloc { Covariant::new(CapVec::from_slice(&[0; 8]), alloc) },
+        values: { Covariant::new(CapVec::from_slice(&[0; 8]), alloc) },
         named: Covariant::new(CapVec::new(), alloc),
     };
     let mut same = Needs::new(alloc);
@@ -3612,13 +3612,13 @@ impl Make for SnowMaker {
     type Error = RunError;
     type Grant = crate::code_pool::PoolGrant<Runnable>;
     fn make(&mut self, _: &Self::Grant, tabled: ItemKey, _: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-        with alloc = entry.get().1 {
+        { let alloc = entry.get().1;
             entry.extend_from_slice(&tabled.0.to_le_bytes());
         }
         Ok(())
     }
     fn make_static(&mut self, _: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
-        with alloc = entry.get().1 {
+        { let alloc = entry.get().1;
             entry.extend_from_slice(&item.0.to_le_bytes());
         }
         Ok(())
@@ -3659,7 +3659,7 @@ impl Front for SnowFront {
     fn statics_named(&self, entry: &[u8], out: &mut Covariant<'_, CapVec<Symbol>>) -> Result<(), EntryError> {
         let item = u128::from_le_bytes(entry[..16].try_into().expect("item"));
         if item == S_A || item == S_B {
-            with alloc = out.get().1 { out.push(snow_static_symbol()); }
+            { let alloc = out.get().1; out.push(snow_static_symbol()); }
         }
         Ok(())
     }
@@ -3727,7 +3727,7 @@ fn speculative_prefetch_does_not_snowball_start_list_or_bpg1_across_five_runs() 
 
         // Replay prior start_list if present (proving static S precedes A with zero StaticUnsent!).
         if let Some(ref sl_bytes) = saved_start_list {
-            let mut kept = with alloc = alloc { CapScratch::new() };
+            let mut kept = { CapScratch::new() };
             let today = today_rows(sl_bytes.as_slice(), alloc);
             let _head = match ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut out) {
                 Ok(h) => h,

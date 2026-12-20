@@ -370,11 +370,11 @@ fn collect_check_items<'f>(
     allow_incomplete: bool,
     frame: &'f Frame,
 ) -> Result<(Scratch<'f, TodoItem<'f>>, Summary), CliError> {
-    let mut items = with alloc = frame.arena().alloc() { Scratch::new() };
+    let mut items = { let alloc = frame.arena().alloc(); Scratch::new() };
     let mut summary = Summary::default();
 
     // Group listed indices by file path so each file is read at most once into a scratch frame.
-    let mut indices = with alloc = frame.arena().alloc() {
+    let mut indices = { let alloc = frame.arena().alloc();
         let mut indices = Scratch::with_capacity(shown.listed.len());
         indices.extend_from_iter(0..shown.listed.len());
         indices
@@ -408,7 +408,7 @@ fn collect_check_items<'f>(
         let marks = text_opt.map_or(blaze_lint::RootMarks::NONE, |t| crate::lints::marks_of(t, t));
         // Index once per file. Repeatedly scanning the file prefix for every finding
         // and fix is quadratic on files with diagnostics on most lines.
-        let newlines = with alloc = scratch.arena().alloc() {
+        let newlines = { let alloc = scratch.arena().alloc();
             let mut newlines = Scratch::new();
             if let Some(text) = text_opt {
                 let offsets = text.match_indices('\n').map(|(offset, _)| offset);
@@ -494,7 +494,7 @@ fn collect_check_items<'f>(
             } else {
                 None
             };
-            with alloc = frame.arena().alloc() {
+            { let alloc = frame.arena().alloc();
                 items.push(TodoItem { kind, file, line, col, code, message, suggestion, command });
             }
         }
@@ -507,7 +507,7 @@ fn collect_check_items<'f>(
         summary.incomplete = extra_incomplete;
         if !allow_incomplete {
             let msg = blaze_own::text::format(frame, core::format_args!("{extra_incomplete} item(s) could not be checked"));
-            with alloc = frame.arena().alloc() {
+            { let alloc = frame.arena().alloc();
                 items.push(TodoItem {
                     kind: ItemKind::Incomplete,
                     file: "",
@@ -525,7 +525,7 @@ fn collect_check_items<'f>(
     {
         summary.incomplete = 1;
         if !allow_incomplete {
-            with alloc = frame.arena().alloc() {
+            { let alloc = frame.arena().alloc();
                 items.push(TodoItem {
                     kind: ItemKind::Incomplete,
                     file: "",
@@ -543,7 +543,7 @@ fn collect_check_items<'f>(
     // must never turn that failed check into a passing CI verdict.
     if (checked.status == Status::FAILED || checked.failures != 0) && summary.errors == 0 {
         summary.errors = 1;
-        with alloc = frame.arena().alloc() {
+        { let alloc = frame.arena().alloc();
             items.push(TodoItem {
                 kind: ItemKind::Error,
                 file: "",
@@ -1150,7 +1150,7 @@ pub(crate) fn run(
                                 let ann = format_github_annotation(&item, frame).map_err(report_error)?;
                                 out.line(cx, ann.as_str())?;
                             }
-                            with alloc = frame.arena().alloc() { items.push(item); }
+                            { let alloc = frame.arena().alloc(); items.push(item); }
                         }
                         if ts.check_errors > 0 && tf == 0 {
                             let msg = blaze_own::text::format(frame, core::format_args!("the test build's check found {} error(s)", ts.check_errors));
@@ -1168,7 +1168,7 @@ pub(crate) fn run(
                                 let ann = format_github_annotation(&item, frame).map_err(report_error)?;
                                 out.line(cx, ann.as_str())?;
                             }
-                            with alloc = frame.arena().alloc() { items.push(item); }
+                            { let alloc = frame.arena().alloc(); items.push(item); }
                         }
                         if ts.failed > 0 {
                             let msg = blaze_own::text::format(frame, core::format_args!("{} test(s) failed", ts.failed));
@@ -1186,7 +1186,7 @@ pub(crate) fn run(
                                 let ann = format_github_annotation(&item, frame).map_err(report_error)?;
                                 out.line(cx, ann.as_str())?;
                             }
-                            with alloc = frame.arena().alloc() { items.push(item); }
+                            { let alloc = frame.arena().alloc(); items.push(item); }
                         }
                         if ts.not_run > 0 {
                             let msg = blaze_own::text::format(frame, core::format_args!("{} test(s) could not be run", ts.not_run));
@@ -1204,7 +1204,7 @@ pub(crate) fn run(
                                 let ann = format_github_annotation(&item, frame).map_err(report_error)?;
                                 out.line(cx, ann.as_str())?;
                             }
-                            with alloc = frame.arena().alloc() { items.push(item); }
+                            { let alloc = frame.arena().alloc(); items.push(item); }
                         }
                     }
                     Err(error) => {
@@ -1228,7 +1228,7 @@ pub(crate) fn run(
                         } else {
                             out.line(cx, format_args!("test_failure [test-runner-error] {}", item.message))?;
                         }
-                        with alloc = frame.arena().alloc() { items.push(item); }
+                        { let alloc = frame.arena().alloc(); items.push(item); }
                     }
                 }
             }

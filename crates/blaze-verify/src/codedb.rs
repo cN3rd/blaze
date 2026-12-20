@@ -416,7 +416,7 @@ impl<'id> CodeDb<'id> {
             })?;
 
         let item_id = ItemId(count);
-        with alloc = *alloc.alloc() {
+        { let alloc = *alloc.alloc();
             // Reserve all buffers before publishing any part of the item.
             self.items.try_reserve(1).map_err(|_| CodeDbError::AllocFailure)?;
             self.current_keys.try_reserve(1).map_err(|_| CodeDbError::AllocFailure)?;
@@ -442,9 +442,9 @@ impl<'id> CodeDb<'id> {
         let slot = SpinMutex::new(SpinMutexOpts {
             name: "CodeDb proof key", value: None, yielder: KeyYield, rounds: 0,
         });
-        with alloc = *alloc.alloc() { self.current_keys.try_push(slot) }
+        ({ let alloc = *alloc.alloc(); self.current_keys.try_push(slot) })
             .map_err(|_| CodeDbError::AllocFailure)?;
-        with alloc = *alloc.alloc() { self.items.try_push(record) }
+        ({ let alloc = *alloc.alloc(); self.items.try_push(record) })
             .map_err(|_| CodeDbError::AllocFailure)?;
         Ok(item_id)
     }
@@ -466,7 +466,7 @@ impl<'id> CodeDb<'id> {
                 if count >= self.limits.max_edges {
                     return Err(CodeDbError::TooManyEdges { count, limit: self.limits.max_edges });
                 }
-                with alloc = *alloc.alloc() { self.call_edges.try_insert_shift(insert_pos, edge) }
+                ({ let alloc = *alloc.alloc(); self.call_edges.try_insert_shift(insert_pos, edge) })
                     .map_err(|_| CodeDbError::AllocFailure)?;
                 self.invalidate_proof(caller)
             }
@@ -569,7 +569,7 @@ impl<'id> CodeDb<'id> {
         let first = edges.partition_point(|edge| edge.caller < item_id);
         for edge in edges.iter().skip(first).take_while(|edge| edge.caller == item_id) {
             let rec = self.item(edge.callee)?;
-            with alloc = *alloc.alloc() { callees.try_push((self.item_name(&rec), rec.spec_digest)) }
+            ({ let alloc = *alloc.alloc(); callees.try_push((self.item_name(&rec), rec.spec_digest)) })
                 .map_err(|_| CodeDbError::AllocFailure)?;
         }
         callees.as_mut_slice().sort_unstable();
@@ -726,13 +726,13 @@ impl<'id> CodeDb<'id> {
             for (idx, &ob) in obs.iter().enumerate() {
                 if ob.status.is_unproven() {
                     let ob_idx = u32::try_from(idx).unwrap_or(0);
-                    with alloc = *alloc.alloc() {
+                    ({ let alloc = *alloc.alloc();
                         hits.try_push(UnprovenUnsafeHit {
                             item_id: rec.item_id,
                             obligation_index: ob_idx,
                             obligation: ob,
                         })
-                    }
+                    })
                     .map_err(|_| CodeDbError::AllocFailure)?;
                 }
             }
@@ -799,13 +799,13 @@ impl<'id> CodeDb<'id> {
 
         let scratch = *alloc.alloc();
         let mut visited = LinearGuard::new(
-            with alloc = scratch { CompactVec::try_from_elem(false, self.items.len()) }
+            { let alloc = scratch; CompactVec::try_from_elem(false, self.items.len()) }
                 .map_err(|_| CodeDbError::AllocFailure)?,
             move |v: CompactVec<bool>| v.drop_with(scratch),
         );
         // Index incoming edges once. Each newly visited caller also acts as a queue entry.
         let mut incoming = LinearGuard::new(
-            with alloc = scratch { CompactVec::try_from_slice(self.call_edges.as_slice()) }
+            { let alloc = scratch; CompactVec::try_from_slice(self.call_edges.as_slice()) }
                 .map_err(|_| CodeDbError::AllocFailure)?,
             move |v: CompactVec<CallEdge>| v.drop_with(scratch),
         );
@@ -826,7 +826,7 @@ impl<'id> CodeDb<'id> {
                 let seen = visited.get_mut(index).ok_or(unknown)?;
                 if !*seen {
                     *seen = true;
-                    with alloc = scratch { affected.try_push(edge.caller) }
+                    ({ let alloc = scratch; affected.try_push(edge.caller) })
                         .map_err(|_| CodeDbError::AllocFailure)?;
                 }
             }
@@ -866,14 +866,14 @@ impl<'id> CodeDb<'id> {
                 }
             }
             if rec.proof_status.is_unverified() || unproven_count > 0 {
-                with alloc = *alloc.alloc() {
+                ({ let alloc = *alloc.alloc();
                     entries.try_push(HotUnverifiedEntry {
                         item_id: rec.item_id,
                         self_cpu_ns: rec.self_cpu_ns,
                         proof_status: rec.proof_status,
                         unproven_unsafe_count: unproven_count,
                     })
-                }
+                })
                 .map_err(|_| CodeDbError::AllocFailure)?;
             }
         }

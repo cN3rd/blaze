@@ -8,7 +8,7 @@ pub struct FeatureNames<'t, 'a>(Vec<&'t str>, Alloc<'a>);
 
 impl<'t, 'a> FeatureNames<'t, 'a> {
     pub(crate) fn sorted(names: &[&'t str], alloc: Alloc<'a>) -> Self {
-        let values = with alloc = alloc { Vec::from_slice(names) };
+        let values = { Vec::from_slice(names) };
         let mut out = Self(values, alloc);
         out.0.sort_unstable();
         out.0.dedup();
@@ -31,7 +31,7 @@ impl<'t, 'a> FeatureNames<'t, 'a> {
 
 impl Drop for FeatureNames<'_, '_> {
     fn drop(&mut self) {
-        with alloc = self.1 { self.0.clear_and_free(); }
+        { let alloc = self.1; self.0.clear_and_free(); }
     }
 }
 
@@ -61,7 +61,7 @@ impl Drop for GuardedString<'_> {
 impl<'a> GuardedString<'a> {
     #[inline]
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        let text = with alloc = alloc { String::with_capacity(capacity) };
+        let text = { String::with_capacity(capacity) };
         Self(text, alloc)
     }
 
@@ -72,7 +72,7 @@ impl<'a> GuardedString<'a> {
 
     #[inline]
     pub fn from_str_in(s: &str, alloc: Alloc<'a>) -> Self {
-        let text = with alloc = alloc { String::from_str(s) };
+        let text = { String::from_str(s) };
         Self(text, alloc)
     }
 
@@ -100,12 +100,12 @@ impl<'a> GuardedString<'a> {
 
     #[inline]
     pub fn push(&mut self, ch: char) {
-        with alloc = self.1 { self.0.push(ch) }
+        { let alloc = self.1; self.0.push(ch) }
     }
 
     #[inline]
     pub fn push_str(&mut self, s: &str) {
-        with alloc = self.1 { self.0.push_str(s) }
+        { let alloc = self.1; self.0.push_str(s) }
     }
 }
 

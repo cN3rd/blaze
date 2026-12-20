@@ -1975,12 +1975,12 @@ fn zir_names_preserve_unnamed_slots_in_signatures_and_bodies() -> Result<(), bla
     let signature = lower_signature(src, edition, &mut NoCfg, alloc)?;
     let body = lower_body(src, edition, &mut NoCfg, &mut NoModule, alloc)?;
     for view in [signature.view(), body.view()] {
-        let names = with alloc = alloc { extract_param_names_from_zir(&view) };
+        let names = { extract_param_names_from_zir(&view) };
         assert_eq!(names.as_ref().map(|v| v.as_slice()), Ok(expected.as_slice()));
         if let Ok(names) = names {
             names.drop_with(alloc);
         }
-        let flags = with alloc = alloc { extract_param_positional_opt_out_from_zir(&view) };
+        let flags = { extract_param_positional_opt_out_from_zir(&view) };
         assert_eq!(flags.as_ref().map(|v| v.as_slice()), Ok([false, true, false, true, true].as_slice()));
         if let Ok(flags) = flags {
             flags.drop_with(alloc);
@@ -2116,27 +2116,27 @@ impl<'a> Hashes<'a> {
         let work = self.work.value_mut();
         let kids = self.kids.value_mut();
         work.clear();
-        with alloc = self.alloc { work.try_push((root, false)) }.map_err(|r| crate::error::table_alloc(r.why))?;
+        ({ let alloc = self.alloc; work.try_push((root, false)) }).map_err(|r| crate::error::table_alloc(r.why))?;
         while let Some((n, expanded)) = work.pop() {
             if self.memo.contains_key(&(tab, n)) {
                 continue;
             }
             let node = t.node(PTy(n))?;
             kids.clear();
-            with alloc = self.alloc { crate::portable::node_children(t, node, kids) }?;
+            ({ let alloc = self.alloc; crate::portable::node_children(t, node, kids) })?;
             // A future's output and interior are terms too, though conversion does not walk
             // them (a head never holds a future: infer/facts.rs refuses one): its digest covers
             // them, by content like every other child.
             if let crate::portable::PNode::Future(_, o, i) = node {
-                with alloc = self.alloc { kids.try_extend_from_slice(&[o.0, i.0]) }.map_err(crate::error::table_alloc)?;
+                ({ let alloc = self.alloc; kids.try_extend_from_slice(&[o.0, i.0]) }).map_err(crate::error::table_alloc)?;
             }
             if !expanded {
-                with alloc = self.alloc { work.try_push((n, true)) }.map_err(|r| crate::error::table_alloc(r.why))?;
+                ({ let alloc = self.alloc; work.try_push((n, true)) }).map_err(|r| crate::error::table_alloc(r.why))?;
                 for &c in kids.iter() {
                     if c >= n {
                         return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: c }));
                     }
-                    with alloc = self.alloc { work.try_push((c, false)) }.map_err(|r| crate::error::table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; work.try_push((c, false)) }).map_err(|r| crate::error::table_alloc(r.why))?;
                 }
                 continue;
             }
@@ -2933,7 +2933,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 missing: got.is_err(),
                 ground_goal: l.cursor.ground_goal,
             };
-            with alloc = self.hashes.alloc {
+            { let alloc = self.hashes.alloc;
                 l.log.value_mut().asks.try_push(ask).map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }
@@ -2985,7 +2985,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
     /// as prefetches, so a cold body stops once per round of fetches, not once per signature.
     /// Not reads: nothing enters the read list, and no answer here changes the run.
     pub(crate) fn prefetch_syntactic(&mut self, body: &BodyView<'_>, alloc: Alloc<'a>) {
-        with alloc = alloc { self.prefetch_paths(body) }
+        { self.prefetch_paths(body) }
     }
 
     fn prefetch_paths(&mut self, body: &BodyView<'_>, alloc: Alloc<'_>) {

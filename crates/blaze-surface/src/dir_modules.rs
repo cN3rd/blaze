@@ -85,7 +85,7 @@ pub fn discover_dir_modules<'alloc, 'a>(
             if !module_identifier(name) {
                 return Err(DirModuleError::InvalidIdentifier { file, segment: name });
             }
-            with alloc = alloc {
+            {
                 rows.push(DirModule { path: prefix, name, file: (end == path.len()).then_some(file), parent });
             }
             parent = prefix;

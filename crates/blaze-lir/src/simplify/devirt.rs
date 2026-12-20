@@ -541,7 +541,7 @@ pub fn speculative_devirt<A: Allocator + Copy>(
     let mut blk_map = super::scratch_vec(blocks, wave_alloc);
     let mut next = 0usize;
     for b in 0..blocks {
-        with alloc = wave_alloc { blk_map.push(u32_of(next)) };
+        { let alloc = wave_alloc; blk_map.push(u32_of(next)) };
         next += 1;
         for inst in view.block(Block(u32_of(b))) {
             if let Some(Some(target)) = sites.get(inst) {

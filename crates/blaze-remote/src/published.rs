@@ -202,7 +202,7 @@ mod lay {
         // 1. Kept by the proof alone.
         let mut kept = LinearGuard::new(cap::Vec::<(&Candidate<'_>, Publishable)>::new(), |v| v.drop_with(alloc));
         let mut left_out = 0u32;
-        with alloc = alloc {
+        {
             kept.reserve_exact(candidates.len());
             for candidate in candidates {
                 match publishable(candidate.namespace, candidate.class) {
@@ -231,7 +231,7 @@ mod lay {
         // in `alloc` until blaze-cas's `seal_segment` writes blaze-own's).
         let mut segments = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         let mut refs = LinearGuard::new(cap::Vec::<&[u8]>::new(), |v| v.drop_with(alloc));
-        with alloc = alloc {
+        {
             let mut records = LinearGuard::new(cap::Vec::<(RecordRef, &[u8])>::new(), |v| v.drop_with(alloc));
             let mut held = 0u64;
             for &(candidate, _proof) in kept.iter() {

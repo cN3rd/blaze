@@ -370,10 +370,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             let alloc = self.alloc;
             let mut specs = crate::scratch_vec(alloc);
             for &id in ids {
-                with alloc = alloc { specs.try_push(self.arg_spec(id)) }.map_err(|r| table_alloc(r.why))?;
+                ({ specs.try_push(self.arg_spec(id)) }).map_err(|r| table_alloc(r.why))?;
             }
             let bad = CheckError::Malformed(Malformed::Expr(call));
-            let bound = with alloc = alloc { bind_explicit_args(n, params, Defaults::Declared(defaults), &specs) };
+            let bound = { bind_explicit_args(n, params, Defaults::Declared(defaults), &specs) };
             match bound {
                 Ok(plan) => {
                     let plan = LinearGuard::new(plan, |p| p.drop_with(alloc));
@@ -381,7 +381,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                     let mut ordered = crate::scratch_vec(alloc);
                     for mapping in plan.source_order.iter() {
                         let ty = *canonical.get(mapping.param_index).ok_or(bad)?;
-                        with alloc = alloc { ordered.try_push(ty) }.map_err(|r| table_alloc(r.why))?;
+                        ({ ordered.try_push(ty) }).map_err(|r| table_alloc(r.why))?;
                     }
                     expected = self.mk_list(&ordered)?;
                     site.omitted_defaults = ids.len() < n;
@@ -441,7 +441,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                 let ty = self.ty.resolve(input)?;
                 let eligible = !(index == 0 && sig.self_param && !site.has_self)
                     && !self.is_err(ty) && !self.ty.ty_flags(ty).has(TyFlags::HAS_INFER);
-                with alloc = self.alloc { types.try_push(eligible.then_some(ty)) }
+                ({ let alloc = self.alloc; types.try_push(eligible.then_some(ty)) })
                     .map_err(|r| table_alloc(r.why))?;
             }
             let mut specs = crate::scratch_vec(self.alloc);
@@ -459,7 +459,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                     spec.span_start = None;
                 }
                 previous_end = range.end;
-                with alloc = self.alloc { specs.try_push(spec) }.map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; specs.try_push(spec) }).map_err(|r| table_alloc(r.why))?;
             }
             for run in positional_runs(&types, params, opt_outs, &specs) {
                 let bad = CheckError::Malformed(Malformed::Expr(site.call));
@@ -473,7 +473,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             } else {
                 &[]
             };
-            let edits = with alloc = self.alloc {
+            let edits = { let alloc = self.alloc;
                 positional_edits(&types, params, opt_outs, &specs, defaults)
             }.map_err(table_alloc)?;
             // Expanded calls can share offsets. Invalidate both batches and
@@ -482,23 +482,23 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             let start = candidates.len();
             let mut unique = true;
             for (_, fix) in edits {
-                let previous = with alloc = self.alloc {
+                let previous = { let alloc = self.alloc;
                     owners.value_mut().try_insert(fix.span_start, batch)
                 }.map_err(|r| table_alloc(r.why))?;
                 if let Some(other) = previous {
                     *batches.get_mut(other).ok_or(CheckError::Malformed(Malformed::HoleInAnswer))? = None;
                     unique = false;
                 }
-                with alloc = self.alloc { candidates.try_push(fix) }.map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; candidates.try_push(fix) }).map_err(|r| table_alloc(r.why))?;
             }
             if start != candidates.len() {
-                with alloc = self.alloc { batches.try_push(unique.then_some(start..candidates.len())) }
+                ({ let alloc = self.alloc; batches.try_push(unique.then_some(start..candidates.len())) })
                     .map_err(|r| table_alloc(r.why))?;
             }
         }
         for range in batches.iter().flatten() {
             let edits = candidates.get(range.clone()).ok_or(CheckError::Malformed(Malformed::HoleInAnswer))?;
-            with alloc = self.alloc { self.named_fixes.value_mut().try_extend_from_slice(edits) }
+            ({ let alloc = self.alloc; self.named_fixes.value_mut().try_extend_from_slice(edits) })
                 .map_err(table_alloc)?;
         }
         Ok(())
@@ -718,10 +718,10 @@ mod tests {
         let first = CallArgSpec { expr: ExprId(1), label: None, span_start: Some(1) };
         let second = CallArgSpec { expr: ExprId(2), label: None, span_start: Some(2) };
         let last = CallArgSpec { expr: ExprId(3), label: Some(len), span_start: Some(3) };
-        let plan = with alloc = alloc { bind_named_call_args(&params, &[first, second, last]) }?;
+        let plan = { bind_named_call_args(&params, &[first, second, last]) }?;
         plan.drop_with(alloc);
         let labeled = CallArgSpec { label: Some(wildcard), ..second };
-        let result = with alloc = alloc { bind_named_call_args(&params, &[first, labeled, last]) };
+        let result = { bind_named_call_args(&params, &[first, labeled, last]) };
         assert_eq!(result.map(|plan| plan.drop_with(alloc)), Err(ArgBindingError::UnknownLabel(wildcard)));
         Ok(())
     }
@@ -733,15 +733,15 @@ mod tests {
         let b = Name::of("b");
         let params = [Some(a), Some(b)];
         let args = [CallArgSpec { expr: ExprId(3), label: Some(b), span_start: None }];
-        let replay = with alloc = alloc { bind_named_call_args(&params, &args) }?;
+        let replay = { bind_named_call_args(&params, &args) }?;
         let replay = LinearGuard::new(replay, |p| p.drop_with(alloc));
         assert_eq!(replay.param_to_source.as_slice(), &[usize::MAX, 0]);
-        let checked = with alloc = alloc {
+        let checked = {
             super::bind_explicit_args(params.len(), &params, super::Defaults::Declared(&[true, true]), &args)
         }?;
         let checked = LinearGuard::new(checked, |p| p.drop_with(alloc));
         assert_eq!(checked.source_order.as_slice(), replay.source_order.as_slice());
-        let required = with alloc = alloc {
+        let required = {
             super::bind_explicit_args(params.len(), &params, super::Defaults::Declared(&[false, true]), &args)
         };
         assert_eq!(required.map(|p| p.drop_with(alloc)), Err(ArgBindingError::MissingRequiredParam(a)));
@@ -756,7 +756,7 @@ mod tests {
         let params = [Some(offset), Some(len)];
         let y = CallArgSpec { expr: ExprId(7), label: Some(len), span_start: Some(2) };
         let x = CallArgSpec { expr: ExprId(8), label: Some(offset), span_start: Some(10) };
-        let plan = with alloc = alloc { bind_named_call_args(&params, &[y, x]) }?;
+        let plan = { bind_named_call_args(&params, &[y, x]) }?;
         let plan = LinearGuard::new(plan, |p| p.drop_with(alloc));
         assert_eq!(plan.param_to_source.as_slice(), &[1, 0]);
         assert_eq!(plan.source_order.as_slice(), &[
@@ -765,7 +765,7 @@ mod tests {
         ]);
         let unknown = Name::of("width");
         let check = |args: &[CallArgSpec]| {
-            let result = with alloc = alloc { bind_named_call_args(&params, args) };
+            let result = { bind_named_call_args(&params, args) };
             result.map(|plan| plan.drop_with(alloc))
         };
         assert_eq!(check(&[x, x]), Err(ArgBindingError::DuplicateLabel(offset)));
@@ -776,7 +776,7 @@ mod tests {
         let positional = CallArgSpec { expr: ExprId(9), label: None, span_start: Some(20) };
         assert_eq!(check(&[positional, y]), Ok(()));
         let more = [Some(offset), Some(len), Some(unknown)];
-        let result = with alloc = alloc { bind_named_call_args(&more, &[x, y, positional]) };
+        let result = { bind_named_call_args(&more, &[x, y, positional]) };
         assert_eq!(result.map(|plan| plan.drop_with(alloc)), Err(ArgBindingError::PositionalAfterNamed(positional.expr)));
         Ok(())
     }
@@ -1209,7 +1209,7 @@ fn zir_defaults_check_the_input_type_instead_of_the_return_type() -> Result<(), 
             source, blaze_surface::Edition::E2024, edition.default_extensions(), &mut Literals, alloc,
         ).map_err(|_| "lower signature")?;
         let mut tys = PortableTys::new_in(alloc);
-        let result = with alloc = alloc {
+        let result = {
             check_zir_param_defaults(&sig.view(), owner, edition, &fx, &mut Literals, &mut NoModule, &mut tys, &mut Literals)
         };
         match result {
@@ -1233,7 +1233,7 @@ fn zir_defaults_check_the_input_type_instead_of_the_return_type() -> Result<(), 
     ).map_err(|_| "lower signature with named call")?;
     let mut tys = PortableTys::new_in(alloc);
     let mut recorded = None;
-    let flags = with alloc = alloc {
+    let flags = {
         check_zir_param_defaults_with_reads(
             &sig.view(), owner, edition, &fx, &mut Literals, &mut NoModule, &mut tys, &mut Literals,
             |slot, reads| recorded = Some((slot, reads)),

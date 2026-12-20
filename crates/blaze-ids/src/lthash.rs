@@ -364,7 +364,7 @@ mod tests {
         let a = ContentId([1; 32]);
         let b = ContentId([2; 32]);
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut set = LtHashSet::new();
             assert!(set.insert(a));
             assert!(set.insert(b));
@@ -392,7 +392,7 @@ mod tests {
         let b = ContentId([2; 32]);
         let c = ContentId([3; 32]);
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut map = LtHashMap::new();
             assert!(map.insert(a, b));
             assert!(map.insert(b, c));

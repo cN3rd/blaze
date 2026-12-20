@@ -694,7 +694,7 @@ fn run<'a>(
     crate::large_result::record_cost(rules, unit.scope, &mut pass.cost);
     let test_at_end = pass.test_at(low_u32(unit.text.len().saturating_sub(1)));
     let from = count(out.list.len())?;
-    with alloc = out.allocator() { pass.emit(out.columns_mut())?; }
+    { let alloc = out.allocator(); pass.emit(out.columns_mut())?; }
     let to = count(out.list.len())?;
     // Holes are tokens of the walk too, but not of the lex: the item's own tokens alone.
     let tokens = count(pass.toks.len().saturating_sub(unit.holes.len()))?;
@@ -779,7 +779,7 @@ pub(crate) fn run_file_imports<'a>(
     pass.lex(&[], None)?;
     pass.walk::<false, false>(true, &mut crate::wave1::Stream::disabled())?;
     let from = count(out.list.len())?;
-    with alloc = out.allocator() { pass.emit(out.columns_mut())?; }
+    { let alloc = out.allocator(); pass.emit(out.columns_mut())?; }
     let to = count(out.list.len())?;
     let tokens = count(pass.toks.len())?;
     Ok(PassDone {
@@ -3263,7 +3263,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         if self.refused.is_some() {
             return;
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             if let Err(blaze_own::Refused { why, .. }) = self.cands.try_push(cand) {
                 self.refused.get_or_insert(why);
             }

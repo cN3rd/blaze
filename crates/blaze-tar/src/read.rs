@@ -306,14 +306,14 @@ impl<A: Allocator + Clone, P: Planted<TarPlant>> PlantedReader<A, P> {
             return Err(self.truncation());
         }
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() { self.inner.step(input) }
+        { let alloc = erased.handle(); self.inner.step(input) }
     }
 }
 
 impl<A: Allocator, P> Drop for PlantedReader<A, P> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.inner.meta.clear_and_free();
             self.inner.raw.clear_and_free();
             self.inner.path.clear_and_free();

@@ -764,9 +764,9 @@ fn each_ancestry<'m>(
     mut visit: impl FnMut(ItemKey, bool, Option<Ancestry>, Option<ScopeView<'m>>),
 ) -> Result<(), NamesRecordError> {
     let mut excluded = guard(CapSet::<ItemKey>::new(), alloc);
-    let mut memo = with alloc = alloc { guard(Map::<(usize, usize), Option<Ancestry>>::with_capacity(record.modules().len()), alloc) };
+    let mut memo = { guard(Map::<(usize, usize), Option<Ancestry>>::with_capacity(record.modules().len()), alloc) };
     record.index_chains(|module, local, range| {
-        with alloc = alloc {
+        {
             if local {
                 excluded.0.insert(module);
             }
@@ -1905,15 +1905,15 @@ fn diff_rows(old: &[CellRow], new: &[CellRow], out: &mut GuardedVec<'_, CellDelt
     if old == new {
         return Ok(());
     }
-    let mut index = with alloc = alloc { guard(Map::<[u8; 16], Option<[u8; 16]>>::with_capacity(old.len()), alloc) };
+    let mut index = { guard(Map::<[u8; 16], Option<[u8; 16]>>::with_capacity(old.len()), alloc) };
     for &(key, digest) in old {
-        let prior = with alloc = alloc { index.0.insert(key, Some(digest)) };
+        let prior = { index.0.insert(key, Some(digest)) };
         if prior.is_some() {
             return Err(CellsError::TwoUnderOneKey { key });
         }
     }
     for &(key, digest) in new {
-        let prior = with alloc = alloc { index.0.insert(key, None) };
+        let prior = { index.0.insert(key, None) };
         if prior == Some(None) {
             return Err(CellsError::TwoUnderOneKey { key });
         }
@@ -2706,7 +2706,7 @@ pub fn mod_impl_rows_all<'b>(
     items: &ItemsRecord<'_>,
     alloc: Alloc<'b>,
 ) -> Result<GuardedVec<'b, (ItemKey, ContentId)>, ItemsRecordError> {
-    with alloc = alloc {
+    {
         mod_impl_rows_all_in(items)
     }
 }
@@ -2811,7 +2811,7 @@ pub fn interface_table<'a, 'b>(
     items: Option<(&ItemsRecord<'a>, ReadText<'_, 'a>)>,
     alloc: Alloc<'b>,
 ) -> Result<GuardedVec<'b, u8>, CellsError> {
-    with alloc = alloc { interface_table_inner(record, items.map(|(it, r)| (it, Some(r))), None) }
+    { interface_table_inner(record, items.map(|(it, r)| (it, Some(r))), None) }
 }
 
 /// Builds a sorted 32-byte-row interface-grain cell table using an opened [`ItemsRecord`] and a
@@ -2824,7 +2824,7 @@ pub fn interface_table_with_cells<'a, 'b>(
     cell_table: &[u8],
     alloc: Alloc<'b>,
 ) -> Result<GuardedVec<'b, u8>, CellsError> {
-    with alloc = alloc { interface_table_inner(record, items.map(|it| (it, None)), Some(cell_table)) }
+    { interface_table_inner(record, items.map(|it| (it, None)), Some(cell_table)) }
 }
 
 fn interface_table_inner<'a, 'b>(
@@ -3063,7 +3063,7 @@ mod interface_tests {
     ) -> Result<blaze_surface::RecordBytes<'a>, NamesRecordError> {
         let mut storage = guard(ScopeBuilder::new(module), alloc);
         let sb = &mut storage.0;
-        with alloc = alloc {
+        {
             sb.bindings.extend_from_iter(bindings.iter().map(|&(ns, name, def, vis)| ScopeEntry {
                 ns,
                 name,
@@ -3182,7 +3182,7 @@ mod interface_tests {
         assert_eq!(diff_module_exports(module, None, None, Some(&b), Some(&a)), (true, bits));
 
         let mut anon = guard(ScopeBuilder::<&str>::new(module), alloc);
-        with alloc = alloc {
+        {
             anon.0.traits.push(blaze_surface::AnonImport {
                 site: blaze_surface::UseSite { expansion: None, index: 0 },
                 def,
@@ -3234,7 +3234,7 @@ mod interface_tests {
             alloc,
         )?;
         let mut sb_refused = guard(ScopeBuilder::new(m), alloc);
-        with alloc = alloc {
+        {
             sb_refused.0.bindings.push(ScopeEntry {
                 ns: Namespace::Values,
                 name: "alpha",

@@ -190,8 +190,8 @@ impl GitFiles for Served<'_> {
 }
 
 fn porcelain(nodes: [Node; 3], alloc: Alloc<'_>) -> Result<std::string::String, Refused> {
-    let mut served = with alloc = alloc { Served::new(nodes) };
-    let text = with alloc = alloc { status(".git", ".git", "", false, false, TREE, &mut served) }?;
+    let mut served = { Served::new(nodes) };
+    let text = { status(".git", ".git", "", false, false, TREE, &mut served) }?;
     Ok(text.0.as_str().to_owned())
 }
 
@@ -200,12 +200,12 @@ fn untracked_and_deleted_attributes_change_the_status_inputs() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut nodes = tree(TEMPO_ATTRIBUTES, b"a\n", b"a\n");
     nodes[2].path = "sub/header.png";
-    let mut served = with alloc = alloc { Served::new(nodes) };
+    let mut served = { Served::new(nodes) };
     served.nodes[2] = Node { path: "sub/.gitattributes", work: b"* -text\n", blob: PNG };
-    let nested = with alloc = alloc { status(".git", ".git", "", false, false, TREE, &mut served) };
+    let nested = { status(".git", ".git", "", false, false, TREE, &mut served) };
     assert_eq!(nested.err(), Some(Refused::AttributeNotBuilt(Attribute::Text)));
     served.nodes[0].path = "removed";
-    let missing = with alloc = alloc { status(".git", ".git", "", false, false, TREE, &mut served) };
+    let missing = { status(".git", ".git", "", false, false, TREE, &mut served) };
     assert_eq!(missing.err(), Some(Refused::AttributeNotBuilt(Attribute::IndexFallback)));
 }
 

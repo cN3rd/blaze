@@ -266,7 +266,7 @@ impl<'a> Engine<'a> {
         root: Node,
         ctx: u8,
     ) -> Result<Node, H::Error> {
-        with alloc = self.main.alloc {
+        { let alloc = self.main.alloc;
             run_on(&mut self.main, Some(&mut self.spare), tys, vars, vo, h, root, ctx)
         }
     }

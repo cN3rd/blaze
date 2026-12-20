@@ -907,7 +907,7 @@ mod tests {
         crate::ok(attr.close(Delim::Invisible, ctx));
         crate::ok(attr.close(Delim::Bracket, ctx));
         assert!(super::attr_call(&attr).is_none());
-        let derive = with alloc = alloc { super::derive_attr(&attr) };
+        let derive = { super::derive_attr(&attr) };
         assert!(derive.is_none());
     }
 

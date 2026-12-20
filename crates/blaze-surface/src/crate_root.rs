@@ -93,7 +93,7 @@ impl<N> Drop for MacroUsePrelude<'_, N> {
 impl<'a, N> MacroUsePrelude<'a, N> {
     // A replacement prelude can own a different grant from its builder.
     fn clear_and_free(#[blaze::consumes] &mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.entries.clear_and_free();
             self.names.clear_and_free();
         }
@@ -112,12 +112,12 @@ impl<'a, N> MacroUsePrelude<'a, N> {
     }
 
     pub fn push_all(&mut self, root: ItemKey) {
-        with alloc = self.alloc { self.entries.push((root, None)); }
+        { let alloc = self.alloc; self.entries.push((root, None)); }
     }
 
     pub fn push_only(&mut self, root: ItemKey, names: impl IntoIterator<Item = N>) {
         let start = self.names.len();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.names.extend_from_iter(names);
             self.entries.push((root, Some(start..self.names.len())));
         }

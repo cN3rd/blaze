@@ -1415,12 +1415,12 @@ impl ActionScheduler {
         let start_ns = clock.now_ns();
 
         if graph.is_empty() {
-            return with alloc = alloc {
+            return {
                 empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns))
             };
         }
 
-        let (state, slots) = with alloc = alloc {
+        let (state, slots) = {
             init_run_state(graph, cfg)
         }?;
         // Keep allocator cleanup on the calling thread, across scope and clock unwinds.
@@ -1563,7 +1563,7 @@ impl ActionScheduler {
         });
 
         let wall_ns = clock.now_ns().saturating_sub(start_ns);
-        with alloc = alloc {
+        {
             finish_run(LinearGuard::dismiss(run), LinearGuard::dismiss(slots), wall_ns, p)
         }
     }
@@ -1593,12 +1593,12 @@ impl ActionScheduler {
         let start_ns = clock.now_ns();
 
         if graph.is_empty() {
-            return with alloc = alloc {
+            return {
                 empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns))
             };
         }
 
-        let (state, slots) = with alloc = alloc {
+        let (state, slots) = {
             init_run_state(graph, cfg)
         }?;
         let run = LinearGuard::new(state, |s: SharedState| s.drop_with(alloc));
@@ -1607,7 +1607,7 @@ impl ActionScheduler {
 
         let p = cfg.workers;
         let nodes = graph.nodes();
-        let rngs = with alloc = alloc { init_rngs(p, cfg.seed) }?;
+        let rngs = { init_rngs(p, cfg.seed) }?;
         let mut rngs = crate::last::guard_column(rngs, alloc);
 
         let exec_ctx = ExecCtx { graph, executor, clock, state, plant };
@@ -1661,7 +1661,7 @@ impl ActionScheduler {
 
         drop(rngs);
         let wall_ns = clock.now_ns().saturating_sub(start_ns);
-        with alloc = alloc {
+        {
             finish_run(LinearGuard::dismiss(run), LinearGuard::dismiss(slots), wall_ns, p)
         }
     }
@@ -2068,7 +2068,7 @@ where
         payload: PayloadSlice { offset: payload_offset, len: payload_len },
         duration_ns,
     };
-    let push_res = with alloc = alloc { slot.slab.entries.try_push(entry) };
+    let push_res = { slot.slab.entries.try_push(entry) };
     if let Err(refused) = push_res {
         return Err(SchedError::AllocFailed(refused.why));
     }
@@ -2349,7 +2349,7 @@ mod tests {
     /// tagged as 1 mega-crate/mega-file (`partition_count == 1`) or 20 small crates/files
     /// (`partition_count == 20`). Payload tag encodes `(partition_id << 32) | item_idx`.
     fn build_1000_item_dag(partition_count: u32, alloc: Alloc<'_>) -> ActionGraph {
-        with alloc = alloc {
+        {
             let mut b = ActionGraphBuilder::new();
             let items: u32 = 200;
             let mut outlines = StdVec::with_capacity(usize::try_from(items).require("fits"));
@@ -2425,9 +2425,9 @@ mod tests {
                 acc = acc.wrapping_mul(6364136223846793005).wrapping_add(1);
                 hint::black_box(acc);
             }
-            with alloc = alloc {
+            ({
                 payload_out.try_extend_from_slice(&digest.0[..8])
-            }
+            })
             .map_err(ActionFailCode::Allocation)?;
             Ok(digest)
         }
@@ -2499,10 +2499,10 @@ mod tests {
         }
 
         // Exact byte-for-byte Partition Invariance across ActionId-ordered delta outputs!
-        let mega_idx = with alloc = alloc {
+        let mega_idx = {
             mega_out.deltas.build_action_index(1000)
         };
-        let split_idx = with alloc = alloc {
+        let split_idx = {
             split_out.deltas.build_action_index(1000)
         };
         let Ok(mega_idx) = mega_idx else {
@@ -2582,9 +2582,9 @@ mod tests {
             }
 
             let digest = action_digest(node.kind, u32::try_from(chain).require("small chain"));
-            with alloc = alloc {
+            ({
                 payload_out.try_extend_from_slice(&digest.0[..4])
-            }
+            })
             .map_err(ActionFailCode::Allocation)?;
             Ok(digest)
         }
@@ -2595,7 +2595,7 @@ mod tests {
         let shared = shared_alloc();
         let alloc = shared.local();
 
-        let graph = with alloc = alloc {
+        let graph = {
             let mut plan = BridgePlan::new();
             for chain in 0u64..8 {
                 let w = if chain == 0 { 100_000 } else { 1_000 };
@@ -2648,7 +2648,7 @@ mod tests {
 
         let shared = shared_alloc();
         let alloc = shared.local();
-        let deque = with alloc = alloc {
+        let deque = {
             ChaseLevDeque::try_with_capacity(64)
         };
         let Ok(deque) = deque else {
@@ -2839,9 +2839,9 @@ mod tests {
             self.exec_order[idx].store(seq, Ordering::Release);
             self.exec_count[idx].fetch_add(1, Ordering::AcqRel);
             let digest = action_digest(node.kind, node.id.0);
-            with alloc = alloc {
+            ({
                 payload_out.try_extend_from_slice(&digest.0[..4])
-            }
+            })
             .map_err(ActionFailCode::Allocation)?;
             Ok(digest)
         }
@@ -2869,7 +2869,7 @@ mod tests {
         let deque_cap = if tape.coin("tiny hostile deque cap") { 2 } else { 4 };
         let seed = tape.below(1 << 24, "steal rng seed");
 
-        let graph = with alloc = alloc {
+        let graph = {
             let mut b = ActionGraphBuilder::new();
             for i in 0..n {
                 let kind = ALL_KINDS[tape.index(ALL_KINDS.len(), "action kind")];
@@ -2972,7 +2972,7 @@ mod tests {
             }));
         }
 
-        let index = with alloc = alloc { out.deltas.build_action_index(n) };
+        let index = { out.deltas.build_action_index(n) };
         let Ok(index) = index else {
             out.drop_with(alloc);
             graph.drop_with(alloc);
@@ -3018,7 +3018,7 @@ mod tests {
     #[test]
     fn overflow_preserves_heaviest_roots_and_id_ties() {
         let alloc = shared_alloc().local();
-        with alloc = alloc {
+        {
             let mut builder = ActionGraphBuilder::new();
             for weight in [3, 9, 9, 1, 2, 4] {
                 builder.add_action(ActionKind::OutlineChunk, weight, 0).require("root");
@@ -3042,7 +3042,7 @@ mod tests {
     #[test]
     fn refused_bridge_edge_leaves_no_runnable_action() {
         let alloc = shared_alloc().local();
-        with alloc = alloc {
+        {
             let mut plan = BridgePlan::new();
             assert_eq!(plan.add_resolve_item(1, ActionId(0), 1), Err(SchedError::SelfLoop { action: ActionId(0) }));
             let outline = plan.add_outline_chunk(2, 1).require("outline");
@@ -3056,7 +3056,7 @@ mod tests {
     #[test]
     fn delta_index_refuses_truncation_and_duplicate_claims() {
         let alloc = shared_alloc().local();
-        with alloc = alloc {
+        {
             let mut slab = WorkerDeltaSlab::new(0);
             let entry = DeltaEntry {
                 action: ActionId(1),
@@ -3095,7 +3095,7 @@ mod tests {
     fn graph_builder_rejects_self_loop_and_cycle_by_construction() {
         let alloc = shared_alloc().local();
 
-        let self_loop_res = with alloc = alloc {
+        let self_loop_res = {
             let mut b = ActionGraphBuilder::new();
             let a = b.add_action(ActionKind::OutlineChunk, 64, 0).require("a");
             let res = b.add_dep(a, a);
@@ -3104,7 +3104,7 @@ mod tests {
         };
         assert!(matches!(self_loop_res, Err(SchedError::SelfLoop { action }) if action == ActionId(0)));
 
-        let cycle_res = with alloc = alloc {
+        let cycle_res = {
             let mut b = ActionGraphBuilder::new();
             let a = b.add_action(ActionKind::OutlineChunk, 64, 0).require("a");
             let c = b.add_action(ActionKind::ResolveItem, 64, 1).require("c");

@@ -112,7 +112,7 @@ pub struct LibFeatures<'t, 'a> {
 
 impl Drop for LibFeatures<'_, '_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.declared.clear_and_free();
             self.mentioned.clear_and_free();
             self.pending.clear_and_free();
@@ -584,7 +584,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                     self.check_close(d, open, close, at)?;
                 }
                 Tok::Str(name) if mention && last == (Tok::Ident("feature"), Tok::Punct(b'=')) => {
-                    with alloc = self.alloc { self.out.mentioned.push(name) }
+                    { let alloc = self.alloc; self.out.mentioned.push(name) }
                 }
                 Tok::Punct(b';') if mention && matches!(last, (Tok::Ident("mod"), Tok::Ident(_))) => {
                     return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at });
@@ -599,7 +599,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
     fn settle(&mut self, mark: usize, on: bool) {
         if on && mark < self.out.pending.len() {
             if let Some(names) = self.out.pending.as_slice().get(mark..) {
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.out.declared.extend_from_slice(names);
                 }
             }
@@ -711,7 +711,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                                         return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at: start });
                                     }
                                     found = true;
-                                    with alloc = self.alloc { self.out.pending.push(feature) }
+                                    { let alloc = self.alloc; self.out.pending.push(feature) }
                                 }
                                 Tok::Ident(_) | Tok::Str(_) | Tok::Lit | Tok::Punct(_) => {}
                             }

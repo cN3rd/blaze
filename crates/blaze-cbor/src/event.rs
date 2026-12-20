@@ -233,7 +233,7 @@ impl<'a, A: Allocator> Decoder<'a, A> {
         }
         let frame = Frame::opened(len, map, self.reader.at);
         let erased = Erased::new(&self.stack.storage);
-        let pushed = with alloc = erased.handle() { self.stack.frames.try_push(frame) };
+        let pushed = { let alloc = erased.handle(); self.stack.frames.try_push(frame) };
         if pushed.is_err() {
             self.reader.at = start;
             return self.fail(start, why::ALLOCATION);
@@ -502,7 +502,7 @@ impl<'o, A: Allocator, S: Allocator> Encoder<'o, A, S> {
         }
         let erased = Erased::new(&self.stack.storage);
         if matches!(event, Event::StartList { .. } | Event::StartMap { .. }) {
-            with alloc = erased.handle() { self.stack.frames.reserve(1); }
+            { let alloc = erased.handle(); self.stack.frames.reserve(1); }
         }
         head.append(self.out, payload);
         if let Some(top) = self.stack.frames.as_mut_slice().last_mut() {
@@ -510,7 +510,7 @@ impl<'o, A: Allocator, S: Allocator> Encoder<'o, A, S> {
         }
         if let Event::StartList { len } | Event::StartMap { len } = *event {
             let map = matches!(event, Event::StartMap { .. });
-            with alloc = erased.handle() {
+            { let alloc = erased.handle();
                 self.stack.frames.push(Frame::opened(len, map, self.out.len()));
             }
         }

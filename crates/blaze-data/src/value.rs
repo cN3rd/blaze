@@ -371,7 +371,7 @@ impl<A: Allocator> Value<A> {
     pub fn copy_in<B: Allocator + Clone>(&self, alloc: B) -> Value<B> {
         let owner = &alloc;
         let storage = Erased::new(owner);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let mut open = cap::Vec::<CopyFrame<'_, A, B>>::new();
             let mut next = self;
             // Each frame owns the copied prefix and the continuation for its pending child.

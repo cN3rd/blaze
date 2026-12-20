@@ -437,7 +437,7 @@ impl<'a> OwnedCommitGraph<'a> {
 
     pub(crate) fn view(&self) -> CommitGraph<'_, 'a> {
         let alloc = self.raw.alloc();
-        with alloc = alloc {
+        {
             let mut layers = guard(Vec::with_capacity(self.raw.len()), alloc);
             for (bytes, &layout) in self.raw.iter().zip(self.layouts.iter()) {
                 layers.0.push(CommitGraphLayer { bytes: bytes.as_slice(), layout });
@@ -456,7 +456,7 @@ pub struct CommitGraph<'b, 'a> {
 impl<'b, 'a> CommitGraph<'b, 'a> {
     /// Build from one or more ordered layers (oldest base layer first, newest tip layer last).
     pub fn from_layers(raw_layers: &[&'b [u8]], alloc: Alloc<'a>) -> Result<CommitGraph<'b, 'a>, GitError> {
-        with alloc = alloc {
+        {
             if raw_layers.len() > MAX_LAYERS {
                 return Err(err(7, ErrorKind::Malformed));
             }
@@ -542,7 +542,7 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
         let mut result = Ok(());
         layer.visit_parents(commit, |pos| {
             if result.is_ok() {
-                result = with alloc = alloc { out.try_push(pos) }
+                result = { out.try_push(pos) }
                     .map_err(|failure| GitError::allocation(GitFile::CommitGraph, out.len(), failure.why));
             }
         });

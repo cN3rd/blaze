@@ -219,8 +219,8 @@ pub fn impl_tables_task<'n, 'a>(records: &'n Records<'n>, krate: usize, rows: &[
     let failed = match (written, reads) {
         (Ok(t), Ok(reads)) => {
             let out = impl_tables_out(&t.records);
-            let mut defines = with alloc = alloc { Covariant::new(CapVec::with_capacity(t.defines.len()), alloc) };
-            with alloc = alloc { defines.extend_from_iter(t.defines.iter().map(|(cell, digest)| (drive::Cell(*cell), *digest))); }
+            let mut defines = { Covariant::new(CapVec::with_capacity(t.defines.len()), alloc) };
+            { defines.extend_from_iter(t.defines.iter().map(|(cell, digest)| (drive::Cell(*cell), *digest))); }
             return ImplTablesDone { name: impl_tables_name(t.krate), key: drive::Key(t.key), out, records: Some(t.records), defines, reads, counts: t.counts, failed: None };
         }
         (Err(e), _) => ImplTablesFailed::Tables(e),
@@ -412,20 +412,20 @@ fn file_indexed_rows<'n, S: NamesSource<'n>, M>(
 /// [`ImplTables`] (order-independent across chunk splits).
 pub fn finish_impl_tables<'a, A: core::alloc::Allocator + Copy>(crate_key: CrateItemKey, chunks: &[ImplChunk<A>], alloc: Alloc<'a>) -> Result<ImplTables<'a>, TablesError> {
     let total_digests: usize = chunks.iter().map(|c| c.key_digests.len()).sum();
-    let mut all_digests = with alloc = alloc { Covariant::new(CapVec::with_capacity(total_digests), alloc) };
+    let mut all_digests = { Covariant::new(CapVec::with_capacity(total_digests), alloc) };
     for c in chunks.iter() {
-        with alloc = alloc { all_digests.extend_from_slice(c.key_digests.as_slice()); }
+        { all_digests.extend_from_slice(c.key_digests.as_slice()); }
     }
     all_digests.sort_unstable_by_key(|it| it.0);
     let key = key_of(crate_key, all_digests.iter().map(|it| it.1));
     let total_out: usize = chunks.iter().map(|c| c.out.len()).sum();
-    let mut out = with alloc = alloc { Covariant::new(CapVec::with_capacity(total_out), alloc) };
+    let mut out = { Covariant::new(CapVec::with_capacity(total_out), alloc) };
     let mut named = Covariant::new(CapVec::new(), alloc);
     let mut counts = FileCounts::default();
     let mut no_checker_type = 0u32;
     for c in chunks.iter() {
-        with alloc = alloc { out.extend_from_slice(c.out.as_slice()); }
-        with alloc = alloc { named.extend_from_slice(c.named.as_slice()); }
+        { out.extend_from_slice(c.out.as_slice()); }
+        { named.extend_from_slice(c.named.as_slice()); }
         counts.from_rows = counts.from_rows.saturating_add(c.counts.from_rows);
         counts.from_text = counts.from_text.saturating_add(c.counts.from_text);
         for (dst, src) in counts.row_misses.iter_mut().zip(c.counts.row_misses.iter()) {
@@ -453,8 +453,8 @@ pub fn write_impl_tables<'n, 'a, S: NamesSource<'n>>(names: S, krate: usize, row
 /// Builds `defines` cells from a finished [`CrateImpls`] record set (shared by `finish_impl_tables`
 /// and [`delta_impl_tables`], Rule 30).
 fn defines_of<'a>(records: &CrateImpls<'_>, alloc: Alloc<'a>) -> Covariant<'a, CapVec<([u8; 16], ContentId)>> {
-    let mut defines = with alloc = alloc { Covariant::new(CapVec::with_capacity(records.buckets.len().saturating_mul(2) + 1), alloc) };
-    with alloc = alloc {
+    let mut defines = { Covariant::new(CapVec::with_capacity(records.buckets.len().saturating_mul(2) + 1), alloc) };
+    {
         defines.extend_from_iter(records.buckets.iter().map(|b| (bucket_cell(b.hash), b.id)));
         defines.extend_from_iter(records.buckets.iter().filter_map(|b| b.key.trait_()).map(|t| (trait_cell(t), TRAIT_HELD)));
         if records.buckets.iter().any(|b| b.key.is_unread()) {
@@ -485,7 +485,7 @@ fn align_16<'b>(bytes: &'b [u8], scratch: &'b mut Covariant<'_, CapVec<FramedBlo
         return bytes;
     }
     scratch.clear();
-    with alloc = scratch.get().1 {
+    { let alloc = scratch.get().1;
         scratch.extend_from_iter(bytes.chunks(FRAMED_ALIGN).map(|chunk| {
             let mut block = FramedBlock([0; FRAMED_ALIGN]);
             for (dst, &src) in block.0.iter_mut().zip(chunk) {
@@ -528,14 +528,14 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
         return Err(invalid("impl directory and frame have different bucket counts"));
     }
 
-    let mut changed_mods = with alloc = alloc { Covariant::new(CapVec::from_slice(changed_modules), alloc) };
+    let mut changed_mods = { Covariant::new(CapVec::from_slice(changed_modules), alloc) };
     changed_mods.sort_unstable();
     dedup_sorted(&mut changed_mods);
 
     // Sort current rows by `row.key` and compute each row's digest once.
-    let mut curr = with alloc = alloc { Covariant::new(CapVec::with_capacity(rows.len()), alloc) };
+    let mut curr = { Covariant::new(CapVec::with_capacity(rows.len()), alloc) };
     for (idx, row) in rows.iter().enumerate() {
-        with alloc = alloc { curr.push((row.key, row_digest(row), idx)); }
+        { curr.push((row.key, row_digest(row), idx)); }
     }
     curr.sort_unstable_by_key(|it| it.0);
     let key = key_of(crate_key, curr.iter().map(|it| it.1));
@@ -543,7 +543,7 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
     // Linear merge against previous sorted `row_index` to identify deleted, added, and changed rows.
     let prev_n = prev.row_count();
     let mut dirty_buckets = Covariant::new(CapVec::new(), alloc);
-    let mut unchanged = with alloc = alloc { Covariant::new(CapVec::with_capacity(curr.len()), alloc) };
+    let mut unchanged = { Covariant::new(CapVec::with_capacity(curr.len()), alloc) };
     let mut dirty_inputs = Covariant::new(CapVec::new(), alloc);
 
     let (mut pi, mut ci) = (0usize, 0usize);
@@ -553,13 +553,13 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
         match (p_opt, c_opt) {
             (Some((pk, _pd, pb, _pm)), Some((ck, _cd, _cidx))) if pk < ck => {
                 // Deleted row: its previous bucket must be rebuilt.
-                with alloc = alloc { dirty_buckets.push(pb); }
+                { dirty_buckets.push(pb); }
                 pi += 1;
             }
             (Some((pk, _pd, _pb, _pm)), Some((ck, _cd, cidx))) if ck < pk => {
                 // Added row: must be filed.
                 let row = *rows.get(cidx).ok_or_else(|| invalid("added impl row missing"))?;
-                with alloc = alloc { dirty_inputs.push(row); }
+                { dirty_inputs.push(row); }
                 ci += 1;
             }
             (Some((pk, pd, pb, pm)), Some((ck, cd, cidx))) => {
@@ -568,21 +568,21 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
                 // A duplicate must be refused as a group, even if the first
                 // occurrence is byte-identical to a previously accepted row.
                 if mod_changed || cd != pd || curr.as_slice().get(ci + 1).is_some_and(|next| next.0 == ck) {
-                    with alloc = alloc { dirty_buckets.push(pb); }
-                    with alloc = alloc { dirty_inputs.push(row); }
+                    { dirty_buckets.push(pb); }
+                    { dirty_inputs.push(row); }
                 } else {
-                    with alloc = alloc { unchanged.push((pk, pd, pb, pm)); }
+                    { unchanged.push((pk, pd, pb, pm)); }
                 }
                 pi += 1;
                 ci += 1;
             }
             (Some((_pk, _pd, pb, _pm)), None) => {
-                with alloc = alloc { dirty_buckets.push(pb); }
+                { dirty_buckets.push(pb); }
                 pi += 1;
             }
             (None, Some((_ck, _cd, cidx))) => {
                 let row = *rows.get(cidx).ok_or_else(|| invalid("trailing impl row missing"))?;
-                with alloc = alloc { dirty_inputs.push(row); }
+                { dirty_inputs.push(row); }
                 ci += 1;
             }
             (None, None) => break,
@@ -590,7 +590,7 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
     }
 
     // File only dirty/added rows, reusing the digest and row position in curr.
-    let mut dirty_surface_rows = with alloc = alloc { Covariant::new(CapVec::with_capacity(dirty_inputs.len()), alloc) };
+    let mut dirty_surface_rows = { Covariant::new(CapVec::with_capacity(dirty_inputs.len()), alloc) };
     let mut named = Covariant::new(CapVec::new(), alloc);
     let mut final_row_index = unchanged;
     let unchanged_count = final_row_index.len();
@@ -602,8 +602,8 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
             let row = rows.get(idx)?;
             Some((header, row.flags.intersect(surface::ImplFlags::HEADER), row.module))
         },
-        |c| with alloc = alloc { named.push(c) },
-        |srow, module| with alloc = alloc {
+        |c| { named.push(c) },
+        |srow, module| {
             let bhash = surface::BucketKey::of(&srow).hash();
             dirty_buckets.push(bhash);
             final_row_index.push((srow.impl_, srow.header, bhash, module));
@@ -616,9 +616,9 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
     // Each directory hit must resolve to the precise bucket it describes.
     // Dropping a failed read here would silently remove unchanged impls.
     let reserve = prev_dir.len().min(4096);
-    let mut reused = with alloc = alloc { Covariant::new(CapVec::with_capacity(reserve), alloc) };
+    let mut reused = { Covariant::new(CapVec::with_capacity(reserve), alloc) };
     let mut traits = Covariant::new(CapVec::new(), alloc);
-    let mut marks = with alloc = alloc { Covariant::new(CapVec::with_capacity(reserve), alloc) };
+    let mut marks = { Covariant::new(CapVec::with_capacity(reserve), alloc) };
     let unchanged_rows = final_row_index.as_slice().get(..unchanged_count).ok_or_else(|| invalid("missing unchanged impl rows"))?;
     let mut unread = (0u32, 0u32);
     let mut previous_hash = None;
@@ -637,10 +637,10 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
         if bucket.hash() != hit.hash || key.hash() != hit.hash || usize::try_from(hit.rows) != Ok(bucket.len()) {
             return Err(invalid("impl bucket disagrees with directory"));
         }
-        with alloc = alloc { marks.push(hit.hash.mark()); }
+        { marks.push(hit.hash.mark()); }
         match key {
             surface::BucketKey::Trait { trait_, .. } | surface::BucketKey::Blanket { trait_ } => {
-                with alloc = alloc { traits.push(blaze_impls::trait_mark(trait_)); }
+                { traits.push(blaze_impls::trait_mark(trait_)); }
             }
             surface::BucketKey::UnreadTrait { .. } => unread.0 = unread.0.checked_add(hit.rows).ok_or_else(|| invalid("unread count overflow"))?,
             surface::BucketKey::Blind => unread.1 = unread.1.checked_add(hit.rows).ok_or_else(|| invalid("blind count overflow"))?,
@@ -666,16 +666,16 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
             seen += 1;
             if !reuse && unchanged_rows.binary_search_by_key(&row.impl_, |entry| entry.0).is_ok() {
                 retained = true;
-                with alloc = alloc { dirty_surface_rows.push(row); }
+                { dirty_surface_rows.push(row); }
             }
         }
         if reuse {
-            with alloc = alloc { reused.push((hit.hash, key, hit.bucket, hit.rows, bytes)); }
+            { reused.push((hit.hash, key, hit.bucket, hit.rows, bytes)); }
         }
         if reuse || retained {
             for item in key.trait_().into_iter().chain(key.shape().def()) {
                 if let Some(c) = names.crate_of(item).and_then(|c| names.crate_key(c)) {
-                    with alloc = alloc { named.push(c); }
+                    { named.push(c); }
                 }
             }
         }
@@ -699,7 +699,7 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
     dedup_sorted(&mut named);
     if !records.refused.is_empty() {
         // Only the rows accepted by blaze-surface belong in the persisted index.
-        let mut refused = with alloc = alloc { Covariant::new(CapVec::with_capacity(records.refused.len()), alloc) };
+        let mut refused = { Covariant::new(CapVec::with_capacity(records.refused.len()), alloc) };
         for &error in records.refused.iter() {
             match error {
                 ImplIndexError::ForeignImpl { impl_, .. }
@@ -707,7 +707,7 @@ fn delta_impl_tables<'n, 'a, S: NamesSource<'n>>(
                 | ImplIndexError::PlaceholderSelf { impl_ }
                 | ImplIndexError::InherentBlanket { impl_ }
                 | ImplIndexError::InherentFlags { impl_, .. }
-                | ImplIndexError::ReadFlags { impl_, .. } => with alloc = alloc { refused.push(impl_); },
+                | ImplIndexError::ReadFlags { impl_, .. } => { refused.push(impl_); },
                 ImplIndexError::TooManyRows { .. } | ImplIndexError::BucketHashClash { .. } => return Err(TablesError::Index(error)),
             }
         }
@@ -738,12 +738,12 @@ impl<'a> ImplTables<'a> {
         rows: &[ImplRow<'_>],
         alloc: Alloc<'a>,
     ) -> Covariant<'a, CapVec<(LibKey, ContentId, surface::BucketHash, LibKey)>> {
-        let mut mods = with alloc = alloc { Covariant::new(CapVec::with_capacity(rows.len()), alloc) };
+        let mut mods = { Covariant::new(CapVec::with_capacity(rows.len()), alloc) };
         for row in rows.iter() {
-            with alloc = alloc { mods.push((row.key, row.module)); }
+            { mods.push((row.key, row.module)); }
         }
         mods.sort_unstable_by_key(|&(k, _)| k);
-        let mut out = with alloc = alloc { Covariant::new(CapVec::with_capacity(rows.len()), alloc) };
+        let mut out = { Covariant::new(CapVec::with_capacity(rows.len()), alloc) };
         let mut scratch = Covariant::new(CapVec::new(), alloc);
         for b in records.buckets.iter() {
             let aligned = align_16(&b.bytes, &mut scratch);
@@ -752,7 +752,7 @@ impl<'a> ImplTables<'a> {
                 if let Some(Ok(srow)) = view.row(i) {
                     if let Ok(at) = mods.binary_search_by_key(&srow.impl_, |&(k, _)| k) {
                         if let Some(&(_, module)) = mods.as_slice().get(at) {
-                            with alloc = alloc { out.push((srow.impl_, srow.header, b.hash, module)); }
+                            { out.push((srow.impl_, srow.header, b.hash, module)); }
                         }
                     }
                 }
@@ -929,7 +929,7 @@ pub(super) fn asked_shapes_with_lib(
             Unwritten::Shape => ImplQuestionError::AskedShape { shape: s },
             Unwritten::Refused(error) => ImplQuestionError::AskedShapeRefused { shape: s, error },
         })?;
-        with alloc = alloc { out.push(written); }
+        { out.push(written); }
         Ok(())
     };
     match classify_shape_head(&shape) {
@@ -947,7 +947,7 @@ pub(super) fn asked_shapes_with_lib(
                 put(prim.checker_shape())?;
             }
         }
-        ShapeHead::Placeholder => with alloc = alloc { out.push(SelfShape::PLACEHOLDER); },
+        ShapeHead::Placeholder => { out.push(SelfShape::PLACEHOLDER); },
         ShapeHead::Primitive(_)
         | ShapeHead::Never
         | ShapeHead::Tuple(_)
@@ -2291,20 +2291,20 @@ impl<'a> TableSet<'a> {
             return Ok(());
         }
         let alloc = self.alloc;
-        let linked_copy = with alloc = alloc {
+        let linked_copy = {
             Covariant::new(CapVec::from_slice(linked), alloc)
         };
-        let mut krate_ids = with alloc = alloc { Covariant::new(CapVec::with_capacity(linked.len()), alloc) };
-        let mut all_unread_reads = with alloc = alloc { Covariant::new(CapVec::with_capacity(linked.len()), alloc) };
+        let mut krate_ids = { Covariant::new(CapVec::with_capacity(linked.len()), alloc) };
+        let mut all_unread_reads = { Covariant::new(CapVec::with_capacity(linked.len()), alloc) };
         let mut unread_positions = Covariant::new(CapVec::new(), alloc);
         let mut by_trait_mark = Covariant::new(Map::new(), alloc);
         let mut by_bucket_mark = Covariant::new(Map::new(), alloc);
         for (pos, &(key, _)) in linked.iter().enumerate() {
             let filter = read_no_impls_of(self, key)?;
             let krate_id = first16(key.0);
-            with alloc = alloc { krate_ids.push((krate_id, krate_id.to_be_bytes())); }
+            { krate_ids.push((krate_id, krate_id.to_be_bytes())); }
             let has_unread = filter.has_unread();
-            with alloc = alloc {
+            {
                 all_unread_reads.push(BucketRead {
                     krate: krate_id,
                     bucket: ProbeName::UNREAD.fact,
@@ -2312,16 +2312,16 @@ impl<'a> TableSet<'a> {
                 });
             }
             if has_unread {
-                with alloc = alloc { unread_positions.push(pos); }
+                { unread_positions.push(pos); }
             } else {
                 for &mark in filter.trait_marks() {
-                    with alloc = alloc {
+                    {
                         by_trait_mark.entry(mark).or_insert_with(|| Covariant::new(CapVec::new(), alloc)).push(pos);
                     }
                 }
             }
             for &bmark in filter.bucket_marks() {
-                with alloc = alloc {
+                {
                     by_bucket_mark.entry(bmark).or_insert_with(|| Covariant::new(CapVec::new(), alloc)).push(pos);
                 }
             }
@@ -2353,12 +2353,12 @@ impl<'a> TableSet<'a> {
         let cell = bucket_cell(hash);
         if let Some(shared) = self.shared_any.filter(|shared| shared.linked.as_slice() == linked) {
             for &(_, krate_bytes) in shared.krate_ids.iter() {
-                with alloc = out_reads.get().1 { out_reads.push(TableRead::Impls { krate: krate_bytes, bucket: cell }); }
+                { let alloc = out_reads.get().1; out_reads.push(TableRead::Impls { krate: krate_bytes, bucket: cell }); }
             }
             if let Some(positions) = shared.by_bucket_mark.get(&hash.mark()) {
                 for &pos in positions.iter() {
                     if let Some(&pair) = shared.linked.as_slice().get(pos) {
-                        with alloc = out_holders.get().1 { out_holders.push(pair); }
+                        { let alloc = out_holders.get().1; out_holders.push(pair); }
                     }
                 }
             }
@@ -2370,12 +2370,12 @@ impl<'a> TableSet<'a> {
             return Err(TablesReadError::NoCrateKey { krate: 0 });
         };
         for &(_, krate_bytes) in cache.krate_ids.iter() {
-            with alloc = out_reads.get().1 { out_reads.push(TableRead::Impls { krate: krate_bytes, bucket: cell }); }
+            { let alloc = out_reads.get().1; out_reads.push(TableRead::Impls { krate: krate_bytes, bucket: cell }); }
         }
         if let Some(positions) = cache.by_bucket_mark.get().0.get(&hash.mark()) {
             for &pos in positions.iter() {
                 if let Some(&pair) = cache.linked.as_slice().get(pos) {
-                    with alloc = out_holders.get().1 { out_holders.push(pair); }
+                    { let alloc = out_holders.get().1; out_holders.push(pair); }
                 }
             }
         }
@@ -2412,15 +2412,15 @@ impl<'a> TableSet<'a> {
                 let name = self.probe(Probe::Trait(lib_trait));
                 let mark = blaze_impls::trait_mark(lib_trait);
                 let alloc = self.alloc;
-                let mut reads = with alloc = alloc { Covariant::new(CapVec::with_capacity(shared.linked.len()), alloc) };
+                let mut reads = { Covariant::new(CapVec::with_capacity(shared.linked.len()), alloc) };
                 for &(krate_id, _) in shared.krate_ids.iter() {
-                    with alloc = alloc { reads.push(BucketRead { krate: krate_id, bucket: name.fact, answer: 0 }); }
+                    { reads.push(BucketRead { krate: krate_id, bucket: name.fact, answer: 0 }); }
                 }
                 let marked: &[usize] = shared.by_trait_mark.get(&mark).map_or(&[], |v| v.as_slice());
                 let unread: &[usize] = shared.unread_positions.as_slice();
                 let capacity = unread.len().saturating_add(marked.len()).min(shared.linked.len());
-                let mut crates = with alloc = alloc { Covariant::new(CapVec::with_capacity(capacity), alloc) };
-                let mut indexes = with alloc = alloc { Covariant::new(CapVec::with_capacity(capacity), alloc) };
+                let mut crates = { Covariant::new(CapVec::with_capacity(capacity), alloc) };
+                let mut indexes = { Covariant::new(CapVec::with_capacity(capacity), alloc) };
                 let (mut ui, mut mi) = (0usize, 0usize);
                 while ui < unread.len() || mi < marked.len() {
                     let pos = match (unread.get(ui), marked.get(mi)) {
@@ -2435,12 +2435,12 @@ impl<'a> TableSet<'a> {
                         row.answer = 1;
                     }
                     if let Some(&(key, krate)) = shared.linked.as_slice().get(pos) {
-                        with alloc = alloc { crates.push(key); }
-                        with alloc = alloc { indexes.push(krate); }
+                        { crates.push(key); }
+                        { indexes.push(krate); }
                     }
                 }
                 let mut guard = self.shared_traits.borrow_mut();
-                with alloc = alloc {
+                {
                     guard.insert(lib_trait, CachedTraitAny { name, crates, indexes, reads });
                 }
             }
@@ -2458,15 +2458,15 @@ impl<'a> TableSet<'a> {
             let alloc = self.alloc;
             let mut guard = self.any_cache.borrow_mut();
             if let Some(cache) = guard.as_mut() {
-                let mut reads = with alloc = alloc { Covariant::new(CapVec::with_capacity(cache.linked.len()), alloc) };
+                let mut reads = { Covariant::new(CapVec::with_capacity(cache.linked.len()), alloc) };
                 for &(krate_id, _) in cache.krate_ids.iter() {
-                    with alloc = alloc { reads.push(BucketRead { krate: krate_id, bucket: name.fact, answer: 0 }); }
+                    { reads.push(BucketRead { krate: krate_id, bucket: name.fact, answer: 0 }); }
                 }
                 let marked: &[usize] = cache.by_trait_mark.get().0.get(&mark).map_or(&[], |v| v.as_slice());
                 let unread: &[usize] = cache.unread_positions.as_slice();
                 let capacity = unread.len().saturating_add(marked.len()).min(cache.linked.len());
-                let mut crates = with alloc = alloc { Covariant::new(CapVec::with_capacity(capacity), alloc) };
-                let mut indexes = with alloc = alloc { Covariant::new(CapVec::with_capacity(capacity), alloc) };
+                let mut crates = { Covariant::new(CapVec::with_capacity(capacity), alloc) };
+                let mut indexes = { Covariant::new(CapVec::with_capacity(capacity), alloc) };
                 let (mut ui, mut mi) = (0usize, 0usize);
                 while ui < unread.len() || mi < marked.len() {
                     let pos = match (unread.get(ui), marked.get(mi)) {
@@ -2497,11 +2497,11 @@ impl<'a> TableSet<'a> {
                         row.answer = 1;
                     }
                     if let Some(&(key, krate)) = cache.linked.as_slice().get(pos) {
-                        with alloc = alloc { crates.push(key); }
-                        with alloc = alloc { indexes.push(krate); }
+                        { crates.push(key); }
+                        { indexes.push(krate); }
                     }
                 }
-                with alloc = alloc {
+                {
                     cache.traits.insert(lib_trait, CachedTraitAny { name, crates, indexes, reads });
                 }
             }
@@ -2521,7 +2521,7 @@ impl<'a> TableSet<'a> {
             return ProbeName::UNREAD;
         }
         let mut probes = self.probes.borrow_mut();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             *probes.entry(ProbeKey(probe)).or_insert_with(|| {
                 self.probe_derivations.set(self.probe_derivations.get() + 1);
                 ProbeName::of(probe)
@@ -2551,8 +2551,8 @@ impl<'a> TableSet<'a> {
         let Held::Own { tables: held, ids: held_ids } = &mut self.held else {
             return self.refuse_put(tables);
         };
-        let mut ids = with alloc = self.alloc { Covariant::new(CapVec::with_capacity(tables.records.buckets.len()), self.alloc) };
-        with alloc = self.alloc { ids.extend_from_iter(tables.records.buckets.iter().enumerate().map(|(at, b)| (b.id, at))); }
+        let mut ids = { let alloc = self.alloc; Covariant::new(CapVec::with_capacity(tables.records.buckets.len()), self.alloc) };
+        { let alloc = self.alloc; ids.extend_from_iter(tables.records.buckets.iter().enumerate().map(|(at, b)| (b.id, at))); }
         ids.sort_unstable();
         match held.binary_search_by_key(&tables.krate, |t| t.krate) {
             Ok(at) => {
@@ -2560,15 +2560,15 @@ impl<'a> TableSet<'a> {
                 // which need not be the allocator of the table set.
                 if let (Some(slot), Some(index)) = (held.get_mut_at(at), held_ids.get_mut_at(at)) {
                     let owner = slot.defines.get().1;
-                    with alloc = owner { *slot = tables; }
+                    { let alloc = owner; *slot = tables; }
                     *index = (ids, OnceCell::new());
                 } else {
                     self.refuse_put(tables);
                 }
             }
             Err(at) => {
-                with alloc = self.alloc { held.insert_shift(at, tables); }
-                with alloc = self.alloc { held_ids.insert_shift(at, (ids, OnceCell::new())); }
+                { let alloc = self.alloc; held.insert_shift(at, tables); }
+                { let alloc = self.alloc; held_ids.insert_shift(at, (ids, OnceCell::new())); }
             }
         }
     }
@@ -2747,7 +2747,7 @@ impl<'a> ImplRecords for TableSet<'a> {
     }
 
     fn note(&self, read: ImplRead) {
-        with alloc = self.alloc { self.notes.borrow_mut().push(read); }
+        { let alloc = self.alloc; self.notes.borrow_mut().push(read); }
     }
 }
 
@@ -3018,14 +3018,14 @@ fn build_preplaced_base<'n>(
     cache_alloc: Alloc<'static>,
 ) -> Result<(Covariant<'static, CapVec<(TableRead, Option<PlacedCell>)>>, Covariant<'static, CapVec<PlacedCell>>), TaskError> {
     let mut out =
-        with alloc = cache_alloc { Covariant::new(CapVec::with_capacity(crate_count.saturating_add(krate_bytes.len())), cache_alloc) };
+        { let alloc = cache_alloc; Covariant::new(CapVec::with_capacity(crate_count.saturating_add(krate_bytes.len())), cache_alloc) };
     for krate in 0..crate_count {
         let Some(key) = NamesSource::crate_key(tables, krate) else {
             continue;
         };
         let read = TableRead::Names(blaze_scope::names_cells::NameCell::Root { krate: key.prefix() });
         let placed = keyer.key(tables, read)?;
-        with alloc = cache_alloc { out.push((read, placed)); }
+        { let alloc = cache_alloc; out.push((read, placed)); }
     }
     for (&(_, krate_idx), &kb) in linked_crates.iter().zip(krate_bytes.iter()) {
         let widen_this = if krate_idx == 0 { widen_own } else { widen_foreign };
@@ -3033,13 +3033,13 @@ fn build_preplaced_base<'n>(
         let read = TableRead::Impls { krate: kb, bucket };
         let placed = keyer.key(tables, read)?;
         let read = normalize_impl_read(read, placed, impl_kind);
-        with alloc = cache_alloc { out.push((read, placed)); }
+        { let alloc = cache_alloc; out.push((read, placed)); }
     }
     dedup_preplaced(&mut out);
-    let mut base_cells = with alloc = cache_alloc { Covariant::new(CapVec::with_capacity(out.len()), cache_alloc) };
+    let mut base_cells = { let alloc = cache_alloc; Covariant::new(CapVec::with_capacity(out.len()), cache_alloc) };
     for &(_, placed) in out.iter() {
         if let Some(cell) = placed {
-            with alloc = cache_alloc { base_cells.push(cell); }
+            { let alloc = cache_alloc; base_cells.push(cell); }
         }
     }
     Ok((out, base_cells))
@@ -3200,7 +3200,7 @@ impl BucketIndex {
             };
             if entry.preplaced_reads.is_none() {
                 let probe_cell = entry.probe_cell;
-                let mut out = with alloc = cache_alloc { Covariant::new(CapVec::with_capacity(krate_bytes.len()), cache_alloc) };
+                let mut out = { let alloc = cache_alloc; Covariant::new(CapVec::with_capacity(krate_bytes.len()), cache_alloc) };
                 for &kb in krate_bytes.iter() {
                     let read = TableRead::Impls { krate: kb, bucket: probe_cell };
                     let placed = keyer.key(tables, read)?;
@@ -3208,7 +3208,7 @@ impl BucketIndex {
                         continue;
                     }
                     let normalized = normalize_impl_read(read, placed, impl_kind);
-                    with alloc = cache_alloc { out.push((normalized, placed)); }
+                    { let alloc = cache_alloc; out.push((normalized, placed)); }
                 }
                 dedup_preplaced(&mut out);
                 entry.preplaced_reads = Some(out);
@@ -3290,7 +3290,7 @@ impl BucketIndex {
         if let Some(cache) = self.tables_cache.as_mut().filter(|cache| {
             cache.bulk_enabled && cache.initialized && cache.trait_any_filter.contains_key(&trait_)
         }) {
-            with alloc = cache.body_used_traits.get().1 { cache.body_used_traits.push(trait_); }
+            { let alloc = cache.body_used_traits.get().1; cache.body_used_traits.push(trait_); }
             return;
         }
         let Some(cache) = self.tables_cache.as_ref().filter(|c| c.initialized) else { return };
@@ -3370,7 +3370,7 @@ impl BucketIndex {
         let bulk_enabled = self.tables_cache.as_ref().is_some_and(|c| c.bulk_enabled);
         let cache_alloc = self.alloc;
         let n = self.crate_state.len();
-        let mut linked_crates = with alloc = cache_alloc { Covariant::new(CapVec::with_capacity(n), cache_alloc) };
+        let mut linked_crates = { let alloc = cache_alloc; Covariant::new(CapVec::with_capacity(n), cache_alloc) };
         let mut linked_mask = 0u64;
         for krate in 0..n {
             if !self.crate_linked(names, krate) {
@@ -3380,25 +3380,25 @@ impl BucketIndex {
                 linked_mask |= 1u64 << krate;
             }
             let key = names.crate_key(krate).ok_or(TablesReadError::NoCrateKey { krate })?;
-            with alloc = cache_alloc { linked_crates.push((key, krate)); }
+            { let alloc = cache_alloc; linked_crates.push((key, krate)); }
         }
         if let Some(r) = self.body_replay.as_mut() {
             r.all_roots_recorded = true;
         }
-        let mut krate_bytes = with alloc = cache_alloc { Covariant::new(CapVec::with_capacity(linked_crates.len()), cache_alloc) };
-        let mut all_unread_reads = with alloc = cache_alloc { Covariant::new(CapVec::with_capacity(linked_crates.len()), cache_alloc) };
+        let mut krate_bytes = { let alloc = cache_alloc; Covariant::new(CapVec::with_capacity(linked_crates.len()), cache_alloc) };
+        let mut all_unread_reads = { let alloc = cache_alloc; Covariant::new(CapVec::with_capacity(linked_crates.len()), cache_alloc) };
         let mut probes = (!bulk_enabled).then(|| self.table_reads.get_or_insert_with(|| BucketReadUnion::new(alloc)));
         let unread_id = probes.as_deref_mut().map(|p| p.id(u128::from_be_bytes(ProbeName::UNREAD.cell)));
         tables.with_any_unread(&linked_crates, |krate_ids, cached_reads| {
             for (&(_, krate), &(_, bytes)) in linked_crates.iter().zip(krate_ids.iter()) {
-                with alloc = cache_alloc { krate_bytes.push(bytes); }
+                { let alloc = cache_alloc; krate_bytes.push(bytes); }
                 if let (Some(probes), Some(unread_id)) = (probes.as_deref_mut(), unread_id) {
                     if probes.mark(krate, unread_id) {
                         names.impls_read(TableRead::Impls { krate: bytes, bucket: ProbeName::UNREAD.cell });
                     }
                 }
             }
-            with alloc = cache_alloc { all_unread_reads.extend_from_slice(cached_reads); }
+            { let alloc = cache_alloc; all_unread_reads.extend_from_slice(cached_reads); }
         })?;
         if let Some(r) = self.body_replay.as_mut() {
             r.unread_recorded = true;
@@ -3452,14 +3452,14 @@ impl BucketIndex {
                     }
                 }
             }
-            let crates = with alloc = cache_alloc { Covariant::new(CapVec::from_slice(cached_crates), cache_alloc) };
-            let indexes = with alloc = cache_alloc { Covariant::new(CapVec::from_slice(cached_indexes), cache_alloc) };
-            let reads = with alloc = cache_alloc { Covariant::new(CapVec::from_slice(cached_reads), cache_alloc) };
+            let crates = { let alloc = cache_alloc; Covariant::new(CapVec::from_slice(cached_crates), cache_alloc) };
+            let indexes = { let alloc = cache_alloc; Covariant::new(CapVec::from_slice(cached_indexes), cache_alloc) };
+            let reads = { let alloc = cache_alloc; Covariant::new(CapVec::from_slice(cached_reads), cache_alloc) };
             TraitAnyFilter { probe_cell: name.cell, crates, indexes, reads, preplaced_reads: None }
         })?;
-        with alloc = cache_alloc { cache.trait_any_filter.insert(trait_, entry); }
+        { let alloc = cache_alloc; cache.trait_any_filter.insert(trait_, entry); }
         if bulk_enabled {
-            with alloc = cache.body_used_traits.get().1 { cache.body_used_traits.push(trait_); }
+            { let alloc = cache.body_used_traits.get().1; cache.body_used_traits.push(trait_); }
         }
         if let Some(r) = self.body_replay.as_mut() {
             r.any_traits_recorded.insert(trait_);
@@ -3499,7 +3499,7 @@ impl BucketIndex {
             used_incoherent = true;
             if let Some(digest) = self.indexed.incoherent {
                 self.replay_incoherent(names);
-                with alloc = read_alloc { reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer: digest }); }
+                { let alloc = read_alloc; reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer: digest }); }
             } else {
                 if let Some(body) = self.body_replay.as_mut() {
                     body.incoherent_recorded = true;
@@ -3511,7 +3511,7 @@ impl BucketIndex {
                         }
                         let answer = first8(&digest.0);
                         self.indexed.incoherent = Some(answer);
-                        with alloc = read_alloc { reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer }); }
+                        { let alloc = read_alloc; reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer }); }
                     }
                     None => names.gap("which crates may write an incoherent inherent impl (the records were named no lang crates: `Records::name_lang_crates`)", None),
                 }
@@ -3537,7 +3537,7 @@ impl BucketIndex {
         if let (true, Some(t), Some(lib_t)) = (uses_any_filter, trait_, lib_trait) {
             self.ensure_trait_any_filter(names, t, lib_t, tables, alloc)?;
             if let Some(entry) = self.tables_cache.as_ref().and_then(|c| c.trait_any_filter.get().0.get(&t)) {
-                with alloc = alloc {
+                {
                     crates.extend_from_slice(&entry.crates);
                     indexes.extend_from_slice(&entry.indexes);
                 }
@@ -3571,7 +3571,7 @@ impl BucketIndex {
                         }
                         prev = Some(krate);
                         if record_replay {
-                            with alloc = alloc { replay_roots.push(krate); }
+                            { replay_roots.push(krate); }
                         }
                         let cached_mask = self.tables_cache.as_ref().filter(|c| c.initialized).map(|c| c.linked_mask);
                         let linked = match cached_mask {
@@ -3585,8 +3585,8 @@ impl BucketIndex {
                             continue;
                         }
                         let key = names.crate_key(krate).ok_or(TablesReadError::NoCrateKey { krate })?;
-                        with alloc = alloc { crates.push(key); }
-                        with alloc = alloc { indexes.push(krate); }
+                        { crates.push(key); }
+                        { indexes.push(krate); }
                     }
                 }
             } else {
@@ -3596,7 +3596,7 @@ impl BucketIndex {
                         continue;
                     }
                     if record_replay {
-                        with alloc = alloc { replay_roots.push(krate); }
+                        { replay_roots.push(krate); }
                     }
                     let cached_mask = self.tables_cache.as_ref().filter(|c| c.initialized).map(|c| c.linked_mask);
                     let linked = match cached_mask {
@@ -3612,8 +3612,8 @@ impl BucketIndex {
                     // Never skipped without a word: a crate the home admits whose tables are not asked
                     // would leave its impls out of the answer unseen.
                     let key = names.crate_key(krate).ok_or(TablesReadError::NoCrateKey { krate })?;
-                    with alloc = alloc { crates.push(key); }
-                    with alloc = alloc { indexes.push(krate); }
+                    { crates.push(key); }
+                    { indexes.push(krate); }
                 }
             }
         }
@@ -3649,7 +3649,7 @@ impl BucketIndex {
                             return;
                         };
                         if narrow && may_hold && matches!(probe, Probe::Trait(_)) {
-                            with alloc = alloc { remaining.borrow_mut().push(holder); }
+                            { remaining.borrow_mut().push(holder); }
                         }
                         let mut ix = ix.borrow_mut();
                         let probes = ix.table_reads.get_or_insert_with(|| BucketReadUnion::new(alloc));
@@ -3661,7 +3661,7 @@ impl BucketIndex {
                         let krate = first16(krate.0);
                         let krate_bytes = krate.to_be_bytes();
                         if record_replay {
-                            with alloc = alloc { cells_log.borrow_mut().push((krate_idx, krate_bytes, name.cell)); }
+                            { cells_log.borrow_mut().push((krate_idx, krate_bytes, name.cell)); }
                         }
                         if probes.mark(krate_idx, id) {
                             names.impls_read(TableRead::Impls { krate: krate_bytes, bucket: name.cell });
@@ -3680,7 +3680,7 @@ impl BucketIndex {
                         BucketRead { krate: first16(krate.0), bucket: digest, answer: digest }
                     }
                 };
-                with alloc = read_alloc { rows.borrow_mut().push(row); }
+                { let alloc = read_alloc; rows.borrow_mut().push(row); }
             };
             let found = match lib_trait {
                 Some(t) => candidates_in(&crates, t, *s, tables),
@@ -3698,7 +3698,7 @@ impl BucketIndex {
                 let &krate = indexes.as_slice().get(at).ok_or(TablesReadError::Crate { impl_: row.impl_ })?;
                 let filing = filing_of(names, &row)?;
                 if record_replay && matches!(filing.path_self, Some(PathSelf::Inherent)) {
-                    with alloc = alloc { replay_incoherent_checked.push(krate); }
+                    { replay_incoherent_checked.push(krate); }
                 }
                 ix.borrow_mut().take(names, krate, filing);
                 filed += 1;
@@ -3725,16 +3725,16 @@ impl BucketIndex {
         reads.sort_unstable();
         dedup_sorted(&mut reads);
         let (own, replay) = if record_replay {
-            let own = with alloc = persistent { Covariant::new(CapVec::from_slice(&reads), persistent) };
+            let own = { let alloc = persistent; Covariant::new(CapVec::from_slice(&reads), persistent) };
             replay_cells.sort_unstable();
             dedup_sorted(&mut replay_cells);
-            let cells = with alloc = persistent { Covariant::new(CapVec::from_slice(&replay_cells), persistent) };
+            let cells = { let alloc = persistent; Covariant::new(CapVec::from_slice(&replay_cells), persistent) };
             replay_roots.sort_unstable();
             dedup_sorted(&mut replay_roots);
-            let root_crates = with alloc = persistent { Covariant::new(CapVec::from_slice(&replay_roots), persistent) };
+            let root_crates = { let alloc = persistent; Covariant::new(CapVec::from_slice(&replay_roots), persistent) };
             replay_incoherent_checked.sort_unstable();
             dedup_sorted(&mut replay_incoherent_checked);
-            let incoherent_checked_crates = with alloc = persistent { Covariant::new(CapVec::from_slice(&replay_incoherent_checked), persistent) };
+            let incoherent_checked_crates = { let alloc = persistent; Covariant::new(CapVec::from_slice(&replay_incoherent_checked), persistent) };
             (own, asked::ImplsCellReplay { cells, root_crates, incoherent_checked_crates, used_incoherent })
         } else {
             (reads, asked::ImplsCellReplay::empty_in(persistent))
@@ -3882,7 +3882,7 @@ mod read_id_tests {
     fn independent_pages_keep_their_own_schema_and_lifetime() {
         use blaze_own::DropWith;
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let file = crate::must_ok(blaze_zir::ZirFile::parse("fn mapped() {}"), "parse mapped function");
             let encoded = blaze_format::to_bytes(&file, blaze_format::Own(alloc));
             file.drop_with(alloc);
@@ -3927,7 +3927,7 @@ mod read_id_tests {
         let built = crate::must_ok(surface::build_impl_index(krate, &rows, alloc), "build_impl_index");
         let mut row_idx = Covariant::new(CapVec::new(), alloc);
         for (id, r) in (50u8..).zip(&rows) {
-            with alloc = alloc { row_idx.push((r.impl_, r.header, surface::BucketKey::of(r).hash(), item(id))); }
+            { row_idx.push((r.impl_, r.header, surface::BucketKey::of(r).hash(), item(id))); }
         }
         let raw = framed_with_rows(&built, &row_idx, Global);
 
@@ -4220,9 +4220,9 @@ mod read_id_tests {
         let rows_of = |names: &'static blaze_scope::resolve::Names<'static>| {
             let encoded = crate::must_ok(encode_for(names.crates()[0], false, alloc), "encode impl rows");
             let items = crate::must_ok(ItemsRecord::open(aligned(&encoded, bump), alloc), "open impl rows");
-            let mut rows = with alloc = alloc { Covariant::new(CapVec::with_capacity(items.impls()), alloc) };
+            let mut rows = { Covariant::new(CapVec::with_capacity(items.impls()), alloc) };
             for i in 0..items.impls() {
-                with alloc = alloc { rows.push(crate::must_some(crate::must_ok(items.impl_at(i), "read impl"), "impl row")); }
+                { rows.push(crate::must_some(crate::must_ok(items.impl_at(i), "read impl"), "impl row")); }
             }
             rows
         };
@@ -4263,7 +4263,7 @@ mod read_id_tests {
         let mut changed_mods = Covariant::new(CapVec::new(), alloc);
         for r in rows_v2.iter() {
             if idx_v1.binary_search_by_key(&r.key, |entry| entry.0).is_err() {
-                with alloc = alloc { changed_mods.push(r.module); }
+                { changed_mods.push(r.module); }
             }
         }
         changed_mods.sort_unstable();

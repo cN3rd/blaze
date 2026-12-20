@@ -137,7 +137,7 @@ pub(crate) fn encode<'f>(answer: Key, places: Stored<'_>, frame: &'f Frame) -> R
     let places = places.bytes();
     let len = u32::try_from(places.len()).map_err(|_| "journal checkpoint exceeds the 32-bit length field")?;
     let capacity = HEADER.checked_add(places.len()).ok_or("journal checkpoint length overflow")?;
-    with alloc = frame.arena().alloc() {
+    { let alloc = frame.arena().alloc();
         let mut bytes = crate::guarded::Scratch::new();
         bytes.try_reserve_exact(capacity).map_err(|_| "cannot allocate journal checkpoint bytes")?;
         bytes.extend_from_slice(MAGIC);

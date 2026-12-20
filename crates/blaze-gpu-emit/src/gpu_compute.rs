@@ -328,7 +328,7 @@ pub struct ComputeGraph {
 impl<'a> DropWith<Alloc<'a>> for ComputeGraph {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -1415,7 +1415,7 @@ impl<'a> DropWith<Alloc<'a>> for LoopletProgram {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 

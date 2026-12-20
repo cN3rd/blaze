@@ -235,7 +235,7 @@ impl EvalMem {
         if u128::from(end) > width_mask(ptr_bits) {
             return Err(exhausted);
         }
-        with alloc = alloc {
+        {
             let Ok(_) = self.bufs.try_reserve(1) else {
                 return Err(EvalOutcome::EvalFailed("allocation table exhausted"));
             };
@@ -318,7 +318,7 @@ impl EvalMem {
         let offset = bounded(i64::try_from(offset))?;
         let range = self.range(id.0, offset, len, 0, true)?;
         let token = self.aliases.slices.len();
-        with alloc = alloc {
+        {
             let Ok(_) = self.aliases.slices.try_push(ExclusiveSlice { alloc: id, range, active: true }) else {
                 return Err(EvalOutcome::EvalFailed("slice registration allocation failed"));
             };
@@ -419,7 +419,7 @@ fn pointer(value: SimVal) -> Result<(u32, i64), EvalOutcome> {
 impl Buffer {
     fn kill(&mut self, alloc: Alloc<'_>) {
         self.alive = false;
-        with alloc = alloc {
+        {
             self.bytes.clear_and_free();
             self.states.clear_and_free();
             self.provenance.clear_and_free();
@@ -721,7 +721,7 @@ impl EvalMem {
         let buf = self.bufs.as_mut_slice().get_mut(crate::index(id)).ok_or(EvalOutcome::OutOfBounds)?;
         buf.bytes.as_mut_slice().copy_from_slice(bytes);
         buf.is_static_data = true;
-        with alloc = alloc {
+        {
             let Ok(_) = data_bufs.try_insert(key, id) else {
                 return Err(EvalOutcome::EvalFailed("data table allocation failed"));
             };
@@ -1169,7 +1169,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                 }
             }
         }
-        let mut vals = guard_vec(with alloc = alloc {
+        let mut vals = guard_vec({
             let Ok(values) = Vec::try_from_elem(SimVal::Uninit, view.len()) else {
                 return Err(EvalOutcome::EvalFailed("frame allocation failed"));
             };
@@ -1177,7 +1177,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
         }, alloc);
         let second = guard_vec(Vec::<Option<SimVal>>::new(), alloc);
         // Mark freeze and ordinary uses separately so each load checks its users in O(1).
-        let mut uses = guard_vec(with alloc = alloc {
+        let mut uses = guard_vec({
             let Ok(values) = Vec::try_from_elem(0u8, view.len()) else {
                 return Err(EvalOutcome::EvalFailed("frame allocation failed"));
             };
@@ -1250,7 +1250,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
         let mut proofs = blaze_own::LinearGuard::new(
             BTreeMap::<BodyKey, crate::Verified<'v>>::new(), |map| map.drop_with(alloc),
         );
-        with alloc = alloc {
+        {
             let Ok(_) = proofs.try_insert(body_key(view), entry) else {
                 return Err(EvalOutcome::EvalFailed("proof cache allocation failed"));
             };
@@ -1696,7 +1696,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                             None => {
                                 let proof = crate::verify_in(callee, alloc)
                                     .map_err(|e| EvalOutcome::EvalFailed(e.rule))?;
-                                with alloc = alloc {
+                                {
                                     let Ok(_) = proofs.try_insert(key, proof) else {
                                         return Err(EvalOutcome::EvalFailed("proof cache allocation failed"));
                                     };

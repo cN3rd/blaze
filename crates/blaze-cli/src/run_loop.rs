@@ -803,7 +803,7 @@ mod tests {
                 match peer.end().read_some(&mut buf, Deadline::PASSED, &self.clock) {
                     Ok(channel::Read::Bytes(n)) if n > 0 => {
                         let alloc = self.alloc;
-                        with alloc = alloc {
+                        {
                             self.peer_got.extend_from_slice(&buf[..n]);
                         }
                         if !drain_all {
@@ -914,14 +914,14 @@ mod tests {
 
         // Build >1 MiB of valid `Down::Declare` frames in `ahead` (exceeds even a 256 KiB buffer).
         let mut ahead = crate::run_parent::wire_out(alloc);
-        let mut pairs = with alloc = alloc { Scratch::with_capacity(64) };
+        let mut pairs = { Scratch::with_capacity(64) };
         for batch in 0u32..500 {
             pairs.clear();
             for j in 0u32..64 {
                 let id = batch * 64 + j + 100;
                 let mut sym = [0u8; 32];
                 sym[..4].copy_from_slice(&id.to_le_bytes());
-                with alloc = alloc {
+                {
                     pairs.push(Declared { symbol: Symbol(sym), slot: Slot(id) });
                 }
             }
@@ -937,7 +937,7 @@ mod tests {
             clock,
             ahead_len: ahead.len(),
             alloc,
-            peer_got: with alloc = alloc { Scratch::with_capacity(ahead.len() + 1024) },
+            peer_got: { Scratch::with_capacity(ahead.len() + 1024) },
             done: false,
         };
         let mut signals = Scripted::new(&[]);

@@ -1068,7 +1068,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
     let mut runs: Vec<(Option<&'f str>, usize, usize), &Frame> = Vec::new_in(&scratch_frame);
     let mut seen: blaze_own::BTreeMap<Seen<'f>, usize, &Frame> = blaze_own::BTreeMap::new_in(&scratch_frame);
     // The waiters, and the failures' own words by task: what a waiter's cause line names.
-    let mut waits = with alloc = frame.arena().alloc() { crate::guarded::Scratch::new() };
+    let mut waits = { let alloc = frame.arena().alloc(); crate::guarded::Scratch::new() };
     let mut failed: blaze_own::BTreeMap<Name, &'f str, &Frame> = blaze_own::BTreeMap::new_in(&scratch_frame);
     // The noted findings of a `Kind::Grouped` rule (a body under a refused call or the plan's
     // refusal), printed a line a cause key ([`grouped_lines`]) unless `--each`.
@@ -1194,7 +1194,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
                             tally.failures += 1;
                             tally.waited += 1;
                             let (on, label) = crate::not_checked::waited::read(words.as_bytes())?;
-                            with alloc = frame.arena().alloc() {
+                            { let alloc = frame.arena().alloc();
                                 waits.push(crate::not_checked::waited::Wait { name, on, label: work::held_str(label, frame), file: None });
                             }
                         }
@@ -1301,7 +1301,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
         }
         let unit_count = usize::try_from(view.units).map_err(|_| CliError::Text { what: "oversized view unit count" })?;
         let erased = blaze_own::Erased::new(frame);
-        let mut held = with alloc = erased.handle() {
+        let mut held = { let alloc = erased.handle();
             let mut held = crate::guarded::Scratch::new();
             held.resize(unit_count, false);
             held
@@ -1353,7 +1353,7 @@ fn print_with<'f, 'b, O: print::RenderOutput, F: Files<'f, O>, VF: ViewFold>(
 fn by_file<'f>(prints: &mut [Print<'_>], wanted: &mut [print::Wanted<'f>], runs: &mut Vec<(Option<&'f str>, usize, usize), &Frame>, scratch: &Frame) {
     let n = prints.len();
     let erased = blaze_own::Erased::new(scratch);
-    let mut order = with alloc = erased.handle() {
+    let mut order = { let alloc = erased.handle();
         let mut order = crate::guarded::Scratch::with_capacity(n);
         order.extend_from_iter(0..n);
         order
@@ -1361,7 +1361,7 @@ fn by_file<'f>(prints: &mut [Print<'_>], wanted: &mut [print::Wanted<'f>], runs:
     // Unique keys: in place, no buffer (the stable sort's is the ambient heap's).
     order.sort_unstable_by_key(|&i| (wanted[i].path, i));
     // Position `k` takes the finding at `order[k]`: each cycle of the permutation by swaps.
-    let mut moved = with alloc = erased.handle() {
+    let mut moved = { let alloc = erased.handle();
         let mut moved = crate::guarded::Scratch::new();
         moved.resize(n, false);
         moved

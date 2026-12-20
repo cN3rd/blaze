@@ -357,7 +357,7 @@ pub fn parse_index<'i, 'a>(
     alloc: Alloc<'a>,
     plant: impl Planted<GitStatusPlant>,
 ) -> Result<ParsedIndex<'i, 'a>, GitError> {
-    with alloc = alloc { parse_index_body(bytes, limits, plant) }
+    { parse_index_body(bytes, limits, plant) }
 }
 
 fn index_header(bytes: &[u8], limits: Limits) -> Result<(u32, u32), GitError> {

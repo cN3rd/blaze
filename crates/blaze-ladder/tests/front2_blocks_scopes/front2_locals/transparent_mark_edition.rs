@@ -362,7 +362,7 @@ fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
     // fired) while preserving `macro_rules!` local hygiene (`helper: u32`).
     let diagnostics = |left_out: &[(Box<str>, blaze_ladder::front2::program::LeftOut)]| {
         let mut rows = Covariant::new(CapVec::new(), g);
-        with alloc = g {
+        { let alloc = g;
             for (f, row) in left_out {
                 rows.push(format_covariant(g, format_args!("{f}: {}", row.class)));
             }

@@ -3142,7 +3142,7 @@ mod tests {
 
         let failing = FailAt::never(heap().alloc());
         let erased = Erased::new(&failing);
-        with alloc = erased.provide() {
+        { let alloc = erased.provide();
             let mut cap: Set<Key> = Set::with_capacity(14);
             let mut owned: crate::HashSet<Key, _> = crate::Set::with_capacity_in(14, &failing);
             let n = cap.capacity();
@@ -3183,7 +3183,7 @@ mod tests {
     fn cap_map_and_set_using_alloc_zero_leaks() {
         let counting = Counting::new(heap().alloc());
         let erased = Erased::new(&counting);
-        let ((map_eq, map_len, _), (set_eq, set_len)) = with alloc = erased.provide() {
+        let ((map_eq, map_len, _), (set_eq, set_len)) = { let alloc = erased.provide();
             (run_map_roundtrip(), run_set_roundtrip())
         };
         assert!(map_eq);
@@ -3208,7 +3208,7 @@ mod tests {
         let mut inline = Inline::<4096>::new();
         {
             let erased = Erased::new(&inline);
-            with alloc = erased.handle() {
+            { let alloc = erased.handle();
                 let mut map: Map<u32, DropCount<'_>> = Map::new();
                 for i in 0..16u32 {
                     map.insert(i, DropCount(&drops));
@@ -3228,7 +3228,7 @@ mod tests {
         let counting = Counting::new(heap().alloc());
         let erased = Erased::new(&counting);
         let handle = erased.handle();
-        let map = with alloc = handle {
+        let map = { let alloc = handle;
             let mut m: Map<u64, u64> = Map::with_capacity(16);
             for i in 0..20u64 {
                 m.insert(i, i * 2);
@@ -3246,7 +3246,7 @@ mod tests {
         let base = heap().alloc();
         let events = match every_failure(&base, |a| -> Result<(), AllocFailure> {
             let erased = Erased::new(a);
-            let n = with alloc = erased.handle() {
+            let n = { let alloc = erased.handle();
                 run_fallible_growth()?
             };
             assert_eq!(n, 48);
@@ -3277,7 +3277,7 @@ mod tests {
             let erased = Erased::new(&counting);
             let handle = erased.handle();
 
-            with alloc = handle {
+            { let alloc = handle;
                 let mut map = crate::cap::OrderMap::<u32, u32>::with_capacity(4);
                 let keys = [30u32, 10, 50, 20, 40];
                 for (idx, &k) in keys.iter().enumerate() {
@@ -3345,7 +3345,7 @@ mod tests {
         {
             let erased_bump = Erased::new(&inline);
             let bump = erased_bump.bump();
-            with alloc = erased_bump.handle() {
+            { let alloc = erased_bump.handle();
                 let mut m = crate::cap::OrderMap::new();
                 for i in 0..12u32 {
                     m.insert(i, DropCount(&drops));
@@ -3373,7 +3373,7 @@ mod tests {
             let erased = Erased::new(&counting);
             let handle = erased.handle();
 
-            with alloc = handle {
+            { let alloc = handle;
                 let map = crate::cap::shared::Map::<u64, u32>::with_capacity(128);
                 for i in 0u64..200 {
                     assert_eq!(map.insert(i, bounded::<u32>(i * 4)), None);
@@ -3427,7 +3427,7 @@ mod tests {
         {
             let erased_bump = Erased::new(&inline);
             let bump = erased_bump.bump();
-            with alloc = erased_bump.handle() {
+            { let alloc = erased_bump.handle();
                 let map = crate::cap::shared::Map::new();
                 for i in 0u64..16 {
                     map.insert(i, DropCount(&drops));

@@ -54,13 +54,13 @@ impl<E: Executor> Executor for Recorded<'_, E> {
     fn answer(&self, request: &SpawnRequest, files: &dyn Files, alloc: Alloc<'_>) -> Result<SpawnAnswer, SpawnRefused> {
         let key = request.key(alloc);
         let program = request.program.name.as_str();
-        let refused = |what: String| with alloc = alloc {
+        let refused = |what: String| {
             SpawnRefused::Refused {
                 program: cap::String::from_str(program),
                 what: cap::String::from_str(&what),
             }
         };
-        let lookup = || with alloc = alloc {
+        let lookup = || {
             let bytes = self.records.get_spawn(&key)
                 .map_err(|error| refused(format!("the spawn record {}: {error}", Hex(&key.0))))?;
             match bytes {
@@ -75,7 +75,7 @@ impl<E: Executor> Executor for Recorded<'_, E> {
         }
         // The winner may have published while we waited. Keep the lock through
         // publication and retain ownership of either result until unlock succeeds.
-        let (result, unlocked) = self.records.with_spawn_lock(&key, || with alloc = alloc {
+        let (result, unlocked) = self.records.with_spawn_lock(&key, || {
             if let Some(answer) = lookup()? {
                 return Ok(answer);
             }

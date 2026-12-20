@@ -263,7 +263,7 @@ impl<'a> StagedDiff<'a> {
         alloc: Alloc<'a>,
         plant: impl Planted<GitStatusPlant>,
     ) -> StagedDiff<'a> {
-        with alloc = alloc {
+        {
             Self::start_inner(head_tree, index, detail, limits, plant)
         }
     }
@@ -351,7 +351,7 @@ impl<'a> StagedDiff<'a> {
         index: IndexView<'_>,
         resolve_tree: impl FnMut(Oid) -> Option<&'t [u8]>,
     ) -> Result<(), GitError> {
-        with alloc = self.queue.1 {
+        { let alloc = self.queue.1;
             self.step_inner(index, resolve_tree)
         }
     }
@@ -743,7 +743,7 @@ pub struct AheadBehindWalker<'a> {
 
 impl<'a> AheadBehindWalker<'a> {
     pub fn new(head: Oid, upstream: Oid, limits: Limits, alloc: Alloc<'a>) -> AheadBehindWalker<'a> {
-        with alloc = alloc {
+        {
             Self::new_inner(head, upstream, limits)
         }
     }
@@ -786,7 +786,7 @@ impl<'a> AheadBehindWalker<'a> {
 
     /// Supply `CommitInfo` parsed from loose/pack commit objects for previously requested OIDs.
     pub fn supply_commit(&mut self, oid: Oid, info: CommitInfo) {
-        with alloc = self.info_cache.1 {
+        { let alloc = self.info_cache.1;
             if self.colors.0.get(&oid).is_some() {
                 self.info_cache.0.insert(oid, info);
             }
@@ -799,7 +799,7 @@ impl<'a> AheadBehindWalker<'a> {
         graph: Option<&CommitGraph<'_, '_>>,
         plant: impl Planted<GitStatusPlant>,
     ) -> WalkStep {
-        with alloc = self.colors.1 {
+        { let alloc = self.colors.1;
             self.advance_inner(graph, plant)
         }
     }

@@ -135,7 +135,7 @@ impl<'a> ResidentPages<'a> {
         if self.as_map().contains_key(&page) {
             return Err(EEXIST);
         }
-        let inserted = with alloc = self.0.1 { self.0.0.try_insert(page, frame) };
+        let inserted = { let alloc = self.0.1; self.0.0.try_insert(page, frame) };
         inserted.map(|_| ()).map_err(refused_errno)
     }
 
@@ -147,7 +147,7 @@ impl<'a> ResidentPages<'a> {
 impl Clone for ResidentPages<'_> {
     fn clone(&self) -> Self {
         let alloc = self.0.1;
-        let pages = with alloc = alloc { self.0.0.clone_in() };
+        let pages = { self.0.0.clone_in() };
         Self(guard(pages, alloc))
     }
 }
@@ -229,7 +229,7 @@ impl<'a> GuestAddressSpace<'a> {
             return Err(ENAMETOOLONG);
         }
         let aligned_len = page_align_up(len, LINUX_PAGE_SIZE).ok_or(ENOMEM)?;
-        let label = with alloc = self.alloc { GuardedString::try_from_str(label) }.map_err(allocation_errno)?;
+        let label = { let alloc = self.alloc; GuardedString::try_from_str(label) }.map_err(allocation_errno)?;
         let mut next_cursor = self.mmap_cursor;
         let addr = if (flags & MAP_FIXED) != 0 || (flags & MAP_FIXED_NOREPLACE) != 0 {
             if (start & (LINUX_PAGE_SIZE - 1)) != 0 {
@@ -341,7 +341,7 @@ impl<'a> GuestAddressSpace<'a> {
                 if next.len() >= limit {
                     return Err(ENOMEM);
                 }
-                let label = with alloc = self.alloc { GuardedString::try_from_str(vma.label.as_str()) }
+                let label = { let alloc = self.alloc; GuardedString::try_from_str(vma.label.as_str()) }
                     .map_err(allocation_errno)?;
                 next.try_push(Vma { start, end, prot, flags: vma.flags, label }).map_err(refused_errno)
             };
@@ -397,7 +397,7 @@ impl<'a> GuestAddressSpace<'a> {
         }
         let p_start = start >> PAGE_SHIFT;
         let p_end = ((end - 1) >> PAGE_SHIFT) + 1;
-        with alloc = self.alloc { self.pages.0.0.retain(|&page_no, _| page_no < p_start || page_no >= p_end) }
+        { let alloc = self.alloc; self.pages.0.0.retain(|&page_no, _| page_no < p_start || page_no >= p_end) }
     }
 
     /// Adjusts the process program break (`brk`), mapping/unmapping `[heap]` VMA as needed.
@@ -601,10 +601,10 @@ impl<'a> GuestAddressSpace<'a> {
             let [byte] = b;
             if byte == 0 {
                 let Ok(s) = core::str::from_utf8(bytes.as_slice()) else { return Err(EINVAL) };
-                let text = with alloc = alloc { GuardedString::try_from_str(s) };
+                let text = { GuardedString::try_from_str(s) };
                 return text.map_err(allocation_errno);
             }
-            with alloc = alloc { bytes.try_push(byte).map_err(refused_errno)?; }
+            { bytes.try_push(byte).map_err(refused_errno)?; }
             cursor = cursor.checked_add(1).ok_or(EFAULT)?;
         }
         Err(ENAMETOOLONG)
@@ -755,7 +755,7 @@ impl<'a> CowVfs<'a> {
         for (path, ro) in dirs {
             base_map.insert(
                 GuardedString::from_str_in(path, alloc),
-                with alloc = alloc { VfsEntry::dir(next_inode, 0o755, 0, ro) },
+                { VfsEntry::dir(next_inode, 0o755, 0, ro) },
             );
             next_inode += 1;
         }
@@ -769,20 +769,20 @@ impl<'a> CowVfs<'a> {
 
     /// Seeds a file, directory, or symlink into the immutable base layer before execution.
     pub fn seed_base_file(&mut self, path: &str, bytes: &[u8], mode: u32, readonly: bool) {
-        let norm = with alloc = self.alloc { normalize_abs_path("", path) };
+        let norm = { let alloc = self.alloc; normalize_abs_path("", path) };
         self.ensure_base_parents(norm.as_str(), readonly);
         let ino = self.alloc_inode();
         let map = ARc::make_mut(&mut self.base);
         map.insert(
             norm,
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 VfsEntry::file(ino, S_IFREG | (mode & 0o7777), GuardedVec::from_slice(bytes), 0, readonly)
             },
         );
     }
 
     pub fn seed_base_dir(&mut self, path: &str, readonly: bool) {
-        let norm = with alloc = self.alloc { normalize_abs_path("", path) };
+        let norm = { let alloc = self.alloc; normalize_abs_path("", path) };
         self.ensure_base_parents(norm.as_str(), readonly);
         if self.base.contains_key(norm.as_str()) {
             return;
@@ -791,18 +791,18 @@ impl<'a> CowVfs<'a> {
         let map = ARc::make_mut(&mut self.base);
         map.insert(
             norm,
-            with alloc = self.alloc { VfsEntry::dir(ino, 0o755, 0, readonly) },
+            { let alloc = self.alloc; VfsEntry::dir(ino, 0o755, 0, readonly) },
         );
     }
 
     pub fn seed_base_symlink(&mut self, path: &str, target: &str) {
-        let norm = with alloc = self.alloc { normalize_abs_path("", path) };
+        let norm = { let alloc = self.alloc; normalize_abs_path("", path) };
         self.ensure_base_parents(norm.as_str(), false);
         let ino = self.alloc_inode();
         let map = ARc::make_mut(&mut self.base);
         map.insert(
             norm,
-            with alloc = self.alloc { VfsEntry::symlink(ino, target, 0) },
+            { let alloc = self.alloc; VfsEntry::symlink(ino, target, 0) },
         );
     }
 
@@ -815,7 +815,7 @@ impl<'a> CowVfs<'a> {
                 let map = ARc::make_mut(&mut self.base);
                 map.insert(
                     GuardedString::from_str_in(parent, self.alloc),
-                    with alloc = self.alloc { VfsEntry::dir(ino, 0o755, 0, readonly) },
+                    { let alloc = self.alloc; VfsEntry::dir(ino, 0o755, 0, readonly) },
                 );
             }
             if prefix.is_empty() {
@@ -895,7 +895,7 @@ impl<'a> CowVfs<'a> {
             if next_len >= MAX_PATH_LEN {
                 return Err(ENAMETOOLONG);
             }
-            with alloc = alloc {
+            {
                 current.try_push('/').map_err(allocation_errno)?;
                 current.try_push_str(part).map_err(allocation_errno)?;
             }
@@ -929,7 +929,7 @@ impl<'a> CowVfs<'a> {
             pending.try_push(target).map_err(refused_errno)?;
         }
         let resolved = if current.is_empty() { "/" } else { current.as_str() };
-        with alloc = alloc { GuardedString::try_from_str(resolved) }.map_err(allocation_errno)
+        ({ GuardedString::try_from_str(resolved) }).map_err(allocation_errno)
     }
 
     // Overlay files are dense. Bound growth, including holes, before allocating a copy.
@@ -982,7 +982,7 @@ impl<'a> CowVfs<'a> {
             let keep_mode = existing.mode;
             self.overlay.insert(
                 GuardedString::from_str_in(canonical, self.alloc),
-                OverlaySlot::Present(with alloc = self.alloc {
+                OverlaySlot::Present({ let alloc = self.alloc;
                     VfsEntry::file(ino, keep_mode, GuardedVec::from_slice(data), mtime_ns, false)
                 }),
             );
@@ -995,7 +995,7 @@ impl<'a> CowVfs<'a> {
         let ino = self.alloc_inode();
         self.overlay.insert(
             GuardedString::from_str_in(canonical, self.alloc),
-            OverlaySlot::Present(with alloc = self.alloc {
+            OverlaySlot::Present({ let alloc = self.alloc;
                 VfsEntry::file(ino, S_IFREG | (mode & 0o7777), GuardedVec::from_slice(data), mtime_ns, false)
             }),
         );
@@ -1018,7 +1018,7 @@ impl<'a> CowVfs<'a> {
         let end = offset.checked_add(data.len()).ok_or(ENOSPC)?;
         Self::check_overlay_size(end.max(existing.bytes.len()))?;
         let (inode, mode) = (existing.inode, existing.mode);
-        let mut bytes = with alloc = self.alloc { GuardedVec::try_from_slice(existing.bytes.as_slice()) }
+        let mut bytes = { let alloc = self.alloc; GuardedVec::try_from_slice(existing.bytes.as_slice()) }
             .map_err(allocation_errno)?;
         if end > bytes.len() {
             bytes.resize(end, 0).map_err(allocation_errno)?;
@@ -1026,7 +1026,7 @@ impl<'a> CowVfs<'a> {
         bytes.as_mut_slice().get_mut(offset..end).ok_or(ENOSPC)?.copy_from_slice(data);
         self.overlay.insert(
             GuardedString::from_str_in(canonical, self.alloc),
-            OverlaySlot::Present(with alloc = self.alloc {
+            OverlaySlot::Present({ let alloc = self.alloc;
                 VfsEntry::file(inode, mode, bytes, mtime_ns, false)
             }),
         );
@@ -1040,11 +1040,11 @@ impl<'a> CowVfs<'a> {
         let (inode, mode) = (existing.inode, existing.mode);
         let keep = new_len.min(existing.bytes.len());
         let prefix = existing.bytes.as_slice().get(..keep).ok_or(ENOSPC)?;
-        let mut bytes = with alloc = self.alloc { GuardedVec::try_from_slice(prefix) }.map_err(allocation_errno)?;
+        let mut bytes = { let alloc = self.alloc; GuardedVec::try_from_slice(prefix) }.map_err(allocation_errno)?;
         bytes.resize(new_len, 0).map_err(allocation_errno)?;
         self.overlay.insert(
             GuardedString::from_str_in(canonical, self.alloc),
-            OverlaySlot::Present(with alloc = self.alloc {
+            OverlaySlot::Present({ let alloc = self.alloc;
                 VfsEntry::file(inode, mode, bytes, mtime_ns, false)
             }),
         );
@@ -1059,7 +1059,7 @@ impl<'a> CowVfs<'a> {
         let ino = self.alloc_inode();
         self.overlay.insert(
             GuardedString::from_str_in(canonical, self.alloc),
-            OverlaySlot::Present(with alloc = self.alloc { VfsEntry::dir(ino, mode & 0o7777, mtime_ns, false) }),
+            OverlaySlot::Present({ let alloc = self.alloc; VfsEntry::dir(ino, mode & 0o7777, mtime_ns, false) }),
         );
         Ok(ino)
     }
@@ -1081,7 +1081,7 @@ impl<'a> CowVfs<'a> {
         let ino = self.alloc_inode();
         self.overlay.insert(
             GuardedString::from_str_in(canonical, self.alloc),
-            OverlaySlot::Present(with alloc = self.alloc { VfsEntry::symlink(ino, target, mtime_ns) }),
+            OverlaySlot::Present({ let alloc = self.alloc; VfsEntry::symlink(ino, target, mtime_ns) }),
         );
         Ok(ino)
     }
@@ -1177,7 +1177,7 @@ impl<'a> CowVfs<'a> {
         let mut merged = LinearGuard::new(BTreeMap::new(), move |map: BTreeMap<&str, (u64, VfsEntryKind)>| map.drop_with(alloc));
         for (path, entry) in self.base.iter() {
             if let Some(child) = direct_child(dir_path, path.as_str()) {
-                let _previous = with alloc = alloc { merged.try_insert(child, (entry.inode, entry.kind)) }
+                let _previous = { merged.try_insert(child, (entry.inode, entry.kind)) }
                     .map_err(refused_errno)?;
             }
         }
@@ -1185,18 +1185,18 @@ impl<'a> CowVfs<'a> {
             if let Some(child) = direct_child(dir_path, path.as_str()) {
                 match slot {
                     OverlaySlot::Present(entry) => {
-                        let _previous = with alloc = alloc { merged.try_insert(child, (entry.inode, entry.kind)) }
+                        let _previous = { merged.try_insert(child, (entry.inode, entry.kind)) }
                             .map_err(refused_errno)?;
                     }
                     OverlaySlot::Whiteout => {
-                        let _hidden = with alloc = alloc { merged.remove(child) };
+                        let _hidden = { merged.remove(child) };
                     }
                 }
             }
         }
         let mut out = GuardedVec::with_capacity_in(merged.len(), alloc).map_err(allocation_errno)?;
         for (name, (ino, kind)) in merged.iter() {
-            let name = with alloc = alloc { GuardedString::try_from_str(name) }.map_err(allocation_errno)?;
+            let name = { GuardedString::try_from_str(name) }.map_err(allocation_errno)?;
             out.try_push((name, *ino, *kind)).map_err(refused_errno)?;
         }
         Ok(out)

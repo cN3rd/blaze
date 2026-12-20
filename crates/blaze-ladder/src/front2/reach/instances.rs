@@ -150,7 +150,7 @@ impl Coerced {
                 continue;
             };
             pairs.clear();
-            with alloc = alloc {
+            {
                 pairs.push((source, ty));
             }
             let mut steps = 0;
@@ -169,23 +169,23 @@ impl Coerced {
                     // were read where that object was made.
                     (PNode::Dynamic(_), PNode::Dynamic(_)) => {}
                     (_, PNode::Dynamic(l)) => match (shape_of(t, from), tc::object_principal(t, *l)) {
-                        (Some(s), p) => with alloc = alloc {
+                        (Some(s), p) => {
                             self.shapes.insert(s);
                             if let Some(p) = p {
                                 self.tables.insert((p, s));
                             }
                         },
-                        (None, Some(p)) => with alloc = alloc { self.open.push(p) },
+                        (None, Some(p)) => { self.open.push(p) },
                         // A `dyn` of auto traits alone has no method in its vtable (the
                         // Reference, "Auto traits": they have no associated items): no trait fn
                         // is called through it.
                         (None, None) => {}
                     },
                     (PNode::Ref(_, x) | PNode::Ptr(_, x), PNode::Ref(_, y) | PNode::Ptr(_, y)) =>
-                        with alloc = alloc { pairs.push((*x, *y)) },
+                        { pairs.push((*x, *y)) },
                     (PNode::Adt(ka, la), PNode::Adt(kb, lb)) if ka == kb => match (t.list(*la), t.list(*lb)) {
                         (Ok(xs), Ok(ys)) if xs.len() == ys.len() => {
-                            with alloc = alloc {
+                            {
                                 pairs.extend_from_iter(xs.iter().copied().zip(ys.iter().copied()));
                             }
                         }
@@ -279,7 +279,7 @@ impl Instances {
         };
         match (*self.decided).get_mut(&k) {
             Some(h) => *h |= how,
-            None => with alloc = Alloc::global() {
+            None => { let alloc = Alloc::global();
                 self.decided.insert(k, how);
             },
         }
@@ -323,7 +323,7 @@ impl Instances {
     pub(super) fn round(&mut self, r: &mut Records<'_, '_>, firsts: &[&Checked<'_>], census: &mut Census<'_>, needs: &BackNeeds, inits: &Coerced, queue: &mut Vec<(ItemKey, Option<Reached>), Global>) -> bool {
         let alloc = Alloc::global();
         let add = |tys: tc::PTys<'_>, shapes: &mut Set<Shape>| {
-            with alloc = alloc {
+            {
                 for i in (0..=u32::MAX).take(tys.len()) {
                     if let Some(s) = shape_of(tys, PTy(i)) {
                         shapes.insert(s);
@@ -334,7 +334,7 @@ impl Instances {
         if !self.first_read {
             self.first_read = true;
             // A type parameter's question is answered by the blanket impls alone.
-            with alloc = alloc {
+            {
                 self.shapes.insert(Shape::Param);
             }
             for first in firsts {
@@ -356,7 +356,7 @@ impl Instances {
         let mut open = guard(CapVec::new(), alloc);
         let object_only = fns.iter().any(|m| m.how & (AT_INSTANCE | BY_BUILDER) == 0);
         let open_all = object_only && (self.coerced.open_all || inits.open_all || {
-            with alloc = alloc {
+            {
                 let mut principals = guard(CapVec::new(), alloc);
                 principals.0.extend_from_slice(self.coerced.open.as_slice());
                 principals.0.extend_from_slice(inits.open.as_slice());
@@ -367,7 +367,7 @@ impl Instances {
         });
         open.0.sort_unstable();
         let mut coerced = guard(CapVec::new(), alloc);
-        with alloc = alloc {
+        {
             coerced.0.extend_from_iter(self.coerced.shapes.iter().copied());
             coerced.0.extend_from_iter(inits.shapes.iter().copied());
         }
@@ -380,7 +380,7 @@ impl Instances {
         for m in fns.iter() {
             let wide = m.how & (AT_INSTANCE | BY_BUILDER) != 0 || open_all || open.0.binary_search(&m.trait_).is_ok();
             shapes.clear();
-            with alloc = alloc {
+            {
                 if wide {
                     shapes.push(Shape::Param);
                     if self.every_met_shape(r, m.trait_) {
@@ -468,7 +468,7 @@ impl Instances {
                 }
             }
             for &shape in shapes.iter() {
-                let new_pair = with alloc = alloc { self.asked.insert((m.f, shape)) };
+                let new_pair = { self.asked.insert((m.f, shape)) };
                 if !new_pair {
                     continue;
                 }
@@ -507,7 +507,7 @@ impl Instances {
                 Reached::Checked | Reached::NoBody | Reached::Ctor | Reached::Failed { .. } => continue,
             };
             if let Some(Origin::Member { container, kind: MemberKind::Fn, name }) = r.keys.origin(*k) {
-                with alloc = alloc {
+                {
                     let name = Covariant::new(String::from_str(name), alloc);
                     fns.push(Met { trait_: *container, f: *k, name, how });
                 }
@@ -517,7 +517,7 @@ impl Instances {
         // merged with the rows above by key below.
         for (k, &how) in self.decided.iter() {
             if let Some(Origin::Member { container, kind: MemberKind::Fn, name }) = r.keys.origin(*k) {
-                with alloc = alloc {
+                {
                     let name = Covariant::new(String::from_str(name), alloc);
                     fns.push(Met { trait_: *container, f: *k, name, how });
                 }
@@ -539,7 +539,7 @@ impl Instances {
         for (_, lang, name) in builder.into_iter().filter(|(needed, _, _)| *needed) {
             let Some(lib) = r.index.lang(lang) else { continue };
             match r.keys.item(lib).and_then(|tr| r.keys.member(tr, MemberKind::Fn, name).map(|f| (tr, f))) {
-                Ok((tr, f)) => with alloc = alloc {
+                Ok((tr, f)) => {
                     let name = Covariant::new(String::from_str(name), alloc);
                     fns.push(Met { trait_: tr, f, name, how: BY_BUILDER });
                 },
@@ -555,7 +555,7 @@ impl Instances {
         // called or not.
         self.tables.add(r, [&self.coerced, inits], &mut fns);
         fns.sort_unstable_by_key(|m| m.f);
-        with alloc = alloc {
+        {
             let mut out: Covariant<'static, CapVec<Met>> = Covariant::new(CapVec::with_capacity(fns.len()), alloc);
             for m in fns {
                 match out.last_mut() {
@@ -578,7 +578,7 @@ impl Instances {
             let state = match answer_impls(r, trait_, Shape::Param) {
                 None => AtParam::Gap,
                 Some(_) => {
-                    with alloc = alloc {
+                    {
                         let mut ks = guard(CapVec::new(), alloc);
                         if let Some(b) = r.buckets.as_ref() {
                             ks.0.extend_from_iter(b.shapeless_unread().into_items());
@@ -602,7 +602,7 @@ impl Instances {
                     }
                 }
             };
-            with alloc = alloc {
+            {
                 self.at_param.insert(trait_, state);
             }
         }
@@ -618,7 +618,7 @@ impl Instances {
             self.by_trait.clear();
             let by_trait = &mut *self.by_trait;
             b.each_trait_bucket(|t, s| {
-                with alloc = alloc {
+                {
                     match by_trait.get_mut(&t) {
                         Some(v) => v.push(s),
                         None => {
@@ -634,7 +634,7 @@ impl Instances {
             }
             self.unread_shapes.clear();
             let unread = &mut self.unread_shapes;
-            b.each_unread_shape(|s| with alloc = alloc { unread.push(s) });
+            b.each_unread_shape(|s| { unread.push(s) });
             self.unread_shapes.sort_unstable();
             self.by_trait_of = Some(filed);
         }

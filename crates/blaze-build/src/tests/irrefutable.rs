@@ -68,7 +68,7 @@ fn let_takes_struct_variant_reference_and_rest_patterns_apart() {
     let three = u32_lit(&mut b, 3);
     let b_init = b.tuple(&[two, three]);
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: one_ });
         b.field_inits.0.push(FieldInit { name: Name::of("b"), expr: b_init });
     }
@@ -82,7 +82,7 @@ fn let_takes_struct_variant_reference_and_rest_patterns_apart() {
     let cs = b.pats_list(&[c, skip]);
     let c_tuple = b.pat(Pat::Tuple { elems: cs, rest: None });
     let Ok(fstart) = u32::try_from(b.field_pats.0.len()) else { panic!("fixture fits u32") };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.field_pats.0.push(FieldPat { name: Name::of("a"), pat: a });
         b.field_pats.0.push(FieldPat { name: Name::of("b"), pat: c_tuple });
     }

@@ -142,7 +142,7 @@ pub fn cut_triples<'t>(
         return Err(CutRefused::NothingAsked);
     }
     let mut out = LinearGuard::new(Vec::new(), move |v: Vec<&str>| v.drop_with(alloc));
-    let mut recorded = with alloc = alloc {
+    let mut recorded = {
         LinearGuard::new(Vec::try_from_slice(recorded).map_err(CutRefused::Alloc)?, move |v: Vec<&str>| v.drop_with(alloc))
     };
     recorded.sort_unstable();
@@ -150,12 +150,12 @@ pub fn cut_triples<'t>(
         .iter()
         .map(|t| -> (SideName, &'t str) { (t.side(), t.triple()) })
         .chain(macros.iter().map(|m| -> (SideName, &'t str) { (m.side(), m.triple()) }));
-    with alloc = alloc { out.try_reserve(asked.size_hint().0) }.map_err(CutRefused::Alloc)?;
+    ({ out.try_reserve(asked.size_hint().0) }).map_err(CutRefused::Alloc)?;
     for (side, triple) in asked {
         if recorded.binary_search(&triple).is_err() {
             return Err(CutRefused::NotRecorded { side, triple });
         }
-        with alloc = alloc { out.try_push(triple) }.map_err(|refused| CutRefused::Alloc(refused.why))?;
+        ({ out.try_push(triple) }).map_err(|refused| CutRefused::Alloc(refused.why))?;
     }
     out.sort_unstable();
     out.dedup();
@@ -310,7 +310,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let refused = cut_triples(&[SideTriple::target("riscv64gc-unknown-linux-gnu")], None, &RECORDED, alloc);
         assert_eq!(refused.map(|v| v.drop_with(alloc)), Err(CutRefused::NotRecorded { side: SideName::Target, triple: "riscv64gc-unknown-linux-gnu" }));
-        let without_wasi = with alloc = alloc {
+        let without_wasi = {
             let mut triples = LinearGuard::new(Vec::new(), move |v: Vec<&str>| v.drop_with(alloc));
             triples.extend_from_iter(RECORDED.iter().copied().filter(|t| *t != MACRO_TRIPLE));
             triples

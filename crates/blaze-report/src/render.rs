@@ -449,7 +449,7 @@ fn fixes(out: &mut String, report: &Report, caps: Caps, roots: &Roots<'_>, inden
             && fix.lines.is_empty() && !fix.patches().is_empty())
         {
             let heap = blaze_own::Erased::new(std::alloc::Global);
-            with alloc = heap.handle() {
+            { let alloc = heap.handle();
                 wrap_preserving_spaces(label.trim_start(), cols, |row, _| {
                     painted(out, caps, DIM, row);
                     out.push('\n');
@@ -488,7 +488,7 @@ fn fixes(out: &mut String, report: &Report, caps: Caps, roots: &Roots<'_>, inden
                 let room = cols - patch_indent;
                 let heap = blaze_own::Erased::new(std::alloc::Global);
                 let mut continuation = false;
-                with alloc = heap.handle() {
+                { let alloc = heap.handle();
                     wrap_preserving_spaces(&line, room, |row, _| {
                         if continuation {
                             out.push('\n');

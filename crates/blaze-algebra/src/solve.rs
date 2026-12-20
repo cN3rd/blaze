@@ -93,7 +93,7 @@ pub fn solve_for<A: Allocator + Copy>(
     target: VarId,
 ) -> Result<Solution, AlgebraError> {
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         let solution = solve_candidate(g, lhs, rhs, target)?;
         match solution {
             Solution::Exact(root) => {
@@ -690,7 +690,7 @@ pub fn eval_newton<A: Allocator + Copy>(
     let df = diff(g, f, var)?;
     let df = simplify_poly_expr(g, df)?;
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         let mut cur_env = cap::Vec::new();
         cur_env.reserve_exact(env.len().min(crate::INITIAL_CAPACITY));
         for &v in env {

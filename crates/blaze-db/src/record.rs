@@ -416,7 +416,7 @@ impl<A: Allocator + Copy> VerifiedRecord<A> {
         let mut cursor = 8usize;
         let mut row = Row::new(alloc);
         let heap = Erased::new(alloc);
-        with (alloc = heap.handle()) { row.values.try_reserve_exact(col_count)?; }
+        { let alloc = heap.handle(); row.values.try_reserve_exact(col_count)?; }
 
         for index in 0..col_count {
             let Some(&tag) = bytes.get(cursor) else {
@@ -663,7 +663,7 @@ pub fn decode_sort_key_prefix<A: Allocator + Copy>(
         TAG_TEXT | TAG_BLOB => {
             let provider = alloc;
             let heap = Erased::new(provider);
-            with alloc = heap.handle() {
+            { let alloc = heap.handle();
                 let mut raw = Vec::new();
                 let consumed = decode_escaped_bytes(bytes.get(1..).unwrap_or(&[]), &mut raw)?;
                 let value = if tag == TAG_TEXT {
@@ -971,7 +971,7 @@ mod tests {
 
     #[test]
     fn packed_real_rejects_negative_zero_on_disk() {
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             let mut row = must_ok(encode_row(&[Value::<TestHeap>::Real(-0.0)]), "row");
             assert!(decode_row(row.as_slice(), TestHeap).is_ok());
             *must_some(row.as_mut_slice().last_mut(), "sign byte") = 0x80;

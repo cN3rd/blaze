@@ -258,12 +258,12 @@ fn version_parts(version: &str) -> (&str, &str, &str, &str) {
 
 /// The script's environment.
 pub fn env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
-    with alloc = alloc { build_env(given) }
+    { build_env(given) }
 }
 
 fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
     let mut entries = GuardedVec::new();
-    let mut set = |name: &str, value: &str| with alloc = alloc {
+    let mut set = |name: &str, value: &str| {
         let order = entries.len();
         entries.push((GuardedString::from_str(name), order, GuardedString::from_str(value)));
     };

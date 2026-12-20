@@ -163,7 +163,7 @@ pub fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn Cfg, all
             // applies to this same block, with identical predicate and metas.
             let mut outer = Covariant::new(String::new(), alloc);
             let attr = if a.inner {
-                with alloc = alloc {
+                {
                     outer.push_str("#[");
                     outer.push_str(blaze_scope::task::strip_attr(raw));
                     // strip_attr trims the newline ending a trailing line comment.
@@ -224,7 +224,7 @@ pub fn declared<'t, 'a>(block: &'t str, edition: Edition, cfg: &mut dyn Cfg, all
         let safe = quals.split_whitespace().any(|w| w == "safe");
         let name = slice(text, name)?;
         let name = name.strip_prefix("r#").unwrap_or(name);
-        with alloc = alloc { out.push(Declared { kind, name, text, at: child.range, safe, wasm_import }) };
+        { out.push(Declared { kind, name, text, at: child.range, safe, wasm_import }) };
     }
     Ok((abi, out))
 }
@@ -292,7 +292,7 @@ fn attr_keeps(
             // predicate can duplicate cfg reads or lose an unanswered atom.
             if let Some(found) = wasm_import.as_deref_mut() {
                 let mut meta = Covariant::new(String::new(), alloc);
-                with alloc = alloc {
+                {
                     let mut prev = None;
                     for token in span {
                         if prev.is_some_and(|kind| !blaze_expand::glued_in_text(kind, token.kind)) {

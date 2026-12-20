@@ -117,7 +117,7 @@ impl<T> core::ops::DerefMut for Scoped<'_, T> {
 
 impl<T> Drop for Scoped<'_, T> {
     fn drop(&mut self) {
-        with alloc = self.1 { self.0.clear_and_free(); }
+        { let alloc = self.1; self.0.clear_and_free(); }
     }
 }
 
@@ -526,7 +526,7 @@ pub struct Texts<'w> {
 
 impl Drop for Texts<'_> {
     fn drop(&mut self) {
-        with alloc = self.bump.alloc() { self.envs.clear_and_free(); }
+        { let alloc = self.bump.alloc(); self.envs.clear_and_free(); }
     }
 }
 
@@ -619,7 +619,7 @@ impl<'w> ModuleFiles<'w> {
 
     fn add(&mut self, entry: &str, path: &str) -> Result<(), Unread<'w>> {
         if path != entry && path.ends_with(".rs") {
-            with alloc = self.bump.alloc() {
+            { let alloc = self.bump.alloc();
                 let name: &'w str = self.bump.alloc_str(&join("src", path));
                 self.files.try_push(name).map_err(|_| Unread {
                     path: name, why: &"module inventory allocation refused",
@@ -891,7 +891,7 @@ fn correct_pack<'w>(
             version: &unit.version,
             why: "source correction predicate count overflow",
         })?;
-        with alloc = alloc {
+        {
             corrected.push((tree, bump.alloc_str(&path_of(file)), bump.alloc_str(fixed.text.as_str())));
         }
     }

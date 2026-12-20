@@ -421,7 +421,7 @@ fn distinct_private_definitions_share_exact_lir_without_source_text() {
         files: Buffer::new_in(alloc), items,
         descriptor: Symbol([11; 32]), getter: Symbol([12; 32]),
     };
-    with alloc = alloc {
+    {
         crate::must_some(runtime.plan_shapes(TargetSpec::LinuxX86_64), "plan function shapes");
     }
     assert_eq!(runtime.canonical(0), Some(0));
@@ -1189,7 +1189,7 @@ fn check_midopt_wrapper(open: bool, sourced: bool, repeated: Option<blaze_lir::f
         view: &view, program: &program, files: Buffer::new_in(alloc), items,
         descriptor: Symbol([3; 32]), getter: Symbol([4; 32]),
     };
-    with alloc = alloc {
+    {
         crate::must_some(runtime.plan_shapes(TargetSpec::LinuxArm64), "plan function shapes");
     }
     let caller = &program.functions[0];
@@ -1547,7 +1547,7 @@ mod cache_tests {
             descriptor: Symbol([2; 32]), getter: Symbol([3; 32]),
         };
         let target = TargetSpec::LinuxArm64;
-        with alloc = alloc {
+        {
             crate::must_some(runtime.plan_shapes(target), "plan function shapes");
         }
         let (bytes, tier) = crate::must_ok(
@@ -1851,7 +1851,7 @@ pub fn emit_and_link<'a, R: ExportRunner>(
         }
     }
 
-    let planned = with alloc = declarations.alloc() { runtime.plan_shapes(target) };
+    let planned = { let alloc = declarations.alloc(); runtime.plan_shapes(target) };
     planned.ok_or_else(|| BootstrapError::Emit(
         fmt_msg(format_args!("invalid function reference during address escape analysis"), alloc),
     ))?;
@@ -2048,7 +2048,7 @@ pub fn emit_and_link<'a, R: ExportRunner>(
     let need_placements = stats.address_taken != 0 || data_exports != 0;
     let slots = need_placements
         .then_some(IncrementalLayoutConfig::padded_fixed(SlotPadding::None));
-    let (mut exported, _, captured) = with alloc = alloc {
+    let (mut exported, _, captured) = {
         export_records_par_vec(
             &program_in, &[], None, target.platform(), ElfLinkMode::DynamicGlibc,
             &mut out_bytes, slots, runner,
@@ -2079,7 +2079,7 @@ pub fn emit_and_link<'a, R: ExportRunner>(
             // Mach-O's external definitions are ordered by symbol name.
             rows.sort_unstable_by(|a, b| a.name.cmp(b.name));
             let layout_error = |why: &'static str| BootstrapError::Export(fmt_msg(format_args!("{why}"), alloc));
-            with alloc = alloc {
+            {
                 match target {
                     TargetSpec::MacosArm64 => {
                         let text = macho_data_symbols(&mut out_bytes, &rows, &exported.identity, bin_name)

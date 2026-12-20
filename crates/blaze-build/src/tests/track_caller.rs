@@ -32,17 +32,17 @@ fn build_main(tracked_main: bool) -> Result<Built<Global>, String> {
     w.location = Some(LOCATION);
     w.func(1, "main", &[U32], U32);
     w.func(3, "callee", &[U32], U32);
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         w.tracked.0.push(CALLEE);
     }
     if tracked_main {
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             w.tracked.0.push(MAIN);
         }
     }
     let mut b = BodyBuf::new();
     let x = b.bind("x");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.params.0.push(x);
     }
     let x_e = b.local(x);
@@ -100,7 +100,7 @@ fn build_shim(tracked: bool, site: bool) -> Result<Built<Global>, String> {
     w.location = Some(LOCATION);
     w.func(3, "callee", &[U32], U32);
     if tracked {
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             w.tracked.0.push(CALLEE);
         }
     }
@@ -174,7 +174,7 @@ fn build_reify(tracked: bool, site: bool) -> Result<Built<blaze_own::Alloc<'stat
     w.location = Some(LOCATION);
     w.func(3, "callee", &[U32], U32);
     if tracked {
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             w.tracked.0.push(CALLEE);
         }
     }
@@ -201,13 +201,13 @@ fn reifying_a_tracked_fn_references_its_reify_shim() {
         w.func(1, "main", &[U32], U32);
         w.func(3, "callee", &[U32], U32);
         if tracked {
-            with alloc = blaze_own::testing::heap().alloc() {
+            { let alloc = blaze_own::testing::heap().alloc();
                 w.tracked.0.push(CALLEE);
             }
         }
         let mut b = BodyBuf::new();
         let x = b.bind("x");
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             b.params.0.push(x);
         }
         let u32_t = match b.types.intern(U32) {
@@ -305,7 +305,7 @@ fn a_reify_shim_passes_its_fns_own_definition_site() {
     let Ok(data_count) = u32::try_from(view.datas.len()) else { panic!("fixture index") };
     for d in (0..data_count).map(blaze_lir::func::DataId) {
         if !view.data_positions_of(d).is_empty() {
-            with alloc = alloc {
+            {
                 rows.0.push(d);
             }
         }
@@ -330,7 +330,7 @@ fn a_reify_shim_passes_its_fns_own_definition_site() {
     w.strukt(25, "Pair", &[("a", PNode::Uint(UintTy::U64)), ("b", PNode::Uint(UintTy::U64))]);
     let pair = PNode::Adt(ItemKey(25), List::EMPTY);
     w.generic_func(3, "gen_callee", 1, &[PNode::Param(0)], PNode::Param(0));
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         w.tracked.0.push(CALLEE);
     }
     w.def_site = Some(CALLEE_DEF_SITE);
@@ -448,7 +448,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
         let g_ref = w.ref_(Mutbl::Mut, g_node);
         w.func(G_DROP.0, "g_drop", &[g_ref], UNIT);
         if tracked {
-            with alloc = blaze_own::testing::heap().alloc() {
+            { let alloc = blaze_own::testing::heap().alloc();
                 w.tracked.0.push(G_DROP);
             }
         }
@@ -456,7 +456,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
 
         let mut gb = BodyBuf::new();
         let p = gb.bind("p");
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             gb.params.0.push(p);
         }
         let root = gb.block(&[], None);
@@ -489,7 +489,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
     let Ok(data_count) = u32::try_from(view.datas.len()) else { panic!("fixture index") };
     for d in (0..data_count).map(blaze_lir::func::DataId) {
         if !view.data_positions_of(d).is_empty() {
-            with alloc = alloc {
+            {
                 rows.0.push(d);
             }
         }
@@ -528,7 +528,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
     w.strukt(28, "Wrap", &[("g", g_node)]);
     let wrap_node = PNode::Adt(ItemKey(28), List::EMPTY);
     w.func(1, "main", &[g_node], UNIT);
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         w.tracked.0.push(DROP_IN_PLACE);
         w.tracked.0.push(G_DROP);
     }
@@ -537,7 +537,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
     // 4a. `drop_in_place::<Wrap>` drops field `g: G` via `drop_at` -> 1-pointer call `(ptr) -> ()`.
     let mut gb = BodyBuf::new();
     let p = gb.bind("p");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         gb.params.0.push(p);
     }
     let groot = gb.block(&[], None);
@@ -569,7 +569,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
     // 4b. `fn main(x: G)` drops `x` at scope exit via `drop_at` -> 1-pointer call `(ptr) -> ()`.
     let mut mb = BodyBuf::new();
     let x = mb.bind("x");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         mb.params.0.push(x);
     }
     let mroot = mb.block(&[], None);

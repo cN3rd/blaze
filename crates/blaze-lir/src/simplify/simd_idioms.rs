@@ -1286,7 +1286,7 @@ fn apply_lut_plan<A: Allocator + Copy>(
 
     let mut blk_map = super::scratch_vec::<u32>(blocks, wave_alloc);
     for b in 0..blocks {
-        with alloc = wave_alloc { blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + extra_blocks) }) };
+        { let alloc = wave_alloc; blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + extra_blocks) }) };
     }
     let orig_hdr_new = at(&blk_map, to_idx(plan.lp.header));
     let orig_exit_new = if is_single { at(&blk_map, to_idx(single_exit_old)) } else { NONE };
@@ -1933,7 +1933,7 @@ fn apply_dotprod_plan<A: Allocator + Copy>(
     let wave_alloc = wave_allocator.handle();
     let mut blk_map = super::scratch_vec(blocks, wave_alloc);
     for b in 0..blocks {
-        with alloc = wave_alloc { blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + extra_blocks) }) };
+        { let alloc = wave_alloc; blk_map.push(if b < insert_at { to_u32(b) } else { to_u32(b + extra_blocks) }) };
     }
     let orig_hdr_new = at(&blk_map, to_idx(plan.lp.header));
     let orig_exit_new = if is_single { at(&blk_map, to_idx(single_exit_old)) } else { NONE };
@@ -2399,14 +2399,14 @@ fn match_compare_swap_diamond<'a, A: Allocator + Copy>(
             if !cfg.cfg.dominates(*cfg.inst_block.get(to_idx(tv))?, blk) {
                 return None;
             }
-            with alloc = wave_alloc { args.push(DiamondArg::PassThrough(tv)) };
+            { let alloc = wave_alloc; args.push(DiamondArg::PassThrough(tv)) };
         } else if let Some(op) = minmax_op(ord, tv, fv) {
             if op == min_op {
                 need_min = true;
-                with alloc = wave_alloc { args.push(DiamondArg::Min) };
+                { let alloc = wave_alloc; args.push(DiamondArg::Min) };
             } else {
                 need_max = true;
-                with alloc = wave_alloc { args.push(DiamondArg::Max) };
+                { let alloc = wave_alloc; args.push(DiamondArg::Max) };
             }
         } else {
             return None;
@@ -2484,7 +2484,7 @@ pub fn lower_sorting_networks<A: Allocator + Copy>(
             (ord.rhs, ord.lhs)
         };
         let is_min = matches!(op, Op::Smin | Op::Umin);
-        with alloc = wave_alloc { sel_pairs.push((k0, k1, is_min)) };
+        { let alloc = wave_alloc; sel_pairs.push((k0, k1, is_min)) };
     }
     // Each opposite pair and each unpaired select count as one swap.
     let mut sel_swaps = 0u32;
@@ -2516,7 +2516,7 @@ pub fn lower_sorting_networks<A: Allocator + Copy>(
         if plan.is_some() {
             diamond_swaps = diamond_swaps.saturating_add(1);
         }
-        with alloc = wave_alloc { diamond_rewrites.push(plan) };
+        { let alloc = wave_alloc; diamond_rewrites.push(plan) };
     }
 
     let total_swaps = sel_swaps.saturating_add(diamond_swaps);
@@ -2981,7 +2981,7 @@ pub fn lower_crc_unrolled<A: Allocator + Copy>(func: &mut Func<A>) -> bool {
         // an instruction (trunc or zero), and the result requires a zext.
         let count = if view.ty(plan.acc) == Ty::I64 { 4 } else { 1 + u32::from(plan.byte.is_none()) };
         set_at(&mut map, i, count);
-        with alloc = wave_alloc { plans.push((i, plan)) };
+        { let alloc = wave_alloc; plans.push((i, plan)) };
     }
     if plans.is_empty() {
         return false;
@@ -3889,7 +3889,7 @@ fn apply_crc32_plan<A: Allocator + Copy>(
     let wave_alloc = wave_allocator.handle();
     let mut blk_map = super::scratch_vec(blocks, wave_alloc);
     for b in 0..blocks {
-        with alloc = wave_alloc { blk_map.push(if b < insert_at {
+        { let alloc = wave_alloc; blk_map.push(if b < insert_at {
             to_u32(b)
         } else {
             to_u32(b + CRC32_EXTRA_BLOCKS)
@@ -5174,11 +5174,11 @@ mod tests {
         let wave_alloc = wave_allocator.handle();
         let mut padded = super::super::scratch_vec::<u8>(align_off + bytes.len().max(1), wave_alloc);
         for _ in 0..align_off {
-            with alloc = wave_alloc { padded.push(0xAA) };
+            { let alloc = wave_alloc; padded.push(0xAA) };
         }
-        with alloc = wave_alloc { padded.extend_from_slice(bytes) };
+        { let alloc = wave_alloc; padded.extend_from_slice(bytes) };
         if padded.is_empty() {
-            with alloc = wave_alloc { padded.push(0) };
+            { let alloc = wave_alloc; padded.push(0) };
         }
 
         let mut b = Builder::<TestHeap, Full>::new_in(64, TestHeap);

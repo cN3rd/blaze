@@ -48,7 +48,7 @@ fn refuse(bytes: &[u8]) -> ReadError<Alloc<'static>> {
 
 fn round_trip(v: &V) -> String<Alloc<'static>> {
     let text = ok(write(v, heap()));
-    with alloc = heap() {
+    { let alloc = heap();
         let mut appended = cap::String::new();
         appended.push_str("prefix:");
         ok(crate::write_into(v, &mut appended, WriteOptions::COMPACT));
@@ -414,7 +414,7 @@ impl<'a> FromValue<Alloc<'a>> for Diagnostics<'a> {
 #[test]
 fn typed_api_round_trip_and_strict_errors() {
     let a = heap();
-    with alloc = a {
+    { let alloc = a;
         let mut list = cap::Vec::new();
         list.push(Diagnostic {
             kind: String::from_str_in("error", a),

@@ -162,7 +162,7 @@ impl<'t, 'id> Document<'t, 'id> {
         };
 
         let branded = alloc;
-        with alloc = erased.handle() { parser.document(branded)? };
+        { let alloc = erased.handle(); parser.document(branded)? };
         Ok(LinearGuard::dismiss(doc))
     }
 }

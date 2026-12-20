@@ -198,7 +198,7 @@ fn check_entry(rung: &str, store: &dyn CodeStore, met: &Met, all: &[Met]) -> Res
                 let (item, args) = decode_instance(d.name, &mut ground, Alloc::global()).map_err(|e| format!("instance {}: {e}", canonical(d.name)))?;
                 let a = Alloc::global();
                 let mut again = blaze_ladder::body_ids::EntryBuffer::new(blaze_own::cap::Vec::new(), a);
-                with alloc = a {
+                { let alloc = a;
                     encode_instance_into(item, args, ground.view(), &mut again).map_err(|e| format!("instance {}: {e}", canonical(d.name)))?;
                 }
                 if &again[..] != d.name {

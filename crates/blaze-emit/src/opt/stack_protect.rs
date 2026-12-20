@@ -349,7 +349,7 @@ mod tests {
 
     #[test]
     fn aarch64_tls_and_got_encodings() {
-        with alloc = alloc() { check_aarch64_encodings() }
+        { let alloc = alloc(); check_aarch64_encodings() }
     }
 
     fn check_aarch64_encodings(alloc: Alloc<'_>) {

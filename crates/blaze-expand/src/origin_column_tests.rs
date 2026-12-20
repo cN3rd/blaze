@@ -15,9 +15,9 @@ use crate::Edition;
 
 fn encode<'a>(column: &OriginColumn<'_>, alloc: Alloc<'a>) -> Guarded<'a, Vec<u8>> {
     let mut bytes = guard(Vec::<u8>::new(), alloc);
-    with alloc = alloc {
+    {
         crate::ok(column.write_in(|part| {
-            with alloc = alloc { bytes.0.extend_from_slice(part) }
+            { bytes.0.extend_from_slice(part) }
         }));
     }
     bytes

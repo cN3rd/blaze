@@ -210,10 +210,10 @@ pub fn listing(entries: &mut [Entry]) -> Result<Vec<u8>, TreeRefused> {
     let erased = Erased::new(Global);
     let alloc = erased.handle();
     let mut borrowed = LinearGuard::new(
-        with alloc = alloc { CapVec::try_with_capacity(entries.len()) }.map_err(TreeRefused::Alloc)?,
+        { CapVec::try_with_capacity(entries.len()) }.map_err(TreeRefused::Alloc)?,
         move |v: CapVec<TreeEntry<'_>>| v.drop_with(alloc),
     );
-    with alloc = alloc {
+    {
         for entry in entries.iter() {
             borrowed.try_push(TreeEntry {
                 path: &entry.path,
@@ -246,7 +246,7 @@ pub fn parse<'p, 'a>(
     let paths = text.split_terminator('\n').map(|row| row.splitn(4, ' ').nth(3).unwrap_or(""));
     check_paths(paths, |at, _, why| TreeRefused::Line { line: at + 2, why })?;
     let parsed = tree::parse_in(bytes, alloc)?;
-    let entries = with alloc = alloc { CapVec::try_from_slice(parsed.as_slice()) }
+    let entries = { CapVec::try_from_slice(parsed.as_slice()) }
         .map_err(TreeRefused::Alloc)?;
     Ok(LinearGuard::new(entries, move |values| values.drop_with(alloc)))
 }

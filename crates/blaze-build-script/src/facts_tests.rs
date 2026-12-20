@@ -319,7 +319,7 @@ fn fact_shim_requires_searchable_probe_rows() {
     let alloc = Alloc::global();
     let mut empty = GuardedVec::new_in(alloc);
     encode_probes("", &Table::EMPTY, &mut empty);
-    let (host, rows) = (with alloc = alloc { decode_probes(empty.as_slice()) }).required("no-probe run");
+    let (host, rows) = ({ decode_probes(empty.as_slice()) }).required("no-probe run");
     assert!(host.is_empty() && rows.is_empty());
     let first = Row { key: blaze_ids::ContentId([1; 32]), accepted: true };
     for second in [
@@ -328,7 +328,7 @@ fn fact_shim_requires_searchable_probe_rows() {
     ] {
         let mut bytes = GuardedVec::new_in(alloc);
         encode_probes("aarch64-apple-darwin", &Table { rows: &[first, second] }, &mut bytes);
-        assert_eq!((with alloc = alloc { decode_probes(bytes.as_slice()) }).err(), Some(ShimError::Probes));
+        assert_eq!(({ decode_probes(bytes.as_slice()) }).err(), Some(ShimError::Probes));
     }
 }
 
@@ -387,7 +387,7 @@ fn facts_compiler_identity() {
 /// The record subjects: the whole question, one field per line, the program by name.
 #[test]
 fn facts_subjects() {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let pkg: &[&str] = &["--modversion", "libusb-1.0"];
         assert_eq!(subject(&Fact::PkgConfig { args: pkg }).as_str(), "pkg-config\n--modversion\nlibusb-1.0");
         assert_eq!(subject(&Fact::PkgConfig { args: &[] }).as_str(), "pkg-config");

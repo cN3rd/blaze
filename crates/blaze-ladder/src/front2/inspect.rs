@@ -213,7 +213,7 @@ impl<'s, A: Allocator> NameTable<'s, A> {
     pub fn insert(&mut self, name: Name, text: &'s str) {
         let (by_name, storage) = &mut *self.by_name;
         let erased = Erased::new(&*storage);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             by_name.insert(name, text);
         }
     }
@@ -370,7 +370,7 @@ pub fn format_ty_in<'a, 'n, S, A, B>(
     B: Allocator + Copy,
 {
     let erased = Erased::new(scratch);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         format_ty(tys, root, cx, out);
     }
 }
@@ -819,7 +819,7 @@ pub(super) fn clamp_char_boundary(s: &str, offset: usize) -> usize {
 fn has_infer_hole<A: Allocator + Copy>(tys: PTys<'_>, root: PTy, alloc: A) -> Option<bool> {
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
-    let mut stack = with alloc = scratch {
+    let mut stack = { let alloc = scratch;
         let mut stack = guard(Vec::with_capacity(16), alloc);
         stack.0.push(root);
         stack
@@ -834,7 +834,7 @@ fn has_infer_hole<A: Allocator + Copy>(tys: PTys<'_>, root: PTy, alloc: A) -> Op
         if matches!(node, PNode::Infer) {
             return Some(true);
         }
-        with alloc = scratch {
+        { let alloc = scratch;
             type_children_into(tys, node, &mut stack.0).ok()?;
         }
     }
@@ -1156,7 +1156,7 @@ where
     // `Try::branch` / `Try::from_residual` / `ControlFlow` nodes.
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
-    let mut synthetic_expr = with alloc = scratch {
+    let mut synthetic_expr = { let alloc = scratch;
         let mut flags = guard(Vec::new(), alloc);
         flags.0.resize(body_view.exprs.len(), false);
         flags
@@ -1185,7 +1185,7 @@ where
         }
         if let Some(arm_slice) = body_view.arms.get(arms.range()) {
             for arm in arm_slice {
-                with alloc = scratch {
+                { let alloc = scratch;
                     mark_expr_shallow_synthetic(body_view, arm.body, synthetic_expr);
                 }
             }
@@ -1219,7 +1219,7 @@ where
 
     // 3. Binding hints: locals, match arms (including narrowed union residuals), if-let, closure params.
     if opts.bindings {
-        let mut skip_pat = with alloc = scratch {
+        let mut skip_pat = { let alloc = scratch;
             let mut flags = guard(Vec::new(), alloc);
             flags.0.resize(body_view.pats.len(), false);
             flags
@@ -1228,13 +1228,13 @@ where
 
         // Skip fn parameters (always explicitly typed in Rust signatures).
         for &p in body_view.params {
-            with alloc = scratch { mark_pat_tree(body_view, p, skip_pat) };
+            { let alloc = scratch; mark_pat_tree(body_view, p, skip_pat) };
         }
         // Skip `let pat: ConcreteTy = ...` when the annotation has no `_` hole.
         for stmt in body_view.stmts {
             if let Stmt::Let { pat, ty: Some(ann_ty), .. } = *stmt {
                 if has_infer_hole(body_view.types, ann_ty, alloc) != Some(true) {
-                    with alloc = scratch { mark_pat_tree(body_view, pat, skip_pat) };
+                    { let alloc = scratch; mark_pat_tree(body_view, pat, skip_pat) };
                 }
             }
         }
@@ -1246,7 +1246,7 @@ where
                         for (&p, &opt_ty) in p_slice.iter().zip(t_slice.iter()) {
                             if let Some(ann_ty) = opt_ty {
                                 if has_infer_hole(body_view.types, ann_ty, alloc) != Some(true) {
-                                    with alloc = scratch { mark_pat_tree(body_view, p, skip_pat) };
+                                    { let alloc = scratch; mark_pat_tree(body_view, p, skip_pat) };
                                 }
                             }
                         }
@@ -1968,7 +1968,7 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
                     Some((At::File(0), off)) => usize::try_from(off).unwrap_or(0),
                     Some((At::File(_) | At::Expansion(_), _)) | None => source.find(it.text).unwrap_or(0),
                 };
-                with alloc = scratch {
+                { let alloc = scratch;
                     candidates.0.push(FnCandidate::Free {
                         lib: lib_key,
                         name,
@@ -1998,7 +1998,7 @@ pub(super) fn inspect_source_detailed<A: Allocator + Copy>(
                         .or_else(|| impl_it.text.find(member.text))
                         .unwrap_or(0);
                     search_from = rel.saturating_add(member.text.len());
-                    with alloc = scratch {
+                    { let alloc = scratch;
                         candidates.0.push(FnCandidate::Member {
                             container_lib: lib_key,
                             container_name,

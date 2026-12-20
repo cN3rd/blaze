@@ -919,7 +919,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
             let policy = NumericPolicy::STRICT;
             let x = graph.input(0, Shape::d2(2, 3), ScalarTy::F16, policy);
@@ -947,7 +947,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
             let input = graph.input(0, Shape::d1(3), ScalarTy::F16, policy);
@@ -977,7 +977,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             for ty in [ScalarTy::Bool, ScalarTy::I32, ScalarTy::U32] {
                 for fused in [false, true] {
                     let mut graph = ComputeGraph::new();
@@ -1015,7 +1015,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             for factor in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 65536.0, 1.0e-9] {
                 let mut graph = ComputeGraph::new();
                 let policy = NumericPolicy::STRICT;
@@ -1037,7 +1037,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             // Adjacent FP16 values, closer than the former absolute tolerance.
             for scale in [0.125_f32, 0.12493896484375_f32] {
                 let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));

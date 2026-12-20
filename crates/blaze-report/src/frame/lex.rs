@@ -359,7 +359,7 @@ const ITEMS: &[&str] = &["enum", "fn", "impl", "macro_rules", "mod", "static", "
 
 #[test]
 fn headers_follow_nested_items_and_tables() {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let source = "impl Thing { #[attr] fn inner() { { x } } y } z";
         let byte = |word| super::tests::at(source, word, 0);
         let (x, y, z) = (byte("x"), byte("y"), byte("z"));

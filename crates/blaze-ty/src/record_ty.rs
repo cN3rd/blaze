@@ -195,13 +195,13 @@ pub struct RecordTy<'a, 's> {
 
 impl Drop for RecordTy<'_, '_> {
     fn drop(&mut self) {
-        with alloc = self.alloc { self.fields.clear_and_free(); }
+        { let alloc = self.alloc; self.fields.clear_and_free(); }
     }
 }
 
 impl<'a, 's> RecordTy<'a, 's> {
     fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
-        let fields = with alloc = alloc { Vec::with_capacity(capacity) };
+        let fields = { Vec::with_capacity(capacity) };
         Self { fields, alloc }
     }
 
@@ -230,7 +230,7 @@ impl<'a, 's> RecordTy<'a, 's> {
         for (name, ty) in raw {
             validate_field_name(name)?;
             let key = erase(ty);
-            with alloc = alloc { record.fields.push(RecordField { name, key, ty }); }
+            { record.fields.push(RecordField { name, key, ty }); }
         }
         record.canonicalize()
     }
@@ -319,11 +319,11 @@ impl<'a, 's> RecordTy<'a, 's> {
         while let (Some(&a), Some(&b)) = (self.fields.get(i), extra.fields.get(j)) {
             match a.name.as_bytes().cmp(b.name.as_bytes()) {
                 core::cmp::Ordering::Less => {
-                    with alloc = alloc { merged.fields.push(a); }
+                    { merged.fields.push(a); }
                     i += 1;
                 }
                 core::cmp::Ordering::Greater => {
-                    with alloc = alloc { merged.fields.push(b); }
+                    { merged.fields.push(b); }
                     j += 1;
                 }
                 core::cmp::Ordering::Equal => {
@@ -332,10 +332,10 @@ impl<'a, 's> RecordTy<'a, 's> {
             }
         }
         if let Some(rest) = self.fields.get(i..) {
-            with alloc = alloc { merged.fields.extend_from_slice(rest); }
+            { merged.fields.extend_from_slice(rest); }
         }
         if let Some(rest) = extra.fields.get(j..) {
-            with alloc = alloc { merged.fields.extend_from_slice(rest); }
+            { merged.fields.extend_from_slice(rest); }
         }
         Ok(merged)
     }
@@ -352,25 +352,25 @@ impl<'a, 's> RecordTy<'a, 's> {
         while let (Some(&a), Some(&b)) = (self.fields.get(i), overrides.fields.get(j)) {
             match a.name.as_bytes().cmp(b.name.as_bytes()) {
                 core::cmp::Ordering::Less => {
-                    with alloc = alloc { merged.fields.push(a); }
+                    { merged.fields.push(a); }
                     i += 1;
                 }
                 core::cmp::Ordering::Greater => {
-                    with alloc = alloc { merged.fields.push(b); }
+                    { merged.fields.push(b); }
                     j += 1;
                 }
                 core::cmp::Ordering::Equal => {
-                    with alloc = alloc { merged.fields.push(b); }
+                    { merged.fields.push(b); }
                     i += 1;
                     j += 1;
                 }
             }
         }
         if let Some(rest) = self.fields.get(i..) {
-            with alloc = alloc { merged.fields.extend_from_slice(rest); }
+            { merged.fields.extend_from_slice(rest); }
         }
         if let Some(rest) = overrides.fields.get(j..) {
-            with alloc = alloc { merged.fields.extend_from_slice(rest); }
+            { merged.fields.extend_from_slice(rest); }
         }
         merged
     }
@@ -386,7 +386,7 @@ impl<'a, 's> RecordTy<'a, 's> {
             let Some(f) = self.field(name) else {
                 return Err(RecordError::UnknownField { field: name });
             };
-            with alloc = alloc { out.fields.push(f); }
+            { out.fields.push(f); }
         }
         out.canonicalize()
     }
@@ -701,7 +701,7 @@ impl<'a, 's> RecordParamSig<'a, 's> {
             alloc,
         )?;
         let mut sig = Self { ty, decl_order: Vec::new(), canon_to_decl: Vec::new() };
-        with alloc = alloc {
+        {
             sig.decl_order.reserve(fields.len());
             sig.canon_to_decl.resize(fields.len(), 0);
         }
@@ -719,7 +719,7 @@ impl<'a, 's> RecordParamSig<'a, 's> {
                 canon_index,
                 default: f.default,
             };
-            with alloc = alloc { sig.decl_order.push(entry); }
+            { sig.decl_order.push(entry); }
         }
 
         Ok(sig)
@@ -947,7 +947,7 @@ mod tests {
 
         assert!(r1.same_structure(&r2));
         for record in [&r1, &r2] {
-            let fields = guard(with alloc = a { record.canonical_fields_str() }, a);
+            let fields = guard({ let alloc = a; record.canonical_fields_str() }, a);
             assert_eq!(fields.0.as_str(), "depth,name,open");
         }
         assert_eq!(r1.field_index("depth"), Some(0));
@@ -1146,7 +1146,7 @@ mod tests {
         let base = RecordTy::from_fields(&mut cx, &[("name", Ty::STR), ("depth", u32_ty)], a)?;
         let extra = RecordTy::from_fields(&mut cx, &[("open", Ty::BOOL)], a)?;
         let extended = base.extend(&extra, a)?;
-        let fields = guard(with alloc = a { extended.canonical_fields_str() }, a);
+        let fields = guard({ let alloc = a; extended.canonical_fields_str() }, a);
         assert_eq!(fields.0.as_str(), "depth,name,open");
 
         // Override replaces depth type and adds score.

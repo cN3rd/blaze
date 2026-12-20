@@ -44,7 +44,7 @@ fn put32(bytes: &mut [u8], at: u64, value: u32) {
 /// rows), the names table right after it (rows {16, 2} and {18, 3} from `name_at` 0x20030, then
 /// "abcde"); the two word cells at 0x20048. No Got, so Data starts the page after the text.
 fn image(descriptor: &Descriptor) -> common::TestGuard<Image<'static>> {
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut regions = cap::Vec::new();
         let rows: [(Region, u64, u64, u8); 12] = [
             (Region::Text, 0x1_0000, 4, 2),
@@ -122,7 +122,7 @@ fn descriptor_round_trips_through_w5() -> TestResult<()> {
     };
     let img = image(&want);
     let mut so = guard_bytes(cap::Vec::new());
-    with alloc = alloc() { write(&img, SONAME, &mut so) }.map_err(|error| format!("{error:?}"))?;
+    ({ let alloc = alloc(); write(&img, SONAME, &mut so) }).map_err(|error| format!("{error:?}"))?;
 
     let (got, names) = descriptor::read(&so, Platform::LinuxArm64).map_err(|error| format!("{error:?}"))?;
     assert_eq!(got, want);
@@ -142,7 +142,7 @@ fn descriptor_round_trips_through_w5() -> TestResult<()> {
         .map(|k| shoff + 64 * k)
         .find(|&s| u32_at(&so, s + 4) == 1 && u64_at(&so, s + 16) == DATA)
         .ok_or("W5 writes a PROGBITS section at Data's address")?;
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut cut = cap::Vec::from_slice(&so);
         cut[data + 32..data + 40].copy_from_slice(&40u64.to_le_bytes());
         assert_eq!(

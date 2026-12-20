@@ -47,7 +47,7 @@ pub(crate) fn toolchain_of(krate: &Crate<'_>, side: Side) -> bool {
 /// shipped crate, unsorted.
 pub fn pinned_table<'a, 's>(triple: &str, shipped: impl Iterator<Item = &'s str> + Clone, alloc: Alloc<'a>) -> GuardedVec<'a, Row> {
     use blaze_build_script::pinned::TEMPO;
-    with alloc = alloc {
+    {
         let pinned = {
             let mut known = crate::Scoped::new(Vec::new(), alloc);
             for row in TEMPO {
@@ -160,7 +160,7 @@ pub(crate) fn feature_table_by<'w, 'a, S: FeatureRecords>(
     if let Some(bytes) = records.get(key).map_err(|why| FeatureTableError::Store { key, why })? {
         let listed = lib_features_record::decode(key, bytes, alloc).map_err(FeatureTableError::Record)?;
         validate(&listed).map_err(FeatureTableError::Record)?;
-        return (with alloc = alloc { rows_of(key, triple, &listed) }).map_err(FeatureTableError::Record);
+        return ({ rows_of(key, triple, &listed) }).map_err(FeatureTableError::Record);
     }
     let listed = match scan(&phases, alloc) {
         Ok(listed) => listed,
@@ -172,7 +172,7 @@ pub(crate) fn feature_table_by<'w, 'a, S: FeatureRecords>(
     };
     validate(&listed).map_err(FeatureTableError::Record)?;
     let bytes = lib_features_record::encode(key, &listed, alloc).map_err(FeatureTableError::Record)?;
-    let rows = (with alloc = alloc { rows_of(key, triple, &listed) }).map_err(FeatureTableError::Record)?;
+    let rows = ({ rows_of(key, triple, &listed) }).map_err(FeatureTableError::Record)?;
     drop(listed);
     records.put(key, &bytes).map_err(|why| FeatureTableError::Store { key, why })?;
     Ok(rows)
@@ -188,7 +188,7 @@ pub(crate) fn scan_phases<'w, 'a>(
 ) -> Result<crate::Scoped<'a, PhaseListing<'w, 'a>>, FeatureTableError<'w, 'a, Infallible>> {
     let texts = ShelfTexts::new(&world.texts);
     let mut features = LibFeatures::new(LibFeaturesOpts { alloc });
-    let mut out = crate::Scoped::new(with alloc = alloc { Vec::with_capacity(phases.len()) }, alloc);
+    let mut out = crate::Scoped::new({ Vec::with_capacity(phases.len()) }, alloc);
     let mut atoms = crate::Scoped::new(Vec::new(), alloc);
     for phase in phases {
         for &at in phase.crates.iter() {
@@ -202,7 +202,7 @@ pub(crate) fn scan_phases<'w, 'a>(
                 continue;
             }
             atoms.clear();
-            with alloc = alloc {
+            {
                 atoms.extend_from_slice(krate.input.cfg);
                 atoms.extend_from_iter(krate.input.features.iter().map(|feature| ("feature", Some(*feature))));
             }
@@ -220,7 +220,7 @@ pub(crate) fn scan_phases<'w, 'a>(
             declared: GuardedVec::from_slice_in(&listed.declared, alloc),
             mentioned: GuardedVec::from_slice_in(&listed.mentioned, alloc),
         };
-        with alloc = alloc { out.push(listing); }
+        { out.push(listing); }
     }
     Ok(out)
 }

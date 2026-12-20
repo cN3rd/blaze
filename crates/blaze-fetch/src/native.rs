@@ -283,7 +283,7 @@ pub fn record_in<'a, S: Sink>(
             let limits = blaze_bzip2::Limits { most_level: 9, most_out: most_unpacked };
             let mut bzip2 = blaze_bzip2::Decoder::new(blaze_bzip2::DecoderOpts { alloc, limits });
             let mut piece = LinearGuard::new(
-                with alloc = alloc { Vec::try_from_elem(0u8, PIECE) }.map_err(NativeError::Alloc)?,
+                { Vec::try_from_elem(0u8, PIECE) }.map_err(NativeError::Alloc)?,
                 move |v| v.drop_with(alloc),
             );
             let mut fed_at = 0usize;

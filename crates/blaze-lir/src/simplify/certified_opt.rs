@@ -183,7 +183,7 @@ fn check_rewrite_rule<'a, const N: usize>(
     } else {
         match verdict {
             BvTranslationVerdict::Certified(cert) => {
-                let pcc_wire = with alloc = alloc { serialize_envelope(&cert.envelope) };
+                let pcc_wire = { serialize_envelope(&cert.envelope) };
                 let summary = cert_text(alloc, format_args!(
                     "certified ({} vars, {} clauses, {} LRAT steps, fresh={})",
                     cert.lrat_cert.num_vars,
@@ -834,7 +834,7 @@ pub fn verify_optimizer_rewrite_suite_for_width<'a>(
     let opts = BvOpts::default_fast();
     let mut reports = crate::guard_vec(Vec::with_capacity(27), alloc);
     push_width_rewrite_rules(ty, width_tag, opts, alloc, |r| {
-        with alloc = alloc { reports.push(r) };
+        { reports.push(r) };
     });
     reports.into_inner()
 }
@@ -851,7 +851,7 @@ pub fn verify_optimizer_rewrite_suite<'a>(alloc: Alloc<'a>) -> Vec<RewriteRuleRe
 
     for ty in SCALAR_INT_TYS {
         push_width_rewrite_rules(ty, scalar_int_width_tag(ty), opts, alloc, |r| {
-            with alloc = alloc { reports.push(r) };
+            { reports.push(r) };
         });
     }
 
@@ -893,7 +893,7 @@ mod tests {
     fn optimizer_rewrite_suite_certifies_all_widths_and_catches_planted_miscompiles() {
         let erased = Erased::new(TestHeap);
         let alloc = erased.handle();
-        let reports = crate::guard_vec(with alloc = alloc { verify_optimizer_rewrite_suite() }, alloc);
+        let reports = crate::guard_vec({ verify_optimizer_rewrite_suite() }, alloc);
 
         assert_eq!(
             reports.len(),
@@ -961,7 +961,7 @@ mod tests {
         for ty in SCALAR_INT_TYS {
             let width_tag = scalar_int_width_tag(ty);
             let reports = crate::guard_vec(
-                with alloc = alloc { verify_optimizer_rewrite_suite_for_width(ty, width_tag) },
+                { verify_optimizer_rewrite_suite_for_width(ty, width_tag) },
                 alloc,
             );
             assert_eq!(

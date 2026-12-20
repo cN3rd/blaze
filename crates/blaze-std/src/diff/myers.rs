@@ -48,11 +48,11 @@ pub(crate) fn diff_myers<T: Eq, A: Allocator + Copy>(
             let scratch = Erased::new(alloc);
             let grant = scratch.handle();
             let mut vf = LinearGuard::new(
-                with alloc = grant { cap::Vec::try_from_elem(0isize, scratch_len) }.map_err(DiffError::Alloc)?,
+                { let alloc = grant; cap::Vec::try_from_elem(0isize, scratch_len) }.map_err(DiffError::Alloc)?,
                 move |v| v.drop_with(grant),
             );
             let mut vb = LinearGuard::new(
-                with alloc = grant { cap::Vec::try_from_elem(0isize, scratch_len) }.map_err(DiffError::Alloc)?,
+                { let alloc = grant; cap::Vec::try_from_elem(0isize, scratch_len) }.map_err(DiffError::Alloc)?,
                 move |v| v.drop_with(grant),
             );
 
@@ -65,9 +65,9 @@ pub(crate) fn diff_myers<T: Eq, A: Allocator + Copy>(
                 budget,
                 ops: &mut ops,
             };
-            with alloc = grant {
+            ({ let alloc = grant;
                 ctx.conquer_iter(prefix, prefix + old_inner_len, prefix, prefix + new_inner_len)
-            }?;
+            })?;
         }
     }
 
@@ -118,7 +118,7 @@ pub(crate) fn edit_distance_myers<T: Eq, A: Allocator + Copy>(
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
     let mut v = LinearGuard::new(
-        with alloc = grant { cap::Vec::try_from_elem(0isize, v_len) }.map_err(DiffError::Alloc)?,
+        { let alloc = grant; cap::Vec::try_from_elem(0isize, v_len) }.map_err(DiffError::Alloc)?,
         move |v| v.drop_with(grant),
     );
 

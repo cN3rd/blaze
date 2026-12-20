@@ -1247,7 +1247,7 @@ pub fn verify_early_cutoff_with<P: FingerprintPolicy>(
             }
         }
         stats.record(decision.verdict);
-        with alloc = alloc { decisions.push(decision) }
+        { decisions.push(decision) }
     });
     CutoffPlan { stats, decisions: decisions.into_inner() }
 }
@@ -1320,7 +1320,7 @@ mod tests {
     #[test]
     fn closure_parameter_in_array_length_does_not_qualify_the_function() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let file = guard(crate::lower_file(
                 b"fn f(_: [u8; { let _ = |comptime x: u32| x; 1 }]) { type::make(); }",
                 Edition::CURRENT, crate::Extensions::NONE,
@@ -1352,7 +1352,7 @@ mod tests {
     #[test]
     fn truncated_attribute_keeps_body_dependencies() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let file = guard(crate::lower_file(
                 b"#[inline] fn f() {}", Edition::CURRENT, crate::Extensions::NONE,
             ).map_err(|_| "lower inline function")?, alloc);
@@ -1381,7 +1381,7 @@ mod tests {
         use crate::inst_flags;
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             for (source, flag, comptime) in [
                 ("comptime fn f() {}", inst_flags::COMPTIME, true),
                 ("const fn f() {}", inst_flags::CONST, false),
@@ -1405,7 +1405,7 @@ mod tests {
     #[test]
     fn missing_comptime_parameter_flag_keeps_body_dependencies() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut file = guard(crate::lower_file(
                 b"fn f(comptime x: u32) {}", Edition::CURRENT, crate::Extensions::NONE,
             ).map_err(|_| "lower comptime parameter")?, alloc);
@@ -1422,7 +1422,7 @@ mod tests {
     #[test]
     fn split_payload_on_a_name_keeps_body_dependencies() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut file = guard(crate::lower_file(
                 b"fn f() {}", Edition::CURRENT, crate::Extensions::NONE,
             ).map_err(|_| "lower ordinary function")?, alloc);
@@ -1441,7 +1441,7 @@ mod tests {
         use super::K;
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             for (source, kind, qualified) in [
                 ("fn f(comptime x: u32) {}", K::PARAM_LIST, true),
                 ("fn f(x: u32) {}", K::PARAM, false),
@@ -1471,7 +1471,7 @@ mod tests {
         use super::{K, ZirTag, signature_nodes};
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut file = guard(crate::lower_file(
                 b"fn f<T>() {}", Edition::CURRENT, crate::Extensions::NONE,
             ).map_err(|_| "lower generic function")?, alloc);
@@ -1523,7 +1523,7 @@ mod tests {
     #[test]
     fn recovered_duplicate_qualifier_keeps_body_dependencies() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let file = guard(crate::lower_file(
                 b"ghost proof fn f() {}", Edition::Edition2024, crate::Extensions::ALL_BLAZE,
             ).map_err(|_| "lower recovered function")?, alloc);
@@ -1540,7 +1540,7 @@ mod tests {
         use super::K;
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             for (source, kind, generator) in [
                 ("pub gen fn f() {}", K::VISIBILITY, true),
                 ("pub(crate) gen fn f() {}", K::VISIBILITY, true),
@@ -1575,7 +1575,7 @@ mod tests {
     #[test]
     fn damaged_hazard_separator_keeps_body_dependencies() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut file = guard(crate::lower_file(
                 b"unsafe(bounds | ptr) fn f() {}", Edition::CURRENT, crate::Extensions::BLAZE_2027,
             ).map_err(|_| "lower scoped function")?, alloc);
@@ -1593,7 +1593,7 @@ mod tests {
     #[test]
     fn only_a_unit_fn_token_can_end_a_source_header() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut file = guard(crate::lower_file(
                 b"fn f() {}", Edition::Edition2024, crate::Extensions::NONE,
             ).map_err(|_| "lower function")?, alloc);
@@ -1620,7 +1620,7 @@ mod tests {
     #[test]
     fn truncated_source_function_header_keeps_body_dependencies() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let file = guard(crate::lower_file(
                 b"impl S { fn f() {} }", Edition::Edition2024, crate::Extensions::NONE,
             ).map_err(|_| "lower associated function")?, alloc);
@@ -1642,7 +1642,7 @@ mod tests {
         use blaze_expand::{Fragment, Hole, HoleOf, TokenOrigin};
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             for (text, left, right) in [
                 ("const fn f(){0u32}", HoleOf::Line, HoleOf::Column),
                 ("const fn f(){\"\"}", HoleOf::File, HoleOf::ModulePath),
@@ -1679,7 +1679,7 @@ mod tests {
     #[test]
     fn expansion_fingerprints_follow_parent_marks_and_ignore_context_numbers() -> Result<(), std::string::String> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let original = expansion_body(1, false)?;
             assert_ne!(original, expansion_body(2, false)?);
             assert_eq!(original, expansion_body(1, true)?);
@@ -1690,7 +1690,7 @@ mod tests {
     #[test]
     fn attribute_spacing_is_inert_but_macro_input_spacing_matters() -> Result<(), crate::ParseError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let a = "#[repr(C, align(16))] fn f() {}";
             let b = "#[repr ( C , align (16) )] fn f() {}";
             let c = "#[repr(C, align(16))]fn f() {}";
@@ -1733,7 +1733,7 @@ mod tests {
     #[test]
     fn nested_macro_adjacency_affects_bodies_and_fragments() -> Result<(), crate::ParseError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let a = "fn f() -> &'static str { stringify!(a+b) }";
             let b = "fn f() -> &'static str { stringify!(a + b) }";
             let first = guard(ZirFile::parse(a)?, alloc);
@@ -1750,7 +1750,7 @@ mod tests {
     #[test]
     fn signature_placeholders_export_bodies_but_patterns_and_docs_do_not() -> Result<(), crate::ParseError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             for (source, exports) in [
                 ("fn f() -> Result<Config, _> { x }", true),
                 ("fn f() -> core::result::Result<Config, _> { x }", true),
@@ -1789,7 +1789,7 @@ mod tests {
     #[test]
     fn signature_edits_change_the_item_digest() -> Result<(), crate::ParseError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let lower = |source: &str| crate::lower_file(
                 source.as_bytes(), Edition::CURRENT, crate::Extensions::BLAZE_2027,
             );
@@ -1836,7 +1836,7 @@ mod tests {
     #[test]
     fn inferred_and_macro_returns_propagate_body_edits() -> Result<(), crate::ParseError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let lower = |source: &str| crate::lower_file(
                 source.as_bytes(), Edition::CURRENT, crate::Extensions::BLAZE_2027,
             );
@@ -1889,7 +1889,7 @@ mod tests {
     #[test]
     fn coroutine_body_changes_propagate() -> Result<(), crate::ParseError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             for (before, after) in [
                 ("async fn f() { a(); }", "async fn f() { b(); }"),
                 ("gen fn f() -> u8 { yield 1; }", "gen fn f() -> u8 { yield 2; }"),
@@ -1909,7 +1909,7 @@ mod tests {
     #[test]
     fn cutoff_reuses_generic_owner_for_sibling_methods() -> Result<(), crate::ParseError> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let file = guard(ZirFile::parse("impl<T> S<T> { fn a() {} fn b() {} }")?, alloc);
             let view = file.view();
             let canonical = cutoff_rows::<CanonicalPolicy>(view);

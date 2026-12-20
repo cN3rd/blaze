@@ -24,7 +24,7 @@ pub fn outline_parallel<'a>(
         return super::outline_with_extensions(text, edition, bodies, extensions, alloc);
     }
     let shared = par.shared_alloc();
-    let ranges = with alloc = shared.local() {
+    let ranges = { let alloc = shared.local();
         split_top_level_par_with(text, chunks, skip_options(edition), par)
     };
     outline_parts(text, edition, bodies, extensions, chunks, par, &ranges)
@@ -182,7 +182,7 @@ fn try_outline_parts<'a>(
 ) -> Option<Outline<'a>> {
     let shared = par.shared_alloc();
     let mut rows = vector::<Option<SharedRows<'_>>>(shared.local());
-    let mut jobs = with alloc = shared.local() {
+    let mut jobs = { let alloc = shared.local();
         rows.extend_from_iter(ranges.iter().map(|_| None));
         batches(ranges, rows.as_mut_slice(), text.len(), count)?
     };
@@ -226,7 +226,7 @@ fn try_outline_parts<'a>(
     });
     drop(jobs);
     let mut outlines = vector::<Outline<'_>>(shared.local());
-    with alloc = shared.local() {
+    { let alloc = shared.local();
         outlines.reserve_exact(rows.len().min(super::INITIAL_ROWS));
         for slot in rows.iter_mut() {
             let part = blaze_own::take_option(slot)?;
@@ -235,7 +235,7 @@ fn try_outline_parts<'a>(
     }
     drop(rows);
     let parts = ranges.iter().zip(outlines.iter()).map(|(range, out)| (range.start, out));
-    let assembled = with alloc = shared.local() { Assembled::new(parts) };
+    let assembled = { let alloc = shared.local(); Assembled::new(parts) };
     Some(assembled.to_outline())
 }
 

@@ -152,10 +152,10 @@ mod tests {
             _ => Call::derive(&derives.input, derives.facts(&derives.uses[i]), sites[i]),
         });
         let batch: [BatchCall<'_>; 11] = core::array::from_fn(|i| BatchCall { prepared: &prepared[i], call: &calls[i] });
-        let serial = with alloc = alloc {
+        let serial = {
             expand_batch_prepared(&batch, &Cx, &SerialPar, |_| blaze_own::testing::heap().alloc())
         };
-        let actual = with alloc = alloc {
+        let actual = {
             expand_batch_prepared_with_plant(&batch, &Cx, par, |_| blaze_own::testing::heap().alloc(), plant)
         };
         assert!(serial.iter().all(|result| matches!(result, Ok(Expanded::Expansion(exp))

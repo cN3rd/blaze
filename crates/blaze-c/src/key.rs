@@ -509,7 +509,7 @@ pub(crate) struct ReadsBuilder<'a> {
 
 impl Drop for ReadsBuilder<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.text.clear_and_free();
             self.entries.clear_and_free();
         }
@@ -522,7 +522,7 @@ impl<'a> ReadsBuilder<'a> {
     }
 
     pub(crate) fn push(&mut self, place: Place<'_>, bytes: Option<&[u8]>) -> Result<(), ReadsError> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let start = narrow(self.text.len()).ok_or(ReadsError::TooMany)?;
             let path = place.path.as_str().as_bytes();
             let end = self.text.len().checked_add(path.len()).and_then(narrow).ok_or(ReadsError::TooMany)?;
@@ -536,7 +536,7 @@ impl<'a> ReadsBuilder<'a> {
     /// The read list: sorted by place, one entry a place, refused when a place was answered two
     /// ways.
     pub(crate) fn seal(mut self) -> Result<ReadList<'a>, ReadsError> {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let text = &self.text;
             let path = |e: &Entry| text.as_slice().get(at(e.start)..at(e.end));
             self.entries.sort_unstable_by(|x, y| (x.root, path(x)).cmp(&(y.root, path(y))));
@@ -575,7 +575,7 @@ pub struct ReadList<'a> {
 
 impl Drop for ReadList<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.text.clear_and_free();
             self.entries.clear_and_free();
         }

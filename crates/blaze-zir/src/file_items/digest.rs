@@ -178,7 +178,7 @@ pub(crate) fn digest<C: Compress, F: Feed>(
     bytes.clear();
     siblings.clear();
     let own = Own { bytes: text.as_bytes(), lexed };
-    with alloc = bytes.alloc() {
+    { let alloc = bytes.alloc();
         sibling_keys::<C>(own, out, bytes, siblings);
         // Editions use only bits 0..=1. The signature prefixes the item digest,
         // so a gate change invalidates both without changing sibling identities.
@@ -334,7 +334,7 @@ fn key_batch<C: Compress>(
         let key = ContentId(key);
         let Some(item) = out.items.get_mut(at) else { return };
         if item.parent.is_none() {
-            with alloc = out.keys.alloc() {
+            { let alloc = out.keys.alloc();
                 let Ok(index) = u32::try_from(at) else { return };
                 out.keys.push((ItemIndex(index), key));
             }
@@ -462,7 +462,7 @@ pub(crate) trait Sink {
 
 impl Sink for Guarded<'_, Vec<u8>> {
     fn put(&mut self, bytes: &[u8]) {
-        with alloc = self.alloc() { self.extend_from_slice(bytes) }
+        { let alloc = self.alloc(); self.extend_from_slice(bytes) }
     }
 }
 
@@ -688,7 +688,7 @@ mod tests {
     fn buffered_is_the_hasher() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut data = vector::<u8>(alloc);
-        with alloc = alloc {
+        {
             data.extend_from_iter((0..4 * HELD).map(|n: usize| n.wrapping_mul(31).to_le_bytes()[0]));
         }
         let mut held = [0u8; HELD];
@@ -724,7 +724,7 @@ mod tests {
         let chunk = blaze_ids::b3::CHUNK_LEN;
         let alloc = blaze_own::testing::heap().alloc();
         let mut data = vector::<u8>(alloc);
-        with alloc = alloc {
+        {
             data.extend_from_iter(
                 (0..32 * chunk + 1).map(|n: usize| n.wrapping_mul(131).to_le_bytes()[0]),
             );

@@ -75,7 +75,7 @@ fn lthash_incremental_matches_recompute() {
 #[test]
 fn ribbon_round_trip_is_deterministic_at_block_boundaries() {
     let frame = crate::plain::test_root();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let keys = key_range(0..65_536);
         for width in [Width::Eight, Width::Ten] {
             for n in [0, 1, 7, 61, 62, 63, 125, 126, 1024, keys.len()] {
@@ -98,7 +98,7 @@ fn ribbon_round_trip_is_deterministic_at_block_boundaries() {
 #[test]
 fn ribbon_size_and_false_positive_rate() {
     let frame = crate::plain::test_root();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let keys = key_range(0..10_000);
         let negatives = key_range(10_000..410_000);
         for (width, limit, bloom_bits) in [(Width::Eight, 8.3, 12.0), (Width::Ten, 10.4, 15.0)] {
@@ -128,7 +128,7 @@ fn ribbon_size_and_false_positive_rate() {
 #[test]
 fn ptrhash_builds_100k_bounded() {
     let frame = crate::plain::test_root();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let keys = key_range(0..100_000);
         let start = std::time::Instant::now();
         let hash = must_some(PtrHash::build(&keys, &frame), "build PtrHash at 100k");
@@ -152,7 +152,7 @@ fn ptrhash_builds_100k_bounded() {
 #[test]
 fn ptrhash_remap_decodes_across_u16_boundary() {
     let frame = crate::plain::test_root();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         for (count, width) in [(65_536u32, 2), (65_537, 3)] {
             let buckets = crate::ceil_ratio(blaze_int::idx(count) * 4, 13);
             let remap = 8 + buckets;
@@ -174,7 +174,7 @@ fn ptrhash_remap_decodes_across_u16_boundary() {
 #[test]
 fn ptrhash_round_trip_is_bijective() {
     let frame = crate::plain::test_root();
-    with alloc = Alloc::of(&frame) {
+    { let alloc = Alloc::of(&frame);
         let keys = key_range(0..20_000);
         assert!(PtrHash::build(&[keys[0]; 2], &frame).is_none());
         for n in [0, 1, 17, 1000, 20_000] {

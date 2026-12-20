@@ -734,11 +734,11 @@ mod tests {
 
         // Build a 512 KiB parent->child batch of length-prefixed frames (8 x 64 KiB) and a
         // 256 KiB child->parent batch (4 x 64 KiB).
-        let parent_out = with alloc = alloc { message_batch(8, 1) };
+        let parent_out = { message_batch(8, 1) };
         let expected_parent_len = parent_out.len();
         assert_eq!(whole_messages(&parent_out), expected_parent_len);
 
-        let child_out = with alloc = alloc { message_batch(4, 0xA0) };
+        let child_out = { message_batch(4, 0xA0) };
         let expected_child_len = child_out.len();
 
         let deadline = Deadline::after(clock.now(), Duration::from_secs(10));
@@ -748,7 +748,7 @@ mod tests {
         // Size both inboxes once so interleaved growth cannot exhaust the 2 MiB frame.
         let mut parent_inbox = blaze_own::Vec::with_capacity_in(BATCH_MESSAGE + READ_MOST, alloc);
         let mut child_inbox = blaze_own::Vec::with_capacity_in(BATCH_MESSAGE + READ_MOST, alloc);
-        let received = |len| with alloc = alloc {
+        let received = |len| {
             LinearGuard::new(cap::Vec::<u8>::with_capacity(len), move |v| v.drop_with(alloc))
         };
         let mut parent_got = received(expected_child_len);
@@ -788,7 +788,7 @@ mod tests {
             if parent_got.len() < expected_child_len {
                 match crate::ok(parent.recv_message(&mut parent_inbox, 128 * 1024, Deadline::PASSED, &clock)) {
                     Message::Whole { len } => {
-                        with alloc = alloc { parent_got.extend_from_slice(&parent_inbox[..len]) };
+                        { parent_got.extend_from_slice(&parent_inbox[..len]) };
                         parent_inbox.drain(..len);
                     }
                     Message::Deadline => {}
@@ -798,7 +798,7 @@ mod tests {
             if child_got.len() < expected_parent_len {
                 match crate::ok(child.recv_message(&mut child_inbox, 128 * 1024, Deadline::PASSED, &clock)) {
                     Message::Whole { len } => {
-                        with alloc = alloc { child_got.extend_from_slice(&child_inbox[..len]) };
+                        { child_got.extend_from_slice(&child_inbox[..len]) };
                         child_inbox.drain(..len);
                     }
                     Message::Deadline => {}

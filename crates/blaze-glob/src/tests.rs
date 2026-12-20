@@ -87,7 +87,7 @@ fn long_star_runs_and_recursive_components_miss_without_backtracking() {
     let mut recursive = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
     let mut text = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
     let mut path = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    with alloc = a {
+    { let alloc = a;
         for _ in 0..8_192 {
             stars.push_str("a*");
             recursive.push_str("**/");
@@ -105,7 +105,7 @@ fn long_star_runs_and_recursive_components_miss_without_backtracking() {
         let segments = PathPattern::new(pattern).unwrap();
         assert!(!parsed.matches(input.as_str()));
         assert!(!segments.matches(input.as_str()));
-        with alloc = a { input.push(last) };
+        { let alloc = a; input.push(last) };
         assert!(parsed.matches(input.as_str()));
         assert!(segments.matches(input.as_str()));
     }
@@ -279,7 +279,7 @@ impl Tree for Mem {
 fn assert_walk(tree: &Mem, pattern: &str, want: &[&str]) {
     let erased = Erased::new(Root::default());
     let a = erased.handle();
-    let entries = with alloc = a { glob_in(tree, pattern).unwrap() };
+    let entries = { let alloc = a; glob_in(tree, pattern).unwrap() };
     let entries = LinearGuard::new(entries, move |v| v.drop_with_alloc_elems(a));
     let paths = entries.iter().map(|entry| {
         entry.status.as_ref().unwrap();
@@ -294,7 +294,7 @@ fn directory_errors_keep_the_path_and_do_not_stop_siblings() {
     tree.denied = Some("/w/a");
     let erased = Erased::new(Root::default());
     let a = erased.handle();
-    let entries = with alloc = a { glob_in(&tree, "/w/*/*").unwrap() };
+    let entries = { let alloc = a; glob_in(&tree, "/w/*/*").unwrap() };
     let entries = LinearGuard::new(entries, move |v| v.drop_with_alloc_elems(a));
     let [denied, found] = entries.as_slice() else { panic!("expected one error and one match") };
     assert_eq!(denied.path.as_str(), "/w/a");
@@ -324,7 +324,7 @@ fn drive_relative_walk_keeps_the_drive_working_directory() {
     assert_walk(&Mem::of(&["C:/"]), "C:**/file", &[]);
     let erased = Erased::new(Root::default());
     let a = erased.handle();
-    let invalid = with alloc = a { glob_in(&tree, "C:**/é[") };
+    let invalid = { let alloc = a; glob_in(&tree, "C:**/é[") };
     match invalid {
         Err(WalkError::Pattern(error)) => {
             assert_eq!(error, PatternError { pos: 6, refusal: Refusal::InvalidRange });
@@ -353,7 +353,7 @@ fn deep_literal_walk_uses_the_worklist() {
     let storage = Erased::new(Root::default());
     let a = storage.handle();
     let mut pattern = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    with alloc = a {
+    { let alloc = a;
         for _ in 0..16_384 {
             pattern.push_str("./");
         }
@@ -404,7 +404,7 @@ fn fixed_ends_and_single_stars_scale_with_characters() {
     let a = storage.handle();
     let mut suffix = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
     let mut text = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    with alloc = a {
+    { let alloc = a;
         suffix.push('*');
         for _ in 0..16_384 {
             suffix.push('?');

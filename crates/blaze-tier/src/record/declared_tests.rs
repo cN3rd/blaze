@@ -54,7 +54,7 @@ impl Declares for Names {
 /// through [`Names`]; the outside target's C name is kept. Every order of one set of targets is
 /// the same record.
 fn record(order: &[usize], alloc: Alloc<'static>) -> Emitted<'static> {
-    with alloc = alloc {
+    {
         let all = targets();
         let mut seen = all.map(|_| false);
         let mut e = Emitted::new_in(alloc);
@@ -184,7 +184,7 @@ fn an_old_form_is_refused_by_both_numbers() {
 #[test]
 fn the_seal_refuses_a_section_that_disagrees_with_the_targets() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         // The control.
         assert!(seal(record(&[0, 1, 2, 3, 4, 5], alloc)).is_ok(), "the control seals");
         // A row no target uses: the callee's row stays, its target goes.

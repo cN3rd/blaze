@@ -650,7 +650,7 @@ struct Pass<'p, 'r, 'o, N> {
 impl<'a, 'p, 'r, 'o, N: BodyNames<'a>> Pass<'p, 'r, 'o, N> {
     /// Why the body `text` is a surface body, or `None`.
     fn body(&mut self, text: &'a str) -> Option<SurfaceWhy> {
-        let nested = with alloc = self.alloc { scan(text) };
+        let nested = { let alloc = self.alloc; scan(text) };
         if nested.surface_by_text {
             return Some(SurfaceWhy::Text);
         }
@@ -717,7 +717,7 @@ impl<'a, 'p, 'r, 'o, N: BodyNames<'a>> Pass<'p, 'r, 'o, N> {
                     if owned_len >= MAX_FRAMES {
                         return Some(SurfaceWhy::Deep { call: at });
                     }
-                    let inner = with alloc = self.alloc { scan(own) };
+                    let inner = { let alloc = self.alloc; scan(own) };
                     if inner.surface_by_text {
                         return Some(SurfaceWhy::Text);
                     }

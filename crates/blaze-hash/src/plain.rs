@@ -382,7 +382,7 @@ mod tests {
         assert_eq!(map.remove(bytes), Some(1));
 
         let heap = blaze_own::testing::heap();
-        with alloc = heap.alloc() {
+        { let alloc = heap.alloc();
             let mut cap = crate::cap::Map::new();
             assert_eq!(cap.insert(key.clone(), 2), None);
             assert_eq!(cap.get(bytes), Some(&2));
@@ -438,7 +438,7 @@ mod tests {
 
         let bytes = *b"123456789";
         let expected = Some(hash_plain(&bytes));
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             let boxed = cap::Box::new(bytes);
             assert_eq!(BorrowedHash::borrowed_hash(&boxed), expected);
             boxed.free();

@@ -184,7 +184,7 @@ impl<'b> TokensBuilder<'b> {
             .ok()
             .filter(|&index| index < MAX_TOKENS)
             .ok_or(BuildError::TooLarge { what: "contexts" })?;
-        with alloc = arena.alloc() { append_column(&mut self.nodes, &[NodeRow::of(node)])? };
+        { let alloc = arena.alloc(); append_column(&mut self.nodes, &[NodeRow::of(node)])? };
         let previous = self.node_indexes.insert(&arena, node, index);
         debug_assert!(previous.is_none());
         Ok(Ctx::of_node(index))
@@ -222,7 +222,7 @@ impl<'b> TokensBuilder<'b> {
         };
         let (tag, value) = token.origin.parts();
         let bit = self.len();
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             append_column(&mut self.words, &[token.word])?;
             append_column(&mut self.lexeme_of, &[lexeme])?;
             append_column(&mut self.ctxs, &[token.ctx.raw()])?;
@@ -257,7 +257,7 @@ impl<'b> TokensBuilder<'b> {
                 what: "a group before one it follows: groups are sorted by start, outer first",
             });
         }
-        with alloc = arena.alloc() { append_column(&mut self.groups, &[range])? };
+        { let alloc = arena.alloc(); append_column(&mut self.groups, &[range])? };
         Ok(())
     }
 
@@ -279,7 +279,7 @@ impl<'b> TokensBuilder<'b> {
             .map_err(|(token, what)| BuildError::Word { token, what })?;
         crate::form::check_groups(&self.words, &self.groups)
             .map_err(|(row, what)| BuildError::Group { row, what })?;
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             append_column(&mut self.words, &[parser::Tokens::EOF_WORD; PAD])?;
         };
         // The first root field must reach back over every column with an i32.
@@ -385,12 +385,12 @@ impl<'b> TokensBuilder<'b> {
             // The first column always contains at least the parser pad.
             .filter(|&end| end < i32::MIN.unsigned_abs())
             .ok_or(BuildError::TooLarge { what: "lexeme bytes" })?;
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             append_column(&mut self.lexeme_bytes, text.as_bytes())?;
             append_column(&mut self.lexeme_ends, &[end])?;
         };
         let before = self.lexeme_heads.insert(&arena, hash, k);
-        with alloc = arena.alloc() { append_column(&mut self.chain, &[before.unwrap_or(NO_LEXEME)])? };
+        { let alloc = arena.alloc(); append_column(&mut self.chain, &[before.unwrap_or(NO_LEXEME)])? };
         Ok(k)
     }
 }

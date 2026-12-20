@@ -3252,7 +3252,7 @@ mod selftest {
         let signature_size = u32::try_from(sign::len(IDENTIFIER, u64::from(limit)))
             .map_err(|e| format!("Mach-O signature exceeds 32 bits: {e}"))?;
         let mut bytes = LinearGuard::new(cap::Vec::<u8>::new(), move |bytes| bytes.drop_with(alloc));
-        with alloc = alloc { bytes.try_resize(code_limit, 0) }.map_err(|e| format!("allocating Mach-O fixture: {e:?}"))?;
+        ({ bytes.try_resize(code_limit, 0) }).map_err(|e| format!("allocating Mach-O fixture: {e:?}"))?;
         word(&mut bytes, 0, 0xfeed_facf)?;
         word(&mut bytes, 4, 0x0100_000c)?; // CPU_TYPE_ARM64
         word(&mut bytes, 12, 2)?; // MH_EXECUTE
@@ -3323,7 +3323,7 @@ mod selftest {
         word(&mut bytes, 16, count + 2)?;
         word(&mut bytes, 20, field32(command - 32)?)?;
         // The exporter emits the SuperBlob and hashes the signed pages with SHA-256.
-        let signed = with alloc = alloc {
+        let signed = {
             sign::sign_par(&mut bytes, IDENTIFIER, file_size, true, &SequentialExportRunner)
         }.map_err(|e| format!("signing Mach-O fixture: {e}"))?;
         if !signed {

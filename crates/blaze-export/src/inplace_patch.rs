@@ -384,7 +384,7 @@ pub fn plan_inplace_patch<'a>(
 pub fn plan_inplace_patch_par<'a, R: ExportRunner>(
     image: &[u8], dir: &SlotDirectory<'_>, edits: &[PatchEdit<'_>], alloc: Alloc<'a>, runner: &R,
 ) -> Result<InPlacePatchOps<'a>, RelinkRequired> {
-    let result = with alloc = alloc { plan(image, dir.table, edits, PlacementPolicy::FixedSlots, runner) };
+    let result = { plan(image, dir.table, edits, PlacementPolicy::FixedSlots, runner) };
     result.map(|plan| plan.ops).map_err(|failure| match failure {
         PlanError::Refused(reason) => reason.fixed,
         PlanError::Export(error) => RelinkRequired::PatchWrite(error),
@@ -478,7 +478,7 @@ fn append_span<'b>(
     }
     let end = usize::try_from(end)
         .map_err(|error| Refusal::Integer { what: "patch data end", error })?;
-    with alloc = alloc {
+    {
         bytes.try_resize(end, 0).map_err(|cause| ExportError::Allocation { what: "patch data", cause })?;
         spans.try_push(PatchSpan { file_offset: at, data_offset, data_len })
             .map_err(|err| ExportError::Allocation { what: "patch spans", cause: err.why })?;
@@ -505,7 +505,7 @@ pub fn plan_records_par_incremental_patch<'a, R: ExportRunner>(
     alloc: Alloc<'a>,
     runner: &R,
 ) -> Result<IncrementalPatchResult<'a>, ExportError> {
-    with alloc = alloc {
+    {
         let mut edits = LinearGuard::new(Vec::try_with_capacity(changed.len())
             .map_err(|cause| ExportError::Allocation { what: "patch rows", cause })?, move |v| v.drop_with(alloc));
         for &(symbol, record) in changed {
@@ -547,7 +547,7 @@ fn legacy_plan<'a, R: ExportRunner>(
     alloc: Alloc<'a>,
     runner: &R,
 ) -> Result<IncrementalPatchResult<'a>, ExportError> {
-    let result = with alloc = alloc { plan(image, previous, changed, policy, runner) };
+    let result = { plan(image, previous, changed, policy, runner) };
     Ok(match result {
         Ok(plan) => Patched(PatchBatch {
             updated_slots: plan.updated.ok_or(ExportError::IncompleteWorker { what: "incremental slots" })?,

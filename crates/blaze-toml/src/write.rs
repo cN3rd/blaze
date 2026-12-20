@@ -122,7 +122,7 @@ pub(super) struct TextSink<'s, 'a>(pub(super) &'s mut cap::String, pub(super) Al
 
 impl Put for TextSink<'_, '_> {
     fn put_str(&mut self, text: &str) {
-        with alloc = self.1 { self.0.push_str(text) }
+        { let alloc = self.1; self.0.push_str(text) }
     }
 }
 
@@ -469,7 +469,7 @@ pub fn write_document<A: Allocator, B: Allocator + Clone>(
 ) -> Result<(), WriteError<B>> {
     let erased = Erased::new(out.allocator().clone());
     let scratch = erased.handle();
-    with alloc = scratch {
+    { let alloc = scratch;
         let mut steps = LinearGuard::new(Vec::<Step<'_>>::new(), |v| v.drop_with(scratch));
         let mut stack = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
         let root = Path { depth: 0 };

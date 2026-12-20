@@ -408,13 +408,13 @@ pub(crate) fn plan_warm_launch_planted<'id, A: Allocator>(
     let prev_slice = if prev.slots.is_sorted_by_key(|row| row.symbol_digest) {
         prev.slots
     } else {
-        with alloc = scratch { sort_slots(&mut prev_sorted, prev.slots, |row| row.symbol_digest)?; }
+        { let alloc = scratch; sort_slots(&mut prev_sorted, prev.slots, |row| row.symbol_digest)?; }
         prev_sorted.as_slice()
     };
     ensure_unique_prev(prev_slice)?;
 
     let mut cur_sorted = LinearGuard::new(CapVec::new(), |v: CapVec<CurrentSlotSpec>| v.drop_with(scratch));
-    with alloc = scratch { sort_slots(&mut cur_sorted, current_slots, |row| row.symbol_digest)?; }
+    { let alloc = scratch; sort_slots(&mut cur_sorted, current_slots, |row| row.symbol_digest)?; }
     ensure_unique_current(cur_sorted.as_slice())?;
 
     // Only these three buffers escape to the caller's branded PatchImage.
@@ -464,7 +464,7 @@ pub(crate) fn plan_warm_launch_planted<'id, A: Allocator>(
             },
             Some(_) | None => (&mut recompile, cur.desired_tier, SlotDisposition::CompileAndPlace),
         };
-        with alloc = scratch {
+        { let alloc = scratch;
             bucket.try_push(PlannedSlot {
                 symbol_digest: cur.symbol_digest,
                 code_key: cur.code_key,

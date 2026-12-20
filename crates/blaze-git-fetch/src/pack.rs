@@ -251,7 +251,7 @@ pub struct PlantedIndex<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> {
 
 impl<A: Allocator + Clone, P: Planted<GitFetchPlant>> Drop for PlantedIndex<'_, A, P> {
     fn drop(&mut self) {
-        with alloc = self.alloc.handle() {
+        { let alloc = self.alloc.handle();
             while let Some(slot) = self.slots.pop() {
                 slot.bytes.free();
             }
@@ -317,7 +317,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
         if rows > (end - 12) / 7 {
             return Err(fail(8, None, PackWhy::Header));
         }
-        with alloc = index.alloc.handle() {
+        { let alloc = index.alloc.handle();
             index.entries.try_reserve_exact(rows).map_err(|e| fail(8, None, PackWhy::Alloc(e)))?;
         }
         let total = index.walk(count)?;
@@ -364,7 +364,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
                     (Base::Whole, NO_BASE)
                 }
             };
-            let used = with alloc = self.alloc.handle() {
+            let used = { let alloc = self.alloc.handle();
                 inflate(pack, pos, raw, &mut self.now).map_err(refuse)?
             };
             let (kind, size, oid) = match base {
@@ -387,7 +387,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
                 }
             };
             let entry = Entry { at, data: pos, raw, base, base_at, size, kind, oid, depth: 0 };
-            with alloc = self.alloc.handle() {
+            { let alloc = self.alloc.handle();
                 self.entries.try_push(entry).map_err(|refused| refuse(PackWhy::Alloc(refused.why)))?;
             }
             pos += used;
@@ -413,10 +413,10 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
         // Each row belongs to at most one list at a time. Reuse its by_oid slot
         // as a next link until it leaves the depth buckets for the last time.
         let mut heads = crate::scratch::<u32>(scratch.handle());
-        with alloc = self.alloc.handle() {
+        { let alloc = self.alloc.handle();
             self.by_oid.try_resize(self.entries.len(), NO_BASE).map_err(fail)?;
         }
-        with alloc = scratch.handle() {
+        { let alloc = scratch.handle();
             heads.try_push(NO_BASE).map_err(|r| fail(r.why))?;
             for (row, entry) in self.entries.iter().enumerate() {
                 let Ok(at) = u32::try_from(row) else {
@@ -488,7 +488,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
                     row.depth = parent.depth + 1;
                     let bucket = usize::from(row.depth);
                     if bucket == heads.len() {
-                        with alloc = scratch.handle() {
+                        { let alloc = scratch.handle();
                             heads.try_push(NO_BASE).map_err(|r| fail(r.why))?;
                         }
                     }
@@ -523,7 +523,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
             }
             if let Some(slot) = self.cached(cur) {
                 self.now.clear();
-                with alloc = self.alloc.handle() {
+                { let alloc = self.alloc.handle();
                     self.now.try_extend_from_slice(&self.slots[slot].bytes).map_err(PackWhy::Alloc)?;
                 }
                 self.stats.hits += 1;
@@ -531,7 +531,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
             }
             let entry = self.entries[idx(cur)];
             if let Base::Whole = entry.base {
-                with alloc = self.alloc.handle() {
+                { let alloc = self.alloc.handle();
                     inflate(self.pack, entry.data, entry.raw, &mut self.now)?;
                 }
                 self.stats.inflated += entry.raw;
@@ -544,7 +544,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
             if self.chain.len() >= usize::from(self.limits.most_depth) {
                 return Err(PackWhy::DepthOver { most: self.limits.most_depth });
             }
-            with alloc = self.alloc.handle() {
+            { let alloc = self.alloc.handle();
                 self.chain.try_push(cur).map_err(|refused| PackWhy::Alloc(refused.why))?;
             }
             cur = entry.base_at;
@@ -553,14 +553,14 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
             let delta_at = self.chain[step];
             let entry = self.entries[idx(delta_at)];
             let handle = self.alloc.handle();
-            with alloc = handle {
+            { let alloc = handle;
                 inflate(self.pack, entry.data, entry.raw, &mut self.delta)?;
             }
             self.stats.inflated += entry.raw;
             self.next.clear();
             let next = &mut self.next;
             apply(&self.now, &self.delta, self.limits.most_object, self.plant, |chunk| {
-                with alloc = handle { next.try_extend_from_slice(chunk) }
+                { let alloc = handle; next.try_extend_from_slice(chunk) }
             })?;
             swap_linear(&mut self.now, &mut self.next);
             self.keep(delta_at)?;
@@ -588,11 +588,11 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
                 self.slots.iter().enumerate().min_by_key(|(_, slot)| slot.used).expect("a full cache has a slot");
             let gone = self.slots.remove_swap(oldest);
             self.held -= gone.bytes.len().widen_to::<u64>();
-            with alloc = self.alloc.handle() {
+            { let alloc = self.alloc.handle();
                 gone.bytes.free();
             }
         }
-        with alloc = self.alloc.handle() {
+        { let alloc = self.alloc.handle();
             // Reserve the slot first so no fallible operation can strand its bytes.
             self.slots.try_reserve(1).map_err(PackWhy::Alloc)?;
             let used = self.tick + 1;

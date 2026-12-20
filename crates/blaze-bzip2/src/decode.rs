@@ -647,7 +647,7 @@ impl<A: Allocator + Clone, P: Planted<Bzip2Plant>> PlantedDecoder<A, P> {
             return Err(Why::BlockOver { most: self.block_max, run: 1 });
         };
         let storage = Erased::new(&self.storage);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             if self.tt.len() < need {
                 self.tt.try_reserve_exact(need - self.tt.len()).map_err(Why::Alloc)?;
                 self.tt.resize(need, 0);

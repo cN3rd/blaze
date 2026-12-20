@@ -251,7 +251,7 @@ fn classes_of<'a, 's, T: Copy>(
 ) -> Result<Covariant<'a, Vec<(&'s str, usize, T)>>, fmt::Error> {
     let mut by_class = Covariant::new(Map::new(), alloc);
     let mut classes = Covariant::new(Vec::new(), alloc);
-    with alloc = alloc {
+    {
         for (class, example) in examples {
             let at = *by_class.entry(class).or_insert(classes.len());
             if at == classes.len() {
@@ -277,41 +277,41 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
     }
     store.sources = world.body_sources;
     let mut buckets = None;
-    let mut roots = with alloc = alloc { Covariant::new(Vec::with_capacity(ask.roots.len()), alloc) };
+    let mut roots = { Covariant::new(Vec::with_capacity(ask.roots.len()), alloc) };
     for &root in ask.roots {
         if !roots.contains(&root) {
-            with alloc = alloc { roots.push(root); }
+            { roots.push(root); }
         }
     }
     let mut counts = WalkCounts { roots: roots.len(), ..WalkCounts::default() };
     let shown = |key: LibKey| Shown { names, crates: world.crate_names, key };
 
     // Each root lowered, in the order given; one that does not lower is refused by name.
-    let mut mains = with alloc = alloc { Covariant::new(Vec::with_capacity(roots.len()), alloc) };
+    let mut mains = { Covariant::new(Vec::with_capacity(roots.len()), alloc) };
     for &root in roots.iter() {
         match lower_fn(names, prepared, &mut front.keys, &mut store, root) {
-            Ok(body) => with alloc = alloc { mains.push(body) },
+            Ok(body) => { mains.push(body) },
             Err(e) => {
                 counts.not_lowered += 1;
                 write!(out, "WORK LIST (lowering {}): {e}\n", shown(root))?;
             }
         }
     }
-    let mut views = with alloc = alloc { Covariant::new(Vec::with_capacity(mains.len()), alloc) };
+    let mut views = { Covariant::new(Vec::with_capacity(mains.len()), alloc) };
     for m in mains.iter() {
-        with alloc = alloc { views.push(m.lowered.view()); }
+        { views.push(m.lowered.view()); }
     }
-    let mut spells = with alloc = alloc { Covariant::new(Vec::with_capacity(mains.len()), alloc) };
+    let mut spells = { Covariant::new(Vec::with_capacity(mains.len()), alloc) };
     for v in views.iter() {
-        with alloc = alloc { spells.push(Spelling::of(v)); }
+        { spells.push(Spelling::of(v)); }
     }
-    let mut walked = with alloc = alloc { Covariant::new(Vec::with_capacity(mains.len()), alloc) };
-    let mut scopes = with alloc = alloc { Covariant::new(Vec::with_capacity(mains.len()), alloc) };
+    let mut walked = { Covariant::new(Vec::with_capacity(mains.len()), alloc) };
+    let mut scopes = { Covariant::new(Vec::with_capacity(mains.len()), alloc) };
     for (i, (m, spell)) in mains.iter().zip(spells.iter()).enumerate() {
         match spell {
             Ok(spell) => {
-                with alloc = alloc { walked.push(i); }
-                with alloc = alloc { scopes.push(m.scope(spell)); }
+                { walked.push(i); }
+                { scopes.push(m.scope(spell)); }
             }
             Err(why) => {
                 counts.not_spelled += 1;
@@ -335,10 +335,10 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
         order: BuildOrder::AsAsked,
         consts: Some((&mut consts, prepared)),
     };
-    let mut checked = with alloc = alloc { Covariant::new(Vec::with_capacity(walked.len()), alloc) };
+    let mut checked = { Covariant::new(Vec::with_capacity(walked.len()), alloc) };
     for (&i, scope) in walked.iter().zip(scopes.iter()) {
         let body = mains.as_slice().get(i).ok_or(fmt::Error)?;
-        with alloc = alloc { checked.push(check_body(&mut records, body, scope)); }
+        { checked.push(check_body(&mut records, body, scope)); }
     }
     for (&i, c) in walked.iter().zip(checked.iter()) {
         match c {
@@ -401,9 +401,9 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
         }
     }), alloc)?;
     // A stable order with no buffer of the sort's own: each class's first place breaks a tie.
-    let mut order = with alloc = alloc { Covariant::new(Vec::with_capacity(causes.len()), alloc) };
+    let mut order = { Covariant::new(Vec::with_capacity(causes.len()), alloc) };
     for (at, c) in causes.iter().enumerate() {
-        with alloc = alloc { order.push((c.1, at)); }
+        { order.push((c.1, at)); }
     }
     order.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     for &(_, at) in order.iter() {
@@ -423,10 +423,10 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
     let program = match ask.build_from {
         BuildFrom::Main => Front2Program::make_from(names, world.survey_frame, world.sources, Some(&mut left_out), Starts::Main, world.body_sources, alloc).map(|made| made.program),
         BuildFrom::Roots => {
-            let mut from = with alloc = alloc { Covariant::new(Vec::with_capacity(walked.len()), alloc) };
+            let mut from = { Covariant::new(Vec::with_capacity(walked.len()), alloc) };
             for &i in walked.iter() {
                 let body = mains.as_slice().get(i).ok_or(fmt::Error)?;
-                with alloc = alloc { from.push(body.item); }
+                { from.push(body.item); }
             }
             Front2Program::make_from(names, world.survey_frame, world.sources, Some(&mut left_out), Starts::Tests(&from), world.body_sources, alloc).map(|made| made.program)
         }

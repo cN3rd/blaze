@@ -358,7 +358,7 @@ impl TreeSink for FlatCstSink<'_, '_> {
             });
             return;
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             if let Some(id) = self.alloc_node(kind, u32::MAX, 0, false) {
                 if let Err(refused) = self.stack.try_push(id) {
                     self.first_error = Some(JsEmitError::Allocation(refused.why));
@@ -408,7 +408,7 @@ impl TreeSink for FlatCstSink<'_, '_> {
         let end_usize = offset.saturating_add(len).min(self.source_len);
         let start = u32::try_from(offset).unwrap_or(u32::MAX);
         let end = u32::try_from(end_usize).unwrap_or(u32::MAX);
-        let attached = with alloc = self.alloc { self.alloc_node(kind, start, end, true) };
+        let attached = { let alloc = self.alloc; self.alloc_node(kind, start, end, true) };
         if attached.is_some() {
             self.extend_parent(start, end);
         }

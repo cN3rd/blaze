@@ -186,12 +186,12 @@ impl TextSink<'_, '_> {
 impl Put for TextSink<'_, '_> {
     #[inline]
     fn put_str(&mut self, text: &str) {
-        with alloc = self.1 { self.0.push_str(text) };
+        { let alloc = self.1; self.0.push_str(text) };
     }
 
     #[inline]
     fn reserve(&mut self, additional: usize) {
-        with alloc = self.1 { self.0.reserve(additional) };
+        { let alloc = self.1; self.0.reserve(additional) };
     }
 }
 
@@ -235,7 +235,7 @@ fn arena_text<'a>(
     capacity: usize,
     write: impl for<'o, 's, 'b> FnOnce(&'o mut TextSink<'s, 'b>) -> &'o mut TextSink<'s, 'b>,
 ) -> &'a str {
-    let text = with alloc = arena.alloc() { write_cap(capacity, write) };
+    let text = { let alloc = arena.alloc(); write_cap(capacity, write) };
     let result: *const str = text.as_str();
     text.drop_in_bump();
     // SAFETY: TextSink can only append valid UTF-8 in this arena. Its scoped borrow

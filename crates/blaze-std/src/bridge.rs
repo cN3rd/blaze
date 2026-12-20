@@ -274,7 +274,7 @@ mod tests {
 
         // `Provide` + `From` conversions.
         let a: blaze_own::Alloc<'static> = STD_HEAP.into();
-        with alloc = a {
+        { let alloc = a;
             let mut av = CapVec::new();
             av.push(7u8);
             assert_eq!(into_std_vec(av), std::vec![7u8]);
@@ -284,9 +284,9 @@ mod tests {
     #[test]
     fn vec_and_string_round_trips_empty_large_and_zst() {
         // Empty vec & string
-        let empty_v = with alloc = STD_HEAP.alloc() { from_std_vec(std::vec::Vec::<u32>::new()) }.expect("empty vec");
+        let empty_v = { let alloc = STD_HEAP.alloc(); from_std_vec(std::vec::Vec::<u32>::new()) }.expect("empty vec");
         assert!(empty_v.is_empty());
-        assert!(with alloc = STD_HEAP.alloc() { into_std_vec(empty_v) }.is_empty());
+        assert!({ let alloc = STD_HEAP.alloc(); into_std_vec(empty_v) }.is_empty());
 
         let empty_s = from_std_str("").expect("empty str");
         assert!(empty_s.is_empty());
@@ -294,17 +294,17 @@ mod tests {
 
         // Large vec (triggers non-trivial allocations)
         let large: std::vec::Vec<u64> = (0..10_000).collect();
-        let own_large = with alloc = STD_HEAP.alloc() { from_std_vec(large.clone()) }.expect("large vec");
+        let own_large = { let alloc = STD_HEAP.alloc(); from_std_vec(large.clone()) }.expect("large vec");
         assert_eq!(own_large.as_slice(), large.as_slice());
-        assert_eq!(with alloc = STD_HEAP.alloc() { into_std_vec(own_large) }, large);
+        assert_eq!({ let alloc = STD_HEAP.alloc(); into_std_vec(own_large) }, large);
 
         // Slice helper (Copy + non-Copy)
-        let copied = with alloc = STD_HEAP.alloc() { from_std_slice(&[10u8, 20, 30, 40]) }.expect("copy slice");
-        assert_eq!(with alloc = STD_HEAP.alloc() { into_std_vec(copied) }, std::vec![10u8, 20, 30, 40]);
+        let copied = { let alloc = STD_HEAP.alloc(); from_std_slice(&[10u8, 20, 30, 40]) }.expect("copy slice");
+        assert_eq!({ let alloc = STD_HEAP.alloc(); into_std_vec(copied) }, std::vec![10u8, 20, 30, 40]);
 
         let owned_strings = std::vec![std::string::String::from("a"), std::string::String::from("bb")];
-        let cloned = with alloc = STD_HEAP.alloc() { from_std_slice(&owned_strings) }.expect("clone slice");
-        assert_eq!(with alloc = STD_HEAP.alloc() { into_std_vec(cloned) }, owned_strings);
+        let cloned = { let alloc = STD_HEAP.alloc(); from_std_slice(&owned_strings) }.expect("clone slice");
+        assert_eq!({ let alloc = STD_HEAP.alloc(); into_std_vec(cloned) }, owned_strings);
 
         // Unicode string round-trip
         let text = "blaze 🚀 bstd::bridge — naïve café 日本語";
@@ -314,9 +314,9 @@ mod tests {
 
         // ZST vec round-trip
         let zsts = std::vec![(); 256];
-        let own_zsts = with alloc = STD_HEAP.alloc() { from_std_vec(zsts) }.expect("zst vec");
+        let own_zsts = { let alloc = STD_HEAP.alloc(); from_std_vec(zsts) }.expect("zst vec");
         assert_eq!(own_zsts.len(), 256);
-        assert_eq!(with alloc = STD_HEAP.alloc() { into_std_vec(own_zsts) }.len(), 256);
+        assert_eq!({ let alloc = STD_HEAP.alloc(); into_std_vec(own_zsts) }.len(), 256);
     }
 
     #[test]
@@ -338,13 +338,13 @@ mod tests {
             .map(|id| Tracked { id, drops: StdArc::clone(&drops) })
             .collect();
 
-        let own = with alloc = STD_HEAP.alloc() { from_std_vec(std_in) }.expect("from_std_vec tracked");
+        let own = { let alloc = STD_HEAP.alloc(); from_std_vec(std_in) }.expect("from_std_vec tracked");
         assert_eq!(drops.load(Ordering::Relaxed), 0, "move must not drop elements");
         assert_eq!(own.len(), count);
         assert_eq!(own[0].id, 0);
         assert_eq!(own[count - 1].id, count - 1);
 
-        let std_out = with alloc = STD_HEAP.alloc() { into_std_vec(own) };
+        let std_out = { let alloc = STD_HEAP.alloc(); into_std_vec(own) };
         assert_eq!(drops.load(Ordering::Relaxed), 0, "move back must not drop elements");
         assert_eq!(std_out.len(), count);
         assert_eq!(std_out[count - 1].id, count - 1);
@@ -439,7 +439,7 @@ mod tests {
 
         // 9. `scratch_frame`: bounded bump `Frame` + unified `using alloc` `cap::Vec` / `cap::String` / `mem::Bytes`
         let frame = scratch_frame(64 * 1024).expect("scratch_frame");
-        with alloc = mem::Alloc::of(&frame) {
+        { let alloc = mem::Alloc::of(&frame);
             let mut fv: CapVec<u32> = CapVec::new();
             fv.push(1);
             fv.push(2);

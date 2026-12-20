@@ -142,9 +142,9 @@ impl<'m> CachedLir<'m> {
 
     pub(super) fn retain(self, roots: &mut Covariant<'_, CapVec<CasKey>>) -> &'m [u8] {
         if let Some(pointer) = self.pointer {
-            with alloc = roots.get().1 { roots.push(pointer); }
+            { let alloc = roots.get().1; roots.push(pointer); }
         }
-        with alloc = roots.get().1 { roots.push(self.record); }
+        { let alloc = roots.get().1; roots.push(self.record); }
         self.bytes
     }
 }
@@ -297,7 +297,7 @@ pub(super) fn encode_opt_inlined_deps_in<'a>(deps: &[OptInlinedDep], alloc: Allo
     }
     let count = u32::try_from(deps.len()).ok()?;
     let total = 8usize.checked_add(deps.len().checked_mul(96)?)?;
-    with alloc = alloc {
+    {
         let mut out = Scratch::with_capacity(total);
         out.extend_from_slice(&OPT_INLINED_DEPS_MAGIC);
         out.extend_from_slice(&count.to_le_bytes());
@@ -322,7 +322,7 @@ pub(super) fn decode_opt_inlined_deps_in<'a>(bytes: &[u8], alloc: Alloc<'a>) -> 
     if bytes.len() != expected {
         return None;
     }
-    with alloc = alloc {
+    {
         let mut out = Scratch::with_capacity(count);
         for row in bytes[8..].chunks_exact(96) {
             out.push(OptInlinedDep {
@@ -355,11 +355,11 @@ pub(crate) fn save_opt_cas_with_inlined<D: Driver>(
     if inlined_callees.len() > MAX_OPT_INLINED_DEPS {
         return Ok(false);
     }
-    let mut deps = with alloc = alloc { Scratch::with_capacity(inlined_callees.len()) };
+    let mut deps = { Scratch::with_capacity(inlined_callees.len()) };
     for &(callee_sym, callee_lir_digest) in inlined_callees {
         // Never publish inlined code unless every dependency can be checked.
         let Some(callee_base_key) = base_key_of(&callee_sym) else { return Ok(false) };
-        with alloc = alloc { deps.push(OptInlinedDep { callee_sym, callee_base_key, callee_lir_digest }); }
+        { deps.push(OptInlinedDep { callee_sym, callee_base_key, callee_lir_digest }); }
     }
     let manifest = encode_opt_inlined_deps_in(&deps, alloc);
     if !deps.is_empty() && manifest.is_none() {
@@ -367,11 +367,11 @@ pub(crate) fn save_opt_cas_with_inlined<D: Driver>(
     }
     let ptr = opt_ptr_key_with_inlined(symbol, base_key, isa, features, producer, inlined_callees);
     let (rec, code_changed) = save_opt_cas(lent, ptr, code_bytes)?;
-    with alloc = opt_cas_keys.get().1 { opt_cas_keys.push((ptr, rec)); }
+    { let alloc = opt_cas_keys.get().1; opt_cas_keys.push((ptr, rec)); }
     let Some(manifest) = manifest else { return Ok(code_changed) };
     let ptr = opt_deps_ptr_key(symbol, base_key, isa, features, producer);
     let (rec, manifest_changed) = save_local_opt_record(lent, ptr, OptPointer::Dependencies, &manifest)?;
-    with alloc = opt_cas_keys.get().1 { opt_cas_keys.push((ptr, rec)); }
+    { let alloc = opt_cas_keys.get().1; opt_cas_keys.push((ptr, rec)); }
     Ok(code_changed || manifest_changed)
 }
 
@@ -418,19 +418,19 @@ pub(super) fn load_opt_cas_for_machine_with_deps<'m, D: Driver>(
                 return Ok(OptLookup::Malformed);
             };
             if deps.iter().all(|d| base_key_of(&d.callee_sym) == Some(d.callee_base_key)) {
-                let mut pairs = with alloc = alloc { Scratch::with_capacity(deps.len()) };
+                let mut pairs = { Scratch::with_capacity(deps.len()) };
                 for d in deps.iter() {
-                    with alloc = alloc { pairs.push((d.callee_sym, d.callee_lir_digest)); }
+                    { pairs.push((d.callee_sym, d.callee_lir_digest)); }
                 }
                 let ptr = opt_ptr_key_with_inlined(symbol, base_code_key, isa, features, producer, pairs.as_slice());
                 match load_opt_cas(lent, ptr, isa)? {
                     hit @ OptLookup::Hit(_) => {
                         if let Some(selected) = selected_deps {
-                            with alloc = selected.get().1 {
+                            { let alloc = selected.get().1;
                                 selected.extend_from_iter(deps.iter().map(|d| (d.callee_sym, d.callee_base_key)));
                             }
                         }
-                        with alloc = opt_cas_keys.get().1 { opt_cas_keys.push((deps_ptr, deps_rec)); }
+                        { let alloc = opt_cas_keys.get().1; opt_cas_keys.push((deps_ptr, deps_rec)); }
                         return Ok(hit);
                     }
                     OptLookup::Miss => {}
@@ -680,9 +680,9 @@ pub(crate) fn scan_exit_image<'f, 'r, 'a, 'm: 'f, 's, F: Front, D: Driver>(
 ) -> Result<bool, ParentError> {
     let alloc = roots.get().1;
     let mut rows = ByHash::new_in(alloc);
-    let mut probes = with alloc = alloc { Scratch::new() };
+    let mut probes = { Scratch::new() };
     for group in needs.first().groups() {
-        with alloc = alloc { probes.push(group.code.symbol.0); }
+        { probes.push(group.code.symbol.0); }
         rows.insert(group.code.symbol.0, group.code);
     }
     resolve_image_opt_override(
@@ -703,10 +703,10 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
     let ImageOptScan { frame, scratch, roots, overrides } = scan;
     let alloc = roots.get().1;
     let mut complete = true;
-    let mut pending = with alloc = alloc { Scratch::new() };
-    with alloc = alloc { pending.extend_from_iter(probes); }
+    let mut pending = { Scratch::new() };
+    { pending.extend_from_iter(probes); }
     let mut selected = Covariant::new(CapVec::new(), alloc);
-    let mut required = with alloc = alloc { Scratch::new() };
+    let mut required = { Scratch::new() };
     let mut next = 0;
     while next < pending.len() {
         let symbol = pending[next];
@@ -739,7 +739,7 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
         };
         if let Some(needs) = live.as_deref_mut() {
             required.clear();
-            with alloc = alloc { required.extend_from_iter(selected.iter().map(|pair| pair.0)); }
+            { required.extend_from_iter(selected.iter().map(|pair| pair.0)); }
             // Only the selected manifest contributes inline dependencies.
             // Direct calls may also reference a speculative publication.
             for index in 0..view.targets() {
@@ -748,12 +748,12 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
                     && !rows.contains_key(&target.symbol.0)
                     && !cold.as_ref().map_or(false, |set| set.contains(&target.symbol.0))
                 {
-                    with alloc = alloc { required.push(target.symbol.0); }
+                    { required.push(target.symbol.0); }
                 }
             }
             blaze_ladder::code_records::statics::each_code_static_named(&view, |datum| {
                 if let Some(owner) = needs.image_datum_owner(&datum.0) {
-                    with alloc = alloc { required.push(owner); }
+                    { required.push(owner); }
                 }
             });
             // Manifest and target order are canonical. Each newly retained
@@ -764,7 +764,7 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
                 }
                 if let Some(dep) = needs.image_dependency(target)? {
                     rows.insert(*target, dep);
-                    with alloc = alloc { pending.push(*target); }
+                    { pending.push(*target); }
                 }
             }
             // A full list cannot certify a dependency beyond its row cap.
@@ -777,7 +777,7 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
             rows.contains_key(&target.0) || cold.as_ref().map_or(false, |set| set.contains(&target.0))
         }) && resolve_opt_values_in(lazy, symbol, code_bytes, scratch)? {
             let values: &'f [u8] = if scratch.is_empty() { &[] } else { frame.alloc_slice_copy(scratch.as_slice()) };
-            with alloc = roots.get().1 { roots.push((ptr, rec)); }
+            { let alloc = roots.get().1; roots.push((ptr, rec)); }
             let inlined: &'f [([u8; 32], [u8; 32])] = if selected.is_empty() {
                 &[]
             } else {

@@ -1069,7 +1069,7 @@ pub fn decode_pull_batch_resp<'a, 'id, A: Allocator>(
     alloc: &BrandedAlloc<'id, A>,
 ) -> Result<DecodedPullBatchResp<'a, 'id>, RemoteCasError> {
     let erased = Erased::new(alloc.alloc());
-    let (items, trailer) = with alloc = erased.handle() {
+    let (items, trailer) = { let alloc = erased.handle();
         decode_items(
             bytes,
             BATCH_KIND_PULL_RESP,
@@ -1160,7 +1160,7 @@ pub fn decode_push_batch_req<'a, 'id, A: Allocator>(
     alloc: &BrandedAlloc<'id, A>,
 ) -> Result<DecodedPushBatchReq<'a, 'id>, RemoteCasError> {
     let erased = Erased::new(alloc.alloc());
-    let (items, trailer) = with alloc = erased.handle() {
+    let (items, trailer) = { let alloc = erased.handle();
         decode_items(
             bytes,
             BATCH_KIND_PUSH_REQ,
@@ -1964,7 +1964,7 @@ mod tests {
     fn swarm_bloom_membership_and_union() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut left = LinearGuard::new(
                 must_ok(BloomHaveIndex::try_default_64k(), "left Bloom index"),
                 move |b: BloomHaveIndex| b.drop_with(alloc),
@@ -2009,7 +2009,7 @@ mod tests {
             let erased = Erased::new(&counting);
             let grant = erased.handle();
             let req_wire = LinearGuard::new(
-                must_ok(with alloc = grant { encode_pull_batch_req(&[k0, k1, k2]) }, "enc pull req"),
+                must_ok({ let alloc = grant; encode_pull_batch_req(&[k0, k1, k2]) }, "enc pull req"),
                 |v| v.drop_with(grant),
             );
             let req_dec = must_ok(decode_pull_batch_req(req_wire.as_slice()), "dec pull req");
@@ -2018,7 +2018,7 @@ mod tests {
             assert!(req_dec.key(1) == Some(k1));
             assert!(req_dec.key(2) == Some(k2));
 
-            let mut bad_req = with alloc = grant {
+            let mut bad_req = { let alloc = grant;
                 LinearGuard::new(
                     must_ok(Vec::try_from_slice(req_wire.as_slice()), "clone pull req"),
                     move |v: Vec<u8>| v.drop_with(grant),
@@ -2053,7 +2053,7 @@ mod tests {
             ];
             let resp_wire = LinearGuard::new(
                 must_ok(
-                    with alloc = grant { encode_pull_batch_resp(&resp_items, MAX_BATCH_PAYLOAD_BYTES) },
+                    { let alloc = grant; encode_pull_batch_resp(&resp_items, MAX_BATCH_PAYLOAD_BYTES) },
                     "enc pull resp",
                 ),
                 |v| v.drop_with(grant),
@@ -2077,7 +2077,7 @@ mod tests {
             ];
             let push_wire = LinearGuard::new(
                 must_ok(
-                    with alloc = grant { encode_push_batch_req(&push_items, MAX_BATCH_PAYLOAD_BYTES) },
+                    { let alloc = grant; encode_push_batch_req(&push_items, MAX_BATCH_PAYLOAD_BYTES) },
                     "enc push req",
                 ),
                 |v| v.drop_with(grant),
@@ -2171,7 +2171,7 @@ mod tests {
     fn ribbon_batch_singleflight_across_namespaces() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let ns = must_ok(RecordNamespace::org_private("acme"), "private namespace");
             let config = must_ok(RemoteCasSyncConfig::try_new(Some("acme")), "sync config");
             let mut sync = must_ok(RemoteCasSync::start(config), "sync start");
@@ -2245,7 +2245,7 @@ mod tests {
     fn iblt_reconcile_emits_canonical_request_and_batches_peeled_delta() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut sync = must_ok(RemoteCasSync::start(
                 must_ok(RemoteCasSyncConfig::try_new(None), "public config"),
             ), "sync start");
@@ -2290,7 +2290,7 @@ mod tests {
     fn remote_cas_function_delta_upgrade_wired_with_bloom_and_speculative_race() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut bloom = LinearGuard::new(
                 must_ok(BloomHaveIndex::try_default_64k(), "bloom"),
                 move |b: BloomHaveIndex| b.drop_with(alloc),

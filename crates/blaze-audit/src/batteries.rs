@@ -502,7 +502,7 @@ mod tests {
     use super::*;
 
     fn report_for(lock: &Lock<'_>, members: &[&str]) -> LinearGuard<BatteryAuditReport, fn(BatteryAuditReport)> {
-        let report = with alloc = blaze_own::testing::heap().alloc() { audit_batteries(lock, members) };
+        let report = { let alloc = blaze_own::testing::heap().alloc(); audit_batteries(lock, members) };
         LinearGuard::new(report, |it: BatteryAuditReport| it.drop_with(blaze_own::testing::heap().alloc()))
     }
 

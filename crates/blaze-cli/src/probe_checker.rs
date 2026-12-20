@@ -230,7 +230,7 @@ impl BlazeProbeChecker {
             if !staged {
                 continue;
             }
-            let atoms = with alloc = alloc {
+            let atoms = {
                 let mut atoms = crate::guarded::Scratch::with_capacity(u.cfg.len() + u.features.len());
                 atoms.extend_from_slice(u.cfg);
                 for &f in u.features {
@@ -262,7 +262,7 @@ impl BlazeProbeChecker {
 
     fn check_print<'a>(&self, p: &PrintProbe<'_>, alloc: Alloc<'a>) -> ProbeAnswer<'a> {
         if let PrintKind::Other("target-features") = p.what {
-            return match (with alloc = alloc { blaze_build_script::probe::target_features(p.target) }) {
+            return match ({ blaze_build_script::probe::target_features(p.target) }) {
                 Some(text) => ProbeAnswer::Printed(text),
                 None => ProbeAnswer::Unknown(Cause::Target),
             };
@@ -946,7 +946,7 @@ fn checked<'a>(
     reads: &[std::string::String],
     alloc: Alloc<'a>,
 ) -> ProbeAnswer<'a> {
-    let sorted = with alloc = alloc {
+    let sorted = {
         let mut names = crate::guarded::Scratch::with_capacity(reads.len());
         for name in reads {
             names.push(name.as_str());

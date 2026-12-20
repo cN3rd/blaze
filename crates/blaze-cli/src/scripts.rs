@@ -184,7 +184,7 @@ pub(crate) fn subject(graph: &UnitGraph<'_>, script: UnitId, side: Side, alloc: 
         return None;
     }
     let serves = graph.units.get(script_unit::served(graph, script)?.index())?;
-    with alloc = alloc {
+    {
         let mut features = crate::guarded::Scratch::with_capacity(serves.features.len());
         features.extend_from_iter(serves.features.iter().map(|f| f.as_str()));
         Some(blaze_world::script_subject(serves.name.as_str(), serves.version.as_str(), side, features.as_slice(), alloc))
@@ -409,7 +409,7 @@ pub(crate) fn parts(keys: impl Iterator<Item = (ContentId, ContentId, RanAs)>, s
 /// The cfg `cfg` (a world row's, sorted, each once) as the atoms a script's environment is made
 /// from, in `alloc`, in the same order.
 pub(crate) fn side_atoms<'a>(cfg: &[(&str, Option<&str>)], alloc: Alloc<'a>) -> crate::guarded::Scratch<'a, CfgAtom<'a>> {
-    with alloc = alloc {
+    {
         let mut atoms = crate::guarded::Scratch::with_capacity(cfg.len());
         for (name, value) in cfg.iter() {
             atoms.push(match value {
@@ -1910,7 +1910,7 @@ fn open_native_run(
             ) {
                 Ok(v) => v,
                 Err(error) => {
-                    let msg = with alloc = scratch_alloc { error.format_message() };
+                    let msg = { let alloc = scratch_alloc; error.format_message() };
                     return Err(ProbeSetupError::from_str(ProbeErrorKind::NativeRunOpen, msg.as_str(), shared));
                 }
             };
@@ -3080,11 +3080,11 @@ pub(crate) fn admit_reads_with_probes<'a>(
     });
     match checkout_prefix {
         Some("") => reads::collect_reads(tree_reads, plant, status, cells).map_err(AdmitError::Unkept),
-        Some(prefix) => with alloc = alloc {
+        Some(prefix) => {
             let mut rebased = crate::guarded::Scratch::new();
             for (subject, digest) in tree_reads {
                 let text = rebase_read_subject(prefix, subject).unwrap_or_else(|| {
-                    with alloc = alloc {
+                    {
                         crate::guarded::guard(blaze_own::cap::String::from_str(subject), alloc)
                     }
                 });
@@ -3213,7 +3213,7 @@ mod shared_command_probes_dst {
         let mut first_dep_hex: Option<crate::native_module_compile::Hex64> = None;
 
         let test_alloc = env.heap.alloc();
-        let snapshot = |text: &str| with alloc = test_alloc {
+        let snapshot = |text: &str| { let alloc = test_alloc;
             crate::guarded::guard(blaze_own::cap::String::from_str(text), test_alloc)
         };
         let test_shared = env.heap.shared();

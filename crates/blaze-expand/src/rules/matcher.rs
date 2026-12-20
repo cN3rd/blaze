@@ -622,7 +622,7 @@ pub(crate) fn match_<'f>(
     res: &mut Match<'f>,
     track: Option<&mut Tracker>,
 ) -> Result<Outcome, Bound> {
-    with alloc = res.bindings.1 {
+    { let alloc = res.bindings.1;
         let outcome = match_loop(engine, arm, view, a, res, track)?;
         let bindings = &res.bindings.0;
         let mut total = 0;

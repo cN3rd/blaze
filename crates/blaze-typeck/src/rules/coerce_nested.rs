@@ -46,7 +46,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         remaining -= n;
         for i in 0..n {
-            with alloc = self.alloc { work.try_push(self.ty.list_get(lb, i)) }.map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; work.try_push(self.ty.list_get(lb, i)) }).map_err(|r| table_alloc(r.why))?;
         }
         while let Some(t) = work.pop() {
             let view = self.view(t);
@@ -60,14 +60,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 remaining -= n;
                 for i in 0..n {
-                    with alloc = self.alloc { work.try_push(self.ty.list_get(args, i)) }.map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; work.try_push(self.ty.list_get(args, i)) }).map_err(|r| table_alloc(r.why))?;
                 }
             } else if let TyView::Ref(_, pointee) | TyView::Ptr(_, pointee) = view {
                 if remaining == 0 {
                     return Ok(true);
                 }
                 remaining -= 1;
-                with alloc = self.alloc { work.try_push(pointee) }.map_err(|r| table_alloc(r.why))?;
+                ({ let alloc = self.alloc; work.try_push(pointee) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         Ok(false)

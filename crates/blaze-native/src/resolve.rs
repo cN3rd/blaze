@@ -178,7 +178,7 @@ pub fn mangle<'a>(platform: Platform, name: &str, alloc: Alloc<'a>) -> Result<Ve
             Platform::LinuxArm64 | Platform::LinuxX86_64 => (b"", name.as_bytes()),
         },
     };
-    with alloc = alloc {
+    {
         let len = prefix.len().checked_add(rest.len()).ok_or(ResolveError::Overflow { what: "mangled symbol length" })?;
         let out = Vec::try_with_capacity(len).map_err(ResolveError::Alloc)?;
         let mut out = LinearGuard::new(out, |v| v.drop_with(alloc));
@@ -203,7 +203,7 @@ pub fn plan<'a>(
             return Err(ResolveError::Library { name: library.library().name, resolved_for: library.platform() });
         }
     }
-    let libraries = with alloc = alloc { Vec::try_from_slice(wanted.libraries) }.map_err(ResolveError::Alloc)?;
+    let libraries = { Vec::try_from_slice(wanted.libraries) }.map_err(ResolveError::Alloc)?;
 
     // Only the plan escapes. Keep the worklist and the unpulled objects under
     // guards for every refusal as well as the successful handoff.
@@ -230,7 +230,7 @@ pub fn plan<'a>(
         queue: &mut queue,
         plan: &mut plan,
     };
-    with alloc = alloc { resolver.resolve(wanted) }?;
+    ({ resolver.resolve(wanted) })?;
     Ok(LinearGuard::dismiss(plan))
 }
 

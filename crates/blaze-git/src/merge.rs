@@ -229,7 +229,7 @@ pub fn find_merge_bases<'a, S: ObjectStore<'a> + ?Sized>(
     limits: MergeLimits,
     alloc: Alloc<'a>,
 ) -> Result<Scratch<'a, Oid>, GitError> {
-    with alloc = alloc { find_merge_bases_in(store, graph, ours, theirs, limits) }
+    { find_merge_bases_in(store, graph, ours, theirs, limits) }
 }
 
 pub(crate) fn find_merge_bases_in<'a, S: ObjectStore<'a> + ?Sized>(
@@ -574,7 +574,7 @@ pub fn merge_blobs_planted<'a, P: Planted<GitEnginePlant>>(
     alloc: Alloc<'a>,
     plant: P,
 ) -> BlobMerge<'a> {
-    with alloc = alloc { merge_blobs_in(base, ours, theirs, opts, plant) }
+    { merge_blobs_in(base, ours, theirs, opts, plant) }
 }
 
 fn merge_blobs_in<'a>(
@@ -903,7 +903,7 @@ pub fn merge_trees_planted<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEngine
     let mut stats = MergeStats::default();
     let mut remaining = 256usize << 20;
 
-    let merged = with alloc = alloc {
+    let merged = {
         merge_tree_rec(
             store,
             base,
@@ -1293,7 +1293,7 @@ pub fn merge_commits_planted<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEngi
     alloc: Alloc<'a>,
     plant: P,
 ) -> Result<MergeResult<'a>, GitError> {
-    with alloc = alloc { merge_commits_in(store, graph, ours, theirs, opts, plant) }
+    { merge_commits_in(store, graph, ours, theirs, opts, plant) }
 }
 
 fn merge_commits_in<'a, S: ObjectStore<'a> + ?Sized>(

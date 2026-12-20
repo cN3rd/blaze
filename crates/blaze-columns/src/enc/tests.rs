@@ -99,7 +99,7 @@ fn policies() -> Vec<IntPolicy> {
 
 fn encode(values: &[u64], policy: IntPolicy) -> Result<Bytes, Broke> {
     let mut out = buffer();
-    with alloc = global() { encode_ints(values, policy, &mut *out) }
+    ({ let alloc = global(); encode_ints(values, policy, &mut *out) })
         .map_err(|e| oracle(format!("encode under {policy:?} was refused: {e}")))?;
     Ok(out)
 }
@@ -109,7 +109,7 @@ fn encode(values: &[u64], policy: IntPolicy) -> Result<Bytes, Broke> {
 fn check_ints(values: &[u64], policy: IntPolicy) -> Result<(), Broke> {
     let bytes = encode(values, policy)?;
     let mut public = buffer();
-    with alloc = global() { encode_ints(values, policy, &mut public) }
+    ({ let alloc = global(); encode_ints(values, policy, &mut public) })
         .map_err(|e| oracle(format!("public encode under {policy:?} was refused: {e}")))?;
     if public.as_slice() != bytes.as_slice() {
         return Err(oracle(format!("deterministic: two encodes of one column under {policy:?} differ")));
@@ -207,7 +207,7 @@ fn zero_width_ids_have_at_most_one_distinct_value() {
     let mut bytes = buffer();
     for n in [0, 3] {
         bytes.clear();
-        with alloc = global() { encode_ids::<0>(&[[]; 3][..n], &mut bytes) }.unwrap();
+        ({ let alloc = global(); encode_ids::<0>(&[[]; 3][..n], &mut bytes) }).unwrap();
         let view = IdView::<0>::open(&bytes).unwrap();
         assert_eq!(view.len(), n);
         assert_eq!(view.table().len(), n.min(1));
@@ -337,7 +337,7 @@ fn draw_strs(tape: &Tape) -> Vec<Vec<u8>> {
 fn check_strs(strs: &[Vec<u8>], policy: StrPolicy) -> Result<(), Broke> {
     let refs: Vec<&[u8]> = strs.iter().map(Vec::as_slice).collect();
     let mut bytes = buffer();
-    with alloc = global() { encode_strs(&refs, policy, &mut bytes) }.map_err(|e| oracle(format!("encode under {policy:?} was refused: {e}")))?;
+    ({ let alloc = global(); encode_strs(&refs, policy, &mut bytes) }).map_err(|e| oracle(format!("encode under {policy:?} was refused: {e}")))?;
     let view = StrView::open(&bytes).map_err(|e| oracle(format!("round trip under {policy:?}: open refused: {e}")))?;
     if view.len() != strs.len() {
         return Err(oracle(format!("round trip under {policy:?}: {} strings, not {}", view.len(), strs.len())));
@@ -410,7 +410,7 @@ fn draw_ids(tape: &Tape) -> Vec<[u8; 4]> {
 
 fn check_ids(rows: &[[u8; 4]]) -> Result<(), Broke> {
     let mut bytes = buffer();
-    with alloc = global() { encode_ids(rows, &mut bytes) }.map_err(|e| oracle(format!("encode refused: {e}")))?;
+    ({ let alloc = global(); encode_ids(rows, &mut bytes) }).map_err(|e| oracle(format!("encode refused: {e}")))?;
     let view = IdView::<4>::open(&bytes).map_err(|e| oracle(format!("id round trip: open refused: {e}")))?;
     if view.len() != rows.len() {
         return Err(oracle(format!("id round trip: {} ids, not {}", view.len(), rows.len())));
@@ -440,17 +440,17 @@ fn corrupt_bytes_are_refused_or_read_in_bounds() {
         let mut bytes = if tape.coin("from a column") {
             let mut bytes = buffer();
             if tape.coin("ids") {
-                with alloc = global() { encode_ids(&draw_ids(tape), &mut bytes) }.map_err(|e| oracle(format!("encode refused: {e}")))?;
+                ({ let alloc = global(); encode_ids(&draw_ids(tape), &mut bytes) }).map_err(|e| oracle(format!("encode refused: {e}")))?;
             } else if tape.coin("strings") {
                 let strs = draw_strs(tape);
                 let refs: Vec<&[u8]> = strs.iter().map(Vec::as_slice).collect();
                 let scheme = *tape.one_of(&StrScheme::ALL, "scheme");
-                with alloc = global() { encode_strs(&refs, StrPolicy { only: Some(scheme), ..StrPolicy::RECORD }, &mut bytes) }
+                ({ let alloc = global(); encode_strs(&refs, StrPolicy { only: Some(scheme), ..StrPolicy::RECORD }, &mut bytes) })
                     .map_err(|e| oracle(format!("encode refused: {e}")))?;
             } else {
                 let values = draw_values(tape);
                 let policy = *tape.one_of(&policies(), "policy");
-                with alloc = global() { encode_ints(&values, policy, &mut bytes) }.map_err(|e| oracle(format!("encode refused: {e}")))?;
+                ({ let alloc = global(); encode_ints(&values, policy, &mut bytes) }).map_err(|e| oracle(format!("encode refused: {e}")))?;
             }
             bytes.as_slice().to_vec()
         } else {

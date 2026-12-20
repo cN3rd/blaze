@@ -293,11 +293,11 @@ mod tests {
         snapshot(
             rows.capacity(),
             rows,
-            |out, count| with alloc = alloc {
+            |out, count| {
                 out.try_reserve(count)?;
                 Ok(out.capacity())
             },
-            |out, row| with alloc = alloc { out.push(row) },
+            |out, row| { out.push(row) },
         )
     }
 
@@ -314,7 +314,7 @@ mod tests {
         };
         drop(first);
         let third = register(on, 3, 0, None, None, None);
-        with alloc = heap().alloc() {
+        { let alloc = heap().alloc();
             let mut rows = Vec::new();
             sample(&mut rows)?;
             assert!(rows.iter().any(|r| r.on == on && r.span == 2 && r.holder == Some(mark)));
@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn live_stamps_follow_handoffs_and_forgotten_waits_retire_with_lock() -> Result<(), AllocFailure> {
         let on = lock("graph.live", Mode::Lock, 1);
-        with alloc = heap().alloc() {
+        { let alloc = heap().alloc();
             let mut rows = Vec::new();
             {
                 let meta = crate::Meta::new("graph.live", false);

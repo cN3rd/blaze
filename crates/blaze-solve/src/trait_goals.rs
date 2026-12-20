@@ -170,7 +170,7 @@ fn direct_self_match<T: Tys>(tys: &T, scratch: &mut crate::fold::Scratch<'_>, se
     let (alloc, stack, seen) = scratch.prematch_buffers();
     stack.clear();
     seen.clear();
-    with alloc = alloc { stack.try_push((self_ty, clause_self)).map_err(|e| SolveError::Allocation(e.why))?; }
+    { stack.try_push((self_ty, clause_self)).map_err(|e| SolveError::Allocation(e.why))?; }
     let mut fuel = crate::fold::MAX_WALK;
     while let Some((a, b)) = stack.pop() {
         let (TyKind::Alias(_, k1, d1, l1), TyKind::Alias(_, k2, d2, l2)) = (tys.kind(a), tys.kind(b)) else {
@@ -186,7 +186,7 @@ fn direct_self_match<T: Tys>(tys: &T, scratch: &mut crate::fold::Scratch<'_>, se
             // Shared aliases can double the number of paths at every level.
             // Schedule each nontrivial pair once, independent of fanout.
             if next_a != next_b && seen.insert((next_a, next_b))? {
-                with alloc = alloc { stack.try_push((next_a, next_b)).map_err(|e| SolveError::Allocation(e.why))?; }
+                { stack.try_push((next_a, next_b)).map_err(|e| SolveError::Allocation(e.why))?; }
             }
         }
     }
@@ -434,7 +434,7 @@ fn step_impl<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, impl_: Def) -> Result<
     // any depth fails the relation below anyway.
     if !cx.scratch.off.prematch {
         let (alloc, work, _) = cx.scratch.prematch_buffers();
-        let matched = with alloc = alloc {
+        let matched = {
             crate::prefilter::header_may_match(&*cx.tys, gargs, h.portable, h.args, work)?
         };
         if !matched {
@@ -578,7 +578,7 @@ fn object_candidate_cannot_hide_a_competing_impl() -> Result<(), Stop> {
     let mut m = Merger { resps: &mut resps, vars: 0, bail: None };
     let mut rows = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
     for source in [Source::Builtin(BuiltinSource::Object), Source::Impl(Def(1))] {
-        with alloc = alloc { rows.0.push(Done { cand: Cand::new(source, crate::assembly::Rule::Certain(Certainty::Yes)), resp }); }
+        { rows.0.push(Done { cand: Cand::new(source, crate::assembly::Rule::Certain(Certainty::Yes)), resp }); }
     }
     let Some((answer, via)) = merge(&mut m, TypingMode::Analysis, &State::NEW, &mut rows.0, &mut |_, _| Ok(false))? else {
         panic!("expected a merged answer");

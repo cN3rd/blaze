@@ -707,8 +707,8 @@ fn load_export_pgo<'m, D: blaze_core::Driver>(
     let pgo_ptr_key = crate::pgo_store::pgo_ptr_key(build_shape);
     let existing = match crate::pgo_store::load_pgo(lent, &pgo_ptr_key) {
         Ok(Some((pgo_rec_key, pgo_bytes))) => {
-            with alloc = heap.alloc() { dep_typed_program.push(pgo_ptr_key); }
-            with alloc = heap.alloc() { dep_typed_program.push(pgo_rec_key); }
+            { let alloc = heap.alloc(); dep_typed_program.push(pgo_ptr_key); }
+            { let alloc = heap.alloc(); dep_typed_program.push(pgo_rec_key); }
             Some(pgo_bytes)
         }
         Ok(None) => None,
@@ -1220,9 +1220,9 @@ fn export_program_core<'f>(
     let scratch = Scratch::new_in(heap.alloc());
     let row_scratch = Frame::with_reserve(WALK_ROW_SCRATCH_FRAME, bstd::mem::Tag::Other)
         .map_err(|_| box_err(ExportCliError::Frame, heap))?;
-    let outcomes = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
-    let mut dep_typed_program = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
-    let dep_typed_toolchain = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
+    let outcomes = { let alloc = heap.alloc(); crate::guarded::Scratch::new() };
+    let mut dep_typed_program = { let alloc = heap.alloc(); crate::guarded::Scratch::new() };
+    let dep_typed_toolchain = { let alloc = heap.alloc(); crate::guarded::Scratch::new() };
     let persisted_pgo = load_export_pgo(lent, build_shape, prefetched_ext_pgo.as_deref(), &mut dep_typed_program, heap)?;
     drop(prefetched_ext_pgo);
     let closed_crates_digest = crate::test_cache::closed_crates_digest_of_list(&builder, list, &ids, &standing.tools, heap.alloc());
@@ -1296,7 +1296,7 @@ fn export_program_core<'f>(
     }
     let sync_typed_export = crate::engine_body_record::SyncTypedFrom { records: standing.records(), ids: ids.lookup() };
     let dep_air_pool = DepBodyIrPool::new_in(heap.shared());
-    let row_lir_keys = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
+    let row_lir_keys = { let alloc = heap.alloc(); crate::guarded::Scratch::new() };
     let pending_typed_batches: Vec<crate::engine_body_record::WorkerTypedBatch, SharedAlloc<'static>> =
         Vec::new_in(heap.shared());
     let pending_body_ir_puts: Vec<DepBodyIrRecord, SharedAlloc<'static>> =
@@ -1589,8 +1589,8 @@ fn export_program_core<'f>(
     drop(walk);
     let has_late_tls = !assembled.late_tls_program_roots.is_empty() || !assembled.late_tls_toolchain_roots.is_empty();
     if has_late_tls {
-        with alloc = heap.alloc() { dep_typed_program.extend_from_slice(assembled.late_tls_program_roots.as_slice()); }
-        with alloc = heap.alloc() { dep_typed_toolchain.extend_from_slice(assembled.late_tls_toolchain_roots.as_slice()); }
+        { let alloc = heap.alloc(); dep_typed_program.extend_from_slice(assembled.late_tls_program_roots.as_slice()); }
+        { let alloc = heap.alloc(); dep_typed_toolchain.extend_from_slice(assembled.late_tls_toolchain_roots.as_slice()); }
     }
 
     let lto_hot = lto_phase.lto_hot_symbols.len();
@@ -1942,7 +1942,7 @@ fn print_summary(
             summary.output, summary.exported.len, summary.exported.functions
         ),
     );
-    with alloc = alloc {
+    {
         if summary.stubs > 0 {
             format_into(&mut summary_line.0, format_args!(", {} stubs", summary.stubs));
         }

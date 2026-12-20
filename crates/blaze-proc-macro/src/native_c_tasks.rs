@@ -343,7 +343,7 @@ pub fn run_tasks<'a, 'b>(
     let tree = match tree_requests.is_empty() {
         true => GuardedVec::new_in(alloc),
         false => {
-            let keyed = with alloc = alloc {
+            let keyed = {
                 let mut keyed = Scratch::with_capacity(sources.len());
                 keyed.extend_from_iter(sources.iter().filter(|laid| laid.guest != roots.out).map(|laid| (laid.guest, laid.digest)));
                 keyed
@@ -357,7 +357,7 @@ pub fn run_tasks<'a, 'b>(
     };
     let planned_count = planned;
     let planned = index(planned)?;
-    let texts = with alloc = alloc {
+    let texts = {
         let mut texts = Scratch::new();
         texts.extend_from_iter(outputs.c_requests());
         texts
@@ -368,7 +368,7 @@ pub fn run_tasks<'a, 'b>(
     let today = GuestToday { laid: sources, facts: &facts };
     let state_today = |state: u32| c_tasks::StateToday { outputs, state, rest: &today };
     let area_ro = FileArea { folder: setting.area };
-    let (looked, jobs) = with alloc = alloc {
+    let (looked, jobs) = {
         let mut looked = Scratch::with_capacity(units.len());
         let mut jobs = Scratch::new();
         for (at, unit) in units.iter().enumerate() {
@@ -386,7 +386,7 @@ pub fn run_tasks<'a, 'b>(
 
     // Lay each state a miss saw; each state's roots are `sources` with the script's `OUT_DIR`
     // at its state's folder.
-    let (wanted, folders) = with alloc = alloc {
+    let (wanted, folders) = {
         let mut wanted = Scratch::with_capacity(states);
         wanted.resize(states, false);
         for job in jobs.iter() {
@@ -413,7 +413,7 @@ pub fn run_tasks<'a, 'b>(
         }
         (wanted, folders)
     };
-    let state_roots = with alloc = alloc {
+    let state_roots = {
         let mut state_roots = Scratch::with_capacity(states);
         for (state, (folder, &wanted)) in (0..outputs.c_state_count()).zip(folders.iter().zip(wanted.iter())) {
             let mut laid = Scratch::new();
@@ -433,7 +433,7 @@ pub fn run_tasks<'a, 'b>(
         }
         state_roots
     };
-    let by_state = with alloc = alloc {
+    let by_state = {
         let mut by_state = Scratch::with_capacity(states);
         by_state.extend_from_iter(state_roots.iter().map(|laid| laid.as_slice()));
         by_state
@@ -442,8 +442,8 @@ pub fn run_tasks<'a, 'b>(
     // Replay every successful discovery between snapshots. Even a source-only
     // depfile can depend on a negative __has_include probe in a mutable root.
     let mut answers = compile_all(setting, &by_state, roots, &jobs).map_err(|words| no_worker(&words))?;
-    let mut replay = with alloc = alloc { Scratch::new() };
-    let mut snapshots = with alloc = alloc { Scratch::new() };
+    let mut replay = { Scratch::new() };
+    let mut snapshots = { Scratch::new() };
     {
         let discovery = DiskFacts::new(setting.fs_root, alloc);
         let before = GuestToday { laid: sources, facts: &discovery };
@@ -452,7 +452,7 @@ pub fn run_tasks<'a, 'b>(
             let Answer::Made { reads, .. } = decode(&answer.0) else { continue };
             let unit = units.get(job.unit).ok_or_else(|| no_worker("missing discovery unit"))?;
             let snapshot = compile_inputs(&roots, &unit.searched, reads.as_bytes(), &before).map_err(|words| no_worker(&words))?;
-            with alloc = alloc {
+            {
                 replay.push(*job);
                 snapshots.push((index, snapshot));
             }
@@ -480,14 +480,14 @@ pub fn run_tasks<'a, 'b>(
     // Record them in plan order; the first failure, in plan order, is the error.
     let archive_count = u32::try_from(archives.len()).map_err(|_| no_worker("too many C archives"))?;
     let mut report = Report { requests: counts.requests, planned: planned_count, assumed: counts.assumed, archives: archive_count, ..Report::default() };
-    let mut objects = with alloc = alloc { Scratch::with_capacity(units.len()) };
+    let mut objects = { Scratch::with_capacity(units.len()) };
     let mut first: Option<TasksError<'a, 'b>> = None;
     let mut answer_at = 0usize;
     for (at, unit) in units.iter().enumerate() {
         let (pre, free_slot) = match *looked.get(at).ok_or_else(|| no_worker("missing C lookup result"))? {
             Looked::Hit(file) => {
                 report.found += 1;
-                with alloc = alloc { objects.push(file.file()); }
+                { objects.push(file.file()); }
                 continue;
             }
             Looked::Miss { pre, free_slot } => (pre, free_slot),
@@ -495,10 +495,10 @@ pub fn run_tasks<'a, 'b>(
         let answer = answers.0.get(answer_at).and_then(|it| it.as_ref());
         answer_at += 1;
         let text = *texts.get(index(unit.request)?).ok_or_else(|| no_worker("a planned compile has no recorded request"))?;
-        let command = || with alloc = alloc { c_tasks_tree::command(text) };
+        let command = || { c_tasks_tree::command(text) };
         let Some(answer) = answer else {
             // Not run: a failure stopped new compiles first.
-            with alloc = alloc { objects.push(FileRef { sha256: [0; 32], len: 0 }); }
+            { objects.push(FileRef { sha256: [0; 32], len: 0 }); }
             continue;
         };
         match decode(&answer.0) {
@@ -507,11 +507,11 @@ pub fn run_tasks<'a, 'b>(
                 let current = c_tasks::StateToday { outputs, state: unit.state, rest: &now };
                 c_tasks::admit(package, unit, pre, free_slot, object, paths, &roots, &current, store, alloc).map_err(TasksError::Task)?;
                 report.compiled += 1;
-                with alloc = alloc { objects.push(object); }
+                { objects.push(object); }
             }
             Answer::Failed { status, first_lines } => {
                 report.failed += 1;
-                with alloc = alloc { objects.push(FileRef { sha256: [0; 32], len: 0 }); }
+                { objects.push(FileRef { sha256: [0; 32], len: 0 }); }
                 if first.is_none() {
                     let first_lines = GuardedString::from_str_in(first_lines, alloc);
                     first = Some(match at >= planned {
@@ -522,7 +522,7 @@ pub fn run_tasks<'a, 'b>(
             }
             Answer::Refused { words } => {
                 report.failed += 1;
-                with alloc = alloc { objects.push(FileRef { sha256: [0; 32], len: 0 }); }
+                { objects.push(FileRef { sha256: [0; 32], len: 0 }); }
                 if first.is_none() {
                     first = Some(TasksError::Refused {
                         package,
@@ -655,7 +655,7 @@ fn decode(bytes: &[u8]) -> Answer<'_> {
 /// `Err` when a worker could not start.
 fn empty_worker_answers(count: usize, shared: blaze_own::SharedAlloc<'static>) -> SharedGuarded<'static, CapVec<Option<Bytes>>> {
     let alloc = shared.local();
-    with alloc = alloc {
+    {
         let mut answers = shared_guard(CapVec::with_capacity(count.min(c_tasks::MOST_REQUESTS)), shared);
         for _ in 0..count {
             answers.0.push(None);
@@ -767,7 +767,7 @@ fn worker<'b>(
             deadline: setting.deadline,
         };
         let mut bytes = shared_guard(CapVec::new(), shared);
-        with alloc = shared_alloc {
+        { let alloc = shared_alloc;
             match c_tasks::read(job.request, job.state, job.text, &roots, frame_alloc) {
                 Ok(Request::Object(unit)) => match clang.compile(&unit, frame_alloc) {
                     Ok(Compiled::Made { object, reads }) => encode_made(object, reads.iter().map(|read| read.as_str()), &mut bytes.0),
@@ -836,7 +836,7 @@ pub fn tree_tools<'a>(package: &str, host: &'static str, shelf: &str, bump: blaz
     let words = |text: std::string::String| GuardedString::from_str_in(&text, alloc);
     let table = host_tools::host_tools(blaze_pins::CLANG_JSON, host, alloc).map_err(|e| words(format!("the host tools' table: {e}")))?;
     let tools = host_tools::granted(&table, package, alloc);
-    let mut keys = with alloc = alloc { Scratch::new() };
+    let mut keys = { Scratch::new() };
     for tool in tools.iter() {
         for (at, program) in tool.programs_in(shelf, alloc).into_iter().enumerate() {
             let program = program.as_str();
@@ -849,7 +849,7 @@ pub fn tree_tools<'a>(package: &str, host: &'static str, shelf: &str, bump: blaz
                 0 => bump.alloc_str(tool.name),
                 _ => bump.alloc_str(&format!("{}+{program}", tool.name)),
             };
-            with alloc = alloc {
+            {
                 keys.push(HostToolKey::of(tool, name, blaze_sha256::digest(&bytes)));
             }
         }
@@ -1027,7 +1027,7 @@ fn push_unique<'a>(
     alloc: Alloc<'a>,
 ) {
     if !host.is_empty() && !out.iter().any(|(seen, _)| seen.0.as_str() == host) {
-        with alloc = alloc {
+        {
             out.push((guard(CapString::from_str(host), alloc), digest));
         }
     }
@@ -1142,11 +1142,11 @@ impl TreeRunner for ShelfTree<'_> {
 
         // 1. The tree's folder made anew, the state laid as its `out`, its own `tmp`.
         let named = blaze_hex::encode_in(&key.0, alloc);
-        let folder = with alloc = alloc { joined(&[setting.work, "/trees/", named.as_str()]) };
+        let folder = { joined(&[setting.work, "/trees/", named.as_str()]) };
         let folder = folder.0.as_str();
-        let out = with alloc = alloc { joined(&[folder, "/out"]) };
+        let out = { joined(&[folder, "/out"]) };
         let out = out.0.as_str();
-        let tmp = with alloc = alloc { joined(&[folder, "/tmp"]) };
+        let tmp = { joined(&[folder, "/tmp"]) };
         let tmp = tmp.0.as_str();
         match std::fs::remove_dir_all(folder) {
             Ok(()) => {}
@@ -1158,12 +1158,12 @@ impl TreeRunner for ShelfTree<'_> {
         }
         let mut laid = c_tasks::laid_state(outputs, job.state, alloc).map_err(|why| fail(&["its OUT_DIR state: ", &why.to_string()]))?;
         laid.sort_unstable_by(|a, b| a.0.cmp(b.0));
-        with alloc = alloc {
+        {
             lay_tree(&laid, out).map_err(|words| Refused { words: GuardedString::from_str_in(words.0.as_str(), alloc) })?;
         }
 
         // 2. Each guest folder and its host folder, the longest guest first.
-        let (pairs, shown) = with alloc = alloc {
+        let (pairs, shown) = {
             let mut pairs = Scratch::new();
             pairs.push((self.roots.out, out));
             for laid in self.sources.iter().filter(|laid| laid.guest != self.roots.out) {
@@ -1201,11 +1201,11 @@ impl TreeRunner for ShelfTree<'_> {
         let runs_out_dir = host_tools::runs_out_dir(self.tools.tools);
         let needs_linker = runs_out_dir || setting.sysroot == Sysroot::LinuxHost;
         let linker: &[&str] = if needs_linker { &["bin/ld64.lld", "bin/ld.lld", "bin/lld"] } else { &[] };
-        let mut held = with alloc = alloc { Scratch::new() };
+        let mut held = { Scratch::new() };
         for name in ["bin/clang-23", "bin/clang", "bin/clang++", "bin/llvm-ar"].iter().chain(linker) {
-            let path = with alloc = alloc { joined(&[shelf, "/", name]) };
+            let path = { joined(&[shelf, "/", name]) };
             if Path::new(path.0.as_str()).exists() {
-                with alloc = alloc { held.push(path); }
+                { held.push(path); }
             }
         }
         // Stage a Linux Clang config file (`clang.cfg`, plus optional `ld.lld` symlink) at a
@@ -1224,10 +1224,10 @@ impl TreeRunner for ShelfTree<'_> {
             let work_hex = blaze_hex::encode_in(&work_digest, alloc);
             let work_tag = work_hex.as_str().get(..12).unwrap_or(work_hex.as_str());
             let short = named.as_str().get(..16).unwrap_or(named.as_str());
-            let tag = with alloc = alloc { joined(&["blaze-tree-cfg-", work_tag, "-", short]) };
+            let tag = { joined(&["blaze-tree-cfg-", work_tag, "-", short]) };
             let (base, rel) = crate::native_unit::create_private_cfg_dir(tag.0.as_str(), alloc)
                 .map_err(|why| fail(&[tag.0.as_str(), ": ", why.0.as_str()]))?;
-            let dir = with alloc = alloc { joined(&[base.0.as_str(), "/", rel.0.as_str()]) };
+            let dir = { joined(&[base.0.as_str(), "/", rel.0.as_str()]) };
             external_cfg_guard.push_external_dir(base.0.as_str(), rel.0.as_str());
             Some(dir)
         } else {
@@ -1236,19 +1236,19 @@ impl TreeRunner for ShelfTree<'_> {
         let external_cfg_dir = external_cfg_dir.as_ref().map(|dir| dir.0.as_str());
         let linux_cfg_stage_dir = external_cfg_dir.unwrap_or(folder);
         let ld_lld_path = if setting.sysroot == Sysroot::LinuxHost {
-            let shelf_ld = with alloc = alloc { joined(&[shelf, "/bin/ld.lld"]) };
+            let shelf_ld = { joined(&[shelf, "/bin/ld.lld"]) };
             if Path::new(shelf_ld.0.as_str()).exists() {
                 Some(shelf_ld)
             } else {
-                let shelf_lld = with alloc = alloc { joined(&[shelf, "/bin/lld"]) };
-                let staged_ld = with alloc = alloc { joined(&[linux_cfg_stage_dir, "/ld.lld"]) };
+                let shelf_lld = { joined(&[shelf, "/bin/lld"]) };
+                let staged_ld = { joined(&[linux_cfg_stage_dir, "/ld.lld"]) };
                 #[cfg(unix)]
                 symlink(shelf_lld.0.as_str(), staged_ld.0.as_str())
                     .map_err(|e| fail(&[staged_ld.0.as_str(), ": could not link ld.lld to shelf lld: ", &e.to_string()]))?;
                 #[cfg(not(unix))]
                 std::fs::hard_link(shelf_lld.0.as_str(), staged_ld.0.as_str())
                     .map_err(|e| fail(&[staged_ld.0.as_str(), ": could not link ld.lld to shelf lld: ", &e.to_string()]))?;
-                with alloc = alloc { held.push(scratch_text(staged_ld.0.as_str())); }
+                { held.push(scratch_text(staged_ld.0.as_str())); }
                 Some(staged_ld)
             }
         } else {
@@ -1256,7 +1256,7 @@ impl TreeRunner for ShelfTree<'_> {
         };
         let linux_clang_cfg = match setting.sysroot {
             Sysroot::LinuxHost => {
-                let rpath_hosts = with alloc = alloc {
+                let rpath_hosts = {
                     let mut hosts = Scratch::with_capacity(setting.sdk_rpaths.len());
                     hosts.extend_from_iter(setting.sdk_rpaths.iter().map(|rpath| rpath.host));
                     hosts
@@ -1269,7 +1269,7 @@ impl TreeRunner for ShelfTree<'_> {
                     ld_lld: ld_lld_path.as_ref().map(|path| path.0.as_str()),
                     embed_runtime_paths: runs_out_dir,
                 };
-                let cfg_path = with alloc = alloc { joined(&[linux_cfg_stage_dir, "/clang.cfg"]) };
+                let cfg_path = { joined(&[linux_cfg_stage_dir, "/clang.cfg"]) };
                 let clang_major = blaze_build_script::toolchain::clang_major(blaze_pins::CLANG_JSON)
                     .map_err(|e| fail(&["invalid clang pin: ", &format!("{e:?}")]))?;
                 let cfg_text = format_linux_clang_cfg(sdk, link, &shown, Shelf { dir: shelf, clang_major }, alloc);
@@ -1279,7 +1279,7 @@ impl TreeRunner for ShelfTree<'_> {
                 Some(cfg_path)
             }
             Sysroot::Pinned { sha256 } => {
-                let cfg_path = with alloc = alloc { joined(&[linux_cfg_stage_dir, "/clang.cfg"]) };
+                let cfg_path = { joined(&[linux_cfg_stage_dir, "/clang.cfg"]) };
                 let clang_major = blaze_build_script::toolchain::clang_major(blaze_pins::CLANG_JSON)
                     .map_err(|e| fail(&["invalid clang pin: ", &format!("{e:?}")]))?;
                 let pin = blaze_build_script::toolchain::cross_sysroot_pin(blaze_pins::CLANG_JSON, setting.target)
@@ -1291,7 +1291,7 @@ impl TreeRunner for ShelfTree<'_> {
                     sha256,
                     |path| crate::native_setting::probe_pinned_sysroot_sha256(path, pin.marker, alloc),
                 )
-                .map_err(|err| with alloc = alloc { refused(alloc, &[err.format_message().as_str()]) })?;
+                .map_err(|err| { refused(alloc, &[err.format_message().as_str()]) })?;
                 let cfg_text = format_pinned_cross_clang_cfg(&verified, &shown, Shelf { dir: shelf, clang_major }, alloc);
                 write_tree_file(cfg_path.0.as_str(), cfg_text.as_bytes(), |_| {
                     fail(&[cfg_path.0.as_str(), ": could not write process-tree pinned cross clang config"])
@@ -1302,27 +1302,27 @@ impl TreeRunner for ShelfTree<'_> {
         };
         let mut shown = shown;
         if let Some(ext_dir) = external_cfg_dir {
-            with alloc = alloc { shown.push(("/cfg", ext_dir)); }
+            { shown.push(("/cfg", ext_dir)); }
         }
         for tool in self.tools.tools {
             for program in tool.programs_in(shelf, alloc) {
                 if Path::new(program.as_str()).exists() {
-                    with alloc = alloc { held.push(guard(CapString::from_str(program.as_str()), alloc)); }
+                    { held.push(guard(CapString::from_str(program.as_str()), alloc)); }
                 }
             }
         }
-        let exec = with alloc = alloc {
+        let exec = {
             let mut exec = Scratch::with_capacity(held.len());
             exec.extend_from_iter(held.iter().map(|program| program.0.as_str()));
             exec
         };
-        let read_roots = with alloc = alloc { self.read_roots() };
+        let read_roots = { self.read_roots() };
         let out_only = [out];
         let exec_under: &[&str] = if runs_out_dir { &out_only } else { &[] };
 
         // 4. The roots: each read folder a tree root by its digest, any external whitespace-free
         // `clang.cfg` directory read-only, and the tree's folder the output root (`out` and `tmp`).
-        let (root_list, mounts, output) = with alloc = alloc {
+        let (root_list, mounts, output) = {
             build_tree_mounts(read_roots.as_slice(), external_cfg_dir, folder, key)?
         };
         let folder_dir = subdir_for_abs(setting.fs_root, folder)
@@ -1337,7 +1337,7 @@ impl TreeRunner for ShelfTree<'_> {
         let cx = world.cx(TREE_DEADLINE.saturating_add(Duration::from_secs(60)), bstd::mem::TASK_FRAME).map_err(|e| fail(&["the tree's world stopped: ", &e.to_string()]))?;
         let ends = clock.now().since_start().saturating_add(TREE_DEADLINE);
         let path = host_tools::path_folders(self.tools.tools, alloc);
-        let path_value = with alloc = alloc {
+        let path_value = {
             let mut path_value = guard(CapString::new(), alloc);
             for folder in path.iter() {
                 if !path_value.0.is_empty() {
@@ -1362,7 +1362,7 @@ impl TreeRunner for ShelfTree<'_> {
                         && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")) else {
                         return Err(fail(&["`", first, "` is under no folder a process tree may start a program from"]));
                     };
-                    let host = with alloc = alloc { joined(&[out, "/", relative]) };
+                    let host = { joined(&[out, "/", relative]) };
                     let real = std::fs::canonicalize(host.0.as_str()).map_err(|e| fail(&[first, ": ", &e.to_string()]))?;
                     if !real.starts_with(Path::new(out)) || !real.is_file() {
                         return Err(fail(&["the tree program is not a file under OUT_DIR: ", first]));
@@ -1377,25 +1377,25 @@ impl TreeRunner for ShelfTree<'_> {
                         return Err(fail(&["the host tool `", first, "` has no digest"]));
                     };
                     let path = tool.program_in(shelf, alloc);
-                    (with alloc = alloc { scratch_text(path.as_str()) }, keyed.digest)
+                    ({ scratch_text(path.as_str()) }, keyed.digest)
                 }
             };
-            let held_args = with alloc = alloc {
+            let held_args = {
                 let mut held_args = Scratch::new();
                 for arg in argv {
                     held_args.push(to_host(arg, &pairs));
                 }
                 held_args
             };
-            let args = with alloc = alloc {
+            let args = {
                 let mut args = Scratch::with_capacity(held_args.len());
                 args.extend_from_iter(held_args.iter().map(|arg| arg.0.as_str()));
                 args
             };
-            let cwd = with alloc = alloc { to_host(step.tree.cwd, &pairs) };
+            let cwd = { to_host(step.tree.cwd, &pairs) };
 
             // The environment: the recorded one at host folders, then the run's own.
-            let vars = with alloc = alloc {
+            let vars = {
                 let mut vars = guard(StepVars::new(), alloc);
                 for (name, value) in step.tree.env() {
                     if matches!(name, "MAKEFLAGS" | "MFLAGS" | "CARGO_MAKEFLAGS") && value.contains("jobserver") {
@@ -1441,7 +1441,7 @@ impl TreeRunner for ShelfTree<'_> {
                 vars.0.sort_by(|(left, _), (right, _)| left.0.as_str().cmp(right.0.as_str()));
                 vars
             };
-            let env = with alloc = alloc {
+            let env = {
                 let mut env: Scratch<'_, (&str, &str)> = Scratch::with_capacity(vars.0.len());
                 for (name, value) in vars.0.iter() {
                     let (name, value) = (name.0.as_str(), value.0.as_str());
@@ -1495,8 +1495,8 @@ impl TreeRunner for ShelfTree<'_> {
                 Exit::Exited(code) => TreeExit::Code(code),
                 Exit::Signaled(signal) => TreeExit::Signal(signal),
             };
-            let lines = with alloc = alloc { c_tasks_tree::last_lines(&ran.0.stderr, TREE_LINES) };
-            let last_lines = with alloc = alloc { to_guest(lines.as_str(), &shown) };
+            let lines = { c_tasks_tree::last_lines(&ran.0.stderr, TREE_LINES) };
+            let last_lines = { to_guest(lines.as_str(), &shown) };
             return Ok(TreeRan::Failed { request, exit, last_lines: GuardedString::from_str_in(last_lines.0.as_str(), alloc) });
         }
 
@@ -1667,13 +1667,13 @@ mod tree_spelling_tests {
     fn guest_folders_are_made_host_folders_at_word_starts_only() {
         let alloc = blaze_own::testing::heap().alloc();
         let pairs = [("/package", "/h/pkg"), ("/out", "/h/t/out")];
-        with alloc = alloc {
+        {
             let host = to_host("--prefix=/out -I/package/include /outer a/out /out/lib:/package CC=/out/x", &pairs);
             assert_eq!(host.0.as_str(), "--prefix=/h/t/out -I/h/pkg/include /outer a/out /h/t/out/lib:/h/pkg CC=/h/t/out/x");
             assert_eq!(to_host("/out", &pairs).0.as_str(), "/h/t/out", "a whole word");
             assert_eq!(to_host("x-/out", &pairs).0.as_str(), "x-/out", "CONTROL: a flag starts with '-'");
         }
-        let shown = with alloc = alloc { to_guest("error: /h/t/out/src/a.c:1: no /h/pkg/b.h", &pairs) };
+        let shown = { to_guest("error: /h/t/out/src/a.c:1: no /h/pkg/b.h", &pairs) };
         assert_eq!(shown.0.as_str(), "error: /out/src/a.c:1: no /package/b.h");
     }
 
@@ -1697,7 +1697,7 @@ mod tree_spelling_tests {
         let expected_maps = "-ffile-prefix-map=/h/work/abc-123-0/out=/out -ffile-prefix-map=/h/pkg=/package -Wno-unused-command-line-argument";
 
         // 1. All flag vars initially unset: CFLAGS, CXXFLAGS, CPPFLAGS, ASFLAGS all get the prefix maps.
-        let unset = with alloc = alloc {
+        let unset = {
             let mut vars = guard(StepVars::new(), alloc);
             inject_prefix_map_flags(&mut vars.0, &shown);
             vars
@@ -1709,7 +1709,7 @@ mod tree_spelling_tests {
 
         // 2. CXXFLAGS already set (plus empty CPPFLAGS): preserves existing flags, appends maps,
         //    and still inserts unset siblings cleanly.
-        let preset = with alloc = alloc {
+        let preset = {
             let mut vars = guard(StepVars::new(), alloc);
             vars.0.push((scratch_text("CXXFLAGS"), scratch_text("-O2 -std=c++17")));
             vars.0.push((scratch_text("CPPFLAGS"), scratch_text("")));
@@ -1789,7 +1789,7 @@ mod tree_spelling_tests {
         //    leaving `CFLAGS`/`CXXFLAGS`/`CPPFLAGS`/`LDFLAGS` completely free of host paths.
         let cfg_path = "/h/work/trees/abc/clang.cfg";
 
-        let mixed_vars = with alloc = alloc {
+        let mixed_vars = {
             let mut vars = guard(StepVars::new(), alloc);
             vars.0.push((scratch_text("CFLAGS"), scratch_text("-O2 -Wl,--sysroot=/linker-only")));
             vars.0.push((scratch_text("CXXFLAGS"), scratch_text("--sysroot=/custom")));
@@ -1826,7 +1826,7 @@ mod tree_spelling_tests {
         assert_eq!(leaked_host, None, "generated Makefile must not contain any host folder: {}", generated_makefile.0.as_str());
 
         // Existing `CCC_OVERRIDE_OPTIONS` is preserved after our per-invocation config/rewrites.
-        let preset_override = with alloc = alloc {
+        let preset_override = {
             let mut vars = guard(StepVars::new(), alloc);
             vars.0.push((scratch_text("CCC_OVERRIDE_OPTIONS"), scratch_text("#+-O1")));
             inject_linux_clang_override(&mut vars.0, cfg_path);
@@ -1891,7 +1891,7 @@ mod tree_spelling_tests {
             tools: &tools,
             demand: &[],
         };
-        let read_roots = with alloc = alloc { tree.read_roots() };
+        let read_roots = { tree.read_roots() };
         let hosts: std::vec::Vec<&str> = read_roots.iter().map(|(h, _)| h.0.as_str()).collect();
         assert_eq!(
             hosts,
@@ -1911,7 +1911,7 @@ mod tree_spelling_tests {
 
         // Verify `blaze_roots::Mounts::new` accepts the exact roots/mounts built from `read_roots`,
         // including an external whitespace-free `clang.cfg` directory (Codex #4730283384).
-        let (root_list, mounts, _output) = with alloc = alloc {
+        let (root_list, mounts, _output) = {
             build_tree_mounts(
                 read_roots.as_slice(),
                 Some("/run/user/1000/blaze-tree-cfg-123"),
@@ -1975,7 +1975,7 @@ mod tree_spelling_tests {
             tools: &tools,
             demand: &[],
         };
-        let read_roots = with alloc = alloc { tree.read_roots() };
+        let read_roots = { tree.read_roots() };
         let hosts: std::vec::Vec<&str> = read_roots.iter().map(|(h, _)| h.0.as_str()).collect();
         assert!(hosts.contains(&"/usr/include"), "FHS must grant /usr/include: {hosts:?}");
         assert!(hosts.contains(&"/usr/lib/aarch64-linux-gnu/crt1.o"), "FHS must grant hashed crt1.o: {hosts:?}");
@@ -1994,7 +1994,7 @@ mod tree_spelling_tests {
             "unlisted sibling {libz} must NOT be granted by any read_root: {hosts:?}"
         );
 
-        let (root_list, mounts, _output) = with alloc = alloc {
+        let (root_list, mounts, _output) = {
             build_tree_mounts(read_roots.as_slice(), None, "/h/work/trees/k", ContentId([0; 32]))
                 .required("build_tree_mounts")
         };
@@ -2005,7 +2005,7 @@ mod tree_spelling_tests {
     #[test]
     fn build_tree_mounts_handles_more_than_255_folders_and_enforces_cap() {
         let alloc = blaze_own::testing::heap().alloc();
-        let read_roots = with alloc = alloc {
+        let read_roots = {
             let mut read_roots = Scratch::with_capacity(300);
             for i in 0..300usize {
                 let folder = crate::guarded::format_scratch(alloc, format_args!("/sysroot/dir-{i:04}"));
@@ -2013,7 +2013,7 @@ mod tree_spelling_tests {
             }
             read_roots
         };
-        let (root_list, mounts, output) = with alloc = alloc {
+        let (root_list, mounts, output) = {
             build_tree_mounts(
                 read_roots.as_slice(),
                 Some("/run/user/1000/blaze-cfg"),
@@ -2036,7 +2036,7 @@ mod tree_spelling_tests {
         assert!(rel.as_slice() == b"header.h");
 
         // Negative control: MOST_ROOTS read roots + output (= MOST_ROOTS + 1) must be refused.
-        with alloc = alloc {
+        {
             let mut over = Scratch::with_capacity(blaze_roots::MOST_ROOTS);
             for i in 0..blaze_roots::MOST_ROOTS {
                 let folder = crate::guarded::format_scratch(alloc, format_args!("/r/d{i:05}"));

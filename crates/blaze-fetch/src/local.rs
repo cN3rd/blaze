@@ -313,7 +313,7 @@ mod tests {
     fn git_loose(kind: GitKind, body: &[u8]) -> OwnVec<u8, Alloc<'static>> {
         let header = alloc::format!("{} {}\0", kind.name(), body.len());
         let mut raw = test_bytes(header.as_bytes());
-        with alloc = blaze_own::testing::heap().alloc() { raw.extend_from_slice(body); }
+        { let alloc = blaze_own::testing::heap().alloc(); raw.extend_from_slice(body); }
         git_zlib(raw.as_slice())
     }
 
@@ -528,7 +528,7 @@ mod tests {
     /// Expected: `test local::tests::a_git_db_on_the_machine_is_adopted_only_by_the_locks_commit ... ok`
     #[test]
     fn a_git_db_on_the_machine_is_adopted_only_by_the_locks_commit() {
-        with alloc = blaze_own::testing::heap().alloc() { check_git_adoption(); }
+        { let alloc = blaze_own::testing::heap().alloc(); check_git_adoption(); }
     }
 
     fn check_git_adoption(alloc: Alloc<'static>) {

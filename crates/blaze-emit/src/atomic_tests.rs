@@ -39,7 +39,7 @@ fn function(
 ) -> Func<Global> {
     let mut b = Builder::<Global, Full>::new_in(64, Global);
     let test_alloc = blaze_own::testing::heap().alloc();
-    let sig = with alloc = test_alloc {
+    let sig = { let alloc = test_alloc;
         let mut sig_params = crate::scratch_vec(blaze_own::cap::Vec::with_capacity(params.len()));
         for &ty in params {
             sig_params.0.push(Param::of(ty));
@@ -53,7 +53,7 @@ fn function(
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
-    let out = with alloc = test_alloc {
+    let out = { let alloc = test_alloc;
         let mut values = crate::scratch_vec(blaze_own::cap::Vec::with_capacity(params.len()));
         for &ty in params {
             values.0.push(b.param(ty));

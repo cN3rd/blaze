@@ -37,7 +37,7 @@ fn fault_of<T: core::fmt::Debug>(result: Result<T, H2Error>) -> (ErrorCode, Rule
 
 /// A frame header alone.
 fn raw(len: u32, kind: FrameKind, flags: u8, stream: u32) -> Vec<u8> {
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut out = cap::Vec::new();
         ok(frame::write_header(&mut out, len, kind, flags, StreamId(stream)), "frame write header");
         bytes(out.as_slice())
@@ -257,7 +257,7 @@ fn a_header_list_bomb_resets_its_stream_and_keeps_hpack_whole() {
     block.extend_from_slice(&[b'a'; 4000]);
     block.extend_from_slice(&[0xbe; 1000]);
     assert!(block.len() < 5100);
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut out = cap::Vec::new();
         ok(frame::write_headers(&mut out, first, &block, true, 16_384), "frame write headers");
         ok(client.received(out.as_slice(), Instant::ZERO), "client receive");
@@ -268,7 +268,7 @@ fn a_header_list_bomb_resets_its_stream_and_keeps_hpack_whole() {
     assert_eq!(client.decoder().table().len(), 1);
 
     let second = ok(client.request(&get(b"/b"), true), "client request");
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut out = cap::Vec::new();
         ok(frame::write_headers(&mut out, second, &hex("88 be"), true, 16_384), "frame write headers");
         ok(client.received(out.as_slice(), Instant::ZERO), "client receive");
@@ -350,7 +350,7 @@ fn a_malformed_response_resets_its_stream() {
     // The request's own HEADERS frame is not what this test is about.
     drain(&mut client);
     let block = cat(&[&hex("88 00 0a"), b"connection", &hex("05"), b"close"]);
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut out = cap::Vec::new();
         ok(frame::write_headers(&mut out, id, &block, true, 16_384), "frame write headers");
         ok(client.received(out.as_slice(), Instant::ZERO), "client receive");
@@ -687,7 +687,7 @@ fn polling_a_head_releases_its_decoded_queue_space() {
     let block = cat(&[&hex("88 00 01 78 7f 81 ff 01"), &[b'a'; 32_768]]);
     for response in 1..=4 {
         let id = ok(client.request(&get(b"/"), true), "client request");
-        let result = with alloc = alloc() {
+        let result = { let alloc = alloc();
             let mut out = cap::Vec::new();
             ok(frame::write_headers(&mut out, id, &block, true, 16_384), "frame write headers");
             client.received(out.as_slice(), Instant::ZERO)

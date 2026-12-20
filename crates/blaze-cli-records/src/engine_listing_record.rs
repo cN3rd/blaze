@@ -123,7 +123,7 @@ pub struct Rows<'r, 'a> {
 
 impl<'r, 'a> Rows<'r, 'a> {
     pub fn new(alloc: Alloc<'a>) -> Rows<'r, 'a> {
-        with alloc = alloc {
+        {
             Rows {
                 heads: Covariant::new(CapVec::new(), alloc),
                 unlisted: Covariant::new(CapVec::new(), alloc),
@@ -159,7 +159,7 @@ fn head_order<'h>(one: &Head<'h>) -> (Name, Cell, Name, [u8; WANT_BYTES], Cell, 
 
 /// Keep the least (entry, file, cell) for each signature.
 fn signature_index<'a>(heads: &[Head<'_>], alloc: Alloc<'a>) -> Scratch<'a, u32> {
-    let mut by_sig = with alloc = alloc {
+    let mut by_sig = {
         let mut indices = Scratch::with_capacity(heads.len());
         indices.extend_from_iter((0..heads.len()).map(|at| u32::try_from(at).unwrap_or(u32::MAX)));
         indices
@@ -696,7 +696,7 @@ impl<'r> Cursor<'r> {
 pub fn open_part<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<Rows<'r, 'a>, ListingRefused> {
     let mut c = Cursor { bytes, at: 0 };
     c.header(&PART_MAGIC, "a file's part")?;
-    let rows = with alloc = alloc { c.rows() }?;
+    let rows = { c.rows() }?;
     c.end()?;
     Ok(rows)
 }
@@ -718,11 +718,11 @@ pub enum Check {
 pub fn open_join<'r, 'a>(bytes: &'r [u8], check: Check, alloc: Alloc<'a>) -> Result<Joined<'r, 'a>, ListingRefused> {
     let mut c = Cursor { bytes, at: 0 };
     c.header(&JOIN_MAGIC, "a crate's join")?;
-    let rows = with alloc = alloc { c.rows() }?;
+    let rows = { c.rows() }?;
     let n = c.count(4, "head-name index rows")?;
-    let mut by_sig = with alloc = alloc { Scratch::with_capacity(n) };
+    let mut by_sig = { Scratch::with_capacity(n) };
     for _ in 0..n {
-        with alloc = alloc { by_sig.push(c.read_u32("head-name index row")?); }
+        { by_sig.push(c.read_u32("head-name index row")?); }
     }
     let digest = c.id("digest")?;
     c.end()?;
@@ -778,7 +778,7 @@ mod tests {
     /// macro tag; heads under one (entry, cell, name) twice (the dedup keeps the least); two
     /// unlisted heads under one name; a call twice.
     fn rows<'a>(alloc: Alloc<'a>) -> Rows<'static, 'a> {
-        with alloc = alloc {
+        {
             let mut out = Rows::new(alloc);
             for (at, want) in wants().into_iter().enumerate() {
                 let v = u8::try_from(at).unwrap_or(0);
@@ -887,13 +887,13 @@ mod tests {
         }
         assert!(matches!(open_part(&joined, g), Err(ListingRefused::Magic { .. })), "a join is no part");
         assert!(matches!(open_join(&part, Check::Full, g), Err(ListingRefused::Magic { .. })), "a part is no join");
-        let copy_bytes = |source: &[u8]| with alloc = g {
+        let copy_bytes = |source: &[u8]| { let alloc = g;
             let mut bytes = Scratch::with_capacity(source.len());
             bytes.extend_from_slice(source);
             bytes
         };
         let mut long = copy_bytes(&joined);
-        with alloc = g { long.push(0); }
+        { let alloc = g; long.push(0); }
         assert!(matches!(open_join(&long, Check::Full, g), Err(ListingRefused::Trailing { left: 1, .. })), "a trailing byte is refused");
         assert!(matches!(open_join(&long, Check::Store, g), Err(ListingRefused::Trailing { left: 1, .. })), "Check::Store still refuses trailing bytes");
         let mut version = copy_bytes(&joined);
@@ -935,7 +935,7 @@ mod tests {
         joined.by_sig.truncate(0);
         let missing = join_bytes(&joined, heap.shared());
         assert_eq!(open_join(&missing, Check::Full, g), Err(ListingRefused::SignatureIndex));
-        with alloc = g { joined.by_sig.push(1); }
+        { let alloc = g; joined.by_sig.push(1); }
         let wrong = join_bytes(&joined, heap.shared());
         assert_eq!(open_join(&wrong, Check::Full, g), Err(ListingRefused::SignatureIndex));
     }

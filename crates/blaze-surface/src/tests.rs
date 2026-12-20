@@ -126,7 +126,7 @@ fn a_key_index_answers_each_key_in_one_probe() {
                 true => Place::Expansion { expansion: ContentId([n; 32]), index },
             };
             let parent = tape.coin("has a parent").then(|| key(n.wrapping_add(100)));
-            with alloc = alloc {
+            {
                 entries.push(KeyEntry { key: key(n), place, parent });
             }
         }

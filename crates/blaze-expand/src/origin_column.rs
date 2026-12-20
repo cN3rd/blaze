@@ -279,7 +279,7 @@ pub fn text_origin(origin: TokenOrigin, input: InputIndex<'_>) -> TextOrigin {
 /// `j`; `None`: rewritten. A loop, no recursion.
 pub fn align_suffix<'a>(item: &TokenStream<'_>, written: &TokenStream<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, Option<u32>> {
     let (a, b) = (item.tokens(), written.tokens());
-    let mut out = with alloc = alloc {
+    let mut out = {
         GuardedVec::new(guard(Vec::<Option<u32>>::from_elem(None, a.len()), alloc))
     };
     for ((slot, x), (j, y)) in out.iter_mut().zip(a).rev().zip(b.iter().enumerate().rev()) {
@@ -358,7 +358,7 @@ pub struct OriginColumn<'a> {
 impl Clone for OriginColumn<'_> {
     fn clone(&self) -> Self {
         let alloc = self.rows.1;
-        with alloc = alloc {
+        {
             Self { rows: guard(Vec::from_slice(self.rows()), alloc) }
         }
     }
@@ -384,7 +384,7 @@ impl<'a> OriginColumn<'a> {
         if start < previous_end || end < start {
             return Err(ColumnError::Unsorted { row: place32(self.rows().len())?, start, end, previous_start, previous_end });
         }
-        with alloc = self.rows.1 {
+        { let alloc = self.rows.1;
             self.rows.0.push(OriginRow { start, end, origin, mark });
         }
         Ok(())
@@ -429,8 +429,8 @@ impl<'a> OriginColumn<'a> {
         let start = out.len();
         let mut pending = LinearGuard::new(out, |bytes: &mut Vec<u8>| bytes.truncate(start));
         let output = alloc;
-        with alloc = self.rows.1 {
-            self.write_in(|bytes| with alloc = output { pending.extend_from_slice(bytes) })?;
+        { let alloc = self.rows.1;
+            self.write_in(|bytes| { let alloc = output; pending.extend_from_slice(bytes) })?;
         }
         let _ = LinearGuard::dismiss(pending);
         Ok(())
@@ -667,7 +667,7 @@ impl InputShape {
 /// column's [`TextOrigin::Input`] counts in: lexed exactly as the expander lexed it, so the n-th
 /// place is the n-th token's.
 pub fn input_places<'a>(input: &str, shape: InputShape, edition: Edition, alloc: Alloc<'a>) -> Result<GuardedVec<'a, (u32, u32)>, LexError> {
-    with alloc = alloc {
+    {
         let mut places = guard(Vec::<(u32, u32)>::new(), alloc);
         crate::tokens::lex_placed(input, shape, edition, alloc, Some(|n, place| places.0.resize(n, place)))?;
         Ok(GuardedVec::new(places))

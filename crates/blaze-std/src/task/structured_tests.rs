@@ -145,7 +145,7 @@ fn join_all_collects_in_input_order_and_preserves_lowest_index_error() {
     let storage = Erased::new(TestHeap);
     let alloc = storage.handle();
     let empty_out = LinearGuard::new(
-        with alloc = alloc { join_all(&inline, TASK_FRAME, empty_fns).expect("empty join_all") },
+        { join_all(&inline, TASK_FRAME, empty_fns).expect("empty join_all") },
         move |v| v.drop_with(alloc),
     );
     assert!(empty_out.is_empty());
@@ -168,7 +168,7 @@ fn join_all_collects_in_input_order_and_preserves_lowest_index_error() {
             (name, move |_cx: &Cx| -> Result<u32, &'static str> { Ok(idx * 10 + 7) })
         });
         let got = LinearGuard::new(
-            with alloc = alloc { join_all(&cx, TASK_FRAME, tasks).expect("join_all ok") },
+            { join_all(&cx, TASK_FRAME, tasks).expect("join_all ok") },
             move |v| v.drop_with(alloc),
         );
         assert_eq!(got.as_slice(), &[7, 17, 27, 37, 47, 57], "{workers} workers: input index order");
@@ -190,7 +190,7 @@ fn join_all_collects_in_input_order_and_preserves_lowest_index_error() {
                 }
             })
         });
-        let err = with alloc = alloc {
+        let err = {
             match join_all(&cx, TASK_FRAME, fail_tasks) {
                 Err(err) => err,
                 Ok(unexpected) => {

@@ -404,9 +404,9 @@ struct ParamLabels<'a> {
 
 impl<'a> ParamLabels<'a> {
     fn from_signature(view: &ZirBodyView<'_>, alloc: Alloc<'a>) -> Result<Self, Refused> {
-        let names = with alloc = alloc { blaze_typeck::extract_param_names_from_zir(view) }?;
+        let names = { blaze_typeck::extract_param_names_from_zir(view) }?;
         let names = Buffer::from_cap(names, alloc);
-        let flags = with alloc = alloc { blaze_typeck::extract_param_positional_opt_out_from_zir(view) }?;
+        let flags = { blaze_typeck::extract_param_positional_opt_out_from_zir(view) }?;
         Ok(Self { names, positional_opt_out: Buffer::from_cap(flags, alloc) })
     }
 }
@@ -1253,7 +1253,7 @@ impl<'n> BlockUses<'n> {
         let (_, item) = outline.children(None).next()?;
         let ItemDetail::Use { tree: Some(tree) } = item.detail else { return None };
         let leaves = blaze_scope::task::use_leaves(item.text(text, tree), alloc)?;
-        let marks = with alloc = alloc { view.marks_in(range) }.ok()?;
+        let marks = { view.marks_in(range) }.ok()?;
         let mut out = Buffer::with_capacity_in(leaves.len(), alloc);
         for leaf in leaves.iter() {
             let mark = leaf.segments.first()
@@ -5625,7 +5625,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
         let source = view.text_at(range).map_err(|why| BootstrapError::Front(fmt_msg(
             format_args!("expansion in {:?} at {range:?} (source): {why:?}", owner.name), alloc,
         )))?;
-        let mut marks = with alloc = alloc { view.marks_in(range) }.map_err(|why| BootstrapError::Front(fmt_msg(
+        let mut marks = { view.marks_in(range) }.map_err(|why| BootstrapError::Front(fmt_msg(
             format_args!("expansion in {:?} at {range:?} (marks): {why:?}", owner.name), alloc,
         )))?;
         // A body expansion spells $crate literally. A standalone item uses
@@ -5645,7 +5645,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
         }
         rendered.push_str(source.get(from..).ok_or_else(|| invalid("mark end"))?);
         let text: &'n str = self.bump.alloc_str(rendered.as_str());
-        let bytes = with alloc = alloc { column_of_copy(text, &marks) }.map_err(|why| BootstrapError::Front(fmt_msg(
+        let bytes = { column_of_copy(text, &marks) }.map_err(|why| BootstrapError::Front(fmt_msg(
             format_args!("expansion in {:?} at {range:?} (column): {why:?}", owner.name), alloc,
         )))?;
         let stored = self.bump.alloc_slice_copy(&bytes);
@@ -5901,7 +5901,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
         let hand = if let Some(body) = written.filter(|&body| {
             names.expansions.get(&blaze_scope::task::key_of(names.key, body, "blocks", "", 0)).is_some()
         }) {
-            let nested = with alloc = self.alloc { blaze_zir::nested::scan(text) };
+            let nested = { let alloc = self.alloc; blaze_zir::nested::scan(text) };
             hand_modules = blaze_scope::blocks::block_modules(names.key, body, &nested, self.alloc);
             let head = blaze_scope::blocks::head_call_module(names.key, body);
             Some(BlockText { nested, modules: hand_modules.as_slice(), head: Some(head) })
@@ -6226,7 +6226,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
                 scope: &mut param_scope,
                 alloc: self.alloc,
             };
-            let result = with alloc = conversion_arena.alloc() {
+            let result = { let alloc = conversion_arena.alloc();
                 to_typeck(&zir_view, item, &mut body_tys, &mut adapter)
             };
             // A bare const argument parses as a type. Its dependency comes
@@ -6452,7 +6452,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
                 )));
             };
             if let Some((checked, arguments)) = settled {
-                let retained = with alloc = self.alloc { tc_body.copy_in() };
+                let retained = { let alloc = self.alloc; tc_body.copy_in() };
                 break (retained, checked, arguments);
             }
         };
@@ -8907,7 +8907,7 @@ fn reused_pointer_body_keeps_distinct_bindings_until_the_escape_scan() {
 
     let arena = blaze_own::HeapArena::new();
     let alloc = arena.alloc();
-    let mut seen = with alloc = alloc { Reachability::new(2) };
+    let mut seen = { Reachability::new(2) };
     let mut functions = Buffer::new_in(alloc);
     let mut ground = PortableTys::new_in(alloc);
     for node in [PNode::Bool, PNode::Char] {
@@ -8918,7 +8918,7 @@ fn reused_pointer_body_keeps_distinct_bindings_until_the_escape_scan() {
             instance_key(item_symbol_id(item), args, ground.view(), alloc),
             "compute instance key",
         );
-        with alloc = alloc { seen.queue.push((key, Instance { item, args })); }
+        { seen.queue.push((key, Instance { item, args })); }
     }
     let mut builder = Builder::<_, Full>::new_in(64, alloc);
     let params = [Param::of(Ty::PTR)];
@@ -8996,7 +8996,7 @@ struct Reachability<'s, 'a> {
 
 impl Drop for Reachability<'_, '_> {
     fn drop(&mut self) {
-        with alloc = self.storage {
+        { let alloc = self.storage;
             self.queue.clear_and_free();
             self.bindings.clear_and_free();
             self.refs.clear_and_free();
@@ -9071,7 +9071,7 @@ impl<'s, 'a> Reachability<'s, 'a> {
                 prior = count;
             }
         }
-        with alloc = self.storage { self.nodes.push(node); }
+        { let alloc = self.storage; self.nodes.push(node); }
         Some((self.nodes.len().checked_sub(1)?, prior))
     }
 
@@ -9142,7 +9142,7 @@ impl<'s, 'a> Reachability<'s, 'a> {
 
         let index = queue.len();
         self.by_key.insert(key, index);
-        with alloc = self.storage {
+        { let alloc = self.storage;
             self.paths.push(path);
             queue.push((key, instance));
         }
@@ -9194,7 +9194,7 @@ fn recursion_limit_counts_ancestors_not_siblings() {
     let items = Map::new(MapOpts { hasher: FixedState, alloc, capacity: Some(0) });
     let mut ground = PortableTys::new_in(alloc);
     for chain in [false, true] {
-        let mut seen = with alloc = alloc { Reachability::new(items.len()) };
+        let mut seen = { Reachability::new(items.len()) };
         for i in 0..=MAX_INSTANCE_RECURSION + 1 {
             let n = crate::must_ok(ground.usize_value(crate::len64(i)), "intern recursion depth");
             let args = crate::must_ok(ground.intern_list(&[n]), "intern recursion arguments");
@@ -10082,7 +10082,7 @@ fn prepare_lowering<'s, 'a>(
             fmt_msg(format_args!("instance capacity overflow"), alloc),
         ))?
     };
-    let mut seen = with alloc = work { Reachability::new(instance_capacity) };
+    let mut seen = { let alloc = work; Reachability::new(instance_capacity) };
     let entry_key = instance_key(item_symbol_id(root.item), empty_args, ground_tys.view(), work)
         .map_err(|e| BootstrapError::Build(fmt_msg(format_args!("entry key: {e:?}"), alloc)))?;
     let entry_symbol = Symbol(entry_key.0.0);
@@ -10681,7 +10681,7 @@ fn walk<'a>(
                         alloc,
                     )));
                 }
-                with alloc = seen.storage { seen.bindings.push(Binding::Foreign(explicit.unwrap_or(fn_name))); }
+                { let alloc = seen.storage; seen.bindings.push(Binding::Foreign(explicit.unwrap_or(fn_name))); }
                 continue;
             }
             let export_c_name = explicit;
@@ -11382,7 +11382,7 @@ fn dead_call_never_reaches_discovery_and_live_places_keep_fifo_order() {
     }
     b.ret(&[value]);
     let raw = crate::must_ok(b.finish_verified(), "verify wrapper body");
-    let mut seen = with alloc = alloc { Reachability::new(3) };
+    let mut seen = { Reachability::new(3) };
     let items = Map::new(MapOpts { hasher: FixedState, alloc, capacity: Some(0) });
     let mut ground = PortableTys::new_in(alloc);
     let args = crate::must_ok(ground.intern_list(&[]), "intern empty arguments");
@@ -11507,7 +11507,7 @@ impl<'s, 'a> Reachability<'s, 'a> {
             format_args!("reference index overflow in {name}"), bump.alloc(),
         ));
         let size = start.checked_add(count).ok_or_else(overflow)?;
-        with alloc = self.storage { self.refs.resize(size, 0); }
+        { let alloc = self.storage; self.refs.resize(size, 0); }
         let places = self.refs.get_mut(start..).ok_or_else(overflow)?;
         let prepared = prepare_inline_body(original, traps, name, &mut self.scratch, bump, places)?;
         let mut end = start;
@@ -11527,7 +11527,7 @@ impl<'s, 'a> Reachability<'s, 'a> {
         let id = u32::try_from(functions.len()).map_err(|_| BootstrapError::Build(fmt_msg(
             format_args!("function index overflow for {}", function.display_name), alloc,
         )))?;
-        with alloc = self.storage {
+        { let alloc = self.storage;
             self.ends.push(self.refs.len());
             self.bindings.push(Binding::Local(WorldFnId(id)));
         }

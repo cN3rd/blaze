@@ -20,7 +20,7 @@ fn tool(name: &str, byte: u8, guest_path: &str, alloc: Alloc<'_>) -> Tool {
 /// The pinned tools besides `clang`, sorted by name.
 fn others() -> impl Deref<Target = [Tool; 2]> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         LinearGuard::new(
             [tool("clang++", 2, "/toolchain/bin/clang++"), tool("llvm-ar", 3, "/toolchain/bin/llvm-ar")],
             move |[cpp, ar]| {
@@ -33,7 +33,7 @@ fn others() -> impl Deref<Target = [Tool; 2]> {
 
 fn context<'c>(tools: &'c [Tool], present: &'c [(&'c str, ContentId)]) -> impl Deref<Target = CContext<'c>> {
     let alloc = blaze_own::testing::heap().alloc();
-    let at = with alloc = alloc {
+    let at = {
         CContext {
             step: ContentId::of("c_request test step", b"zstd-sys build script"),
             clang: tool("clang", 1, "/toolchain/bin/clang"),
@@ -79,7 +79,7 @@ fn joined(argv: &[&str]) -> std::string::String {
 
 fn request(argv: &str, at: &CContext<'_>) -> impl Deref<Target = SpawnRequest> {
     let alloc = blaze_own::testing::heap().alloc();
-    let result = with alloc = alloc { to_spawn(argv, at) };
+    let result = { to_spawn(argv, at) };
     match result {
         Ok(request) => LinearGuard::new(request, move |request| request.drop_with(alloc)),
         Err(error) => panic!("{}", error.show(argv)),
@@ -88,7 +88,7 @@ fn request(argv: &str, at: &CContext<'_>) -> impl Deref<Target = SpawnRequest> {
 
 fn refused(argv: &str, at: &CContext<'_>) -> CRequestError {
     let alloc = blaze_own::testing::heap().alloc();
-    let result = with alloc = alloc { to_spawn(argv, at) };
+    let result = { to_spawn(argv, at) };
     match result {
         Err(error) => error,
         Ok(request) => {

@@ -268,7 +268,7 @@ fn round_trip(out: &Outputs<'_>) {
     assert_eq!(&owned, out);
     // External consumers supply their own buffer. Both encoders must agree.
     let mut again = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-    with alloc = alloc { owned.encode(&mut again.0); }
+    { owned.encode(&mut again.0); }
     assert_eq!(&bytes[..], &again.0[..]);
     // Every proper prefix is refused, never read past its end.
     for cut in [0, 7, 8, bytes.len() / 2, bytes.len() - 1] {

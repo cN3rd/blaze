@@ -91,7 +91,7 @@ impl<'a> EncodedMFunc<'a> {
 
 impl Drop for EncodedMFunc<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.words.clear_and_free();
             self.block_word_off.clear_and_free();
             self.reloc_byte_offs.clear_and_free();
@@ -220,14 +220,14 @@ pub(super) fn mencode_preverified_with_metering<'a>(
     let n_blocks = func.block_insts.len();
 
     let mut inst_enc = LinearGuard::new(
-        with alloc = alloc { cap::Soa::<(bool, u32)>::from_elem((false, 0), n_ops) },
+        { cap::Soa::<(bool, u32)>::from_elem((false, 0), n_ops) },
         move |v| v.drop_with(alloc),
     );
     let (relaxed, inst_word_off) = inst_enc.columns_mut();
     let mut encoded = EncodedMFunc {
         alloc,
         words: cap::Vec::new(),
-        block_word_off: with alloc = alloc { cap::Vec::from_elem(0, n_blocks) },
+        block_word_off: { cap::Vec::from_elem(0, n_blocks) },
         reloc_byte_offs: cap::Vec::new(),
         trap_byte_offs: cap::Vec::new(),
         unwind_byte_offs: cap::Vec::new(),
@@ -236,7 +236,7 @@ pub(super) fn mencode_preverified_with_metering<'a>(
     };
     let block_word_off = encoded.block_word_off.as_mut_slice();
     let mut blk_enc = LinearGuard::new(
-        with alloc = alloc { cap::Soa::<(u32, bool)>::from_elem((u32::MAX, false), n_blocks) },
+        { cap::Soa::<(u32, bool)>::from_elem((u32::MAX, false), n_blocks) },
         move |v| v.drop_with(alloc),
     );
     let (block_ord_pos, is_backedge_target) = blk_enc.columns_mut();
@@ -448,14 +448,14 @@ pub(super) fn mencode_preverified_with_metering<'a>(
     }
 
     let words = &mut encoded.words;
-    with alloc = alloc {
+    {
         words.reserve_exact(to_idx(total_words));
         encoded.reloc_byte_offs.reserve_exact(n_relocs);
         encoded.trap_byte_offs.reserve_exact(n_traps);
         encoded.unwind_byte_offs.reserve_exact(n_unwinds);
         encoded.table_adr_word_idxs.reserve_exact(n_tables);
     }
-    let mut local_stub_sites = with alloc = alloc {
+    let mut local_stub_sites = {
         crate::scratch_vec(cap::Vec::with_capacity(n_stubs))
     };
 
@@ -466,7 +466,7 @@ pub(super) fn mencode_preverified_with_metering<'a>(
             let cur = u32_of(words.len()).ok_or(MEncodeError::CodeTooLarge)?;
             let pad = (4 - (cur & 3)) & 3;
             for _ in 0..pad {
-                with alloc = alloc { words.push(enc::nop()); }
+                { words.push(enc::nop()); }
             }
         }
 
@@ -485,14 +485,14 @@ pub(super) fn mencode_preverified_with_metering<'a>(
             // each instruction's byte offset is exact!).
             let is_adr_table = matches!(op, MOp::AdrTable { .. });
             if let MOp::AdrTable { table_id, .. } = *op {
-                with alloc = alloc { encoded.table_adr_word_idxs.push(TableAdrAt { table_id, word_idx }); }
+                { encoded.table_adr_word_idxs.push(TableAdrAt { table_id, word_idx }); }
             }
             let mut cur_note = func.note_idx.get(i).copied().unwrap_or(NO_NOTE);
             while cur_note != NO_NOTE {
                 let Some(&note) = func.notes().get(to_idx(cur_note)) else {
                     break;
                 };
-                with alloc = alloc {
+                {
                     match note.kind {
                         MNoteKind::Reloc { kind, target, addend } => {
                             encoded.reloc_byte_offs.push(RelocAt { byte_off, kind, target, addend });
@@ -521,7 +521,7 @@ pub(super) fn mencode_preverified_with_metering<'a>(
             if is_relaxed {
                 encoded.relaxed_branches = encoded.relaxed_branches.saturating_add(1);
             }
-            with alloc = alloc { encode_inst(op, inst, word_idx, is_relaxed, block_word_off, words)?; }
+            { encode_inst(op, inst, word_idx, is_relaxed, block_word_off, words)?; }
         }
     }
 
@@ -541,10 +541,10 @@ pub(super) fn mencode_preverified_with_metering<'a>(
                 continue;
             }
             while words.len() % 4 != 0 {
-                with alloc = alloc { words.push(enc::nop()); }
+                { words.push(enc::nop()); }
             }
             let stub_w = u32_of(words.len()).ok_or(MEncodeError::CodeTooLarge)?;
-            with alloc = alloc {
+            {
                 let stub_words = match kind {
                     LocalStubKind::Sme2GemmF32 => super::sme2::emit_sme2_gemm_f32_words(),
                     LocalStubKind::Sme2GemmF64 => super::sme2::emit_sme2_gemm_f64_words(),

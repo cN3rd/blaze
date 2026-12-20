@@ -167,7 +167,7 @@ impl core::fmt::Display for HostToolError<'_> {
 
 /// `target`'s host tools in the table `text`, in `names`' (sorted) order.
 pub fn host_tools<'t, 'a>(text: &'t str, target: &'t str, alloc: Alloc<'a>) -> Result<GuardedVec<'a, HostTool<'t>>, HostToolError<'t>> {
-    with alloc = alloc { parse_tools(text, target) }
+    { parse_tools(text, target) }
 }
 
 fn parse_tools<'t, 'a>(
@@ -354,13 +354,13 @@ pub fn missing_for_target<'t: 'h, 'h, 'a>(
     alloc: Alloc<'a>,
 ) -> Result<Option<&'t str>, HostToolError<'h>> {
     let (rows, _) = object(text, "host_tools", 0).ok_or(HostToolError::NoRow { target })?;
-    let target_tools = with alloc = alloc { parse_tools(text, target) }?;
-    let keys = with alloc = alloc { top_level_keys(rows) };
+    let target_tools = { parse_tools(text, target) }?;
+    let keys = { top_level_keys(rows) };
     for &other_target in keys.iter() {
         if other_target == target {
             continue;
         }
-        let other_tools = with alloc = alloc { parse_tools(text, other_target) }?;
+        let other_tools = { parse_tools(text, other_target) }?;
         for tool in other_tools.iter().filter(|tool| tool.needed_by(package)) {
             if !target_tools.iter().any(|g| g.name == tool.name && g.needed_by(package)) {
                 return Ok(Some(tool.name));

@@ -182,7 +182,7 @@ fn copy_axioms<'a>(
     axioms: &[blaze_cert::Guarded<'_, CapString>],
     alloc: Alloc<'a>,
 ) -> Scratch<'a, Guarded<'a, CapString>> {
-    with alloc = alloc {
+    {
         let mut copied = Scratch::with_capacity(axioms.len().min(MAX_INITIAL_ITEMS));
         for axiom in axioms {
             copied.push(copy_text(axiom.as_str(), alloc));
@@ -193,7 +193,7 @@ fn copy_axioms<'a>(
 
 /// Copies text across a legacy API boundary into guarded capability storage.
 fn copy_text<'a>(text: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
-    with alloc = alloc {
+    {
         guard(CapString::from_str(text), alloc)
     }
 }
@@ -329,7 +329,7 @@ impl<'a> ObligationReport<'a> {
             kind,
             status,
             hint: None,
-            axioms: with alloc = alloc { Scratch::new() },
+            axioms: { Scratch::new() },
             round_trip_verified: false,
             fuel_used: 0,
             proof_steps: 0,
@@ -385,10 +385,10 @@ fn parse_prove_args<'a, 'f>(
     args: &'a Args,
     frame: &'f Frame,
 ) -> Result<ProveCliArgs<'a, 'f>, CliError> {
-    let mut argv: Scratch<'f, &'a str> = with alloc = Alloc::of(frame) {
+    let mut argv: Scratch<'f, &'a str> = { let alloc = Alloc::of(frame);
         Scratch::with_capacity(args.len().min(MAX_INITIAL_ITEMS))
     };
-    with alloc = Alloc::of(frame) { argv.extend_from_iter(args.each()) };
+    { let alloc = Alloc::of(frame); argv.extend_from_iter(args.each()) };
     let erased = Erased::new(frame);
     let parsed = match bstd::cli::parse_in(
         &blaze_cli_spec::blaze_app::BLAZE_APP,
@@ -431,8 +431,8 @@ fn parse_prove_args<'a, 'f>(
     // This tool has no child command. Paths after the option terminator are targets too.
     let positionals = parsed.positionals();
     let mut paths: Scratch<'f, &'a str> =
-        with alloc = Alloc::of(frame) { Scratch::with_capacity(positionals.len().min(MAX_INITIAL_ITEMS)) };
-    with alloc = Alloc::of(frame) { paths.extend_from_iter(positionals.iter().copied()) };
+        { let alloc = Alloc::of(frame); Scratch::with_capacity(positionals.len().min(MAX_INITIAL_ITEMS)) };
+    { let alloc = Alloc::of(frame); paths.extend_from_iter(positionals.iter().copied()) };
 
     Ok(ProveCliArgs {
         paths,
@@ -455,11 +455,11 @@ fn parse_prove_args<'a, 'f>(
 
 /// Formats 32 raw bytes as lowercase 64-character hex in `alloc`.
 fn bytes_to_hex<'a>(digest: &[u8; 32], alloc: Alloc<'a>) -> Guarded<'a, CapString> {
-    let mut out = with alloc = alloc { guard(CapString::with_capacity(64), alloc) };
+    let mut out = { guard(CapString::with_capacity(64), alloc) };
     for &b in digest {
         for digit in [b >> 4, b & 0x0f] {
             let ascii = if digit < 10 { b'0' + digit } else { b'a' + (digit - 10) };
-            with alloc = out.1 { out.0.push(char::from(ascii)) };
+            { let alloc = out.1; out.0.push(char::from(ascii)) };
         }
     }
     out
@@ -487,9 +487,9 @@ fn report_from_verdict<'v, 'a>(
             let axioms = copy_axioms(cert.axioms.as_slice(), alloc);
 
             let mut spec_desc = copy_text("cic-spec:", alloc);
-            with alloc = spec_desc.1 { spec_desc.0.push_str(item) };
+            { let alloc = spec_desc.1; spec_desc.0.push_str(item) };
             let mut impl_desc = copy_text("cic-thm:", alloc);
-            with alloc = impl_desc.1 { impl_desc.0.push_str(cert.theorem_name.as_str()) };
+            { let alloc = impl_desc.1; impl_desc.0.push_str(cert.theorem_name.as_str()) };
             let policy = EffectManifest::pure_total();
             let env = seal_cic_export(
                 item,
@@ -506,7 +506,7 @@ fn report_from_verdict<'v, 'a>(
                     return report_refused(item, kind, copy_text(err.as_str(), alloc), alloc);
                 }
             };
-            let pcc_wire = with alloc = alloc { copy_text(serialize_envelope(&env).as_str(), alloc) };
+            let pcc_wire = { copy_text(serialize_envelope(&env).as_str(), alloc) };
             let digest = bytes_to_hex(&verified.envelope_blake3(), alloc);
             let export_text = copy_text(cert.export_text.as_str(), alloc);
 
@@ -523,14 +523,14 @@ fn report_from_verdict<'v, 'a>(
         }
         ProveVerdict::Refuted(ce) => {
             let mut ce_text = guard(CapString::new(), alloc);
-            with alloc = ce_text.1 { ce_text.0.push_str("inputs=[") };
+            { let alloc = ce_text.1; ce_text.0.push_str("inputs=[") };
             for (i, val) in ce.inputs.as_slice().iter().enumerate() {
                 if i > 0 {
-                    with alloc = ce_text.1 { ce_text.0.push_str(", ") };
+                    { let alloc = ce_text.1; ce_text.0.push_str(", ") };
                 }
-                with alloc = ce_text.1 { format_into(&mut ce_text.0, format_args!("{val:?}")); }
+                { let alloc = ce_text.1; format_into(&mut ce_text.0, format_args!("{val:?}")); }
             }
-            with alloc = ce_text.1 { format_into(&mut ce_text.0, format_args!("] -> {:?}", ce.output)); }
+            { let alloc = ce_text.1; format_into(&mut ce_text.0, format_args!("] -> {:?}", ce.output)); }
             ObligationReport {
                 counterexample: Some(ce_text),
                 reason: Some(copy_text(ce.reason.as_str(), alloc)),
@@ -634,25 +634,25 @@ pub(crate) fn format_bv_counterexample<'a>(
     let mut first = true;
     for (i, (name, width, raw_val)) in ce.bv_values.as_slice().iter().enumerate() {
         if !first {
-            with alloc = out.1 { out.0.push_str(", ") };
+            { let alloc = out.1; out.0.push_str(", ") };
         }
         first = false;
         if signed.and_then(|flags| flags.get(i)) == Some(&true) {
             let sv = sign_extend_u64(*raw_val, *width);
-            with alloc = out.1 { format_into(&mut out.0, format_args!("{}={sv}", name.as_str())); }
+            { let alloc = out.1; format_into(&mut out.0, format_args!("{}={sv}", name.as_str())); }
         } else {
             let masked = *raw_val & bv_mask_u64(*width);
-            with alloc = out.1 { format_into(&mut out.0, format_args!("{}={masked}", name.as_str())); }
+            { let alloc = out.1; format_into(&mut out.0, format_args!("{}={masked}", name.as_str())); }
         }
     }
     for (name, bval) in ce.bool_values.as_slice() {
         if !first {
-            with alloc = out.1 { out.0.push_str(", ") };
+            { let alloc = out.1; out.0.push_str(", ") };
         }
         first = false;
-        with alloc = out.1 { format_into(&mut out.0, format_args!("{}={bval}", name.as_str())); }
+        { let alloc = out.1; format_into(&mut out.0, format_args!("{}={bval}", name.as_str())); }
     }
-    with alloc = out.1 { out.0.push(']') };
+    { let alloc = out.1; out.0.push(']') };
     out
 }
 
@@ -698,7 +698,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
             Some(pc) => self.b.pred_implies(pc, cond),
             None => cond,
         };
-        with alloc = self.alloc { self.safety_goals.push(obl) };
+        { let alloc = self.alloc; self.safety_goals.push(obl) };
     }
 
     fn record_bin_no_overflow(
@@ -899,7 +899,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
             CicExpr::Select { cond, then_val, else_val } => {
                 let cp = self.lower_pred(cond, in_requires, path_cond, depth + 1)?;
                 if !in_requires {
-                    with alloc = self.alloc { self.branch_conds.push((path_cond, cp)) };
+                    { let alloc = self.alloc; self.branch_conds.push((path_cond, cp)) };
                 }
                 let then_pc = match path_cond {
                     Some(pc) => Some(self.b.pred_and(pc, cp)),
@@ -976,7 +976,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
             // Only OR evaluates the right side when the left side is false.
             let condition = if op == CicBinOp::Or { self.b.pred_not(lp) } else { lp };
             if !in_requires && matches!(op, CicBinOp::And | CicBinOp::Or) {
-                with alloc = self.alloc { self.branch_conds.push((path_cond, condition)) };
+                { let alloc = self.alloc; self.branch_conds.push((path_cond, condition)) };
             }
             let rhs_pc = match path_cond {
                 Some(pc) => self.b.pred_and(pc, condition),
@@ -1097,7 +1097,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
                             let width = self.b.bv_const(u64::from(lw), rw.max(8));
                             let valid = self.b.cmp(BvCmp::Ult, count, width);
                             self.record_safety_goal(path_cond, valid);
-                            with alloc = self.alloc { self.branch_conds.push((path_cond, valid)) };
+                            { let alloc = self.alloc; self.branch_conds.push((path_cond, valid)) };
                         }
                         let amount = if rw < lw {
                             self.b.bv_zext(ri, lw)
@@ -1129,7 +1129,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
                         } else {
                             let nonzero = self.b.cmp(BvCmp::Ne, ri, zero);
                             self.record_safety_goal(path_cond, nonzero);
-                            with alloc = self.alloc { self.branch_conds.push((path_cond, nonzero)) };
+                            { let alloc = self.alloc; self.branch_conds.push((path_cond, nonzero)) };
                             if ls {
                                 let min = self.b.bv_const(1u64 << (lw - 1), lw);
                                 let minus_one = self.b.bv_const(bv_mask_u64(lw), lw);
@@ -1137,7 +1137,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
                                 let not_minus_one = self.b.cmp(BvCmp::Ne, ri, minus_one);
                                 let fits = self.b.pred_or(not_min, not_minus_one);
                                 self.record_safety_goal(path_cond, fits);
-                                with alloc = self.alloc { self.branch_conds.push((path_cond, fits)) };
+                                { let alloc = self.alloc; self.branch_conds.push((path_cond, fits)) };
                             }
                         }
                         let unsigned_op = if op == CicBinOp::Div {
@@ -1197,9 +1197,9 @@ pub(crate) fn seal_bv_lrat_report<'a>(
     alloc: Alloc<'a>,
 ) -> ObligationReport<'a> {
     let mut spec_desc = copy_text(spec_prefix, alloc);
-    with alloc = spec_desc.1 { spec_desc.0.push_str(qual) };
+    { let alloc = spec_desc.1; spec_desc.0.push_str(qual) };
     let mut impl_desc = copy_text("bv-fn:", alloc);
-    with alloc = impl_desc.1 { impl_desc.0.push_str(impl_name) };
+    { let alloc = impl_desc.1; impl_desc.0.push_str(impl_name) };
     let policy = EffectManifest::pure_total();
     let env = seal_bitvec_lrat(
         qual,
@@ -1231,13 +1231,13 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
         Self {
             func,
             b: BvBuilder::new_in(alloc),
-            param_vals: with alloc = alloc { Scratch::with_capacity(func.params.len().min(MAX_INITIAL_ITEMS)) },
+            param_vals: { Scratch::with_capacity(func.params.len().min(MAX_INITIAL_ITEMS)) },
             result_val: None,
-            safety_goals: with alloc = alloc { Scratch::new() },
+            safety_goals: { Scratch::new() },
             check_overflow: false,
             // Shared let expressions can expand exponentially even at shallow depth.
             remaining_visits: 65_536,
-            branch_conds: with alloc = alloc { Scratch::new() },
+            branch_conds: { Scratch::new() },
             alloc,
         }
     }
@@ -1249,7 +1249,7 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
     ) -> Result<Scratch<'a, LoweredBv>, CicTy> {
         let alloc = self.alloc;
         let count = if secrets.is_some() { self.func.params.len() } else { 0 };
-        let mut second = with alloc = alloc { Scratch::with_capacity(count.min(MAX_INITIAL_ITEMS)) };
+        let mut second = { Scratch::with_capacity(count.min(MAX_INITIAL_ITEMS)) };
         for (i, param) in self.func.params.as_slice().iter().enumerate() {
             let secret = secrets.is_some_and(|mask| mask.get(i) == Some(&true));
             let (first, other) = if secret {
@@ -1263,9 +1263,9 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
                 let shared = add_bv_param(&mut self.b, param.name, param.ty)?;
                 (shared, shared)
             };
-            with alloc = alloc { self.param_vals.push(first) };
+            { self.param_vals.push(first) };
             if secrets.is_some() {
-                with alloc = alloc { second.push(other) };
+                { second.push(other) };
             }
         }
         Ok(second)
@@ -1311,8 +1311,8 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
         // Keep the first run's assumptions in the same builder, reset per-run state.
         let alloc = self.alloc;
         let first = self.branch_conds;
-        self.branch_conds = with alloc = alloc { Scratch::new() };
-        self.safety_goals = with alloc = alloc { Scratch::new() };
+        self.branch_conds = { Scratch::new() };
+        self.safety_goals = { Scratch::new() };
         self.result_val = None;
         self.param_vals = second;
         self.lower_ct_run(2)?;
@@ -1487,12 +1487,12 @@ fn bv_refutation<'a>(
 ) -> ObligationReport<'a> {
     // The solver emits integer variables in bind_params order, separately from booleans.
     // Source identifiers can themselves end in _1 or _2, so names cannot identify a pair.
-    let mut signed = with alloc = alloc { Scratch::with_capacity(ce.bv_values.len().min(MAX_INITIAL_ITEMS)) };
+    let mut signed = { Scratch::with_capacity(ce.bv_values.len().min(MAX_INITIAL_ITEMS)) };
     for (i, param) in func.params.as_slice().iter().enumerate() {
         if param.ty.bit_width().is_some() {
-            with alloc = alloc { signed.push(param.ty.is_signed()) };
+            { signed.push(param.ty.is_signed()) };
             if secrets.is_some_and(|mask| mask.get(i) == Some(&true)) {
-                with alloc = alloc { signed.push(param.ty.is_signed()) };
+                { signed.push(param.ty.is_signed()) };
             }
         }
     }
@@ -1726,14 +1726,14 @@ impl<'s, 'a> CstTree<'s, 'a> {
     /// Parses `source` with an arbitrary `TopEntryPoint` into a flat arena CST (skipping trivia).
     fn parse_with_entry(source: &'s str, entry: TopEntryPoint, alloc: Alloc<'a>) -> Self {
         if u32::try_from(source.len()).is_err() {
-            return Self { source, nodes: with alloc = alloc { Scratch::new() }, parse_errors: 1 };
+            return Self { source, nodes: { Scratch::new() }, parse_errors: 1 };
         }
         let lexed = LexedStr::new(Edition::CURRENT, source);
         let input = lexed.to_input(Edition::CURRENT);
         let output = entry.parse(&input);
 
-        let mut nodes: Scratch<'a, CstNode<'s>> = with alloc = alloc { Scratch::new() };
-        let mut stack: Scratch<'a, u32> = with alloc = alloc { Scratch::new() };
+        let mut nodes: Scratch<'a, CstNode<'s>> = { Scratch::new() };
+        let mut stack: Scratch<'a, u32> = { Scratch::new() };
         let mut parse_errors = lexed.errors().count();
         let mut offset = 0usize;
 
@@ -1749,7 +1749,7 @@ impl<'s, 'a> CstTree<'s, 'a> {
                     return;
                 };
                 let start_u32 = u32::try_from(offset).unwrap_or(u32::MAX);
-                with alloc = alloc { nodes.push(CstNode {
+                { nodes.push(CstNode {
                     kind,
                     text: "",
                     start: start_u32,
@@ -1761,7 +1761,7 @@ impl<'s, 'a> CstTree<'s, 'a> {
                 if let Some(&parent) = stack.as_slice().last() {
                     attach_child(nodes.as_mut_slice(), parent, id);
                 }
-                with alloc = alloc { stack.push(id) };
+                { stack.push(id) };
             }
             StrStep::Token { kind, text } => {
                 let start = offset;
@@ -1786,7 +1786,7 @@ impl<'s, 'a> CstTree<'s, 'a> {
                     parse_errors += 1;
                     return;
                 };
-                with alloc = alloc { nodes.push(CstNode {
+                { nodes.push(CstNode {
                     kind,
                     text: slice,
                     start: u32::try_from(start).unwrap_or(u32::MAX),
@@ -1872,7 +1872,7 @@ impl<'s, 'a> CstTree<'s, 'a> {
         }
         let Some(n) = self.get(node) else { return };
         if !n.text.is_empty() {
-            with alloc = out.1 { out.0.push_str(n.text) };
+            { let alloc = out.1; out.0.push_str(n.text) };
         }
         for c in self.children(node) {
             self.collect_text(c, out, depth + 1);
@@ -1981,13 +1981,13 @@ fn extract_blaze_trust_reason<'a>(
         return None;
     }
     let tt = attribute_tokens(tree, attr, "blaze::trust", alloc)?;
-    let mut toks: Scratch<'_, (SyntaxKind, &str)> = with alloc = alloc { Scratch::new() };
+    let mut toks: Scratch<'_, (SyntaxKind, &str)> = { Scratch::new() };
     for ch in tree.children(tt) {
         let Some(nd) = tree.get(ch) else { continue };
         if matches!(nd.kind, SyntaxKind::L_PAREN | SyntaxKind::R_PAREN) {
             continue;
         }
-        with alloc = alloc { toks.push((nd.kind, nd.text)) };
+        { toks.push((nd.kind, nd.text)) };
     }
     let slice = toks.as_slice();
     let mut j = 0usize;
@@ -2243,7 +2243,7 @@ fn lower_type<'a>(
         } else {
             let mut msg = copy_text("unsupported tuple type `", alloc);
             tree.collect_text(ty_node, &mut msg, 0);
-            with alloc = msg.1 { msg.0.push('`') };
+            { let alloc = msg.1; msg.0.push('`') };
             Err(msg)
         }
     } else if node.kind == SyntaxKind::PATH_TYPE {
@@ -2261,15 +2261,15 @@ fn lower_type<'a>(
             "i64" | "isize" => Ok(CicTy::Int(64)),
             other => {
                 let mut msg = copy_text("unsupported type `", alloc);
-                with alloc = msg.1 { msg.0.push_str(other) };
-                with alloc = msg.1 { msg.0.push('`') };
+                { let alloc = msg.1; msg.0.push_str(other) };
+                { let alloc = msg.1; msg.0.push('`') };
                 Err(msg)
             }
         }
     } else {
         let other = node.kind;
         let mut msg = guard(CapString::new(), alloc);
-        with alloc = msg.1 { format_into(&mut msg.0, format_args!("unsupported type syntax `{other:?}`")); }
+        { let alloc = msg.1; format_into(&mut msg.0, format_args!("unsupported type syntax `{other:?}`")); }
         Err(msg)
     }
 }
@@ -2683,7 +2683,7 @@ impl<'t, 's, 'a> ExprLowerer<'t, 's, 'a> {
         let result = self.lower_statements(stmt_list, allow_result, prefer_signed, depth + 1, function_body);
         // Unwind every binding, including repeated lets and partially lowered blocks.
         for &(name, previous) in self.shadowed.as_slice().iter().skip(saved).rev() {
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 if let Some(binding) = previous {
                     let _ = self.locals.0.insert(name, binding);
                 } else {
@@ -2845,7 +2845,7 @@ impl<'t, 's, 'a> ExprLowerer<'t, 's, 'a> {
             return Err(copy_text("incompatible let binding type", self.alloc));
         }
         if name != "_" {
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 let previous = self.locals.0.insert(name, (init_id, ty));
                 self.shadowed.push((name, previous));
             };
@@ -3089,8 +3089,8 @@ fn parse_int_literal<'a>(raw: &str, alloc: Alloc<'a>) -> Result<(u64, Option<Cic
         }
         let Some(d) = ch.to_digit(radix) else {
             let mut msg = copy_text("invalid integer literal `", alloc);
-            with alloc = msg.1 { msg.0.push_str(raw) };
-            with alloc = msg.1 { msg.0.push('`') };
+            { let alloc = msg.1; msg.0.push_str(raw) };
+            { let alloc = msg.1; msg.0.push('`') };
             return Err(msg);
         };
         saw_digit = true;
@@ -3099,15 +3099,15 @@ fn parse_int_literal<'a>(raw: &str, alloc: Alloc<'a>) -> Result<(u64, Option<Cic
             .and_then(|v| v.checked_add(u64::from(d)))
             .ok_or_else(|| {
                 let mut msg = copy_text("integer literal overflow `", alloc);
-                with alloc = msg.1 { msg.0.push_str(raw) };
-                with alloc = msg.1 { msg.0.push('`') };
+                { let alloc = msg.1; msg.0.push_str(raw) };
+                { let alloc = msg.1; msg.0.push('`') };
                 msg
             })?;
     }
     if !saw_digit {
         let mut msg = copy_text("empty integer literal `", alloc);
-        with alloc = msg.1 { msg.0.push_str(raw) };
-        with alloc = msg.1 { msg.0.push('`') };
+        { let alloc = msg.1; msg.0.push_str(raw) };
+        { let alloc = msg.1; msg.0.push('`') };
         return Err(msg);
     }
     Ok((acc, suffix_ty))
@@ -3176,8 +3176,8 @@ fn lower_fn_node_with_options<'s, 'a>(
     // 2. Parameters.
     let mut cic_fn = CicFn::new_in(fn_name, ret_ty, cic_alloc);
     cic_fn.set_theorem(is_theorem);
-    let mut params: Scratch<'a, (&'s str, u32, CicTy)> = with alloc = alloc { Scratch::new() };
-    let mut param_infos: Scratch<'a, ParamInfo> = with alloc = alloc { Scratch::new() };
+    let mut params: Scratch<'a, (&'s str, u32, CicTy)> = { Scratch::new() };
+    let mut param_infos: Scratch<'a, ParamInfo> = { Scratch::new() };
     let mut any_signed = matches!(ret_ty, CicTy::Int(_));
     let mut any_unsigned = matches!(ret_ty, CicTy::Uint(_));
 
@@ -3228,8 +3228,8 @@ fn lower_fn_node_with_options<'s, 'a>(
                     any_unsigned = true;
                 }
                 let idx = cic_fn.add_param(pname, pty);
-                with alloc = alloc { params.push((pname, idx, pty)) };
-                with alloc = alloc { param_infos.push(ParamInfo {
+                { params.push((pname, idx, pty)) };
+                { param_infos.push(ParamInfo {
                     idx,
                     ty: pty,
                     param_node: c,
@@ -3265,7 +3265,7 @@ fn lower_fn_node_with_options<'s, 'a>(
         cic_fn,
         params,
         locals: guard(BTreeMap::new(), alloc),
-        shadowed: with alloc = alloc { Scratch::new() },
+        shadowed: { Scratch::new() },
         ret_name,
         ret_ty,
         self_binding: None,
@@ -3444,7 +3444,7 @@ fn collect_unsafe_callees<'s, 'a>(
     tree: &CstTree<'s, 'a>,
     alloc: Alloc<'a>,
 ) -> Scratch<'a, UnsafeCalleeEntry<'s, 'a>> {
-    let mut out: Scratch<'a, UnsafeCalleeEntry<'s, 'a>> = with alloc = alloc { Scratch::new() };
+    let mut out: Scratch<'a, UnsafeCalleeEntry<'s, 'a>> = { Scratch::new() };
     for (idx, node) in tree.nodes.as_slice().iter().enumerate() {
         if node.kind != SyntaxKind::FN {
             continue;
@@ -3462,15 +3462,15 @@ fn collect_unsafe_callees<'s, 'a>(
             continue;
         };
 
-        let mut param_names: Scratch<'a, &'s str> = with alloc = alloc { Scratch::new() };
-        let mut requires_srcs: Scratch<'a, Guarded<'a, CapString>> = with alloc = alloc { Scratch::new() };
+        let mut param_names: Scratch<'a, &'s str> = { Scratch::new() };
+        let mut requires_srcs: Scratch<'a, Guarded<'a, CapString>> = { Scratch::new() };
         let mut spec_buf = copy_text("unsafe_fn:", alloc);
-        with alloc = spec_buf.1 { spec_buf.0.push_str(name) };
+        { let alloc = spec_buf.1; spec_buf.0.push_str(name) };
 
         if let Some(param_list) = tree.first_child_of_kind(fn_id, SyntaxKind::PARAM_LIST) {
-            with alloc = spec_buf.1 { spec_buf.0.push('(') };
-            with alloc = spec_buf.1 { spec_buf.0.push_str(node_source(tree, param_list)) };
-            with alloc = spec_buf.1 { spec_buf.0.push(')') };
+            { let alloc = spec_buf.1; spec_buf.0.push('(') };
+            { let alloc = spec_buf.1; spec_buf.0.push_str(node_source(tree, param_list)) };
+            { let alloc = spec_buf.1; spec_buf.0.push(')') };
             for c in tree.children(param_list) {
                 if !tree.get(c).is_some_and(|nd| nd.kind == SyntaxKind::PARAM) {
                     continue;
@@ -3479,7 +3479,7 @@ fn collect_unsafe_callees<'s, 'a>(
                     .first_child_of_kind(c, SyntaxKind::IDENT_PAT)
                     .and_then(|pat| tree.find_token(pat, SyntaxKind::IDENT, 0))
                     .unwrap_or("_");
-                with alloc = alloc { param_names.push(pname) };
+                { param_names.push(pname) };
                 for pc in tree.children(c) {
                     let Some(pn) = tree.get(pc) else { continue };
                     if pn.kind == SyntaxKind::SPEC_CLAUSE {
@@ -3487,7 +3487,7 @@ fn collect_unsafe_callees<'s, 'a>(
                             if tree.get(expr_node).is_some_and(|nd| is_expr_kind(nd.kind)) {
                                 let src = node_source(tree, expr_node);
                                 if !src.is_empty() {
-                                    with alloc = alloc { requires_srcs.push(copy_text(src, alloc)) };
+                                    { requires_srcs.push(copy_text(src, alloc)) };
                                 }
                             }
                         }
@@ -3496,30 +3496,30 @@ fn collect_unsafe_callees<'s, 'a>(
             }
         }
         if let Some(ret_node) = tree.first_child_of_kind(fn_id, SyntaxKind::RET_TYPE) {
-            with alloc = spec_buf.1 { spec_buf.0.push_str("->") };
-            with alloc = spec_buf.1 { spec_buf.0.push_str(node_source(tree, ret_node)) };
+            { let alloc = spec_buf.1; spec_buf.0.push_str("->") };
+            { let alloc = spec_buf.1; spec_buf.0.push_str(node_source(tree, ret_node)) };
         }
         for c in tree.children(fn_id) {
             let Some(ch) = tree.get(c) else { continue };
             if ch.kind != SyntaxKind::SPEC_CLAUSE {
                 continue;
             }
-            with alloc = spec_buf.1 { spec_buf.0.push('|') };
-            with alloc = spec_buf.1 { spec_buf.0.push_str(node_source(tree, c)) };
+            { let alloc = spec_buf.1; spec_buf.0.push('|') };
+            { let alloc = spec_buf.1; spec_buf.0.push_str(node_source(tree, c)) };
             let Some(kw_id) = tree.children(c).next() else { continue };
             if tree.get(kw_id).is_some_and(|k| k.kind == SyntaxKind::REQUIRES_KW) {
                 for expr_node in tree.children(c) {
                     if tree.get(expr_node).is_some_and(|nd| is_expr_kind(nd.kind)) {
                         let src = node_source(tree, expr_node);
                         if !src.is_empty() {
-                            with alloc = alloc { requires_srcs.push(copy_text(src, alloc)) };
+                            { requires_srcs.push(copy_text(src, alloc)) };
                         }
                     }
                 }
             }
         }
         let spec_digest = SpecDigest::from_bytes(spec_buf.0.as_bytes());
-        with alloc = alloc {
+        {
             out.push(UnsafeCalleeEntry { name, param_names, requires_srcs, spec_digest })
         };
     }
@@ -3643,7 +3643,7 @@ fn collect_arg_slices<'s, 'a>(
     call_or_method: u32,
     alloc: Alloc<'a>,
 ) -> Result<Scratch<'a, &'s str>, &'static str> {
-    let mut args: Scratch<'a, &'s str> = with alloc = alloc { Scratch::new() };
+    let mut args: Scratch<'a, &'s str> = { Scratch::new() };
     let Some(arg_list) = tree.first_child_of_kind(call_or_method, SyntaxKind::ARG_LIST) else {
         return Err("missing unsafe call argument list");
     };
@@ -3656,7 +3656,7 @@ fn collect_arg_slices<'s, 'a>(
         if !is_expr_kind(kind) || s.is_empty() {
             return Err("unsupported unsafe call argument");
         }
-        with alloc = alloc { args.push(s) };
+        { args.push(s) };
     }
     Ok(args)
 }
@@ -3711,7 +3711,7 @@ fn extract_unsafe_ops_rec<'s, 'a>(
     if matches!(nd.kind, SyntaxKind::MACRO_CALL | SyntaxKind::ASM_EXPR | SyntaxKind::FIELD_EXPR)
         || (nd.kind == SyntaxKind::BIN_EXPR && tree.first_child_of_kind(node, SyntaxKind::EQ).is_some())
     {
-        with alloc = alloc { out.push(ExtractedUnsafeOp::Unsupported("unsupported macro, assembly, field access or assignment in unsafe block")) };
+        { out.push(ExtractedUnsafeOp::Unsupported("unsupported macro, assembly, field access or assignment in unsafe block")) };
     }
     if nd.kind == SyntaxKind::CALL_EXPR {
         if let Some(callee_expr) = tree.first_expr(node)
@@ -3734,11 +3734,11 @@ fn extract_unsafe_ops_rec<'s, 'a>(
                     _ => usize::MAX,
                 };
                 if args.len() != arity {
-                    with alloc = alloc { out.push(ExtractedUnsafeOp::Unsupported("unknown or malformed call inside unsafe block")) };
+                    { out.push(ExtractedUnsafeOp::Unsupported("unknown or malformed call inside unsafe block")) };
                 }
             }
             if let Some(callee_idx) = local {
-                with alloc = alloc {
+                {
                     out.push(ExtractedUnsafeOp::CalleeRequires {
                         callee_idx,
                         args,
@@ -3746,21 +3746,21 @@ fn extract_unsafe_ops_rec<'s, 'a>(
                     })
                 };
             } else if callee_seg == "transmute" {
-                with alloc = alloc { out.push(ExtractedUnsafeOp::Transmute { span_offset }) };
+                { out.push(ExtractedUnsafeOp::Transmute { span_offset }) };
             } else if callee_seg == "assume" {
                 let cond_expr = args.as_slice().first().copied();
-                with alloc = alloc {
+                {
                     out.push(ExtractedUnsafeOp::Assume { cond_expr, span_offset })
                 };
             } else if callee_seg == "unreachable_unchecked" {
-                with alloc = alloc {
+                {
                     out.push(ExtractedUnsafeOp::Assume { cond_expr: None, span_offset })
                 };
             } else if callee_seg == "from_raw_parts" || callee_seg == "from_raw_parts_mut" {
                 if let (Some(&ptr_expr), Some(&len_expr)) =
                     (args.as_slice().first(), args.as_slice().get(1))
                 {
-                    with alloc = alloc {
+                    {
                         out.push(ExtractedUnsafeOp::SliceFromRawParts {
                             ptr_expr,
                             len_expr,
@@ -3771,7 +3771,7 @@ fn extract_unsafe_ops_rec<'s, 'a>(
                 }
             } else if callee_seg == "from_ptr" && callee_raw.contains("Atomic") {
                 if let Some(&ptr_expr) = args.as_slice().first() {
-                    with alloc = alloc {
+                    {
                         out.push(ExtractedUnsafeOp::PtrOp {
                             op_name: "Atomic::from_ptr",
                             ptr_expr,
@@ -3800,7 +3800,7 @@ fn extract_unsafe_ops_rec<'s, 'a>(
                     let is_unaligned = matches!(callee_seg, "read_unaligned" | "write_unaligned");
                     let dst_expr = if is_copy { args.as_slice().get(1).copied() } else { None };
                     let offset_expr = if is_copy { args.as_slice().get(2).copied() } else { None };
-                    with alloc = alloc {
+                    {
                         out.push(ExtractedUnsafeOp::PtrOp {
                             op_name: callee_seg,
                             ptr_expr,
@@ -3838,13 +3838,13 @@ fn extract_unsafe_ops_rec<'s, 'a>(
             _ => usize::MAX,
         };
         if recv_expr.is_empty() || args.len() != arity {
-            with alloc = alloc { out.push(ExtractedUnsafeOp::Unsupported("unknown or malformed method inside unsafe block")) };
+            { out.push(ExtractedUnsafeOp::Unsupported("unknown or malformed method inside unsafe block")) };
         }
         if !recv_expr.is_empty() {
             match method {
                 "get_unchecked" | "get_unchecked_mut" => {
                     if let Some(&idx_expr) = args.as_slice().first() {
-                        with alloc = alloc {
+                        {
                             out.push(ExtractedUnsafeOp::SliceUnchecked {
                                 recv_expr,
                                 idx_expr,
@@ -3855,7 +3855,7 @@ fn extract_unsafe_ops_rec<'s, 'a>(
                     }
                 }
                 "read" | "read_unaligned" | "read_volatile" | "as_ref" => {
-                    with alloc = alloc {
+                    {
                         out.push(ExtractedUnsafeOp::PtrOp {
                             op_name: method,
                             ptr_expr: recv_expr,
@@ -3871,7 +3871,7 @@ fn extract_unsafe_ops_rec<'s, 'a>(
                     };
                 }
                 "write" | "write_unaligned" | "write_volatile" | "as_mut" => {
-                    with alloc = alloc {
+                    {
                         out.push(ExtractedUnsafeOp::PtrOp {
                             op_name: method,
                             ptr_expr: recv_expr,
@@ -3888,7 +3888,7 @@ fn extract_unsafe_ops_rec<'s, 'a>(
                 }
                 "add" | "offset" | "sub" => {
                     if let Some(&offset_expr) = args.as_slice().first() {
-                        with alloc = alloc {
+                        {
                             out.push(ExtractedUnsafeOp::PtrOp {
                                 op_name: method,
                                 ptr_expr: recv_expr,
@@ -3907,7 +3907,7 @@ fn extract_unsafe_ops_rec<'s, 'a>(
                 "copy_to" | "copy_to_nonoverlapping" | "copy_from" | "copy_from_nonoverlapping" => {
                     let dst_expr = args.as_slice().first().copied();
                     let count_expr = args.as_slice().get(1).copied();
-                    with alloc = alloc {
+                    {
                         out.push(ExtractedUnsafeOp::PtrOp {
                             op_name: method,
                             ptr_expr: recv_expr,
@@ -3933,7 +3933,7 @@ fn extract_unsafe_ops_rec<'s, 'a>(
         {
             let ptr_expr = node_source(tree, inner);
             if !ptr_expr.is_empty() {
-                with alloc = alloc {
+                {
                     out.push(ExtractedUnsafeOp::RawDeref { ptr_expr, span_offset })
                 };
             }
@@ -3944,7 +3944,7 @@ fn extract_unsafe_ops_rec<'s, 'a>(
         if tree.get(c).is_some_and(|child| child.kind == SyntaxKind::BLOCK_EXPR)
             && tree.first_child_of_kind(c, SyntaxKind::UNSAFE_KW).is_some()
         {
-            with alloc = alloc { out.push(ExtractedUnsafeOp::Unsupported("nested unsafe block")) };
+            { out.push(ExtractedUnsafeOp::Unsupported("nested unsafe block")) };
         }
         extract_unsafe_ops_rec(tree, c, fn_start, callees, depth + 1, alloc, out)?;
     }
@@ -3993,7 +3993,7 @@ fn collect_unsafe_blocks_rec<'s, 'a>(
             )?;
             let saved_g = guards.len();
             if !cond_src.is_empty() {
-                with alloc = alloc { guards.push(PathGuard { cond_src, negated: false }) };
+                { guards.push(PathGuard { cond_src, negated: false }) };
             }
             collect_unsafe_blocks_rec(
                 tree, then_branch, Some(node), fn_start, callees, guards, locals, depth + 1, alloc, out,
@@ -4002,7 +4002,7 @@ fn collect_unsafe_blocks_rec<'s, 'a>(
             if let Some(otherwise) = else_branch {
                 let saved_else = guards.len();
                 if !cond_src.is_empty() {
-                    with alloc = alloc { guards.push(PathGuard { cond_src, negated: true }) };
+                    { guards.push(PathGuard { cond_src, negated: true }) };
                 }
                 collect_unsafe_blocks_rec(
                     tree, otherwise, Some(node), fn_start, callees, guards, locals, depth + 1, alloc, out,
@@ -4034,18 +4034,18 @@ fn collect_unsafe_blocks_rec<'s, 'a>(
                 }
             }
         }
-        let mut snapped_guards = with alloc = alloc { Scratch::new() };
-        let mut snapped_locals = with alloc = alloc { Scratch::new() };
-        with alloc = alloc {
+        let mut snapped_guards = { Scratch::new() };
+        let mut snapped_locals = { Scratch::new() };
+        {
             snapped_guards.extend_from_slice(guards.as_slice());
             snapped_locals.extend_from_slice(locals.as_slice());
         };
-        let mut ops: Scratch<'a, ExtractedUnsafeOp<'s, 'a>> = with alloc = alloc { Scratch::new() };
+        let mut ops: Scratch<'a, ExtractedUnsafeOp<'s, 'a>> = { Scratch::new() };
         if !has_trust {
             extract_unsafe_ops_rec(tree, node, fn_start, callees, depth + 1, alloc, &mut ops)?;
         }
         let span_offset = n.start.saturating_sub(fn_start);
-        with alloc = alloc {
+        {
             out.push(DiscoveredUnsafe {
                 span_offset,
                 proof_pred,
@@ -4083,7 +4083,7 @@ fn collect_unsafe_blocks_rec<'s, 'a>(
                 }
                 if let (Some(name), Some(init_src)) = (bname, init_src.filter(|s| !s.is_empty()))
                 {
-                    with alloc = alloc { locals.push(LocalBinding { name, init_src }) };
+                    { locals.push(LocalBinding { name, init_src }) };
                 }
             }
             // Record early-return guard `if cond { return ...; }` as `!cond` for subsequent stmts.
@@ -4100,7 +4100,7 @@ fn collect_unsafe_blocks_rec<'s, 'a>(
                 if let (Some(cond), Some(then_branch), None) = (exprs.next(), exprs.next(), exprs.next()) {
                     let cond_src = node_source(tree, cond);
                     if !cond_src.is_empty() && block_unconditionally_diverges(tree, then_branch) {
-                        with alloc = alloc { guards.push(PathGuard { cond_src, negated: true }) };
+                        { guards.push(PathGuard { cond_src, negated: true }) };
                     }
                 }
             }
@@ -4209,8 +4209,8 @@ fn build_fn_verify_params<'id, 's, 'a>(
     branded: &BrandedAlloc<'id, Alloc<'_>>,
     alloc: Alloc<'a>,
 ) -> Option<(Scratch<'a, FnParamModel<'s>>, VerifyPredId)> {
-    let mut models: Scratch<'a, FnParamModel<'s>> = with alloc = alloc { Scratch::new() };
-    let mut facts: Scratch<'a, EntryParamFacts> = with alloc = alloc { Scratch::new() };
+    let mut models: Scratch<'a, FnParamModel<'s>> = { Scratch::new() };
+    let mut facts: Scratch<'a, EntryParamFacts> = { Scratch::new() };
     let bool_sort = IntSort::Bool;
 
     if let Some(param_list) = tree.first_child_of_kind(fn_node, SyntaxKind::PARAM_LIST) {
@@ -4233,7 +4233,7 @@ fn build_fn_verify_params<'id, 's, 'a>(
                 EntryParamKind::Scalar => {
                     let sort = opt_sort?;
                     let val_var = ir.add_var(pname, sort, branded).ok()?;
-                    with alloc = alloc {
+                    {
                         models.push(FnParamModel {
                             name: pname,
                             node: c,
@@ -4252,7 +4252,7 @@ fn build_fn_verify_params<'id, 's, 'a>(
                 | EntryParamKind::Zst => {
                     let mk_name = |suffix: &str| {
                         let mut s = copy_text(pname, alloc);
-                        with alloc = s.1 { s.0.push_str(suffix) };
+                        { let alloc = s.1; s.0.push_str(suffix) };
                         s
                     };
                     let nn = ir.add_var(mk_name("_non_null").0.as_str(), bool_sort, branded).ok()?;
@@ -4277,7 +4277,7 @@ fn build_fn_verify_params<'id, 's, 'a>(
                         no_mut_alias: Some(nma),
                         slice_len: slen,
                     };
-                    with alloc = alloc {
+                    {
                         facts.push(entry_facts);
                         models.push(FnParamModel {
                             name: pname,
@@ -4388,7 +4388,7 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
             return Some(var);
         }
         let v = self.ir.add_var(name, IntSort::Int, self.branded).ok()?;
-        with alloc = self.alloc { let _ = self.vars.0.insert(name, v); };
+        { let alloc = self.alloc; let _ = self.vars.0.insert(name, v); };
         Some(v)
     }
 
@@ -4601,21 +4601,21 @@ fn format_verify_model<'a>(
     let mut out = copy_text("inputs=[", alloc);
     for (idx, binding) in model.bindings().iter().enumerate() {
         if idx > 0 {
-            with alloc = out.1 { out.0.push_str(", ") };
+            { let alloc = out.1; out.0.push_str(", ") };
         }
         match binding.key {
             ModelKey::Var(v) => {
-                with alloc = out.1 {
+                { let alloc = out.1;
                     format_into(&mut out.0, format_args!("{}={}", ir.var_name(v), binding.value));
                 }
             }
             ModelKey::Len(v) => {
-                with alloc = out.1 {
+                { let alloc = out.1;
                     format_into(&mut out.0, format_args!("len({})={}", ir.var_name(v), binding.value));
                 }
             }
             ModelKey::App { func, args_start, args_len } => {
-                with alloc = out.1 {
+                { let alloc = out.1;
                     out.0.push_str(ir.func_name(func));
                     out.0.push('(');
                     for (index, arg) in model.app_args(args_start, args_len).iter().enumerate() {
@@ -4629,7 +4629,7 @@ fn format_verify_model<'a>(
             }
         }
     }
-    with alloc = out.1 { out.0.push(']') };
+    { let alloc = out.1; out.0.push(']') };
     out
 }
 
@@ -4727,7 +4727,7 @@ impl<'id, 'r, 's, 'a> VerifyLowerCtx<'id, 'r, 's, 'a> {
             Some(Ok(Some(access))) => Some(access.predicate()),
             Some(Ok(None)) | None => None,
             Some(Err(err)) => {
-                with alloc = label.1 { format_into(&mut label.0, format_args!(" ({err:?})")) };
+                { let alloc = label.1; format_into(&mut label.0, format_args!(" ({err:?})")) };
                 None
             }
         };
@@ -4781,7 +4781,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
     // shadow must never inherit a proof about the earlier binding (or vice versa).
     let mut aliases = guard(BTreeMap::new(), alloc);
     for binding in blk.locals.as_slice() {
-        let previous = with alloc = alloc { aliases.0.insert(binding.name, binding.init_src) };
+        let previous = { aliases.0.insert(binding.name, binding.init_src) };
         if previous.is_some() || params.binary_search_by(|p| p.name.cmp(binding.name)).is_ok() {
             return report_refused(
                 item_name,
@@ -4817,7 +4817,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
         found.then_some(())
     };
     if let Some(param_list) = tree.first_child_of_kind(fn_node, SyntaxKind::PARAM_LIST) {
-        with alloc = caller_spec_buf.1 { caller_spec_buf.0.push_str(node_source(tree, param_list)) };
+        { let alloc = caller_spec_buf.1; caller_spec_buf.0.push_str(node_source(tree, param_list)) };
         for c in tree.children(param_list) {
             if !tree.get(c).is_some_and(|nd| nd.kind == SyntaxKind::PARAM) {
                 continue;
@@ -4833,8 +4833,8 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
     }
     for c in tree.children(fn_node) {
         if tree.get(c).is_some_and(|nd| nd.kind == SyntaxKind::SPEC_CLAUSE) {
-            with alloc = caller_spec_buf.1 { caller_spec_buf.0.push('|') };
-            with alloc = caller_spec_buf.1 { caller_spec_buf.0.push_str(node_source(tree, c)) };
+            { let alloc = caller_spec_buf.1; caller_spec_buf.0.push('|') };
+            { let alloc = caller_spec_buf.1; caller_spec_buf.0.push_str(node_source(tree, c)) };
             if tree.children(c).next().and_then(|id| tree.get(id))
                 .is_some_and(|k| k.kind == SyntaxKind::REQUIRES_KW)
             {
@@ -4851,7 +4851,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
         }
         if let Some(rhs) = lower.lower_expr_src(lb.init_src, None, 0) {
             if let Ok(var) = lower.ir.add_var(lb.name, IntSort::Int, branded) {
-                with alloc = alloc { let _ = lower.vars.0.insert(lb.name, var); };
+                { let _ = lower.vars.0.insert(lb.name, var); };
                 let next = lower.ir.var(var, branded)
                     .and_then(|lhs| lower.ir.eq(lhs, rhs, branded))
                     .and_then(|eq| lower.ir.and(caller_ctx, eq, branded));
@@ -4879,9 +4879,9 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
     // 2. Keep insertion order stable: the obligation index participates in the proof key.
     use PointerFlagKind::{Aligned, NoMutableAlias, NonNull, ValidBitPattern};
     use UnsafeObligationKind::CustomInvariant;
-    let mut pending: Scratch<'a, PendingObligation<'a>> = with alloc = alloc { Scratch::new() };
+    let mut pending: Scratch<'a, PendingObligation<'a>> = { Scratch::new() };
     let mut push = |obligation| {
-        with alloc = alloc { pending.push(obligation) };
+        { pending.push(obligation) };
     };
 
     // Vacuous `#[blaze::proof(true)]` never suppresses extracted obligations.
@@ -4939,10 +4939,10 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
                         alloc,
                     );
                 }
-                let mut subst = with alloc = alloc { Scratch::new() };
+                let mut subst = { Scratch::new() };
                 let pairs = callee.param_names.as_slice().iter().zip(args.as_slice());
                 for (index, (&param, &arg)) in pairs.enumerate() {
-                    with alloc = alloc { subst.push((param, index, arg)) };
+                    { subst.push((param, index, arg)) };
                 }
                 subst.sort_unstable_by_key(|&(param, index, _)| (param, index));
                 for req in callee.requires_srcs.as_slice() {
@@ -5122,7 +5122,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
 
         // Mix obligation identity into caller body digest (still strictly independent of callee bodies!).
         body_key_buf.0.truncate(prefix_len);
-        with alloc = body_key_buf.1 {
+        { let alloc = body_key_buf.1;
             format_into(
                 &mut body_key_buf.0,
                 format_args!("|ob:{}:{}:{}", pend.span_offset, pend.kind.wire_tag(), ob_idx),
@@ -5207,7 +5207,7 @@ fn lower_unsafe_proof_obligation<'s, 'a>(
 
     let mut thm = CicFn::new_in(fn_name, CicTy::Bool, cic_alloc);
     thm.set_theorem(true);
-    let mut params: Scratch<'a, (&'s str, u32, CicTy)> = with alloc = alloc { Scratch::new() };
+    let mut params: Scratch<'a, (&'s str, u32, CicTy)> = { Scratch::new() };
     let mut any_signed = false;
     let mut any_unsigned = false;
     for param in base_fn.params.as_slice() {
@@ -5218,7 +5218,7 @@ fn lower_unsafe_proof_obligation<'s, 'a>(
             any_unsigned = true;
         }
         let pidx = thm.add_param(param.name, param.ty);
-        with alloc = alloc { params.push((param.name, pidx, param.ty)) };
+        { params.push((param.name, pidx, param.ty)) };
     }
     // Copy existing expression pool & requires from `base_fn` into `thm`.
     for &expr in base_fn.exprs.as_slice() {
@@ -5257,7 +5257,7 @@ fn lower_unsafe_proof_obligation<'s, 'a>(
         cic_fn: thm,
         params,
         locals: guard(BTreeMap::new(), alloc),
-        shadowed: with alloc = alloc { Scratch::new() },
+        shadowed: { Scratch::new() },
         ret_name: None,
         ret_ty: CicTy::Bool,
         self_binding: None,
@@ -5301,9 +5301,9 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
     reports: &mut Scratch<'a, ObligationReport<'a>>,
 ) {
     let fn_start = tree.get(fn_node).map_or(0, |n| n.start);
-    let mut guards: Scratch<'a, PathGuard<'s>> = with alloc = alloc { Scratch::new() };
-    let mut locals: Scratch<'a, LocalBinding<'s>> = with alloc = alloc { Scratch::new() };
-    let mut blocks: Scratch<'a, DiscoveredUnsafe<'s, 'a>> = with alloc = alloc { Scratch::new() };
+    let mut guards: Scratch<'a, PathGuard<'s>> = { Scratch::new() };
+    let mut locals: Scratch<'a, LocalBinding<'s>> = { Scratch::new() };
+    let mut blocks: Scratch<'a, DiscoveredUnsafe<'s, 'a>> = { Scratch::new() };
     if let Err(reason) = collect_unsafe_blocks_rec(
         tree,
         body_node,
@@ -5316,7 +5316,7 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
         alloc,
         &mut blocks,
     ) {
-        with alloc = alloc { reports.push(report_refused(
+        { reports.push(report_refused(
             qual, ObligationKind::UnsafeProof, copy_text(reason, alloc), alloc,
         )) };
         return;
@@ -5338,7 +5338,7 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
                 if let Some(name) = tree.find_token(id, SyntaxKind::IDENT, 0) {
                     let stable = tree.first_child_of_kind(id, SyntaxKind::MUT_KW).is_none()
                         && !stable_names.0.contains_key(name);
-                    with alloc = alloc { let _ = stable_names.0.insert(name, stable); };
+                    { let _ = stable_names.0.insert(name, stable); };
                 }
             }
             id += 1;
@@ -5350,9 +5350,9 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
     let multiple = blocks.len() > 1;
     for (idx, blk) in blocks.as_slice().iter().enumerate() {
         let mut item_name = copy_text(qual, alloc);
-        with alloc = item_name.1 { item_name.0.push_str("::unsafe_proof") };
+        { let alloc = item_name.1; item_name.0.push_str("::unsafe_proof") };
         if multiple {
-            with alloc = item_name.1 { format_into(&mut item_name.0, format_args!("#{idx}")); }
+            { let alloc = item_name.1; format_into(&mut item_name.0, format_args!("#{idx}")); }
         }
 
         // Trust covers the boundary, but never discards an explicit proof request.
@@ -5384,13 +5384,13 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
                 proof_db,
                 telemetry,
             );
-            with alloc = alloc { reports.push(rep) };
+            { reports.push(rep) };
             continue;
         }
 
         if let Some(pred_src) = blk.proof_pred {
             if is_vacuous_proof_pred(pred_src) {
-                with alloc = alloc {
+                {
                     reports.push(report_refused(
                         item_name.0.as_str(),
                         ObligationKind::UnsafeProof,
@@ -5407,7 +5407,7 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
                 tree, fn_node, fn_name, pred_src, &stable_names.0, alloc, cic_alloc,
             ) {
                 Ok(thm_fn) => {
-                    with alloc = alloc { reports.push(prove_cic_fn_bv_or_cic(
+                    { reports.push(prove_cic_fn_bv_or_cic(
                         item_name.0.as_str(),
                         ObligationKind::UnsafeProof,
                         &thm_fn,
@@ -5417,7 +5417,7 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
                     )) };
                 }
                 Err(reason) => {
-                    with alloc = alloc { reports.push(report_refused(
+                    { reports.push(report_refused(
                         item_name.0.as_str(),
                         ObligationKind::UnsafeProof,
                         reason,
@@ -5426,7 +5426,7 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
                 }
             }
         } else if crate_has_blaze_verify {
-            with alloc = alloc { reports.push(report_refused(
+            { reports.push(report_refused(
                 item_name.0.as_str(),
                 ObligationKind::UnsafeProof,
                 copy_text("unproven unsafe block: attach #[blaze::proof(<invariant>)] for LRAT verification or #[blaze::trust(unsafe, reason = \"..\")] for an irreducible hardware/FFI boundary", alloc),
@@ -5638,14 +5638,14 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
     let cic_alloc: Alloc<'s> = alloc;
     let tree = CstTree::parse(source, alloc);
     if tree.parse_errors != 0 || tree.nodes.is_empty() {
-        with alloc = alloc { reports.push(report_refused(
+        { reports.push(report_refused(
             display_path, ObligationKind::Contract,
             copy_text("source is incomplete, malformed or exceeds the parser depth limit", alloc), alloc,
         )) };
         return;
     }
     if opts.budget.step_fuel == 0 {
-        with alloc = alloc { reports.push(report_refused(
+        { reports.push(report_refused(
             display_path, ObligationKind::Contract, copy_text("source proof fuel exhausted", alloc), alloc,
         )) };
         return;
@@ -5698,7 +5698,7 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
         })
     });
     if unsupported {
-        with alloc = alloc { reports.push(report_refused(
+        { reports.push(report_refused(
             display_path, ObligationKind::Contract,
             copy_text("unsupported specification, proof construct or misplaced verification attribute", alloc), alloc,
         )) };
@@ -5725,7 +5725,7 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
             continue;
         }
         let Ok(fn_id) = u32::try_from(idx) else {
-            with alloc = alloc { reports.push(report_refused(
+            { reports.push(report_refused(
                 display_path, ObligationKind::Contract, copy_text("function index overflow", alloc), alloc,
             )) };
             return;
@@ -5763,7 +5763,7 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
 
         // Inspect parameters for inline refinements (`where` / `PATTERN_TYPE`) and `#[blaze::secret]`.
         let mut has_param_refinement = false;
-        let mut secret_mask: Scratch<'a, bool> = with alloc = alloc { Scratch::new() };
+        let mut secret_mask: Scratch<'a, bool> = { Scratch::new() };
         let mut has_secret_param = false;
         if let Some(param_list) = tree.first_child_of_kind(fn_id, SyntaxKind::PARAM_LIST) {
             for c in tree.children(param_list) {
@@ -5784,7 +5784,7 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
                         has_param_refinement = true;
                     }
                 }
-                with alloc = alloc { secret_mask.push(param_is_secret) };
+                { secret_mask.push(param_is_secret) };
             }
         }
 
@@ -5807,16 +5807,16 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
             .unwrap_or("<anonymous>");
 
         let mut qual = guard(CapString::new(), alloc);
-        with alloc = qual.1 { qual.0.push_str(display_path) };
-        with alloc = qual.1 { qual.0.push_str("::") };
-        with alloc = qual.1 { qual.0.push_str(fn_name) };
+        { let alloc = qual.1; qual.0.push_str(display_path) };
+        { let alloc = qual.1; qual.0.push_str("::") };
+        { let alloc = qual.1; qual.0.push_str(fn_name) };
 
         // 1. Inline `#[blaze::synthesize]` CEGIS spec-to-code synthesis.
         if is_synthesize {
             if is_theorem || has_ct_attr || has_secret_param || fn_deny_overflow
                 || tree.find_token(fn_id, SyntaxKind::UNSAFE_KW, 0).is_some()
             {
-                with alloc = alloc { reports.push(report_refused(
+                { reports.push(report_refused(
                     qual.0.as_str(), ObligationKind::Synthesized,
                     copy_text("synthesis cannot discharge additional body obligations", alloc), alloc,
                 )) };
@@ -5834,12 +5834,12 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
             match lowered {
                 Ok(cic_fn) => {
                     let verdict = synthesize_cic_spec(&cic_fn, opts.cegis(), alloc);
-                    with alloc = alloc { reports.push(report_from_synth_verdict(
+                    { reports.push(report_from_synth_verdict(
                         qual.0.as_str(), verdict, opts.budget, alloc,
                     )) };
                 }
                 Err(reason) => {
-                    with alloc = alloc { reports.push(report_refused(
+                    { reports.push(report_refused(
                         qual.0.as_str(),
                         ObligationKind::Synthesized,
                         reason,
@@ -5863,7 +5863,7 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
             );
             match lowered {
                 Ok(cic_fn) => {
-                    with alloc = alloc { reports.push(prove_cic_fn_bv_or_cic(
+                    { reports.push(prove_cic_fn_bv_or_cic(
                         qual.0.as_str(),
                         kind,
                         &cic_fn,
@@ -5873,14 +5873,14 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
                     )) };
                 }
                 Err(reason) => {
-                    with alloc = alloc { reports.push(report_refused(qual.0.as_str(), kind, reason, alloc)) };
+                    { reports.push(report_refused(qual.0.as_str(), kind, reason, alloc)) };
                 }
             }
         }
 
         let Some(body_node) = tree.first_child_of_kind(fn_id, SyntaxKind::BLOCK_EXPR) else {
             if has_secret_param || has_ct_attr {
-                with alloc = alloc { reports.push(report_refused(
+                { reports.push(report_refused(
                     qual.0.as_str(), ObligationKind::ConstantTime,
                     copy_text("constant-time verification requires a body", alloc), alloc,
                 )) };
@@ -5913,7 +5913,7 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
         // 4. Static no-overflow checking under `#![deny(blaze::implicit_overflow)]`.
         if fn_deny_overflow && body_has_arith_ops(&tree, body_node, 0) {
             let mut ovf_item = copy_text(qual.0.as_str(), alloc);
-            with alloc = ovf_item.1 { ovf_item.0.push_str("::no_overflow") };
+            { let alloc = ovf_item.1; ovf_item.0.push_str("::no_overflow") };
             let (_, lowered) = lower_fn_node_with_options(
                 &tree,
                 fn_id,
@@ -5925,10 +5925,10 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
             );
             match lowered {
                 Ok(cic_fn) => {
-                    with alloc = alloc { reports.push(prove_cic_fn_overflow(ovf_item.0.as_str(), &cic_fn, opts, alloc)) };
+                    { reports.push(prove_cic_fn_overflow(ovf_item.0.as_str(), &cic_fn, opts, alloc)) };
                 }
                 Err(reason) => {
-                    with alloc = alloc { reports.push(report_refused(
+                    { reports.push(report_refused(
                         ovf_item.0.as_str(),
                         ObligationKind::OverflowSafety,
                         reason,
@@ -5946,7 +5946,7 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
                 }
             }
             let mut ct_item = copy_text(qual.0.as_str(), alloc);
-            with alloc = ct_item.1 { ct_item.0.push_str("::constant_time") };
+            { let alloc = ct_item.1; ct_item.0.push_str("::constant_time") };
             let (_, lowered) = lower_fn_node_with_options(
                 &tree,
                 fn_id,
@@ -5958,7 +5958,7 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
             );
             match lowered {
                 Ok(cic_fn) => {
-                    with alloc = alloc { reports.push(prove_cic_fn_constant_time(
+                    { reports.push(prove_cic_fn_constant_time(
                         ct_item.0.as_str(),
                         &cic_fn,
                         secret_mask.as_slice(),
@@ -5967,7 +5967,7 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
                     )) };
                 }
                 Err(reason) => {
-                    with alloc = alloc { reports.push(report_refused(
+                    { reports.push(report_refused(
                         ct_item.0.as_str(),
                         ObligationKind::ConstantTime,
                         reason,
@@ -6023,7 +6023,7 @@ fn record_lir_pair<'a>(
     let (source, target) = match fixtures {
         (Ok(b), Ok(a)) => (b, a),
         (Err(e), Ok(_)) | (Err(e), Err(_)) | (Ok(_), Err(e)) => {
-            with alloc = alloc { reports.push(report_refused(pass_name, kind, e, alloc)) };
+            { reports.push(report_refused(pass_name, kind, e, alloc)) };
             return;
         }
     };
@@ -6103,7 +6103,7 @@ fn record_lir_pair<'a>(
             BvTranslationVerdict::Refused { reason } => refused(reason.as_str()),
         },
     };
-    with alloc = alloc { reports.push(report) };
+    { reports.push(report) };
 }
 
 /// Runs Blaze's built-in live symbolic LIR translation validation suite (`--validate-lir`).
@@ -6257,7 +6257,7 @@ fn build_bounded_retry_world<'a>(alloc: Alloc<'a>) -> WorldMachineSpec<'a> {
     wf_implies_prop.set_body(wf);
 
     WorldMachineSpec {
-        name: with alloc = alloc { blaze_cert::Guarded::from_str("world::bounded_retry") },
+        name: { blaze_cert::Guarded::from_str("world::bounded_retry") },
         init_holds_wf,
         step_preserves_wf,
         wf_implies_prop,
@@ -6278,7 +6278,7 @@ fn report_verified_lrat<'a>(
     if verified.envelope_blake3() != envelope.envelope_blake3 {
         return report_refused(item, kind, copy_text("LRAT envelope differs from verified proof", alloc), alloc);
     }
-    let wire = with alloc = alloc { copy_text(serialize_envelope(envelope).as_str(), alloc) };
+    let wire = { copy_text(serialize_envelope(envelope).as_str(), alloc) };
     let mut proof_steps = cert.num_proof_steps;
     let mut fuel_used = cert.conflicts;
     for base in bases {
@@ -6442,7 +6442,7 @@ pub(crate) fn run_world_validation_suite<'a>(
 ) {
     let retry = build_bounded_retry_world(alloc);
     let verdict = prove_world_machine(&retry, opts, alloc);
-    with alloc = alloc { reports.push(report_from_verdict(
+    { reports.push(report_from_verdict(
         retry.name.as_str(),
         ObligationKind::WorldMachine,
         verdict,
@@ -6454,7 +6454,7 @@ pub(crate) fn run_world_validation_suite<'a>(
     let bv_opts = bv_options(budget, opts.round_trip_export);
 
     let ring_verdict = prove_coinductive_invariant(&RingBufferMachine, bv_opts, alloc);
-    with alloc = alloc { reports.push(report_from_coind_verdict(
+    { reports.push(report_from_coind_verdict(
         "coind::ring_buffer",
         ring_verdict,
         budget,
@@ -6462,7 +6462,7 @@ pub(crate) fn run_world_validation_suite<'a>(
     )) };
 
     let retry_coind_verdict = prove_coinductive_invariant(&BoundedRetryMachine, bv_opts, alloc);
-    with alloc = alloc { reports.push(report_from_coind_verdict(
+    { reports.push(report_from_coind_verdict(
         "coind::bounded_retry",
         retry_coind_verdict,
         budget,
@@ -6470,7 +6470,7 @@ pub(crate) fn run_world_validation_suite<'a>(
     )) };
 
     let pipeline_k_verdict = prove_coinductive_k_induction(&PipelineStageMachine, 4, bv_opts, alloc);
-    with alloc = alloc { reports.push(report_from_kind_verdict(
+    { reports.push(report_from_kind_verdict(
         "coind::pipeline_k2",
         pipeline_k_verdict,
         budget,
@@ -6478,7 +6478,7 @@ pub(crate) fn run_world_validation_suite<'a>(
     )) };
 
     let countdown_live_verdict = prove_liveness_rank(&CountdownProgressMachine, bv_opts, alloc);
-    with alloc = alloc { reports.push(report_from_liveness_verdict(
+    { reports.push(report_from_liveness_verdict(
         "liveness::countdown",
         countdown_live_verdict,
         budget,
@@ -6552,7 +6552,7 @@ pub(crate) fn run_synthesis_suite<'a>(
         (DoubleU16Spec.name(), synthesize_verified_impl(&DoubleU16Spec, opts, alloc)),
         (XorSwapCancelU16Spec.name(), synthesize_verified_impl(&XorSwapCancelU16Spec, opts, alloc)),
     ] {
-        with alloc = alloc { reports.push(report_from_synth_verdict(name, verdict, settings.budget, alloc)) };
+        { reports.push(report_from_synth_verdict(name, verdict, settings.budget, alloc)) };
     }
 }
 
@@ -6567,7 +6567,7 @@ pub fn run_language_safety_suite<'a>(
     reports: &mut Scratch<'a, ObligationReport<'a>>,
 ) {
     {
-        let suite = with alloc = alloc { verify_language_safety_suite() };
+        let suite = { verify_language_safety_suite() };
         for rep in suite.as_slice() {
             let kind = if rep.kind == LangPropertyKind::PlantedSoundnessControl {
                 ObligationKind::LanguageControl
@@ -6598,13 +6598,13 @@ fn push_suite_report<'a>(
     let control = matches!(kind, ObligationKind::LanguageControl | ObligationKind::FlowControl
         | ObligationKind::BackendControl | ObligationKind::MemoryControl | ObligationKind::CertifiedOptControl);
     if passed && control && counterexample.map_or(true, |text| text.trim().is_empty()) {
-        with alloc = alloc { reports.push(report_refused(
+        { reports.push(report_refused(
             item, kind, copy_text("missing counterexample for planted control", alloc), alloc,
         )) };
         return;
     }
     if passed && !control && (verified.is_none() || pcc_wire.map_or(true, |wire| wire.trim().is_empty())) {
-        with alloc = alloc { reports.push(report_refused(
+        { reports.push(report_refused(
             item, kind, copy_text("missing verified suite certificate or wire", alloc), alloc,
         )) };
         return;
@@ -6630,7 +6630,7 @@ fn push_suite_report<'a>(
         report.export_text = pcc_wire.map(|wire| copy_text(wire, alloc));
         report.pcc_wire = pcc_wire.map(|wire| copy_text(wire, alloc));
     }
-    with alloc = alloc { reports.push(report) };
+    { reports.push(report) };
 }
 
 /// Runs Blaze's complete end-to-end formal verification stack (`--verify-all`):
@@ -6660,7 +6660,7 @@ fn run_suites_with_conflict_limit<'a>(
     run_language_safety_suite(alloc, reports);
 
     {
-        let suite = with alloc = alloc { verify_flow_soundness_suite() };
+        let suite = { verify_flow_soundness_suite() };
         for rep in suite.as_slice() {
             let kind = if rep.kind == FlowSoundnessKind::PlantedSoundnessRegressionControl {
                 ObligationKind::FlowControl
@@ -6676,7 +6676,7 @@ fn run_suites_with_conflict_limit<'a>(
         }
     }
     {
-        let suite = with alloc = alloc { verify_backend_and_runtime_suite() };
+        let suite = { verify_backend_and_runtime_suite() };
         for rep in suite.as_slice() {
             let kind = if rep.kind == BackendRuntimeKind::PlantedBugControl {
                 ObligationKind::BackendControl
@@ -6692,7 +6692,7 @@ fn run_suites_with_conflict_limit<'a>(
         }
     }
     {
-        let suite = with alloc = alloc { verify_memory_and_array_suite() };
+        let suite = { verify_memory_and_array_suite() };
         for rep in suite.as_slice() {
             let kind = if rep.kind == MemoryArrayKind::PlantedOobControl {
                 ObligationKind::MemoryControl
@@ -6708,7 +6708,7 @@ fn run_suites_with_conflict_limit<'a>(
         }
     }
 
-    let rewrites = with alloc = alloc { guard(verify_optimizer_rewrite_suite(), alloc) };
+    let rewrites = { guard(verify_optimizer_rewrite_suite(), alloc) };
     for rep in rewrites.0.as_slice() {
         let kind = if rep.is_planted_control {
             ObligationKind::CertifiedOptControl
@@ -6763,7 +6763,7 @@ pub fn verify_pcc_file_text<'a>(
         },
         Err(err) => report_refused(label, ObligationKind::PccAudit, copy_text(err.as_str(), alloc), alloc),
     };
-    with alloc = alloc { reports.push(report) };
+    { reports.push(report) };
 }
 
 // ============================================================================
@@ -6897,18 +6897,18 @@ fn compute_root_entries_hex<'f>(
     excluded_dirs: &[&str],
     frame: &'f Frame,
 ) -> Guarded<'f, CapString> {
-    let mut items: Scratch<'_, (bool, &str)> = with alloc = Alloc::of(frame) {
+    let mut items: Scratch<'_, (bool, &str)> = { let alloc = Alloc::of(frame);
         Scratch::with_capacity(entries.len().min(4096))
     };
     for (name, kind) in entries.iter() {
         match kind {
             EntryKind::Dir => {
                 if !should_skip_dir(name) && !is_excluded_dir(name, excluded_dirs) {
-                    with alloc = Alloc::of(frame) { items.push((true, name)) };
+                    { let alloc = Alloc::of(frame); items.push((true, name)) };
                 }
             }
             EntryKind::File if name.ends_with(".rs") => {
-                with alloc = Alloc::of(frame) { items.push((false, name)) };
+                { let alloc = Alloc::of(frame); items.push((false, name)) };
             }
             EntryKind::File | EntryKind::Link | EntryKind::Other
             | EntryKind::Gone | EntryKind::Unknown => {}
@@ -6917,10 +6917,10 @@ fn compute_root_entries_hex<'f>(
     items.sort_unstable();
     let mut buf = guard(CapString::new(), Alloc::of(frame));
     for &(is_dir, name) in items.as_slice() {
-        with alloc = buf.1 { buf.0.push(if is_dir { 'D' } else { 'F' }) };
-        with alloc = buf.1 { buf.0.push(':') };
-        with alloc = buf.1 { buf.0.push_str(name) };
-        with alloc = buf.1 { buf.0.push('\n') };
+        { let alloc = buf.1; buf.0.push(if is_dir { 'D' } else { 'F' }) };
+        { let alloc = buf.1; buf.0.push(':') };
+        { let alloc = buf.1; buf.0.push_str(name) };
+        { let alloc = buf.1; buf.0.push('\n') };
     }
     blake3_hex(buf.0.as_bytes(), Alloc::of(frame))
 }
@@ -6944,15 +6944,15 @@ impl<'f> ReceiptCollector<'f> {
     fn new(frame: &'f Frame) -> Self {
         Self {
             root_entries_hex: None,
-            excluded_dirs: with alloc = Alloc::of(frame) { Scratch::new() },
-            entries: with alloc = Alloc::of(frame) { Scratch::new() },
+            excluded_dirs: { let alloc = Alloc::of(frame); Scratch::new() },
+            entries: { let alloc = Alloc::of(frame); Scratch::new() },
             complete: true,
         }
     }
 
     fn record_excluded(&mut self, rel_path: &str, frame: &'f Frame) {
         if !rel_path.is_empty() {
-            with alloc = Alloc::of(frame) { self.excluded_dirs.push(copy_text(rel_path, alloc)) };
+            { let alloc = Alloc::of(frame); self.excluded_dirs.push(copy_text(rel_path, alloc)) };
         }
     }
 
@@ -6977,7 +6977,7 @@ impl<'f> ReceiptCollector<'f> {
         }
         match dir.stat(cx, path) {
             Ok(Some(meta)) if meta.dir == kind.expects_dir() && meta.stamp.ino != 0 => {
-                with alloc = Alloc::of(frame) { self.entries.push(StampEntry {
+                { let alloc = Alloc::of(frame); self.entries.push(StampEntry {
                     kind,
                     rel_path: copy_text(path.as_str(), Alloc::of(frame)),
                     stamp: meta.stamp,
@@ -6997,7 +6997,7 @@ impl<'f> ReceiptCollector<'f> {
             self.complete = false;
             return;
         }
-        with alloc = Alloc::of(frame) { self.entries.push(StampEntry {
+        { let alloc = Alloc::of(frame); self.entries.push(StampEntry {
             kind,
             rel_path: copy_text(rel_path, Alloc::of(frame)),
             stamp,
@@ -7007,12 +7007,12 @@ impl<'f> ReceiptCollector<'f> {
 
 /// Normalizes a relative path by stripping empty / `.` components.
 fn clean_rel<'f>(raw: &str, frame: &'f Frame) -> Guarded<'f, CapString> {
-    let mut out = with alloc = Alloc::of(frame) { guard(CapString::with_capacity(raw.len().min(4096)), alloc) };
+    let mut out = { let alloc = Alloc::of(frame); guard(CapString::with_capacity(raw.len().min(4096)), alloc) };
     for seg in raw.split('/').filter(|s| !s.is_empty() && *s != ".") {
         if !out.0.is_empty() {
-            with alloc = out.1 { out.0.push('/') };
+            { let alloc = out.1; out.0.push('/') };
         }
-        with alloc = out.1 { out.0.push_str(seg) };
+        { let alloc = out.1; out.0.push_str(seg) };
     }
     out
 }
@@ -7027,10 +7027,10 @@ fn join_rel<'f>(base: &str, rel: &str, frame: &'f Frame) -> Guarded<'f, CapStrin
         return clean_rel(base, frame);
     }
     let capacity = base.len().saturating_add(1).saturating_add(clean_r.0.len()).min(4096);
-    let mut combined = with alloc = Alloc::of(frame) { guard(CapString::with_capacity(capacity), alloc) };
-    with alloc = combined.1 { combined.0.push_str(base) };
-    with alloc = combined.1 { combined.0.push('/') };
-    with alloc = combined.1 { combined.0.push_str(clean_r.0.as_str()) };
+    let mut combined = { let alloc = Alloc::of(frame); guard(CapString::with_capacity(capacity), alloc) };
+    { let alloc = combined.1; combined.0.push_str(base) };
+    { let alloc = combined.1; combined.0.push('/') };
+    { let alloc = combined.1; combined.0.push_str(clean_r.0.as_str()) };
     clean_rel(combined.0.as_str(), frame)
 }
 
@@ -7297,7 +7297,7 @@ impl<'a> TcbAudit<'_, 'a> {
         let blake3_hex = tcb_entry_digest(
             self.file, item.0.as_str(), kind, reason.0.as_str(), span_text, alloc,
         );
-        with alloc = alloc {
+        {
             self.out.push(TcbAuditEntry {
                 file: copy_text(self.file, alloc),
                 item,
@@ -7426,7 +7426,7 @@ pub(crate) fn collect_tcb_audit_entries<'a>(
                         .first_child_of_kind(item_id, SyntaxKind::NAME)
                         .and_then(|n| tree.find_token(n, SyntaxKind::IDENT, 0))
                     {
-                        with alloc = fns_buf.1 {
+                        { let alloc = fns_buf.1;
                             fns_buf.0.push_str(if first { ": " } else { ", " });
                             fns_buf.0.push_str(fname);
                         }
@@ -7581,7 +7581,7 @@ fn push_tab_cell(out: &mut Guarded<'_, CapString>, text: &str) {
             '\t' | '\n' | '\r' => ' ',
             other => other,
         };
-        with alloc = out.1 { out.0.push(safe) };
+        { let alloc = out.1; out.0.push(safe) };
     }
 }
 
@@ -7592,21 +7592,21 @@ pub(crate) fn render_tcb_audit_tab<'f>(
     summary: &TcbAuditSummary,
     frame: &'f Frame,
 ) -> Guarded<'f, CapString> {
-    let mut out = with alloc = Alloc::of(frame) {
+    let mut out = { let alloc = Alloc::of(frame);
         guard(CapString::with_capacity(entries.len().min(256) * 160 + 256), alloc)
     };
-    with alloc = out.1 { out.0.push_str("file\titem\tkind\treason\tblake3\n") };
+    { let alloc = out.1; out.0.push_str("file\titem\tkind\treason\tblake3\n") };
     for entry in entries {
         push_tab_cell(&mut out, entry.file.0.as_str());
-        with alloc = out.1 { out.0.push('\t') };
+        { let alloc = out.1; out.0.push('\t') };
         push_tab_cell(&mut out, entry.item.0.as_str());
-        with alloc = out.1 { out.0.push('\t') };
+        { let alloc = out.1; out.0.push('\t') };
         push_tab_cell(&mut out, entry.kind.as_str());
-        with alloc = out.1 { out.0.push('\t') };
+        { let alloc = out.1; out.0.push('\t') };
         push_tab_cell(&mut out, entry.reason.0.as_str());
-        with alloc = out.1 { out.0.push('\t') };
+        { let alloc = out.1; out.0.push('\t') };
         push_tab_cell(&mut out, entry.blake3_hex.0.as_str());
-        with alloc = out.1 { out.0.push('\n') };
+        { let alloc = out.1; out.0.push('\n') };
     }
     for rep in reports {
         if rep.kind == ObligationKind::UnsafeProof && rep.status == ProveStatus::Proved {
@@ -7615,7 +7615,7 @@ pub(crate) fn render_tcb_audit_tab<'f>(
                 .as_ref()
                 .map(|d| d.0.as_str())
                 .unwrap_or("none");
-            with alloc = out.1 {
+            { let alloc = out.1;
                 format_into(
                     &mut out.0,
                     format_args!(
@@ -7628,7 +7628,7 @@ pub(crate) fn render_tcb_audit_tab<'f>(
             }
         }
     }
-    with alloc = out.1 {
+    { let alloc = out.1;
         format_into(
             &mut out.0,
             format_args!(
@@ -7652,37 +7652,37 @@ pub(crate) fn render_tcb_audit_json<'f>(
     summary: &TcbAuditSummary,
     frame: &'f Frame,
 ) -> Guarded<'f, CapString> {
-    let mut out = with alloc = Alloc::of(frame) {
+    let mut out = { let alloc = Alloc::of(frame);
         guard(CapString::with_capacity(entries.len().min(256) * 220 + 256), alloc)
     };
-    with alloc = out.1 { out.0.push_str("{\"tcb_entries\":[") };
+    { let alloc = out.1; out.0.push_str("{\"tcb_entries\":[") };
     for (idx, entry) in entries.iter().enumerate() {
         if idx > 0 {
-            with alloc = out.1 { out.0.push(',') };
+            { let alloc = out.1; out.0.push(',') };
         }
-        with alloc = out.1 { out.0.push_str("{\"file\":") };
+        { let alloc = out.1; out.0.push_str("{\"file\":") };
         write_json_escaped(&mut out, entry.file.0.as_str());
-        with alloc = out.1 { out.0.push_str(",\"item\":") };
+        { let alloc = out.1; out.0.push_str(",\"item\":") };
         write_json_escaped(&mut out, entry.item.0.as_str());
-        with alloc = out.1 { out.0.push_str(",\"kind\":") };
+        { let alloc = out.1; out.0.push_str(",\"kind\":") };
         write_json_escaped(&mut out, entry.kind.as_str());
-        with alloc = out.1 { out.0.push_str(",\"reason\":") };
+        { let alloc = out.1; out.0.push_str(",\"reason\":") };
         write_json_escaped(&mut out, entry.reason.0.as_str());
-        with alloc = out.1 { out.0.push_str(",\"blake3\":") };
+        { let alloc = out.1; out.0.push_str(",\"blake3\":") };
         write_json_escaped(&mut out, entry.blake3_hex.0.as_str());
-        with alloc = out.1 { out.0.push('}') };
+        { let alloc = out.1; out.0.push('}') };
     }
-    with alloc = out.1 { out.0.push_str("],\"proved_certs\":[") };
+    { let alloc = out.1; out.0.push_str("],\"proved_certs\":[") };
     let mut cert_idx = 0usize;
     for rep in reports {
         if rep.kind == ObligationKind::UnsafeProof && rep.status == ProveStatus::Proved {
             if cert_idx > 0 {
-                with alloc = out.1 { out.0.push(',') };
+                { let alloc = out.1; out.0.push(',') };
             }
             cert_idx += 1;
-            with alloc = out.1 { out.0.push_str("{\"item\":") };
+            { let alloc = out.1; out.0.push_str("{\"item\":") };
             write_json_escaped(&mut out, rep.item.0.as_str());
-            with alloc = out.1 {
+            { let alloc = out.1;
                 format_into(
                     &mut out.0,
                     format_args!(
@@ -7693,10 +7693,10 @@ pub(crate) fn render_tcb_audit_json<'f>(
                 );
             }
             write_json_optional(&mut out, rep.cert_blake3.as_ref());
-            with alloc = out.1 { out.0.push('}') };
+            { let alloc = out.1; out.0.push('}') };
         }
     }
-    with alloc = out.1 {
+    { let alloc = out.1;
         format_into(
             &mut out.0,
             format_args!(
@@ -7839,8 +7839,8 @@ impl<'r, 'f> VerifyScan<'r, 'f> {
             }
         }
 
-        let mut rs_files: Scratch<'f, (Path, Look)> = with alloc = Alloc::of(frame) { Scratch::new() };
-        let mut visited_dirs: Scratch<'f, (Path, Look)> = with alloc = Alloc::of(frame) { Scratch::new() };
+        let mut rs_files: Scratch<'f, (Path, Look)> = { let alloc = Alloc::of(frame); Scratch::new() };
+        let mut visited_dirs: Scratch<'f, (Path, Look)> = { let alloc = Alloc::of(frame); Scratch::new() };
         let mut incomplete = false;
         dir.walk(self.cx, start_rel, WALK_LIMITS, frame, |entries, enter| {
             for (i, (name, kind)) in entries.iter().enumerate() {
@@ -7848,13 +7848,13 @@ impl<'r, 'f> VerifyScan<'r, 'f> {
                     EntryKind::Dir if !should_skip_dir(name) => {
                         let path = entries.path(i)?;
                         if !is_excluded_dir(path.as_str(), excluded_dirs) {
-                            with alloc = Alloc::of(frame) { visited_dirs.push((path, entries.look(i))) };
+                            { let alloc = Alloc::of(frame); visited_dirs.push((path, entries.look(i))) };
                             enter.enter(i);
                         }
                     }
                     EntryKind::File if name.ends_with(".rs") => {
                         let path = entries.path(i)?;
-                        with alloc = Alloc::of(frame) { rs_files.push((path, entries.look(i))) };
+                        { let alloc = Alloc::of(frame); rs_files.push((path, entries.look(i))) };
                     }
                     EntryKind::Gone | EntryKind::Unknown => incomplete = true,
                     EntryKind::Link | EntryKind::Other if name.ends_with(".rs") => incomplete = true,
@@ -7994,10 +7994,10 @@ fn probe_literal_members<'f>(
         consumed: usize,
     }
 
-    let mut index = with alloc = Alloc::of(frame) { Scratch::with_capacity(members.len().min(4096)) };
+    let mut index = { let alloc = Alloc::of(frame); Scratch::with_capacity(members.len().min(4096)) };
     for (order, &dir) in members.iter().enumerate() {
         let leaf = dir.rsplit('/').next().unwrap_or(dir);
-        with alloc = Alloc::of(frame) { index.push(Candidate { leaf, order, consumed: 0 }) };
+        { let alloc = Alloc::of(frame); index.push(Candidate { leaf, order, consumed: 0 }) };
     }
     index.sort_unstable_by(|a, b| compare_pkg_names(a.leaf, b.leaf).then(a.order.cmp(&b.order)));
 
@@ -8037,7 +8037,7 @@ fn probe_literal_members<'f>(
             })?;
             if !*selected {
                 *selected = true;
-                with alloc = Alloc::of(frame) { targets.push(dir) };
+                { let alloc = Alloc::of(frame); targets.push(dir) };
             }
         }
     }
@@ -8191,14 +8191,14 @@ fn resolve_check_verify_scope<'a, 'f>(
     // A member invocation without selectors needs no root manifest probe.
     let requested: &[&str] = if packages.is_empty() {
         if !located.member.is_empty() {
-            let mut member_dirs = with alloc = Alloc::of(frame) { Scratch::with_capacity(1) };
-            with alloc = Alloc::of(frame) { member_dirs.push(located.member) };
+            let mut member_dirs = { let alloc = Alloc::of(frame); Scratch::with_capacity(1) };
+            { let alloc = Alloc::of(frame); member_dirs.push(located.member) };
             return Ok(ResolvedVerifyScope::Workspace {
                 root,
                 manifest_rel,
                 target_dirs: member_dirs,
-                excluded_dirs: with alloc = Alloc::of(frame) { Scratch::new() },
-                glob_parent_dirs: with alloc = Alloc::of(frame) { Scratch::new() },
+                excluded_dirs: { let alloc = Alloc::of(frame); Scratch::new() },
+                glob_parent_dirs: { let alloc = Alloc::of(frame); Scratch::new() },
                 has_root_glob: false,
             });
         }
@@ -8215,8 +8215,8 @@ fn resolve_check_verify_scope<'a, 'f>(
         }
     };
 
-    let mut literal_members: Scratch<'f, &'f str> = with alloc = Alloc::of(frame) { Scratch::new() };
-    let mut glob_parent_dirs: Scratch<'f, &'f str> = with alloc = Alloc::of(frame) { Scratch::new() };
+    let mut literal_members: Scratch<'f, &'f str> = { let alloc = Alloc::of(frame); Scratch::new() };
+    let mut glob_parent_dirs: Scratch<'f, &'f str> = { let alloc = Alloc::of(frame); Scratch::new() };
     let mut has_root_glob = false;
     let mut has_globs = false;
     let mut has_exclude = false;
@@ -8251,7 +8251,7 @@ fn resolve_check_verify_scope<'a, 'f>(
                                 };
                                 if !is_glob_member(raw) {
                                     let joined = join_rel(ws_start, raw, frame);
-                                    with alloc = Alloc::of(frame) { literal_members.push(&*frame.alloc_str(joined.0.as_str())) };
+                                    { let alloc = Alloc::of(frame); literal_members.push(&*frame.alloc_str(joined.0.as_str())) };
                                     continue;
                                 }
                                 has_globs = true;
@@ -8260,7 +8260,7 @@ fn resolve_check_verify_scope<'a, 'f>(
                                     if parent.0.is_empty() {
                                         has_root_glob = true;
                                     } else {
-                                        with alloc = Alloc::of(frame) { glob_parent_dirs.push(&*frame.alloc_str(parent.0.as_str())) };
+                                        { let alloc = Alloc::of(frame); glob_parent_dirs.push(&*frame.alloc_str(parent.0.as_str())) };
                                     }
                                 }
                             }
@@ -8278,20 +8278,20 @@ fn resolve_check_verify_scope<'a, 'f>(
         return Err(CliError::Text { what: "malformed verification workspace member list" });
     }
 
-    let mut target_dirs: Scratch<'f, &'f str> = with alloc = Alloc::of(frame) { Scratch::with_capacity(requested.len().min(4096)) };
-    let mut excluded_dirs: Scratch<'f, &'f str> = with alloc = Alloc::of(frame) { Scratch::new() };
+    let mut target_dirs: Scratch<'f, &'f str> = { let alloc = Alloc::of(frame); Scratch::with_capacity(requested.len().min(4096)) };
+    let mut excluded_dirs: Scratch<'f, &'f str> = { let alloc = Alloc::of(frame); Scratch::new() };
     if !requested.is_empty() {
         let mut selected_root = false;
-        let mut pending = with alloc = Alloc::of(frame) { Scratch::with_capacity(requested.len().min(4096)) };
+        let mut pending = { let alloc = Alloc::of(frame); Scratch::with_capacity(requested.len().min(4096)) };
         for &pkg in requested {
             if root_pkg_name == Some(pkg) {
                 selected_root = true;
             } else {
-                with alloc = Alloc::of(frame) { pending.push((pkg, false)) };
+                { let alloc = Alloc::of(frame); pending.push((pkg, false)) };
             }
         }
         if selected_root {
-            with alloc = Alloc::of(frame) { target_dirs.push(frame.alloc_str(ws_start)) };
+            { let alloc = Alloc::of(frame); target_dirs.push(frame.alloc_str(ws_start)) };
         }
         pending.sort_unstable();
         dedup_sorted(&mut pending);
@@ -8316,14 +8316,14 @@ fn resolve_check_verify_scope<'a, 'f>(
                         *selected = true;
                         let dir_name = parent_rel(manifest_str(units, member.manifest.0)?);
                         selected_root |= dir_name == ws_start;
-                        with alloc = Alloc::of(frame) { target_dirs.push(frame.alloc_str(dir_name)) };
+                        { let alloc = Alloc::of(frame); target_dirs.push(frame.alloc_str(dir_name)) };
                     }
                 }
                 if selected_root && is_workspace {
                     for member in units.members.iter() {
                         let dir_name = parent_rel(manifest_str(units, member.manifest.0)?);
                         if !dir_name.is_empty() && dir_name != ws_start {
-                            with alloc = Alloc::of(frame) { excluded_dirs.push(frame.alloc_str(dir_name)) };
+                            { let alloc = Alloc::of(frame); excluded_dirs.push(frame.alloc_str(dir_name)) };
                         }
                     }
                 }
@@ -8332,7 +8332,7 @@ fn resolve_check_verify_scope<'a, 'f>(
         } else if selected_root && is_workspace {
             for &member in literal_members.as_slice() {
                 if !member.is_empty() && member != ws_start {
-                    with alloc = Alloc::of(frame) { excluded_dirs.push(member) };
+                    { let alloc = Alloc::of(frame); excluded_dirs.push(member) };
                 }
             }
         }
@@ -8340,14 +8340,14 @@ fn resolve_check_verify_scope<'a, 'f>(
             return Err(CliError::Text { what: "requested package missing from verification scope" });
         }
     } else if !is_workspace {
-        with alloc = Alloc::of(frame) { target_dirs.push(frame.alloc_str(ws_start)) };
+        { let alloc = Alloc::of(frame); target_dirs.push(frame.alloc_str(ws_start)) };
     } else if !has_globs && !has_exclude && !has_root_pkg && !literal_members.is_empty() {
         target_dirs = literal_members;
     } else {
         with_verify_layout(cx, &root, ws_start, frame, heap.shared(), |units| {
             for member in units.members.iter() {
                 let path = manifest_str(units, member.manifest.0)?;
-                with alloc = Alloc::of(frame) { target_dirs.push(frame.alloc_str(parent_rel(path))) };
+                { let alloc = Alloc::of(frame); target_dirs.push(frame.alloc_str(parent_rel(path))) };
             }
             Ok(())
         })?;
@@ -8364,7 +8364,7 @@ fn resolve_check_verify_scope<'a, 'f>(
     // from another target so a root and its members never verify the same file twice.
     for &target in target_dirs.as_slice() {
         if !target.is_empty() {
-            with alloc = Alloc::of(frame) { excluded_dirs.push(target) };
+            { let alloc = Alloc::of(frame); excluded_dirs.push(target) };
         }
     }
     excluded_dirs.sort_unstable();
@@ -8390,30 +8390,30 @@ fn compute_raw_verify_scope_hex<'a>(
     frame: &Frame,
     alloc: Alloc<'a>,
 ) -> Guarded<'a, CapString> {
-    let mut sorted: Scratch<'_, &str> = with alloc = Alloc::of(frame) { Scratch::with_capacity(packages.len().min(4096)) };
+    let mut sorted: Scratch<'_, &str> = { let alloc = Alloc::of(frame); Scratch::with_capacity(packages.len().min(4096)) };
     for &p in packages {
-        with alloc = Alloc::of(frame) { sorted.push(p) };
+        { let alloc = Alloc::of(frame); sorted.push(p) };
     }
     sorted.sort_unstable();
     dedup_sorted(&mut sorted);
 
     let mut buf = guard(CapString::new(), Alloc::of(frame));
-    with alloc = buf.1 { buf.0.push_str(VERIFY_RECEIPT_HEADER) };
-    with alloc = buf.1 { buf.0.push('\n') };
-    with alloc = buf.1 { format_into(&mut buf.0, format_args!("D:{:?}:", dir.map(str::len))) };
+    { let alloc = buf.1; buf.0.push_str(VERIFY_RECEIPT_HEADER) };
+    { let alloc = buf.1; buf.0.push('\n') };
+    { let alloc = buf.1; format_into(&mut buf.0, format_args!("D:{:?}:", dir.map(str::len))) };
     if let Some(d) = dir {
-        with alloc = buf.1 { buf.0.push_str(d) };
+        { let alloc = buf.1; buf.0.push_str(d) };
     }
-    with alloc = buf.1 { buf.0.push('\n') };
-    with alloc = buf.1 { format_into(&mut buf.0, format_args!("M:{:?}:", manifest_path.map(str::len))) };
+    { let alloc = buf.1; buf.0.push('\n') };
+    { let alloc = buf.1; format_into(&mut buf.0, format_args!("M:{:?}:", manifest_path.map(str::len))) };
     if let Some(m) = manifest_path {
-        with alloc = buf.1 { buf.0.push_str(m) };
+        { let alloc = buf.1; buf.0.push_str(m) };
     }
-    with alloc = buf.1 { buf.0.push('\n') };
+    { let alloc = buf.1; buf.0.push('\n') };
     for &p in sorted.as_slice() {
-        with alloc = buf.1 { format_into(&mut buf.0, format_args!("P:{}:", p.len())) };
-        with alloc = buf.1 { buf.0.push_str(p) };
-        with alloc = buf.1 { buf.0.push('\n') };
+        { let alloc = buf.1; format_into(&mut buf.0, format_args!("P:{}:", p.len())) };
+        { let alloc = buf.1; buf.0.push_str(p) };
+        { let alloc = buf.1; buf.0.push('\n') };
     }
     blake3_hex(buf.0.as_bytes(), alloc)
 }
@@ -8557,8 +8557,8 @@ fn try_incremental_verify_from_receipt<'f>(
     }
 
     let mut expected_root_entries: Option<&str> = None;
-    let mut excluded_dirs: Scratch<'_, &str> = with alloc = Alloc::of(frame) { Scratch::new() };
-    let mut entries: Scratch<'_, ParsedReceiptEntry> = with alloc = Alloc::of(frame) { Scratch::new() };
+    let mut excluded_dirs: Scratch<'_, &str> = { let alloc = Alloc::of(frame); Scratch::new() };
+    let mut entries: Scratch<'_, ParsedReceiptEntry> = { let alloc = Alloc::of(frame); Scratch::new() };
 
     for line in lines {
         if line.is_empty() {
@@ -8580,7 +8580,7 @@ fn try_incremental_verify_from_receipt<'f>(
             {
                 return Ok(IncrementalVerifyOutcome::FallbackFullWalk { saw_receipt: true });
             }
-            with alloc = Alloc::of(frame) { excluded_dirs.push(excl) };
+            { let alloc = Alloc::of(frame); excluded_dirs.push(excl) };
             continue;
         }
         let mut parts = line.splitn(7, '\t');
@@ -8627,7 +8627,7 @@ fn try_incremental_verify_from_receipt<'f>(
         let Ok(path) = Path::new(rel_path) else {
             return Ok(IncrementalVerifyOutcome::FallbackFullWalk { saw_receipt: true });
         };
-        with alloc = Alloc::of(frame) { entries.push(ParsedReceiptEntry {
+        { let alloc = Alloc::of(frame); entries.push(ParsedReceiptEntry {
             kind,
             path,
             stamp: Stamp {
@@ -8659,10 +8659,10 @@ fn try_incremental_verify_from_receipt<'f>(
         kept.record_excluded(ex, frame);
     }
 
-    let mut dirty_files: Scratch<'_, (usize, Look)> = with alloc = Alloc::of(frame) { Scratch::new() };
-    let mut moved_dirs: Scratch<'_, usize> = with alloc = Alloc::of(frame) { Scratch::new() };
-    let mut live_dir_indices: Scratch<'_, usize> = with alloc = Alloc::of(frame) { Scratch::new() };
-    let mut live_file_indices: Scratch<'_, usize> = with alloc = Alloc::of(frame) { Scratch::new() };
+    let mut dirty_files: Scratch<'_, (usize, Look)> = { let alloc = Alloc::of(frame); Scratch::new() };
+    let mut moved_dirs: Scratch<'_, usize> = { let alloc = Alloc::of(frame); Scratch::new() };
+    let mut live_dir_indices: Scratch<'_, usize> = { let alloc = Alloc::of(frame); Scratch::new() };
+    let mut live_file_indices: Scratch<'_, usize> = { let alloc = Alloc::of(frame); Scratch::new() };
     let mut any_change = false;
 
     for (idx, (entry, look)) in entries.iter().zip(looks.iter()).enumerate() {
@@ -8691,9 +8691,9 @@ fn try_incremental_verify_from_receipt<'f>(
                 }
                 if live_stamp != entry.stamp {
                     any_change = true;
-                    with alloc = Alloc::of(frame) { moved_dirs.push(idx) };
+                    { let alloc = Alloc::of(frame); moved_dirs.push(idx) };
                 }
-                with alloc = Alloc::of(frame) { live_dir_indices.push(idx) };
+                { let alloc = Alloc::of(frame); live_dir_indices.push(idx) };
                 kept.record_meta(entry.path.as_str(), ReceiptEntryKind::TargetDir, live_stamp, frame);
             }
             ReceiptEntryKind::SubDir => match look.kind {
@@ -8703,9 +8703,9 @@ fn try_incremental_verify_from_receipt<'f>(
                 EntryKind::Dir if look.ino != 0 => {
                     if live_stamp != entry.stamp {
                         any_change = true;
-                        with alloc = Alloc::of(frame) { moved_dirs.push(idx) };
+                        { let alloc = Alloc::of(frame); moved_dirs.push(idx) };
                     }
-                    with alloc = Alloc::of(frame) { live_dir_indices.push(idx) };
+                    { let alloc = Alloc::of(frame); live_dir_indices.push(idx) };
                     kept.record_meta(
                         entry.path.as_str(),
                         ReceiptEntryKind::SubDir,
@@ -8725,9 +8725,9 @@ fn try_incremental_verify_from_receipt<'f>(
                 EntryKind::File if look.ino != 0 => {
                     if live_stamp != entry.stamp {
                         any_change = true;
-                        with alloc = Alloc::of(frame) { dirty_files.push((idx, look)) };
+                        { let alloc = Alloc::of(frame); dirty_files.push((idx, look)) };
                     }
-                    with alloc = Alloc::of(frame) { live_file_indices.push(idx) };
+                    { let alloc = Alloc::of(frame); live_file_indices.push(idx) };
                     kept.record_meta(
                         entry.path.as_str(),
                         ReceiptEntryKind::SourceFile,
@@ -8769,13 +8769,13 @@ fn try_incremental_verify_from_receipt<'f>(
     // Pre-fetch directory listings for any moved directories before verifying files so a
     // concurrent vanishing directory can cleanly abort to full walk without partial reports.
     let mut moved_listings: Scratch<'_, Entries> =
-        with alloc = Alloc::of(frame) { Scratch::with_capacity(moved_dirs.len().min(4096)) };
+        { let alloc = Alloc::of(frame); Scratch::with_capacity(moved_dirs.len().min(4096)) };
     for &dir_idx in moved_dirs.as_slice() {
         let Some(dir_entry) = entries.get(dir_idx) else {
             return Ok(IncrementalVerifyOutcome::FallbackFullWalk { saw_receipt: true });
         };
         match root.entries(cx, &dir_entry.path)? {
-            Some(listed) => with alloc = Alloc::of(frame) { moved_listings.push(listed) },
+            Some(listed) => { let alloc = Alloc::of(frame); moved_listings.push(listed) },
             None => {
                 return Ok(IncrementalVerifyOutcome::FallbackFullWalk { saw_receipt: true });
             }
@@ -8808,19 +8808,19 @@ fn try_incremental_verify_from_receipt<'f>(
     let mut new_collector = ReceiptCollector::new(frame);
     if !moved_listings.is_empty() || root_changed_entries.is_some() {
         let mut known_dirs: Scratch<'_, &str> =
-            with alloc = Alloc::of(frame) { Scratch::with_capacity(live_dir_indices.len().min(4096)) };
+            { let alloc = Alloc::of(frame); Scratch::with_capacity(live_dir_indices.len().min(4096)) };
         for &idx in live_dir_indices.as_slice() {
             if let Some(entry) = entries.get(idx) {
-                with alloc = Alloc::of(frame) { known_dirs.push(entry.path.as_str()) };
+                { let alloc = Alloc::of(frame); known_dirs.push(entry.path.as_str()) };
             }
         }
         known_dirs.sort_unstable();
 
         let mut known_files: Scratch<'_, &str> =
-            with alloc = Alloc::of(frame) { Scratch::with_capacity(live_file_indices.len().min(4096)) };
+            { let alloc = Alloc::of(frame); Scratch::with_capacity(live_file_indices.len().min(4096)) };
         for &idx in live_file_indices.as_slice() {
             if let Some(entry) = entries.get(idx) {
-                with alloc = Alloc::of(frame) { known_files.push(entry.path.as_str()) };
+                { let alloc = Alloc::of(frame); known_files.push(entry.path.as_str()) };
             }
         }
         known_files.sort_unstable();
@@ -8848,7 +8848,7 @@ fn try_incremental_verify_from_receipt<'f>(
                 kept.complete = false;
                 break;
             }
-            with alloc = Alloc::of(frame) { kept.entries.push(item) };
+            { let alloc = Alloc::of(frame); kept.entries.push(item) };
         }
         write_clean_verify_receipt(cx, root, expected_scope_hex, &mut kept, frame);
     } else {
@@ -8909,26 +8909,26 @@ fn write_clean_verify_receipt(
         .sort_unstable_by(|a, b| (a.kind.tag(), a.rel_path.0.as_str()).cmp(&(b.kind.tag(), b.rel_path.0.as_str())));
     dedup_sorted_by(&mut collector.entries, |a, b| a.kind == b.kind && a.rel_path.0.as_str() == b.rel_path.0.as_str());
 
-    let mut body = with alloc = Alloc::of(frame) { guard(CapString::with_capacity(collector.entries.len().saturating_mul(96).saturating_add(256).min(65536)), alloc) };
-    with alloc = body.1 { body.0.push_str(VERIFY_RECEIPT_HEADER) };
-    with alloc = body.1 { body.0.push('\n') };
-    with alloc = body.1 { body.0.push_str("scope ") };
-    with alloc = body.1 { body.0.push_str(scope_hex) };
-    with alloc = body.1 { body.0.push('\n') };
+    let mut body = { let alloc = Alloc::of(frame); guard(CapString::with_capacity(collector.entries.len().saturating_mul(96).saturating_add(256).min(65536)), alloc) };
+    { let alloc = body.1; body.0.push_str(VERIFY_RECEIPT_HEADER) };
+    { let alloc = body.1; body.0.push('\n') };
+    { let alloc = body.1; body.0.push_str("scope ") };
+    { let alloc = body.1; body.0.push_str(scope_hex) };
+    { let alloc = body.1; body.0.push('\n') };
     if let Some(root_hex) = collector.root_entries_hex.as_ref() {
-        with alloc = body.1 { body.0.push_str("root_entries ") };
-        with alloc = body.1 { body.0.push_str(root_hex.0.as_str()) };
-        with alloc = body.1 { body.0.push('\n') };
+        { let alloc = body.1; body.0.push_str("root_entries ") };
+        { let alloc = body.1; body.0.push_str(root_hex.0.as_str()) };
+        { let alloc = body.1; body.0.push('\n') };
     }
     for excl in collector.excluded_dirs.as_slice() {
-        with alloc = body.1 { body.0.push_str("X\t") };
-        with alloc = body.1 { body.0.push_str(excl.0.as_str()) };
-        with alloc = body.1 { body.0.push('\n') };
+        { let alloc = body.1; body.0.push_str("X\t") };
+        { let alloc = body.1; body.0.push_str(excl.0.as_str()) };
+        { let alloc = body.1; body.0.push('\n') };
     }
     for entry in collector.entries.as_slice() {
         let tag = entry.kind.tag();
         let s = entry.stamp;
-        with alloc = body.1 {
+        { let alloc = body.1;
             format_into(&mut body.0, format_args!(
                 "{tag}\t{}\t{}\t{}\t{}\t{}\t{}\n",
                 s.len, s.modified_ns, s.changed_ns, s.ino, s.dev, entry.rel_path.0.as_str(),
@@ -8940,7 +8940,7 @@ fn write_clean_verify_receipt(
         return;
     };
     let digest = blake3_hex(payload.as_bytes(), Alloc::of(frame));
-    with alloc = body.1 { format_into(&mut body.0, format_args!("blake3 {}\n", digest.0.as_str())) };
+    { let alloc = body.1; format_into(&mut body.0, format_args!("blake3 {}\n", digest.0.as_str())) };
     if body.0.len() > MAX_RECEIPT_BYTES {
         remove_clean_verify_receipt(cx, root);
         return;
@@ -9026,12 +9026,12 @@ fn open_or_create_export_dir(
         return Ok(root);
     }
     // Create each prefix segment via `make_dir_unsynced`, ignoring `Exists`.
-    let mut prefix = with alloc = Alloc::of(frame) { guard(CapString::with_capacity(cleaned.0.len().min(65536)), alloc) };
+    let mut prefix = { let alloc = Alloc::of(frame); guard(CapString::with_capacity(cleaned.0.len().min(65536)), alloc) };
     for seg in cleaned.0.as_str().split('/') {
         if !prefix.0.is_empty() {
-            with alloc = prefix.1 { prefix.0.push('/') };
+            { let alloc = prefix.1; prefix.0.push('/') };
         }
-        with alloc = prefix.1 { prefix.0.push_str(seg) };
+        { let alloc = prefix.1; prefix.0.push_str(seg) };
         let seg_path = Path::new(prefix.0.as_str())?;
         match root.make_dir_unsynced(cx, &seg_path, Unsynced::No) {
             Ok(_) => {}
@@ -9048,23 +9048,23 @@ fn sanitized_filename_with_ext<'f>(
     ext: &str,
     frame: &'f Frame,
 ) -> Guarded<'f, CapString> {
-    let mut name = with alloc = Alloc::of(frame) { guard(CapString::with_capacity(item.len().saturating_add(ext.len()).min(65536)), alloc) };
+    let mut name = { let alloc = Alloc::of(frame); guard(CapString::with_capacity(item.len().saturating_add(ext.len()).min(65536)), alloc) };
     let mut prev_underscore = true;
     for ch in item.chars() {
         if ch.is_ascii_alphanumeric() || ch == '-' {
-            with alloc = name.1 { name.0.push(ch) };
+            { let alloc = name.1; name.0.push(ch) };
             prev_underscore = false;
         } else if !prev_underscore {
-            with alloc = name.1 { name.0.push('_') };
+            { let alloc = name.1; name.0.push('_') };
             prev_underscore = true;
         }
     }
     let trimmed_len = name.0.as_str().trim_end_matches('_').len();
     name.0.truncate(trimmed_len);
     if name.0.is_empty() {
-        with alloc = name.1 { name.0.push_str("cert") };
+        { let alloc = name.1; name.0.push_str("cert") };
     }
-    with alloc = name.1 { name.0.push_str(ext) };
+    { let alloc = name.1; name.0.push_str(ext) };
     name
 }
 
@@ -9125,36 +9125,36 @@ fn write_certificates(
 // ============================================================================
 
 fn write_json_escaped(out: &mut Guarded<'_, CapString>, s: &str) {
-    with alloc = out.1 { out.0.push('"') };
+    { let alloc = out.1; out.0.push('"') };
     for ch in s.chars() {
         match ch {
-            '"' => with alloc = out.1 { out.0.push_str("\\\"") },
-            '\\' => with alloc = out.1 { out.0.push_str("\\\\") },
-            '\n' => with alloc = out.1 { out.0.push_str("\\n") },
-            '\r' => with alloc = out.1 { out.0.push_str("\\r") },
-            '\t' => with alloc = out.1 { out.0.push_str("\\t") },
+            '"' => { let alloc = out.1; out.0.push_str("\\\"") },
+            '\\' => { let alloc = out.1; out.0.push_str("\\\\") },
+            '\n' => { let alloc = out.1; out.0.push_str("\\n") },
+            '\r' => { let alloc = out.1; out.0.push_str("\\r") },
+            '\t' => { let alloc = out.1; out.0.push_str("\\t") },
             c if c < ' ' => {
-                with alloc = out.1 { format_into(&mut out.0, format_args!("\\u{:04x}", u32::from(c))); }
+                { let alloc = out.1; format_into(&mut out.0, format_args!("\\u{:04x}", u32::from(c))); }
             }
-            c => with alloc = out.1 { out.0.push(c) },
+            c => { let alloc = out.1; out.0.push(c) },
         }
     }
-    with alloc = out.1 { out.0.push('"') };
+    { let alloc = out.1; out.0.push('"') };
 }
 
 fn write_json_optional(out: &mut Guarded<'_, CapString>, value: Option<&Guarded<'_, CapString>>) {
     match value {
         Some(text) => write_json_escaped(out, text.0.as_str()),
-        None => with alloc = out.1 { out.0.push_str("null") },
+        None => { let alloc = out.1; out.0.push_str("null") },
     }
 }
 
 fn write_json_hint(out: &mut Guarded<'_, CapString>, hint: Option<&ProofHint>) {
     let Some(hint) = hint else {
-        with alloc = out.1 { out.0.push_str("null") };
+        { let alloc = out.1; out.0.push_str("null") };
         return;
     };
-    with alloc = out.1 { out.0.push_str("{\"kind\":") };
+    { let alloc = out.1; out.0.push_str("{\"kind\":") };
     write_json_escaped(out, hint.kind_tag());
     let (detail_key, detail, suggestion_key) = match hint {
         ProofHint::MissingLoopInvariant { modified_vars, .. } => {
@@ -9169,7 +9169,7 @@ fn write_json_hint(out: &mut Guarded<'_, CapString>, hint: Option<&ProofHint>) {
         ProofHint::FuelExhausted {
             used_steps, limit_steps, used_conflicts, limit_conflicts, hotspot_var, ..
         } => {
-            with alloc = out.1 {
+            { let alloc = out.1;
                 format_into(&mut out.0, format_args!(
                     ",\"used_steps\":{used_steps},\"limit_steps\":{limit_steps},\"used_conflicts\":{used_conflicts},\"limit_conflicts\":{limit_conflicts}"
                 ));
@@ -9178,10 +9178,10 @@ fn write_json_hint(out: &mut Guarded<'_, CapString>, hint: Option<&ProofHint>) {
         }
     };
     for (key, value) in [(detail_key, detail), (suggestion_key, hint.suggestion_text())] {
-        with alloc = out.1 { format_into(&mut out.0, format_args!(",\"{key}\":")); }
+        { let alloc = out.1; format_into(&mut out.0, format_args!(",\"{key}\":")); }
         write_json_escaped(out, value);
     }
-    with alloc = out.1 { out.0.push('}') };
+    { let alloc = out.1; out.0.push('}') };
 }
 
 /// Renders obligations in deterministic JSON format.
@@ -9190,26 +9190,26 @@ pub(crate) fn render_json<'f>(
     counts: &SummaryCounts,
     frame: &'f Frame,
 ) -> Guarded<'f, CapString> {
-    let mut out = with alloc = Alloc::of(frame) { guard(CapString::with_capacity(reports.len().saturating_mul(256).saturating_add(128).min(65536)), alloc) };
-    with alloc = out.1 { out.0.push_str("{\"obligations\":[") };
+    let mut out = { let alloc = Alloc::of(frame); guard(CapString::with_capacity(reports.len().saturating_mul(256).saturating_add(128).min(65536)), alloc) };
+    { let alloc = out.1; out.0.push_str("{\"obligations\":[") };
     for (idx, rep) in reports.iter().enumerate() {
         if idx > 0 {
-            with alloc = out.1 { out.0.push(',') };
+            { let alloc = out.1; out.0.push(',') };
         }
-        with alloc = out.1 { out.0.push_str("{\"item\":") };
+        { let alloc = out.1; out.0.push_str("{\"item\":") };
         write_json_escaped(&mut out, rep.item.0.as_str());
-        with alloc = out.1 { out.0.push_str(",\"kind\":") };
+        { let alloc = out.1; out.0.push_str(",\"kind\":") };
         write_json_escaped(&mut out, rep.kind.as_str());
-        with alloc = out.1 { out.0.push_str(",\"status\":") };
+        { let alloc = out.1; out.0.push_str(",\"status\":") };
         write_json_escaped(&mut out, rep.status.label_lower());
-        with alloc = out.1 { out.0.push_str(",\"axioms\":[") };
+        { let alloc = out.1; out.0.push_str(",\"axioms\":[") };
         for (ai, ax) in rep.axioms.as_slice().iter().enumerate() {
             if ai > 0 {
-                with alloc = out.1 { out.0.push(',') };
+                { let alloc = out.1; out.0.push(',') };
             }
             write_json_escaped(&mut out, ax.0.as_str());
         }
-        with alloc = out.1 { format_into(&mut out.0, format_args!("],\"round_trip_verified\":{},\"fuel_used\":{},\"proof_steps\":{},\"cert_blake3\":",
+        { let alloc = out.1; format_into(&mut out.0, format_args!("],\"round_trip_verified\":{},\"fuel_used\":{},\"proof_steps\":{},\"cert_blake3\":",
             rep.round_trip_verified, rep.fuel_used, rep.proof_steps)); }
         write_json_optional(&mut out, rep.cert_blake3.as_ref());
         for (key, value) in [
@@ -9217,14 +9217,14 @@ pub(crate) fn render_json<'f>(
             (",\"reason\":", &rep.reason),
             (",\"synthesized_expr\":", &rep.synthesized_expr),
         ] {
-            with alloc = out.1 { out.0.push_str(key) };
+            { let alloc = out.1; out.0.push_str(key) };
             write_json_optional(&mut out, value.as_ref());
         }
-        with alloc = out.1 { out.0.push_str(",\"proof_hint\":") };
+        { let alloc = out.1; out.0.push_str(",\"proof_hint\":") };
         write_json_hint(&mut out, rep.hint.as_ref());
-        with alloc = out.1 { out.0.push('}') };
+        { let alloc = out.1; out.0.push('}') };
     }
-    with alloc = out.1 { format_into(&mut out.0, format_args!("],\"summary\":{{\"total\":{},\"proved\":{},\"refuted\":{},\"vacuous\":{},\"open\":{},\"refused\":{}}}}}\n",
+    { let alloc = out.1; format_into(&mut out.0, format_args!("],\"summary\":{{\"total\":{},\"proved\":{},\"refuted\":{},\"vacuous\":{},\"open\":{},\"refused\":{}}}}}\n",
         counts.total, counts.proved, counts.refuted, counts.vacuous, counts.open, counts.refused)); }
     out
 }
@@ -9235,9 +9235,9 @@ pub(crate) fn render_agent<'f>(
     counts: &SummaryCounts,
     frame: &'f Frame,
 ) -> Guarded<'f, CapString> {
-    let mut out = with alloc = Alloc::of(frame) { guard(CapString::with_capacity(reports.len().saturating_mul(160).saturating_add(96).min(65536)), alloc) };
+    let mut out = { let alloc = Alloc::of(frame); guard(CapString::with_capacity(reports.len().saturating_mul(160).saturating_add(96).min(65536)), alloc) };
     for rep in reports {
-        with alloc = out.1 {
+        { let alloc = out.1;
             out.0.push_str(rep.status.label_upper());
             out.0.push('\t');
         }
@@ -9248,14 +9248,14 @@ pub(crate) fn render_agent<'f>(
         } else {
             "steps"
         };
-        with alloc = out.1 { format_into(&mut out.0, format_args!("\t{}\taxioms={}\tround_trip={}\t{steps_key}={}\tfuel={}",
+        { let alloc = out.1; format_into(&mut out.0, format_args!("\t{}\taxioms={}\tround_trip={}\t{steps_key}={}\tfuel={}",
             rep.kind.as_str(),
             rep.axioms.len(),
             if rep.round_trip_verified { "ok" } else { "no" },
             rep.proof_steps,
             rep.fuel_used)); }
         if let Some(short) = rep.short_digest() {
-            with alloc = out.1 { format_into(&mut out.0, format_args!("\tblake3={short}")); }
+            { let alloc = out.1; format_into(&mut out.0, format_args!("\tblake3={short}")); }
         }
         for (key, value) in [
             ("\tsynth=", &rep.synthesized_expr),
@@ -9263,12 +9263,12 @@ pub(crate) fn render_agent<'f>(
             ("\treason=", &rep.reason),
         ] {
             if let Some(text) = value.as_ref() {
-                with alloc = out.1 { out.0.push_str(key) };
+                { let alloc = out.1; out.0.push_str(key) };
                 push_tab_cell(&mut out, text.0.as_str());
             }
         }
         if let Some(hint) = rep.hint.as_ref() {
-            with alloc = out.1 {
+            { let alloc = out.1;
                 format_into(&mut out.0, format_args!("\thint_kind={}\thint=", hint.kind_tag()));
             }
             push_tab_cell(&mut out, hint.suggestion_text());
@@ -9281,7 +9281,7 @@ pub(crate) fn render_agent<'f>(
                 ProofHint::FuelExhausted {
                     used_steps, limit_steps, used_conflicts, limit_conflicts, hotspot_var, ..
                 } => {
-                    with alloc = out.1 {
+                    { let alloc = out.1;
                         format_into(&mut out.0, format_args!(
                             "\tsteps={used_steps}/{limit_steps}\tconflicts={used_conflicts}/{limit_conflicts}"
                         ));
@@ -9289,12 +9289,12 @@ pub(crate) fn render_agent<'f>(
                     ("\thotspot=", hotspot_var.kept())
                 }
             };
-            with alloc = out.1 { out.0.push_str(key) };
+            { let alloc = out.1; out.0.push_str(key) };
             push_tab_cell(&mut out, detail);
         }
-        with alloc = out.1 { out.0.push('\n') };
+        { let alloc = out.1; out.0.push('\n') };
     }
-    with alloc = out.1 { format_into(&mut out.0, format_args!("{}\n", format_args!("SUMMARY\ttotal={}\tproved={}\trefuted={}\tvacuous={}\topen={}\trefused={}",
+    { let alloc = out.1; format_into(&mut out.0, format_args!("{}\n", format_args!("SUMMARY\ttotal={}\tproved={}\trefuted={}\tvacuous={}\topen={}\trefused={}",
         counts.total, counts.proved, counts.refuted, counts.vacuous, counts.open, counts.refused))); }
     out
 }
@@ -9306,7 +9306,7 @@ pub(crate) fn render_person<'f>(
     use_color: bool,
     frame: &'f Frame,
 ) -> Guarded<'f, CapString> {
-    let mut out = with alloc = Alloc::of(frame) { guard(CapString::with_capacity(reports.len().saturating_mul(160).saturating_add(128).min(65536)), alloc) };
+    let mut out = { let alloc = Alloc::of(frame); guard(CapString::with_capacity(reports.len().saturating_mul(160).saturating_add(128).min(65536)), alloc) };
     let max_item = reports
         .iter()
         .map(|r| r.item.0.len())
@@ -9327,59 +9327,59 @@ pub(crate) fn render_person<'f>(
             ("", "")
         };
         let label = rep.status.label_upper();
-        with alloc = out.1 { format_into(&mut out.0, format_args!("{ansi_start}{label:<7}{ansi_end}  ")); }
-        with alloc = out.1 { out.0.push_str(rep.item.0.as_str()) };
+        { let alloc = out.1; format_into(&mut out.0, format_args!("{ansi_start}{label:<7}{ansi_end}  ")); }
+        { let alloc = out.1; out.0.push_str(rep.item.0.as_str()) };
         let pad = max_item.saturating_sub(rep.item.0.len()) + 2;
         for _ in 0..pad {
-            with alloc = out.1 { out.0.push(' ') };
+            { let alloc = out.1; out.0.push(' ') };
         }
-        with alloc = out.1 { format_into(&mut out.0, format_args!("[{}]", rep.kind.as_str())); }
+        { let alloc = out.1; format_into(&mut out.0, format_args!("[{}]", rep.kind.as_str())); }
 
         match rep.status {
             ProveStatus::Proved => {
                 let ax_count = rep.axioms.len();
                 let ax_word = if ax_count == 1 { "axiom" } else { "axioms" };
                 let rt = if rep.round_trip_verified { "ok" } else { "skipped" };
-                with alloc = out.1 { format_into(&mut out.0, format_args!("  {ax_count} {ax_word}  round-trip: {rt}  steps: {}  fuel: {}",
+                { let alloc = out.1; format_into(&mut out.0, format_args!("  {ax_count} {ax_word}  round-trip: {rt}  steps: {}  fuel: {}",
                     rep.proof_steps, rep.fuel_used)); }
                 if let Some(short) = rep.short_digest() {
-                    with alloc = out.1 { format_into(&mut out.0, format_args!("  blake3:{short}")); }
+                    { let alloc = out.1; format_into(&mut out.0, format_args!("  blake3:{short}")); }
                 }
                 if let Some(expr) = rep.synthesized_expr.as_ref() {
-                    with alloc = out.1 { format_into(&mut out.0, format_args!("  synth: {}", expr.0.as_str())); }
+                    { let alloc = out.1; format_into(&mut out.0, format_args!("  synth: {}", expr.0.as_str())); }
                 }
             }
             ProveStatus::Refuted => {
                 if let Some(ce) = rep.counterexample.as_ref() {
-                    with alloc = out.1 { format_into(&mut out.0, format_args!("  counterexample: {}", ce.0.as_str())); }
+                    { let alloc = out.1; format_into(&mut out.0, format_args!("  counterexample: {}", ce.0.as_str())); }
                 }
             }
             ProveStatus::Vacuous | ProveStatus::Open | ProveStatus::Refused => {
                 if rep.fuel_used > 0 {
-                    with alloc = out.1 { format_into(&mut out.0, format_args!("  fuel: {}", rep.fuel_used)); }
+                    { let alloc = out.1; format_into(&mut out.0, format_args!("  fuel: {}", rep.fuel_used)); }
                 }
             }
         }
         if let Some(reason) = rep.reason.as_ref() {
             let text = reason.0.as_str();
             if matches!(rep.status, ProveStatus::Proved | ProveStatus::Refuted) {
-                with alloc = out.1 { format_into(&mut out.0, format_args!("  ({text})")); }
+                { let alloc = out.1; format_into(&mut out.0, format_args!("  ({text})")); }
             } else {
-                with alloc = out.1 { format_into(&mut out.0, format_args!("  {text}")); }
+                { let alloc = out.1; format_into(&mut out.0, format_args!("  {text}")); }
             }
         }
-        with alloc = out.1 { out.0.push('\n') };
+        { let alloc = out.1; out.0.push('\n') };
         if let (ProveStatus::Open, Some(hint)) = (rep.status, rep.hint.as_ref()) {
-            with alloc = out.1 { out.0.push_str(ansi_start) };
+            { let alloc = out.1; out.0.push_str(ansi_start) };
             hint.write_human_to(|chunk| {
-                with alloc = out.1 { out.0.push_str(chunk) };
+                { let alloc = out.1; out.0.push_str(chunk) };
             });
-            with alloc = out.1 { out.0.push_str(ansi_end) };
-            with alloc = out.1 { out.0.push('\n') };
+            { let alloc = out.1; out.0.push_str(ansi_end) };
+            { let alloc = out.1; out.0.push('\n') };
         }
     }
 
-    with alloc = out.1 { format_into(&mut out.0, format_args!("{}\n", format_args!("prove: {} proved, {} refuted, {} vacuous, {} open, {} refused ({} {})",
+    { let alloc = out.1; format_into(&mut out.0, format_args!("{}\n", format_args!("prove: {} proved, {} refuted, {} vacuous, {} open, {} refused ({} {})",
         counts.proved,
         counts.refuted,
         counts.vacuous,
@@ -9522,8 +9522,8 @@ pub(crate) fn run(
     let prove_opts = ProveSettings { budget: cli.budget, round_trip: cli.round_trip };
     let cert_opts = prove_opts.cert();
 
-    let mut reports: Scratch<'static, ObligationReport<'static>> = with alloc = alloc { Scratch::new() };
-    let mut tcb_entries: Scratch<'static, TcbAuditEntry<'static>> = with alloc = alloc { Scratch::new() };
+    let mut reports: Scratch<'static, ObligationReport<'static>> = { Scratch::new() };
+    let mut tcb_entries: Scratch<'static, TcbAuditEntry<'static>> = { Scratch::new() };
 
     // 1. Source files: run if paths were explicitly passed, `--tcb-audit` is enabled, OR no built-in suite flag was set.
     let scan_sources = cli.tcb_audit
@@ -9787,7 +9787,7 @@ pub(crate) fn run_verify_after_check_with_stats(
     };
 
     let mut scan_stats = VerifyScanStats::default();
-    let mut reports: Scratch<'static, ObligationReport<'static>> = with alloc = alloc { Scratch::new() };
+    let mut reports: Scratch<'static, ObligationReport<'static>> = { Scratch::new() };
     let scope_hex = compute_raw_verify_scope_hex(dir, manifest_path, packages, frame, alloc);
 
     // Zero-TOML-parse warm no-op & incremental edit fast path: when invoked at checkout root
@@ -10000,7 +10000,7 @@ mod tests {
     #[test]
     fn suite_controls_need_evidence_and_incomplete_results_prevent_success() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut reports = with alloc = alloc { Scratch::new() };
+        let mut reports = { Scratch::new() };
         for evidence in [None, Some(" "), Some("x=1")] {
             push_suite_report(
                 "control", ObligationKind::FlowControl, true, "summary", None, None,
@@ -10031,7 +10031,7 @@ mod tests {
         opts: ProveSettings,
     ) -> Scratch<'static, ObligationReport<'static>> {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut reports = with alloc = alloc { Scratch::new() };
+        let mut reports = { Scratch::new() };
         prove_source_text(path, src, opts, alloc, &mut reports);
         reports
     }
@@ -10042,8 +10042,8 @@ mod tests {
         let Some(start) = wire.find(needle) else { panic!("{missing}") };
         let pos = start + needle.len();
         let flipped = if wire.as_bytes()[pos] == b'0' { '1' } else { '0' };
-        let mut tampered = with alloc = alloc { guard(CapString::with_capacity(wire.len()), alloc) };
-        with alloc = tampered.1 {
+        let mut tampered = { guard(CapString::with_capacity(wire.len()), alloc) };
+        { let alloc = tampered.1;
             tampered.0.push_str(&wire[..pos]);
             tampered.0.push(flipped);
             tampered.0.push_str(&wire[pos + 1..]);
@@ -10201,7 +10201,7 @@ fn nested_return(x: bool) -> bool {
     #[test]
     fn lir_validation_suite_certifies_passes_and_catches_planted_bug() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut reports = with alloc = alloc { Scratch::new() };
+        let mut reports = { Scratch::new() };
         run_lir_validation_suite(test_opts().cert(), DEFAULT_BUDGET, alloc, &mut reports);
 
         assert_eq!(reports.len(), 9);
@@ -10250,7 +10250,7 @@ fn nested_return(x: bool) -> bool {
     #[test]
     fn world_machine_validation_suite_proves_bounded_retry() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut reports = with alloc = alloc { Scratch::new() };
+        let mut reports = { Scratch::new() };
         run_world_validation_suite(test_opts().cic(), DEFAULT_BUDGET, alloc, &mut reports);
 
         assert!(
@@ -10302,7 +10302,7 @@ fn nested_return(x: bool) -> bool {
                     assert_eq!(rep.export_text.as_ref().map(|s| s.0.as_str()), Some(wire));
                     assert_eq!(rep.proof_steps, proof.checked_steps().max(1));
                     assert_eq!(rep.fuel_used, proof.checked_steps());
-                    let mut audits = with alloc = alloc { Scratch::new() };
+                    let mut audits = { Scratch::new() };
                     verify_pcc_file_text("pipeline.pcc", wire, alloc, &mut audits);
                     let [audit] = audits.as_slice() else { panic!("expected a single audit") };
                     assert_eq!(audit.kind, ObligationKind::PccAudit);
@@ -10577,7 +10577,7 @@ fn good_next(x: u32) -> (r: u32)
     #[test]
     fn e2e_2040_cegis_synthesis_produces_pcc_verified_rust() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut reports = with alloc = alloc { Scratch::new() };
+        let mut reports = { Scratch::new() };
         run_synthesis_suite(test_opts(), alloc, &mut reports);
 
         assert!(
@@ -11036,7 +11036,7 @@ fn clean(pub_x: u32, #[blaze::secret] s: u32) -> u32 {
     #[test]
     fn e2e_2040_verify_language_and_verify_pcc_gate() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut lang_reports = with alloc = alloc { Scratch::new() };
+        let mut lang_reports = { Scratch::new() };
         run_language_safety_suite(alloc, &mut lang_reports);
 
         assert_eq!(
@@ -11086,7 +11086,7 @@ fn clean(pub_x: u32, #[blaze::secret] s: u32) -> u32 {
         let Some(valid_wire) = sample_wire else {
             panic!("at least one valid BLAZE-PCC-V1 wire");
         };
-        let mut pcc_reports = with alloc = alloc { Scratch::new() };
+        let mut pcc_reports = { Scratch::new() };
         verify_pcc_file_text("valid.pcc", valid_wire.0.as_str(), alloc, &mut pcc_reports);
         assert_eq!(pcc_reports.len(), 1);
         assert_eq!(pcc_reports[0].kind, ObligationKind::PccAudit);
@@ -11106,7 +11106,7 @@ fn clean(pub_x: u32, #[blaze::secret] s: u32) -> u32 {
     #[test]
     fn e2e_2040_verify_all_end_to_end_stack() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut reports = with alloc = alloc { Scratch::new() };
+        let mut reports = { Scratch::new() };
         run_all_verification_suites(test_opts().cic(), test_opts().cert(), alloc, &mut reports);
 
         // 9 (lang) + 7 (flow) + 8 (backend/runtime) + 5 (memory/array)
@@ -11285,10 +11285,10 @@ pub fn ordinary(x: u32) -> (u32, u32) {
 
         // Oversized `.rs` file (> MAX_SOURCE_FILE_BYTES) inside sibling `pkg_b`.
         let oversized_len = MAX_SOURCE_FILE_BYTES + 128;
-        let mut oversized = with alloc = heap.alloc() { guard(CapVec::<u8>::with_capacity(oversized_len), alloc) };
-        with alloc = oversized.1 { oversized.0.extend_from_slice(b"// ") };
+        let mut oversized = { let alloc = heap.alloc(); guard(CapVec::<u8>::with_capacity(oversized_len), alloc) };
+        { let alloc = oversized.1; oversized.0.extend_from_slice(b"// ") };
         while oversized.0.len() < oversized_len {
-            with alloc = oversized.1 { oversized.0.push(b'a') };
+            { let alloc = oversized.1; oversized.0.push(b'a') };
         }
 
         for (rel, bytes) in [
@@ -11752,7 +11752,7 @@ fn caller() -> usize { unsafe { b::read(0) } }
             ("unsafe { core::hint::assume(true); ", "*p", " }"),
         ] {
             let mut src = copy_text("#![feature(blaze_verify)]\nfn f(p: *const u8) -> u8 { ", alloc);
-            with alloc = src.1 {
+            { let alloc = src.1;
                 src.0.push_str(prefix);
                 for _ in 0..MAX_EXPR_DEPTH { src.0.push('('); }
                 src.0.push_str(expr);
@@ -11946,7 +11946,7 @@ fn caller(len: usize, idx: usize) -> usize
         let alloc = blaze_own::testing::heap().alloc();
         crate::verification_body::with_test_db(alloc, |branded, db| {
             let mut t1 = UnsafeProveTelemetry::default();
-            let mut r1 = with alloc = alloc { Scratch::new() };
+            let mut r1 = { Scratch::new() };
             prove_source_text_with_db("mod_cache.rs", v1, test_opts(), alloc, branded, db, &mut t1, &mut r1);
             bstd::test::assert_eq!(r1.len(), 1);
             assert_eq!(r1[0].status, ProveStatus::Proved);
@@ -11954,7 +11954,7 @@ fn caller(len: usize, idx: usize) -> usize
             bstd::test::assert_eq!(t1.cache_hits, 0);
 
             let mut t2 = UnsafeProveTelemetry::default();
-            let mut r2 = with alloc = alloc { Scratch::new() };
+            let mut r2 = { Scratch::new() };
             prove_source_text_with_db("mod_cache.rs", v2_same_spec, test_opts(), alloc, branded, db, &mut t2, &mut r2);
             bstd::test::assert_eq!(r2.len(), 1);
             assert_eq!(r2[0].status, ProveStatus::Proved);
@@ -11963,7 +11963,7 @@ fn caller(len: usize, idx: usize) -> usize
             assert_eq!(r1[0].cert_blake3.as_ref().map(|s| s.0.as_str()), r2[0].cert_blake3.as_ref().map(|s| s.0.as_str()));
 
             let mut t3 = UnsafeProveTelemetry::default();
-            let mut r3 = with alloc = alloc { Scratch::new() };
+            let mut r3 = { Scratch::new() };
             prove_source_text_with_db("mod_cache.rs", v3_changed_spec, test_opts(), alloc, branded, db, &mut t3, &mut r3);
             bstd::test::assert_eq!(r3.len(), 1);
             assert_eq!(r3[0].status, ProveStatus::Refuted, "strengthened callee requires must bust cache and refute caller");
@@ -11984,7 +11984,7 @@ fn caller(len: usize, idx: usize) -> usize
 }
 "#;
             let mut t4 = UnsafeProveTelemetry::default();
-            let mut r4 = with alloc = alloc { Scratch::new() };
+            let mut r4 = { Scratch::new() };
             prove_source_text_with_db("mod_cache.rs", changed_caller, test_opts(), alloc, branded, db, &mut t4, &mut r4);
             bstd::test::assert_eq!(r4.len(), 1);
             assert_eq!(r4[0].status, ProveStatus::Refuted);
@@ -12026,7 +12026,7 @@ unsafe impl Send for Handle {}
         };
         let reports = prove_fixture("src/ffi.rs", src);
 
-        let mut entries = with alloc = alloc { Scratch::new() };
+        let mut entries = { Scratch::new() };
         collect_tcb_audit_entries("src/ffi.rs", src, alloc, &mut entries);
         sort_tcb_audit_entries(entries.as_mut_slice());
         let summary = summarize_tcb_audit(entries.as_slice(), reports.as_slice());

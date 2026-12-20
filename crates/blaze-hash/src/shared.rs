@@ -212,7 +212,7 @@ fn live<K, V>(at: *mut Entry<K, V>) -> bool {
 fn boxed_array<T, A: Allocator>(len: usize, allocator: A, mut make: impl FnMut() -> T) -> Box<[T], A> {
     let erased = Erased::new(&allocator);
     let handle = erased.handle();
-    let (ptr, count, _) = with alloc = handle {
+    let (ptr, count, _) = { let alloc = handle;
         let mut values = crate::DropGuard::new(Vec::<T>::with_capacity(len), |values| values.drop_with(handle));
         for _ in 0..len {
             values.push(make());

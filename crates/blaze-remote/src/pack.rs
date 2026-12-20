@@ -202,13 +202,13 @@ pub fn encode_pack_index(
     }
     // Sort segments by digest and record old->new index permutation.
     let mut seg_order = LinearGuard::new(
-        with alloc = alloc { CapVec::<(ContentId, usize)>::try_with_capacity(segments.len()) }.map_err(PackEncodeError::Allocation)?,
+        { CapVec::<(ContentId, usize)>::try_with_capacity(segments.len()) }.map_err(PackEncodeError::Allocation)?,
         |v| v.drop_with(alloc),
     );
     for (i, seg) in segments.iter().enumerate() {
         validate_segment(seg)
             .map_err(|what| PackEncodeError::InvalidSegment { index: i, what })?;
-        with alloc = alloc { seg_order.push((seg.segment, i)) };
+        { seg_order.push((seg.segment, i)) };
     }
     seg_order.sort_unstable_by_key(|(id, _)| *id);
     for (a, b) in seg_order.iter().zip(seg_order.iter().skip(1)) {
@@ -217,10 +217,10 @@ pub fn encode_pack_index(
         }
     }
     let mut remap = LinearGuard::new(
-        with alloc = alloc { CapVec::<u16>::try_with_capacity(segments.len()) }.map_err(PackEncodeError::Allocation)?,
+        { CapVec::<u16>::try_with_capacity(segments.len()) }.map_err(PackEncodeError::Allocation)?,
         |v| v.drop_with(alloc),
     );
-    with alloc = alloc { remap.resize(segments.len(), 0) };
+    { remap.resize(segments.len(), 0) };
     for (new_idx, &(_, old_idx)) in seg_order.iter().enumerate() {
         let Ok(new_u16) = u16::try_from(new_idx) else { return Err(too_many_segments) };
         *remap.as_mut_slice().get_mut(old_idx).ok_or(PackEncodeError::InvalidSegment {
@@ -229,7 +229,7 @@ pub fn encode_pack_index(
     }
 
     let mut sorted_recs = LinearGuard::new(
-        with alloc = alloc { CapVec::<PackRecord>::try_with_capacity(records.len()) }.map_err(PackEncodeError::Allocation)?,
+        { CapVec::<PackRecord>::try_with_capacity(records.len()) }.map_err(PackEncodeError::Allocation)?,
         |v| v.drop_with(alloc),
     );
     for (i, rec) in records.iter().enumerate() {
@@ -258,7 +258,7 @@ pub fn encode_pack_index(
             })?,
             ..*rec
         };
-        with alloc = alloc { sorted_recs.push(row) };
+        { sorted_recs.push(row) };
     }
     sorted_recs.sort_unstable_by_key(|r| r.key);
     for (a, b) in sorted_recs.iter().zip(sorted_recs.iter().skip(1)) {
@@ -928,7 +928,7 @@ impl<'a> PackFetchMachine<'a> {
                 if self.record_slots.len().saturating_add(additions.len()) >= crate::index(PACK_RECORDS_MOST) {
                     return Err(PackFetchError::Misuse { what: "combined pack record limit exceeded" });
                 }
-                with alloc = alloc { additions.try_push((rec.seg_idx, row)) }
+                ({ additions.try_push((rec.seg_idx, row)) })
                     .map_err(|error| PackFetchError::Allocation(error.why))?;
             }
             Ok(())
@@ -936,7 +936,7 @@ impl<'a> PackFetchMachine<'a> {
         if let Some(keys) = needed_keys {
             // Bound scratch by verified rows even for a large, duplicate-heavy filter.
             let mut selected = LinearGuard::new(
-                with alloc = alloc { CapVec::try_from_elem(false, pack.record_count()) }
+                { CapVec::try_from_elem(false, pack.record_count()) }
                     .map_err(PackFetchError::Allocation)?,
                 |v| v.drop_with(alloc),
             );
@@ -964,10 +964,10 @@ impl<'a> PackFetchMachine<'a> {
                 Some(&idx) => idx,
                 None => {
                     let idx = self.segments.len();
-                    with alloc = alloc { self.segments.try_reserve(1) }.map_err(PackFetchError::Allocation)?;
+                    ({ self.segments.try_reserve(1) }).map_err(PackFetchError::Allocation)?;
                     self.segment_slots.try_insert(meta.segment, idx)
                         .map_err(|error| PackFetchError::Allocation(error.why))?;
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         self.segments.push(PlannedSegment {
                             meta,
                             namespace: pack.namespace(),
@@ -981,10 +981,10 @@ impl<'a> PackFetchMachine<'a> {
             };
             let seg = planned_segment_mut(&mut self.segments, slot)?;
             let records = &mut seg.records;
-            with alloc = alloc { records.try_reserve(1) }.map_err(PackFetchError::Allocation)?;
+            ({ records.try_reserve(1) }).map_err(PackFetchError::Allocation)?;
             self.record_slots.try_insert(row.key, (slot, records.len()))
                 .map_err(|error| PackFetchError::Allocation(error.why))?;
-            with alloc = alloc { records.push(row) };
+            { records.push(row) };
             Ok(())
         });
         if let Err(error) = commit {
@@ -1053,7 +1053,7 @@ impl<'a> PackFetchMachine<'a> {
                 .saturating_add(u32::try_from(seg.records.len()).unwrap_or(u32::MAX));
 
             by_off.clear();
-            with alloc = alloc { by_off.try_extend_from_slice(seg.records.as_slice()) }
+            ({ by_off.try_extend_from_slice(seg.records.as_slice()) })
                 .map_err(PackFetchError::Allocation)?;
             by_off.sort_unstable_by_key(|r| (r.offset, r.key));
             // Distinct keys cannot claim the same payload bytes. Otherwise a
@@ -1099,7 +1099,7 @@ impl<'a> PackFetchMachine<'a> {
                     } else {
                         let span = cur_end.saturating_sub(cur_start);
                         coalesced_bytes = coalesced_bytes.saturating_add(span);
-                        with alloc = self.alloc {
+                        { let alloc = self.alloc;
                             seg_ranges.try_push((
                                 cur_start,
                                 u32::try_from(span).unwrap_or(u32::MAX),
@@ -1116,7 +1116,7 @@ impl<'a> PackFetchMachine<'a> {
             if has_cur {
                 let span = cur_end.saturating_sub(cur_start);
                 coalesced_bytes = coalesced_bytes.saturating_add(span);
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     seg_ranges.try_push((
                         cur_start,
                         u32::try_from(span).unwrap_or(u32::MAX),
@@ -1154,7 +1154,7 @@ impl<'a> PackFetchMachine<'a> {
                 summary.planned_wire_bytes =
                     summary.planned_wire_bytes.saturating_add(coalesced_bytes);
                 let rec_base = self.range_records.len();
-                with alloc = alloc {
+                {
                     self.range_records.try_extend_from_slice(by_off.as_slice()).map_err(PackFetchError::Allocation)?;
                     self.ranges.try_reserve(seg_ranges.len()).map_err(PackFetchError::Allocation)?;
                 }
@@ -1166,7 +1166,7 @@ impl<'a> PackFetchMachine<'a> {
                             most: range_most,
                         });
                     }
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         self.ranges.push(PlannedRange {
                             seg_idx: u32::try_from(seg_idx).unwrap_or(u32::MAX),
                             at,
@@ -1299,7 +1299,7 @@ impl<'a> PackFetchMachine<'a> {
             // Reserve the complete wave before changing any segment to Probing.
             let slots = cap.min(self.segments.len().saturating_sub(self.next_wire));
             out.try_reserve(1).map_err(PackFetchError::Allocation)?;
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 self.probe_digests.try_reserve(slots).map_err(PackFetchError::Allocation)?;
                 self.probe_seg_indices.try_reserve(slots).map_err(PackFetchError::Allocation)?;
             }
@@ -1309,8 +1309,8 @@ impl<'a> PackFetchMachine<'a> {
                     && seg.wire_state == WireSlotState::NeedsProbe
                 {
                     seg.wire_state = WireSlotState::Probing;
-                    with alloc = self.alloc { self.probe_digests.push(seg.meta.segment) };
-                    with alloc = self.alloc { self.probe_seg_indices.push(u32::try_from(idx).unwrap_or(u32::MAX)) };
+                    { let alloc = self.alloc; self.probe_digests.push(seg.meta.segment) };
+                    { let alloc = self.alloc; self.probe_seg_indices.push(u32::try_from(idx).unwrap_or(u32::MAX)) };
                     if self.probe_digests.len() >= cap {
                         break;
                     }
@@ -1337,7 +1337,7 @@ impl<'a> PackFetchMachine<'a> {
             .saturating_add(self.ranges.len().saturating_sub(self.next_range));
         let slots = cap.saturating_sub(self.active.len()).min(pending);
         out.try_reserve(slots).map_err(PackFetchError::Allocation)?;
-        with alloc = self.alloc { self.active.try_reserve(slots) }.map_err(PackFetchError::Allocation)?;
+        ({ let alloc = self.alloc; self.active.try_reserve(slots) }).map_err(PackFetchError::Allocation)?;
         while self.next_wire < self.segments.len() && self.active.len() < cap {
             let idx = self.next_wire;
             let seg = planned_segment_mut(&mut self.segments, idx)?;
@@ -1346,7 +1346,7 @@ impl<'a> PackFetchMachine<'a> {
                     let id = self.next_action_id;
                     self.next_action_id = self.next_action_id.saturating_add(1);
                     seg.wire_state = WireSlotState::PeerInFlight;
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         self.active.push(ActiveSlot {
                             id,
                             kind: ActiveKind::PeerWire {
@@ -1367,7 +1367,7 @@ impl<'a> PackFetchMachine<'a> {
                     let id = self.next_action_id;
                     self.next_action_id = self.next_action_id.saturating_add(1);
                     seg.wire_state = WireSlotState::OriginInFlight;
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         self.active.push(ActiveSlot {
                             id,
                             kind: ActiveKind::OriginWire {
@@ -1398,7 +1398,7 @@ impl<'a> PackFetchMachine<'a> {
             let id = self.next_action_id;
             self.next_action_id = self.next_action_id.saturating_add(1);
             let segment = self.segment_id(range.seg_idx)?;
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 self.active.push(ActiveSlot {
                     id,
                     kind: ActiveKind::OriginRange {

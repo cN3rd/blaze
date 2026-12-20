@@ -400,7 +400,7 @@ impl fmt::Write for CapStringWriter<'_, '_> {
         if self.err.is_some() {
             return Err(fmt::Error);
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             if let Err(e) = self.out.try_push_str(s) {
                 self.err = Some(e);
                 return Err(fmt::Error);
@@ -434,7 +434,7 @@ pub fn f64_to_f32_no_cast(v: f64) -> Option<f32> {
 #[test]
 fn bump_and_arena_drain_each_element_once_in_reverse() -> Result<(), AllocFailure> {
     blaze_own::testing::with_arena(|arena| {
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             let items = cap::Vec::try_from_slice(&[1, 2, 3])?;
             let mut expected = [3, 2, 1].into_iter();
             arena.bump().drain(items, |item| assert_eq!(expected.next(), Some(item)));

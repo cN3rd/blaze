@@ -94,7 +94,7 @@ fn collect_source_langs<'n, 'a, S: super::source::NamesSource<'n>>(
             }
             Some(_) => {}
             None => {
-                with alloc = alloc { langs.insert(name, (key, krate)) };
+                { langs.insert(name, (key, krate)) };
             }
         });
         if let Some(twice) = twice {
@@ -162,7 +162,7 @@ impl IndexIn {
     ) -> Result<IndexIn, LangTwice> {
         let shared = alloc;
         let alloc = shared.local();
-        with alloc = alloc {
+        {
             let found = collect_source_langs(names, lang_crates)?;
             let scope = copy_scope(lang_crates);
             let mut langs = Covariant::new(Map::with_capacity(found.len()), alloc);
@@ -376,7 +376,7 @@ impl<'n> Index<'n> {
             if !linked.links(krate) {
                 continue;
             }
-            with alloc = alloc {
+            {
                 impls.extend_from_iter(c.tables.impls.iter().map(|i| ImplAt { krate, key: i.key, module: i.module, header: i.header }));
             };
             for l in c.tables.langs.iter() {
@@ -386,7 +386,7 @@ impl<'n> Index<'n> {
                     }
                     Some(_) => {}
                     None => {
-                        with alloc = alloc { langs.insert(l.name, (l.key, krate)) };
+                        { langs.insert(l.name, (l.key, krate)) };
                     }
                 }
             }
@@ -394,7 +394,7 @@ impl<'n> Index<'n> {
         // By key: the order selection reads them in is a function of the records.
         impls.sort_by_key(|i| i.key);
         let impls: &'n [ImplAt<'n>] = frame.alloc_slice_copy(&impls);
-        let data = with alloc = alloc {
+        let data = {
             let scope = Covariant::new(Vec::from_slice(linked.roots()), alloc);
             keys_of(&langs, scope, Some(names))
         };
@@ -426,7 +426,7 @@ impl<'n> Index<'n> {
     /// As [`Index::from_source`], the lang maps and the scope in `alloc` (alive as long as the
     /// index: the command's frame, or a world's allocator).
     pub fn from_source_in<S: super::source::NamesSource<'n>>(names: S, lang_crates: &[usize], alloc: Alloc<'n>) -> Result<Index<'n>, LangTwice> {
-        with alloc = alloc {
+        {
             let langs = collect_source_langs(names, lang_crates)?;
             let data = IndexData::Owned(keys_of(&langs, copy_scope(lang_crates), names.solved()));
             Ok(Index { impls: Default::default(), data })

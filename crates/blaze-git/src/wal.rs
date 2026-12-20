@@ -163,7 +163,7 @@ pub fn read_record_v2_planted<'b, P: Planted<GitEnginePlant>>(
         return Err(GitError { file: file_tag, at: offset, kind: ErrorKind::Malformed });
     }
     read_record(bytes, offset, max_bytes, file_tag, skip_crc_plant, plant, |decoded| {
-        with alloc = alloc {
+        {
             out.clear();
             out.extend_from_slice(decoded);
         }
@@ -219,7 +219,7 @@ impl<'a> SlabV2Writer<'a> {
         if self.entries.len() >= MAX_ROWS {
             return Err(GitError { file: GitFile::Slab, at: crate::offset(self.buf.len()), kind: ErrorKind::BudgetExceeded });
         }
-        with alloc = self.buf.alloc() {
+        { let alloc = self.buf.alloc();
             self.entries.try_reserve(1)
                 .map_err(|why| GitError::allocation(GitFile::SlabIndex, self.entries.len(), why))?;
             let rec =
@@ -242,7 +242,7 @@ impl<'a> SlabV2Writer<'a> {
         raw_len: u32,
         record_bytes_aligned: &[u8],
     ) -> Result<DualIndexEntry, GitError> {
-        let record = with alloc = self.buf.alloc() {
+        let record = { let alloc = self.buf.alloc();
             read_record(
                 record_bytes_aligned, 0, MAX_OBJECT_BYTES, GitFile::Slab,
                 GitEnginePlant::SkipSlabCrcCheck, NoPlant, |_| {},
@@ -267,7 +267,7 @@ impl<'a> SlabV2Writer<'a> {
             return Err(GitError { file: GitFile::Slab, at: offset, kind: ErrorKind::BudgetExceeded });
         }
         let entry = DualIndexEntry { id, slab_id: self.slab_id, offset, raw_len };
-        with alloc = self.buf.alloc() {
+        { let alloc = self.buf.alloc();
             self.entries.try_reserve(1)
                 .map_err(|why| GitError::allocation(GitFile::SlabIndex, self.entries.len(), why))?;
             self.buf.try_extend_from_slice(record_bytes_aligned)
@@ -322,7 +322,7 @@ impl<'b> SlabV2Reader<'b> {
         alloc: Alloc<'a>,
         out: &mut cap::Vec<u8>,
     ) -> Result<RecordV2<'b>, GitError> {
-        with alloc = alloc {
+        {
             self.read_at_planted(offset, max_bytes, out, NoPlant)
         }
     }
@@ -726,7 +726,7 @@ impl<'b> DualIndex<'b> {
 
 /// Writes the 16-byte `BGWL` v1 WAL header into `out`.
 pub fn write_wal_header(base_index_crc: u32, out: &mut Scratch<'_, u8>) -> Result<(), GitError> {
-    with alloc = out.alloc() {
+    { let alloc = out.alloc();
         out.try_extend_from_slice(&wal_header(base_index_crc))
             .map_err(|why| GitError::allocation(GitFile::Wal, out.len(), why))
     }
@@ -746,7 +746,7 @@ pub fn append_wal_record(
     compression: SlabCompression,
     wal_buf: &mut Scratch<'_, u8>,
 ) -> Result<EncodedRecordV2, GitError> {
-    with alloc = wal_buf.alloc() {
+    { let alloc = wal_buf.alloc();
         encode_record_v2(id, kind, body, compression, GitFile::Wal, wal_buf)
     }
 }
@@ -836,7 +836,7 @@ impl<'b> WalReader<'b> {
         out: &mut cap::Vec<u8>,
         plant: P,
     ) -> Result<RecordV2<'b>, GitError> {
-        with alloc = alloc {
+        {
             read_record_v2_planted(
                 self.bytes,
                 offset,
@@ -851,7 +851,7 @@ impl<'b> WalReader<'b> {
 
     /// Scans and verifies every committed record in `WAL_HEADER_LEN..valid_len` (`NoPlant`).
     pub fn scan_records<'a>(&self, out: &mut Scratch<'a, WalEntry>) -> Result<(), GitError> {
-        with alloc = out.alloc() { self.scan_records_planted(out, NoPlant) }
+        { let alloc = out.alloc(); self.scan_records_planted(out, NoPlant) }
     }
 
     /// Scans and verifies every committed record in `WAL_HEADER_LEN..valid_len`, allowing a
@@ -948,7 +948,7 @@ pub fn compact_wal_to_slab_v2<'a>(
     new_slab_id: u16,
     alloc: Alloc<'a>,
 ) -> Result<CompactedWal<'a>, GitError> {
-    with alloc = alloc {
+    {
         compact_wal(existing_index, wal, new_slab_id)
     }
 }
@@ -1095,7 +1095,7 @@ impl<'a> WorkspaceSuperblock<'a> {
 
     /// Encodes this superblock with its trailing CRC-32 into `out` (cleared first).
     pub fn encode(&self, out: &mut Scratch<'_, u8>) -> Result<(), GitError> {
-        with alloc = out.alloc() { self.encode_into(out) }
+        { let alloc = out.alloc(); self.encode_into(out) }
     }
 
     fn encode_into(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), GitError> {

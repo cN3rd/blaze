@@ -121,7 +121,7 @@ fn sym(name: &str) -> Symbol {
 fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Option<Frame>, rows: &[Row]) -> TestResult<RecordBytes<'static>> {
     let a = alloc();
     let mut r = Emitted::new_in(a);
-    with alloc = a {
+    { let alloc = a;
         for &inst in code {
             r.code.extend_from_slice(&inst.to_le_bytes());
         }
@@ -203,7 +203,7 @@ fn compile(source: &str, name: &str, dir: &Path) -> TestResult<common::TestBytes
     assert!(status.success(), "the pinned clang++ refused {}: {status}", cpp.display());
     let mut file = std::fs::File::open(&object).map_err(|error| format!("{}: {error}", object.display()))?;
     let len = usize::try_from(file.metadata()?.len())?;
-    let mut bytes = guard_bytes(with alloc = alloc() { cap::Vec::from_elem(0, len) });
+    let mut bytes = guard_bytes({ let alloc = alloc(); cap::Vec::from_elem(0, len) });
     file.read_exact(&mut bytes)?;
     Ok(bytes)
 }
@@ -221,7 +221,7 @@ fn native<'a>(object: &'a [u8], file: &'a str, wanted: Wanted<'a>) -> Image<'a> 
 fn export_and_run(program: &RecordsProgramIn<'_>, dir: &Path) -> TestResult<ExitStatus> {
     let a = alloc();
     let mut file = guard_bytes(cap::Vec::new());
-    with alloc = a { export_records(program, Platform::MacosArm64, &mut file) }?;
+    ({ let alloc = a; export_records(program, Platform::MacosArm64, &mut file) })?;
     let path = dir.join(program.name);
     std::fs::write(&path, &file[..]).map_err(|error| format!("{}: {error}", path.display()))?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;

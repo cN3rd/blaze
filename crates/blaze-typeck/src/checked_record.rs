@@ -1922,17 +1922,17 @@ impl<'r> CheckedRecord<'r> {
             return Err(E::Tag { column: Col::NeedFirst.name(), row: 1, tag: 0 });
         }
         let mut entries = crate::scratch_vec::<PTy>(alloc);
-        with alloc = alloc { entries.try_reserve_exact(u32_to_usize(lists)) }
+        ({ entries.try_reserve_exact(u32_to_usize(lists)) })
             .map_err(|cause| E::Allocation { column: Col::TyLists.name(), cause })?;
         let mut list_bounds = crate::scratch_vec::<(u32, u32)>(alloc);
-        with alloc = alloc { list_bounds.try_reserve_exact(u32_to_usize(lists)) }
+        ({ list_bounds.try_reserve_exact(u32_to_usize(lists)) })
             .map_err(|cause| E::Allocation { column: Col::TyLists.name(), cause })?;
         self.each(Col::TyLists, |g| {
             let t = g.raw_ty()?;
             if t.0 >= nodes {
                 return Err(E::TypeOrder { column: g.col.name(), row: g.n, ty: t.0 });
             }
-            with alloc = alloc {
+            {
                 entries.push(t);
                 list_bounds.push((0u32, 0u32));
             };
@@ -1994,11 +1994,11 @@ impl<'r> CheckedRecord<'r> {
         })?;
         let n_rnames = u32_to_usize(self.rows(Col::TyRecordNames));
         let mut record_names = crate::scratch_vec::<Name>(alloc);
-        with alloc = alloc { record_names.try_reserve_exact(n_rnames) }
+        ({ record_names.try_reserve_exact(n_rnames) })
             .map_err(|cause| E::Allocation { column: Col::TyRecordNames.name(), cause })?;
         self.each(Col::TyRecordNames, |g| {
             let name = Name(g.u64()?);
-            with alloc = alloc { record_names.push(name) };
+            { record_names.push(name) };
             Ok(())
         })?;
         let n_record_names = u64::from(self.rows(Col::TyRecordNames));

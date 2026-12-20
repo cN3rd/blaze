@@ -121,7 +121,7 @@ pub fn type_name_text<A: Allocator + Copy>(tys: PTys<'_>, ty: PTy, names: &dyn T
     let mut out = String::new_in(alloc);
     let erased = blaze_own::Erased::new(alloc);
     let cap_alloc = erased.handle();
-    with alloc = cap_alloc {
+    { let alloc = cap_alloc;
         let mut stack = guard(Vec::new(), cap_alloc);
         // One node's pieces in reading order, pushed onto `stack` reversed.
         let mut seq = guard(Vec::new(), cap_alloc);

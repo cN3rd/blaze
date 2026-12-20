@@ -92,7 +92,7 @@ impl DropWith<Alloc<'_>> for Plan {
 
 impl Plan {
     pub fn new<P: Planted<HermeticPlant>>(opts: PlanOpts<'_, '_>, plant: P) -> Result<Plan, Fault> {
-        with alloc = opts.alloc { Self::build(opts, plant) }
+        { let alloc = opts.alloc; Self::build(opts, plant) }
     }
 
     fn build<P: Planted<HermeticPlant>>(opts: PlanOpts<'_, '_>, plant: P, alloc: Alloc<'_>) -> Result<Plan, Fault> {

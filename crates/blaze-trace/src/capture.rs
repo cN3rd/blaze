@@ -517,10 +517,10 @@ impl<C: Clock, A: Allocator + Copy> Capture<C, A> {
         let erased = Erased::new(self.alloc);
         let cx = erased.handle();
         let mut ops = LinearGuard::new(CapVec::new(), |v: CapVec<&Op<A>>| v.drop_with(cx));
-        with alloc = cx { self.snapshot(&mut ops) };
+        { let alloc = cx; self.snapshot(&mut ops) };
         let id_to_idx = |id: u64| id.wrapping_sub(1).saturate::<usize>();
         let hint = self.next_id.load(Ordering::Acquire).saturate::<usize>().saturating_sub(1).min(ops.len());
-        let storage = with alloc = cx { CapVec::with_capacity(hint) };
+        let storage = { let alloc = cx; CapVec::with_capacity(hint) };
         let mut slots = LinearGuard::new(storage, |v: CapVec<Option<Captured<A>>>| v.drop_with(cx));
 
         // Pass 1: materialize every created span and event indexed by `id - 1`.
@@ -529,7 +529,7 @@ impl<C: Clock, A: Allocator + Copy> Capture<C, A> {
                 let idx = id_to_idx(captured.id);
                 if slots.len() <= idx {
                     let additional = idx + 1 - slots.len();
-                    with alloc = cx {
+                    { let alloc = cx;
                         slots.reserve(additional);
                         while slots.len() <= idx {
                             slots.push(None);
@@ -553,7 +553,7 @@ impl<C: Clock, A: Allocator + Copy> Capture<C, A> {
                     }
                 }
                 Op::Record { id, order, fields } => {
-                    with alloc = cx { updates.push((*order, *id, fields)) };
+                    { let alloc = cx; updates.push((*order, *id, fields)) };
                 }
                 Op::Close { id, tick } => {
                     if let Some(Some(kept)) = slots.get_mut(id_to_idx(*id)) {

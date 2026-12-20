@@ -532,7 +532,7 @@ impl RelocWorldWriter<'_> {
 
     /// Replace the destination using its original allocator. A failed write leaves no verified image.
     pub fn write_to(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), RelocError> {
-        with alloc = alloc { self.pack(out, None) }
+        { self.pack(out, None) }
     }
 
     /// Supply an Ed25519 signer holding the publisher's private key.
@@ -543,7 +543,7 @@ impl RelocWorldWriter<'_> {
         mut sign: impl FnMut(&[u8; 160]) -> [u8; 64],
     ) -> Result<CapVec<u8>, RelocError> {
         let mut out = scratch(CapVec::new(), alloc);
-        with alloc = alloc { self.pack(&mut out, Some(&mut sign)) }?;
+        ({ self.pack(&mut out, Some(&mut sign)) })?;
         Ok(LinearGuard::dismiss(out))
     }
 
@@ -1182,7 +1182,7 @@ pub(super) mod tests {
         let bytes = fixture();
         let heap = Alloc::global();
         let mut reused = scratch(CapVec::new(), heap);
-        with alloc = heap { reused.resize(bytes.len() + 9, 0xff); }
+        { let alloc = heap; reused.resize(bytes.len() + 9, 0xff); }
         assert_eq!(writer().write_to(&mut reused, heap), Ok(()));
         assert_eq!(bytes.as_slice(), reused.as_slice());
         let alloc = blaze_own::testing::FailAt::never(Global);
@@ -1613,7 +1613,7 @@ pub(super) mod tests {
             Err(RelocError::DuplicateSymbol)
         );
         let mut buf = scratch(CapVec::new(), Alloc::global());
-        let result = with alloc = Alloc::global() { table(&mut buf, crate::u32_to_usize(u32::MAX), 16, 4) };
+        let result = { let alloc = Alloc::global(); table(&mut buf, crate::u32_to_usize(u32::MAX), 16, 4) };
         assert_eq!(result, Err(TooLarge));
         let mut crates = [writer().crates[0]; 2];
         crates[0].item_count = u32::MAX;

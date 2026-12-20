@@ -733,7 +733,7 @@ fn build_record_bytes<'f, M: Machine, P: Planted<SdkPlant>>(
     if !listed.answer_there {
         return Err(Kept::AnswerAbsent);
     }
-    with alloc = blaze_own::Alloc::of(frame) {
+    { let alloc = blaze_own::Alloc::of(frame);
         let mut record = guarded::Scratch::with_capacity(4 + 32 + 2 + answer.len() + after.len());
         record.extend_from_slice(MAGIC);
         record.extend_from_slice(&key.0);
@@ -2871,7 +2871,7 @@ mod linux_sysroot_tests {
         assert_eq!(reads.len(), 1);
         assert_eq!(reads[0].as_str(), "/package/src/test.c");
 
-        let obj_bytes = with alloc = alloc {
+        let obj_bytes = {
             let mut bytes = guarded::Scratch::new();
             let area = FileArea { folder: must_some(area_real.to_str(), "utf8") };
             must_ok(area.read(object, &mut bytes), "read stored object");

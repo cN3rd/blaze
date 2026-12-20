@@ -74,7 +74,7 @@ impl<'a> DeclaredNames<'a> {
         let (Ok(at), Ok(len), Ok(_)) = (u32::try_from(at), u32::try_from(name.len()), u32::try_from(end)) else {
             return Err(DeclaredNamesError::TooLarge);
         };
-        with alloc = self.text.get().1 {
+        { let alloc = self.text.get().1;
             self.text.extend_from_slice(name);
             self.rows.push(Row { symbol, kind, item, at, len });
         }

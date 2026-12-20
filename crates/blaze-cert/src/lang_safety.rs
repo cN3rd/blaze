@@ -2424,7 +2424,7 @@ mod tests {
     #[test]
     fn language_safety_suite_all_metatheorems_and_controls_pass() {
         let alloc = test_alloc();
-        let reports = with alloc = alloc { verify_language_safety_suite() };
+        let reports = { verify_language_safety_suite() };
         assert_eq!(reports.len(), 9, "expected 6 positive metatheorems + 3 planted controls");
 
         let manifest = EffectManifest::pure_total();

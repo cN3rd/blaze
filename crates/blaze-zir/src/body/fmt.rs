@@ -60,13 +60,13 @@ pub(crate) fn template_value<'a>(contents: &str, raw: bool, alloc: blaze_own::Al
     let mut value = string(alloc);
     let mut src = vector(alloc);
     if u32::try_from(contents.len()).is_err() {
-        with alloc = alloc { src.push((0, 0)) };
+        { src.push((0, 0)) };
         return TemplateValue { value, src, bad: Some(0..contents.len()) };
     }
     let mut bad = None;
     let mut each = |r: core::ops::Range<usize>, c: Result<char, parser::unescape::EscapeError>| match c {
         Ok(c) => {
-            with alloc = alloc {
+            {
                 let span = (idx(r.start), idx(r.end));
                 for _ in 0..c.len_utf8() {
                     src.push(span);
@@ -84,7 +84,7 @@ pub(crate) fn template_value<'a>(contents: &str, raw: bool, alloc: blaze_own::Al
         parser::unescape::unescape_str(contents, &mut each);
     }
     let end = idx(contents.len());
-    with alloc = alloc { src.push((end, end)) };
+    { src.push((end, end)) };
     TemplateValue { value, src, bad }
 }
 
@@ -189,7 +189,7 @@ impl Machine<'_, '_, '_, '_> {
         }
         let Some((cs, ce, raw)) = lit::str_contents(tr.get(self.text()).ok_or(Why::NonStringTemplate)?) else { return Err(Why::NonStringTemplate) };
         let template = Range::new(tr.start + idx(cs), tr.start + idx(ce));
-        with alloc = self.scratch_allocator() { self.format_args_of(template, raw, args, r) }
+        { let alloc = self.scratch_allocator(); self.format_args_of(template, raw, args, r) }
     }
 
     /// Lowers `format_args!(input)` (`input` the token tree's range, delimiters included).
@@ -198,7 +198,7 @@ impl Machine<'_, '_, '_, '_> {
         if self.format_depth() >= MAX_FORMAT_DEPTH {
             return Err(Why::TooDeep);
         }
-        with alloc = self.scratch_allocator() { self.format_args_in(newline, input, r) }
+        { let alloc = self.scratch_allocator(); self.format_args_in(newline, input, r) }
     }
 
     /// The container owns only values produced by this expression. Closing it
@@ -254,7 +254,7 @@ impl Machine<'_, '_, '_, '_> {
                     *previous |= parser::JOINT;
                 }
             }
-            with alloc = alloc {
+            {
                 words.push(word);
                 ranges.push(Range::new(inner.start + idx(bytes.start), inner.start + idx(bytes.end)));
             }
@@ -294,7 +294,7 @@ impl Machine<'_, '_, '_, '_> {
     /// `\u{...}`), arbitrary Rust expressions inside `{...}` (including nested blocks, strings,
     /// `::` paths, `?:`, and `|>`), and optional `:fmt` format specifiers.
     pub(crate) fn f_string_expr(&mut self, tok_range: Range, r: Range) -> ExprId {
-        with alloc = self.scratch_allocator() { self.f_string_expr_in(tok_range, r) }
+        { let alloc = self.scratch_allocator(); self.f_string_expr_in(tok_range, r) }
     }
 
     fn f_string_expr_in(&mut self, tok_range: Range, r: Range, alloc: Alloc<'_>) -> ExprId {
@@ -884,7 +884,7 @@ mod tests {
         ] {
             let alloc = blaze_own::testing::heap().alloc();
             let mut text = crate::scratch::string(alloc);
-            with alloc = alloc {
+            {
                 text.push_str(expr);
                 text.push_str(":x}more");
             }
@@ -930,7 +930,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         for depth in [MAX_FORMAT_DEPTH, MAX_FORMAT_DEPTH + 1] {
             let mut src = crate::scratch::string(alloc);
-            with alloc = alloc {
+            {
                 src.push_str("fn f() { let _ = ");
                 for _ in 0..depth {
                     src.push_str("f\"{");
@@ -961,7 +961,7 @@ mod tests {
         for depth in [127, 128] {
             let alloc = blaze_own::testing::heap().alloc();
             let mut text = crate::scratch::string(alloc);
-            with alloc = alloc {
+            {
                 for _ in 0..depth {
                     text.push_str("f\"{");
                 }

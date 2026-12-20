@@ -182,7 +182,7 @@ where
             };
             let kind = blaze_toolchain::record::source_pack_kind(row.pack_kind)
                 .ok_or(WorldError::ToolchainCrateNotOpened { krate: c.name })?;
-            with alloc = alloc {
+            {
                 manifest.side_packs.push(SidePack { at, version: row.version, digest: row.pack, kind, bytes: pack });
             }
         }
@@ -201,7 +201,7 @@ struct Membership<'w> {
 
 impl Drop for Membership<'_> {
     fn drop(&mut self) {
-        with alloc = *self.asked.allocator() { self.members.clear_and_free(); }
+        { let alloc = *self.asked.allocator(); self.members.clear_and_free(); }
     }
 }
 
@@ -239,7 +239,7 @@ pub fn crate_list<'w, P: Packages<'w>>(
         match packages.place(unit.package)? {
             Place::Checkout { dir } => {
                 let member = Member::new(unit.package, dir).map_err(|error| WorldError::MemberDir { package: &unit.name, error })?;
-                with alloc = alloc { membership.members.push(member); }
+                { membership.members.push(member); }
             }
             Place::Path { .. } | Place::Pack { .. } => {}
         }
@@ -358,7 +358,7 @@ fn served_subject<'w>(
         return Err(WorldError::ScriptClash { first: run.crate_name.as_str(), second: unit.crate_name.as_str() });
     }
     let mut features = crate::Scoped::new(Vec::new(), alloc);
-    with alloc = alloc { features.extend_from_iter(owner.features.iter().map(|feature| feature.as_str())); }
+    { features.extend_from_iter(owner.features.iter().map(|feature| feature.as_str())); }
     let subject = crate::script_subject(owner.name.as_str(), owner.version.as_str(), side, &features, alloc);
     Ok((subject, core::ptr::eq(owner, unit)))
 }
@@ -707,7 +707,7 @@ pub fn world<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     alloc: Bump<'w>,
 ) -> Result<World<'w>, WorldError<'w>> {
     let bump = alloc;
-    with alloc = bump.alloc() { world_inner(graph, lock, listed, None, packages, checkout, bump) }
+    { let alloc = bump.alloc(); world_inner(graph, lock, listed, None, packages, checkout, bump) }
 }
 
 /// Builds a [`World`] from `listed` (opened via [`open_list_light`] with zero pack opens) and an
@@ -726,7 +726,7 @@ pub fn world_from_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     alloc: Bump<'w>,
 ) -> Result<World<'w>, WorldError<'w>> {
     let bump = alloc;
-    with alloc = bump.alloc() { world_inner(graph, lock, listed, Some(stored_list), packages, checkout, bump) }
+    { let alloc = bump.alloc(); world_inner(graph, lock, listed, Some(stored_list), packages, checkout, bump) }
 }
 
 struct WorldWork<'w> {
@@ -1088,7 +1088,7 @@ pub fn script_world<'w, B: AsRef<[u8]>>(
     alloc: Bump<'w>,
 ) -> Result<ScriptWorld<'w>, WorldError<'w>> {
     let bump = alloc;
-    with alloc = bump.alloc() { script_world_inner(graph, listed, checkout, bump) }
+    { let alloc = bump.alloc(); script_world_inner(graph, listed, checkout, bump) }
 }
 
 struct ScriptWork<'w> {

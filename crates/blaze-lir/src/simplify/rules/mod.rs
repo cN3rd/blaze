@@ -526,7 +526,7 @@ fn direct_slot(view: View<'_>, ptr: Value) -> Option<u32> {
 /// Include lifetime markers among the writes. Any use beyond a direct memory address
 /// disqualifies the whole slot, including uses of another SlotAddr naming the same slot.
 fn slot_tag_history(view: View<'_>, alloc: Alloc<'_>) -> Vec<SlotTagHistory> {
-    let mut slots = with alloc = alloc {
+    let mut slots = {
         Vec::from_elem(SlotTagHistory::default(), view.slots.len())
     };
     if slots.is_empty() {
@@ -706,23 +706,23 @@ fn promote_enum_slot_tags<'a>(
     }
     let slots = guard_vec(slot_tag_history(view, alloc), alloc);
     let n = view.blocks();
-    let mut nearest_merge = guard_vec(with alloc = alloc { Vec::from_elem(0u32, n) }, alloc);
+    let mut nearest_merge = guard_vec({ Vec::from_elem(0u32, n) }, alloc);
     let mut phis = [(0u32, 0usize); MAX_TAG_PHIS];
     let mut phi_count = 0;
     let mut inputs = guard_vec(
-        with alloc = alloc { Vec::from_elem([NONE_U32; MAX_TAG_PHIS], n) },
+        { Vec::from_elem([NONE_U32; MAX_TAG_PHIS], n) },
         alloc,
     );
     let mut replacements = guard_vec(
-        with alloc = alloc { Vec::from_elem(u8::MAX, view.len()) },
+        { Vec::from_elem(u8::MAX, view.len()) },
         alloc,
     );
     let mut writes = guard_vec(
-        with alloc = alloc { Vec::from_elem((usize::MAX, None::<Value>), n) },
+        { Vec::from_elem((usize::MAX, None::<Value>), n) },
         alloc,
     );
-    let mut dirty = guard_vec(with alloc = alloc { Vec::from_elem(false, n) }, alloc);
-    let mut work = guard_vec(with alloc = alloc { Vec::with_capacity(n.min(MAX_INITIAL_ROWS)) }, alloc);
+    let mut dirty = guard_vec({ Vec::from_elem(false, n) }, alloc);
+    let mut work = guard_vec({ Vec::with_capacity(n.min(MAX_INITIAL_ROWS)) }, alloc);
     for &b in &cfg.rpo {
         if b != 0 {
             *nearest_merge.get_mut(to_idx(b)).ok_or(RULE_BOUNDS)? = if cfg.preds(b).len() >= 2
@@ -774,14 +774,14 @@ fn promote_enum_slot_tags<'a>(
             dirty.as_mut_slice().fill(false);
             for &block in &cfg.rpo {
                 if writes.get(to_idx(block)).ok_or(RULE_BOUNDS)?.0 != usize::MAX && cfg.dominates(merge, block) {
-                    with alloc = alloc { work.push(block); }
+                    { work.push(block); }
                 }
             }
             while let Some(block) = work.pop() {
                 for &succ in cfg.succs(block) {
                     if succ != merge && cfg.dominates(merge, succ) && !*dirty.get(to_idx(succ)).ok_or(RULE_BOUNDS)? {
                         *dirty.get_mut(to_idx(succ)).ok_or(RULE_BOUNDS)? = true;
-                        with alloc = alloc { work.push(succ); }
+                        { work.push(succ); }
                     }
                 }
             }
@@ -822,12 +822,12 @@ fn promote_enum_slot_tags<'a>(
     }
 
     let mut writer = FuncWriter::from_tables(view, alloc);
-    let mut blocks = guard_vec(with alloc = alloc { Vec::from_elem(NONE_U32, n) }, alloc);
-    let mut values = guard_vec(with alloc = alloc { Vec::from_elem(NONE_U32, view.len()) }, alloc);
+    let mut blocks = guard_vec({ Vec::from_elem(NONE_U32, n) }, alloc);
+    let mut values = guard_vec({ Vec::from_elem(NONE_U32, view.len()) }, alloc);
     let mut params = [NONE_U32; MAX_TAG_PHIS];
     let phis = phis.get(..phi_count).ok_or(RULE_BOUNDS)?;
-    let mut val_fixups = guard_vec(with alloc = alloc { Vec::with_capacity((view.len() / 4 + 8).min(MAX_INITIAL_ROWS)) }, alloc);
-    let mut blk_fixups = guard_vec(with alloc = alloc { Vec::with_capacity(n.saturating_add(8).min(MAX_INITIAL_ROWS)) }, alloc);
+    let mut val_fixups = guard_vec({ Vec::with_capacity((view.len() / 4 + 8).min(MAX_INITIAL_ROWS)) }, alloc);
+    let mut blk_fixups = guard_vec({ Vec::with_capacity(n.saturating_add(8).min(MAX_INITIAL_ROWS)) }, alloc);
     for &b in &cfg.rpo {
         let block = Block(b);
         *blocks.get_mut(to_idx(b)).ok_or(RULE_BOUNDS)? = writer.begin_block(view.block_kind(block)).0;
@@ -855,7 +855,7 @@ fn promote_enum_slot_tags<'a>(
                     let cond = o.value();
                     writer.func.extra.push(*values.get(cond.index()).ok_or(RULE_BOUNDS)?);
                     if *values.get(cond.index()).ok_or(RULE_BOUNDS)? == NONE_U32 {
-                        with alloc = alloc { val_fixups.push((FixupSite::Extra(start), cond.0)); }
+                        { val_fixups.push((FixupSite::Extra(start), cond.0)); }
                     }
                 }
                 let edge_count = if op == Op::Br { 2 } else { 1 };
@@ -870,13 +870,13 @@ fn promote_enum_slot_tags<'a>(
                     let count = target.args.len().checked_add(tags.clone().count()).ok_or(RULE_BOUNDS)?;
                     writer.func.extra.push(rule_int::<u32>(count)?);
                     if dest == NONE_U32 {
-                        with alloc = alloc { blk_fixups.push((FixupSite::Extra(at), target.block.0)); }
+                        { blk_fixups.push((FixupSite::Extra(at), target.block.0)); }
                     }
                     for (i, arg) in target.args.iter().chain(tags).enumerate() {
                         let mapped = *values.get(arg.index()).ok_or(RULE_BOUNDS)?;
                         writer.func.extra.push(mapped);
                         if mapped == NONE_U32 {
-                            with alloc = alloc { val_fixups.push((FixupSite::Extra(at + 2 + i), arg.0)); }
+                            { val_fixups.push((FixupSite::Extra(at + 2 + i), arg.0)); }
                         }
                     }
                 }
@@ -887,8 +887,8 @@ fn promote_enum_slot_tags<'a>(
                 view, inst,
                 |v| values.get(to_idx(v)).copied().unwrap_or(NONE_U32),
                 |b| blocks.get(to_idx(b)).copied().unwrap_or(NONE_U32),
-                |site, v| with alloc = alloc { val_fixups.push((site, v)); },
-                |site, b| with alloc = alloc { blk_fixups.push((site, b)); },
+                |site, v| { val_fixups.push((site, v)); },
+                |site, b| { blk_fixups.push((site, b)); },
             );
             *values.get_mut(inst).ok_or(RULE_BOUNDS)? = value.0;
         }
@@ -993,7 +993,7 @@ impl ColoredBranchLayer {
         alloc: Alloc<'_>,
     ) -> Result<Self, RuleError> {
         let n_blocks = view.blocks();
-        let mut color_parent = guard_vec(with alloc = alloc { Vec::from_elem(NONE_U32, n_blocks) }, alloc);
+        let mut color_parent = guard_vec({ Vec::from_elem(NONE_U32, n_blocks) }, alloc);
         for &b_u32 in &cfg.rpo {
             if b_u32 != 0 && to_idx(b_u32) < n_blocks {
                 *color_parent.get_mut(to_idx(b_u32)).ok_or(RULE_BOUNDS)? = cfg.idom(b_u32);
@@ -1004,7 +1004,7 @@ impl ColoredBranchLayer {
         let mut target_hits = guard_vec(Vec::<u8>::new(), alloc);
         let push_raw = |raw: &mut Vec<(u32, ColoredFact)>, blk: u32, fact: ColoredFact| {
             if raw.len() < fact_cap && to_idx(blk) < n_blocks {
-                with alloc = alloc {
+                {
                     raw.push((blk, fact));
                 }
             }
@@ -1106,7 +1106,7 @@ impl ColoredBranchLayer {
                     // A sole-predecessor target belongs to only one reachable
                     // switch, so retain counts across switches without clearing.
                     if target_hits.is_empty() {
-                        with alloc = alloc { target_hits.resize(n_blocks, 0); }
+                        { target_hits.resize(n_blocks, 0); }
                     }
                     let cases = o.cases(scrutinee);
                     for (_, to) in cases {
@@ -1144,12 +1144,12 @@ impl ColoredBranchLayer {
         }
 
         // Pack into flat CSR layout indexed by block color.
-        let mut counts = guard_vec(with alloc = alloc { Vec::from_elem(0u32, n_blocks) }, alloc);
+        let mut counts = guard_vec({ Vec::from_elem(0u32, n_blocks) }, alloc);
         for &(blk, _) in raw.as_slice() {
             *counts.get_mut(to_idx(blk)).ok_or(RULE_BOUNDS)? += 1;
         }
         let offsets = n_blocks.checked_add(1).ok_or(RULE_BOUNDS)?;
-        let mut block_start = guard_vec(with alloc = alloc { Vec::from_elem(0u32, offsets) }, alloc);
+        let mut block_start = guard_vec({ Vec::from_elem(0u32, offsets) }, alloc);
         let mut running = 0u32;
         for (start, &count) in block_start.iter_mut().zip(counts.iter()) {
             *start = running;
@@ -1157,14 +1157,14 @@ impl ColoredBranchLayer {
         }
         *block_start.last_mut().ok_or(RULE_BOUNDS)? = running;
 
-        let mut write_pos = guard_vec(with alloc = alloc { Vec::with_capacity(n_blocks.min(MAX_INITIAL_ROWS)) }, alloc);
+        let mut write_pos = guard_vec({ Vec::with_capacity(n_blocks.min(MAX_INITIAL_ROWS)) }, alloc);
         for &start in block_start.iter().take(n_blocks) {
-            with alloc = alloc {
+            {
                 write_pos.push(start);
             }
         }
         let dummy = ColoredFact::EqVar { a: 0, b: 0 };
-        let mut facts = guard_vec(with alloc = alloc { Vec::from_elem(dummy, to_idx(running)) }, alloc);
+        let mut facts = guard_vec({ Vec::from_elem(dummy, to_idx(running)) }, alloc);
         for &(blk, fact) in raw.as_slice() {
             let pos = write_pos.get_mut(to_idx(blk)).ok_or(RULE_BOUNDS)?;
             *facts.get_mut(to_idx(*pos)).ok_or(RULE_BOUNDS)? = fact;
@@ -1427,7 +1427,7 @@ fn rel_implies<P: RulePlantPolicy>(
 #[inline]
 fn push_rel_fact(out: &mut Vec<RelFact>, fact: RelFact, fact_cap: usize, alloc: Alloc<'_>) {
     if out.len() < fact_cap {
-        with alloc = alloc {
+        {
             out.push(fact);
         }
     }
@@ -1621,7 +1621,7 @@ fn collect_relational_facts<P: RulePlantPolicy>(
                     scan_budget -= 1;
                     if let Some(pair) = match_transitive(fc, fl, fr) {
                         if hoisted.len() < 16 {
-                            with alloc = alloc {
+                            {
                                 hoisted.push(pair);
                             }
                         }
@@ -2198,19 +2198,19 @@ fn lower_dense_switch_luts(
         let span = writer.iconst(ty, u128::from(lut.span), loc)?;
         let in_bounds = writer.icmp(IntCond::Ult, idx, span, loc)?;
         let mut args = guard_vec(
-            with alloc = alloc { Vec::with_capacity(default.args.len().min(MAX_INITIAL_ROWS)) },
+            { Vec::with_capacity(default.args.len().min(MAX_INITIAL_ROWS)) },
             alloc,
         );
         for arg in default.args.iter() {
             let value = map_value(arg)?;
-            with alloc = alloc { args.push(value); }
+            { args.push(value); }
         }
         let mapped = *block_map.get(default.block.index()).ok_or(RULE_BOUNDS)?;
         let (_, site) = writer.br(
             Flags::NONE, in_bounds, table, &[], Block(mapped), args.as_slice(), loc,
         );
         if mapped == NONE_U32 {
-            with alloc = alloc { blk_fixups.push((FixupSite::Extra(site), default.block.0)); }
+            { blk_fixups.push((FixupSite::Extra(site), default.block.0)); }
         }
     }
 
@@ -2246,7 +2246,7 @@ fn lower_dense_switch_luts(
         let mapped = *block_map.get(target.index()).ok_or(RULE_BOUNDS)?;
         let site = writer.jump(Block(mapped), values, loc);
         if mapped == NONE_U32 {
-            with alloc = alloc { blk_fixups.push((FixupSite::Extra(site), target.0)); }
+            { blk_fixups.push((FixupSite::Extra(site), target.0)); }
         }
     } else {
         writer.ret(values, loc);
@@ -2712,7 +2712,7 @@ fn intern_helper_class(
             });
         }
     }
-    with alloc = alloc {
+    {
         classes.push(cls);
     }
     Some(id)
@@ -2972,11 +2972,11 @@ fn solve_component_treewidth_dp(
 
     // 5. Bottom-Up Statewalk DP in elimination order `step = 0..n` (valid post-order since `parent > step`).
     let mut dp = guard_vec(
-        with alloc = alloc { Vec::from_elem([INF_COST; MAX_BAG_STATES], n) },
+        { Vec::from_elem([INF_COST; MAX_BAG_STATES], n) },
         alloc,
     );
     let mut child_best_bit = guard_vec(
-        with alloc = alloc { Vec::from_elem([0u8; MAX_SEP_STATES], n) },
+        { Vec::from_elem([0u8; MAX_SEP_STATES], n) },
         alloc,
     );
 
@@ -3217,7 +3217,7 @@ fn build_and_extract_block_dp<'a>(
         return Ok(None);
     }
 
-    let mut inst_to_class = guard_vec(with alloc = alloc { Vec::from_elem(NONE_U16, b_len) }, alloc);
+    let mut inst_to_class = guard_vec({ Vec::from_elem(NONE_U16, b_len) }, alloc);
     let mut classes = guard_vec(Vec::<DpEClass>::new(), alloc);
 
     let resolve_opnd = |old_v: u32, inst_to_class: &[u16]| -> DpOperand {
@@ -3331,7 +3331,7 @@ fn build_and_extract_block_dp<'a>(
                     node_cost: op_dag_cost(Op::Shl),
                 });
             }
-            with alloc = alloc {
+            {
                 classes.push(cls);
             }
             id
@@ -3666,9 +3666,9 @@ fn build_and_extract_block_dp<'a>(
         }
     }
 
-    let mut in_dp_component = guard_vec(with alloc = alloc { Vec::from_elem(false, n_classes) }, alloc);
-    let mut selected = guard_vec(with alloc = alloc { Vec::from_elem(false, n_classes) }, alloc);
-    let mut chosen_alt = guard_vec(with alloc = alloc { Vec::from_elem(0u8, n_classes) }, alloc);
+    let mut in_dp_component = guard_vec({ Vec::from_elem(false, n_classes) }, alloc);
+    let mut selected = guard_vec({ Vec::from_elem(false, n_classes) }, alloc);
+    let mut chosen_alt = guard_vec({ Vec::from_elem(0u8, n_classes) }, alloc);
     let mut comp_visited = [false; MAX_BLOCK_CLASSES];
     let mut any_dp_active = false;
 
@@ -3862,12 +3862,12 @@ fn emit_dp_class(
                 let extra_pos = writer.func.extra.len();
                 let v = writer.binary(op, Flags::NONE, cls.ty, Value(lv), Value(rv_val), cls.loc);
                 if lv == NONE_U32 && l_fix != NONE_U32 {
-                    with alloc = alloc {
+                    {
                         val_fixups.push((FixupSite::Extra(extra_pos), l_fix));
                     }
                 }
                 if rv_val == NONE_U32 && r_fix != NONE_U32 {
-                    with alloc = alloc {
+                    {
                         val_fixups.push((FixupSite::Extra(extra_pos + 1), r_fix));
                     }
                 }
@@ -3885,7 +3885,7 @@ fn emit_dp_class(
                 let extra_pos = writer.func.extra.len();
                 let v = writer.binary(op, Flags::NONE, cls.ty, Value(lv), c_val, cls.loc);
                 if lv == NONE_U32 && l_fix != NONE_U32 {
-                    with alloc = alloc {
+                    {
                         val_fixups.push((FixupSite::Extra(extra_pos), l_fix));
                     }
                 }
@@ -3983,7 +3983,7 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
         .filter(|_| matches!(view.head.ptr_bits, 32 | 64))
         .ok_or(RuleError::Malformed { pass: "rules", detail: "invalid pointer width" })?;
 
-    let mut block_of = guard_vec(with alloc = alloc { Vec::from_elem(0u32, n_insts) }, alloc);
+    let mut block_of = guard_vec({ Vec::from_elem(0u32, n_insts) }, alloc);
     for b in 0..n_blocks {
         let range = view.block(Block(rule_int::<u32>(b)?));
         for inst in range.start..range.end {
@@ -4005,12 +4005,12 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
     let mut rel_fuel = to_idx(fuel.max_rewrites).saturating_mul(16).max(256);
 
     let mut plans = guard_vec(
-        with alloc = alloc { Vec::from_elem(RewritePlan::Keep, n_insts) },
+        { Vec::from_elem(RewritePlan::Keep, n_insts) },
         alloc,
     );
     // Branch fold decisions: `NONE_U32` = keep `Br`, `0` = fold to `then`, `1` = fold to `else`.
     let mut br_fold = guard_vec(
-        with alloc = alloc { Vec::from_elem(NONE_U32, n_blocks) },
+        { Vec::from_elem(NONE_U32, n_blocks) },
         alloc,
     );
 
@@ -4018,7 +4018,7 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
     let mut rewrites_left = fuel.max_rewrites - tagphi_promoted;
     let mut slot_fuel = to_idx(fuel.max_rewrites).saturating_mul(16);
     let mut bumps = guard_vec(
-        with alloc = alloc { Vec::from_elem(None::<(Value, i32)>, 0) },
+        { Vec::from_elem(None::<(Value, i32)>, 0) },
         alloc,
     );
     let mut luts = [None; 8];
@@ -4030,7 +4030,7 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
         && view.data_positions.len() <= to_idx(u32::MAX)
         && view.datas.len().max(view.refs.len()) <= to_idx(u32::MAX) - luts.len();
     let mut live_out = guard_vec(
-        with alloc = alloc { Vec::from_elem(false, if lut_enabled { n_blocks } else { 0 }) },
+        { Vec::from_elem(false, if lut_enabled { n_blocks } else { 0 }) },
         alloc,
     );
     if lut_enabled {
@@ -4053,7 +4053,7 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
         } else {
             range.start..range.start
         };
-        with alloc = alloc { bumps.resize(loop_params.len(), None); }
+        { bumps.resize(loop_params.len(), None); }
         bumps.as_mut_slice().fill(None);
         for inst in range.start..range.end {
             let op = view.op(inst);
@@ -4465,10 +4465,10 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
     }
 
     // 5. Recompute reachable blocks after BCE branch folding so dead trap blocks are pruned.
-    let mut reachable = guard_vec(with alloc = alloc { Vec::from_elem(false, n_blocks) }, alloc);
-    let mut work = guard_vec(with alloc = alloc { Vec::with_capacity(n_blocks.min(MAX_INITIAL_ROWS)) }, alloc);
+    let mut reachable = guard_vec({ Vec::from_elem(false, n_blocks) }, alloc);
+    let mut work = guard_vec({ Vec::with_capacity(n_blocks.min(MAX_INITIAL_ROWS)) }, alloc);
     *reachable.get_mut(0).ok_or(RULE_BOUNDS)? = true;
-    with alloc = alloc {
+    {
         work.push(0u32);
     }
     while let Some(b) = work.pop() {
@@ -4482,7 +4482,7 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
             let chosen_target = if fold == 0 { t0 } else { t1 };
             if !*reachable.get(to_idx(chosen_target)).ok_or(RULE_BOUNDS)? {
                 *reachable.get_mut(to_idx(chosen_target)).ok_or(RULE_BOUNDS)? = true;
-                with alloc = alloc {
+                {
                     work.push(chosen_target);
                 }
             }
@@ -4490,7 +4490,7 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
             for &succ in cfg.succs(b) {
                 if !*reachable.get(to_idx(succ)).ok_or(RULE_BOUNDS)? {
                     *reachable.get_mut(to_idx(succ)).ok_or(RULE_BOUNDS)? = true;
-                    with alloc = alloc {
+                    {
                         work.push(succ);
                     }
                 }
@@ -4500,7 +4500,7 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
 
     // 5b. Treewidth / Statewalk DP Exact DAG + Effect Extraction on reachable blocks.
     let mut used_outside_block =
-        guard_vec(with alloc = alloc { Vec::from_elem(false, n_insts) }, alloc);
+        guard_vec({ Vec::from_elem(false, n_insts) }, alloc);
     for &b_u32 in &cfg.rpo {
         if !*reachable.get(to_idx(b_u32)).ok_or(RULE_BOUNDS)? {
             continue;
@@ -4519,9 +4519,9 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
         }
     }
 
-    let mut dp_plans_raw = with alloc = alloc { Vec::<Option<BlockDpPlan>>::with_capacity(n_blocks.min(MAX_INITIAL_ROWS)) };
+    let mut dp_plans_raw = { Vec::<Option<BlockDpPlan>>::with_capacity(n_blocks.min(MAX_INITIAL_ROWS)) };
     for _ in 0..n_blocks {
-        with alloc = alloc {
+        {
             dp_plans_raw.push(None);
         }
     }
@@ -4561,15 +4561,15 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
     // 6. Rebuild verified `Func` in layout order over reachable blocks with fixups.
     let mut writer = FuncWriter::from_tables(view, alloc);
     let mut block_map = guard_vec(
-        with alloc = alloc { Vec::from_elem(NONE_U32, n_blocks) },
+        { Vec::from_elem(NONE_U32, n_blocks) },
         alloc,
     );
     let mut val_map = guard_vec(
-        with alloc = alloc { Vec::from_elem(NONE_U32, n_insts) },
+        { Vec::from_elem(NONE_U32, n_insts) },
         alloc,
     );
-    let mut val_fixups = guard_vec(with alloc = alloc { Vec::with_capacity((n_insts / 4 + 8).min(MAX_INITIAL_ROWS)) }, alloc);
-    let mut blk_fixups = guard_vec(with alloc = alloc { Vec::with_capacity(n_blocks.saturating_add(8).min(MAX_INITIAL_ROWS)) }, alloc);
+    let mut val_fixups = guard_vec({ Vec::with_capacity((n_insts / 4 + 8).min(MAX_INITIAL_ROWS)) }, alloc);
+    let mut blk_fixups = guard_vec({ Vec::with_capacity(n_blocks.saturating_add(8).min(MAX_INITIAL_ROWS)) }, alloc);
 
     for &b_u32 in &cfg.rpo {
         let b = to_idx(b_u32);
@@ -4597,17 +4597,17 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
                 let chosen = if *br_fold.get(b).ok_or(RULE_BOUNDS)? == 0 { t0 } else { t1 };
                 let target_old = chosen.block.0;
                 let mut mapped_args = guard_vec(
-                    with alloc = alloc { Vec::with_capacity(chosen.args.len().min(MAX_INITIAL_ROWS)) },
+                    { Vec::with_capacity(chosen.args.len().min(MAX_INITIAL_ROWS)) },
                     alloc,
                 );
                 let mut arg_old_ids = guard_vec(
-                    with alloc = alloc { Vec::with_capacity(chosen.args.len().min(MAX_INITIAL_ROWS)) },
+                    { Vec::with_capacity(chosen.args.len().min(MAX_INITIAL_ROWS)) },
                     alloc,
                 );
                 for arg in chosen.args.iter() {
                     let ra = resolve_alias(arg.0, &plans);
                     let mapped = *val_map.get(to_idx(ra)).ok_or(RULE_BOUNDS)?;
-                    with alloc = alloc {
+                    {
                         mapped_args.push(Value(mapped));
                         arg_old_ids.push(ra);
                     }
@@ -4619,13 +4619,13 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
                     *view.locs.get(inst).ok_or(RULE_BOUNDS)?,
                 );
                 if mapped_blk == NONE_U32 {
-                    with alloc = alloc {
+                    {
                         blk_fixups.push((FixupSite::Extra(extra_at), target_old));
                     }
                 }
                 for (k, &old_v) in arg_old_ids.as_slice().iter().enumerate() {
                     if *val_map.get(to_idx(old_v)).ok_or(RULE_BOUNDS)? == NONE_U32 {
-                        with alloc = alloc {
+                        {
                             val_fixups.push((FixupSite::Extra(extra_at + 2 + k), old_v));
                         }
                     }
@@ -4701,7 +4701,7 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
                     let extra_pos = writer.func.extra.len();
                     let v = writer.binary(op, Flags::NONE, ty, Value(lhs_mapped), c_val, loc);
                     if lhs_mapped == NONE_U32 {
-                        with alloc = alloc {
+                        {
                             val_fixups.push((FixupSite::Extra(extra_pos), rl));
                         }
                     }
@@ -4722,12 +4722,12 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
                         loc,
                     );
                     if lhs_mapped == NONE_U32 {
-                        with alloc = alloc {
+                        {
                             val_fixups.push((FixupSite::Extra(extra_pos), rl));
                         }
                     }
                     if rhs_mapped == NONE_U32 {
-                        with alloc = alloc {
+                        {
                             val_fixups.push((FixupSite::Extra(extra_pos + 1), rr));
                         }
                     }
@@ -4770,7 +4770,7 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
                 }
                 RewritePlan::DataRule(rhs) => {
                     let mut push_fixup = |site: FixupSite, old_v: u32| {
-                        with alloc = alloc {
+                        {
                             val_fixups.push((site, old_v));
                         }
                     };
@@ -4795,12 +4795,12 @@ fn rewrite_with_facts<'a, P: RulePlantPolicy>(
                         |old_b| block_map.get(to_idx(old_b)).copied().unwrap_or(NONE_U32),
                         |site, old_v| {
                             let rv = resolve_alias(old_v, &plans);
-                            with alloc = alloc {
+                            {
                                 val_fixups.push((site, rv));
                             }
                         },
                         |site, old_b| {
-                            with alloc = alloc {
+                            {
                                 blk_fixups.push((site, old_b));
                             }
                         },

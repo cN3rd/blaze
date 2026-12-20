@@ -51,14 +51,14 @@ mod tests {
     #[test]
     fn side_by_side_is_one_hasher_an_entry() -> Result<(), core::num::TryFromIntError> {
         let alloc = blaze_own::testing::heap().alloc();
-        let text = with alloc = alloc { fixture() };
+        let text = { fixture() };
         let outline = outline(&text, alloc);
         assert!(outline.items().len() > 3 * BATCH + 40, "{} entries", outline.items().len());
         assert!(outline.errors().is_empty(), "{:?}", outline.errors());
         for (at, item) in outline.items().iter().enumerate() {
             let calls_macros =
                 item.parent.map_or(true, |parent| lowered_one_by_one(outline.item(parent).detail));
-            let one = with alloc = alloc {
+            let one = {
                 names_digest(&text, Edition::E2024.byte(), item, outline.attrs(item), calls_macros)
             };
             let index = ItemIndex(u32::try_from(at)?);
@@ -321,7 +321,7 @@ mod tests {
 
         // 3. Large function with > 128 non-written blocks + a custom macro call still elides
         //    ordinary statements without hitting any fixed block cap.
-        let make_many_blocks = |val: &str| with alloc = alloc {
+        let make_many_blocks = |val: &str| {
             let mut s = string(alloc);
             s.push_str("pub fn big() {\n");
             for _ in 0..140 {

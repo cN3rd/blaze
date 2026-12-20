@@ -185,7 +185,7 @@ impl<A: Allocator + Clone> Clone for Pattern<'_, A> {
     fn clone(&self) -> Self {
         let mut copy = Self::empty(self.original, self.storage.clone());
         let erased = Erased::new(&copy.storage);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             for token in self.tokens.as_slice() {
                 copy.tokens.push(token.clone());
             }
@@ -219,7 +219,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
     fn parse_in<E: ParseError>(pattern: &'a str, alloc: A) -> Result<Self, E> {
         let mut parsed = Self::empty(pattern, alloc);
         let erased = Erased::new(&parsed.storage);
-        parsed.meta = with alloc = erased.handle() {
+        parsed.meta = { let alloc = erased.handle();
             Self::parse::<E>(pattern, &mut parsed.tokens, &mut parsed.classes)?
         };
         Ok(parsed)
@@ -309,7 +309,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
     /// Fixed ends and patterns with at most one star token need no scratch allocation.
     pub fn matches(&self, text: &str) -> bool {
         match self.match_with(text, |a, n, value| {
-            Ok::<_, core::convert::Infallible>(with alloc = a { cap::Vec::from_elem(value, n) })
+            Ok::<_, core::convert::Infallible>({ let alloc = a; cap::Vec::from_elem(value, n) })
         }) {
             Ok(found) => found,
             Err(never) => match never {},
@@ -317,7 +317,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
     }
 
     fn try_matches(&self, text: &str) -> Result<bool, AllocFailure> {
-        self.match_with(text, |a, n, value| with alloc = a { cap::Vec::try_from_elem(value, n) })
+        self.match_with(text, |a, n, value| { let alloc = a; cap::Vec::try_from_elem(value, n) })
     }
 
     fn match_with<E>(
@@ -553,7 +553,7 @@ impl<'a> DropWith<Alloc<'a>> for WalkPath {
     fn drop_with(self, cx: Alloc<'a>) {
         self.text.drop_with(cx);
         if let Some(mut edges) = self.edges {
-            with alloc = cx {
+            { let alloc = cx;
                 while let Some(((_, name), _)) = edges.pop_last() {
                     name.free();
                 }

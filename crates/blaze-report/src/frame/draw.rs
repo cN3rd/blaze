@@ -1176,7 +1176,7 @@ pub(crate) fn fix_callout(out: &mut dyn Output<'_>, fix: &FixBox<'_>, caps: Caps
     if fix.options.is_empty() {
         return;
     }
-    with alloc = out.scratch() {
+    { let alloc = out.scratch();
         draw_callout(out, fix, caps);
     }
 }

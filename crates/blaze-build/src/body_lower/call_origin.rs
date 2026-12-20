@@ -579,7 +579,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 {
                     self.check_consumed_owner(owner, input.origin, arguments.clone().filter(|&j| j != i))?;
                 }
-                with alloc = self.air.1 { inputs.push(input); }
+                { let alloc = self.air.1; inputs.push(input); }
             }
             if !validate {
                 continue;

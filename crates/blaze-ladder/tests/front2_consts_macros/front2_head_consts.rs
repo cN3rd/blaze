@@ -125,7 +125,7 @@ fn expect(what: &str, got: &[(String, String)], clean: &[bool]) {
     let alloc = test_alloc();
     let mut lines = Covariant::new(CapVec::new(), alloc);
     for (n, o) in got {
-        with alloc = alloc { lines.push(format!("{what}: {n}: {o}")); }
+        { lines.push(format!("{what}: {n}: {o}")); }
     }
     for l in &lines {
         println!("{l}");
@@ -839,7 +839,7 @@ fn moving_module_across_path_files_invalidates_file_macro_head_const_key() {
         }
         fn folder(&self, _: usize) -> Option<&str> { None }
         fn shown_file<'b>(&self, _: usize, path: &str, alloc: Alloc<'b>) -> Option<blaze_ladder::Covariant<'b, blaze_own::cap::String>> {
-            Some(with alloc = alloc { blaze_ladder::Covariant::new(blaze_own::cap::String::from_str(path), alloc) })
+            Some({ blaze_ladder::Covariant::new(blaze_own::cap::String::from_str(path), alloc) })
         }
         fn script_file(&self, _: usize, _: &str) -> Option<Result<Option<&[u8]>, blaze_expand::HostError>> { None }
         fn run_proc_macro<'b>(&self, _: usize, _: &blaze_expand::MacroDefinition<'_>, _: blaze_expand::ProcCall<'_>, _: Alloc<'b>) -> Result<blaze_expand::Produced<'b>, blaze_expand::HostError> {
@@ -1596,7 +1596,7 @@ fn main() {}
                 }
             }
         };
-        with alloc = alloc { got.push((n.to_string(), outcome)); }
+        { got.push((n.to_string(), outcome)); }
     }
     expect("exported macro $crate field default + where const", &got, &[true, false]);
 
@@ -1769,7 +1769,7 @@ fn main() {}
                 }
             }
         };
-        with alloc = alloc { got.push((n.to_string(), outcome)); }
+        { got.push((n.to_string(), outcome)); }
     }
     expect("inherent const + $crate hygiene", &got, &[true, false, true, false]);
 }
@@ -1907,7 +1907,7 @@ fn main() {}
         let k = solved.krate(i);
         let nb = aligned(&encode_names(blaze_own::Arena::of(bump), k).must("encode names"), bump);
         let ib = aligned(&encode_items(k, alloc).must("encode items"), bump);
-        with alloc = alloc {
+        {
             loaded.push((nb, ib));
             crate_keys.push(k.key);
             crate_names.push(k.name);
@@ -1952,7 +1952,7 @@ fn main() {}
             });
             let _ = source.cell(want).unwrap_or_else(|e| panic!("freeze {want:?}: {e}"));
         }
-        with alloc = alloc { results.push(rec.finish().must("recorder finish")); }
+        { results.push(rec.finish().must("recorder finish")); }
     }
 
     let line_impl_reads = &results[0];
@@ -2062,7 +2062,7 @@ fn main() {}
             Err(CheckFail::Diags { diags, .. }) => format!("diags {diags:?}"),
             Err(e) => format!("not checked: {e}"),
         };
-        with alloc = alloc { got.push((name.to_string(), outcome)); }
+        { got.push((name.to_string(), outcome)); }
     }
     expect("record defaults in impl/trait method bodies", &got, &[true, false, true]);
 
@@ -2071,7 +2071,7 @@ fn main() {}
     let mut default_keys = Covariant::new(CapVec::new(), alloc);
     for (_, ds) in store.field_defaults.iter() {
         if let Some(Some(dk)) = ds.first() {
-            with alloc = alloc { default_keys.push(*dk); }
+            { default_keys.push(*dk); }
         }
     }
     assert!(default_keys.len() >= 2, "expected distinct scoped record field_defaults for impl and trait method bodies");
@@ -2326,7 +2326,7 @@ fn main() {}
                 }
             }
         };
-        with alloc = alloc { got.push((n.to_string(), outcome)); }
+        { got.push((n.to_string(), outcome)); }
     }
     expect("nested inherent const inside qpath const", &got, &[true, false]);
 }
@@ -2789,7 +2789,7 @@ fn main() {}
             let mut r = Records { names: &names, index: &front.index, store: &mut store, keys: &mut keys, buckets: &mut buckets, consts: Some((&mut consts, prepared)), order: BuildOrder::AsAsked };
             let done = check_body(&mut r, &body, &scope).unwrap_or_else(|e| panic!("check {segs:?}: {e}"));
             assert!(done.diags.is_empty(), "{segs:?} diags: {:?}", done.diags);
-            with alloc = alloc { Covariant::new(CapVec::from_slice(done.default_fields.column::<2>()), alloc) }
+            { Covariant::new(CapVec::from_slice(done.default_fields.column::<2>()), alloc) }
         };
         assert_eq!(picked.len(), 2, "{segs:?} must record 2 distinct default_fields entries");
         assert_ne!(picked[0], picked[1], "{segs:?} must not collapse a::Rec and b::Rec onto one default key");
@@ -2812,7 +2812,7 @@ fn main() {}
             let mut r = Records { names: &names, index: &front.index, store: &mut store, keys: &mut keys, buckets: &mut buckets, consts: Some((&mut consts, prepared)), order: BuildOrder::AsAsked };
             let done = check_body(&mut r, &body, &scope).unwrap_or_else(|e| panic!("check {segs:?}: {e}"));
             assert!(done.diags.is_empty(), "{segs:?} diags: {:?}", done.diags);
-            with alloc = alloc { Covariant::new(CapVec::from_slice(done.default_fields.column::<2>()), alloc) }
+            { Covariant::new(CapVec::from_slice(done.default_fields.column::<2>()), alloc) }
         };
         assert_eq!(picked.len(), 80, "both 40-arm matches must record all 80 default_fields entries");
         let mut r2 = Records { names: &names, index: &front.index, store: &mut store, keys: &mut keys, buckets: &mut buckets, consts: None, order: BuildOrder::AsAsked };
@@ -3103,7 +3103,7 @@ fn main() {}
                 }
             }
         };
-        with alloc = alloc { got.push((n.to_string(), outcome)); }
+        { got.push((n.to_string(), outcome)); }
     }
     expect("cross-crate type macro with $crate hygiene and local enum", &got, &[true, false, true, false, true, false]);
 }
@@ -3317,7 +3317,7 @@ fn main() {}
                 }
             }
         };
-        with alloc = alloc {
+        {
             got.push((n.to_string(), outcome));
             wants.push(want);
         }

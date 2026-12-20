@@ -105,7 +105,7 @@ impl<'u> Stream<'u> {
                 if is_locally_allowed(view, i, "aos_hot_traversal") {
                     return;
                 }
-                with alloc = sink.alloc {
+                { let alloc = sink.alloc;
                     let traversal = Traversal {
                         at: i, open, close, next: open + 1, name,
                         field: None, invalid: false, saw_debug_print: false,

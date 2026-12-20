@@ -87,7 +87,7 @@ impl<'a> DropWith<Alloc<'a>> for ItemEntry {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx {
+        { let alloc = cx;
             self.free();
         }
     }
@@ -136,7 +136,7 @@ impl<'a> DropWith<Alloc<'a>> for CellVarUse {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx {
+        { let alloc = cx;
             self.free();
         }
     }
@@ -192,7 +192,7 @@ impl<'a> DropWith<Alloc<'a>> for RenderedCell {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx {
+        { let alloc = cx;
             self.free();
         }
     }
@@ -230,7 +230,7 @@ impl<'a> DropWith<Alloc<'a>> for StagedBinding {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx {
+        { let alloc = cx;
             self.free();
         }
     }
@@ -269,7 +269,7 @@ impl<'a> DropWith<Alloc<'a>> for StagedCell {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx {
+        { let alloc = cx;
             self.free();
         }
     }
@@ -321,7 +321,7 @@ impl<'a> DropWith<Alloc<'a>> for CommitOutcome {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx {
+        { let alloc = cx;
             self.free();
         }
     }
@@ -913,7 +913,7 @@ impl<'a> DropWith<Alloc<'a>> for ReplSession {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx {
+        { let alloc = cx;
             self.free();
         }
     }

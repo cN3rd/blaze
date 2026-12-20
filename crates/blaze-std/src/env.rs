@@ -642,7 +642,7 @@ mod tests {
     fn pairs_hand_down_exactly_what_the_env_allows() {
         let env = env_of(&[("HOME", "/home/b"), ("TOKEN", "secret"), ("LANG", "C")]).only(&[name("HOME"), name("LANG")]);
         let h = blaze_own::testing::heap();
-        let result = with alloc = h.alloc() { env.pairs_in() };
+        let result = { let alloc = h.alloc(); env.pairs_in() };
         let pairs = match result {
             Ok(pairs) => pairs,
             Err(_) => panic!("the test heap has room for three pairs"),
@@ -651,7 +651,7 @@ mod tests {
         assert_eq!(view.get_str(OsStr::from_text("HOME")).ok().flatten(), Some("/home/b"));
         assert!(view.get(OsStr::from_text("TOKEN")).is_none(), "a narrowed-away variable is not handed down");
         assert_eq!(pairs.len(), 2);
-        with alloc = h.alloc() { pairs.free() }
+        { let alloc = h.alloc(); pairs.free() }
     }
 
     #[test]

@@ -85,7 +85,7 @@ impl Guarded<'_, String> {
 
 impl fmt::Write for Guarded<'_, String> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        with alloc = self.1 {
+        { let alloc = self.1;
             self.0.push_str(text);
         }
         Ok(())
@@ -188,7 +188,7 @@ pub fn format_into(out: &mut String, args: fmt::Arguments<'_>, alloc: Alloc<'_>)
 
     impl fmt::Write for Writer<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            with alloc = self.1 {
+            { let alloc = self.1;
                 self.0.push_str(text);
             }
             Ok(())
@@ -203,7 +203,7 @@ pub fn format_scratch<'a>(
     args: fmt::Arguments<'_>,
 ) -> Guarded<'a, String> {
     let mut buffer = guard(String::new(), alloc);
-    with alloc = alloc {
+    {
         format_into(&mut buffer.0, args);
     }
     buffer

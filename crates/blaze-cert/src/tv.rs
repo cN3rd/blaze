@@ -1059,7 +1059,7 @@ mod tests {
     #[test]
     fn signed_min_overflow_traps_only_for_division() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             for w in [1u8, 8, 32, 64] {
                 let min = sign_bit(w);
                 let neg_one = mask_width(w);
@@ -1141,7 +1141,7 @@ mod tests {
     #[test]
     fn reduced_shifts_require_a_known_in_range_count_after_masking() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut b = LinearGuard::new(AirFuncBuilder::new(8, 1), |b| b.drop_with(alloc));
             let x = b.push(AirOp::Param(0));
             let rhs = b.push(AirOp::Const(0x105));
@@ -1174,7 +1174,7 @@ mod tests {
     #[test]
     fn dynamic_shift_grid_keeps_full_width_outcomes() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut b = LinearGuard::new(AirFuncBuilder::new(8, 1), |b| b.drop_with(alloc));
             let x = b.push(AirOp::Param(0));
             let six = b.push(AirOp::Const(6));
@@ -1199,7 +1199,7 @@ mod tests {
     #[test]
     fn full_width_edges_vary_one_parameter_at_a_time() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut b = LinearGuard::new(AirFuncBuilder::new(64, 3), |b| b.drop_with(alloc));
             let x = b.push(AirOp::Param(0));
             let before = LinearGuard::new(LinearGuard::dismiss(b).finish(x), |f| f.drop_with(alloc));
@@ -1216,7 +1216,7 @@ mod tests {
     #[test]
     fn valid_algebraic_optimizations_pass_tv() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             // 1. `x + 0 -> x` (64-bit)
             let mut b1 = LinearGuard::new(AirFuncBuilder::new(64, 1), |b| b.drop_with(alloc));
             let x = b1.push(AirOp::Param(0));
@@ -1277,7 +1277,7 @@ mod tests {
     #[test]
     fn unsound_signed_div2_to_ashr1_rejected_with_concrete_counterexample() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             // `x / 2` (signed) -> `x >> 1` (arithmetic right shift): UNSOUND for negative odd `x`!
             let mut b = LinearGuard::new(AirFuncBuilder::new(32, 1), |b| b.drop_with(alloc));
             let x = b.push(AirOp::Param(0));
@@ -1310,7 +1310,7 @@ mod tests {
     #[test]
     fn unsound_trap_introduction_where_before_returned_ok_rejected() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             // `before`: returns `x` (`Ok(0)` when `x == 0`).
             let mut b = LinearGuard::new(AirFuncBuilder::new(32, 1), |b| b.drop_with(alloc));
             let x = b.push(AirOp::Param(0));
@@ -1341,7 +1341,7 @@ mod tests {
         let counting = blaze_own::testing::Counting::new(test_alloc());
         let erased = blaze_own::Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut b = LinearGuard::new(AirFuncBuilder::new(32, 1), |b| b.drop_with(alloc));
             let x = b.push(AirOp::Param(0));
             let two = b.push(AirOp::Const(2));

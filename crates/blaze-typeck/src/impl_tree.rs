@@ -133,7 +133,7 @@ const _: () = assert!(core::mem::size_of::<ImplTree<'static>>() == 96);
 
 impl Drop for ImplTree<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.keys.clear_and_free();
             self.entries.clear_and_free();
             self.postings.clear_and_free();
@@ -230,7 +230,7 @@ impl<'a> ImplTree<'a> {
         if words > idx(POSTING) {
             return Ok(tree);
         }
-        with alloc = alloc {
+        {
             tree.keys.try_reserve_exact(keys).map_err(table_alloc)?;
             tree.entries.try_reserve_exact(keys).map_err(table_alloc)?;
             tree.postings.try_reserve_exact(words).map_err(table_alloc)?;
@@ -309,14 +309,14 @@ impl<'a> ImplTree<'a> {
             return Self::from_sorted(&[], lane, alloc);
         }
         let mut rows = crate::scratch_vec(alloc);
-        with alloc = alloc { rows.try_reserve_exact(len) }.map_err(table_alloc)?;
+        ({ rows.try_reserve_exact(len) }).map_err(table_alloc)?;
         for i in 0..cols.len {
             let at = lane * stride + idx(i);
             let Some(bytes @ [first, ..]) = cols.bytes.get(at..) else {
                 return Self::from_sorted(&[], DEEP, alloc);
             };
             let key = if lane == DEEP { deep_key(bytes, stride) } else { u32::from(*first) };
-            with alloc = alloc { rows.try_push((key, i)) }.map_err(|r| table_alloc(r.why))?;
+            ({ rows.try_push((key, i)) }).map_err(|r| table_alloc(r.why))?;
         }
         // Ordinal is the tie-breaker, including within the wildcard run.
         rows.sort_unstable();

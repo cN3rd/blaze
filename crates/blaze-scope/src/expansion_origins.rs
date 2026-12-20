@@ -127,7 +127,7 @@ pub fn write_bytes<'a>(
         At::Expansion(parent) => (1, 0, parent.0.0),
     };
     let name_len = u32::try_from(macro_name.len()).map_err(|_| OriginsError::Column { call: Some(call), error: ColumnError::TooLarge { at: macro_name.len() } })?;
-    with alloc = alloc {
+    {
         let column_at = macro_name.len().checked_add(FIXED + 3)
             .ok_or(OriginsError::Column { call: Some(call), error: ColumnError::TooLarge { at: macro_name.len() } })? & !3;
         let capacity = column.rows().len().checked_mul(blaze_expand::origin_column::ROW)

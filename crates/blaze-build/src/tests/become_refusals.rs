@@ -64,7 +64,7 @@ fn a_rust_call_become_is_a_tail_call_of_its_spread_tuple() {
     let t = w.tuple(&[U32, U32]);
     w.func(1, "main", &[], U32);
     w.func(3, "f", &[U32, t], U32);
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         w.rust_call.0.extend_from_iter([ItemKey(3)]);
     }
     let mut b = BodyBuf::new();
@@ -184,12 +184,12 @@ fn compatible_memory_arg_and_sret_passthrough_become_emits_tail_call() {
     let big = w.tuple(&[PNode::Uint(UintTy::U64), PNode::Uint(UintTy::U64), PNode::Uint(UintTy::U64)]); // 24-byte C Pass::Memory (byval + sret)
     w.func(1, "main", &[big], big);
     w.func(7, "f", &[big], big);
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         w.c_abi.0.extend_from_iter([ItemKey(1), ItemKey(7)]);
     }
     let mut b = BodyBuf::new();
     let px = b.bind("x");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.params.0.push(px);
     }
     let x = b.local(px);
@@ -216,7 +216,7 @@ fn reordered_ref_arg_forwarding_succeeds_with_best_fit() {
     let mut b = BodyBuf::new();
     let p_big = b.bind("big");
     let p_small = b.bind("small");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.params.0.push(p_big);
         b.params.0.push(p_small);
     }
@@ -248,7 +248,7 @@ fn stacked_tail_call_args_reuse_caller_incoming_stack_area_and_refuse_overflow()
         let mut params = alloc::vec::Vec::new();
         for _ in 0..n_in {
             let p = b.bind("a");
-            with alloc = blaze_own::testing::heap().alloc() {
+            { let alloc = blaze_own::testing::heap().alloc();
                 b.params.0.push(p);
             }
             params.push(p);
@@ -289,7 +289,7 @@ fn incompatible_return_abi_is_still_refused_loudly() {
     let pair16 = w.tuple(&[U64, U64]); // Rust: Pass::Ref (sret), C: Pass::Words { size: 16 } (x0:x1)
     w.func(1, "main", &[], pair16);
     w.func(7, "c_fn", &[], pair16);
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         w.c_abi.0.push(ItemKey(7));
     }
     let mut b = BodyBuf::new();

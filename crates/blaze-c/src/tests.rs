@@ -119,7 +119,7 @@ fn toks(text: &'static str) -> StdVec<Tok<'static>> {
 
 fn request(text: &'static str) -> Request<'static> {
     let toks = toks(text);
-    match (with alloc = heap() { parse(&toks, offset(text.len())) }) {
+    match ({ let alloc = heap(); parse(&toks, offset(text.len())) }) {
         Ok(request) => request,
         Err(e) => panic!("{text}: {e:?}"),
     }
@@ -127,7 +127,7 @@ fn request(text: &'static str) -> Request<'static> {
 
 fn parse_error(text: &'static str) -> GrammarError {
     let toks = toks(text);
-    match (with alloc = heap() { parse(&toks, offset(text.len())) }) {
+    match ({ let alloc = heap(); parse(&toks, offset(text.len())) }) {
         Ok(_) => panic!("{text} parsed"),
         Err(e) => e,
     }
@@ -261,7 +261,7 @@ fn record(b: &mut DeclsBuilder<'_>, name: &str, body: RecordBody<'_>) -> Result<
 }
 
 fn encoded(b: &DeclsBuilder<'_>) -> crate::RecordBytes<'static> {
-    must_ok(with alloc = heap() { encode(b, NoPlant) }, "the model encodes")
+    must_ok({ let alloc = heap(); encode(b, NoPlant) }, "the model encodes")
 }
 
 /// The rendering of `b` for `args`, with no unit.
@@ -273,7 +273,7 @@ fn rendered(b: &DeclsBuilder<'_>, args: &'static str) -> (StdString, StdVec<crat
 fn rendered_in(b: &DeclsBuilder<'_>, args: &'static str, unit: Option<UnitKey>) -> (StdString, StdVec<crate::finding::Finding>) {
     let record = encoded(b);
     let request = request(args);
-    let out = must_ok(with alloc = heap() { render(record.as_slice(), &request, unit) }, "the record renders");
+    let out = must_ok({ let alloc = heap(); render(record.as_slice(), &request, unit) }, "the record renders");
     (out.rust.as_str().into(), out.findings.iter().copied().collect())
 }
 
@@ -362,7 +362,7 @@ fn one_order(tape: &Tape, plant: impl Planted<CanonPlant>) -> Result<(), Broken<
     let mut order = canonical.clone();
     tape.shuffle(&mut order, "order");
     let fresh = tape.coin("fresh");
-    let bytes = with alloc = heap() { encode(&build_in(&order, fresh), plant) }.map_err(|e| Broken::Harness(format!("{e:?}")))?;
+    let bytes = { let alloc = heap(); encode(&build_in(&order, fresh), plant) }.map_err(|e| Broken::Harness(format!("{e:?}")))?;
     if bytes.as_slice() != reference.as_slice() {
         return Err(Broken::Oracle(CanonBroken::Differs { order, fresh }));
     }
@@ -872,7 +872,7 @@ fn named_causes(b: &DeclsBuilder<'_>, findings: &[crate::finding::Finding]) -> C
 fn render_error(b: &DeclsBuilder<'_>, args: &'static str, unit: Option<UnitKey>) -> RenderError {
     let record = encoded(b);
     let request = request(args);
-    match (with alloc = heap() { render(record.as_slice(), &request, unit) }) {
+    match ({ let alloc = heap(); render(record.as_slice(), &request, unit) }) {
         Ok(out) => panic!("{args} rendered:\n{}", out.rust.as_str()),
         Err(e) => e,
     }
@@ -987,7 +987,7 @@ fn a_forward_declaration_and_its_body_are_one_row() {
     for (linkage, body_twice) in [(Linkage::Inline, true), (Linkage::External, false)] {
         let b = build(true, linkage, body_twice);
         let e = must_err(
-            with alloc = heap() { encode(&b, NoPlant) }.map(|_| ()),
+            { let alloc = heap(); encode(&b, NoPlant) }.map(|_| ()),
             "reject conflicting function declarations",
         );
         assert!(matches!(e, ModelError::Redeclared { .. }), "{linkage:?} {body_twice}: {e:?}");
@@ -1014,7 +1014,7 @@ fn tied_declarations_choose_names_by_spelling_and_require_matching_attributes() 
     for params in [["z", "a"], ["a", "z"]] {
         let b = build(params, FnAttrs::MAY_THROW);
         let e = must_err(
-            with alloc = heap() { encode(&b, NoPlant) }.map(|_| ()),
+            { let alloc = heap(); encode(&b, NoPlant) }.map(|_| ()),
             "reject mismatched function attributes",
         );
         assert!(matches!(e, ModelError::Redeclared { .. }), "{e:?}");
@@ -1032,7 +1032,7 @@ fn named_enums_conflict_even_when_their_first_constants_differ() {
         let c = EnumConst { name: must_ok(b.name(spelling), "intern name"), value: 0, at: 0, len: 0 };
         must_ok(b.define_enum(e, int, &[c], true, false), "define enum");
     }
-    let e = must_err(with alloc = heap() { encode(&b, NoPlant) }.map(|_| ()), "reject duplicate enums");
+    let e = must_err({ let alloc = heap(); encode(&b, NoPlant) }.map(|_| ()), "reject duplicate enums");
     assert!(matches!(e, ModelError::Duplicate { kind: DeclKind::Enum, .. }), "{e:?}");
 }
 
@@ -1433,8 +1433,8 @@ fn bodies_and_macro_fns_key_the_unit_and_the_rendering_never_the_record() {
     let owt = r#"mod m; header "a.h"; macro_fn A(p: *mut *const c_char) -> c_long; macro_fn B(x: c_int);"#;
     assert_eq!(unit(&request(two), site), unit(&request(owt), site));
     // The symbol is the key's: golden for a fixed key.
-    let mut symbol = with alloc = heap() { crate::scoped(String::new()) };
-    with alloc = heap() { test_unit().symbol("PyArray_NDIM", &mut symbol); }
+    let mut symbol = { let alloc = heap(); crate::scoped(String::new()) };
+    { let alloc = heap(); test_unit().symbol("PyArray_NDIM", &mut symbol); }
     assert_eq!(symbol.as_str(), "__blaze_c_0102030405060708_PyArray_NDIM");
 }
 
@@ -1483,7 +1483,7 @@ fn the_read_list_is_sorted_one_a_place_and_holds_misses() {
     let got: StdVec<(Root, &str, bool)> = list.iter().map(|r| (r.place.root, r.place.path.as_str(), r.digest.is_some())).collect();
     assert_eq!(got, [(Root::Package, "a.h", true), (Root::Package, "vendor/stddef.h", false), (Root::Shelf, "stddef.h", true)]);
     // Its record reads back equal, and says which read today's files change.
-    let bytes = with alloc = heap() { must_ok(list.encode(), "encode read list") };
+    let bytes = { let alloc = heap(); must_ok(list.encode(), "encode read list") };
     let view = must_ok(ReadsView::open(bytes.as_slice()), "open read list");
     assert_eq!(view.len(), 3);
     for (a, b) in view.iter().zip(list.iter()) {
@@ -1547,7 +1547,7 @@ fn an_import_reads_renders_and_keys_by_its_reads() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let text = r#"mod rocksdb; header "rocksdb/c.h"; include "vendor"; link "rocksdb";"#;
         let request = must_ok(parse(&toks(text), offset(text.len())), "parse import request");
         let run = |files: StdVec<(Root, &'static str, &'static [u8])>| {
@@ -2143,11 +2143,11 @@ fn malformed_macro_parameters_are_refused_before_slicing_or_shifting() {
     let valid = RenderKey::of(import, &req, None);
     req.macro_fns[0].params_start = u32::MAX;
     assert_ne!(valid, RenderKey::of(import, &req, None));
-    let result = with alloc = heap() { render(bytes.as_slice(), &req, Some(test_unit())) };
+    let result = { let alloc = heap(); render(bytes.as_slice(), &req, Some(test_unit())) };
     assert!(matches!(result, Err(RenderError::MacroFn { fault: MacroFnFault::InvalidParameters, .. })));
     req.macro_fns[0].params_start = 0;
     req.macro_params[0].ty.depth = 9;
-    let result = with alloc = heap() { render(bytes.as_slice(), &req, Some(test_unit())) };
+    let result = { let alloc = heap(); render(bytes.as_slice(), &req, Some(test_unit())) };
     assert!(matches!(result, Err(RenderError::MacroFn { fault: MacroFnFault::InvalidSpelling { part: 0, cause: Unexpressed::NotAValue }, .. })));
 }
 

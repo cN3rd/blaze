@@ -115,7 +115,7 @@ fn with_probes<R>(len: usize, alloc: Alloc<'_>, measure: impl FnOnce(&[Digest], 
     let mut ids = Vec::new();
     // Only teardown observes the buffers after an allocation or measurement panics.
     let result = catch_unwind(AssertUnwindSafe(|| {
-        with alloc = alloc {
+        {
             digests.reserve(len);
             ids.reserve(len);
             let mut at = 0u64;

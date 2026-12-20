@@ -47,8 +47,8 @@ fn model() -> std::vec::Vec<Line> {
 /// `lines` as a list under [`TODAY`], row by row (the planted writer, `encode_lines`): it
 /// writes malformed groups too, for the reader's refusals.
 fn bytes_of(lines: &[Line], alloc: Alloc<'_>) -> std::vec::Vec<u8> {
-    let mut bytes = with alloc = alloc { Scratch::new() };
-    with alloc = alloc { encode_lines(&TODAY, HEAD_OF, lines, &mut bytes) }.expect("the model fits");
+    let mut bytes = { Scratch::new() };
+    ({ encode_lines(&TODAY, HEAD_OF, lines, &mut bytes) }).expect("the model fits");
     bytes.as_slice().to_vec()
 }
 
@@ -63,8 +63,8 @@ fn groups_bytes(alloc: Alloc<'_>) -> std::vec::Vec<u8> {
         Group { data: &three_data, named: &three_named, values: &[], code: code(3) },
         Group::code(code(4)),
     ];
-    let mut bytes = with alloc = alloc { Scratch::new() };
-    with alloc = alloc { encode(&TODAY, HEAD_OF, &groups, &mut bytes) }.expect("the model fits");
+    let mut bytes = { Scratch::new() };
+    ({ encode(&TODAY, HEAD_OF, &groups, &mut bytes) }).expect("the model fits");
     bytes.as_slice().to_vec()
 }
 

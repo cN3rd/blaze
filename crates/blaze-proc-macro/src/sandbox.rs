@@ -1515,13 +1515,13 @@ mod dir_fd_tests {
 
     fn read_all(sandbox: &mut Sandbox, fd: u32) -> Scratch<'static, u8> {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut out = with alloc = alloc { Scratch::new() };
+        let mut out = { Scratch::new() };
         let mut buf = [0u8; 64];
         loop {
             match sandbox.read(fd, &mut buf) {
                 Ok(Ok(0)) => return out,
                 Ok(Ok(n)) => {
-                    with alloc = alloc { out.extend_from_slice(&buf[..n]); }
+                    { out.extend_from_slice(&buf[..n]); }
                 }
                 other => panic!("unexpected read result: {other:?}"),
             }
@@ -1530,12 +1530,12 @@ mod dir_fd_tests {
 
     fn collect_dir_entries(sandbox: &mut Sandbox, fd: u32) -> Scratch<'static, Entry> {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut out = with alloc = alloc { Scratch::new() };
+        let mut out = { Scratch::new() };
         let mut cookie = 0u64;
         loop {
             match sandbox.dir_entry(fd, cookie) {
                 Ok(Ok(Some(ent))) => {
-                    with alloc = alloc {
+                    {
                         let mut name = Scratch::new();
                         name.extend_from_slice(ent.name);
                         out.push((name, ent.filetype));

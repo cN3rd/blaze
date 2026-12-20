@@ -199,7 +199,7 @@ fn a_vector_over_a_shared_handle_crosses_threads() -> Result<(), Broke> {
 
 #[test]
 fn the_global_handle_allocates() -> Result<(), Broke> {
-    with alloc = Alloc::global() {
+    { let alloc = Alloc::global();
         let mut v = cap::Vec::<u32>::new();
         v.extend_from_iter(0..10_000);
         let mut text = cap::String::new();
@@ -223,10 +223,10 @@ fn heap_is_the_global_allocator() {
     assert!(tests.alloc().same(crate::Heap::process().alloc()), "a test's heap is not the process's");
     assert!(tests.alloc().same(Alloc::global()), "a test's heap is not the global allocator");
     let mut v = cap::Vec::<u32>::new();
-    with alloc = tests.alloc() {
+    { let alloc = tests.alloc();
         v.extend_from_slice(&[1, 2, 3]);
     }
-    with alloc = tests.shared().local() {
+    { let alloc = tests.shared().local();
         assert_eq!(v.as_slice(), &[1, 2, 3]);
         v.free();
     }

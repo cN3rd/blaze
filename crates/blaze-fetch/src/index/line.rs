@@ -310,11 +310,11 @@ pub fn parse_in<'a>(
             return Err(refused(no, Field::File, Bad::TooManyLines { most: most_lines }));
         }
         let version = Line { table: &mut table, scratch: &mut scratch, no, len: line.len(), alloc }.read(name, line)?;
-        with alloc = alloc { parsed.try_push((version, row, line)) }
+        ({ parsed.try_push((version, row, line)) })
             .map_err(|error| refused(no, Field::File, Bad::Alloc(error.why)))?;
     }
     let mut order = LinearGuard::new(
-        with alloc = alloc { CapVec::<u32>::try_with_capacity(parsed.len()) }
+        { CapVec::<u32>::try_with_capacity(parsed.len()) }
             .map_err(|why| refused(0, Field::File, Bad::Alloc(why)))?,
         |indices| indices.drop_with(alloc),
     );
@@ -340,7 +340,7 @@ pub fn parse_in<'a>(
                 }
             }
             previous = Some((version, *line));
-            with alloc = alloc { order.push(*row); }
+            { order.push(*row); }
         }
     }
     drop(parsed);
@@ -532,7 +532,7 @@ impl<'a> Line<'_, '_, 'a> {
                 None => Status::Candidate,
             }
         };
-        with alloc = self.alloc { self.table.versions.try_push(row) }
+        ({ let alloc = self.alloc; self.table.versions.try_push(row) })
             .map_err(|error| self.refused(Field::File, Bad::Alloc(error.why)))?;
         Ok(version)
     }
@@ -639,7 +639,7 @@ impl<'a> Line<'_, '_, 'a> {
             whole = false;
         }
         if whole {
-            with alloc = self.alloc { self.table.deps.try_push(dep) }
+            ({ let alloc = self.alloc; self.table.deps.try_push(dep) })
                 .map_err(|error| self.refused(Field::Deps, Bad::Alloc(error.why)))?;
         }
         Ok(())
@@ -660,7 +660,7 @@ impl<'a> Line<'_, '_, 'a> {
                 Event::Text(text) if field == Field::DepFeatures && text.raw().is_empty() => {}
                 Event::Text(text) => {
                     let span = self.table.text(&text).map_err(|bad| self.refused(field, bad))?;
-                    with alloc = self.alloc { self.table.values.try_push(span) }
+                    ({ let alloc = self.alloc; self.table.values.try_push(span) })
                         .map_err(|error| self.refused(field, Bad::Alloc(error.why)))?;
                 }
                 other @ (Event::Null | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Key(_)
@@ -682,7 +682,7 @@ impl<'a> Line<'_, '_, 'a> {
             match self.next(reader)? {
                 Event::StartList => {
                     let (values, _) = self.feature_values(reader, field, invalid)?;
-                    with alloc = self.alloc { self.table.features.try_push(FRow { name, values }) }
+                    ({ let alloc = self.alloc; self.table.features.try_push(FRow { name, values }) })
                         .map_err(|error| self.refused(field, Bad::Alloc(error.why)))?;
                 }
                 other @ (Event::Null | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Text(_)

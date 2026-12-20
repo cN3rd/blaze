@@ -129,7 +129,7 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
                 };
                 let Some(text) = l.name.get(self.text()) else { return invalid() };
                 let Some(mut appender) = generated.appender() else { return invalid() };
-                let slot = with alloc = self.scratch {
+                let slot = { let alloc = self.scratch;
                     let name = guard(cap::String::from_str(text), self.scratch);
                     appender.push(name)
                 };
@@ -162,7 +162,7 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
             if self.buffers.0.template_sites.contains_key(&w.hygiene) {
                 continue;
             }
-            with alloc = self.scratch {
+            { let alloc = self.scratch;
                 self.buffers.0.template_sites.insert(w.hygiene, TemplateSite { outer, locals, entries });
             }
         }

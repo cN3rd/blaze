@@ -113,13 +113,13 @@ impl<'a, I: Items> ScopeFacts for RecordFacts<'a, '_, I> {
 
     fn with_decls<R>(&self, module: ItemKey, f: impl FnOnce(&DeclsBuilder<'_, Self::Name>) -> R) -> Result<R, SurfaceError> {
         let view = self.items.decls(module)?;
-        let decls = with alloc = self.alloc { guard(DeclsBuilder::from(&view), self.alloc) };
+        let decls = { let alloc = self.alloc; guard(DeclsBuilder::from(&view), self.alloc) };
         Ok(f(&decls.0))
     }
 
     fn with_crate_root<R>(&self, krate: CrateItemKey, f: impl FnOnce(&CrateRootBuilder<'_, Self::Name>) -> R) -> Result<R, SurfaceError> {
         let view = self.items.crate_root(krate)?;
-        let root = with alloc = self.alloc { guard(CrateRootBuilder::from(&view), self.alloc) };
+        let root = { let alloc = self.alloc; guard(CrateRootBuilder::from(&view), self.alloc) };
         Ok(f(&root.0))
     }
 

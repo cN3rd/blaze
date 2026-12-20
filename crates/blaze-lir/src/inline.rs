@@ -85,7 +85,7 @@ impl<A: Allocator> Drop for Inlined<A> {
     fn drop(&mut self) {
         // The private fields keep the read list paired with its function's allocator.
         let arena = Erased::new(self.func.allocator());
-        with alloc = arena.handle() { self.read.clear_and_free() }
+        { let alloc = arena.handle(); self.read.clear_and_free() }
     }
 }
 

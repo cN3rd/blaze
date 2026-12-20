@@ -50,7 +50,7 @@ fn main() {
         return;
     }
     a_native_script_shares_the_commands_workers();
-    with alloc = blaze_own::testing::heap().alloc() { confined_certification_proves_exact_reads_and_catches_liars() }
+    { let alloc = blaze_own::testing::heap().alloc(); confined_certification_proves_exact_reads_and_catches_liars() }
 }
 
 /// The build script: what `cc`'s `parallel` reads, and one token taken as the `jobserver` crate

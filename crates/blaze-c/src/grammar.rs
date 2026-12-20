@@ -250,7 +250,7 @@ pub struct Request<'r> {
 
 impl Drop for Request<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.headers.clear_and_free();
             self.include.clear_and_free();
             self.defines.clear_and_free();

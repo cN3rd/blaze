@@ -93,7 +93,7 @@ impl<'a> TiesTable<'a> {
         let (Some(h), Some(clauses)) = (head, clauses) else {
             let mut hasher = StableHasher::new(DOMAIN);
             hasher.tag(0);
-            with alloc = self.reads.get().1 {
+            { let alloc = self.reads.get().1;
                 self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: k, detail: DETAIL }, answer: Some(hasher.finish()) });
             }
             return;
@@ -102,7 +102,7 @@ impl<'a> TiesTable<'a> {
             SelfTy::Trait(lib) => Some(checker_of(lib)),
             SelfTy::None | SelfTy::Ty(..) => None,
         };
-        with alloc = self.index.get().1 {
+        { let alloc = self.index.get().1;
             self.rows(k, self_trait, clauses, tys, regions);
         }
     }
@@ -229,7 +229,7 @@ impl<'a> TiesTable<'a> {
                     super::super::borrow_reads::hash_text(&mut h, what);
                 }
             }
-            with alloc = self.traits.get().1 {
+            { let alloc = self.traits.get().1;
                 self.traits.push(t.0);
                 self.reads.push(Read { fact: Fact { kind: FactKind::BorrowHead, key: t.0, detail: TRAIT_DETAIL }, answer: Some(h.finish()) });
             }
@@ -338,7 +338,7 @@ mod tests {
         let params = tr_count.map(|n| LifetimeParams::new_in(n, a()));
         let facts = Facts { clauses: &views, tr: params.as_ref() };
         let mut table = TiesTable::new_in(a());
-        with alloc = a() {
+        { let alloc = a();
             table.rows(F, None, &clauses, tys.view(), &facts);
         }
         assert_eq!(table.index.len(), 1, "the fn's rows are filed");
@@ -381,7 +381,7 @@ mod tests {
         let params = LifetimeParams::new_in(0, a());
         let facts = Facts { clauses: &[], tr: Some(&params) };
         let mut table = TiesTable::new_in(a());
-        with alloc = a() {
+        { let alloc = a();
             table.rows(F, None, &clauses, tys.view(), &facts);
         }
         assert_eq!(table.get(tc::ItemKey(F)).map(|t| t.rows.len()), Some(0));

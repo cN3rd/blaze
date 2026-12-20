@@ -387,7 +387,7 @@ fn judge(last: &ScaleLast, finished: &Finished<'static, Work<'static>>, bounded:
     let mut want_settled = 0u32;
     for cell in 0..shape.owed_cells {
         let cap = Alloc::from(alloc());
-        let readers = with alloc = cap { LastAnswer::readers(&last, cell) }.map_err(|error| Broke::Harness(format!("readers of {cell}: {error}")))?;
+        let readers = { let alloc = cap; LastAnswer::readers(&last, cell) }.map_err(|error| Broke::Harness(format!("readers of {cell}: {error}")))?;
         let readers = guard_column(readers, cap);
         let every = readers.iter().all(|r| scope.runs_reader(*r));
         want_settled += u32::from(every);

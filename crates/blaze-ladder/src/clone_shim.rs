@@ -407,8 +407,8 @@ impl CloneShim {
         mut holds: impl FnMut(ItemKey, PTy, &mut PortableTys<'_>) -> Result<bool, ResolveError>,
     ) -> Result<ClonePlan, NoteError> {
         let mut key = guard(Vec::new(), alloc);
-        with alloc = alloc { key.0.push(self.me) };
-        let captures = with alloc = alloc { capture_keys(self.me, facts, ground, &mut key.0)? };
+        { key.0.push(self.me) };
+        let captures = { capture_keys(self.me, facts, ground, &mut key.0)? };
         let bytes = match (self.rule, copy) {
             (CopyRule::Always, _) => true,
             (CopyRule::Solver, None) => false,
@@ -417,7 +417,7 @@ impl CloneShim {
                 let l = captures.ok_or(BuildError::Malformed { what: "missing clone capture list" })?;
                 let mut all = copy.is_some();
                 if let Some(copy) = copy {
-                    let fields = with alloc = alloc {
+                    let fields = {
                         guard(Vec::from_slice(ground.view().list(l).map_err(past_ground)?), alloc)
                     };
                     for &field in fields.0.as_slice() {
@@ -433,7 +433,7 @@ impl CloneShim {
         let full = |_| BuildError::Malformed { what: "the ground table is full" };
         if let (true, Some(item)) = (bytes, copy) {
             let mark = ground.intern(PNode::FnDef(item, List::EMPTY)).map_err(full)?;
-            with alloc = alloc { key.0.push(mark) };
+            { key.0.push(mark) };
         }
         let key_args = ground.intern_list(key.0.as_slice()).map_err(full)?;
         Ok(ClonePlan { bytes, key_args })
@@ -547,7 +547,7 @@ impl Clones {
             program.holds(caller, trait_, ty, ground)
         })?;
         let mut copies = self.copies.borrow_mut();
-        with alloc = copies.get().1 {
+        { let alloc = copies.get().1;
             copies.insert(shim.me, (plan, caller));
         }
         Ok(())
@@ -615,7 +615,7 @@ impl Clone for u32 {
 
     fn run_edition(front: NewFront<'static>, body: &str) -> Result<u8, crate::run::RunError> {
         let alloc = blaze_own::testing::heap().alloc();
-        let text = with alloc = alloc {
+        let text = {
             let mut text = crate::guarded::guard(blaze_own::cap::String::with_capacity(PRELUDE.len() + body.len()), alloc);
             text.0.push_str(PRELUDE);
             text.0.push_str(body);
@@ -939,7 +939,7 @@ fn auto_debug_fmt<T>(this: &T, f: &mut FmtBuf) -> i32 {
 
     fn run_structural(front: NewFront<'static>, body: &str) -> Result<u8, crate::run::RunError> {
         let alloc = blaze_own::testing::heap().alloc();
-        let text = with alloc = alloc {
+        let text = {
             let mut text = crate::guarded::guard(
                 blaze_own::cap::String::with_capacity(PRELUDE.len() + STRUCTURAL_PRELUDE.len() + body.len()),
                 alloc,

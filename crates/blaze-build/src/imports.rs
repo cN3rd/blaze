@@ -158,7 +158,7 @@ impl<'a> Imports<'a> {
         let end = start.checked_add(len).ok_or(BadName::TooMany)?;
         let i = self.rows.0.len();
         let id = SymbolId(u32::try_from(i).map_err(|_| BadName::TooMany)?);
-        with alloc = self.text.1 {
+        { let alloc = self.text.1;
             self.rows.0.try_reserve(1).map_err(BadName::Memory)?;
             self.text.0.try_push_str(name).map_err(BadName::Memory)?;
             self.rows.0.push(ImportRow { start, end, hash });
@@ -169,7 +169,7 @@ impl<'a> Imports<'a> {
 
     /// Every symbol's address, `lookup` asked once per symbol in id order; the absent named.
     pub fn resolve<'b>(&self, mut lookup: impl FnMut(&str) -> Option<u64>, alloc: Alloc<'b>) -> Result<Resolved<'b>, ResolveError<'_>> {
-        let mut addrs = with alloc = alloc {
+        let mut addrs = {
             guard(Vec::try_with_capacity(self.rows.0.len()).map_err(ResolveError::Memory)?, alloc)
         };
         let mut absent: Option<Absent<'_>> = None;
@@ -181,7 +181,7 @@ impl<'a> Imports<'a> {
                     Some(a) => a.others += 1,
                     None => absent = Some(Absent { name, others: 0 }),
                 },
-                Some(addr) => with alloc = alloc { addrs.0.push(addr) },
+                Some(addr) => { addrs.0.push(addr) },
             }
         }
         match absent {

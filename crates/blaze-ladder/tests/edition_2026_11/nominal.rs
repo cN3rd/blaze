@@ -28,7 +28,7 @@ fn comptime_fn_struct_from_binds_fields_to_type_arguments() {
     let source = b"pub comptime fn Pair(T: type, U: type) -> type {
         type::struct_from(.{ first: T, second: U })
     }";
-    let file = with alloc = alloc {
+    let file = {
         Covariant::new(must_ok(lower_file(source, BLAZE.rust(), BLAZE.default_extensions()), "Pair"), alloc)
     };
     let mut cfg = CrateCfg::atoms_only(&[]);
@@ -70,7 +70,7 @@ fn comptime_fn_struct_from_binds_fields_to_type_arguments() {
         let index = must_some(params.iter().position(|&id| id == pat.0), "parameter binding");
         (name, FieldVis::Pub, ComptimeTypeExpr::Arg(index))
     });
-    with alloc = alloc {
+    {
         let mut eval = Covariant::new(ComptimeTypeEvaluator::new(), alloc);
         let byte = must_ok(eval.arena.prim(PrimType::U8), "u8");
         let word = must_ok(eval.arena.prim(PrimType::U32), "u32");
@@ -122,7 +122,7 @@ fn required_and_key_of_publish_nominal_struct_and_enum() {
     let mut portable = PortableTys::new_in(alloc);
     let word = must_ok(portable.intern(PNode::Uint(UintTy::U32)), "portable u32");
     let mut types = Covariant::new(ComptimeTypes::new(portable.view(), &|_| false), alloc);
-    with alloc = alloc {
+    {
         let src = b"type Pair = Required<Input>; type Tag = KeyOf<Pair>;";
         let file = Covariant::new(
             must_ok(lower_file(src, BLAZE.rust(), BLAZE.default_extensions()), "type aliases"), alloc,

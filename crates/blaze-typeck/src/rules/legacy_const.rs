@@ -94,7 +94,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
             return Ok(None);
         }
         // Const parameters follow argument order, independent of attribute order.
-        with alloc = self.alloc { positions.try_extend_from_slice(listed) }.map_err(table_alloc)?;
+        ({ let alloc = self.alloc; positions.try_extend_from_slice(listed) }).map_err(table_alloc)?;
         positions.sort_unstable();
         if positions.iter().zip(positions.iter().skip(1)).any(|(a, b)| a == b) {
             return Ok(None);
@@ -129,7 +129,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         let count = crate::table_index(positions.len())?;
         let total = self.ty.list_len(inputs).checked_add(count).ok_or(CheckError::Limit(Limit::Table))?;
         let mut all = crate::scratch_vec::<Ty>(self.alloc);
-        with alloc = self.alloc { all.try_reserve(crate::u32_to_usize(total).min(super::MAX_INITIAL_CAPACITY)) }.map_err(table_alloc)?;
+        ({ let alloc = self.alloc; all.try_reserve(crate::u32_to_usize(total).min(super::MAX_INITIAL_CAPACITY)) }).map_err(table_alloc)?;
         let mut r = 0u32;
         for i in 0..total {
             let t = if positions.get(crate::u32_to_usize(r)) == Some(&i) {
@@ -143,7 +143,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                 }
                 self.ty.list_get(inputs, index)
             };
-            with alloc = self.alloc { all.try_push(t) }.map_err(|r| table_alloc(r.why))?;
+            ({ let alloc = self.alloc; all.try_push(t) }).map_err(|r| table_alloc(r.why))?;
         }
         self.mk_list(&all)
     }

@@ -69,7 +69,7 @@ impl<'a> DropWith<Alloc<'a>> for RunTelemetry {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free(); }
+        { let alloc = cx; self.free(); }
     }
 }
 
@@ -104,7 +104,7 @@ impl<'a> DropWith<Alloc<'a>> for KpiLedger {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free(); }
+        { let alloc = cx; self.free(); }
     }
 }
 
@@ -141,7 +141,7 @@ impl<'a> DropWith<Alloc<'a>> for AbRequest {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free(); }
+        { let alloc = cx; self.free(); }
     }
 }
 
@@ -228,7 +228,7 @@ impl<'a> DropWith<Alloc<'a>> for ParsedSpan {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free(); }
+        { let alloc = cx; self.free(); }
     }
 }
 
@@ -989,7 +989,7 @@ fn cli_start_profile_reports_metered_cpu_and_jit_spans() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let telemetry = RunTelemetry {
             logical_cores: 4,
             profile_txt: Some(CompactString::from_str(
@@ -1041,7 +1041,7 @@ fn duplicate_phases_keep_cpu_and_leak_from_the_longest_span() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let telemetry = RunTelemetry {
             logical_cores: 4,
             profile_txt: Some(CompactString::from_str(
@@ -1077,7 +1077,7 @@ fn kpi_ledger_preserves_tab_errors_and_bounds_expanded_keys() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let mut repeated = CompactString::from_str("[[");
         for _ in 0..1024 {
             repeated.push('x');
@@ -1455,7 +1455,7 @@ fn changepoints_weight_only_shared_strata() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let mut columns = CompactVec::new();
         columns.push(CompactString::from_str("cold_ms"));
         columns.push(CompactString::from_str("stratum"));

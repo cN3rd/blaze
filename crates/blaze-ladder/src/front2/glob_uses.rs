@@ -89,7 +89,7 @@ fn is_head(segment: &str) -> bool {
 
 /// A copy of `segments` in `alloc`.
 fn copy<'a>(segments: &[&'a str], alloc: Alloc<'a>) -> Covariant<'a, Vec<&'a str>> {
-    Covariant::new(with alloc = alloc { Vec::from_slice(segments) }, alloc)
+    Covariant::new({ Vec::from_slice(segments) }, alloc)
 }
 
 /// Where a `use`'s path is read: the module, whether from the global root, the path, and the
@@ -182,8 +182,8 @@ fn through<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, globs: &[(&UseAt<'a>, S
                 Ok(_) | Err(_) => return Err(gap(TARGET)),
             }
         }
-        let mut path = Covariant::new(with alloc = alloc { Vec::with_capacity(start.path.len() + 1) }, alloc);
-        with alloc = alloc {
+        let mut path = Covariant::new({ Vec::with_capacity(start.path.len() + 1) }, alloc);
+        {
             path.extend_from_slice(&start.path);
             path.push(name);
         }
@@ -230,13 +230,13 @@ fn start_of<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses: 
         let mut group = Covariant::new(Vec::new(), alloc);
         while let Some(entry) = uses.get(at).filter(|entry| entry.depth == depth) {
             if let (None, Some(s)) = (entry.bound, &entry.start) {
-                with alloc = alloc { group.push((entry, s.again(alloc))) };
+                { group.push((entry, s.again(alloc))) };
             }
             at += 1;
         }
         if let Some(hit) = through(paths, &group, first, Ns::Type, alloc)? {
             let mut path = hit.path;
-            with alloc = alloc { path.extend_from_slice(tail) };
+            { path.extend_from_slice(tail) };
             return Ok(Start { abs: hit.abs, at: hit.at, path, dollar: hit.dollar });
         }
     }
@@ -272,7 +272,7 @@ pub fn lookup<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses
         let mut globs = Covariant::new(Vec::new(), alloc);
         for u in block.iter().filter(|u| u.bound.is_none()) {
             let start = start_of(paths, module, uses, u, alloc)?;
-            with alloc = alloc { globs.push((u, start)) };
+            { globs.push((u, start)) };
         }
         if let Some(hit) = through(paths, &globs, name, ns, alloc)? {
             return Ok(Some(hit));
@@ -317,7 +317,7 @@ where
     let mut path: Covariant<'a, Vec<&'a str>> = Covariant::new(Vec::new(), alloc);
     let Some(&first) = row.path.first() else { return Ok(Some(Start { abs: row.abs, at: module, path, dollar: None })) };
     if !super::scope_table::invocation_name(row.abs, first, row.first_mark) {
-        with alloc = alloc { path.extend_from_slice(row.path) };
+        { path.extend_from_slice(row.path) };
         // A `$crate` a macro wrote or an opaque macro-generated import head resolves at its
         // mark's definition site, never through caller-local `use` rows.
         let (at, dollar) = match super::item_site::site_in(names, row.first_mark, first, row.abs, module) {
@@ -332,7 +332,7 @@ where
         // A block's struct, enum, union or alias: an item of its block's module.
         Some(local) if local.kind.in_block_module() => match local.module {
             Some(m) => {
-                with alloc = alloc { path.extend_from_slice(row.path) };
+                { path.extend_from_slice(row.path) };
                 Ok(Some(Start { abs: false, at: m, path, dollar: None }))
             }
             None => Err(gap),
@@ -341,7 +341,7 @@ where
         // `expand_local_use` so cycle checks and def-site mark resolution stay in one place.
         Some(local) if local.kind == LocalKind::Use => {
             let expanded = super::world_paths::expand_local_use(names, locals, body, module, *row, &[], alloc)?;
-            with alloc = alloc { path.extend_from_slice(&expanded.segments) };
+            { path.extend_from_slice(&expanded.segments) };
             Ok(Some(Start { abs: expanded.abs, at: expanded.module, path, dollar: expanded.dollar }))
         }
         Some(_) => Err(gap),
@@ -408,11 +408,11 @@ where
             for row in b.rows.iter().filter(|r| r.scope == here && r.kind == LocalKind::Use && r.name == name) {
                 let written = copy(row.path, alloc);
                 let start = row_start(paths.names, locals, module, body, row, alloc)?;
-                with alloc = alloc { uses.push(UseAt { depth, bound: Some(name), start, written, item: row.key, range: row.range }) };
+                { uses.push(UseAt { depth, bound: Some(name), start, written, item: row.key, range: row.range }) };
             }
         }
         if let Some(binding) = super::scope_table::direct_name_in(b, here, name, ns, depth, alloc, paths.names, b.names_of_blocks)? {
-            with alloc = alloc { uses.push(binding) };
+            { uses.push(binding) };
             has_glob_or_direct = true;
             ended = true;
             break;
@@ -420,7 +420,7 @@ where
         for row in b.rows.iter().filter(|r| r.scope == here && is_glob(r)) {
             let written = copy(row.path, alloc);
             let start = row_start(paths.names, locals, module, body, row, alloc)?;
-            with alloc = alloc { uses.push(UseAt { depth, bound: None, start, written, item: row.key, range: row.range }) };
+            { uses.push(UseAt { depth, bound: None, start, written, item: row.key, range: row.range }) };
             has_glob_or_direct = true;
         }
         at = b.parents.get(u32_idx(here)).copied().flatten();
@@ -450,7 +450,7 @@ impl<'a> PatternBlocks<'a> {
     /// Of the body `owner` whose text is `text`, the item `item` (a member's: its container)
     /// of crate `krate`.
     pub fn of<'n, S: NamesSource<'n>>(names: S, locals: &super::locals::Locals<'n>, keys: &super::keys::Keys, krate: usize, item: LibKey, owner: ItemKey, text: &str, alloc: Alloc<'a>) -> PatternBlocks<'a> {
-        let nested = with alloc = alloc { blaze_zir::nested::scan(text) };
+        let nested = { blaze_zir::nested::scan(text) };
         // The library's block modules, the one answer `Locals::keep` and `body::lower_at` take too.
         let modules = names.crate_key(krate).and_then(|crate_key| locals.body_block_modules(names, keys, crate_key, item, owner, text, &nested, alloc).0);
         PatternBlocks { nested, modules }
@@ -495,7 +495,7 @@ pub fn by_uses<'n, 'a, S: NamesSource<'n>>(
         // The marks of the `use`'s words, each at its start in `u.text`: a `$crate` (or opaque
         // `crate`) a macro wrote names that macro's crate (blaze-scope `root_by_mark`, as a
         // module's `use` and a block's kept row are read, locals.rs `Row::first_mark`).
-        let marks = with alloc = alloc { view.marks_in(u.range) }.map_err(|_| LocalGap { item, form: MARKS_UNREAD, range })?;
+        let marks = { view.marks_in(u.range) }.map_err(|_| LocalGap { item, form: MARKS_UNREAD, range })?;
         for leaf in leaves.iter() {
             let first = leaf.segments.first().copied();
             let mark = match first {
@@ -516,14 +516,14 @@ pub fn by_uses<'n, 'a, S: NamesSource<'n>>(
                 UseForm::Glob => None,
             };
             if let Some(b) = bound {
-                with alloc = alloc {
+                {
                     let path = Covariant::new(Vec::from_slice(&leaf.segments), alloc);
                     named.push((b, path, leaf.abs, dollar));
                 };
             }
             // `::a::*` is read from the global root, whatever the blocks declare.
             let start = leaf.abs.then(|| Start { abs: true, at: module, path: copy(&leaf.segments, alloc), dollar: None });
-            with alloc = alloc {
+            {
                 uses.push(UseAt { depth: u.depth, bound, start, written: copy(&leaf.segments, alloc), item, range });
                 leaves_of.push((u.scope.0, range, dollar));
             }
@@ -566,7 +566,7 @@ pub fn by_uses<'n, 'a, S: NamesSource<'n>>(
                 // through another block import is read as written there; `use x::x;` names the
                 // `x` outside), its first segment's `$crate` with it.
                 let mut path = copy(through, alloc);
-                with alloc = alloc { path.extend_from_slice(tail) };
+                { path.extend_from_slice(tail) };
                 entry.start = Some(Start { abs: *abs, at: module, path, dollar: *dollar });
             }
         }

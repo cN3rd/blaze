@@ -258,7 +258,7 @@ mod air_coop_bridge_tests {
         let alloc_raw = Counting::new(TestHeap);
         let erased = Erased::new(&alloc_raw);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut module = LinearGuard::new(AirGpuModule::new(), move |m: AirGpuModule| {
                 m.drop_with(alloc)
             });

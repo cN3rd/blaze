@@ -2164,17 +2164,17 @@ mod tests {
     #[test]
     fn diamond_dag_reverse_grad_and_forward_jvp_agree_to_1e_12() {
         let alloc = heap().alloc();
-        let f = LinearGuard::new(with alloc = alloc { build_diamond_dag() }, |ir: PureIr| {
+        let f = LinearGuard::new({ build_diamond_dag() }, |ir: PureIr| {
             ir.drop_with(alloc);
         });
         let vf = verify_pure_ir(&f).expect("valid diamond DAG");
 
         let grad = LinearGuard::new(
-            with alloc = alloc { apply_pure_transform(&vf, &ReverseGrad::new()).expect("VJP") },
+            { apply_pure_transform(&vf, &ReverseGrad::new()).expect("VJP") },
             |g| g.drop_with(alloc),
         );
         let jvp = LinearGuard::new(
-            with alloc = alloc { apply_pure_transform(&vf, &ForwardJvp::new()).expect("JVP") },
+            { apply_pure_transform(&vf, &ForwardJvp::new()).expect("JVP") },
             |j| j.drop_with(alloc),
         );
 
@@ -2199,7 +2199,7 @@ mod tests {
             let exact_dy = x * (x + y) + (x * y + blaze_math::sin(x));
 
             let g_out = LinearGuard::new(
-                with alloc = alloc {
+                {
                     eval_pure_ir(&grad.verified(), &[PureVal::F64(x), PureVal::F64(y)])
                         .expect("eval grad")
                 },
@@ -2211,7 +2211,7 @@ mod tests {
             assert!((dy - exact_dy).abs() < 1e-12, "dy mismatch: {dy} vs {exact_dy}");
 
             let j_out = LinearGuard::new(
-                with alloc = alloc {
+                {
                     eval_pure_ir(
                         &jvp.verified(),
                         &[PureVal::F64(x), PureVal::F64(y), PureVal::F64(vx), PureVal::F64(vy)],
@@ -2233,7 +2233,7 @@ mod tests {
         let alloc = heap().alloc();
         // f(x) = x^3 + sin(x) => f'(x) = 3x^2 + cos(x) => f''(x) = 6x - sin(x)
         let f = LinearGuard::new(
-            with alloc = alloc {
+            {
                 let mut ir = PureIr::new();
                 let x = ir.add_param(PureTy::F64);
                 let x3 = ir.push(PureTy::F64, PureOp::PowI { base: x, exp: 3 });
@@ -2246,11 +2246,11 @@ mod tests {
         );
         let vf = verify_pure_ir(&f).expect("valid f");
         let df = LinearGuard::new(
-            with alloc = alloc { apply_pure_transform(&vf, &ReverseGrad::new()).expect("f'") },
+            { apply_pure_transform(&vf, &ReverseGrad::new()).expect("f'") },
             |g| g.drop_with(alloc),
         );
         let d2f = LinearGuard::new(
-            with alloc = alloc {
+            {
                 apply_pure_transform(&df.verified(), &ReverseGrad::new()).expect("f''")
             },
             |g| g.drop_with(alloc),
@@ -2258,7 +2258,7 @@ mod tests {
 
         for x in [-1.7_f64, 0.0, 0.9, 2.3] {
             let out = LinearGuard::new(
-                with alloc = alloc {
+                {
                     eval_pure_ir(&d2f.verified(), &[PureVal::F64(x)]).expect("eval f''")
                 },
                 |v: Vec<PureVal>| v.drop_with(alloc),
@@ -2275,7 +2275,7 @@ mod tests {
 
         // g(x) = x^2 - 2x + 3 on [1, 3]
         let g = LinearGuard::new(
-            with alloc = alloc {
+            {
                 let mut ir = PureIr::new();
                 let x = ir.add_param(PureTy::F64);
                 let x2 = ir.push(PureTy::F64, PureOp::PowI { base: x, exp: 2 });
@@ -2291,12 +2291,12 @@ mod tests {
         );
         let vg = verify_pure_ir(&g).expect("valid g");
         let iv = LinearGuard::new(
-            with alloc = alloc { apply_pure_transform(&vg, &IntervalBounds::new()).expect("iv") },
+            { apply_pure_transform(&vg, &IntervalBounds::new()).expect("iv") },
             |v| v.drop_with(alloc),
         );
 
         let bounds = LinearGuard::new(
-            with alloc = alloc {
+            {
                 eval_pure_ir(&iv.verified(), &[PureVal::F64(1.0), PureVal::F64(3.0)])
                     .expect("eval iv")
             },
@@ -2314,7 +2314,7 @@ mod tests {
 
         // Zero-crossing even power: x^2 on [-2, 3] must include 0.0 -> [0.0, 9.0].
         let sq = LinearGuard::new(
-            with alloc = alloc {
+            {
                 let mut ir = PureIr::new();
                 let x = ir.add_param(PureTy::F64);
                 let x2 = ir.push(PureTy::F64, PureOp::PowI { base: x, exp: 2 });
@@ -2325,11 +2325,11 @@ mod tests {
         );
         let vsq = verify_pure_ir(&sq).expect("valid sq");
         let iv_sq = LinearGuard::new(
-            with alloc = alloc { apply_pure_transform(&vsq, &IntervalBounds::new()).expect("iv sq") },
+            { apply_pure_transform(&vsq, &IntervalBounds::new()).expect("iv sq") },
             |v| v.drop_with(alloc),
         );
         let sq_bounds = LinearGuard::new(
-            with alloc = alloc {
+            {
                 eval_pure_ir(&iv_sq.verified(), &[PureVal::F64(-2.0), PureVal::F64(3.0)])
                     .expect("eval sq bounds")
             },
@@ -2342,7 +2342,7 @@ mod tests {
     #[test]
     fn planted_buggy_transform_and_wire_corruption_rejected() {
         let alloc = heap().alloc();
-        let f = LinearGuard::new(with alloc = alloc { build_diamond_dag() }, |ir: PureIr| {
+        let f = LinearGuard::new({ build_diamond_dag() }, |ir: PureIr| {
             ir.drop_with(alloc);
         });
         let vf = verify_pure_ir(&f).expect("valid diamond DAG");
@@ -2361,28 +2361,28 @@ mod tests {
                 Ok(ir)
             }
         }
-        let err = with alloc = alloc {
+        let err = {
             apply_pure_transform(&vf, &BuggyTransform).unwrap_err()
         };
         assert_eq!(err, TransformError::Verify(PureIrError::OutOfOrderRef { node: 0, target: 1 }));
 
         // Wire round-trip + bad magic rejection.
         let wire = LinearGuard::new(
-            with alloc = alloc { encode_pure_ir_v1(&vf) },
+            { encode_pure_ir_v1(&vf) },
             |w: Vec<u8>| w.drop_with(alloc),
         );
         let decoded = LinearGuard::new(
-            with alloc = alloc { decode_pure_ir_v1(wire.as_slice()).expect("decode") },
+            { decode_pure_ir_v1(wire.as_slice()).expect("decode") },
             |d| d.drop_with(alloc),
         );
         assert_eq!(decoded.as_ir(), &*f);
 
         let mut bad = LinearGuard::new(
-            with alloc = alloc { wire.clone_in() },
+            { wire.clone_in() },
             |w: Vec<u8>| w.drop_with(alloc),
         );
         bad[0] = b'!';
-        let werr = with alloc = alloc { decode_pure_ir_v1(bad.as_slice()).unwrap_err() };
+        let werr = { decode_pure_ir_v1(bad.as_slice()).unwrap_err() };
         assert_eq!(werr, PureIrWireError::BadMagic);
     }
 }

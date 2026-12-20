@@ -77,13 +77,13 @@ fn binding_reads<'n, S: NamesSource<'n>>(
                 reads.clear();
                 return Err(Front2Refusal::Unlisted { krate });
             };
-            with alloc = reads.get().1 { reads.push(search(key)); }
+            { let alloc = reads.get().1; reads.push(search(key)); }
         }
         reads.sort_unstable();
         dedup_sorted(reads);
     }
     if let Some(owner) = owner {
-        with alloc = callers.get().1 { callers.insert(owner); }
+        { let alloc = callers.get().1; callers.insert(owner); }
     }
     Ok(())
 }
@@ -122,7 +122,7 @@ impl<'n> InlineForRows<'n> {
         };
         let alloc = *self.by_item.allocator();
         let rows = self.by_item.entry(item).or_insert_with(|| Map::new_in(alloc));
-        let stored = with alloc = alloc { Covariant::new(CapVec::from_slice(&key), alloc) };
+        let stored = { Covariant::new(CapVec::from_slice(&key), alloc) };
         rows.entry(stored).or_insert(row);
     }
 }
@@ -134,8 +134,8 @@ fn inline_for_arg_key<'a>(tys: PTys<'_>, args: &[PTy], alloc: Alloc<'a>) -> Opti
     if args.len() > MAX_TY_WALK {
         return None;
     }
-    let mut key = with alloc = alloc { Covariant::new(CapVec::with_capacity(args.len()), alloc) };
-    let mut pending = with alloc = alloc { Covariant::new(CapVec::from_slice(args), alloc) };
+    let mut key = { Covariant::new(CapVec::with_capacity(args.len()), alloc) };
+    let mut pending = { Covariant::new(CapVec::from_slice(args), alloc) };
     pending.reverse();
     while let Some(ty) = pending.pop() {
         let node = tys.node(ty).ok()?;
@@ -143,7 +143,7 @@ fn inline_for_arg_key<'a>(tys: PTys<'_>, args: &[PTy], alloc: Alloc<'a>) -> Opti
         if matches!(node, tc::PNode::OutRef(_) | tc::PNode::Future(..)) {
             return None;
         }
-        with alloc = alloc { key.push(tc::node_shape(node)); }
+        { key.push(tc::node_shape(node)); }
         let start = pending.len();
         tys.children_of(node, &mut ExtendScratch(&mut pending, alloc)).ok()?;
         if key.len() + pending.len() > MAX_TY_WALK {
@@ -344,7 +344,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         }
         let target = super::seam_rules::internal_binding(names, &self.front.keys, &self.store, item, || bindings.read(owner, names))?;
         if let Some(def) = target {
-            with alloc = bindings.definitions.get().1 { bindings.definitions.insert(item, def); }
+            { let alloc = bindings.definitions.get().1; bindings.definitions.insert(item, def); }
         }
         Ok(target)
     }
@@ -393,7 +393,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             alloc,
         )
         .map_err(refused)?;
-        with alloc = bindings.resolved.get().1 { bindings.resolved.insert(item, target); }
+        { let alloc = bindings.resolved.get().1; bindings.resolved.insert(item, target); }
         Ok(target)
     }
 
@@ -817,7 +817,7 @@ impl<'n, S: PositionSource<'n>> FrontEnd for LazyProgram<'n, S> {
         self.internal_bindings.get_mut().inline_for_rows.insert(
             orig_key, &spec.args, self.store.tys.view(), spec_row, self.store.work_alloc(),
         );
-        with alloc = self.alloc { self.inline_for_specs.push(spec); }
+        { let alloc = self.alloc; self.inline_for_specs.push(spec); }
         for callee in callees {
             self.bind_internal(orig_key, callee).map_err(crate::run::RunError::Front2)?;
         }

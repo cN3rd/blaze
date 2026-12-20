@@ -45,7 +45,7 @@ mod tests {
 
         // 2. Explicit `with ord = AsciiCaseInsensitiveOrd { ... }` on foreign `&str`.
         let mut ci_names = ["charlie", "Bravo", "alpha"];
-        with ord = AsciiCaseInsensitiveOrd {
+        { let ord = AsciiCaseInsensitiveOrd;
             sort::<&str, AsciiCaseInsensitiveOrd>(&mut ci_names);
             assert!(is_sorted::<&str, AsciiCaseInsensitiveOrd>(&ci_names));
             assert_eq!(binary_search::<&str, AsciiCaseInsensitiveOrd>(&ci_names, &"BRAVO"), Ok(1));
@@ -54,7 +54,7 @@ mod tests {
 
         // 3. Explicit `with ord = ReverseOrd { ... }` — zero `Reverse<T>` wrapper newtypes.
         let mut nums = [10u32, 30, 20, 40];
-        with ord = ReverseOrd {
+        { let ord = ReverseOrd;
             sort::<u32, ReverseOrd>(&mut nums);
             assert!(is_sorted::<u32, ReverseOrd>(&nums));
         }
@@ -63,7 +63,7 @@ mod tests {
         // 4. Stateful runtime comparator `with ord = WeightedOrd::new(&weights) { ... }`.
         let weights = [100, 5, 42, 5];
         let mut ids = [0usize, 1, 2, 3];
-        with ord = WeightedOrd::new(&weights) {
+        { let ord = WeightedOrd::new(&weights);
             sort::<usize, WeightedOrd<'_>>(&mut ids);
             assert!(is_sorted::<usize, WeightedOrd<'_>>(&ids));
             assert_eq!(binary_search::<usize, WeightedOrd<'_>>(&ids, &2), Ok(2));

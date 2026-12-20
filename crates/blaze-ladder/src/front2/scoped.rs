@@ -96,7 +96,7 @@ const UNFILED_BLOCK: &str = "the block declares items or holds statement calls, 
 /// from, so the same keys. A text whose scan does not end whole has none (`None`): its blocks
 /// are not the library's either.
 pub fn body_blocks<'a>(krate: blaze_id::CrateItemKey, body: ItemKey, text: &str, alloc: Alloc<'a>) -> Option<BodyBlocks<'a>> {
-    let nested = with alloc = alloc { blaze_zir::nested::scan(text) };
+    let nested = { blaze_zir::nested::scan(text) };
     if nested.end != blaze_zir::nested::NestedEnd::Whole {
         return None;
     }
@@ -229,7 +229,7 @@ impl<'a> BodyBlocks<'a> {
         let wanted = u32_idx(e).checked_add(1).ok_or("an expansion index exceeds the address space")?;
         let additional = wanted.saturating_sub(read.made.0.len());
         if additional != 0 {
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 read.made.0.reserve(additional);
                 for _ in 0..additional {
                     read.made.0.push(None);
@@ -244,7 +244,7 @@ impl<'a> BodyBlocks<'a> {
             if read.made.0.get(u32_idx(j)).is_some_and(|m| m.is_some()) {
                 break;
             }
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 chain.0.push(j);
             }
             match expansions.call_at(j).ok_or("an expansion's call is not in the body's text")? {
@@ -304,7 +304,7 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, 'n, S> {
         'd: 'a,
     {
         let mut segments = guard(Vec::new(), alloc);
-        with alloc = alloc {
+        {
             segments.0.extend_from_iter(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
         }
         let absolute = path.trim_start().starts_with(':');
@@ -564,7 +564,7 @@ mod tests {
     }
 
     fn expansion_text<'a>(parts: &[&str], alloc: Alloc<'a>) -> Guarded<'a, String> {
-        with alloc = alloc {
+        {
             let mut text = guard(String::with_capacity(parts.iter().map(|part| part.len()).sum()), alloc);
             for part in parts {
                 text.0.push_str(part);
@@ -598,7 +598,7 @@ mod tests {
         let body = ItemKey(key(b"body"));
         let blocks = body_blocks(krate, body, text, alloc).unwrap_or_else(|| panic!("the text scans whole"));
         assert_eq!(blocks.modules().body_key(), Some(body));
-        let nested = with alloc = alloc { blaze_zir::nested::scan(text) };
+        let nested = { blaze_zir::nested::scan(text) };
         let modules = blaze_scope::blocks::block_modules(krate, body, &nested, alloc);
         let outer = modules.first().copied().flatten().unwrap_or_else(|| panic!("the constant's block is written: {modules:?}"));
         assert_eq!(blocks.hand_module(nth(text, "_dep::m!();", 0)), Some(outer), "the call in the constant's block");

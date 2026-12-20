@@ -436,7 +436,7 @@ pub fn run_tree<'a, 'b>(
     let state = state_digest(outputs, job.state).map_err(|why| TreeError::State { package, why })?;
     let key = tree_key(&job, outputs, inputs, state);
     let present = |file: &StoredFile<'_>| area.verify(FileRef { sha256: file.sha256, len: file.len }).is_some();
-    with alloc = alloc {
+    {
         let mut held = Scratch::new();
         if store.get(key, &mut held).map_err(|crate::c_tasks::StoreFailed| TreeError::Store { package, operation: "read" })? {
             let TreeRecord { files, left_out } = decode_record(&held, alloc).ok_or(TreeError::Damaged { package, key })?;
@@ -449,7 +449,7 @@ pub fn run_tree<'a, 'b>(
         Ok(TreeRan::Made { files, left_out }) => (files, left_out),
         Ok(TreeRan::Failed { request, exit, last_lines }) => {
             let step = job.steps.iter().find(|step| step.request == request).ok_or(TreeError::NoContext { package, request })?;
-            return Err(TreeError::Failed { package, request, command: with alloc = alloc { command(step.text) }, exit, last_lines });
+            return Err(TreeError::Failed { package, request, command: { command(step.text) }, exit, last_lines });
         }
         Ok(TreeRan::HostPath { file, host }) => return Err(TreeError::HostPath { package, file, host }),
         Err(refused) => return Err(TreeError::Refused { package, words: refused.words }),
@@ -462,7 +462,7 @@ pub fn run_tree<'a, 'b>(
         words.push_str(file.name.as_str());
         return Err(TreeError::Refused { package, words });
     }
-    let bytes = with alloc = alloc {
+    let bytes = {
         let mut bytes = Scratch::new();
         encode_tree(&files, left_out, &mut bytes).map_err(|error| TreeError::RecordLength { package, error })?;
         bytes

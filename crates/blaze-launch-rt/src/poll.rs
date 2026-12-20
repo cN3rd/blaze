@@ -875,7 +875,7 @@ mod osr_registry_tests {
             (0x1600, high, false, Place::Cell { sp_offset: 64 }, PollError::Stack { at: high }),
         ] {
             let mut e = Emitted::new_in(alloc);
-            with alloc = alloc {
+            {
                 e.is_x86_64 = x64;
                 e.code.extend_from_slice(&[0u8; 32]);
                 e.frame = 32;
@@ -907,7 +907,7 @@ mod osr_registry_tests {
             (0x1200, Reg(9), 0, false),
         ] {
             let mut e = Emitted::new_in(alloc);
-            with alloc = alloc {
+            {
                 e.code.extend_from_slice(&[0u8; 32]);
                 e.frame = 32;
                 e.unwind_frame = Some(Frame { x_pairs: 0, d_pairs });
@@ -942,7 +942,7 @@ mod osr_registry_tests {
         const FRAME: u32 = 256;
         let alloc = blaze_own::testing::heap().alloc();
         let mut e = Emitted::new_in(alloc);
-        with alloc = alloc {
+        {
             e.code.extend_from_slice(&[0u8; 32]);
             e.frame = FRAME;
             e.unwind_frame = Some(Frame { x_pairs: 1, d_pairs: 0 });

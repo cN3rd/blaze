@@ -711,7 +711,7 @@ mod tests {
     /// `and_modify`, an occupied entry's `insert` and `remove`, a vacant entry's `insert` and
     /// `into_key`, and `key`, every key looked up after every step, in a bump arena.
     fn entry_case(tape: &Tape) -> Result<(), Broke> {
-        blaze_own::testing::with_arena(|arena| with alloc = arena.alloc() {
+        blaze_own::testing::with_arena(|arena| { let alloc = arena.alloc();
             let mut map = Map::with_hasher(Clustered);
             let result = compare_entries(&mut map, tape);
             map.drop_in_bump();
@@ -821,7 +821,7 @@ mod tests {
 
     #[test]
     fn a_set_holds_each_key_once() {
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             let mut set: Set<u64> = Set::new();
             assert!(set.insert(5));
             assert!(!set.insert(5));
@@ -846,7 +846,7 @@ mod tests {
     #[test]
     fn a_set_extends_and_clones_in_slot_order() {
         blaze_own::testing::with_arena(|arena| {
-            with alloc = arena.alloc() {
+            { let alloc = arena.alloc();
                 let mut set = Set::with_hasher(Clustered);
                 for key in [3, 1, 3, 2].into_iter().chain((0..40u64).filter(|key| key % 4 != 0)) {
                     if let Err(error) = set.try_insert(key) {
@@ -866,7 +866,7 @@ mod tests {
                 let copy = set.clone_in();
                 assert!(copy.iter().copied().eq(walked.iter().copied()), "a clone walks in the source's order");
                 let elsewhere = blaze_own::testing::with_arena(|other| {
-                    let copy = with alloc = other.alloc() { set.clone_in() };
+                    let copy = { let alloc = other.alloc(); set.clone_in() };
                     let keys: Vec<u64> = copy.iter().copied().collect();
                     copy.drop_in_bump();
                     keys
@@ -888,12 +888,12 @@ mod tests {
         let test_arena = blaze_own::testing::TestArena::new(blaze_own::testing::TestArenaOpts { chunk: 64 << 10 });
         let arena = test_arena.arena();
         let mut map: FrameMap<'_, u64, u64> = FrameMap::with_capacity_in(&arena, 100);
-        let mut set: Set<u64> = with alloc = arena.alloc() { Set::with_capacity(100) };
+        let mut set: Set<u64> = { let alloc = arena.alloc(); Set::with_capacity(100) };
         assert!(map.capacity() >= 100 && set.capacity() >= 100, "{} {}", map.capacity(), set.capacity());
         let sized = test_arena.used();
         for key in 0..100 {
             map.insert(&arena, key, key + 1);
-            with alloc = arena.alloc() { set.insert(key); }
+            { let alloc = arena.alloc(); set.insert(key); }
         }
         assert_eq!(test_arena.used(), sized, "a fill up to the size asked grew a table");
         assert_eq!((map.len(), set.len()), (100, 100));

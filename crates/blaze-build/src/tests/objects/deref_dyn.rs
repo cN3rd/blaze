@@ -165,7 +165,7 @@ fn dyn_deref_dispatches_via_vtable_and_records_object_read() {
     let adts = deref_adts(&dw, &lits, false);
 
     let mut rsubst = Subst { args: &[], ground: &mut ground, scratch: Alloc::global() };
-    let reads_before = with alloc = Alloc::global() {
+    let reads_before = { let alloc = Alloc::global();
         let reads = match crate::object_reads(&view, &checked, &mut rsubst, &adts) {
             Ok(reads) => reads,
             Err(err) => panic!("object_reads before: {err:?}"),
@@ -206,7 +206,7 @@ fn dyn_deref_dispatches_via_vtable_and_records_object_read() {
     methods.insert(0, ObjectMethod { item: dummy, dispatch: MethodDispatch::Direct });
     let adts_after = deref_adts(&dw, &lits, false);
     let mut rsubst2 = Subst { args: &[], ground: &mut ground, scratch: Alloc::global() };
-    let reads_after = with alloc = Alloc::global() {
+    let reads_after = { let alloc = Alloc::global();
         let reads = match crate::object_reads(&view, &checked, &mut rsubst2, &adts_after) {
             Ok(reads) => reads,
             Err(err) => panic!("object_reads after: {err:?}"),

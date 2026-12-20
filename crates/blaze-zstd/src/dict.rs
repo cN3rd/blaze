@@ -56,7 +56,7 @@ impl<A: Allocator + Copy> ZstdDict<A> {
             default_table: Vec::new(),
         };
         let storage = Erased::new(alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             dict.bytes.try_reserve_exact(slice.len())?;
             dict.bytes.try_extend_from_slice(slice)?;
             dict.fast_table.try_resize(LZ77_FAST_HASH_SIZE, 0)?;

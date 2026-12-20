@@ -91,7 +91,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             .any(|e| matches!(e, Expr::Break { target, .. } if *target == expr));
         if labelled {
             let exit = self.block(BlockKind::Normal)?;
-            self.in_control(|cx| with alloc = alloc {
+            self.in_control(|cx| {
                 cx.lower_block_contents(expr, stmts, tail, dest, Some(exit))
             })
         } else {
@@ -399,7 +399,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             let success_defers = scratch(Vec::from_slice(self.work.0.defers.get(defers..).ok_or_else(bad_scope)?), alloc);
             self.work.0.live.truncate(mark);
             self.work.0.defers.truncate(defers);
-            self.in_control(|cx| with alloc = alloc { cx.discard(otherwise) })?;
+            self.in_control(|cx| { cx.discard(otherwise) })?;
             if self.current.is_some() {
                 return Err(malformed("the else of an AIR let-else returned"));
             }
@@ -443,7 +443,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     fn extended_temps(&self, expr: ExprId, extend_place: bool, alloc: Alloc<'a>) -> Result<Guarded<'a, Vec<ExprId>>, BuildError> {
         let mut extended = guard(Vec::new(), alloc);
         let mut visit = |expr| {
-            with alloc = alloc {
+            {
                 extended.0.push(expr);
             }
             false
@@ -1003,7 +1003,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             if let Pat::Or { alts } = form {
                 if seen == choice.len() {
                     let count = usize::try_from(alts.len).map_err(|_| malformed("an AIR or-pattern count"))?;
-                    with alloc = alloc {
+                    {
                         choice.push((pat, 0, count));
                     }
                 }
@@ -1047,7 +1047,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let mut bindings = guard(Vec::new(), alloc);
         self.walk_pattern(root, |pat, form| {
             if let Pat::Bind { name, .. } = form {
-                with alloc = alloc {
+                {
                     bindings.0.push((name, pat));
                 }
             } else if matches!(form, Pat::Or { .. }) {
@@ -1092,7 +1092,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             let more = self.advance_choices(pat, &mut next, &mut nested_combinations)?;
             let miss = if more { self.block(BlockKind::Normal)? } else { fail };
             self.test_pattern(pat, source, miss, expr, choice)?;
-            self.in_control(|cx| with alloc = alloc {
+            self.in_control(|cx| {
                 cx.bind_pattern_phase(pat, source, BindPhase::Existing, choice)
             })?;
             self.emit(StmtKind::Goto(done), self.pat_span(pat))?;
@@ -1171,7 +1171,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
                 continue;
             }
             let expr = self.expr(id)?;
-            let mut enqueue = |child| with alloc = alloc {
+            let mut enqueue = |child| {
                 pending.try_push(child).map_err(|r| scratch_error(r.why))
             };
             if let Expr::Local(local) = expr {

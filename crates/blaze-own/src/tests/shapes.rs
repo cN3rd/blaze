@@ -175,7 +175,7 @@ fn shared_segs_clear_keep_first_panic_safe() -> Result<(), Broke> {
     {
         let erased = crate::Erased::new(&cap_alloc);
         let drops: [AtomicUsize; 12] = core::array::from_fn(|_| AtomicUsize::new(0));
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut segs: crate::cap::SharedSegs<PanicDrop<'_>> = crate::cap::SharedSegs::new();
             {
                 let mut app = segs.appender().expect("cap appender");
@@ -185,7 +185,7 @@ fn shared_segs_clear_keep_first_panic_safe() -> Result<(), Broke> {
             }
             assert_eq!(cap_alloc.live(), 2, "10 elements must allocate segments 0 and 1");
             let caught = catch_unwind(AssertUnwindSafe(|| {
-                with alloc = erased.handle() {
+                { let alloc = erased.handle();
                     segs.clear_keep_first();
                 }
             }));

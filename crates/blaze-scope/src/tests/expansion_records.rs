@@ -422,7 +422,7 @@ fn a_call_by_path_and_by_textual_scope_share_one_record() {
 fn previous_expansion_record_form_2_is_refused() {
     let bump = super::SyncFrame::leaked();
     let mut bytes = crate::guarded::guard(blaze_own::cap::Vec::new(), bump.alloc());
-    with alloc = bump.alloc() {
+    { let alloc = bump.alloc();
         ExpansionRecord::write_raw("pub struct S;", &[], &mut bytes.0).expect("write raw record");
     }
     let old = bytes.0.as_mut_slice();

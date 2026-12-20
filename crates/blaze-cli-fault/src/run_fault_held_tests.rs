@@ -75,7 +75,7 @@ fn alignment_enum() -> Subject {
 fn trap_record(alloc: blaze_own::Alloc<'_>) -> Sealed<'_> {
     let mut record = Emitted::new_in(alloc);
     let brk = 0xd420_0000 | (trap::UNREACHABLE << 5);
-    with alloc = alloc {
+    {
         for word in [0xd503_201fu32, brk, brk, brk] {
             record.code.extend_from_slice(&word.to_le_bytes());
         }

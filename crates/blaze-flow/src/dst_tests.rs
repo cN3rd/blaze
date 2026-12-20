@@ -169,7 +169,7 @@ fn path_verdicts(flow: &Air, st: &Inits<Alloc<'static>>, found: &[MoveFinding]) 
         }
     }
 
-    let mut states = with alloc = alloc { crate::guarded(Vec::from_slice(&[(flow.entry(), initial)])) };
+    let mut states = { crate::guarded(Vec::from_slice(&[(flow.entry(), initial)])) };
     let mut cursor = 0;
     while let Some(&(s, mask)) = states.get(cursor) {
         cursor += 1;
@@ -194,12 +194,12 @@ fn path_verdicts(flow: &Air, st: &Inits<Alloc<'static>>, found: &[MoveFinding]) 
         };
         flow.for_each_succ(s, |succ| {
             if !states.contains(&(succ, next)) {
-                with alloc = alloc { states.push((succ, next)); }
+                { states.push((succ, next)); }
             }
         });
     }
 
-    let mut expected = with alloc = alloc { crate::guarded(Vec::new()) };
+    let mut expected = { crate::guarded(Vec::new()) };
     for (index, row) in flow.stmts.iter().enumerate() {
         let s = Stmt(must_ok(u32::try_from(index), "tiny statement table"));
         let masks = states.iter().filter_map(|&(at, mask)| (at == s).then_some(mask));
@@ -233,7 +233,7 @@ fn path_verdicts(flow: &Air, st: &Inits<Alloc<'static>>, found: &[MoveFinding]) 
                     kind: MoveFindingKind::UseOfMoved,
                     span: row.span,
                 };
-                with alloc = alloc { expected.push(finding); }
+                { expected.push(finding); }
             }
         };
         if let Some((place, _)) = flow.raw_address(s) {
@@ -338,7 +338,7 @@ fn differential(flow: &Air, linear: bool, has_cycle: bool, clean: bool) -> Case 
         return Err(broke!(oracle: "unexpected acceptance or certificate refusal"));
     }
     if accepted
-        && (with alloc = alloc { certify_flow(flow).is_err() }
+        && ({ certify_flow(flow).is_err() }
             || actual.proof.and_then(|p| p.tcb_proof()).is_none()
             || explore_concrete_ub(flow, DEFAULT_MAX_STATES, alloc).is_some())
     {

@@ -262,7 +262,7 @@ fn evidence_and_patches_follow_the_finding_in_both_views() {
         witness: &[effect.as_ref(), model.as_ref(), hostile.as_ref()],
         patches: &[patch],
     };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let mut lines = blaze_own::cap::String::new();
         assert_eq!(agent_report(&mut lines, &report), Ok(()));
         assert_eq!(
@@ -301,7 +301,7 @@ fn a_bad_later_patch_leaves_both_outputs_untouched() {
 
     let plain = Plain { text: Some("é".as_bytes()), start: 0, end: 2, ..syntax() };
     let valid = PatchRef { start: 0, end: 2, with: "e", reason: "normalize" };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let mut out = blaze_own::cap::String::from_str("prior\n");
         for (start, end) in [(1, 1), (2, 1), (0, 3)] {
             let report = PlainReport { plain, witness: &[], patches: &[valid, PatchRef { start, end, ..valid }] };
@@ -319,7 +319,7 @@ fn colliding_edits_leave_both_outputs_untouched() {
     use super::plain::{PlainError, PlainReport, agent_report, json_report};
     use crate::PatchRef;
 
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let mut out = blaze_own::cap::String::from_str("prior\n");
         for (first_start, first_end, second_start, second_end) in [(1, 4, 3, 5), (2, 2, 2, 2), (1, 4, 2, 2)] {
             let first = PatchRef { start: first_start, end: first_end, with: "a", reason: "first" };
@@ -361,7 +361,7 @@ fn out_of_order_patches_keep_their_order_and_character_columns() {
             PatchRef { start: 5, end: 5, with: "w", reason: "boundary" },
         ],
     };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let mut lines = blaze_own::cap::String::new();
         assert_eq!(agent_report(&mut lines, &report), Ok(()));
         assert_eq!(lines.as_str(), concat!(
@@ -400,7 +400,7 @@ fn agent_patches_distinguish_newlines_from_spaces_and_literal_escapes() {
             PatchRef { start: 2, end: 2, with: "\t\r\x1b\\n", reason: "escapes" },
         ],
     };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let mut lines = blaze_own::cap::String::new();
         assert_eq!(agent_report(&mut lines, &report), Ok(()));
         assert_eq!(

@@ -13426,7 +13426,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule> Lower<'b, 'c,
                 rows.drop_with(cap)
             });
             let push = |this: &Self, work: &mut cap::Vec<(PatId, Coverage)>, p, state| {
-                let result = with alloc = cap { work.try_push((p, state)) };
+                let result = { let alloc = cap; work.try_push((p, state)) };
                 result.map_err(|err| Refusal::failure(
                     this.body.owner, this.pat_range(p), LowerCause::UnionTags { source: source.ty, cause: err.why },
                 ))
@@ -13996,7 +13996,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule> Lower<'b, 'c,
         let mut alias = LinearGuard::new(cap::Vec::new(), move |rows: cap::Vec<(PatId, PatId, usize)>| {
             rows.drop_with(cap)
         });
-        let (binds, no_peel) = with alloc = cap { self.first_binds(p, &mut alias) }?;
+        let (binds, no_peel) = { let alloc = cap; self.first_binds(p, &mut alias) }?;
         // Traversal order breaks ties for malformed patterns that repeat an ID.
         alias.sort_unstable_by_key(|&(id, _, order)| (id, order));
         let first_binding = |p: PatId| {

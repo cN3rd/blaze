@@ -3030,7 +3030,7 @@ mod tests {
 
     fn run(src: &str) -> Rows<ComplexityFinding> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let found = analyze_complexity(src);
             let out = Rows::from_iter(found.iter().copied());
             found.free();
@@ -3810,7 +3810,7 @@ mod tests {
             for x in xs { [0; 3].iter().find(pred); [0; 3].contains(x); [0; 2].contains(x); }
         }";
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let findings = analyze_complexity_with(src, ComplexityConfig { small_const_loop_bound: 2 });
             assert_eq!(findings.len(), 3);
             findings.free();

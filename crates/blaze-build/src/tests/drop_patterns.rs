@@ -99,7 +99,7 @@ fn drops(form: Form) -> Result<Vec<i32, Global>, String> {
             let s_path = b.path("S");
             let (g1, g2) = (g_lit(&mut b, 1), g_lit(&mut b, 2));
             let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
-            with alloc = blaze_own::testing::heap().alloc() {
+            { let alloc = blaze_own::testing::heap().alloc();
                 b.field_inits.0.push(FieldInit { name: Name::of("p"), expr: g1 });
                 b.field_inits.0.push(FieldInit { name: Name::of("q"), expr: g2 });
             }
@@ -107,7 +107,7 @@ fn drops(form: Form) -> Result<Vec<i32, Global>, String> {
             stmts.push(let_stmt(s, value));
             let (p, w0) = (b.bind("p"), b.pat(Pat::Wild));
             let Ok(fstart) = u32::try_from(b.field_pats.0.len()) else { panic!("fixture fits u32") };
-            with alloc = blaze_own::testing::heap().alloc() {
+            { let alloc = blaze_own::testing::heap().alloc();
                 b.field_pats.0.push(FieldPat { name: Name::of("p"), pat: p });
                 b.field_pats.0.push(FieldPat { name: Name::of("q"), pat: w0 });
             }
@@ -192,7 +192,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
     let args: Vec<ExprId, Global> = match param {
         Param::Wild => {
             let w0 = fb.pat(Pat::Wild);
-            with alloc = blaze_own::testing::heap().alloc() {
+            { let alloc = blaze_own::testing::heap().alloc();
                 fb.params.0.push(w0);
             }
             let mut a = Vec::new_in(Global);
@@ -206,7 +206,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
             let (w1, y) = (fb.pat(Pat::Wild), fb.bind("y"));
             let second = fb.pats_list(&[w1, y]);
             let second = fb.pat(Pat::Tuple { elems: second, rest: None });
-            with alloc = blaze_own::testing::heap().alloc() {
+            { let alloc = blaze_own::testing::heap().alloc();
                 fb.params.0.extend_from_slice(&[first, second]);
             }
             let mut a = Vec::new_in(Global);
@@ -220,7 +220,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
             let inner = fb.pat(Pat::Tuple { elems: inner, rest: None });
             let outer = fb.pats_list(&[inner, w1]);
             let outer = fb.pat(Pat::Tuple { elems: outer, rest: None });
-            with alloc = blaze_own::testing::heap().alloc() {
+            { let alloc = blaze_own::testing::heap().alloc();
                 fb.params.0.push(outer);
             }
             let inner_v = g_tuple(&mut mb, &[1, 2]);
@@ -250,7 +250,7 @@ fn param_drops(param: Param) -> Result<Vec<i32, Global>, String> {
     {
         let mut gb = BodyBuf::new();
         let p = gb.bind("to_drop");
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             gb.params.0.push(p);
         }
         let groot = gb.block(&[], None);
@@ -404,7 +404,7 @@ fn order_drops(order: Order) -> Result<Vec<i32, Global>, String> {
                 Order::MatchTuple => {
                     let body = b.block(&[], None);
                     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
-                    with alloc = blaze_own::testing::heap().alloc() {
+                    { let alloc = blaze_own::testing::heap().alloc();
                         b.arms.0.push(Arm { pat, guard: None, body });
                     }
                     let m = b.e(Expr::Match { scrutinee: value, arms: List { start, len: 1 } });
@@ -423,7 +423,7 @@ fn order_drops(order: Order) -> Result<Vec<i32, Global>, String> {
             let path = b.path("Trio");
             let (g1, g2, g3) = (g_lit(&mut b, 1), g_lit(&mut b, 2), g_lit(&mut b, 3));
             let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture fits u32") };
-            with alloc = blaze_own::testing::heap().alloc() {
+            { let alloc = blaze_own::testing::heap().alloc();
                 b.field_inits.0.push(FieldInit { name: Name::of("x"), expr: g1 });
                 b.field_inits.0.push(FieldInit { name: Name::of("y"), expr: g2 });
                 b.field_inits.0.push(FieldInit { name: Name::of("z"), expr: g3 });
@@ -431,7 +431,7 @@ fn order_drops(order: Order) -> Result<Vec<i32, Global>, String> {
             let value = b.e(Expr::Struct { path, fields: List { start, len: 3 }, base: blaze_typeck::StructBase::None });
             let (z, x, y) = (b.bind("z"), b.bind("x"), b.bind("y"));
             let Ok(fstart) = u32::try_from(b.field_pats.0.len()) else { panic!("fixture fits u32") };
-            with alloc = blaze_own::testing::heap().alloc() {
+            { let alloc = blaze_own::testing::heap().alloc();
                 b.field_pats.0.push(FieldPat { name: Name::of("z"), pat: z });
                 b.field_pats.0.push(FieldPat { name: Name::of("x"), pat: x });
                 b.field_pats.0.push(FieldPat { name: Name::of("y"), pat: y });
@@ -440,7 +440,7 @@ fn order_drops(order: Order) -> Result<Vec<i32, Global>, String> {
             let pat = b.pat(Pat::Struct { path: pat_path, fields: List { start: fstart, len: 3 }, rest: false });
             let body = b.block(&[], None);
             let Ok(astart) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
-            with alloc = blaze_own::testing::heap().alloc() {
+            { let alloc = blaze_own::testing::heap().alloc();
                 b.arms.0.push(Arm { pat, guard: None, body });
             }
             let m = b.e(Expr::Match { scrutinee: value, arms: List { start: astart, len: 1 } });
@@ -642,7 +642,7 @@ fn plain_adt_lowers_without_an_alloc_type() {
     world.func(F.0, "f", &[PNode::Adt(plain, List::EMPTY)], UNIT);
     let mut body = BodyBuf::new();
     let binding = body.bind("plain");
-    with alloc = alloc { body.params.0.push(binding); }
+    { body.params.0.push(binding); }
     let root = body.block(&[], None);
     let view = body.view(F, root);
     let mut infer = InferCtx::new_in(alloc);
@@ -706,7 +706,7 @@ fn check_contextual_binding(provider: Option<ItemKey>, usage: ContextUse) {
         world.func(method.0, "drop_with", &[buffer, ctx], UNIT);
         let arg = body.bind("arg");
         let binding = body.bind("alloc");
-        with alloc = alloc { body.params.0.extend_from_slice(&[arg, binding]); }
+        { body.params.0.extend_from_slice(&[arg, binding]); }
     } else {
         world.func(F.0, "f", &[], output);
     }
@@ -878,7 +878,7 @@ fn missing_using_alloc_reports_the_source_binding() {
 fn dropping_an_unchanged_contextual_parameter_reports_missing_alloc() {
     let mut body = BodyBuf::new();
     let x = body.bind("x");
-    with alloc = blaze_own::testing::heap().alloc() { body.params.0.push(x); }
+    { let alloc = blaze_own::testing::heap().alloc(); body.params.0.push(x); }
     let root = body.block(&[], None);
     let result = region_drops(&body, root, &[], HEAP, RegionExit::DropParam);
     assert!(matches!(result,
@@ -911,7 +911,7 @@ fn region_params() -> (BodyBuf, PatId, PatId) {
     let mut body = BodyBuf::new();
     let arena = body.bind("arena");
     let param = body.bind("alloc");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         body.params.0.extend_from_slice(&[arena, param]);
     }
     (body, arena, param)
@@ -1439,7 +1439,7 @@ fn a_contextual_parameter_without_an_entry_allocator_cannot_adopt_a_local_provid
     let mut body = BodyBuf::new();
     let arena = body.bind("arena");
     let x = body.bind("x");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         body.params.0.extend_from_slice(&[arena, x]);
     }
     let binding = body.bind("alloc");
@@ -1546,7 +1546,7 @@ fn replacing_a_field_respects_the_whole_values_destructor() {
     let path = body.path("W");
     let value = g_lit(&mut body, 1);
     let start = fixture_ok(super::len32(body.field_inits.0.len()), "field index");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         body.field_inits.0.push(FieldInit { name: Name::of("f"), expr: value });
     }
     let init = body.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
@@ -1824,7 +1824,7 @@ fn missing_callee_capabilities_accept_alloc_but_not_clock() {
     let mut body = BodyBuf::new();
     let clock = body.bind("clock");
     let alloc = body.bind("alloc");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         body.params.0.extend_from_slice(&[clock, alloc]);
     }
     let call = body.call("hidden_factory", &[]);
@@ -2752,7 +2752,7 @@ fn fn_mut_can_write_a_capture_beside_its_allocator() {
         let path = body.path("Alloc");
         let handle = body.int(1, None);
         let start = fixture_ok(super::len32(body.field_inits.0.len()), "field index");
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             body.field_inits.0.push(FieldInit { name: Name::of("handle"), expr: handle });
         }
         let rhs = body.e(Expr::Struct {

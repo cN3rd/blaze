@@ -308,7 +308,7 @@ pub(super) struct Sink<'s, 'a>(pub(super) &'s mut String, pub(super) Alloc<'a>);
 
 impl Put for Sink<'_, '_> {
     fn put_str(&mut self, text: &str) {
-        with alloc = self.1 {
+        { let alloc = self.1;
             self.0.push_str(text);
         }
     }
@@ -357,7 +357,7 @@ impl<'a> Buffer<'a> {
     }
 
     pub fn push_str(&mut self, text: &str) {
-        with alloc = self.inner.1 {
+        { let alloc = self.inner.1;
             self.inner.0.push_str(text);
         }
     }
@@ -556,7 +556,7 @@ impl<'o, 'a> Pen<'o, 'a> {
             self.inline_rich(text, plain, code);
             return;
         }
-        with alloc = self.out.scratch() {
+        { let alloc = self.out.scratch();
             self.wrap_prose(text, plain, code, padding);
         }
     }
@@ -890,7 +890,7 @@ fn wrapping_bounds_control_replay_and_honours_a_full_prefix() {
     text.push_str("\x1b]8;;");
     text.push_str(&"a".repeat(5000));
     text.push_str("\x07xy");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let mut row = 0usize;
         styled_rows(&text, 0, 1, |line, cols| {
             match row {

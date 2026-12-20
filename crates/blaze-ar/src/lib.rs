@@ -275,7 +275,7 @@ fn indexed_names_stop_at_the_terminator_and_reject_missing_ends() {
     let mut table = [b'x'; 130];
     table[64] = b'\n';
     let alloc = blaze_own::testing::heap().alloc();
-    let names = with alloc = alloc {
+    let names = {
         match Names::new(&table, b'\n') {
             Ok(names) => names,
             Err(error) => panic!("name index: {error:?}"),
@@ -308,7 +308,7 @@ mod archive_tests {
 
     fn parse(bytes: &[u8]) -> Result<(), ArError> {
         let alloc = blaze_own::testing::heap().alloc();
-        let archive = with alloc = alloc { read(bytes)? };
+        let archive = { read(bytes)? };
         archive.drop_with(alloc);
         Ok(())
     }
@@ -367,7 +367,7 @@ mod archive_tests {
         }
         bytes[72..].copy_from_slice(&member(b"/0", b"0", b"....")[8..68]);
         let alloc = blaze_own::testing::heap().alloc();
-        let archive = with alloc = alloc {
+        let archive = {
             match read(&bytes) {
                 Ok(archive) => archive,
                 Err(error) => panic!("GNU archive: {error:?}"),

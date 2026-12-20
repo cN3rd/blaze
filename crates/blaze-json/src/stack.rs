@@ -44,7 +44,7 @@ impl<S: Allocator> Stack<S> {
             Some(spilled) => {
                 if spilled == self.spill.len() {
                     let storage = Erased::new(&self.storage);
-                    with alloc = storage.handle() {
+                    { let alloc = storage.handle();
                         self.spill.push(0);
                     }
                 }

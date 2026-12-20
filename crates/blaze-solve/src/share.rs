@@ -359,7 +359,7 @@ impl<'a> DbspSolverState<'a> {
         let storage = self.cache.1;
         let before = self.stats.delta_impls_applied;
         let cache = &mut self.cache.0;
-        let invalidated = with alloc = storage {
+        let invalidated = { let alloc = storage;
             cache.index.apply_impl_delta_with_plant(delta, plant, &mut self.stats)
         }?;
         if self.stats.delta_impls_applied != before {
@@ -392,7 +392,7 @@ impl<'a> DbspSolverState<'a> {
         let storage = self.cache.1;
         let revision = self.stats.delta_impls_applied;
         let epoch = self.epoch.get_or_insert_with(|| {
-            let epoch = with alloc = storage { Arc::new(AtomicU64::new(revision)) };
+            let epoch = { let alloc = storage; Arc::new(AtomicU64::new(revision)) };
             guard(epoch, storage)
         });
         let mut source = DbspSource { base: facts, cache: &mut self.cache };
@@ -571,7 +571,7 @@ impl<T: Tys, F: Facts> Source<T> for DbspSource<'_, '_, F> {
     fn put_shared_goal(&mut self, key: GoalKey<'_>, goal: SharedGoal<'_>) -> Result<bool, ShareRefused> {
         let storage = self.cache.1;
         let cache = &mut self.cache.0;
-        with alloc = storage { cache.goals.record(&mut cache.index, key, goal) }
+        { let alloc = storage; cache.goals.record(&mut cache.index, key, goal) }
     }
 
     fn forget_stale_shared_goal(&mut self, digest: u128) {
@@ -579,7 +579,7 @@ impl<T: Tys, F: Facts> Source<T> for DbspSource<'_, '_, F> {
         let cache = &mut self.cache.0;
         if let Some(goal) = cache.goals.entries.swap_remove(&digest) {
             goal.drop_with(storage);
-            with alloc = storage { cache.index.retract_goal(digest) };
+            { let alloc = storage; cache.index.retract_goal(digest) };
         }
     }
 }

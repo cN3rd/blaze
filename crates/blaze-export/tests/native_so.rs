@@ -79,7 +79,7 @@ fn put64(bytes: &mut [u8], at: u64, value: u64) {
 /// (0x30080, value 7) and an 8-byte `.tbss` one (0x30088); 16 bytes of zero fill; libraries c, m,
 /// pthread.
 fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut regions = cap::Vec::new();
         let rows: [(Region, u64, u64, u8); 12] = [
             (Region::Text, 0x1_0000, 8, 2),
@@ -219,7 +219,7 @@ fn tag(dynamic: &[(u64, u64)], t: u64) -> u64 {
 
 fn written(image: &Image<'static>) -> common::TestBytes {
     let mut out = guard_bytes(cap::Vec::new());
-    assert_eq!(with alloc = alloc() { write(image, SONAME, &mut out) }, Ok(()));
+    assert_eq!({ let alloc = alloc(); write(image, SONAME, &mut out) }, Ok(()));
     out
 }
 
@@ -272,7 +272,7 @@ fn so_shape() {
     let file = written(&image(true));
     assert_eq!(&file[..7], &[0x7F, b'E', b'L', b'F', 2, 1, 1], "ELF64 little-endian, version 1");
     assert_eq!((u16_at(&file, 16), u16_at(&file, 18)), (3, 183), "ET_DYN for EM_AARCH64");
-    with alloc = alloc {
+    {
         let ph = phdrs(&file);
         let d = dynamic(&file, &ph);
         let strtab = offset_of(&ph, tag(&d, DT_STRTAB));
@@ -332,7 +332,7 @@ fn so_shape() {
 fn static_tls_flag_follows_tp_rel() {
     let flags = |tp_rel: bool| {
         let file = written(&image(tp_rel));
-        with alloc = alloc() {
+        { let alloc = alloc();
             let ph = phdrs(&file);
             let entries = dynamic(&file, &ph);
             let flags = tag(&entries, DT_FLAGS);
@@ -364,8 +364,8 @@ fn mac_image_and_empty_soname_refused() {
     let mut mac = image(false);
     mac.platform = Platform::MacosArm64;
     let mut out = guard_bytes(cap::Vec::new());
-    assert_eq!(with alloc = alloc() { write(&mac, SONAME, &mut out) }, Err(SoError::NotLinux));
-    assert_eq!(with alloc = alloc() { write(&image(false), "", &mut out) }, Err(SoError::Soname { len: 0 }));
+    assert_eq!({ let alloc = alloc(); write(&mac, SONAME, &mut out) }, Err(SoError::NotLinux));
+    assert_eq!({ let alloc = alloc(); write(&image(false), "", &mut out) }, Err(SoError::Soname { len: 0 }));
     println!("native_so: NotLinux, Soname {{ len: 0 }}");
 }
 
@@ -378,7 +378,7 @@ fn bare_linux_so_links_libm_for_rtld_local_dlsym() -> TestResult<()> {
     let mut img = image(false);
     img.libraries.clear();
     let file = written(&img);
-    with alloc = alloc() {
+    { let alloc = alloc();
         let ph = phdrs(&file);
         let entries = dynamic(&file, &ph);
         let strtab = offset_of(&ph, tag(&entries, DT_STRTAB));

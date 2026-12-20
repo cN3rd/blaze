@@ -574,7 +574,7 @@ struct DirectColumns<'a> {
 
 impl Drop for DirectColumns<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.data_relro_off.clear_and_free();
             self.trap_kinds.clear_and_free();
             self.vals.clear_and_free();
@@ -1213,7 +1213,7 @@ impl<'a> DirectFastIselSink<'a> {
             }));
             return;
         };
-        with alloc = self.columns.alloc { self.columns.deferred_defs.push(DeferredDef { class, anchor, block: self.cur_mblk, recipe, dst: None }); }
+        { let alloc = self.columns.alloc; self.columns.deferred_defs.push(DeferredDef { class, anchor, block: self.cur_mblk, recipe, dst: None }); }
         if let Some(dst_entry) = self.columns.vals.get_mut(val.index()) {
             dst_entry.payload = ValPayload::Deferred(index);
         } else {
@@ -1382,7 +1382,7 @@ impl<'a> DirectFastIselSink<'a> {
             }
         }
         for &(dst_v, caller_off, size, bits) in self.columns.entry_stack_loads.iter() {
-            with alloc = self.columns.alloc { self.columns.incoming_stack_params.push(IncomingStackParam { caller_off, size }); }
+            { let alloc = self.columns.alloc; self.columns.incoming_stack_params.push(IncomingStackParam { caller_off, size }); }
             let needs_mask = !size.is_fp_or_vec() && bits < 64 && (bits < 32 || size == MemSize::X64);
             let short_vector = size == MemSize::D64 && self.mfunc.vreg_class().get(to_idx(dst_v.0)) == Some(&VRegClass::Vec128);
             let load_dst = if needs_mask {
@@ -1491,7 +1491,7 @@ impl<'a> DirectFastIselSink<'a> {
                     if ty == Ty::I128 {
                         let lo = self.mfunc.alloc_vreg(VRegClass::Gpr64);
                         let hi = self.mfunc.alloc_vreg(VRegClass::Gpr64);
-                        with alloc = self.columns.alloc { self.columns.param_vregs.push((ty, lo, Some(hi))); }
+                        { let alloc = self.columns.alloc; self.columns.param_vregs.push((ty, lo, Some(hi))); }
                         continue;
                     }
                     let Some(cls) = vreg_class_for_ty(ty) else {
@@ -1502,13 +1502,13 @@ impl<'a> DirectFastIselSink<'a> {
                         self.uses_fp = true;
                     }
                     let v = self.mfunc.alloc_vreg(cls);
-                    with alloc = self.columns.alloc { self.columns.param_vregs.push((ty, v, None)); }
+                    { let alloc = self.columns.alloc; self.columns.param_vregs.push((ty, v, None)); }
                 }
                 start
             }
         };
         // Every argument needs at least one pair, and i128 needs two.
-        with alloc = self.columns.alloc { out_pairs.reserve(arg_words.len()); }
+        { let alloc = self.columns.alloc; out_pairs.reserve(arg_words.len()); }
         for (k, &w) in arg_words.iter().enumerate() {
             let Some(&(ty, lo, hi)) = self.columns.param_vregs.get(start + k) else {
                 self.fail_unsupported(op, inst, "missing parameter registers");
@@ -1520,13 +1520,13 @@ impl<'a> DirectFastIselSink<'a> {
             }
             if let Some(hi) = hi {
                 let src = self.get_i128_pair(Value(w), true);
-                with alloc = self.columns.alloc {
+                { let alloc = self.columns.alloc;
                     out_pairs.push((MReg::V(lo), src.0));
                     out_pairs.push((MReg::V(hi), src.1));
                 }
             } else {
                 let src = self.get_val(Value(w), false);
-                with alloc = self.columns.alloc { out_pairs.push((MReg::V(lo), src)); }
+                { let alloc = self.columns.alloc; out_pairs.push((MReg::V(lo), src)); }
             }
         }
         // An i128 edge argument takes two pairs in a single parallel copy.
@@ -1542,9 +1542,9 @@ impl<'a> DirectFastIselSink<'a> {
 
     fn queue_edge_split(&mut self, target: MBlock, pairs: &[(MReg, MReg)]) -> MBlock {
         let split_blk = self.mfunc.new_block(false);
-        with alloc = self.columns.alloc { self.columns.deferred_split_pairs.extend_from_slice(pairs); }
+        { let alloc = self.columns.alloc; self.columns.deferred_split_pairs.extend_from_slice(pairs); }
         let pairs_end = self.columns.deferred_split_pairs.len();
-        with alloc = self.columns.alloc { self.columns.deferred_splits.push(DeferredSplit { split_blk, target, pairs_end }); }
+        { let alloc = self.columns.alloc; self.columns.deferred_splits.push(DeferredSplit { split_blk, target, pairs_end }); }
         split_blk
     }
 
@@ -1555,7 +1555,7 @@ impl<'a> DirectFastIselSink<'a> {
         tables: &LirTablesView<'_>,
     ) -> Result<u32, DirectIselError> {
         if self.columns.data_relro_off.len() < tables.datas.len() {
-            with alloc = self.columns.alloc { self.columns.data_relro_off.resize(tables.datas.len(), None); }
+            { let alloc = self.columns.alloc; self.columns.data_relro_off.resize(tables.datas.len(), None); }
         }
         super::lir_helpers::place_data_rows(
             root_row,
@@ -1846,7 +1846,7 @@ impl<'a> DirectFastIselSink<'a> {
                         return;
                     }
                 }
-                with alloc = alloc { byval_ptrs.push(dst); }
+                { byval_ptrs.push(dst); }
             }
         }
         let mut walk = AbiWalk::new(self.opts.machine.os, false);
@@ -1874,12 +1874,12 @@ impl<'a> DirectFastIselSink<'a> {
             match loc {
                 AbiLoc::Gpr(r) => {
                     let sr = byval.unwrap_or_else(|| self.outgoing_value(arg_val, param));
-                    with alloc = alloc { arg_pairs.push((MReg::gpr(r), sr)); }
+                    { arg_pairs.push((MReg::gpr(r), sr)); }
                 }
                 AbiLoc::Fp(v) => {
                     self.uses_fp = true;
                     let sr = self.get_val(arg_val, false);
-                    with alloc = alloc { arg_pairs.push((MReg::vec(v), sr)); }
+                    { arg_pairs.push((MReg::vec(v), sr)); }
                 }
                 AbiLoc::Stack { off, access } => {
                     let Some(size) = mem_size_for_ty(access) else {
@@ -1902,7 +1902,7 @@ impl<'a> DirectFastIselSink<'a> {
                 }
                 AbiLoc::GprPair(r0, r1) => {
                     let (lo, hi) = self.get_i128_pair(arg_val, true);
-                    with alloc = alloc {
+                    {
                         arg_pairs.push((MReg::gpr(r0), lo));
                         arg_pairs.push((MReg::gpr(r1), hi));
                     }
@@ -1919,7 +1919,7 @@ impl<'a> DirectFastIselSink<'a> {
         }
         if tail {
             if let Some(target) = indirect_reg {
-                with alloc = alloc { arg_pairs.push((MReg::p(PReg::X9), target)); }
+                { arg_pairs.push((MReg::p(PReg::X9), target)); }
             }
             if !arg_pairs.is_empty()
                 && self.mfunc.try_push_parallel_copy(&arg_pairs, MInstFlags::NONE).is_none()
@@ -2030,14 +2030,14 @@ impl<'a> DirectFastIselSink<'a> {
                     return;
                 };
                 let dst = self.mfunc.alloc_vreg(cls);
-                with alloc = self.columns.alloc { self.columns.call_ret_vregs.push(dst); }
+                { let alloc = self.columns.alloc; self.columns.call_ret_vregs.push(dst); }
                 if cls.is_fp_or_vec() {
                     self.uses_fp = true;
                     if fr >= 8 {
                         self.fail_unsupported(op, val, "too many FP return registers");
                         return;
                     }
-                    with alloc = alloc { ret_copies.push((MReg::V(dst), MReg::vec(fr))); }
+                    { ret_copies.push((MReg::V(dst), MReg::vec(fr))); }
                     fr += 1;
                 } else {
                     if gr >= 8 {
@@ -2046,10 +2046,10 @@ impl<'a> DirectFastIselSink<'a> {
                     }
                     let bits = int_bits(rty);
                     if bits == 64 {
-                        with alloc = alloc { ret_copies.push((MReg::V(dst), MReg::gpr(gr))); }
+                        { ret_copies.push((MReg::V(dst), MReg::gpr(gr))); }
                     } else {
                         let raw = self.mfunc.alloc_vreg(VRegClass::Gpr32);
-                        with alloc = alloc {
+                        {
                             ret_copies.push((MReg::V(raw), MReg::gpr(gr)));
                             narrow_rets.push((dst, raw, bits));
                         }
@@ -2072,7 +2072,7 @@ impl<'a> DirectFastIselSink<'a> {
             }
             if let Some(vf) = carry {
                 let dst = self.mfunc.alloc_vreg(VRegClass::Gpr32);
-                with alloc = alloc { self.columns.call_ret_vregs.push(dst); }
+                { self.columns.call_ret_vregs.push(dst); }
                 emit_cset_raw(&mut self.mfunc, dst, vf, MCond::Hs);
             }
         }
@@ -2129,7 +2129,7 @@ impl<'a> DirectFastIselSink<'a> {
         self.bind_call_returns(val);
         let v0 = self.mfunc.alloc_vreg(v0_cls);
         let v1 = self.mfunc.alloc_vreg(v1_cls);
-        with alloc = self.columns.alloc {
+        { let alloc = self.columns.alloc;
             self.columns.call_ret_vregs.push(v0);
             self.columns.call_ret_vregs.push(v1);
         }
@@ -2420,7 +2420,7 @@ impl<'a> DirectFastIselSink<'a> {
                 return Err(too_large("packed local slot end exceeds u32"));
             };
             self.columns.slot_rel_offs.clear();
-            with alloc = self.columns.alloc { self.columns.slot_rel_offs.extend_from_slice(packed.slot_at.as_slice()); }
+            { let alloc = self.columns.alloc; self.columns.slot_rel_offs.extend_from_slice(packed.slot_at.as_slice()); }
             self.slots_cursor = packed_end;
             Ok(())
         })
@@ -2518,7 +2518,7 @@ impl<'a> DirectFastIselSink<'a> {
                     }
                 }
             }
-            with alloc = self.mfunc.allocator() {
+            { let alloc = self.mfunc.allocator();
                 self.mfunc.block_order.retain_mut(|blk| {
                     reachable.get(to_idx(blk.0)).copied().unwrap_or(false)
                 });
@@ -2559,7 +2559,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
     fn create_block(&mut self, kind: BlockKind) -> Block {
         let id = u32_of(self.columns.block_mblocks.len()).unwrap_or(u32::MAX);
         let mblk = self.mfunc.new_block(false);
-        with alloc = self.columns.alloc {
+        { let alloc = self.columns.alloc;
             self.columns.block_mblocks.push(mblk);
             self.columns.block_kinds.push(kind);
             self.columns.block_param_ranges.push(BlockParams::Unknown);
@@ -2621,7 +2621,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
 
     fn push_slot(&mut self, rec: SlotRec) -> SlotId {
         let id = u32_of(self.columns.slot_rel_offs.len()).unwrap_or(u32::MAX);
-        with alloc = self.columns.alloc {
+        { let alloc = self.columns.alloc;
             self.columns.slot_recs.push(rec);
             self.columns.slot_never_kill.push(false);
         }
@@ -2631,7 +2631,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                 inst: self.vals_len_u32(),
                 what: "workgroup shared or over-aligned stack slot",
             });
-            with alloc = self.columns.alloc { self.columns.slot_rel_offs.push(0); }
+            { let alloc = self.columns.alloc; self.columns.slot_rel_offs.push(0); }
             return SlotId(id);
         }
         let align = 1u32 << u32::from(rec.align);
@@ -2643,7 +2643,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                 tier: TierName::Optimizer,
                 what: "local stack slots",
             }));
-            with alloc = self.columns.alloc { self.columns.slot_rel_offs.push(0); }
+            { let alloc = self.columns.alloc; self.columns.slot_rel_offs.push(0); }
             return SlotId(id);
         };
         let Some(next_cursor) = at.checked_add(rec.size) else {
@@ -2651,10 +2651,10 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                 tier: TierName::Optimizer,
                 what: "local stack slots",
             }));
-            with alloc = self.columns.alloc { self.columns.slot_rel_offs.push(0); }
+            { let alloc = self.columns.alloc; self.columns.slot_rel_offs.push(0); }
             return SlotId(id);
         };
-        with alloc = self.columns.alloc { self.columns.slot_rel_offs.push(at); }
+        { let alloc = self.columns.alloc; self.columns.slot_rel_offs.push(at); }
         self.slots_cursor = next_cursor;
         SlotId(id)
     }
@@ -2670,7 +2670,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
         _attrs: u32,
         _loc: u32,
     ) {
-        with alloc = self.columns.alloc { self.columns.vals.push(ValEntry::empty(ty)); }
+        { let alloc = self.columns.alloc; self.columns.vals.push(ValEntry::empty(ty)); }
         self.fail_unsupported(op, val, "DirectFastIselSink requires push_op_with_tables");
     }
 
@@ -2691,7 +2691,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
             self.fail_unsupported(op, val, "non-sequential direct value index");
             return;
         }
-        with alloc = self.columns.alloc { self.columns.vals.push(ValEntry::empty(ty)); }
+        { let alloc = self.columns.alloc; self.columns.vals.push(ValEntry::empty(ty)); }
         self.lir_ops_streamed = self.lir_ops_streamed.saturating_add(1);
 
         if self.error.is_some() {
@@ -2785,13 +2785,13 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                         let (lo, hi) = self.alloc_i128_pair(val);
                         match loc {
                             AbiLoc::GprPair(r0, r1) => {
-                                with alloc = self.columns.alloc {
+                                { let alloc = self.columns.alloc;
                                     self.columns.entry_reg_copies.push((MReg::V(lo), MReg::gpr(r0)));
                                     self.columns.entry_reg_copies.push((MReg::V(hi), MReg::gpr(r1)));
                                 }
                             }
                             AbiLoc::Stack128 { off } => {
-                                with alloc = self.columns.alloc {
+                                { let alloc = self.columns.alloc;
                                     self.columns.entry_stack_loads.push((lo, off, MemSize::X64, 64));
                                     self.columns.entry_stack_loads.push((hi, off + 8, MemSize::X64, 64));
                                 }
@@ -2810,10 +2810,10 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                         AbiLoc::Gpr(r) => {
                             let bits = int_bits(ty);
                             if bits == 64 {
-                                with alloc = self.columns.alloc { self.columns.entry_reg_copies.push((MReg::V(dst_v), MReg::gpr(r))); }
+                                { let alloc = self.columns.alloc; self.columns.entry_reg_copies.push((MReg::V(dst_v), MReg::gpr(r))); }
                             } else {
                                 let raw_v = self.mfunc.alloc_vreg(VRegClass::Gpr32);
-                                with alloc = self.columns.alloc {
+                                { let alloc = self.columns.alloc;
                                     self.columns.entry_reg_copies.push((MReg::V(raw_v), MReg::gpr(r)));
                                     self.columns.entry_post_narrow.push((dst_v, raw_v, bits));
                                 }
@@ -2821,7 +2821,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                         }
                         AbiLoc::Fp(v) => {
                             self.uses_fp = true;
-                            with alloc = self.columns.alloc { self.columns.entry_reg_copies.push((MReg::V(dst_v), MReg::vec(v))); }
+                            { let alloc = self.columns.alloc; self.columns.entry_reg_copies.push((MReg::V(dst_v), MReg::vec(v))); }
                         }
                         AbiLoc::Stack { off, access } => {
                             let Some(size) = mem_size_for_ty(access) else {
@@ -2829,7 +2829,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                                 return;
                             };
                             let bits = if size.is_fp_or_vec() { 64 } else { int_bits(ty) };
-                            with alloc = self.columns.alloc { self.columns.entry_stack_loads.push((dst_v, off, size, bits)); }
+                            { let alloc = self.columns.alloc; self.columns.entry_stack_loads.push((dst_v, off, size, bits)); }
                         }
                         AbiLoc::GprPair(_, _) | AbiLoc::Stack128 { .. } => {
                             self.fail_unsupported(op, val, "i128 entry parameter");
@@ -2884,7 +2884,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                             };
                             (v, None)
                         };
-                        with alloc = self.columns.alloc { self.columns.param_vregs.push((ty, regs.0, regs.1)); }
+                        { let alloc = self.columns.alloc; self.columns.param_vregs.push((ty, regs.0, regs.1)); }
                     }
                 }
             }
@@ -3822,7 +3822,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                 if let Some(dst) = self.alloc_res_vreg(val, ty) {
                     if let Some((slot, disp)) = slot {
                         let inst = MInst(u32_of(self.mfunc.ops.len()).unwrap_or(NONE_U32));
-                        with alloc = self.columns.alloc { self.columns.slot_mem_fixups.push(SlotMemFixup { inst, slot, disp, size }); }
+                        { let alloc = self.columns.alloc; self.columns.slot_mem_fixups.push(SlotMemFixup { inst, slot, disp, size }); }
                     }
                     let raw = if mem_ty == ty { dst } else { self.mfunc.alloc_vreg(VRegClass::Gpr64) };
                     emit_scalar_load_raw(&mut self.mfunc, raw, addr, mem_ty, flags.contains(Flags::VOLATILE));
@@ -3844,7 +3844,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                         let (addr, slot) = self.memory_addr(ptr, disp, MemSize::X64);
                         if let Some((slot, disp)) = slot {
                             let inst = MInst(u32_of(self.mfunc.ops.len()).unwrap_or(NONE_U32));
-                            with alloc = self.columns.alloc { self.columns.slot_mem_fixups.push(SlotMemFixup { inst, slot, disp, size: MemSize::X64 }); }
+                            { let alloc = self.columns.alloc; self.columns.slot_mem_fixups.push(SlotMemFixup { inst, slot, disp, size: MemSize::X64 }); }
                         }
                         emit_scalar_store_raw(&mut self.mfunc, src, addr, Ty::I64, flags.contains(Flags::VOLATILE));
                     }
@@ -3872,7 +3872,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                 }
                 if let Some((slot, disp)) = slot {
                     let inst = MInst(u32_of(self.mfunc.ops.len()).unwrap_or(NONE_U32));
-                    with alloc = self.columns.alloc { self.columns.slot_mem_fixups.push(SlotMemFixup { inst, slot, disp, size }); }
+                    { let alloc = self.columns.alloc; self.columns.slot_mem_fixups.push(SlotMemFixup { inst, slot, disp, size }); }
                 }
                 emit_scalar_store_raw(&mut self.mfunc, vr, addr, mem_ty, flags.contains(Flags::VOLATILE));
             }
@@ -4354,7 +4354,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                     let rty = self.columns.vals.get(rv.index()).map_or(Ty::NONE, |e| e.ty);
                     if rty == Ty::I128 {
                         let (lo, hi) = self.get_i128_pair(rv, true);
-                        with alloc = alloc {
+                        {
                             pairs.push((MReg::gpr(gr), lo));
                             pairs.push((MReg::gpr(gr + 1), hi));
                         }
@@ -4364,11 +4364,11 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                     if is_scalar_fp(rty) || rty.is_vector() {
                         self.uses_fp = true;
                         let sr = self.get_val(rv, false);
-                        with alloc = alloc { pairs.push((MReg::vec(fr), sr)); }
+                        { pairs.push((MReg::vec(fr), sr)); }
                         fr += 1;
                     } else {
                         let sr = self.outgoing_value(rv, ret);
-                        with alloc = alloc { pairs.push((MReg::gpr(gr), sr)); }
+                        { pairs.push((MReg::gpr(gr), sr)); }
                         gr += 1;
                     }
                 }
@@ -4387,7 +4387,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                     self.fail_unsupported(op, val, "too many trap rows");
                     return;
                 };
-                with alloc = self.columns.alloc { self.columns.trap_kinds.push((TrapKind::Intrinsic, trap_idx, Held::Unknown)); }
+                { let alloc = self.columns.alloc; self.columns.trap_kinds.push((TrapKind::Intrinsic, trap_idx, Held::Unknown)); }
                 let Some(imm) = u16_of(BRK_UNREACHABLE) else {
                     self.fail_unsupported(op, val, "unreachable code exceeds BRK imm16");
                     return;
@@ -4640,10 +4640,10 @@ mod tests {
         // Derive pairs from LIR widths independently of the selector's admission predicates.
         let mut types = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         for scalar in [Ty::I1, Ty::I8, Ty::I16, Ty::I32, Ty::I64, Ty::I128, Ty::F32, Ty::F64] {
-            with alloc = alloc { types.push(scalar); }
+            { types.push(scalar); }
             for lanes in [1, 2, 4, 8, 16] {
                 if scalar.bits(64) * lanes <= 128 {
-                    with alloc = alloc { types.push(must_some(Ty::vector(scalar.elem(), lanes))); }
+                    { types.push(must_some(Ty::vector(scalar.elem(), lanes))); }
                 }
             }
         }

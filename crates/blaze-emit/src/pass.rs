@@ -393,7 +393,7 @@ pub(crate) struct A64MemOperands<'a> {
 
 impl Drop for A64MemOperands<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.ops.clear_and_free();
             self.data.clear_and_free();
             self.extra.clear_and_free();
@@ -413,12 +413,12 @@ impl<'a> A64MemOperands<'a> {
             extra: cap::Vec::new(),
             alloc,
         };
-        with alloc = alloc {
+        {
             rewrites.ops.extend_from_slice(view.ops);
             rewrites.data.extend_from_slice(view.data);
             rewrites.extra.extend_from_slice(view.extra);
         }
-        let mut uses = with alloc = alloc { scratch_vec(cap::Vec::from_elem(0usize, view.len())) };
+        let mut uses = { scratch_vec(cap::Vec::from_elem(0usize, view.len())) };
         for inst in 0..view.len() {
             let mut counted = Some(());
             view.try_each_value(inst, |v| {
@@ -434,11 +434,11 @@ impl<'a> A64MemOperands<'a> {
                 *uses += 1;
             }
         }
-        let mut pending = with alloc = alloc { scratch_vec(cap::Vec::new()) };
+        let mut pending = { scratch_vec(cap::Vec::new()) };
         for (inst, (old, raw, off)) in core::iter::once(first).chain(matches) {
             let Ok(start) = u32::try_from(rewrites.extra.len()) else { break };
             *rewrites.data.get_mut(inst)? = start;
-            with alloc = alloc {
+            {
                 if view.op(inst) == Op::Store {
                     rewrites.extra.push(view.operands(inst).value().0);
                 }
@@ -447,8 +447,8 @@ impl<'a> A64MemOperands<'a> {
             }
             *uses.as_mut_slice().get_mut(raw.index())? += 1;
             // A long chain of dead pointer arithmetic must not recurse on the host stack.
-            with alloc = alloc { pending.0.push(old); }
-            while let Some(value) = (with alloc = alloc { pending.0.pop() }) {
+            { pending.0.push(old); }
+            while let Some(value) = ({ pending.0.pop() }) {
                 let index = value.index();
                 let count = uses.as_mut_slice().get_mut(index)?;
                 *count = count.checked_sub(1)?;
@@ -458,7 +458,7 @@ impl<'a> A64MemOperands<'a> {
                 ) {
                     *rewrites.ops.get_mut(index)? = Op::Uninit.to_byte();
                     view.try_each_value(index, |v| {
-                        with alloc = alloc { pending.0.push(Value(v)); }
+                        { pending.0.push(Value(v)); }
                     })?;
                 }
             }
@@ -474,7 +474,7 @@ impl<'a> A64MemOperands<'a> {
 impl<A: Allocator> Pass<'_, '_, A> {
     #[blaze::consumes]
     fn free(self) {
-        with alloc = self.scratch {
+        { let alloc = self.scratch;
             self.words.free();
             self.byval_fixes.free();
             self.patches.free();
@@ -595,7 +595,7 @@ pub(crate) fn run<A: Allocator>(
         incoming_stack_bytes: 0,
     }, Pass::free);
     let pass = &mut *guarded_pass;
-    with alloc = scratch {
+    { let alloc = scratch;
         pass.block_at.resize(view.blocks(), NONE);
         pass.data_index.resize(view.datas.len(), NONE);
     }
@@ -1001,7 +1001,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
     /// `word`, its `field` patched to reach `to` once that is placed.
     fn put_to(&mut self, word: u32, field: Field, to: Label) {
         let index = self.offset(self.patches.len(), "an index outside the u32 range in patches");
-        with alloc = self.scratch { self.patches.push(Patch { at: self.here(), field, to }); }
+        { let alloc = self.scratch; self.patches.push(Patch { at: self.here(), field, to }); }
         // A short field whose target is not placed yet waits for its block or an island.
         self.note_pending(index, field, to);
         self.put(word);
@@ -1218,7 +1218,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
             let Ok(index) = u32::try_from(self.placed.len()) else {
                 return Err(EmitError::TooLarge { what: "a data index outside the u32 range" });
             };
-            with alloc = self.scratch { self.placed.push(row); }
+            { let alloc = self.scratch; self.placed.push(row); }
             *entry = index;
         }
         Ok(*entry)
@@ -1253,7 +1253,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 bits >>= 1;
             }
         }
-        with alloc = self.scratch {
+        { let alloc = self.scratch;
             self.pool.push(PoolNode { key, index: next, children: [0; 2] });
         }
         next
@@ -1284,7 +1284,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         let next = self.offset(self.words.len(), "an index outside the u32 range in words");
         let index = self.pool_index(word_key(to), next);
         if index == next {
-            with alloc = self.scratch { self.words.push(to); }
+            { let alloc = self.scratch; self.words.push(to); }
         }
         self.put_to(enc::ldr_lit(rt, 0), Field::Imm19, Label::Word(index));
     }
@@ -1355,7 +1355,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
             let Ok(chunks) = usize::try_from(self.cells_end.div_ceil(bytes_per_chunk)) else {
                 return Err(EmitError::TooLarge { what: "an edge bitmap outside the host address space" });
             };
-            with alloc = self.scratch { self.edge_writes.resize(chunks, 0); }
+            { let alloc = self.scratch; self.edge_writes.resize(chunks, 0); }
         }
         let bounds = EmitError::TooLarge { what: "an edge copy outside the stack cells" };
         let mut clobbered = false;
@@ -2149,7 +2149,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         }
         // The copies, each at its alignment in this call's stretch of the frame.
         let scratch = self.scratch;
-        let mut copies = with alloc = scratch { scratch_vec(cap::Vec::<u32>::new()) };
+        let mut copies = { let alloc = scratch; scratch_vec(cap::Vec::<u32>::new()) };
         let mut area = 0u32;
         for (arg, param) in args.iter().zip(sig.params) {
             if ParamKind::from_byte(param.kind) != Some(ParamKind::Byval) {
@@ -2157,7 +2157,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
             }
             let (size, align) = byval_of(view, param).map_err(|why| unsupported(inst, op, why))?;
             let copy = byval_range(area, size, align)?;
-            with alloc = scratch { copies.0.push(copy.start); }
+            { let alloc = scratch; copies.0.push(copy.start); }
             self.byval_addr(X9, copy.start);
             self.ld(X10, arg);
             self.copy(X9, X10, u64::from(size));
@@ -2166,7 +2166,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         self.byval_most = self.byval_most.max(area);
         let mut regs = Regs::new(isa.os);
         let mut nsaa = stack::Nsaa::new(isa.os);
-        let mut stacked = with alloc = scratch { scratch_vec(cap::Vec::<stack::StackedArg>::new()) };
+        let mut stacked = { let alloc = scratch; scratch_vec(cap::Vec::<stack::StackedArg>::new()) };
         let mut copy = copies.as_slice().iter();
         for (arg, param) in args.iter().zip(sig.params) {
             let byval = match ParamKind::from_byte(param.kind) {
@@ -2190,7 +2190,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     true => self.width_of(inst, op, arg)?,
                     false => 0,
                 };
-                with alloc = scratch { stacked.0.push(stack::StackedArg { value: arg, slot, sext, byval }); }
+                { let alloc = scratch; stacked.0.push(stack::StackedArg { value: arg, slot, sext, byval }); }
                 continue;
             };
             match (byval, at) {
@@ -2302,8 +2302,8 @@ impl<A: Allocator> Pass<'_, '_, A> {
         let mut nsaa = stack::Nsaa::new(isa.os);
         let mut sret_arg: Option<Value> = None;
         let scratch = self.scratch;
-        let mut reg_args = with alloc = scratch { scratch_vec(cap::Vec::<(Value, Loc, u32)>::with_capacity(args.len())) };
-        let mut stacked_args = with alloc = scratch { scratch_vec(cap::Vec::<stack::StackedArg>::new()) };
+        let mut reg_args = { let alloc = scratch; scratch_vec(cap::Vec::<(Value, Loc, u32)>::with_capacity(args.len())) };
+        let mut stacked_args = { let alloc = scratch; scratch_vec(cap::Vec::<stack::StackedArg>::new()) };
         for (arg, param) in args.iter().zip(sig.params) {
             match ParamKind::from_byte(param.kind) {
                 Some(ParamKind::Sret) => {
@@ -2322,12 +2322,12 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 0
             };
             match regs.next(Ty(param.ty)) {
-                Some(at) => with alloc = scratch { reg_args.0.push((arg, at, sext)); },
+                Some(at) => { let alloc = scratch; reg_args.0.push((arg, at, sext)); },
                 None => {
                     let Some(slot) = nsaa.place(Ty(param.ty)) else {
                         return Err(unsupported(inst, op, "a stacked tail-call argument"));
                     };
-                    with alloc = scratch { stacked_args.0.push(stack::StackedArg { value: arg, slot, sext, byval: None }); }
+                    { let alloc = scratch; stacked_args.0.push(stack::StackedArg { value: arg, slot, sext, byval: None }); }
                 }
             }
         }
@@ -2393,7 +2393,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
     /// `rd = ` the address of byte `off` of the frame's stretch for `byval` copies, two `add`s
     /// patched once the stretch's place is known.
     fn byval_addr(&mut self, rd: Reg, off: u32) {
-        with alloc = self.scratch { self.byval_fixes.push((self.here(), rd, off)); }
+        { let alloc = self.scratch; self.byval_fixes.push((self.here(), rd, off)); }
         self.put(enc::add_imm(rd, SP, 0, true));
         self.put(enc::add_imm(rd, rd, 0, false));
     }
@@ -2447,9 +2447,9 @@ impl<A: Allocator> Pass<'_, '_, A> {
         self.out.bytes.resize(pool_end, 0);
         // Data rows, then the rows their relocations reach (the list grows as it is walked).
         let scratch = self.scratch;
-        let mut data_at = with alloc = scratch { scratch_vec(cap::Vec::with_capacity(self.placed.len())) };
+        let mut data_at = { let alloc = scratch; scratch_vec(cap::Vec::with_capacity(self.placed.len())) };
         // (word, index of the data row it reaches, addend), resolved once every row is placed.
-        let mut inner = with alloc = scratch { scratch_vec(cap::Vec::<(u32, u32, i64)>::new()) };
+        let mut inner = { let alloc = scratch; scratch_vec(cap::Vec::<(u32, u32, i64)>::new()) };
         let mut at = 0;
         while let Some(&row) = self.placed.get(at) {
             let rec = self.view.datas.get(idx(row)).ok_or(EmitError::Data { row, why: "an unknown placed row" })?;
@@ -2459,7 +2459,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
             self.pad_to(8usize.max(1 << rec.align));
             self.code_end(idx(rec.bytes_len))?;
             let start = self.here();
-            with alloc = scratch { data_at.0.push(start); }
+            { let alloc = scratch; data_at.0.push(start); }
             self.out.bytes.extend_from_slice(self.view.data_bytes_of(DataId(row)));
             for p in self.view.data_positions_of(DataId(row)) {
                 if u64::from(p.offset) + 4 > u64::from(rec.bytes_len) {
@@ -2484,7 +2484,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     Some(RefKind::Vtable) => RelocTo::Vtable(target.place),
                     Some(RefKind::Data) => {
                         let index = self.place_data(target.place)?;
-                        with alloc = scratch { inner.0.push((word, index, r.addend)); }
+                        { let alloc = scratch; inner.0.push((word, index, r.addend)); }
                         continue;
                     }
                     Some(RefKind::Func) => match self.via.get(idx(target.place)) {
@@ -2517,7 +2517,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         let too_far = EmitError::TooLarge { what: "a branch or PC-relative reference past its reach" };
         self.code_end(0)?;
         let scratch = self.scratch;
-        let patches = with alloc = scratch {
+        let patches = { let alloc = scratch;
             scratch_vec(blaze_own::replace_linear(&mut self.patches, cap::Vec::new()))
         };
         for patch in patches.as_slice().iter() {

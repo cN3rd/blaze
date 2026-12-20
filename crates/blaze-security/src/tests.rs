@@ -143,7 +143,7 @@ fn ed25519_rfc8032_vector_1_sign_and_verify() {
 fn pkg_caps_pure_json_direct_net_violation_caught() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let mut policies = LinearGuard::new(Vec::<PackageCapPolicy>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
@@ -189,7 +189,7 @@ fn pkg_caps_pure_json_direct_net_violation_caught() {
 fn pkg_caps_transitive_fs_escalation_caught_across_multiple_hops() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let mut policies = LinearGuard::new(Vec::<PackageCapPolicy>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
@@ -265,7 +265,7 @@ fn pkg_caps_transitive_fs_escalation_caught_across_multiple_hops() {
 fn pkg_caps_compliant_graph_produces_deterministic_proof() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let manifest = r#"
 [workspace.metadata.blaze.capabilities.app]
 allowed = ["net", "fs"]
@@ -337,7 +337,7 @@ allow_transitive_escalation = false
 fn pkg_caps_manifest_parser_rejects_unknown_capability_and_fields() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let bad_cap = r#"
 [package]
 name = "parser_crate"
@@ -392,7 +392,7 @@ allow_magic = true
 fn sbom_signed_reachability_cve_audit_and_tamper_rejection() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let signing_key = Ed25519SigningKey::from_seed([0x42u8; 32]);
             let wrong_key = Ed25519SigningKey::from_seed([0x99u8; 32]);
 
@@ -582,7 +582,7 @@ fn sbom_signed_reachability_cve_audit_and_tamper_rejection() {
 fn sbom_canonical_encoding_is_order_independent_and_rejects_cycles() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             // Build graph in order [main, handle_req, vuln_parse] vs shuffled [vuln_parse, main, handle_req].
             let mut fns_a = Vec::<ReachableFn>::new();
             fns_a.push(ReachableFn {
@@ -717,7 +717,7 @@ fn sbom_canonical_encoding_is_order_independent_and_rejects_cycles() {
 fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrusted_key() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let alice_key = Ed25519SigningKey::from_seed([0x11u8; 32]);
             let rogue_key = Ed25519SigningKey::from_seed([0xeeu8; 32]);
 
@@ -891,7 +891,7 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
 fn pkg_caps_undeclared_fail_closed_cycles_and_missing_dep() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             // Cyclic graph `a -> b -> a` where `a` has PURE policy and `b` is undeclared (default PURE)
             // and `b` calls Proc, plus `a` lists a missing dependency `ghost_crate`.
             let mut policies = LinearGuard::new(Vec::<PackageCapPolicy>::new(), |v| {
@@ -959,7 +959,7 @@ fn pkg_caps_undeclared_fail_closed_cycles_and_missing_dep() {
 fn tlog_threshold_2_of_3_passes_and_rejects_underquorum_duplicate_unknown_and_forged() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let k1 = Ed25519SigningKey::from_seed([0x11; 32]);
             let k2 = Ed25519SigningKey::from_seed([0x22; 32]);
             let k3 = Ed25519SigningKey::from_seed([0x33; 32]);
@@ -1059,7 +1059,7 @@ fn tlog_threshold_2_of_3_passes_and_rejects_underquorum_duplicate_unknown_and_fo
 fn tlog_rejects_a_changed_root_after_signing() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let key = Ed25519SigningKey::from_seed([0x73; 32]);
             let policy = LinearGuard::new(
                 ThresholdPolicy::new(1, &[*key.public_key()]).expect("one signer"),
@@ -1081,7 +1081,7 @@ fn tlog_rejects_a_changed_root_after_signing() {
 fn tlog_inclusion_proof_verifies_all_sizes_and_rejects_tampered_proofs() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let mut entries = LinearGuard::new(Vec::<LogEntry>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
@@ -1221,7 +1221,7 @@ fn tlog_inclusion_proof_verifies_all_sizes_and_rejects_tampered_proofs() {
 fn tlog_consistency_proof_verifies_append_only_and_catches_split_view() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let mut leaves = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| v.drop_with(cap));
             for i in 0u8..9u8 {
                 let tag = [b'r', b'e', b'l', b'-', b'0' + i];
@@ -1304,7 +1304,7 @@ fn tlog_consistency_proof_verifies_append_only_and_catches_split_view() {
 fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let mut old_lock = LinearGuard::new(Vec::<CapLockEntry>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
@@ -1435,7 +1435,7 @@ fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
 fn cap_lock_silent_pure_to_net_escalation_fails_loudly() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let mut old_lock = LinearGuard::new(Vec::<CapLockEntry>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
@@ -1539,7 +1539,7 @@ fn cap_lock_silent_pure_to_net_escalation_fails_loudly() {
 fn cap_lock_silent_unsafe_addition_and_mutation_fail_loudly() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let mut old_lock = LinearGuard::new(Vec::<CapLockEntry>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
@@ -1690,7 +1690,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
 
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let (expected_genesis_mblaze, [hop0, hop1, hop2]) = build_golden_hops();
 
             assert_eq!(hop0.canonical_body().len(), HOP_BODY_LEN);
@@ -1810,7 +1810,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
 fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let (expected_genesis_mblaze, [hop0, hop1, hop2]) = build_golden_hops();
             let k1 = Ed25519SigningKey::from_seed([0x51; 32]);
             let k2 = Ed25519SigningKey::from_seed([0x52; 32]);
@@ -1947,7 +1947,7 @@ fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
 fn hop_chain_verify_latest_hop_with_tlog_passes_and_rejects_tampering() {
     with_arena(|arena| {
         let cap: Alloc<'_> = arena.alloc();
-        with alloc = cap {
+        { let alloc = cap;
             let (_expected_genesis_mblaze, [hop0, hop1, hop2]) = build_golden_hops();
             let k1 = Ed25519SigningKey::from_seed([0x61; 32]);
             let k2 = Ed25519SigningKey::from_seed([0x62; 32]);

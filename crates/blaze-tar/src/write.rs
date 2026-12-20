@@ -155,7 +155,7 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         out: &mut Vec<u8, B>,
     ) -> Result<(), WriteError> {
         let erased = Erased::new(out.allocator().clone());
-        with alloc = erased.handle() { self.begin_into(path, make, size, out) }
+        { let alloc = erased.handle(); self.begin_into(path, make, size, out) }
     }
 
     pub(crate) fn begin_into(
@@ -345,7 +345,7 @@ impl<P: Planted<TarPlant>> PlantedWriter<P> {
         out: &mut Vec<u8, B>,
     ) -> Result<(), WriteError> {
         let erased = Erased::new(out.allocator().clone());
-        with alloc = erased.handle() { self.entry_into(path, make, bytes, out) }
+        { let alloc = erased.handle(); self.entry_into(path, make, bytes, out) }
     }
 
     pub(crate) fn entry_into(

@@ -165,7 +165,7 @@ fn the_second_command_reads_the_library_features_record_and_never_walks() {
     write(&io, "Cargo.toml", "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
     write(&io, "src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
     let arena = TestArena::new(TestArenaOpts { chunk: 16 << 10 });
-    let (lock, graph) = with alloc = arena.arena().alloc() { hello() };
+    let (lock, graph) = { let alloc = arena.arena().alloc(); hello() };
     let (toolchain, files) = blaze_world::fixture::shelf(TRIPLE, STAGED_STD, TARGET_CFG, a());
     let mut shelf = Memory(files.into_iter().collect());
     let b = arena.arena().bump();

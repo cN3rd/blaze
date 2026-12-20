@@ -225,7 +225,7 @@ impl<'a> BpTreeBuilder<'a> {
 
     fn push(&mut self, open: bool) -> Result<(), BpTreeError> {
         if self.bits % 8 == 0 {
-            let pushed = with alloc = self.bytes.alloc() { self.bytes.try_push(0) };
+            let pushed = { let alloc = self.bytes.alloc(); self.bytes.try_push(0) };
             if pushed.is_err() {
                 return Err(BpTreeError::TooManyNodes);
             }
@@ -268,7 +268,7 @@ impl<'a> BpTreeBuilder<'a> {
         // Both constructors seed the magic from EMPTY_FOREST.
         self.bytes.get_mut(4..HEADER).ok_or(BpTreeError::InvalidEncoding)?
             .copy_from_slice(&self.nodes.to_le_bytes());
-        let resized = with alloc = self.bytes.alloc() { self.bytes.try_resize(layout.len, 0) };
+        let resized = { let alloc = self.bytes.alloc(); self.bytes.try_resize(layout.len, 0) };
         if resized.is_err() {
             return Err(BpTreeError::TooManyNodes);
         }
@@ -728,7 +728,7 @@ mod tests {
     }
 
     fn verify(nodes: u32, shape: Shape, seed: u64) -> Result<BpTree<'static>, BpTreeError> {
-        with alloc = blaze_own::testing::heap().alloc() { verify_tree(nodes, shape, seed) }
+        { let alloc = blaze_own::testing::heap().alloc(); verify_tree(nodes, shape, seed) }
     }
 
     fn verify_tree<'a>(nodes: u32, shape: Shape, mut seed: u64, alloc: Alloc<'a>) -> Result<BpTree<'a>, BpTreeError> {
@@ -829,7 +829,7 @@ mod tests {
     #[test]
     fn bp_tree_metrics_and_range_pruning() -> Result<(), BpTreeError> {
         const NODES: u32 = 50_000;
-        let mut builder = with alloc = blaze_own::testing::heap().alloc() { BpTreeBuilder::new() };
+        let mut builder = { let alloc = blaze_own::testing::heap().alloc(); BpTreeBuilder::new() };
         for _ in 0..NODES {
             builder.open()?;
         }
@@ -860,10 +860,10 @@ mod tests {
         let tree = verify(1025, Shape::Forest, 2)?;
         let bytes = tree.as_bytes();
         let alloc = blaze_own::testing::heap().alloc();
-        let copied = with alloc = alloc { tree.copy_in().into_bytes() };
+        let copied = { tree.copy_in().into_bytes() };
         assert_eq!(copied.as_slice(), bytes);
         let mut unaligned = vector::<u8>(alloc);
-        with alloc = alloc {
+        {
             unaligned.push(0);
             unaligned.extend_from_slice(bytes);
         }
@@ -871,8 +871,8 @@ mod tests {
         for end in 0..bytes.len() {
             assert!(BpTreeView::from_bytes(&bytes[..end]).is_err());
         }
-        let mut corrupt = with alloc = alloc { guard(Vec::from_slice(bytes), alloc) };
-        with alloc = alloc { corrupt.push(0) }
+        let mut corrupt = { guard(Vec::from_slice(bytes), alloc) };
+        { corrupt.push(0) }
         assert!(BpTreeView::from_bytes(&corrupt).is_err());
         for index in [
             0,
@@ -882,14 +882,14 @@ mod tests {
             tree.layout.internal,
             bytes.len() - 1,
         ] {
-            let mut corrupt = with alloc = alloc { guard(Vec::from_slice(bytes), alloc) };
+            let mut corrupt = { guard(Vec::from_slice(bytes), alloc) };
             corrupt[index] ^= 0x80;
             assert!(BpTreeView::from_bytes(&corrupt).is_err(), "corruption at {index}");
         }
 
         // Give the invalid parentheses their own correct summary so balance is checked too.
         let layout = Layout::new(1)?;
-        let mut unbalanced = with alloc = alloc { guard(Vec::from_elem(0, layout.len), alloc) };
+        let mut unbalanced = { guard(Vec::from_elem(0, layout.len), alloc) };
         unbalanced[..4].copy_from_slice(&MAGIC);
         unbalanced[4..HEADER].copy_from_slice(&1u32.to_le_bytes());
         for bits in [0b10, 0b11] {
@@ -897,7 +897,7 @@ mod tests {
             layout.root().write(layout, &mut unbalanced);
             assert!(matches!(BpTreeView::from_bytes(&unbalanced), Err(BpTreeError::Unbalanced)));
         }
-        let mut builder = with alloc = alloc { BpTreeBuilder::new() };
+        let mut builder = { BpTreeBuilder::new() };
         assert_eq!(builder.close(), Err(BpTreeError::Unbalanced));
         builder.open()?;
         assert!(matches!(builder.finish(), Err(BpTreeError::Unbalanced)));

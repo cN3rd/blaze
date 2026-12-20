@@ -100,7 +100,7 @@ pub fn offer<'a>(
     bound: OfferBound,
     alloc: Alloc<'a>,
 ) -> Result<GuardedVec<'a, Callee>, OfferError> {
-    with alloc = alloc { offer_inner(root, graph, bound, false) }
+    { offer_inner(root, graph, bound, false) }
 }
 
 /// A candidate in the heap: the instance an edge reached, the edge's heat, its body, and the
@@ -136,7 +136,7 @@ pub(crate) fn offer_planted<'a>(
     alloc: Alloc<'a>,
     plant: Plant,
 ) -> Result<GuardedVec<'a, Callee>, OfferError> {
-    with alloc = alloc { offer_inner(root, graph, bound, plant == Plant::IgnoreTotal) }
+    { offer_inner(root, graph, bound, plant == Plant::IgnoreTotal) }
 }
 
 fn offer_inner<'a>(

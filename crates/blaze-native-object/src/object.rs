@@ -396,7 +396,7 @@ pub(crate) mod tests {
         let storage = blaze_own::Inline::<16384>::new();
         let arena = blaze_own::Erased::new(&storage);
         let alloc = arena.bump().alloc();
-        let result = with alloc = alloc { read(platform, bytes) };
+        let result = { read(platform, bytes) };
         match result {
             Ok(object) => {
                 object.drop_with(alloc);

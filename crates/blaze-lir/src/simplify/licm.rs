@@ -433,7 +433,7 @@ pub fn hoist_loop_invariants<A: Allocator + Copy>(
             // transitive LICM hoisting without a fixed-point loop!
             body_blocks.sort_unstable_by_key(|&bb| dom.rpo_num(bb));
             let body_start = cand_bodies.len();
-            with alloc = scratch { cand_bodies.extend_from_slice(body_blocks.as_slice()) };
+            { let alloc = scratch; cand_bodies.extend_from_slice(body_blocks.as_slice()) };
             let body_end = cand_bodies.len();
             cand_loops.push(CandidateLoop { preheader, body_start, body_end });
         }

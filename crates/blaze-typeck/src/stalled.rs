@@ -251,13 +251,13 @@ fn decide<'a, 's, W: World>(
     let mut remaining = MAX_TYPE_STEPS;
     for row in checked.stalled.iter() {
         let mismatch = StalledError::TableNotExtended { ty: row.ty };
-        with alloc = alloc { pending.try_push(row.ty) }.map_err(|r| table_alloc(r.why))?;
+        ({ pending.try_push(row.ty) }).map_err(|r| table_alloc(r.why))?;
         if let Some(Because::Unmet { goal, leaf }) = row.diag.because {
             for g in core::iter::once(goal).chain(leaf) {
                 let args = match g {
                     UnmetGoal::Trait { args, .. } => args,
                     UnmetGoal::Projection { args, term, .. } => {
-                        with alloc = alloc { pending.try_push(term) }.map_err(|r| table_alloc(r.why))?;
+                        ({ pending.try_push(term) }).map_err(|r| table_alloc(r.why))?;
                         args
                     }
                 };
@@ -268,12 +268,12 @@ fn decide<'a, 's, W: World>(
                 if original.len() > remaining.saturating_sub(pending.len()) {
                     return Err(CheckError::Limit(Limit::Steps).into());
                 }
-                with alloc = alloc { pending.try_extend_from_slice(original) }.map_err(table_alloc)?;
+                ({ pending.try_extend_from_slice(original) }).map_err(table_alloc)?;
             }
         }
         while let Some(t) = pending.pop() {
             remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
-            let first = with alloc = alloc { verified.try_insert(t) }.map_err(|r| table_alloc(r.why))?;
+            let first = { verified.try_insert(t) }.map_err(|r| table_alloc(r.why))?;
             if !first {
                 continue;
             }
@@ -292,14 +292,14 @@ fn decide<'a, 's, W: World>(
                 }
             }
             let start = pending.len();
-            with alloc = alloc { record.collect_children(node, &mut pending) }?;
+            ({ record.collect_children(node, &mut pending) })?;
             if pending.len() > remaining {
                 return Err(CheckError::Limit(Limit::Steps).into());
             }
             children.clear();
             // The same node and child count already passed the record walk.
             // A missing list in the supplied table breaks the prefix contract.
-            let supplied = with alloc = alloc { types.collect_children(node, &mut children) };
+            let supplied = { types.collect_children(node, &mut children) };
             if let Err(error) = supplied {
                 if let CheckError::Malformed(Malformed::List { .. }) = error {
                     return Err(mismatch);
@@ -352,7 +352,7 @@ fn decide<'a, 's, W: World>(
             if let (Goal::Projection { trait_, args, name, .. },
                 Some(Because::Unmet { goal: UnmetGoal::Projection { term: expected_term, .. }, leaf: None }),
             ) = (goal, row.diag.because) {
-                let found = with alloc = alloc { projection_found(&mut cx, reads, trait_, args, name) }?;
+                let found = { projection_found(&mut cx, reads, trait_, args, name) }?;
                 if let Some(found_ty) = found {
                     let mut diag = row.diag;
                     diag.code = DiagCode::ProjectionMismatch;
@@ -414,7 +414,7 @@ fn decide<'a, 's, W: World>(
                         // capture or saved value. The root failure alone cannot identify one.
                         return Err(StalledError::Ambiguous { trait_: row.trait_, site: row.diag.at, storage: None, undecided: None });
                     }
-                    with alloc = alloc { unsize_storage(row, active_goal, body, types, exact, active_cx, reads) }?
+                    ({ unsize_storage(row, active_goal, body, types, exact, active_cx, reads) })?
                 }
             };
             // The row's own goal walked by the solver on the exact interiors: root, the
@@ -424,7 +424,7 @@ fn decide<'a, 's, W: World>(
                 None => row.diag,
             };
             if let Some((block, field)) = stored {
-                with alloc = alloc { fields.try_push((diag, block, field)) }.map_err(|r| table_alloc(r.why))?;
+                ({ fields.try_push((diag, block, field)) }).map_err(|r| table_alloc(r.why))?;
             }
             out.try_push(diag).map_err(|r| table_alloc(r.why))?;
         }
@@ -594,9 +594,9 @@ fn drop_implied_projections(
         ) = (o.code, o.because)
         {
             let idx = trait_entries.len();
-            let prev = with alloc = alloc { trait_head.try_insert((o.at, trait_), idx) }
+            let prev = { trait_head.try_insert((o.at, trait_), idx) }
                 .map_err(|r| table_alloc(r.why))?.unwrap_or(usize::MAX);
-            with alloc = alloc { trait_entries.try_push((args, prev)) }.map_err(|r| table_alloc(r.why))?;
+            ({ trait_entries.try_push((args, prev)) }).map_err(|r| table_alloc(r.why))?;
         }
     }
     if trait_entries.is_empty() {
@@ -1075,7 +1075,7 @@ impl<W: World> ClosureSource for Exact<'_, '_, '_, '_, '_, '_, '_, '_, W> {
                 return Err(CheckError::Malformed(Malformed::BodyTypeInRecord(Question::Closure(owner, ordinal))).into());
             };
             let mut subst = crate::scratch_vec::<Ty>(cx.alloc());
-            with alloc = cx.alloc() {
+            { let alloc = cx.alloc();
                 subst.try_extend_from_iter((0..cx.list_len(args)).map(|i| cx.list_get(args, i))).map_err(table_alloc)?;
             }
             let prev_foreign = self.in_foreign;
@@ -1112,7 +1112,7 @@ impl<W: World> ClosureSource for Exact<'_, '_, '_, '_, '_, '_, '_, '_, W> {
         let sig = *checked.closures.column::<2>().get(row).ok_or(refused)?;
         let env = *checked.closures.column::<3>().get(row).ok_or(refused)?;
         let mut subst = crate::scratch_vec::<Ty>(cx.alloc());
-        with alloc = cx.alloc() {
+        { let alloc = cx.alloc();
             subst.try_extend_from_iter((0..cx.list_len(args)).map(|i| cx.list_get(args, i))).map_err(table_alloc)?;
         }
         // An async closure's result is itself a future of this body.
@@ -1151,7 +1151,7 @@ impl<W: World> ClosureSource for Exact<'_, '_, '_, '_, '_, '_, '_, '_, W> {
             self.first_superset = Some((owner, ordinal));
         }
         let mut subst = crate::scratch_vec::<Ty>(cx.alloc());
-        with alloc = cx.alloc() {
+        { let alloc = cx.alloc();
             subst.try_extend_from_iter((0..cx.list_len(args)).map(|i| cx.list_get(args, i))).map_err(table_alloc)?;
         }
         let nested = |e: StalledError| -> StalledError {
@@ -1172,9 +1172,9 @@ impl<W: World> ClosureSource for Exact<'_, '_, '_, '_, '_, '_, '_, '_, W> {
                 } else {
                     match cx.fresh(crate::ty::VarKind::Ty) {
                         Ok(v) => {
-                            with alloc = cx.alloc() {
+                            ({ let alloc = cx.alloc();
                                 self.open_interiors.value_mut().try_push(((owner, ordinal, args), v))
-                            }.map(|()| v).map_err(|r| StalledError::Check(table_alloc(r.why)))
+                            }).map(|()| v).map_err(|r| StalledError::Check(table_alloc(r.why)))
                         }
                         Err(e) => Err(StalledError::Check(e.into())),
                     }

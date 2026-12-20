@@ -64,7 +64,7 @@ pub fn fetch<O: Origin + ?Sized>(reader: &mut Reader<'_>, origin: &mut O, clock:
     // `asks_most` asks: the loop is bounded (rule 18).
     loop {
         asks.clear();
-        match reader.poll(clock(), |ask| with alloc = alloc { asks.try_push(ask).map_err(|error| error.why) }) {
+        match reader.poll(clock(), |ask| { asks.try_push(ask).map_err(|error| error.why) }) {
             Poll::Done => return Ok(()),
             Poll::Waiting { .. } => {}
         }
@@ -77,7 +77,7 @@ pub fn fetch<O: Origin + ?Sized>(reader: &mut Reader<'_>, origin: &mut O, clock:
             }
             continue;
         }
-        with alloc = alloc {
+        {
             ids.clear();
             outcomes.clear();
             if let Err(error) = ids.try_reserve(asks.len()) {

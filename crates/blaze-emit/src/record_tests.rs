@@ -43,7 +43,7 @@ struct SymbolWriter<'a> {
 
 impl core::fmt::Write for SymbolWriter<'_> {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
-        with alloc = self.alloc { self.text.push_str(text); }
+        { let alloc = self.alloc; self.text.push_str(text); }
         Ok(())
     }
 }
@@ -52,7 +52,7 @@ impl core::fmt::Write for SymbolWriter<'_> {
 fn symbol(of: Outside) -> Symbol {
     let alloc = blaze_own::testing::heap().alloc();
     let mut text = blaze_own::LinearGuard::new(String::new(), |text| {
-        with alloc = alloc { text.free(); }
+        { text.free(); }
     });
     must_ok_msg(core::fmt::write(&mut SymbolWriter { text: &mut text, alloc }, format_args!("{of:?}")), "format symbol");
     Symbol::of_name(text.as_str())
@@ -231,9 +231,9 @@ fn moving_the_untracked_caller_preserves_the_record() {
     };
     let alloc = Alloc::global();
     let mut moved = blaze_own::LinearGuard::new(String::new(), |text| {
-        with alloc = alloc { text.free(); }
+        { text.free(); }
     });
-    with alloc = alloc {
+    {
         moved.push_str("\n\n\n");
         moved.push_str(CALLER);
     }
@@ -248,14 +248,14 @@ fn moving_the_untracked_caller_preserves_the_record() {
 
     let placed = |source: &str| {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut code = with alloc = alloc { crate::scratch_vec(Vec::from_elem(0, view.code().len())) };
-        let mut relro = with alloc = alloc { crate::scratch_vec(Vec::from_elem(0, view.relro().len())) };
+        let mut code = { crate::scratch_vec(Vec::from_elem(0, view.code().len())) };
+        let mut relro = { crate::scratch_vec(Vec::from_elem(0, view.relro().len())) };
         let mut values = crate::guard_scratch(Vec::new(), alloc);
         for i in 0..view.position_slots() {
             let row = view.position_slot(i);
             assert_eq!(row.item, ITEM);
             let call = must_some(source.find("fn caller")) + must_ok(usize::try_from(row.site));
-            with alloc = alloc { values.0.extend_from_slice(&row.field.value(coordinates(source, call)).to_le_bytes()); }
+            { values.0.extend_from_slice(&row.field.value(coordinates(source, call)).to_le_bytes()); }
         }
         let at = At { code: 0x1000, relro: 0x2000 };
         must_ok_msg(blaze_tier::record::place_resolved(&view, Symbol::of_name("caller"), at, &mut Tracked,

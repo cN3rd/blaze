@@ -164,7 +164,7 @@ pub fn project_owned<'a>(
     checked: &mut Checked<'a>,
     alloc: Alloc<'a>,
 ) -> Result<bool, CheckError> {
-    let rows = with alloc = alloc { compact(&body.view(types), checked, Some(body)) };
+    let rows = { compact(&body.view(types), checked, Some(body)) };
     let rows = rows?;
     if let Some(pair) = rows {
         *body = pair.body;
@@ -183,7 +183,7 @@ pub fn project_owned_body<'a>(body: &mut Guarded<'a, TypeckBody>, alloc: Alloc<'
         return false;
     }
     if view.needs_erasure() {
-        let projected = with alloc = alloc { nodes::compact(&view, Some(body)) };
+        let projected = { nodes::compact(&view, Some(body)) };
         let Ok((runtime, _)) = projected else { return false };
         *body = runtime;
     }

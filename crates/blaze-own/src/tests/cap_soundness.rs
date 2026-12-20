@@ -30,7 +30,7 @@ fn aligned<T>(ptr: *const T) {
 fn vector_layout<T: Copy + Debug + Eq, I: LenIdx>(a: T, b: T) {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut v = cap::VecIdx::<T, I>::from_slice(&[a, b]);
         aligned(v.as_ptr());
         v.reserve_exact(5);
@@ -97,7 +97,7 @@ fn owner_layout<T: Copy + Debug + Eq>(a: T, b: T) {
     counting.assert_empty();
 
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut raw = cap::RawBuf::<T>::with_capacity(3);
         aligned(raw.ptr());
         raw.reserve(3, 14);
@@ -167,7 +167,7 @@ fn cap_layout_across_widths_and_storage_moves() {
 fn cap_width_and_byte_limits_refuse_before_allocating() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let limit = usize::from(u16::MAX);
         let mut full = cap::SmallVec::from_elem(Z, limit);
         assert!(full.try_push(Z).is_err());
@@ -209,7 +209,7 @@ fn cap_aligned_zst_drops_once_per_logical_slot() {
     let start = DROPS.load(Relaxed);
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut v = cap::SmallVec::new();
         v.extend_from_iter([Token, Token, Token]);
         v.truncate(1);

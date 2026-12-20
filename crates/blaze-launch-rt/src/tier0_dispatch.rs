@@ -332,7 +332,7 @@ pub struct Tier0DispatchRuntime<'a> {
 
 impl Drop for Tier0DispatchRuntime<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc.local() {
+        { let alloc = self.alloc.local();
             self.slot_words.clear_and_free();
             self.slot_meta.clear_and_free();
         }
@@ -380,7 +380,7 @@ impl<'a> Tier0DispatchRuntime<'a> {
             slot_meta: Vec::new(),
             metrics: DispatchMetrics::new(),
         };
-        with alloc = alloc.local() {
+        { let alloc = alloc.local();
             runtime.slot_words.try_reserve_exact(slot_count)
                 .map_err(|_| DispatchInitError::Allocation { what: "dispatch words", slots: slot_count })?;
             runtime.slot_meta.try_reserve_exact(slot_count)

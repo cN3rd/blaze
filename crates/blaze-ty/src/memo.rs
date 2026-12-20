@@ -105,7 +105,7 @@ impl Memo<'_> {
     /// Moves every entry to a table of `cap` slots.
     #[cold]
     fn grow_to(&mut self, cap: usize) {
-        let slots = with alloc = self.alloc { Vec::from_elem(Slot::default(), cap) };
+        let slots = { let alloc = self.alloc; Vec::from_elem(Slot::default(), cap) };
         let old = crate::guarded::guard(blaze_own::replace_linear(&mut self.slots, slots), self.alloc);
         let was = self.gen_now;
         self.gen_now = 1;

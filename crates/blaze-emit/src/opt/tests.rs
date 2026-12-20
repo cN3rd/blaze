@@ -749,7 +749,7 @@ mod split_cold_variant {
                 }
                 let emitted = must_ok_msg(result, "supported x86-64 return lanes");
                 for (reg, value) in [(enc_x64::RAX, tag), (enc_x64::RDX, lo)].into_iter().take(lanes) {
-                    with alloc = test_alloc() {
+                    { let alloc = test_alloc();
                         let mut expected = crate::scratch_vec(cap::Vec::new());
                         enc_x64::mov_imm64(&mut expected.0, reg, value);
                         assert!(emitted.code.windows(expected.len()).any(|w| w == expected.as_slice()));
@@ -1105,7 +1105,7 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
         let count = bind_traps(&mut f.ops, &mut f.data, |origin| {
             let id = u32::try_from(origins.len()).ok()?;
             let TrapOrigin::Unreachable(local) = origin else { panic!("unexpected explicit trap") };
-            with alloc = alloc { origins.0.push(TrapOrigin::Unreachable(base + local)); }
+            { origins.0.push(TrapOrigin::Unreachable(base + local)); }
             Some(id)
         });
         assert_eq!(count, Some(2));
@@ -1124,7 +1124,7 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
     ];
     let mut sources = crate::guard_scratch(blaze_own::cap::Vec::new(), alloc);
     must_some(restore_traps(&mut f.ops, &mut f.data, origins.as_slice(), |_, ordinal, id| {
-        with alloc = alloc {
+        {
             sources.0.push(TrapSource { ordinal, ..original[must_ok(usize::try_from(must_some(id)))] });
         }
     }));
@@ -2094,14 +2094,14 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
     let x = b.param(Ty::I64);
     let y = b.param(Ty::I64);
 
-    let mut live = with alloc = test_alloc() { crate::scratch_vec(CapVec::with_capacity(32)) };
+    let mut live = { let alloc = test_alloc(); crate::scratch_vec(CapVec::with_capacity(32)) };
     for k in 0..32u64 {
         let c1 = b.iconst(Ty::I64, (k * 7 + 3).into());
         let c2 = b.iconst(Ty::I64, (k * 13 + 5).into());
         let p = b.binary(Op::Mul, Flags::NONE, x, c1);
         let q = b.binary(Op::Add, Flags::NONE, p, y);
         let v = b.binary(Op::Xor, Flags::NONE, q, c2);
-        with alloc = test_alloc() { live.0.push(v); }
+        { let alloc = test_alloc(); live.0.push(v); }
     }
     // Keep all 32 values simultaneously live by consuming them in reverse + interleaved order,
     // including a 3-operand fused `madd` on spilled values and a `select` on spilled values!
@@ -2167,20 +2167,20 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
     let n = b2.param(Ty::I64);
     let seed = b2.param(Ty::I64);
     let zero = b2.iconst(Ty::I64, 0);
-    let mut init_args = with alloc = test_alloc() { crate::scratch_vec(CapVec::with_capacity(31)) };
-    with alloc = test_alloc() { init_args.0.push(zero); }
+    let mut init_args = { let alloc = test_alloc(); crate::scratch_vec(CapVec::with_capacity(31)) };
+    { let alloc = test_alloc(); init_args.0.push(zero); }
     for k in 0..30u64 {
         let ck = b2.iconst(Ty::I64, (k + 1).into());
-        with alloc = test_alloc() { init_args.0.push(b2.binary(Op::Add, Flags::NONE, seed, ck)); }
+        { let alloc = test_alloc(); init_args.0.push(b2.binary(Op::Add, Flags::NONE, seed, ck)); }
     }
     b2.jump((header, init_args.as_slice()));
     drop(init_args);
 
     b2.begin(header);
     let iter = b2.param(Ty::I64);
-    let mut ring = with alloc = test_alloc() { crate::scratch_vec(CapVec::with_capacity(30)) };
+    let mut ring = { let alloc = test_alloc(); crate::scratch_vec(CapVec::with_capacity(30)) };
     for _ in 0..30 {
-        with alloc = test_alloc() { ring.0.push(b2.param(Ty::I64)); }
+        { let alloc = test_alloc(); ring.0.push(b2.param(Ty::I64)); }
     }
     let cont = b2.icmp(IntCond::Ult, iter, n);
     b2.br(Flags::NONE, cont, (body, &[]), (exit, &[]));
@@ -2190,12 +2190,12 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
     let next_iter = b2.binary(Op::Add, Flags::NONE, iter, one);
     // Rotate all 30 values cyclically (guaranteed spill-to-spill cycle!) while mixing `ring[0] + ring[29]`.
     let mixed = b2.binary(Op::Add, Flags::NONE, ring.as_slice()[0], ring.as_slice()[29]);
-    let mut next_args = with alloc = test_alloc() { crate::scratch_vec(CapVec::with_capacity(31)) };
-    with alloc = test_alloc() { next_args.0.push(next_iter); }
+    let mut next_args = { let alloc = test_alloc(); crate::scratch_vec(CapVec::with_capacity(31)) };
+    { let alloc = test_alloc(); next_args.0.push(next_iter); }
     for k in 1..30 {
-        with alloc = test_alloc() { next_args.0.push(ring.as_slice()[k]); }
+        { let alloc = test_alloc(); next_args.0.push(ring.as_slice()[k]); }
     }
-    with alloc = test_alloc() { next_args.0.push(mixed); }
+    { let alloc = test_alloc(); next_args.0.push(mixed); }
     b2.jump((header, next_args.as_slice()));
     drop(next_args);
 
@@ -2889,11 +2889,11 @@ pub(super) mod std_readiness_tests {
 
         let mut callee_params = crate::guard_scratch(CapVec::new(), alloc);
         for _ in 0..10 {
-            with alloc = alloc { callee_params.0.push(Param::of(Ty::I64)); }
+            { callee_params.0.push(Param::of(Ty::I64)); }
         }
-        with alloc = alloc { callee_params.0.push(byval_param); }
+        { callee_params.0.push(byval_param); }
         for _ in 0..10 {
-            with alloc = alloc { callee_params.0.push(Param::of(Ty::F64)); }
+            { callee_params.0.push(Param::of(Ty::F64)); }
         }
 
         let callee_fn = {
@@ -2904,12 +2904,12 @@ pub(super) mod std_readiness_tests {
             b.begin(e);
             let mut gprs = crate::guard_scratch(CapVec::new(), alloc);
             for _ in 0..10 {
-                with alloc = alloc { gprs.0.push(b.param(Ty::I64)); }
+                { gprs.0.push(b.param(Ty::I64)); }
             }
             let bv_ptr = b.param(Ty::PTR);
             let mut fps = crate::guard_scratch(CapVec::new(), alloc);
             for _ in 0..10 {
-                with alloc = alloc { fps.0.push(b.param(Ty::F64)); }
+                { fps.0.push(b.param(Ty::F64)); }
             }
             let mut sum = gprs.as_slice()[0];
             for &g in &gprs.as_slice()[1..] {
@@ -2949,11 +2949,11 @@ pub(super) mod std_readiness_tests {
             let src_struct = b.param(Ty::PTR);
             let mut args = crate::guard_scratch(CapVec::new(), alloc);
             for k in 1u32..=10 {
-                with alloc = alloc { args.0.push(b.iconst(Ty::I64, u128::from(k * 10))); }
+                { args.0.push(b.iconst(Ty::I64, u128::from(k * 10))); }
             }
-            with alloc = alloc { args.0.push(src_struct); }
+            { args.0.push(src_struct); }
             for k in 1u32..=10 {
-                with alloc = alloc { args.0.push(b.fconst(Ty::F64, u128::from((f64::from(k) * 2.0).to_bits()))); }
+                { args.0.push(b.fconst(Ty::F64, u128::from((f64::from(k) * 2.0).to_bits()))); }
             }
             let r = b.call(Flags::NONE, target_ref, target_sig, args.as_slice());
             drop(args);
@@ -3173,8 +3173,8 @@ pub(super) mod std_readiness_tests {
         assert!(view.is_x86_64());
         assert!(view.unwind().is_ok(), "x64 unwind table must validate");
 
-        let mut code = with alloc = alloc { crate::scratch_vec(CapVec::from_elem(0u8, view.code().len())) };
-        let mut relro = with alloc = alloc { crate::scratch_vec(CapVec::from_elem(0u8, view.relro().len())) };
+        let mut code = { crate::scratch_vec(CapVec::from_elem(0u8, view.code().len())) };
+        let mut relro = { crate::scratch_vec(CapVec::from_elem(0u8, view.relro().len())) };
         let at = At { code: 0x1_0010_0000, relro: 0x1_0020_0000 };
         must_ok_msg(blaze_tier::record::place_resolved(
             &view, Symbol::of_name("x64_fn"), at, &mut X64Words, code.as_mut_slice(), relro.as_mut_slice(), &[],
@@ -3296,7 +3296,7 @@ pub(super) mod std_readiness_tests {
             b.begin(e);
             let mut gprs = crate::guard_scratch(CapVec::new(), alloc);
             for _ in 0..7 {
-                with alloc = alloc { gprs.0.push(b.param(Ty::I64)); }
+                { gprs.0.push(b.param(Ty::I64)); }
             }
             let w = b.param(Ty::I128);
             let tail = b.param(Ty::I64);
@@ -3398,7 +3398,7 @@ pub(super) mod std_readiness_tests {
             .emit(must_ok(verify(unscaled_fn.view())), &NoNames, MAC_ARM64, alloc), "Optimizer emits unscaled MemUxtwIdx load");
         let mut words_unscaled = crate::guard_scratch(CapVec::new(), alloc);
         for c in em_unscaled.code.as_slice().chunks_exact(4) {
-            with alloc = alloc { words_unscaled.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]])); }
+            { words_unscaled.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]])); }
         }
         assert!(
             words_unscaled.as_slice().iter().any(|&w| (w & 0x3fe0_fc00) == 0x3860_4800),
@@ -3443,7 +3443,7 @@ pub(super) mod std_readiness_tests {
             .emit(must_ok(verify(scaled_fn.view())), &NoNames, MAC_ARM64, alloc), "Optimizer emits scaled MemUxtwIdx load");
         let mut words_scaled = crate::guard_scratch(CapVec::new(), alloc);
         for c in em_scaled.code.as_slice().chunks_exact(4) {
-            with alloc = alloc { words_scaled.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]])); }
+            { words_scaled.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]])); }
         }
         assert!(
             words_scaled.as_slice().iter().any(|&w| (w & 0x3fe0_fc00) == 0x3860_5800),
@@ -3463,9 +3463,9 @@ pub(super) mod std_readiness_tests {
     fn opt_ubfx_and_loop_align() {
         let alloc = blaze_own::testing::heap().alloc();
         let decode_words = |bytes: &[u8]| {
-            let mut out = with alloc = alloc { crate::scratch_vec(CapVec::with_capacity(bytes.len() / 4)) };
+            let mut out = { crate::scratch_vec(CapVec::with_capacity(bytes.len() / 4)) };
             for c in bytes.chunks_exact(4) {
-                with alloc = alloc { out.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]])); }
+                { out.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]])); }
             }
             out
         };
@@ -4031,12 +4031,12 @@ pub(super) mod std_readiness_tests {
             let entry = b.create_block(BlockKind::Normal);
             b.begin(entry);
             let zero = b.iconst(Ty::I64, 0);
-            let mut ptrs = with alloc = alloc { crate::scratch_vec(CapVec::with_capacity(n_slots)) };
+            let mut ptrs = { crate::scratch_vec(CapVec::with_capacity(n_slots)) };
             for _ in 0..n_slots {
                 let s = b.slot(8, 3, SlotKind::Named);
                 let p = b.slot_addr(s);
                 b.store(Flags::NONE, zero, p, 0, MemAttrs::aligned(3));
-                with alloc = alloc { ptrs.0.push(p); }
+                { ptrs.0.push(p); }
             }
             let mut acc = zero;
             for &p in ptrs.as_slice().iter() {
@@ -4050,9 +4050,9 @@ pub(super) mod std_readiness_tests {
 
         let packed_big = must_ok_msg(crate::pass::frame::pack_slots(func_big.view(), 0, crate::pass::FRAME_LIMIT, alloc), "packs 2048 slots");
         assert_eq!(packed_big.end, n_slots.widen_to::<u64>() * 8);
-        let mut seen = with alloc = alloc { crate::scratch_vec(CapVec::with_capacity(n_slots)) };
+        let mut seen = { crate::scratch_vec(CapVec::with_capacity(n_slots)) };
         for &off in packed_big.slot_at.as_slice().iter() {
-            with alloc = alloc { seen.0.push(off); }
+            { seen.0.push(off); }
         }
         seen.as_mut_slice().sort_unstable();
         for (i, &off) in seen.as_slice().iter().enumerate() {
@@ -4326,12 +4326,12 @@ block4 normal:
             b.begin(e);
             let seed = b.param(Ty::I128);
             let tag = b.param(Ty::I64);
-            let mut live = with alloc = alloc { crate::scratch_vec(CapVec::with_capacity(8)) };
+            let mut live = { crate::scratch_vec(CapVec::with_capacity(8)) };
             let mut cur = seed;
             for k in 1u128..=8 {
                 let delta = b.iconst(Ty::I128, k);
                 cur = b.binary(Op::Add, Flags::NONE, cur, delta);
-                with alloc = alloc { live.0.push(cur); }
+                { live.0.push(cur); }
             }
             let h = b.call(Flags::NONE, href, hsig, &[tag]);
             let mut acc = b.convert(Op::Zext, Flags::NONE, Ty::I128, h);
@@ -4380,12 +4380,12 @@ block4 normal:
             let a = b.param(Ty::I64);
             let bv = b.param(Ty::I64);
             // Force >= 14 live values across calls so both operands and overflow pairs spill.
-            let mut anchors = with alloc = alloc { crate::scratch_vec(CapVec::with_capacity(14)) };
+            let mut anchors = { crate::scratch_vec(CapVec::with_capacity(14)) };
             let mut cur = a;
             for k in 1u128..=14 {
                 let ck = b.iconst(Ty::I64, k);
                 cur = b.binary(Op::Add, Flags::NONE, cur, ck);
-                with alloc = alloc { anchors.0.push(cur); }
+                { anchors.0.push(cur); }
             }
             let h0 = b.call(Flags::NONE, href, hsig, &[a]);
             let upair = b.overflow(Op::UmulOverflow, a, bv);
@@ -4570,13 +4570,13 @@ block4 normal:
         let slot = b.slot(64, 3, blaze_lir::func::SlotKind::Named);
 
         let entry = b.create_block(BlockKind::Normal);
-        let mut stage_blocks = with alloc = alloc { crate::scratch_vec(CapVec::with_capacity(n_stages)) };
+        let mut stage_blocks = { crate::scratch_vec(CapVec::with_capacity(n_stages)) };
         for _ in 0..n_stages {
             let hdr = b.create_block(BlockKind::Normal);
             let then_b = b.create_block(BlockKind::Normal);
             let else_b = b.create_block(BlockKind::Normal);
             let merge = b.create_block(BlockKind::Normal);
-            with alloc = alloc { stage_blocks.0.push((hdr, then_b, else_b, merge)); }
+            { stage_blocks.0.push((hdr, then_b, else_b, merge)); }
         }
         let exit = b.create_block(BlockKind::Normal);
 

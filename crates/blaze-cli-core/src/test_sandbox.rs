@@ -282,7 +282,7 @@ mod tests {
         assert!(plan.harnessed());
         assert_eq!(plan.keep_ro_count(), 5);
 
-        let env = with alloc = frame.arena().alloc() {
+        let env = { let alloc = frame.arena().alloc();
             let mut vars = blaze_tool_rt::guarded::Scratch::new();
             vars.push(("BLAZE_LAUNCH_FD", "3"));
             vars.push(("BLAZE_LAUNCH_STORE", MOCK_STORE));

@@ -432,7 +432,7 @@ impl<'id> KernelGraph<'id> {
         let hash = self.compute_hash(&input)?;
         let erased = Erased::new(alloc.alloc());
         // Reserve the hash slot before touching any rows. Publication cannot allocate.
-        let entry = with alloc = erased.handle() { self.by_hash.try_entry(hash) };
+        let entry = { let alloc = erased.handle(); self.by_hash.try_entry(hash) };
         let vacant = match entry.map_err(|refused| refused.why)? {
             Entry::Occupied(existing) => {
                 return Ok(InternResult { idx: *existing.get(), hash, inserted: false });
@@ -454,16 +454,16 @@ impl<'id> KernelGraph<'id> {
         let Ok(payload_end) = u32::try_from(end) else {
             return Err(GraphError::PayloadOverflow { bytes: end });
         };
-        with alloc = erased.handle() { self.payloads.try_extend_from_slice(input.payload) }?;
+        ({ let alloc = erased.handle(); self.payloads.try_extend_from_slice(input.payload) })?;
         let row: NodeColumns = (hash, input.kind, input.qty, input.op_tag, input.aux, payload_end);
-        let pushed = with alloc = erased.handle() { self.nodes.try_push(row) };
+        let pushed = { let alloc = erased.handle(); self.nodes.try_push(row) };
         if pushed.is_err() {
             self.payloads.truncate(prev_bytes);
             return Err(GraphError::AllocFailed);
         }
         // Lists rolls back an unfinished row but cannot pop a committed one.
         // Commit children last so every earlier mutation can still be undone.
-        let children = with alloc = erased.handle() { self.children.try_push_slice(input.children) };
+        let children = { let alloc = erased.handle(); self.children.try_push_slice(input.children) };
         if let Err(failure) = children {
             self.nodes.truncate(prev_len);
             self.payloads.truncate(prev_bytes);

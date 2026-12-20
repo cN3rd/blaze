@@ -1100,7 +1100,7 @@ impl SharedPackOutlines {
         krate: CrateItemKey,
         requests: impl Iterator<Item = Result<PackFile<'a>, ItemsRecordError>>,
     ) -> Result<(), ItemsRecordError> {
-        let mut cold = with alloc = self.heap.alloc() { crate::guarded::Scratch::new() };
+        let mut cold = { let alloc = self.heap.alloc(); crate::guarded::Scratch::new() };
         let mut prepared = Ok(());
         let bound = cx.bound();
         for (at, next) in requests.enumerate() {
@@ -1131,7 +1131,7 @@ impl SharedPackOutlines {
             match prepare() {
                 Ok(None) if at == 0 => return Ok(()),
                 Ok(None) => {}
-                Ok(Some(job)) => with alloc = self.heap.alloc() { cold.push(job) },
+                Ok(Some(job)) => { let alloc = self.heap.alloc(); cold.push(job) },
                 Err(error) => {
                     prepared = Err(error);
                     break;
@@ -1553,7 +1553,7 @@ impl<'r> ScopeRecords<'r> {
         let root = blaze_own::text::format(cx.frame(), core::format_args!("pack.{launch:x}"));
         log.dirty.sort_unstable_by_key(|(key, _)| *key);
         let tag = blaze_keyed::kind::ReservedTag::Drive.tag();
-        let mut batch = with alloc = alloc { crate::guarded::Scratch::with_capacity(log.dirty.len()) };
+        let mut batch = { crate::guarded::Scratch::with_capacity(log.dirty.len()) };
         for (key, record) in log.dirty.iter() {
             let bytes = record.record_bytes().ok_or_else(|| CliError::Start(StartError::PackBounds { key: *key }))?;
             if let Some(&(prev, _, other, _)) = batch.last() {
@@ -1564,7 +1564,7 @@ impl<'r> ScopeRecords<'r> {
                     continue;
                 }
             }
-            with alloc = alloc {
+            {
                 batch.push((*key, tag, bytes, blaze_cas::plain::record_crc(&key.0, tag, bytes)));
             }
         }
@@ -1572,14 +1572,14 @@ impl<'r> ScopeRecords<'r> {
             store.put_local_batch_with_crc(cx, &batch)?;
         }
         drop(batch);
-        let (mut tools, mut deps) = with alloc = alloc {
+        let (mut tools, mut deps) = {
             (crate::guarded::Scratch::new(), crate::guarded::Scratch::new())
         };
         for &(world_at, key) in log.pins.iter() {
             if world_at.map_or(false, &is_toolchain) {
-                with alloc = alloc { tools.push(key); }
+                { tools.push(key); }
             } else {
-                with alloc = alloc { deps.push(key); }
+                { deps.push(key); }
             }
         }
         let cache = |why| CliError::Start(StartError::Cache { what: "retaining run pack FileItems", why });
@@ -1643,14 +1643,14 @@ impl<'r> ScopeRecords<'r> {
             // Two runs of one launch can demand disjoint subsets. Preserve
             // prior indexes and let CAS merge any concurrent publisher's delta.
             let expected_base = lent.root_named(root.as_str());
-            let mut indexes = with alloc = alloc { crate::guarded::Scratch::new() };
+            let mut indexes = { crate::guarded::Scratch::new() };
             if let Some(key) = expected_base {
                 for &raw in read_keys(key, ReservedTag::IndexedRoot)? {
-                    with alloc = alloc { indexes.push(blaze_cas::Key(ContentId(raw))); }
+                    { indexes.push(blaze_cas::Key(ContentId(raw))); }
                 }
             }
             let added = [lent.index(&deps).map_err(cache)?];
-            with alloc = alloc { indexes.extend_from_slice(&added); }
+            { indexes.extend_from_slice(&added); }
             let union = blaze_cas::plain::IndexedRootUnion { indexes: &indexes, added: &added, expected_base };
             lent.root_through_union(root.as_str(), union, ROOT_LIFE_NS).map_err(cache)?;
         }
@@ -1852,7 +1852,7 @@ pub(crate) struct CrateRecordsCache<'r> {
 
 impl<'r> CrateRecordsCache<'r> {
     pub(crate) fn new(len: usize, alloc: Alloc<'static>) -> CrateRecordsCache<'r> {
-        with alloc = alloc {
+        {
             let mut slots = crate::guarded::Scratch::new();
             slots.resize(len, None);
             CrateRecordsCache { slots, present: crate::guarded::guard(blaze_own::cap::Vec::new(), alloc) }
@@ -1901,7 +1901,7 @@ impl<'r> CrateRecordsCache<'r> {
         unreadable: Option<&'static str>,
     ) -> Result<Result<Unopened, crate::engine_bodies::CutWhy>, CliError> {
         if self.present.0.is_empty() && !self.slots.is_empty() {
-            with alloc = self.present.1 { self.present.0.resize(self.slots.len(), None); }
+            { let alloc = self.present.1; self.present.0.resize(self.slots.len(), None); }
         }
         if let Some(cached) = self.present.0.get(at).copied().flatten() {
             return Ok(Ok(cached));
@@ -2493,7 +2493,7 @@ impl<'n> StoreLoad<'n> {
             local_expansions: RefCell::new(crate::guarded::guard(blaze_hash::cap::Map::new(), stretch.alloc())),
             outlines,
             opened_file_items: RefCell::new(crate::guarded::guard(blaze_hash::cap::Map::new(), alloc)),
-            unserved: RefCell::new(with alloc = alloc { crate::guarded::Scratch::new() }),
+            unserved: RefCell::new({ crate::guarded::Scratch::new() }),
             alloc,
             stretch,
         }
@@ -2561,7 +2561,7 @@ impl<'n> StoreLoad<'n> {
             Ok(None) => None,
             Err(error) => Some(error),
         };
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.unserved.borrow_mut().push(Unserved { krate, call, why });
         }
         None
@@ -2610,7 +2610,7 @@ impl<'n> StoreLoad<'n> {
         if self.first_expansion.get().is_none() {
             self.first_expansion.set(Some((key, record)));
         } else {
-            with alloc = self.stretch.alloc() {
+            { let alloc = self.stretch.alloc();
                 self.local_expansions.borrow_mut().0.insert(key, record);
             }
         }
@@ -2764,7 +2764,7 @@ impl<'n> StoreLoad<'n> {
             };
             let mut cache = self.opened_file_items.borrow_mut();
             if cache.0.len() < MOST_OPENED_FILE_ITEMS {
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     cache.0.insert(cache_key, built);
                 }
             }
@@ -4272,7 +4272,7 @@ pub(crate) mod tests {
             core::num::NonZeroU32::new(u32::try_from(THREADS + 1).expect("worker count fits u32")).expect("nonzero"),
             |pool_cx| {
                 let scope = pool_cx.scope();
-                let mut handles = with alloc = alloc { blaze_own::cap::Vec::with_capacity(THREADS) };
+                let mut handles = { blaze_own::cap::Vec::with_capacity(THREADS) };
                 let mut spawned = Ok(());
                 for _ in 0..THREADS {
                     match scope.must_overlap(
@@ -4317,7 +4317,7 @@ pub(crate) mod tests {
                             Ok((hit.current.surface, hit.current.view.file(), hit.current.view.len(), copied))
                         },
                     ) {
-                        Ok(handle) => with alloc = alloc { handles.push(handle); },
+                        Ok(handle) => { handles.push(handle); },
                         Err(why) => {
                             // Release peers even if a late worker has yet to increment the counter.
                             arrived_ref.store(THREADS, Ordering::Release);
@@ -4589,7 +4589,7 @@ pub(crate) mod tests {
         // Force raw encoding independently of compression thresholds and origin formats.
         let alloc = heap.alloc();
         let mut raw = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        with alloc = alloc { ExpansionRecord::write_raw("raw", &[], &mut raw.0) }.expect("raw record");
+        ({ ExpansionRecord::write_raw("raw", &[], &mut raw.0) }).expect("raw record");
         let raw_key = blaze_scope::expansion_records::record_key(raw.0.as_slice());
         let snapshot = kept_with_extra(&names, true, Some(raw.0.as_slice()));
         let key = names.crates()[0].key;

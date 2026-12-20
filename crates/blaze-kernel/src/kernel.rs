@@ -302,7 +302,7 @@ impl<'a> DropWith<Alloc<'a>> for ProofTree {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -448,7 +448,7 @@ impl<'a> DropWith<Alloc<'a>> for EqualityProof {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -827,7 +827,7 @@ impl<'a> DropWith<Alloc<'a>> for ResourceProof {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -1027,7 +1027,7 @@ impl<'a> DropWith<Alloc<'a>> for KernelProof {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 

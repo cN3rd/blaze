@@ -213,8 +213,8 @@ pub fn start(config: ViewerConfig) -> Result<ViewerHandle, ViewerError> {
 
 /// Starts the loopback viewer server on `127.0.0.1:<config.port>`, its memory from `alloc` and
 fn watch_runs_dir(runs_dir: &Path, local_alloc: Alloc<'_>) -> Result<Watch, Result<io::Error, WatchError>> {
-    let mut dir = guard(with alloc = local_alloc { CapVec::from_slice(runs_dir.as_os_str().as_bytes()) }, local_alloc);
-    with alloc = local_alloc { dir.get_mut().0.push(0); }
+    let mut dir = guard({ let alloc = local_alloc; CapVec::from_slice(runs_dir.as_os_str().as_bytes()) }, local_alloc);
+    { let alloc = local_alloc; dir.get_mut().0.push(0); }
     match CStr::from_bytes_with_nul(dir.as_slice()) {
         Ok(dir) => Watch::new(dir).map_err(Err),
         Err(_) => Err(Ok(io::Error::from(io::ErrorKind::InvalidInput))),
@@ -305,7 +305,7 @@ fn push_event(into: &mut CapVec<u8>, event: &Event, alloc: Alloc<'_>) {
 
 impl Ring for Mapped {
     fn drain_into(&mut self, most: usize, into: &mut CapVec<u8>, alloc: Alloc<'_>) -> usize {
-        self.0.ring().drain(most, |event| with alloc = alloc { push_event(into, &event) })
+        self.0.ring().drain(most, |event| { push_event(into, &event) })
     }
 
     fn stats(&self) -> RingStats {
@@ -350,8 +350,8 @@ struct Conn<'a> {
 fn acquire_viewer_lock(runs_dir: &Path, alloc: Alloc<'_>) -> io::Result<blaze_sys::posix::io::OwnedFd> {
     let dir_bytes = runs_dir.as_os_str().as_bytes();
     let leaf = blaze_launch::telemetry::VIEWER_LOCK_LEAF.as_bytes();
-    let mut path = guard(with alloc = alloc { CapVec::with_capacity(dir_bytes.len() + 1 + leaf.len() + 1) }, alloc);
-    with alloc = alloc {
+    let mut path = guard({ CapVec::with_capacity(dir_bytes.len() + 1 + leaf.len() + 1) }, alloc);
+    {
         path.get_mut().0.extend_from_slice(dir_bytes);
         path.get_mut().0.push(b'/');
         path.get_mut().0.extend_from_slice(leaf);
@@ -398,7 +398,7 @@ impl<'a> Loop<'a> {
         Loop {
             alloc,
             idle_expiry: config.idle_expiry,
-            runs_dir: with alloc = alloc { guard(CapVec::from_slice(config.runs_dir.as_os_str().as_bytes()), alloc) },
+            runs_dir: { guard(CapVec::from_slice(config.runs_dir.as_os_str().as_bytes()), alloc) },
             listener,
             watch,
             _viewer_lock: viewer_lock,
@@ -429,7 +429,7 @@ impl<'a> Loop<'a> {
             if self.pump.stopped() {
                 return Ended::Expired;
             }
-            let watched = with alloc = self.alloc {
+            let watched = { let alloc = self.alloc;
                 self.fds.get_mut().0.clear();
                 self.fds.get_mut().0.push(watch::pollin(Fd::new(self.listener.as_raw_fd())));
                 self.watch.poll_fds(&mut self.fds.get_mut().0);
@@ -537,7 +537,7 @@ impl<'a> Loop<'a> {
     /// The runs directory's rings and builds, to the core.
     fn list(&mut self) -> io::Result<()> {
         let entries = fs::read_dir(Path::new(OsStr::from_bytes(self.runs_dir.get().0.as_slice())))?;
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut names = guard(CapVec::new(), self.alloc);
             let mut over = 0usize;
             for entry in entries {
@@ -649,7 +649,7 @@ impl<'a> Loop<'a> {
         let listener_ready = self.fds.as_slice().first().is_some_and(|fd| fd.found() != PollEvents::NONE);
         if let Some(polled) = self.fds.as_slice().get(1..watched) {
             self.seen.get_mut().0.clear();
-            let result = with alloc = self.alloc { self.watch.take(polled, &mut self.seen.get_mut().0) };
+            let result = { let alloc = self.alloc; self.watch.take(polled, &mut self.seen.get_mut().0) };
             if let Err(error) = result {
                 return Some(Ended::Watch(error));
             }
@@ -704,7 +704,7 @@ impl<'a> Loop<'a> {
             }
             let id = ConnId(self.next_conn);
             self.next_conn = self.next_conn.wrapping_add(1);
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 self.conns.get_mut().0.push(Conn {
                     id,
                     stream,
@@ -750,7 +750,7 @@ fn read_conn<'a>(conn: &mut Conn<'a>, pump: &mut Pump<'a, Mapped>, alloc: Alloc<
                         conn.gone = true;
                         return;
                     };
-                    with alloc = alloc {
+                    {
                         conn.inbox.get_mut().0.extend_from_slice(bytes);
                     }
                 }
@@ -818,9 +818,9 @@ fn answer<'a>(conn: &mut Conn<'a>, pump: &mut Pump<'a, Mapped>, alloc: Alloc<'a>
                 let reply = format_guarded(alloc, format_args!(
                     "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
                 ));
-                with alloc = alloc { conn.outbox.get_mut().0.extend_from_slice(reply.as_str().as_bytes()); }
+                { conn.outbox.get_mut().0.extend_from_slice(reply.as_str().as_bytes()); }
                 // What follows the request is the viewer's first frames.
-                let rest = with alloc = alloc {
+                let rest = {
                     guard(CapVec::from_slice(conn.inbox.get().0.get(end..).unwrap_or(&[])), alloc)
                 };
                 conn.inbox = rest;
@@ -855,7 +855,7 @@ fn route<'a>(
             let head = format_guarded(alloc, format_args!(
                 "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {cors}\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: content-type\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             ));
-            with alloc = alloc { out.extend_from_slice(head.as_str().as_bytes()); }
+            { out.extend_from_slice(head.as_str().as_bytes()); }
         }
         ("GET", "/api/info") => {
             let body = format_guarded(alloc, format_args!(r#"{{"version":1,"active_viewers":{}}}"#, pump.viewers()));
@@ -865,7 +865,7 @@ fn route<'a>(
         ("GET", "/api/builds") => push_http(out, "200 OK", "application/json", cors, pump.builds_json().as_str().as_bytes(), alloc),
         ("GET", "/api/topology") => {
             let mut body = guard(CapString::new(), alloc);
-            with alloc = alloc { host_topology_json(&mut body.get_mut().0); }
+            { host_topology_json(&mut body.get_mut().0); }
             push_http(out, "200 OK", "application/json", cors, body.as_str().as_bytes(), alloc);
         }
         ("GET", "/api/source") => match read_source_snippet_json(query, alloc) {
@@ -876,11 +876,11 @@ fn route<'a>(
             let mut body = guard(CapString::new(), alloc);
             let status = match resources::query_pid(query).and_then(|pid| procfd::gather(pid, alloc)) {
                 Ok(facts) => {
-                    with alloc = alloc { facts.write_json(&mut body.get_mut().0); }
+                    { facts.write_json(&mut body.get_mut().0); }
                     "200 OK"
                 }
                 Err(error) => {
-                    with alloc = alloc { error.write_json(&mut body.get_mut().0); }
+                    { error.write_json(&mut body.get_mut().0); }
                     error.status()
                 }
             };
@@ -900,7 +900,7 @@ fn push_http(out: &mut CapVec<u8>, status: &str, content_type: &str, cors_origin
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nAccess-Control-Allow-Private-Network: true\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     ));
-    with alloc = alloc {
+    {
         out.extend_from_slice(head.as_str().as_bytes());
         out.extend_from_slice(body);
     }
@@ -1045,7 +1045,7 @@ fn queue_frame(conn: &mut Conn<'_>, fin_opcode: u8, payload: &[u8]) {
         return;
     }
     let queued = conn.outbox.get().0.len().saturating_sub(conn.sent);
-    let accepted = with alloc = conn.outbox.get().1 {
+    let accepted = { let alloc = conn.outbox.get().1;
         push_ws_frame(&mut conn.outbox.get_mut().0, conn.sent, fin_opcode, payload)
     };
     if !accepted {
@@ -1100,7 +1100,7 @@ fn report(what: core::fmt::Arguments<'_>) {
 
 /// `<dir>/<name><suffix>` and a NUL: a `CStr`, or (without the NUL, [`path_of`]) a `Path`.
 fn file_path<'a>(dir: &[u8], name: &str, suffix: &str, alloc: Alloc<'a>) -> Guarded<'a, CapVec<u8>> {
-    with alloc = alloc {
+    {
         let mut path = guard(CapVec::with_capacity(dir.len() + name.len() + suffix.len() + 2), alloc);
         path.get_mut().0.extend_from_slice(dir);
         path.get_mut().0.push(b'/');
@@ -1145,7 +1145,7 @@ fn read_bounded<'a, P: AsRef<Path> + ?Sized>(path: &P, most: usize, alloc: Alloc
         if bytes.as_slice().len().saturating_add(got) > most {
             return Err(io::Error::from(io::ErrorKind::FileTooLarge));
         }
-        with alloc = alloc { bytes.get_mut().0.extend_from_slice(chunk.get(..got).unwrap_or(&[])); }
+        { bytes.get_mut().0.extend_from_slice(chunk.get(..got).unwrap_or(&[])); }
     }
 }
 
@@ -1248,7 +1248,7 @@ pub fn host_topology_json(out: &mut CapString, alloc: Alloc<'_>) {
 
 fn percent_decode(input: &str, alloc: Alloc<'_>) -> String {
     let bytes = input.as_bytes();
-    with alloc = alloc {
+    {
         let mut out = CapVec::with_capacity(bytes.len());
         let mut rest = bytes;
         while let Some((&byte, tail)) = rest.split_first() {
@@ -1412,7 +1412,7 @@ mod tests {
         assert_eq!(client_frame(&[0x82, 0x80 | 127, 0, 0, 0, 0, 0, 0x10, 0, 0]), ClientFrame::Refused);
         // Each length form of a server's frame.
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             for (len, header) in [(0usize, 2usize), (125, 2), (126, 4), (65535, 4), (65536, 10)] {
                 let mut out = guard(CapVec::new(), alloc);
                 let payload = guard(CapVec::from_elem(7u8, len), alloc);
@@ -1446,7 +1446,7 @@ mod tests {
             id: ConnId(1),
             stream,
             phase: Phase::Reading,
-            inbox: guard(with alloc = alloc { CapVec::from_slice(request) }, alloc),
+            inbox: guard({ CapVec::from_slice(request) }, alloc),
             outbox: guard(CapVec::new(), alloc),
             sent: 0,
             deadline: None,
@@ -1461,7 +1461,7 @@ mod tests {
     #[test]
     fn control_frames_count_their_headers_against_the_queue_limit() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut out = guard(CapVec::from_elem(0u8, MOST_QUEUED - 3), alloc);
             assert!(!push_ws_frame(&mut out.get_mut().0, 0, 0x8a, b"hi"));
             assert_eq!(out.as_slice().len(), MOST_QUEUED - 3);
@@ -1492,7 +1492,7 @@ mod tests {
         for i in 0..150 {
             fs::write(dir.join(i.to_string()), b"").expect("create entry");
         }
-        with alloc = alloc {
+        {
             let mut fds = guard(CapVec::new(), alloc);
             let mut seen = guard(CapVec::new(), alloc);
             watch.poll_fds(&mut fds.get_mut().0);
@@ -1583,7 +1583,7 @@ mod tests {
         //    binary event batch frame (`0x82`, magic `'B'`, version `1`, 2 x 64B Events). Each
         //    read waits at most the stream's 3 s timeout, and at most 256 are made.
         let stream_alloc = blaze_own::testing::heap().alloc();
-        with alloc = stream_alloc {
+        { let alloc = stream_alloc;
             let mut raw_stream = guard(CapVec::new(), stream_alloc);
             let mut buf = [0u8; 4096];
             let mut saw_binary_events = false;

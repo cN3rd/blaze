@@ -382,7 +382,7 @@ mod tests {
         let events = every_failure(&TestHeap, |failing| {
             let erased = blaze_own::Erased::new(failing);
             let alloc = erased.handle();
-            with alloc = alloc {
+            {
                 let mut table = LinearGuard::new(ComptimeTypeTable::new(), |t: ComptimeTypeTable| {
                     t.drop_with(alloc);
                 });
@@ -401,7 +401,7 @@ mod tests {
     #[test]
     fn table_keys_include_both_nominal_inputs_and_reject_redefinition() {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut table = LinearGuard::new(ComptimeTypeTable::new(), |t: ComptimeTypeTable| {
                 t.drop_with(alloc);
             });

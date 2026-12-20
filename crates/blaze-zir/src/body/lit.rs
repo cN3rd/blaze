@@ -197,7 +197,7 @@ pub(crate) fn decode_str_lit(text: &str, out: &mut cap::String, alloc: Alloc<'_>
     let mut each = |_r: core::ops::Range<usize>, c: Result<char, parser::unescape::EscapeError>| match c {
         Ok(c) => {
             if ok {
-                with alloc = alloc { out.push(c) };
+                { out.push(c) };
             }
         }
         Err(e) if e.is_fatal() => ok = false,

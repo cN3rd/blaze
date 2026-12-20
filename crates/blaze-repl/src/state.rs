@@ -141,7 +141,7 @@ impl<'a> DropWith<Alloc<'a>> for VarBinding {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx {
+        { let alloc = cx;
             self.free();
         }
     }
@@ -207,7 +207,7 @@ impl<'a> DropWith<Alloc<'a>> for StateSlot {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx {
+        { let alloc = cx;
             self.free();
         }
     }
@@ -275,7 +275,7 @@ impl<'a> DropWith<Alloc<'a>> for EvictedSlot {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx {
+        { let alloc = cx;
             self.free();
         }
     }
@@ -328,7 +328,7 @@ impl<'a> DropWith<Alloc<'a>> for StateError {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx {
+        { let alloc = cx;
             self.free();
         }
     }
@@ -564,7 +564,7 @@ impl<'a> DropWith<Alloc<'a>> for ReplStateTable {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx {
+        { let alloc = cx;
             self.free();
         }
     }

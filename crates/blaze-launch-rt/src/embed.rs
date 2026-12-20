@@ -125,7 +125,7 @@ impl<'a> BootImage<'a> {
                     .ok_or_else(|| invalid(lo, len))?;
                 code.copy_raw(lo, bytes)?;
                 if lo < exec_end {
-                    with alloc = alloc { dirty.get_mut().0.push(lo..hi.min(exec_end)); }
+                    { dirty.get_mut().0.push(lo..hi.min(exec_end)); }
                 }
             }
             Ok(())
@@ -987,7 +987,7 @@ impl EmbeddedRuntime {
 
         // 2. Resolve deduplicated external symbols explicitly via `resolver`.
         let outside_count = view.outside_count();
-        let mut outside_addrs = guard(with alloc = alloc { cap::Vec::with_capacity(outside_count) }, alloc);
+        let mut outside_addrs = guard({ cap::Vec::with_capacity(outside_count) }, alloc);
         for i in 0..outside_count {
             let entry = view.outside_entry(i).map_err(EmbedError::Bzex)?;
             let name = view
@@ -1002,7 +1002,7 @@ impl EmbeddedRuntime {
                 .map_err(|_| EmbedError::Bzex(BzexError::Overflow { what: "outside index" }))?;
             let word_off = usize::from_ne_bytes(geom.outside_word_off(index).to_ne_bytes());
             driver.code_mut().store(word_off, addr).map_err(EmbedError::Sys)?;
-            with alloc = alloc { outside_addrs.get_mut().0.push(addr); }
+            { outside_addrs.get_mut().0.push(addr); }
         }
 
         image.rebase(driver.code_mut(), data_base, outside_addrs.as_slice(), |off, delta| {
@@ -1042,7 +1042,7 @@ impl EmbeddedRuntime {
 
         let mut by_symbol = BTreeMap::new();
         let mut placed_slots = SharedBuffer::new(opts.alloc);
-        with alloc = alloc { placed_slots.get_mut().reserve(slot_count); }
+        { placed_slots.get_mut().reserve(slot_count); }
         for i in 0..slot_count_u32 {
             let slot = Slot(i);
             let entry = view.slot(idx(i));
@@ -1059,7 +1059,7 @@ impl EmbeddedRuntime {
                 driver.code_mut().store(slot_word_off, wide(body_addr)).map_err(EmbedError::Sys)?;
                 driver.set_initial_target(slot, body_addr);
             }
-            with alloc = alloc { placed_slots.get_mut().push(entry.code_off != NONE_U32); }
+            { placed_slots.get_mut().push(entry.code_off != NONE_U32); }
             by_symbol.insert(entry.symbol, slot);
         }
 
@@ -1089,7 +1089,7 @@ impl EmbeddedRuntime {
         let alloc = opts.alloc.local();
         let mut storage = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
         let bytes = &mut storage.get_mut().0;
-        let found = with alloc = alloc { store.read_record(root_id, bytes) }.map_err(EmbedError::Store)?;
+        let found = { store.read_record(root_id, bytes) }.map_err(EmbedError::Store)?;
         if !found {
             return Err(EmbedError::RecordNotFound { id: root_id });
         }
@@ -1107,7 +1107,7 @@ impl EmbeddedRuntime {
                 let (_, extent) = bzex::local_extent(bytes.as_slice(), root_id.0).map_err(EmbedError::Bzex)?;
                 let id = RecordId(extent.id.0);
                 bytes.clear();
-                let found = with alloc = alloc { store.read_record(id, bytes) }.map_err(EmbedError::Store)?;
+                let found = { store.read_record(id, bytes) }.map_err(EmbedError::Store)?;
                 if !found {
                     return Err(EmbedError::RecordNotFound { id });
                 }
@@ -1412,7 +1412,7 @@ impl EmbeddedRuntime {
             tier: Tier,
         }
         let alloc = self.placed_slots.alloc();
-        let mut prepared = guard(with alloc = alloc { cap::Vec::with_capacity(items.len()) }, alloc);
+        let mut prepared = guard({ cap::Vec::with_capacity(items.len()) }, alloc);
         for item in items {
             let row = match item.payload {
                 ReloadPayload::RawCode { id, code, align } => {
@@ -1473,7 +1473,7 @@ impl EmbeddedRuntime {
                     }
                 }
             };
-            with alloc = alloc { prepared.get_mut().0.push(row); }
+            { prepared.get_mut().0.push(row); }
         }
 
         // Assign one slot per symbol before declaring any. A failed edit leaves
@@ -1485,7 +1485,7 @@ impl EmbeddedRuntime {
         };
         let mut next = driver.declared_slots() - self.spare_slots;
         let prepared = prepared.as_slice();
-        let mut target_slots = guard(with alloc = alloc { cap::Vec::with_capacity(prepared.len()) }, alloc);
+        let mut target_slots = guard({ cap::Vec::with_capacity(prepared.len()) }, alloc);
         let mut newly_declared = BTreeMap::new();
         for p in prepared {
             let slot = if let Some(&existing) = self.by_symbol.get(&p.symbol) {
@@ -1500,7 +1500,7 @@ impl EmbeddedRuntime {
                 })?;
                 slot
             };
-            with alloc = alloc { target_slots.get_mut().0.push(slot); }
+            { target_slots.get_mut().0.push(slot); }
         }
         let declared = driver.declared_slots();
         if next > declared {
@@ -1534,7 +1534,7 @@ impl EmbeddedRuntime {
 
         // Preparation and slot assignment each preserve input order.
         let target_slots = target_slots.as_slice();
-        let mut binds = guard(with alloc = alloc { cap::Vec::with_capacity(prepared.len()) }, alloc);
+        let mut binds = guard({ cap::Vec::with_capacity(prepared.len()) }, alloc);
         for ((p, &slot), item) in prepared.iter().zip(target_slots).zip(items) {
             let refs = match item.payload {
                 ReloadPayload::RawCode { .. } => List::of(&[]),
@@ -1549,7 +1549,7 @@ impl EmbeddedRuntime {
                 align: p.align,
                 refs,
             };
-            with alloc = alloc { binds.get_mut().0.push(bind); }
+            { binds.get_mut().0.push(bind); }
         }
 
         let txn = Txn(self.next_txn);
@@ -1577,7 +1577,7 @@ impl EmbeddedRuntime {
             if let Some(placed) = slots.get_mut_at(idx) {
                 *placed = true;
             } else {
-                with alloc = alloc {
+                {
                     slots.resize(idx, false);
                     slots.push(true);
                 }
@@ -1988,7 +1988,7 @@ mod tests {
             Err(EmbedError::Driver(_))
         ));
         let alloc = blaze_own::testing::heap().alloc();
-        let large = with alloc = alloc { GuardedVec::from_elem(0u8, usize::from_ne_bytes(opts.area_bytes.to_ne_bytes())) };
+        let large = { GuardedVec::from_elem(0u8, usize::from_ne_bytes(opts.area_bytes.to_ne_bytes())) };
         let large_id = RecordId(blaze_blake3::hash(large.as_slice()));
         let too_big = ReloadItem::raw_code("large", large_id, large.as_slice(), 16, Tier::Zero);
         assert!(matches!(

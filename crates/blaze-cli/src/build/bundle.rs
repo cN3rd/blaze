@@ -305,10 +305,10 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
     let mut values = Vec::with_capacity_in(records.len(), alloc);
     for record in records.iter() {
         let symbol = record.symbol;
-        let mut row = with alloc = alloc { crate::guarded::Scratch::new() };
+        let mut row = { crate::guarded::Scratch::new() };
         let needs_personality = match record.publication {
             Some(result) => result.map_err(|why| crate::run_parent::ParentError::Unwind { symbol: symbol.0, why }),
-            None => with alloc = alloc {
+            None => {
                 crate::run_parent::verified_publication(symbol.0, record.proof, no_personality, &mut row, || Ok(names))
             },
         }.map_err(|why| box_err(ExportCliError::BundleRecord { symbol: symbol.0, why }, heap))?;
@@ -333,7 +333,7 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
     }
     let image_error = |why| box_err(ExportCliError::BundleImage(why), heap);
     let geometry = Geometry::for_host().map_err(image_error)?;
-    let mut boot_bytes = with alloc = shared.local() { crate::guarded::Scratch::new() };
+    let mut boot_bytes = { let alloc = shared.local(); crate::guarded::Scratch::new() };
     build_image_par(head, groups.as_slice(), geometry, false, shared, cx, &mut boot_bytes).map_err(image_error)?;
     crate::boot_image::set_bundle_flags(
         boot_bytes.as_mut_slice(), roots.form, bundle_scope == BundleScope::Hot,
@@ -450,7 +450,7 @@ pub(super) fn publish(
         .map_err(|why| box_err(ExportCliError::LauncherBeside(why), heap))?;
     let launcher = crate::launcher_stub::read_file_bytes(path.as_str(), heap.alloc())
         .map_err(|why| refused(blaze_text::show_with(|out| _ = out.str("reading ").str(path.as_str()).str(": ").put_display(&why)), frame, heap))?;
-    let bundle = with alloc = heap.alloc() { blaze_export::bundle::assemble(launcher.as_slice(), image) }
+    let bundle = { let alloc = heap.alloc(); blaze_export::bundle::assemble(launcher.as_slice(), image) }
         .map_err(|why| refused(blaze_text::show_with(|out| _ = out.str("embedding BZBA01 in ").str(path.as_str()).str(": ").show(&why)), frame, heap))?;
     let bundle = blaze_ladder::Covariant::new(bundle, heap.alloc());
     super::link::write_executable(cx, fs, output, bundle.as_slice(), heap)?;

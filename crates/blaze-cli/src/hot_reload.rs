@@ -203,7 +203,7 @@ pub(crate) fn inspect_source_functions(
         }
         let sig_hash = FnSigHash(*view.item_sig_hash.get(i).ok_or_else(missing_column)?);
         let body_hash = *view.item_body_hash.get(i).ok_or_else(missing_column)?;
-        with alloc = alloc {
+        {
             out.push(ParsedFnSnapshot {
                 key: view.item_identity_key(i).0,
                 name: Covariant::new(String::from_str(name), alloc),
@@ -610,7 +610,7 @@ impl LiveReloadSession {
             self.retry_paths.extend(batch.paths.iter().cloned());
             return Err(HotReloadError::PatchInFlight);
         }
-        let mut changed_fns = with alloc = self.heap.alloc() { Scratch::new() };
+        let mut changed_fns = { let alloc = self.heap.alloc(); Scratch::new() };
         let mut first_error = None;
         let paths: BTreeSet<_> = self.retry_paths.iter().chain(&batch.paths).cloned().collect();
         let mut snapshots = std::vec::Vec::with_capacity(paths.len());
@@ -711,13 +711,13 @@ impl LiveReloadSession {
                 },
                 None => true,
             };
-            with alloc = alloc {
+            {
                 changed_fns.push((path.to_path_buf(), cur.name.clone(), signature_changed));
             }
         }
         for old in prev.into_iter().flatten().filter(|old| previous.contains_key(&old.key)) {
             // Removing a published function cannot be applied as a body-only patch.
-            with alloc = alloc {
+            {
                 changed_fns.push((path.to_path_buf(), old.name.clone(), true));
             }
         }
@@ -745,7 +745,7 @@ impl LiveReloadSession {
             self.defer_edit(edit);
             return Ok(DiffOutcome::Deferred);
         }
-        let mut binds = with alloc = alloc { Scratch::new() };
+        let mut binds = { Scratch::new() };
         let mut updates = std::vec::Vec::with_capacity(candidates.len().min(1024));
         let mut changed = std::vec::Vec::new();
         let mut symbols = BTreeSet::new();
@@ -762,7 +762,7 @@ impl LiveReloadSession {
             if live.record_id == cand.record_id && live.sig_hash == cand.sig_hash {
                 continue;
             }
-            with alloc = alloc {
+            {
                 binds.push(PatchBind {
                     slot: live.slot,
                     record: cand.record_id,

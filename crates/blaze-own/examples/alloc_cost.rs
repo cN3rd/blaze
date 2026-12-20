@@ -293,7 +293,7 @@ fn fast_paths() {
         best(|| per_value(|| { let _ = black_box(black_box(&plain_byte_vec).scan_for(&Plain(3))); })),
     );
     let erased = Erased::new(Global);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         row(
             "cap::Vec from_slice, u32",
             best(|| per_value(|| {
@@ -405,21 +405,21 @@ fn main() {
     };
     row(16, [
         best(|| per_box::<_, 16>(&bump)),
-        best(|| with alloc = bump_handle { per_cap_box::<16>() }),
+        best(|| { let alloc = bump_handle; per_cap_box::<16>() }),
         best(|| per_box::<_, 16>(Global)),
-        best(|| with alloc = global_handle { per_cap_box::<16>() }),
+        best(|| { let alloc = global_handle; per_cap_box::<16>() }),
     ]);
     row(128, [
         best(|| per_box::<_, 128>(&bump)),
-        best(|| with alloc = bump_handle { per_cap_box::<128>() }),
+        best(|| { let alloc = bump_handle; per_cap_box::<128>() }),
         best(|| per_box::<_, 128>(Global)),
-        best(|| with alloc = global_handle { per_cap_box::<128>() }),
+        best(|| { let alloc = global_handle; per_cap_box::<128>() }),
     ]);
     row(1024, [
         best(|| per_box::<_, 1024>(&bump)),
-        best(|| with alloc = bump_handle { per_cap_box::<1024>() }),
+        best(|| { let alloc = bump_handle; per_cap_box::<1024>() }),
         best(|| per_box::<_, 1024>(Global)),
-        best(|| with alloc = global_handle { per_cap_box::<1024>() }),
+        best(|| { let alloc = global_handle; per_cap_box::<1024>() }),
     ]);
 
     fast_paths();

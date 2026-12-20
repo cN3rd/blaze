@@ -34,7 +34,7 @@ fn a_trap_is_told_to_the_parent_as_the_place_it_struck() {
     let room = blaze_own::Inline::<1024>::new();
     let erased = blaze_own::Erased::new(&room);
     let alloc = erased.handle();
-    let mut frame = crate::guarded::guard(with alloc = alloc { blaze_own::cap::Vec::with_capacity(1024) }, alloc);
+    let mut frame = crate::guarded::guard({ blaze_own::cap::Vec::with_capacity(1024) }, alloc);
     fault_frame(&fault, &mut (&mut frame.get_mut().0, alloc)).expect("the frame fits the handler's room");
     let (item, took) = split(frame.as_slice()).expect("a frame").expect("a whole frame");
     assert_eq!(took, frame.as_slice().len());

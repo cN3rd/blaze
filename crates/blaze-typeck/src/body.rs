@@ -862,7 +862,7 @@ impl<'b> BodyView<'b> {
     /// struct literal's field values and base, an `asm!`'s operand expressions. Patterns,
     /// types and items are not expressions and are not pushed.
     pub(crate) fn children(&self, e: Expr, out: &mut blaze_own::cap::Vec<ExprId>, alloc: Alloc<'_>) -> Result<(), CheckError> {
-        with alloc = alloc {
+        {
             match e {
                 Expr::Missing
                 | Expr::Lit(_)

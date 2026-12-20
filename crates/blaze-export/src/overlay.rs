@@ -263,7 +263,7 @@ impl<'b> ManifestEntries<'b> {
         let state = Self { entries: CapVec::new() };
         let release: fn((Self, Alloc<'a>)) = Self::release;
         let mut guard = LinearGuard::new((state, alloc), release);
-        with alloc = alloc {
+        {
             guard.0.entries.try_reserve_exact(cap)
                 .map_err(|cause| OverlayCodecError::Allocation { what: "entries", cause })?;
         }
@@ -272,7 +272,7 @@ impl<'b> ManifestEntries<'b> {
 
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (state, alloc) = owned;
-        with alloc = alloc {
+        {
             state.entries.free();
         }
     }
@@ -378,7 +378,7 @@ impl<'a, 'b> OverlayManifest<'a, 'b> {
             if code_align.trailing_zeros() < u32::from(record.code_align()) {
                 return Err(OverlayCodecError::InvalidAlign { symbol, align: code_align });
             }
-            with alloc = alloc {
+            {
                 entries.0.entries.push(OverlayEntryRef {
                     symbol,
                     expected_abi_hash,
@@ -527,7 +527,7 @@ impl OverlayPlanBuffers {
         let state = Self { code_bytes: CapVec::new(), got_swaps: CapVec::new() };
         let release: fn((Self, Alloc<'a>)) = Self::release;
         let mut guard = LinearGuard::new((state, alloc), release);
-        with alloc = alloc {
+        {
             guard.0.code_bytes.try_reserve_exact(code_cap)
                 .map_err(|cause| OverlayApplyError::Allocation { what: "slab", cause })?;
             guard.0.got_swaps.try_reserve_exact(swaps_cap)
@@ -538,7 +538,7 @@ impl OverlayPlanBuffers {
 
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (state, alloc) = owned;
-        with alloc = alloc {
+        {
             state.code_bytes.free();
             state.got_swaps.free();
         }
@@ -767,7 +767,7 @@ pub fn plan_overlay_application<'a>(
     overlay_exec_base: u64,
     alloc: Alloc<'a>,
 ) -> Result<OverlayPlan<'a>, OverlayApplyError> {
-    with alloc = alloc { plan_overlay(manifest, slots, image_base_addr, overlay_exec_base) }
+    { plan_overlay(manifest, slots, image_base_addr, overlay_exec_base) }
 }
 
 fn plan_overlay<'a>(

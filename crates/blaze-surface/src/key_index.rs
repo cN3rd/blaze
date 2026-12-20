@@ -62,7 +62,7 @@ impl<'a> KeyIndex<'a> {
 
     pub fn entry(&mut self, entry: KeyEntry) {
         let (place, origin, index) = entry.place.to_record();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.rows.push(KeyRow {
                 key: entry.key.0,
                 parent: key_word(entry.parent),

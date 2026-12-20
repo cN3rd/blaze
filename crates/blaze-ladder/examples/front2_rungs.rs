@@ -466,7 +466,7 @@ mod tests {
         let mut lines = LinearGuard::new(cap::Vec::<String>::new(), |lines| lines.drop_with(alloc));
         let started = Instant::now();
         let counts = table(&names, Duration::from_secs(1), &mut rung, &mut |line| {
-            with alloc = alloc {
+            {
                 lines.push(line.to_string());
             }
             Ok(())

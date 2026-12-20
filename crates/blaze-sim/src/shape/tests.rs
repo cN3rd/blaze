@@ -22,7 +22,7 @@ mod edge_first {
     fn ordered_lists_and_swarms_refuse_invalid_bounds() {
         let alloc = crate::root_alloc();
         let tape = Tape::calm();
-        let list = with alloc = alloc {
+        let list = {
             let Some(list) = tape.vec_ordered(2..=2, "list", |_| 7u8, u8::cmp) else {
                 panic!("fixed length");
             };
@@ -32,7 +32,7 @@ mod edge_first {
         list.drop_with(alloc);
         assert!(matches_draw, "the ordered list must contain both draws");
         let empty = core::ops::RangeInclusive::new(2, 1);
-        with alloc = alloc {
+        {
             if let Some(list) = tape.vec_ordered(empty, "empty", |_| 7u8, u8::cmp) {
                 list.drop_with(alloc);
                 panic!("an empty range cannot produce a list");
@@ -227,7 +227,7 @@ mod edge_first {
                 0 => {
                     map.insert(key);
                     if !model.contains(&key) {
-                        with alloc = alloc {
+                        {
                             model.push(key);
                         }
                     }

@@ -116,7 +116,7 @@ impl<'a> Requirements<'a> {
             Ok(_) => return,
             Err(i) => lo + i,
         };
-        with alloc = self.closures.get().1 {
+        { let alloc = self.closures.get().1;
             self.closures.insert_shift(at, closure);
             self.needs.insert_shift(at, r);
         }
@@ -152,12 +152,12 @@ pub fn nested_inner_first<'a>(view: &tc::BodyView<'_>, alloc: Alloc<'a>) -> Cova
             || (matches!(x, tc::Expr::AsyncBlock { .. }) && FlowOf::AsyncBlock(e).is_nested(view))
         {
             let range = view.expr_ranges.get(e.ix()).copied().unwrap_or_default();
-            with alloc = alloc {
+            {
                 out.0.push((range.start, range.end, range.end.saturating_sub(range.start), e));
             }
         }
     }
-    with alloc = alloc {
+    {
         order_nested(&mut out.0);
         let mut flows = Covariant::new(Vec::with_capacity(out.0.len()), alloc);
         for &(_, _, _, e) in out.0.iter() {
@@ -678,7 +678,7 @@ pub fn classify_closure_env_use<'a>(
             }
             visited.0.clear();
             stack.0.clear();
-            with alloc = alloc {
+            {
                 stack.0.push(other_trait);
             }
             while let Some(t) = stack.0.pop() {
@@ -694,7 +694,7 @@ pub fn classify_closure_env_use<'a>(
                 if visited.0.len() >= 64 {
                     return ClosureEnvUse::Unknown;
                 }
-                with alloc = alloc {
+                {
                     visited.0.push(t);
                 }
                 let Some(def) = store.trait_defs.probe(t).loaded() else {
@@ -703,7 +703,7 @@ pub fn classify_closure_env_use<'a>(
                 for sc in def.supertraits.iter() {
                     if let tc::PClause::Trait { trait_: sup, args: sargs } = *sc {
                         if tys.list(sargs).ok().and_then(|l| l.first().copied()).is_some_and(|f| matches!(tys.node(f), Ok(tc::PNode::Param(0)))) {
-                            with alloc = alloc {
+                            {
                                 stack.0.push(sup);
                             }
                         }
@@ -746,7 +746,7 @@ pub fn classify_closure_env_use<'a>(
                                     }
                                     visited.0.clear();
                                     stack.0.clear();
-                                    with alloc = alloc {
+                                    {
                                         stack.0.push(tr);
                                     }
                                     while let Some(t) = stack.0.pop() {
@@ -763,7 +763,7 @@ pub fn classify_closure_env_use<'a>(
                                         if visited.0.len() >= 64 {
                                             return ClosureEnvUse::Unknown;
                                         }
-                                        with alloc = alloc {
+                                        {
                                             visited.0.push(t);
                                         }
                                         let Some(def) = store.trait_defs.probe(t).loaded() else {
@@ -772,7 +772,7 @@ pub fn classify_closure_env_use<'a>(
                                         for sc in def.supertraits.iter() {
                                             if let tc::PClause::Trait { trait_: sup, args: sargs } = *sc {
                                                 if store_tys.list(sargs).ok().and_then(|l| l.first().copied()).is_some_and(|f| matches!(store_tys.node(f), Ok(tc::PNode::Param(0)))) {
-                                                    with alloc = alloc {
+                                                    {
                                                         stack.0.push(sup);
                                                     }
                                                 }
@@ -892,7 +892,7 @@ pub(crate) fn apply_closure_env<'a>(
                             return false;
                         };
                         next_cap = next;
-                        with alloc = alloc {
+                        {
                             match usage {
                                 ClosureEnvUse::FnOnceOnly => promotions.0.push((idx, pos)),
                                 ClosureEnvUse::FnOrFnMut => forbidden.0.push(orig),
@@ -901,7 +901,7 @@ pub(crate) fn apply_closure_env<'a>(
                         }
                     }
                     tc::CaptureKind::ByValue => {
-                        with alloc = alloc {
+                        {
                             forbidden.0.push(orig);
                         }
                     }
@@ -919,7 +919,7 @@ pub(crate) fn apply_closure_env<'a>(
         let Some(entry) = externals.get_mut(idx) else { return false };
         entry.1 = External::Capture(pos);
     }
-    with alloc = forbid_env_escape.get().1 {
+    { let alloc = forbid_env_escape.get().1;
         forbid_env_escape.extend_from_slice(&forbidden.0);
     }
     true
@@ -946,7 +946,7 @@ pub fn prepare_closure_env<'a>(
         return;
     }
     let mut env_caps = guard(Vec::new(), alloc);
-    with alloc = alloc {
+    {
         for f in done.env_fields_by::<tc::Places>(closure) {
             if matches!(f.how, tc::CaptureKind::ByValue | tc::CaptureKind::ByMutRef) {
                 env_caps.0.push(f.how);
@@ -987,7 +987,7 @@ pub fn env_escapes_closure<'a>(
         return false;
     }
     let mut reached = guard(Vec::new(), alloc);
-    with alloc = alloc {
+    {
         reached.0.push(from);
         let mut i = 0usize;
         while let Some(&cur) = reached.0.as_slice().get(i) {
@@ -1218,13 +1218,13 @@ pub fn propagate_nested_requirement<'a>(
     let end = |o: Origin| externals.iter().find(|(x, _)| *x == o).map(|&(_, w)| w);
     let from_ext = end(from)?;
     let from_need = if let External::Late = from_ext {
-        with alloc = alloc { non_local_bound(externals, known, from, BoundDirection::Lower)? }
+        { non_local_bound(externals, known, from, BoundDirection::Lower)? }
     } else {
         owner_need_of(from_ext)?
     };
     let into_ext = end(into)?;
     let into_need = if let External::Late = into_ext {
-        with alloc = alloc { non_local_bound(externals, known, into, BoundDirection::Upper)? }
+        { non_local_bound(externals, known, into, BoundDirection::Upper)? }
     } else {
         owner_need_of(into_ext)?
     };
@@ -1250,7 +1250,7 @@ mod env_tests {
             (7, 11, 4, tc::ExprId(5)),
             (7, 8, 1, tc::ExprId(6)),
         ];
-        with alloc = Alloc::global() {
+        { let alloc = Alloc::global();
             order_nested(&mut rows);
         }
         assert_eq!(rows.map(|row| (row.3.0, row.0)), [(6, 6), (4, 3), (3, 3), (2, 1), (1, 1), (5, 0), (0, 0)]);
@@ -1338,7 +1338,7 @@ mod env_tests {
             (local, External::Env),
             (local, External::Param(3)),
         ];
-        with alloc = Alloc::global() {
+        { let alloc = Alloc::global();
             let cycle = [(b, late), (a, late), (a, b), (b, a), (b, late)];
             assert_eq!(non_local_bound(&ext, &cycle, late, BoundDirection::Upper), Some(Need::Capture(2)));
             assert_eq!(non_local_bound(&ext, &cycle, late, BoundDirection::Lower), None);
@@ -1362,7 +1362,7 @@ mod env_tests {
         let alloc = Alloc::global();
         let mut ext = guard(Vec::new(), alloc);
         let mut known = guard(Vec::new(), alloc);
-        with alloc = alloc {
+        {
             ext.0.push((Origin(0), External::Late));
             for i in 1..=500u32 {
                 ext.0.push((Origin(i), External::Param(i)));

@@ -48,7 +48,7 @@ fn layout(def: ComptimeTypeDef<'_>) -> (Layouts<TestHeap>, LayoutId) {
         ComptimeTypes::new(fields.t.view(), &|_| false),
         |t: ComptimeTypes<'_>| t.drop_with(alloc),
     );
-    let reg = with alloc = alloc {
+    let reg = {
         match types.intern(KEY, def, |id| {
             [(BYTE.ty, byte), (WORD.ty, word), (FLAG, flag)].into_iter()
                 .find_map(|(key, ty)| (key == id).then_some(ty))
@@ -143,7 +143,7 @@ fn only_complete_definitions_can_be_replayed() {
         ComptimeTypes::new(fields.t.view(), &|_| false),
         |t: ComptimeTypes<'_>| t.drop_with(alloc),
     );
-    with alloc = alloc {
+    {
         assert!(matches!(
             types.intern(KEY, structure(SynthRepr::U8), resolve),
             Err(Error::Synth(SynthTypeError::InvalidRepr { is_enum: false, .. }))
@@ -193,7 +193,7 @@ fn every_allocation_failure_releases_partial_variant_storage() {
             ComptimeTypes::new(fields.t.view(), &|_| false),
             |t: ComptimeTypes<'_>| t.drop_with(alloc),
         );
-        let result = with alloc = alloc {
+        let result = {
             types.intern(KEY, enumeration(SynthRepr::U16), |id| Some(if id == BYTE.ty { byte } else { word }))
         };
         if let Err(error) = &result {
@@ -214,7 +214,7 @@ fn checked_arena_key_and_air_key_name_the_same_definition() {
     let edition = BlazeEdition::LATEST;
     let fields = G::new();
     let mut types = guard(ComptimeTypes::new(fields.t.view(), &|_| false), alloc);
-    with alloc = alloc {
+    {
         let Ok(resolver) = ComptimeTypeResolver::with_builtins() else { panic!("resolver") };
         let mut resolver = guard(resolver, alloc);
         let Ok(source) = resolver.0.arena.register_source_struct(

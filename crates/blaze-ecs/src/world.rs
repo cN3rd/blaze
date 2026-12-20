@@ -170,7 +170,7 @@ impl ComponentRegisterOpts {
 fn schema_bridge<'b, T: ReflectComponent>(
     alloc: Alloc<'b>,
 ) -> Result<Value<Alloc<'b>>, AllocFailure> {
-    with alloc = alloc { T::schema() }
+    { T::schema() }
 }
 
 #[blaze::linear]
@@ -2087,7 +2087,7 @@ impl<'a> World<'a> {
                     .columns
                     .get_mut_at(d_col_idx)
                     .ok_or(EcsError::MissingComponent(cid))?;
-                let did_copy = with alloc = alloc {
+                let did_copy = {
                     s_col.col.copy_row_to(src_tid, src_row, cid, d_col.col.as_mut())?
                 };
                 if !did_copy {

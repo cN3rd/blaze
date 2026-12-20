@@ -1103,7 +1103,7 @@ fn implication_requires_fuel_even_for_identical_obligations() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
         let mut pool = SymPool::new();
         let fact = GuardedUb { guard: None, pred: UbPred::AlwaysUb };
         pool.remaining = 1;

@@ -149,7 +149,7 @@ impl<'a> Decoder<'a> {
         let overhead = u64::from(ENTRY_OVERHEAD);
         let budget = limit.saturating_sub(overhead);
         self.name.vec_mut().clear();
-        with alloc = self.name.alloc() {
+        { let alloc = self.name.alloc();
             let name_len = if index == 0 {
                 read_string(block, at, self.name.vec_mut(), budget)?
             } else {

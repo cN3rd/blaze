@@ -455,11 +455,11 @@ mod tests {
         // A stride of two visits only the empty first row.
         let bytes = alloc::vec![b'x'; 2 * fsst::SAMPLE];
         let rows: [&[u8]; 2] = [b"", &bytes];
-        let (table, estimate) = with alloc = global() { fsst_estimate(&rows) }.unwrap();
+        let (table, estimate) = { let alloc = global(); fsst_estimate(&rows) }.unwrap();
         assert!(table.is_empty());
         assert!(estimate >= 2 * bytes.len());
         let mut out = buffer();
-        let choice = with alloc = global() { super::encode_strs(&rows, super::StrPolicy::RECORD, &mut *out) }.unwrap();
+        let choice = { let alloc = global(); super::encode_strs(&rows, super::StrPolicy::RECORD, &mut *out) }.unwrap();
         assert_eq!(choice.scheme, super::StrScheme::Plain);
     }
 
@@ -467,7 +467,7 @@ mod tests {
     fn a_single_large_string_cannot_extend_the_sample() {
         let mut bytes = alloc::vec![b'a'; 2 * fsst::SAMPLE];
         let estimate = |s: &[u8]| {
-            with alloc = global() { fsst_estimate(&[s]) }.expect("a bounded sample").1
+            ({ let alloc = global(); fsst_estimate(&[s]) }).expect("a bounded sample").1
         };
         let size = estimate(&bytes);
         bytes[fsst::SAMPLE..].fill(b'z');
@@ -478,7 +478,7 @@ mod tests {
     fn a_dictionary_with_no_strings_refuses_its_codes() {
         let mut data = buffer();
         let mut rows = buffer();
-        with alloc = global() {
+        { let alloc = global();
             write_fsst(&[], &fsst::Table::empty(), &mut *data).expect("empty strings");
             encode_ints(&[0], IntPolicy::CONSTANT, &mut *rows).expect("one code");
         };

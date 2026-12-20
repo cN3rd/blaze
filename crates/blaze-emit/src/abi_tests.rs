@@ -170,7 +170,7 @@ fn a_byval_call_passes_a_copy() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut value = crate::guard_scratch(Vec::new(), alloc);
         let mut before = crate::guard_scratch(Vec::new(), alloc);
-        with alloc = alloc {
+        {
             for i in 1..=u64::from(size) / 8 {
                 value.0.push(i);
                 before.0.push(i);

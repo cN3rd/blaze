@@ -1084,7 +1084,7 @@ pub trait DualObjectStore<'a> {
         entries: &[B3TreeBuildEntry<'_>],
         alloc: Alloc<'a>,
     ) -> Result<DualId, GitError> {
-        with alloc = alloc {
+        {
             let mut buf = Scratch::new();
             let id = encode_b3_tree_into_planted(entries, &mut buf, NoPlant)?;
             if !already_stored(self, id)? {
@@ -1101,7 +1101,7 @@ pub trait DualObjectStore<'a> {
         alloc: Alloc<'a>,
         plant: P,
     ) -> Result<DualId, GitError> {
-        with alloc = alloc {
+        {
             let mut buf = Scratch::new();
             let id = encode_b3_tree_into_planted(entries, &mut buf, plant)?;
             if !already_stored(self, id)? {
@@ -1117,7 +1117,7 @@ pub trait DualObjectStore<'a> {
         commit: &B3CommitInput<'_>,
         alloc: Alloc<'a>,
     ) -> Result<DualId, GitError> {
-        with alloc = alloc {
+        {
             let mut buf = Scratch::new();
             let id = encode_b3_commit(commit, &mut buf)?;
             if !already_stored(self, id)? {
@@ -1134,7 +1134,7 @@ pub trait DualObjectStore<'a> {
         alloc: Alloc<'a>,
         plant: P,
     ) -> Result<DualId, GitError> {
-        with alloc = alloc {
+        {
             let mut buf = Scratch::new();
             let id = encode_b3_commit_planted(commit, &mut buf, plant)?;
             if !already_stored(self, id)? {
@@ -1146,7 +1146,7 @@ pub trait DualObjectStore<'a> {
 
     /// Encodes and stores a canonical `B3Tag`.
     fn write_tag(&mut self, tag: &B3TagInput<'_>, alloc: Alloc<'a>) -> Result<DualId, GitError> {
-        with alloc = alloc {
+        {
             let mut buf = Scratch::new();
             let id = encode_b3_tag(tag, &mut buf)?;
             if !already_stored(self, id)? {
@@ -1292,7 +1292,7 @@ impl<'a> SimDualStore<'a> {
             sha1_index: guard(Map::with_hasher(BuildKeyHasher::default()), alloc),
         };
         // Seed canonical empty tree so empty roots always resolve cleanly.
-        with alloc = alloc {
+        {
             let id = empty_tree_dual();
             let body = Scratch::from_slice_in(&[0u8; B3_TREE_HEADER_LEN], alloc);
             store.by_b3.0.insert(id.b3, StoredDual { sha1: id.sha1, kind: ObjectKind::Tree, body });
@@ -1362,7 +1362,7 @@ impl<'a> DualObjectStore<'a> for SimDualStore<'a> {
         if self.sha1_index.0.contains_key(&id.sha1) {
             return Err(mismatch);
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             let mut copy = Scratch::with_capacity(canonical_body.len());
             copy.extend_from_slice(canonical_body);
             self.by_b3.0.insert(id.b3, StoredDual { sha1: id.sha1, kind, body: copy });

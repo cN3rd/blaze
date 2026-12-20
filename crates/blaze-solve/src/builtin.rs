@@ -264,7 +264,7 @@ fn elaborate_supertraits<T: Tys, F: Facts>(
         Set::new(SetOpts { hasher: FixedState, alloc: cx.alloc, capacity: None });
     seen.insert((def, args));
     let base = out.len();
-    with alloc = cx.alloc { out.push((def, args)) };
+    { let alloc = cx.alloc; out.push((def, args)) };
     let mut i = base;
     while let Some(&(d, a)) = out.get(i) {
         i += 1;
@@ -288,7 +288,7 @@ fn elaborate_supertraits<T: Tys, F: Facts>(
                 if out.len() - base >= MAX_ELABORATED {
                     return Err(Stop::Error(SolveError::Limit(Limit::Table)));
                 }
-                with alloc = cx.alloc { out.push((trait_, sa)) };
+                { let alloc = cx.alloc; out.push((trait_, sa)) };
             }
         }
     }
@@ -350,9 +350,9 @@ pub(crate) fn object_args_start<T: Tys>(tys: &T, query: List, witness: List, sta
 /// `[self_ty, rest..]`.
 fn with_self<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, self_ty: Ty, rest: List) -> Result<List, Stop> {
     let mut v = guard(CapVec::new(), cx.alloc);
-    with alloc = cx.alloc { v.0.push(self_ty) };
+    { let alloc = cx.alloc; v.0.push(self_ty) };
     for i in 0..rest.len {
-        with alloc = cx.alloc { v.0.push(cx.arg(rest, i)) };
+        { let alloc = cx.alloc; v.0.push(cx.arg(rest, i)) };
     }
     cx.mk_list(&v.0)
 }
@@ -1022,7 +1022,7 @@ impl<'a, K: Eq + core::hash::Hash, T> ProbeBuckets<'a, K, T> {
     fn push(&mut self, key: K, value: T) {
         let alloc = *self.table.allocator();
         let bucket = self.table.entry(key).or_insert_with(CapVec::new);
-        with alloc = alloc { bucket.push(value) };
+        { bucket.push(value) };
     }
 
     fn get(&self, key: &K) -> Option<&[T]> {
@@ -1237,18 +1237,18 @@ fn step_copy_clone<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> 
                 let p = trait_pred(cx, clone, &[cand.a])?;
                 cx.add(GoalSource::ImplWhereBound, p)?;
             }
-            with alloc = cx.alloc { adt_fields(cx, def, args, &mut tys.0) }?;
+            ({ let alloc = cx.alloc; adt_fields(cx, def, args, &mut tys.0) })?;
         }
         // An async coroutine is immovable: never `Copy` or `Clone`.
         TyKind::Coroutine(..) => return Ok(Step::No),
         TyKind::Tuple(l) | TyKind::Record(_, _, l) | TyKind::Union(l) => {
-            with alloc = cx.alloc { tys.0.extend_from_slice(cx.list_small(l)?.as_slice()) }
+            { let alloc = cx.alloc; tys.0.extend_from_slice(cx.list_small(l)?.as_slice()) }
         }
         // A pattern type is `Copy`/`Clone` as its base (core's `niche_types` derives both over
         // one; no impl in core).
-        TyKind::Pat(base, _) => with alloc = cx.alloc { tys.0.push(base) },
+        TyKind::Pat(base, _) => { let alloc = cx.alloc; tys.0.push(base) },
         // impl Copy/Clone for Closure where its tupled upvars: Copy/Clone.
-        TyKind::Closure(def, args) => with alloc = cx.alloc { tys.0.push(closure_upvars(cx, def, args)?) },
+        TyKind::Closure(def, args) => { let alloc = cx.alloc; tys.0.push(closure_upvars(cx, def, args)?) },
         TyKind::Infer(Var { kind: VarKind::Ty, .. }) => return Ok(Step::Done(Certainty::Ambiguous)),
         TyKind::Infer(Var { kind: VarKind::Region | VarKind::Const, .. })
         | TyKind::Bound(..)
@@ -1328,7 +1328,7 @@ fn step_auto_pub_structural<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &
         cx.add(GoalSource::ImplWhereBound, p)?;
     }
     let mut tys = guard(CapVec::new(), cx.alloc);
-    with alloc = cx.alloc { adt_fields(cx, def, args, &mut tys.0) }?;
+    ({ let alloc = cx.alloc; adt_fields(cx, def, args, &mut tys.0) })?;
     if lang == Lang::PartialEq {
         for &ft in tys.0.iter() {
             let p = trait_pred(cx, cand.d, &[ft, ft])?;
@@ -1702,7 +1702,7 @@ fn step_object<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Resu
     // `<projection's term>: B`, which the object type's well-formedness needs anyway; blaze-cert
     // check.rs replays this list as it is.
     for &p in td.supertraits {
-        with alloc = cx.alloc { reqs.0.push(cx.import_pred(td.portable, p, assumption)?) };
+        { let alloc = cx.alloc; reqs.0.push(cx.import_pred(td.portable, p, assumption)?) };
     }
     for at in td.assoc {
         // Deviation (module doc): no `generics_require_sized_self`; GATs are skipped.
@@ -1710,7 +1710,7 @@ fn step_object<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Resu
             continue;
         }
         for &p in assoc_bounds(td.item_bounds, at)? {
-            with alloc = cx.alloc { reqs.0.push(cx.import_pred(td.portable, p, assumption)?) };
+            { let alloc = cx.alloc; reqs.0.push(cx.import_pred(td.portable, p, assumption)?) };
         }
     }
     let projs = projection_index(cx, bounds);
@@ -1858,7 +1858,7 @@ pub(crate) fn replace_projections<T: Tys, F: Facts>(
             return Err(SolveError::Malformed(crate::error::bad_pred()));
         }
         let shifted = fold::land(tys, scratch, term, depth)?;
-        with alloc = alloc { found.push((x, args)) };
+        { found.push((x, args)) };
         Ok(Some(shifted))
     })?)
 }
@@ -1932,9 +1932,9 @@ fn step_upcast<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) -> Resu
                     }
                     let mut pairs = guard(CapVec::new(), cx.alloc);
                     for x in 0..al.len {
-                        with alloc = cx.alloc { pairs.0.push((cx.arg(al, x), cx.arg(bl, x))) };
+                        { let alloc = cx.alloc; pairs.0.push((cx.arg(al, x), cx.arg(bl, x))) };
                     }
-                    with alloc = cx.alloc { pairs.0.push((at, bt)) };
+                    { let alloc = cx.alloc; pairs.0.push((at, bt)) };
                     if may_unify(cx, &pairs.0)? {
                         if matching.is_some() {
                             return Ok(Step::Done(Certainty::Ambiguous));
@@ -1996,8 +1996,8 @@ fn step_struct_unsize<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &Cand) 
         return Ok(Step::No);
     }
     let n = crate::index(adt.generics);
-    let mut in_tail = guard(with alloc = cx.alloc { CapVec::from_elem(false, n) }, cx.alloc);
-    let mut elsewhere = guard(with alloc = cx.alloc { CapVec::from_elem(false, n) }, cx.alloc);
+    let mut in_tail = guard({ let alloc = cx.alloc; CapVec::from_elem(false, n) }, cx.alloc);
+    let mut elsewhere = guard({ let alloc = cx.alloc; CapVec::from_elem(false, n) }, cx.alloc);
     portable_params(adt.portable, &[tail], &mut in_tail.0, cx.scratch)?;
     let Some((&last, before)) = adt.fields.split_last() else { return Err(malformed()) };
     if last != tail {
@@ -2038,7 +2038,7 @@ fn portable_params(p: Portable<'_>, roots: &[Ty], out: &mut [bool], scratch: &mu
         if let TyKind::Param(x) | TyKind::ConstParam(x) = k { Some(x) } else { None }
     };
     let (alloc, _, work) = scratch.params_buffers();
-    with alloc = alloc { params_reached(p, roots, any, out, work) }.map_err(Stop::Error)
+    ({ params_reached(p, roots, any, out, work) }).map_err(Stop::Error)
 }
 
 /// Marks in `out` every parameter `which` picks among the nodes of `p` the `roots` reach, and
@@ -2222,7 +2222,7 @@ goal <?f0 as Pointee>::Metadata == () => yes
         };
         let alloc = blaze_own::testing::heap().alloc();
         let mut decls = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        with alloc = alloc {
+        {
             decls.0.reserve(file.decls.len());
             for (line, decl) in &file.decls {
                 decls.0.push((*line, decl));

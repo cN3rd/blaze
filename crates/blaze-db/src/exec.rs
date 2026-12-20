@@ -105,7 +105,7 @@ impl<A: Allocator> Row<A> {
 
     pub(crate) fn try_push(&mut self, value: Value<A>) -> Result<(), DbError> {
         let owner = Erased::new(&self.alloc);
-        with (alloc = owner.handle()) { self.values.try_push(value)?; }
+        { let alloc = owner.handle(); self.values.try_push(value)?; }
         Ok(())
     }
 
@@ -228,7 +228,7 @@ impl<A: Allocator + Copy> RowScope<A> {
             offset,
         };
         let owner = Erased::new(&self.alloc);
-        with (alloc = owner.handle()) {
+        { let alloc = owner.handle();
             slot.col_names.try_reserve_exact(table.columns.len())?;
             for c in table.columns.as_slice() {
                 slot.col_names.try_push(String::try_from_str_in(c.name.as_str(), self.alloc)?)?;
@@ -367,7 +367,7 @@ pub(crate) fn execute_statement<D: BlockDriver, A: Allocator + Copy, B: Allocato
     let owner = Erased::new(provider);
     let reads_before = pager.stats().disk_reads;
 
-    let mut result = with alloc = owner.handle() {
+    let mut result = { let alloc = owner.handle();
         match checked.statement() {
             Statement::Select(select) => {
                 exec_select(pager, catalog, select, checked.description(), params, provider)?
@@ -1402,7 +1402,7 @@ fn check_unique_indexes<D: BlockDriver, A: Allocator + Copy>(
         let prefix = encode_sort_key(val.as_value_ref())?;
         let duplicate = with_unique_entry(
             pager, ix.root_pba, prefix.as_slice(),
-            |pager, existing_key, payload| with alloc = alloc {
+            |pager, existing_key, payload| {
                 let (_, table) = catalog.find_table(table_name).ok_or(DbError::TableNotFound)?;
                 let (pk, _) = fetch_index_row(
                     pager, table, ix, existing_key, payload, &mut None, provider,
@@ -1492,7 +1492,7 @@ pub fn backfill_index<D: BlockDriver, A: Allocator + Copy>(
 ) -> Result<(), DbError> {
     pager.require_active()?;
     let owner = Erased::new(pager.allocator());
-    let result = with alloc = owner.handle() { backfill_active(pager, catalog, index_idx) };
+    let result = { let alloc = owner.handle(); backfill_active(pager, catalog, index_idx) };
     if let Err(err) = result {
         pager.mark_rollback_only(err);
     }
@@ -1888,7 +1888,7 @@ fn eval_expr<A: Allocator + Copy, B: Allocator>(
         ExprKind::Blob(hex) => {
             let provider = alloc;
             let owner = Erased::new(provider);
-            with alloc = owner.handle() { Ok(Value::Blob(decode_hex_blob(hex, provider)?)) }
+            { let alloc = owner.handle(); Ok(Value::Blob(decode_hex_blob(hex, provider)?)) }
         }
         ExprKind::Column { table, column } => {
             let idx = scope.resolve_column(table.map(|t| t.text), column.text)?;
@@ -2068,7 +2068,7 @@ fn eval_group_expr<A: Allocator + Copy, B: Allocator>(
             if func.aggregate {
                 let provider = alloc;
                 let owner = Erased::new(provider);
-                return with alloc = owner.handle() {
+                return { let alloc = owner.handle();
                     eval_aggregate(func.name, args, scope, rows, group_indices, params, provider)
                 };
             }
@@ -2811,7 +2811,7 @@ fn result_set<A: Allocator + Copy, B: Allocator>(
     };
     if let Returns::Rows(cols) = &desc.returns {
         let owner = Erased::new(alloc);
-        with (alloc = owner.handle()) {
+        { let alloc = owner.handle();
             result.columns.try_reserve_exact(cols.len())?;
             for c in cols.iter() {
                 result.columns.try_push(String::try_from_str_in(c.name, result.alloc)?)?;
@@ -2885,7 +2885,7 @@ fn concat_rows<A: Allocator + Copy>(
     let width = left.len().checked_add(right.len()).ok_or(DbError::IntegerOverflow)?;
     let mut out = Row::new(alloc);
     let owner = Erased::new(alloc);
-    with (alloc = owner.handle()) { out.values.try_reserve_exact(width)?; }
+    { let alloc = owner.handle(); out.values.try_reserve_exact(width)?; }
     for v in left {
         out.try_push(Value::from_value_ref(v.as_value_ref(), alloc)?)?;
     }
@@ -2903,7 +2903,7 @@ fn pad_null_row<A: Allocator + Copy>(
     let width = left.len().checked_add(nulls).ok_or(DbError::IntegerOverflow)?;
     let mut out = Row::new(alloc);
     let owner = Erased::new(alloc);
-    with (alloc = owner.handle()) { out.values.try_reserve_exact(width)?; }
+    { let alloc = owner.handle(); out.values.try_reserve_exact(width)?; }
     for v in left {
         out.try_push(Value::from_value_ref(v.as_value_ref(), alloc)?)?;
     }

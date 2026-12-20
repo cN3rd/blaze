@@ -253,7 +253,7 @@ pub(crate) fn parse_pattern_internal<A: Allocator + Copy>(
     }
 
     let scratch = Erased::new(&storage);
-    with alloc = scratch.handle() { parse_with_stacks(pattern, limits, options, storage, plant) }
+    { let alloc = scratch.handle(); parse_with_stacks(pattern, limits, options, storage, plant) }
 }
 
 fn parse_with_stacks<A: Allocator + Copy>(

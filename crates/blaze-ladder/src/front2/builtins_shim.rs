@@ -189,7 +189,7 @@ pub fn find<'n, S: NamesSource<'n>>(names: S, roots: &[usize], alloc: Alloc<'_>)
         }
         let Some(name) = names.name_of(key) else { return };
         if let Some(r) = SoftFloat::ALL.into_iter().find(|r| r.symbol() == name) {
-            with alloc = alloc { named.0.push((r, key)) };
+            { named.0.push((r, key)) };
         }
     });
     if !read {
@@ -270,7 +270,7 @@ impl Bound {
         for r in SoftFloat::ALL {
             let Found::Key(item) = found.found(r) else { continue };
             let at = bound.text.len();
-            with alloc = alloc {
+            {
                 encode_instance_into(item, List::EMPTY, ground.view(), &mut bound.text)?;
             }
             let (Ok(start), Ok(len)) = (u32::try_from(at), u32::try_from(bound.text.len() - at)) else {
@@ -487,7 +487,7 @@ mod tests {
         let ground = PortableTys::new_in(alloc);
         let bound = crate::must_ok(Bound::new(Builtins::of_keys(keys), &ground, alloc), "24 plain fns name their instances");
         let mut funcs = super::Covariant::new(super::CapVec::new(), alloc);
-        let routines = crate::must_ok(with alloc = alloc { bound.bind(&mut funcs) }, "24 places fit");
+        let routines = crate::must_ok({ bound.bind(&mut funcs) }, "24 places fit");
         assert_eq!(funcs.len(), COUNT, "one function reference per routine");
         let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
         let mut declared = super::Covariant::new(super::CapVec::new(), alloc);

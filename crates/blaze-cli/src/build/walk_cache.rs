@@ -158,20 +158,20 @@ pub(super) fn flush_worker_typed_batches<'a, D: blaze_core::Driver>(
         return Ok(());
     }
     let alloc = heap.alloc();
-    let mut seen_puts = with alloc = alloc {
+    let mut seen_puts = {
         crate::guarded::guard(Set::with_capacity(batches.len().saturating_mul(8)), alloc)
     };
     for batch in batches.drain(..) {
-        with alloc = heap.alloc() { dep_typed_program.extend_from_slice(batch.hit_program.as_slice()); }
-        with alloc = heap.alloc() { dep_typed_toolchain.extend_from_slice(batch.hit_toolchain.as_slice()); }
+        { let alloc = heap.alloc(); dep_typed_program.extend_from_slice(batch.hit_program.as_slice()); }
+        { let alloc = heap.alloc(); dep_typed_toolchain.extend_from_slice(batch.hit_toolchain.as_slice()); }
         for put in batch.puts {
             let cas_key = blaze_cas::Key(put.key.0);
-            let first_put = with alloc = alloc { seen_puts.0.insert(put.key.0.0) };
+            let first_put = { seen_puts.0.insert(put.key.0.0) };
             if !first_put {
                 match put.class {
-                    blaze_ladder::code_records::CodeClass::Program => with alloc = heap.alloc() { dep_typed_program.push(cas_key) },
+                    blaze_ladder::code_records::CodeClass::Program => { let alloc = heap.alloc(); dep_typed_program.push(cas_key) },
                     blaze_ladder::code_records::CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => {
-                        with alloc = heap.alloc() { dep_typed_toolchain.push(cas_key); }
+                        { let alloc = heap.alloc(); dep_typed_toolchain.push(cas_key); }
                     }
                     blaze_ladder::code_records::CodeClass::Toolchain => {}
                 }
@@ -180,9 +180,9 @@ pub(super) fn flush_worker_typed_batches<'a, D: blaze_core::Driver>(
             let wrote = crate::engine_body_record::put_dep_typed_if_absent(lent, put.key, put.class, &put.bytes)
                 .map_err(|why| box_err(ExportCliError::KeepStore { class: "dep/toolchain typed body", why }, heap))?;
             match put.class {
-                blaze_ladder::code_records::CodeClass::Program => with alloc = heap.alloc() { dep_typed_program.push(cas_key) },
+                blaze_ladder::code_records::CodeClass::Program => { let alloc = heap.alloc(); dep_typed_program.push(cas_key) },
                 blaze_ladder::code_records::CodeClass::Toolchain if wrote || crate::store::TRUSTED_BUILDER => {
-                    with alloc = heap.alloc() { dep_typed_toolchain.push(cas_key); }
+                    { let alloc = heap.alloc(); dep_typed_toolchain.push(cas_key); }
                 }
                 blaze_ladder::code_records::CodeClass::Toolchain => {}
             }
@@ -241,9 +241,9 @@ pub(super) fn flush_dep_body_ir_puts<'a, D: blaze_core::Driver>(
             true
         };
         match put.class {
-            blaze_ladder::code_records::CodeClass::Program => with alloc = heap.alloc() { dep_typed_program.push(put.key) },
+            blaze_ladder::code_records::CodeClass::Program => { let alloc = heap.alloc(); dep_typed_program.push(put.key) },
             blaze_ladder::code_records::CodeClass::Toolchain if wrote || crate::store::TRUSTED_BUILDER => {
-                with alloc = heap.alloc() { dep_typed_toolchain.push(put.key); }
+                { let alloc = heap.alloc(); dep_typed_toolchain.push(put.key); }
             }
             blaze_ladder::code_records::CodeClass::Toolchain => {}
         }
@@ -835,8 +835,8 @@ fn load_one_walk_edge_cache<'a, D: blaze_core::Driver>(
             heap,
         )
     })?;
-    with alloc = heap.alloc() { dep_typed_program.push(ptr_key); }
-    with alloc = heap.alloc() { dep_typed_program.push(rec_key); }
+    { let alloc = heap.alloc(); dep_typed_program.push(ptr_key); }
+    { let alloc = heap.alloc(); dep_typed_program.push(rec_key); }
     Ok(Some(decoded))
 }
 
@@ -880,8 +880,8 @@ fn save_one_walk_edge_cache<D: blaze_core::Driver>(
         lent.point(tag, &ptr_key, &rec_key)
             .map_err(|why| box_err(ExportCliError::KeepStore { class: "walk edge cache point", why }, heap))?;
     }
-    with alloc = heap.alloc() { dep_typed_program.push(ptr_key); }
-    with alloc = heap.alloc() { dep_typed_program.push(rec_key); }
+    { let alloc = heap.alloc(); dep_typed_program.push(ptr_key); }
+    { let alloc = heap.alloc(); dep_typed_program.push(rec_key); }
     Ok(())
 }
 
@@ -927,7 +927,7 @@ impl<'a> WalkEdgeRecorder<'a> {
                     None => (WalkEdgeCache::new_in(alloc), false),
                 }
             };
-        let closed_unders = with alloc = alloc {
+        let closed_unders = {
             let mut closed_unders = crate::guarded::guard(Set::with_capacity(verified.closed.len()), alloc);
             for &(_, under) in verified.closed.iter() {
                 closed_unders.0.insert(under);
@@ -978,7 +978,7 @@ impl<'a> WalkEdgeRecorder<'a> {
         })?;
         let is_closed = match newly_closed {
             Some(true) => {
-                with alloc = self.closed_unders.1 { self.closed_unders.0.insert(under.0.0); }
+                { let alloc = self.closed_unders.1; self.closed_unders.0.insert(under.0.0); }
                 true
             }
             Some(false) => false,
@@ -986,7 +986,7 @@ impl<'a> WalkEdgeRecorder<'a> {
                 if (was_edge_hit && self.prev_closed_only) || self.closed_unders.0.contains(&under.0.0) {
                     true
                 } else if walk.kind(row) != RowKind::Instance && is_zero_read_row_closed(walk, row, ids) {
-                    with alloc = self.closed_unders.1 { self.closed_unders.0.insert(under.0.0); }
+                    { let alloc = self.closed_unders.1; self.closed_unders.0.insert(under.0.0); }
                     true
                 } else {
                     false
@@ -1364,7 +1364,7 @@ pub(super) fn step_row_serial_with_edges<'a, D: blaze_core::Driver>(
         );
         match verified {
             Ok(Some(handoff)) => {
-                with alloc = made_buf.get().1 {
+                { let alloc = made_buf.get().1;
                     made_buf.extend_from_slice(&handoff.entry);
                 }
                 captured_lir = handoff.lir.map(|lir| {

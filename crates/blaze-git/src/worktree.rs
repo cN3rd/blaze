@@ -239,7 +239,7 @@ pub fn is_ancestor<'a>(
     if ancestor == descendant {
         return Ok(true);
     }
-    with alloc = alloc {
+    {
         let bases = find_merge_bases_in(store, graph, ancestor, descendant, limits)?;
         Ok(bases.len() == 1 && bases.first() == Some(&ancestor))
     }
@@ -283,7 +283,7 @@ pub fn commit_tree_oid<'a>(
     commit_oid: Oid,
     alloc: Alloc<'a>,
 ) -> Result<Oid, GitError> {
-    with alloc = alloc { commit_tree(store, None, commit_oid) }
+    { commit_tree(store, None, commit_oid) }
 }
 
 /// Evaluate whether `record` should be fast-forwarded, 3-way auto-merged from `track_branch`,
@@ -442,7 +442,7 @@ where
         subtrees_skipped: 0,
     };
     let mut plan = Projection { output, remaining: crate::slab::MAX_OBJECT_BYTES };
-    with alloc = alloc {
+    ({
         diff_trees_for_fs(
             store,
             Some(base_tree),
@@ -453,7 +453,7 @@ where
             opts,
             &mut plan,
         )
-    }?;
+    })?;
     Ok(plan.output)
 }
 

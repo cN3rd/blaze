@@ -379,7 +379,7 @@ impl<'id> Slots<'id> {
         }
         let body = Body(next);
         let raw = *alloc.alloc();
-        with alloc = raw {
+        { let alloc = raw;
             self.bodies.try_push(Placed { slot, tier, code, life: Life::Bound, on_stack: false })
                 .map_err(|refused| Error::Config {
                     what: match refused.why {
@@ -419,7 +419,7 @@ impl<'id> Slots<'id> {
             // At most one retirement per publication, bounded by most_bodies (u32).
             let epoch = self.epoch + 1;
             self.epoch = epoch;
-            with alloc = raw {
+            { let alloc = raw;
                 self.retire(epoch, old);
             }
             out.push(Write::Epoch { epoch });
@@ -487,7 +487,7 @@ impl<'id> Slots<'id> {
             return Err(Error::BehindFree { thread, epoch, freed: self.freed_through });
         }
         let raw = *alloc.alloc();
-        with alloc = raw {
+        { let alloc = raw;
             self.threads.insert(thread);
             for batch in self.batches.iter_mut().rev() {
                 if batch.stamp <= epoch {
@@ -575,7 +575,7 @@ impl<'id> Slots<'id> {
                 placed.life = Life::Freed;
                 out.push(Write::Free { body });
             } else {
-                with alloc = *alloc.alloc() {
+                { let alloc = *alloc.alloc();
                     if let Some([dst, .., src]) = self.batches.get_mut(kept..=at) {
                         blaze_own::swap_linear(dst, src);
                     }

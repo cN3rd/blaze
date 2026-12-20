@@ -386,7 +386,7 @@ pub fn parse_help_doc_in<'a>(
     raw_lines: &[&str],
     alloc: Alloc<'a>,
 ) -> Option<HelpDoc<'a>> {
-    with alloc = alloc { parse_help_doc(cmd_source, raw_lines) }
+    { parse_help_doc(cmd_source, raw_lines) }
 }
 
 fn last_mut<T>(#[blaze::consumes] items: &mut Vec<T>) -> Option<&mut T> {
@@ -710,7 +710,7 @@ pub fn curated_examples_for_in(command: &str, alloc: Alloc<'_>) -> Vec<HelpExamp
 /// Promote single-quoted CLI invocations like `'git help -a'` in footer notes into Markdown
 /// inline `` `code` `` spans so they render as clickable chips.
 pub fn promote_single_quoted_commands_in(text: &str, root_cmd: &str, alloc: Alloc<'_>) -> String {
-    with alloc = alloc {
+    {
         let root = root_cmd.split_whitespace().next().unwrap_or(root_cmd);
         // Replacing single quotes with backticks preserves the byte length.
         let mut out = String::with_capacity(text.len().min(4096));
@@ -923,14 +923,14 @@ mod tests {
     #[test]
     fn curated_examples_returns_entries_for_known_and_empty_for_unknown() {
         let alloc = blaze_own::testing::heap().alloc();
-        let git_ex = with alloc = alloc { curated_examples_for_in("git") };
+        let git_ex = { curated_examples_for_in("git") };
         assert!(git_ex.len() >= 4);
         assert_eq!(git_ex[0].cmd.as_str(), "git status");
 
-        let sub_ex = with alloc = alloc { curated_examples_for_in("git switch") };
+        let sub_ex = { curated_examples_for_in("git switch") };
         assert_eq!(sub_ex.len(), 3);
 
-        let unknown = with alloc = alloc { curated_examples_for_in("nonexistent-cli-xyz") };
+        let unknown = { curated_examples_for_in("nonexistent-cli-xyz") };
         assert!(unknown.is_empty());
         unknown.drop_with_alloc_elems(alloc);
         sub_ex.drop_with_alloc_elems(alloc);

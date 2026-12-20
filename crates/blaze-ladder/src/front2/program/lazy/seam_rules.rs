@@ -775,7 +775,7 @@ impl<'n> Anchor<'n> {
                     continue;
                 }
                 metas.clear();
-                with alloc = alloc { metas.push((at + 2, close, Some(at))); }
+                { metas.push((at + 2, close, Some(at))); }
                 while let Some((m_start, m_end, direct_hash)) = metas.pop() {
                     if m_start >= m_end {
                         continue;
@@ -823,7 +823,7 @@ impl<'n> Anchor<'n> {
                             while item_start < group {
                                 let item_end = comma(item_start, group)?;
                                 if item_end > item_start {
-                                    with alloc = alloc { metas.push((item_start, item_end, None)); }
+                                    { metas.push((item_start, item_end, None)); }
                                 }
                                 item_start = item_end + 1;
                             }
@@ -832,7 +832,7 @@ impl<'n> Anchor<'n> {
                             }
                         }
                         "unsafe" => {
-                            with alloc = alloc { metas.push((p_end + 1, group, direct_hash)); }
+                            { metas.push((p_end + 1, group, direct_hash)); }
                         }
                         _ => {}
                     }
@@ -922,7 +922,7 @@ impl<'n> Anchor<'n> {
                         Err(_) => {
                             let (parent, chain) =
                                 local_position::copied_declaration(names, krate, anchor, call, alloc)?;
-                            with alloc = alloc { copied.push(chain); }
+                            { copied.push(chain); }
                             anchor = parent;
                             continue;
                         }

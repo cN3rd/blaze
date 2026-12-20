@@ -133,7 +133,7 @@ fn propagate_inner<A: Allocator + Copy>(
             let edges = into.edges_into(b);
             for (k, param) in (params.start..params.end).enumerate() {
                 *param_index.get_mut(param).ok_or_else(invalid)? = to_u32(meets.len());
-                with alloc = wave_alloc { meets.push(ParamMeet {
+                { let alloc = wave_alloc; meets.push(ParamMeet {
                     block: to_u32(b),
                     matched: 0,
                     first: NONE,
@@ -147,7 +147,7 @@ fn propagate_inner<A: Allocator + Copy>(
                     if arg != p {
                         let count = use_counts.get_mut(to_idx(arg).saturating_add(1)).ok_or_else(invalid)?;
                         *count = count.checked_add(1).ok_or_else(invalid)?;
-                        with alloc = wave_alloc { raw_edges.push((arg, p)) };
+                        { let alloc = wave_alloc; raw_edges.push((arg, p)) };
                     }
                 }
                 queue.push(p, &mut in_work);
@@ -155,7 +155,7 @@ fn propagate_inner<A: Allocator + Copy>(
         }
         for inst in params.end..view.block(block).end {
             if view.op(inst) == Op::CallIndirect {
-                with alloc = wave_alloc { call_indirects.push(to_u32(inst)) };
+                { let alloc = wave_alloc; call_indirects.push(to_u32(inst)) };
                 continue;
             }
             let Some((n, deps, seed)) = foldable_deps(&view, inst) else {
@@ -165,7 +165,7 @@ fn propagate_inner<A: Allocator + Copy>(
             for &d in deps.iter().take(usize::from(n)) {
                 let count = use_counts.get_mut(to_idx(d).saturating_add(1)).ok_or_else(invalid)?;
                 *count = count.checked_add(1).ok_or_else(invalid)?;
-                with alloc = wave_alloc { raw_edges.push((d, u)) };
+                { let alloc = wave_alloc; raw_edges.push((d, u)) };
             }
             if seed {
                 queue.push(u, &mut in_work);
@@ -194,7 +194,7 @@ fn propagate_inner<A: Allocator + Copy>(
     for value in 0..len {
         let id = to_u32(value);
         let uses = *fill.get(value).ok_or_else(invalid)?;
-        with alloc = wave_alloc { aliases.push(Alias { class: id, next: id, name: id, weight: 1 + u64::from(uses) }) };
+        { let alloc = wave_alloc; aliases.push(Alias { class: id, next: id, name: id, weight: 1 + u64::from(uses) }) };
     }
     let mut facts = Facts {
         view,
@@ -257,7 +257,7 @@ fn propagate_inner<A: Allocator + Copy>(
     let mut stands = scratch_vec(len, wave_alloc);
     let mut constant = scratch_filled(len, None, wave_alloc);
     for value in 0..len {
-        with alloc = wave_alloc { stands.push(facts.resolve(to_u32(value))) };
+        { let alloc = wave_alloc; stands.push(facts.resolve(to_u32(value))) };
         if view.op(value) != Op::Param {
             if let Known::Int(it) | Known::Float(it) = at(&facts.known, value, Known::No) {
                 set_at(&mut constant, value, Some(it));
@@ -1444,11 +1444,11 @@ mod tests {
         let default_blk = b.create_block(BlockKind::Normal);
         let merge = b.create_block(BlockKind::Normal);
         let mut case_blks = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(k) },
-            move |v: blaze_own::cap::Vec<_>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(k) },
+            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free() },
         );
         for _ in 0..k {
-            with alloc = wave_alloc { case_blks.push(b.create_block(BlockKind::Normal)) };
+            { let alloc = wave_alloc; case_blks.push(b.create_block(BlockKind::Normal)) };
         }
 
         b.begin(entry);
@@ -1456,11 +1456,11 @@ mod tests {
         let c1 = b.iconst(Ty::I32, 1);
         let c2 = b.iconst(Ty::I32, 2);
         let mut cases = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(k) },
-            move |v: blaze_own::cap::Vec<_>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(k) },
+            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free() },
         );
         for (i, &cb) in case_blks.iter().enumerate() {
-            with alloc = wave_alloc { cases.push((must_ok(u128::try_from(i)), (cb, &[][..]))) };
+            { let alloc = wave_alloc; cases.push((must_ok(u128::try_from(i)), (cb, &[][..]))) };
         }
         b.switch(scrut, (default_blk, &[]), &cases);
 
@@ -1499,23 +1499,23 @@ mod tests {
         let entry = b.create_block(BlockKind::Normal);
         let cold = b.create_block(BlockKind::Normal);
         let mut heads = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(depth + 1) },
-            move |v: blaze_own::cap::Vec<_>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(depth + 1) },
+            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free() },
         );
         let mut lefts = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(depth) },
-            move |v: blaze_own::cap::Vec<_>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(depth) },
+            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free() },
         );
         let mut rights = blaze_own::LinearGuard::new(
-            with alloc = wave_alloc { blaze_own::cap::Vec::with_capacity(depth) },
-            move |v: blaze_own::cap::Vec<_>| with alloc = wave_alloc { v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(depth) },
+            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free() },
         );
         for _ in 0..=depth {
-            with alloc = wave_alloc { heads.push(b.create_block(BlockKind::Normal)) };
+            { let alloc = wave_alloc; heads.push(b.create_block(BlockKind::Normal)) };
         }
         for _ in 0..depth {
-            with alloc = wave_alloc { lefts.push(b.create_block(BlockKind::Normal)) };
-            with alloc = wave_alloc { rights.push(b.create_block(BlockKind::Normal)) };
+            { let alloc = wave_alloc; lefts.push(b.create_block(BlockKind::Normal)) };
+            { let alloc = wave_alloc; rights.push(b.create_block(BlockKind::Normal)) };
         }
 
         b.begin(entry);

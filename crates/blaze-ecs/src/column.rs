@@ -148,7 +148,7 @@ pub(crate) fn snapshot_codec_vtable<T: SnapshotCodec>() -> BinaryCodec<T> {
         out: &mut cap::Vec<u8>,
         alloc: Alloc<'a>,
     ) -> Result<(), EcsError> {
-        with alloc = alloc { val.encode_snapshot(out) }
+        { val.encode_snapshot(out) }
     }
     BinaryCodec { encode: enc::<T>, decode: T::decode_snapshot }
 }
@@ -257,20 +257,20 @@ pub(crate) fn reflect_vtable<T: ReflectComponent>() -> ReflectVtable<T> {
         v: &T,
         alloc: Alloc<'a>,
     ) -> Result<Value<Alloc<'a>>, ReflectError> {
-        with alloc = alloc { v.reflect_to_value() }
+        { v.reflect_to_value() }
     }
     fn patch_val<'a, T: ReflectComponent>(
         v: &mut T,
         patch: &Value<Alloc<'a>>,
         alloc: Alloc<'a>,
     ) -> Result<(), ReflectError> {
-        with alloc = alloc { v.patch_value(patch) }
+        { v.patch_value(patch) }
     }
     fn from_val<'a, T: ReflectComponent>(
         val: &Value<Alloc<'a>>,
         alloc: Alloc<'a>,
     ) -> Result<T, ReflectError> {
-        with alloc = alloc { T::from_patch_value(val) }
+        { T::from_patch_value(val) }
     }
     ReflectVtable {
         to_value: to_val::<T>,
@@ -284,7 +284,7 @@ pub(crate) fn validate_reflected_value<'a, T: ReflectComponent>(
     val: &Value<Alloc<'a>>,
     alloc: Alloc<'a>,
 ) -> Result<(), ReflectError> {
-    with alloc = alloc {
+    {
         let _ = T::from_patch_value(val)?;
     }
     Ok(())
@@ -846,7 +846,7 @@ impl<'a, T: 'static> AnyColumn for GuardedColumn<'a, T> {
             return Err(ReflectError::NotReflected(cid));
         };
         let item = (vtable.from_value)(val, alloc)?;
-        with alloc = alloc {
+        {
             self.inner.0.push(item).map_err(ReflectError::from)
         }
     }
@@ -875,7 +875,7 @@ impl<'a, T: 'static> AnyColumn for GuardedColumn<'a, T> {
 {
         let col = &mut self.inner.0;
         Storage::Dense.decode(bytes, col.codec, col.reflect, |item| {
-            with alloc = alloc { col.push_full(item, tick, enabled) }
+            { col.push_full(item, tick, enabled) }
         })
     }
 }
@@ -1234,7 +1234,7 @@ impl<'a, T: 'static> AnySparseColumn for GuardedSparseColumn<'a, T> {
 {
         let col = &mut self.inner.0;
         Storage::Sparse.decode(bytes, col.codec, col.reflect, |item| {
-            with alloc = alloc { col.set_full(entity, item, tick, enabled).map(|_| ()) }
+            { col.set_full(entity, item, tick, enabled).map(|_| ()) }
         })
     }
 }

@@ -174,7 +174,7 @@ mod tests {
         let loaded_v1 = load_suite_cone(&lent2, suite_id, checkout, alloc)
             .unwrap_or_else(|e| panic!("load v1: {e:?}"))
             .unwrap_or_else(|| panic!("v1 cone must hit after commit"));
-        with alloc = alloc {
+        {
             assert_eq!(loaded_v1.encode().as_slice(), cone_v1.encode().as_slice());
         }
 
@@ -193,7 +193,7 @@ mod tests {
         // Unrooted control (Rule 23): write an identical-shape cone WITHOUT `roots::keep_test_suite`
         // so we prove GC compaction actually sweeps unrooted cones while keeping the rooted one alive.
         let unrooted_cone = build_cone(9, 900, true, false);
-        let unrooted_bytes = with alloc = alloc { unrooted_cone.encode() };
+        let unrooted_bytes = { unrooted_cone.encode() };
         let keys = save_suite_cone_unrooted(&lent2, unrooted_suite_id, checkout.0, &unrooted_cone, alloc)
             .unwrap_or_else(|e| panic!("save unrooted cone: {e:?}"));
         assert_eq!(keys, [cone_ptr_key(unrooted_suite_id, checkout), cone_record_key(unrooted_bytes.as_slice())]);
@@ -216,7 +216,7 @@ mod tests {
         let loaded_v2 = load_suite_cone(&lent3, suite_id, checkout, alloc)
             .unwrap_or_else(|e| panic!("load v2 after GC: {e:?}"))
             .unwrap_or_else(|| panic!("latest rooted suite cone must survive Liveness::Reached GC compaction"));
-        with alloc = alloc {
+        {
             assert_eq!(loaded_v2.encode().as_slice(), cone_v2.encode().as_slice());
         }
         assert!(
@@ -230,8 +230,8 @@ mod tests {
         //    directly under a static `(suite_id, checkout)` key (pre-fix design) MUST fail with
         //    Rule-21 `TwoValues` on `TestIndex::TAG` (kind 20).
         let direct_key = CasKey(Hasher::new("planted direct cone key").id(&suite_id).id(&checkout.0).finish());
-        let bytes_v1 = with alloc = alloc { cone_v1.encode() };
-        let bytes_v2 = with alloc = alloc { cone_v2.encode() };
+        let bytes_v1 = { cone_v1.encode() };
+        let bytes_v2 = { cone_v2.encode() };
         lent3
             .put(&direct_key, Namespace::LOCAL, TestIndex::TAG, bytes_v1.as_slice())
             .unwrap_or_else(|e| panic!("initial direct put: {e:?}"));

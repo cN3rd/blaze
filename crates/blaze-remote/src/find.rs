@@ -141,7 +141,7 @@ impl<'a> Cache<'a> {
             return Ok(None);
         }
         let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        with alloc = alloc {
+        {
             out.try_reserve_exact(count)?;
             for i in 0..head.blocks().len() {
                 let Some(block) = self.block(&shard.digest, i) else { return Ok(None) };
@@ -249,7 +249,7 @@ impl<'a> Find<'a> {
     /// stepped with reads that toolchain), in `alloc`.
     pub fn new(namespace: Namespace, root_name: &str, keys: &[[u8; 32]], toolchain: Toolchain, alloc: Alloc<'a>) -> Result<Find<'a>, Failure<'a>> {
         let root_object = name::root(namespace, &toolchain, root_name).map_err(|it| Refusal::new(root_name, None, Why::Name(it)))?;
-        let mut keys = with alloc = alloc { cap::Vec::try_from_slice(keys)? };
+        let mut keys = { cap::Vec::try_from_slice(keys)? };
         keys.sort_unstable();
         keys.dedup();
         Ok(Find {
@@ -462,7 +462,7 @@ impl<'a> Find<'a> {
                             let (at, _) = head.block_range(first);
                             let (last_at, last_len) = head.block_range(last);
                             let len = last_at + last_len - at;
-                            with alloc = alloc {
+                            {
                                 asks.try_push((shard, first, last - first + 1, at, len)).map_err(|err| err.why)?;
                             }
                         }
@@ -489,7 +489,7 @@ impl<'a> Find<'a> {
         let alloc = self.alloc;
         // Detach from the negative cache before updating block recency.
         let mut open = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        with alloc = alloc {
+        {
             open.try_extend_from_iter(self.open_keys(seen, cache))?;
         }
         let mut found = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
@@ -526,10 +526,10 @@ impl<'a> Find<'a> {
             }
             match hit {
                 Some(entry) => {
-                    with alloc = alloc { found.try_push(entry).map_err(|err| err.why)?; }
+                    { found.try_push(entry).map_err(|err| err.why)?; }
                 }
                 None => {
-                    with alloc = alloc {
+                    {
                         absent.try_push(key).map_err(|err| err.why)?;
                     }
                 }

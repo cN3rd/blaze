@@ -325,7 +325,7 @@ fn history(plant: Plant, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
 #[test]
 fn an_indexed_root_keeps_what_its_indexes_hold() {
     let root = test_root();
-    with alloc = Alloc::of(&root) {
+    { let alloc = Alloc::of(&root);
         let problems = must_ok(history(Plant::None, &root), "run indexed root history");
         assert!(problems.is_empty(), "{:?}", problems.as_slice());
         std::println!("indexed roots: {PROGRAM} records through one index kept by 2 roots; {DEAD} dead swept; expiry lets go");
@@ -338,7 +338,7 @@ fn an_indexed_root_keeps_what_its_indexes_hold() {
 #[test]
 fn reach_that_does_not_follow_an_index_is_caught() {
     let root = test_root();
-    with alloc = Alloc::of(&root) {
+    { let alloc = Alloc::of(&root);
         let problems = must_ok(history(Plant::IndexNotFollowed, &root), "run history with unfollowed index");
         assert!(problems.iter().any(|it| it.contains("a live root reaches do not read back")), "the planted reach was not caught: {:?}", problems.as_slice());
         std::println!("indexed roots control: the index not followed: {}", problems[0]);

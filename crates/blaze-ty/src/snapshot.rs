@@ -81,7 +81,7 @@ pub struct TySnapshot<'a>(Vec<u8>, Alloc<'a>);
 
 impl Drop for TySnapshot<'_> {
     fn drop(&mut self) {
-        with alloc = self.1 { self.0.clear_and_free(); }
+        { let alloc = self.1; self.0.clear_and_free(); }
     }
 }
 
@@ -120,7 +120,7 @@ impl TySnapshot<'_> {
         self.0[at + 4..at + 8].copy_from_slice(&narrow(count)?.to_le_bytes());
         let end = align(self.0.len())?;
         narrow(end)?;
-        with alloc = self.1 { self.0.resize(end, 0); }
+        { let alloc = self.1; self.0.resize(end, 0); }
         Ok(end)
     }
 }
@@ -133,7 +133,7 @@ impl<'a> Tys<'a> {
 
     /// Translate local handles before storing roots alongside the image.
     pub fn snapshot_with_remap(&self) -> Result<(TySnapshot<'a>, crate::TyRemap<'a>), SnapshotError> {
-        with alloc = self.allocator() { self.write_snapshot() }
+        { let alloc = self.allocator(); self.write_snapshot() }
     }
 
     fn write_snapshot(&self, alloc: Alloc<'a>) -> Result<(TySnapshot<'a>, crate::TyRemap<'a>), SnapshotError>
@@ -730,7 +730,7 @@ impl TySnapshotView<'_> {
         for i in 0..narrow(self.ty_slice_count())? {
             members.0.clear();
             for index in self.ty_slice(TyListId(i)).iter() {
-                with alloc = alloc { members.0.push(Ty(index)); }
+                { members.0.push(Ty(index)); }
             }
             if out.intern_ty_slice(members.0.as_slice()).index() != i {
                 return Err(Order);

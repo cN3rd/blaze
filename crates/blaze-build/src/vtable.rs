@@ -191,7 +191,7 @@ pub struct Shape<'a> {
 impl Drop for Shape<'_> {
     fn drop(&mut self) {
         // The type table owns the allocator shared by all three columns.
-        with alloc = self.tys.alloc() {
+        { let alloc = self.tys.alloc();
             self.words.clear_and_free();
             self.prefix.clear_and_free();
         }
@@ -218,7 +218,7 @@ impl<'a> Shape<'a> {
         let mut stack = crate::guarded::guard(CapVec::new(), alloc);
         let mut copied = crate::guarded::guard(CapVec::new(), alloc);
         let mut parent_with_self = crate::guarded::guard(CapVec::new(), alloc);
-        with alloc = alloc {
+        {
             seen.0.try_insert(principal, TraitArgs::Principal).map_err(|r| VtableError::Allocation(r.why))?;
             stack.0.try_push((principal, 0, true, TraitArgs::Principal)).map_err(|r| VtableError::Allocation(r.why))?;
         }
@@ -238,7 +238,7 @@ impl<'a> Shape<'a> {
                         TraitArgs::Principal => {
                             for &a in written {
                                 let c = tys.copy_from(o.tys, a, None).map_err(type_error)?;
-                                with alloc = alloc {
+                                {
                                     copied.0.try_push(c).map_err(|r| VtableError::Allocation(r.why))?;
                                 }
                             }
@@ -246,16 +246,16 @@ impl<'a> Shape<'a> {
                         TraitArgs::At(parent_list) => {
                             parent_with_self.0.clear();
                             let self_ty = tys.intern(PNode::Param(0)).map_err(type_error)?;
-                            with alloc = alloc {
+                            {
                                 parent_with_self.0.try_push(self_ty).map_err(|r| VtableError::Allocation(r.why))?;
                             }
                             let own = tys.view().list(parent_list).map_err(type_error)?;
-                            with alloc = alloc {
+                            {
                                 parent_with_self.0.try_extend_from_slice(own).map_err(VtableError::Allocation)?;
                             }
                             for &a in written {
                                 let c = tys.copy_from(o.tys, a, Some(&parent_with_self.0)).map_err(type_error)?;
-                                with alloc = alloc {
+                                {
                                     copied.0.try_push(c).map_err(|r| VtableError::Allocation(r.why))?;
                                 }
                             }
@@ -276,7 +276,7 @@ impl<'a> Shape<'a> {
                         }
                     }
                     None => {
-                        with alloc = alloc {
+                        {
                             seen.0.try_insert(s.trait_, TraitArgs::At(composed))
                                 .map_err(|r| VtableError::Allocation(r.why))?;
                             stack.0.try_push((s.trait_, 0, first && is_first, TraitArgs::At(composed)))
@@ -287,7 +287,7 @@ impl<'a> Shape<'a> {
                 continue;
             }
             stack.0.pop();
-            with alloc = alloc {
+            {
                 words.try_extend_from_iter(o.methods.iter().filter_map(|m| match m.dispatch {
                     MethodDispatch::None => None,
                     MethodDispatch::Direct => Some(Word::Method { trait_: t, item: m.item, args: at, by_value: false }),
@@ -369,7 +369,7 @@ fn principal_types<'a>(concrete: PTy, args: &[PTy], scratch: Alloc<'a>)
     -> Result<crate::guarded::Guarded<'a, CapVec<PTy>>, BuildError>
 {
     let mut types = crate::guarded::guard(CapVec::new(), scratch);
-    with alloc = scratch {
+    { let alloc = scratch;
         types.0.try_extend_from_iter(core::iter::once(concrete).chain(args.iter().copied()))
             .map_err(allocation)?;
     }
@@ -531,12 +531,12 @@ impl<A: Allocator + Copy> Vtable<A> {
                 Word::Method { item, args: TraitArgs::At(list), by_value, .. } => {
                     let at = shape_view.list(list).map_err(BuildError::Erasure)?;
                     picked.0.clear();
-                    with alloc = scratch {
+                    { let alloc = scratch;
                         picked.0.try_push(concrete).map_err(|r| allocation(r.why))?;
                     }
                     for &a in at {
                         let g = crate::instance::ground(shape_view, a, &with_args.0, ground, scratch, facts)?;
-                        with alloc = scratch {
+                        { let alloc = scratch;
                             picked.0.try_push(g).map_err(|r| allocation(r.why))?;
                         }
                     }
@@ -553,7 +553,7 @@ impl<A: Allocator + Copy> Vtable<A> {
                     picked.0.clear();
                     for &a in at {
                         let g = crate::instance::ground(shape_view, a, &with_args.0, ground, scratch, facts)?;
-                        with alloc = scratch {
+                        { let alloc = scratch;
                             picked.0.try_push(g).map_err(|r| allocation(r.why))?;
                         }
                     }

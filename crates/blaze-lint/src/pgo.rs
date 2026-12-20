@@ -846,7 +846,7 @@ mod tests {
     #[test]
     fn shortest_enclosing_function_with_input_order_ties() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let runs = function_runs(&[
                 FnSpan { range: Span::new(5, 10), symbol_hash: 1 },
                 FnSpan { range: Span::new(2, 7), symbol_hash: 2 },
@@ -870,7 +870,7 @@ mod tests {
         let src = "impl Trait for T { fn f() { xs.clear(); for Pair { x } in pairs { ys.clear(); } } }";
         let spans = [FnSpan::for_symbol(Span::new(0, crate::count(src.len())?), "f")];
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let hints = PgoHints::from_sites(&[HotSite::for_symbol("f", 1, 100_000)]);
             let advice = suggest_from_pgo(src, &spans, &hints, Heat::Hot);
             assert_eq!(advice.len(), 1);
@@ -887,7 +887,7 @@ mod tests {
         let src = "fn f() { xs.binary_search/*é1234567890*/(k); Vec::r#new (); }";
         let spans = [FnSpan::for_symbol(Span::new(0, crate::count(src.len())?), "f")];
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let hints = PgoHints::from_sites(&[HotSite::for_symbol("f", 1, 100_000)]);
             let advice = suggest_from_pgo(src, &spans, &hints, Heat::Hot);
             assert_eq!(advice.len(), 2);

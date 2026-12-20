@@ -460,7 +460,7 @@ impl<'b> AtomsBuilder<'b> {
     /// [`AtomsBuilder::intern`] of text given as bytes that are a whole `str` (a stream's own
     /// [`TokenStream::bytes_at`]).
     fn intern_bytes(&mut self, kind: TokenKind, text: &[u8]) -> Result<u32, AtomsError> {
-        with alloc = self.made.1 {
+        { let alloc = self.made.1;
             self.intern_bytes_in(kind, text)
         }
     }
@@ -539,7 +539,7 @@ impl<'b> AtomsBuilder<'b> {
 
     fn first_use_order(&self) -> Guarded<'b, CapVec<u32>> {
         let alloc = self.made.1;
-        with alloc = alloc {
+        {
             // One u32 per Made already allocated by intern, never a decoded count.
             let capacity = self.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<u32>());
             let mut order = guard(CapVec::<u32>::with_capacity(capacity), alloc);
@@ -560,7 +560,7 @@ impl<'b> AtomsBuilder<'b> {
     /// The table with atom `order[i]` (an interning id) at place `i`.
     fn built(&self, order: &[u32]) -> Built<'b> {
         let alloc = self.made.1;
-        with alloc = alloc {
+        {
             // The permutation has one entry per live Made (16 bytes vs ATOM's 12).
             let atom_bytes = order.len().min(crate::limit::OUTPUT_BYTES / ATOM) * ATOM;
             let text_bytes = self.text.0.len().min(crate::limit::OUTPUT_BYTES);
@@ -639,7 +639,7 @@ mod tests {
     ) -> Result<(Built<'static>, Guarded<'static, CapVec<u8>>), Broke> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut builder = AtomsBuilder::planted(alloc, seed, plant);
-        let mut interned = with alloc = alloc {
+        let mut interned = {
             guard(CapVec::from_elem(0, tokens.len()), alloc)
         };
         for step in 0..tokens.len() {
@@ -649,7 +649,7 @@ mod tests {
         }
         let built = builder.finish();
         let mut rows = guard(CapVec::<u8>::new(), alloc);
-        with alloc = alloc {
+        {
             built.rows(&interned.0, &mut rows.0);
         }
         Ok((built, rows))
@@ -661,14 +661,14 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let ctx = Ctx::root(Edition::E2021);
         let count = usize::try_from(tape.below(40, "tokens")).map_err(|_| harness("a count past the machine's word"))?;
-        let mut tokens = with alloc = alloc {
+        let mut tokens = {
             guard(CapVec::with_capacity(count), alloc)
         };
         let mut stream = TokenStream::new_in(alloc);
         for _ in 0..count {
             let (kind, text) = token(tape)?;
             stream.push(kind, text, ctx).map_err(|_| harness("a token was not pushed"))?;
-            with alloc = alloc {
+            {
                 tokens.0.push((kind, text));
             }
         }
@@ -738,7 +738,7 @@ mod tests {
         assert_eq!(builder.intern(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "caf\u{e9}"), Ok(a));
         let built = builder.finish();
         let mut rows = guard(CapVec::<u8>::new(), alloc);
-        with alloc = alloc {
+        {
             built.rows(&[a, b, a], &mut rows.0);
         }
         let atoms = crate::ok(Atoms::of(&built.atoms, &built.text));
@@ -748,9 +748,9 @@ mod tests {
         assert_eq!(Atoms::of(&built.atoms[..built.atoms.len() - 1], &built.text).err(), Some(AtomsError::CutAtom { len: 23 }));
         let cut = &built.text[..built.text.len() - 1];
         assert!(matches!(Atoms::of(&built.atoms, cut), Err(AtomsError::TextNotUtf8(error)) if error.error_len().is_none()));
-        let copy = |bytes: &[u8]| with alloc = alloc { guard(CapVec::from_slice(bytes), alloc) };
+        let copy = |bytes: &[u8]| { guard(CapVec::from_slice(bytes), alloc) };
         let mut longer = copy(&built.text);
-        with alloc = alloc {
+        {
             longer.0.push(b'x');
         }
         assert_eq!(Atoms::of(&built.atoms, &longer.0).err(), Some(AtomsError::TextLeft { end: 5, len: 6 }));

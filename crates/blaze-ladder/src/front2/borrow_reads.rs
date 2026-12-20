@@ -501,7 +501,7 @@ fn hash_clause_ty(
     let push_list = |tys: tc::PTys<'_>, list: tc::List, stack: &mut Vec<tc::PTy>, h: &mut StableHasher| {
         if let Ok(es) = tys.list(list) {
             h.u32(u32::try_from(es.len()).unwrap_or(u32::MAX));
-            with alloc = alloc {
+            {
                 for &e in es.iter().rev() {
                     stack.push(e);
                 }
@@ -692,7 +692,7 @@ pub fn clauses_read(item: u128, regions: &dyn blaze_typeck::borrow_air::RegionFa
             for cv in cls {
                 h.u32(cv.nth);
                 h.u32(cv.binders);
-                with alloc = alloc {
+                {
                     hash_clause_ty(tys, cv.col.ty(), &mut h, &mut stack.0, &mut seen.0);
                 }
                 h.u32(u32::try_from(cv.col.as_slice().len()).unwrap_or(u32::MAX));
@@ -777,7 +777,7 @@ pub fn file_borrow_reads<'a>(verdict: &mut BodyVerdict<'a>, rows: &[Read], alloc
         return;
     }
     let Ok(list) = &mut verdict.facts else { return };
-    with alloc = list.rows.get().1 { list.rows.extend_from_slice(rows); }
+    { let alloc = list.rows.get().1; list.rows.extend_from_slice(rows); }
     if let Err(why) = canonicalize(&mut list.rows) {
         verdict.facts = Err(why);
         verdict.reads = None;

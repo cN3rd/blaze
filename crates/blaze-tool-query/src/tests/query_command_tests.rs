@@ -131,7 +131,7 @@ fn stdout(cx: &Cx, out: &Out, io: &Io) -> Guarded<'static, CapString> {
     let Some(text) = io.script(|host| {
         let Ok(text) = core::str::from_utf8(&host.out) else { panic!("utf8") };
         let alloc = test_heap().alloc();
-        with alloc = alloc { guard(CapString::from_str(text), alloc) }
+        { guard(CapString::from_str(text), alloc) }
     }) else { panic!("stdout") };
     text
 }
@@ -256,7 +256,7 @@ fn saved_login_and_environment_route_all_repl_queries_through_single_exec_endpoi
         let mut transport = RecordingTransport::default();
         let mut stdin = StaticStdin::new("");
         for &(query, format, body) in queries {
-            let argv = with alloc = test_heap().alloc() {
+            let argv = { let alloc = test_heap().alloc();
                 let mut argv = Scratch::with_capacity(2 + query.len());
                 argv.extend_from_slice(&["blaze", "query"]);
                 argv.extend_from_slice(query);
@@ -365,7 +365,7 @@ fn file_and_stdin_inputs_and_option_validation() {
 
     // Exact 32 KiB file succeeds (leading spaces trimmed before send); 32 KiB + 1 byte is refused.
     let alloc = test_heap().alloc();
-    with alloc = alloc {
+    {
         let mut exact = guard(Vec::from_elem(b' ', MAX_EXEC_EXPR_BYTES - "entropy()".len()), alloc);
         exact.0.extend_from_slice(b"entropy()");
         assert_eq!(exact.0.len(), MAX_EXEC_EXPR_BYTES);
@@ -387,7 +387,7 @@ fn file_and_stdin_inputs_and_option_validation() {
     assert!(matches!(ok_exact, Ok(Status::OK)), "exact 32 KiB script");
     assert_eq!(transport.calls, 6);
 
-    with alloc = alloc {
+    {
         let over = guard(Vec::from_elem(b'a', MAX_EXEC_EXPR_BYTES + 1), alloc);
         publish("queries/over_limit.blz", over.0.as_slice());
     }
@@ -397,7 +397,7 @@ fn file_and_stdin_inputs_and_option_validation() {
     let mut empty_stdin = StaticStdin::new("   \n\t ");
     let mut long_path = guard(CapString::new(), alloc);
     let mut deep_path = guard(CapString::new(), alloc);
-    with alloc = alloc {
+    {
         for _ in 0..=super::MAX_PATH_BYTES / 2 {
             long_path.0.push('é');
         }
@@ -709,7 +709,7 @@ fn response_row_limit_counts_complete_rows_only() {
         super::validate_ok_response(text.as_bytes(), format, wire, &token, test_heap().alloc()).is_ok()
     };
     let alloc = test_heap().alloc();
-    with alloc = alloc {
+    {
         let mut tab = guard(CapString::from_str("id\n"), alloc);
         let mut json = guard(CapString::from_str(r#"{"ok":true,"rows":["#), alloc);
         for n in 0..super::MAX_EXEC_ROWS {

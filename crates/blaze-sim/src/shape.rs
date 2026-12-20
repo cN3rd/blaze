@@ -217,7 +217,7 @@ impl Shaping {
     /// A choice the tape drew, kept while a list is open.
     pub(crate) fn drew(&mut self, choice: Choice) {
         if self.lists > 0 {
-            with alloc = crate::root_alloc() {
+            { let alloc = crate::root_alloc();
                 self.taken.push(choice);
             }
         }
@@ -248,7 +248,7 @@ impl Shaping {
         self.replay.clear();
         let Some(span) = self.taken.as_slice().get(from) else { return false };
         if let Some((&final_choice, rest)) = span.split_last() {
-            with alloc = crate::root_alloc() {
+            { let alloc = crate::root_alloc();
                 self.replay.push(nudged(final_choice, last));
                 self.replay.extend_from_iter(rest.iter().rev().map(|choice| choice.value));
             }
@@ -356,7 +356,7 @@ pub(crate) fn try_shaped<T, E>(
     // Where each element's own choices lie in the shaping's `taken`.
     let alloc = crate::root_alloc();
     let mut owns = LinearGuard::new(
-        with alloc = alloc { CapVec::<Range<usize>>::with_capacity(initial) },
+        { CapVec::<Range<usize>>::with_capacity(initial) },
         move |v| v.drop_with(alloc),
     );
     tape.with_shaping(label, Shaping::open_list);
@@ -388,7 +388,7 @@ pub(crate) fn try_shaped<T, E>(
             tape.with_shaping(label, Shaping::close_list);
             return Err(error);
         }
-        with alloc = alloc {
+        {
             owns.push(own);
         }
     }
@@ -493,7 +493,7 @@ impl Tape {
         let elements = if order == ALL_ONE { Elements::AllLikeFirst } else { Elements::Free };
         let mut list = LinearGuard::new(CapVec::<T>::new(), move |v| v.drop_with(alloc));
         let result = try_shaped(self, sizes, label, element, elements, Repetition::On, |item| {
-            with alloc = alloc { list.push(item); }
+            { list.push(item); }
             Ok::<(), core::convert::Infallible>(())
         });
         match result {

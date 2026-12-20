@@ -134,7 +134,7 @@ fn same_as_rendered(def: &MacroDefinition<'static>, input: &str) -> usize {
     let record = ok(Tokens::open(&bytes), "the record opens");
     let alloc = blaze_own::testing::heap().alloc();
     let mut rendered = ScratchText::new(alloc);
-    with alloc = alloc {
+    {
         render(&expansion.tokens, &mut rendered.0);
     }
     let stream = ok(lex(rendered.0.as_str(), Edition::E2021, alloc), "the rendered expansion lexes");

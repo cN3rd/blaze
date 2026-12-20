@@ -24,7 +24,7 @@ pub enum FixError {
 /// The order of `edits` does not matter; overlapping edits are refused.
 /// Free the returned string with the same allocator.
 pub fn apply(text: &str, edits: &[(Span, &str)], alloc: Alloc<'_>) -> Result<String, FixError> {
-    with alloc = alloc {
+    {
         apply_edits(text, edits)
     }
 }
@@ -77,7 +77,7 @@ fn apply_edits(text: &str, edits: &[(Span, &str)], alloc: Alloc<'_>) -> Result<S
 /// writes when every finding's first fix is chosen.
 /// Free the returned string with the same allocator.
 pub fn apply_all(text: &str, findings: &Findings<'_>, alloc: Alloc<'_>) -> Result<String, FixError> {
-    with alloc = alloc {
+    {
         let mut edits = Vec::new();
         for finding in findings.list.iter() {
             if let Some(fix) = findings.fixes_of(finding).first() {

@@ -349,7 +349,7 @@ pub fn cfg_test(world: &World<'_>, at: usize) -> bool {
 /// docs). Every table is written in an order of the world's or of a subject's, never of a map
 /// or of this machine (rule 25): two makers of one world write equal bytes.
 pub fn encode_with<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>) -> Result<GuardedVec<'a, u8>, ListError> {
-    with alloc = alloc { encode_tables(world, facts) }
+    { encode_tables(world, facts) }
 }
 
 // The tables share one teardown capability, including across callbacks into ListFacts.

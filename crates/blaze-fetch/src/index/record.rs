@@ -175,7 +175,7 @@ impl Drop for Table<'_> {
     fn drop(&mut self) {
         // The string pool and all four columns grow from the parser's grant.
         let grant = *self.strings.allocator();
-        with alloc = grant {
+        { let alloc = grant;
             self.versions.clear_and_free();
             self.deps.clear_and_free();
             self.features.clear_and_free();
@@ -267,11 +267,11 @@ impl<'a> Table<'a> {
             most: usize::MAX.widen_to::<u64>(),
         })?;
         let mut out = LinearGuard::new(
-            with alloc = alloc { CapVec::<u8>::try_with_capacity(capacity) }.map_err(Bad::Alloc)?,
+            { CapVec::<u8>::try_with_capacity(capacity) }.map_err(Bad::Alloc)?,
             move |bytes| bytes.drop_with(alloc),
         );
         // The size calculation above covers every append, including the two extra strings.
-        with alloc = alloc {
+        {
             out.extend_from_slice(&MAGIC);
             out.push(FORMAT);
             for count in [order.len(), self.deps.len(), self.features.len(), self.values.len(), self.strings.len()] {

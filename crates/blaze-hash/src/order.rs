@@ -74,7 +74,7 @@ impl<K: Clone, V: Clone, S: Clone, A: Allocator + Clone> Clone for OrderMap<K, V
         let hasher = self.hasher.clone();
         let table = self.table.clone();
         let erased = Erased::new(table.allocator());
-        let entries = with alloc = erased.handle() { self.entries.clone_in() };
+        let entries = { let alloc = erased.handle(); self.entries.clone_in() };
         Self { entries, table, hasher }
     }
 }
@@ -84,7 +84,7 @@ impl<K: Clone, V: Clone, S: Clone, A: Allocator + Clone> Clone for OrderMap<K, V
 unsafe impl<#[may_dangle] K, #[may_dangle] V, S, A: Allocator + Clone> Drop for OrderMap<K, V, S, A> {
     fn drop(&mut self) {
         let erased = Erased::new(self.table.allocator());
-        with alloc = erased.handle() { self.entries.clear_and_free() }
+        { let alloc = erased.handle(); self.entries.clear_and_free() }
     }
 }
 
@@ -145,7 +145,7 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
         check_room(0, capacity);
         let table = RawTable::with_capacity_in(capacity, opts.alloc);
         let erased = Erased::new(table.allocator());
-        let entries = with alloc = erased.handle() { Vec::with_capacity(capacity) };
+        let entries = { let alloc = erased.handle(); Vec::with_capacity(capacity) };
         OrderMap { entries, table, hasher: opts.hasher }
     }
 }
@@ -236,7 +236,7 @@ impl<K, V, S, A: Allocator + Clone> OrderMap<K, V, S, A> {
             |entries, &at| linked(entries.get(u32_usize(at))).hash,
             |entries, allocator| {
                 let erased = Erased::new(allocator);
-                with alloc = erased.handle() { entries.try_reserve(additional) }
+                { let alloc = erased.handle(); entries.try_reserve(additional) }
             },
         ) {
             crate::raw::fail(failure);
@@ -422,7 +422,7 @@ impl<K: Eq, V, S: KeyHash<K>, A: Allocator + Clone> OrderMap<K, V, S, A> {
         let index = held(at);
         table.insert_unique(hash, index, |&it| linked(entries.get(u32_usize(it))).hash);
         let erased = Erased::new(table.allocator());
-        with alloc = erased.handle() { entries.push(Slot { hash, key, value }); }
+        { let alloc = erased.handle(); entries.push(Slot { hash, key, value }); }
         at
     }
 

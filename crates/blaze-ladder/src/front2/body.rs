@@ -98,7 +98,7 @@ impl<'a> CrateBodyScopes<'a> {
         let result = self.deps.get_or_init(|| {
             let bump = blaze_own::Bump::of(arena);
             let alloc = bump.alloc();
-            with alloc = alloc {
+            {
                 let mut records = Covariant::new(CapVec::with_capacity(count.saturating_sub(1).min(4096)), alloc);
                 for index in 1..count {
                     records.push((index, blaze_scope::scope_record::DepRecord::open(proof(index)?)));
@@ -632,7 +632,7 @@ pub(super) fn check_defaults<'n, S: NamesSource<'n>>(
     let mut lowered = OwnedVec::new_in(alloc);
     for expr in &defaults.exprs {
         default_scope.set(expr.scope_owner);
-        let converted = with alloc = alloc { to_typeck(&expr.lowered.view(), owner, &mut tys, &mut types) };
+        let converted = { to_typeck(&expr.lowered.view(), owner, &mut tys, &mut types) };
         let converted = converted.map_err(|error| match types.failed.take() {
             Some(why) => fail(why),
             None => bad(&format!("parameter default {}: {error:?}", expr.slot)),
@@ -671,7 +671,7 @@ pub(super) fn check_defaults<'n, S: NamesSource<'n>>(
     let world = super::check::world_at(r, &scope);
     let mut values = ReplayPatterns(&defaults.answers);
     let mut checked = OwnedVec::new_in(alloc);
-    let result = with alloc = alloc {
+    let result = {
         blaze_typeck::named_args::check_zir_param_defaults_with_reads(
             signature, owner, package, &world, &mut cfg, &mut values, &mut tys, &mut types,
             |slot, list| {
@@ -895,10 +895,10 @@ impl BodyNeeds {
         let added = if self.index.is_empty() {
             !self.order.contains(&key)
         } else {
-            with alloc = alloc { self.index.insert(key) }
+            { self.index.insert(key) }
         };
         if added {
-            with alloc = alloc {
+            {
                 self.order.push(key);
                 if self.order.len() == 17 {
                     for &old in self.order.iter() {
@@ -1220,7 +1220,7 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
                 };
                 let local = match scope {
                     Some(scope) => {
-                        let marks = with alloc = self.mark_alloc { view.marks_in(at) }?;
+                        let marks = { let alloc = self.mark_alloc; view.marks_in(at) }?;
                         self.body_anon(view.text_at(at)?, &marks, Some(scope), usize_node, range, tys)
                     }
                     None => None,
@@ -1396,7 +1396,7 @@ fn written_region_kinds<'a>(
     };
     let mut counts = Covariant::new(Map::new(), alloc);
     if !whole_record && slots.len() > 1 {
-        with alloc = alloc {
+        {
             for slot in slots {
                 if let Some(key) = group(slot.kind) {
                     let count = counts.entry(key).or_insert(0u8);
@@ -1945,7 +1945,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
     fn const_text_in(&mut self, view: &ZirBodyView<'_>, at: blaze_zir::body::BodyRange, tys: &mut PortableTys<'_>, want: Option<PTy>, scope: Option<lf::ScopeId>, what: &'static str) -> Result<PTy, Refused> {
         let range = view.site(at)?;
         let source = view.text_at(at)?;
-        let marks = with alloc = self.mark_alloc { view.marks_in(at) }?;
+        let marks = { let alloc = self.mark_alloc; view.marks_in(at) }?;
         let mut text = source.trim();
         if let Some(inner) = text.strip_prefix('{').and_then(|t| t.strip_suffix('}')) {
             text = inner.trim();
@@ -2022,7 +2022,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
             if word != "$crate" && (ident.is_empty() || !ident.chars().all(|c| c == '_' || c.is_alphanumeric())) {
                 return Ok(None);
             }
-            with alloc = self.mark_alloc { segments.push(word); }
+            { let alloc = self.mark_alloc; segments.push(word); }
         }
         let Some((&first, rest)) = segments.as_slice().split_first() else { return Ok(None) };
         let offset = blaze_scope::expansion_origins::offset_in(source, first)
@@ -2039,7 +2039,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
             ).map_err(|gap| Why::Unsupported(gap.form, range))?;
             if let Some(hit) = hit {
                 let mut path = hit.path;
-                with alloc = self.mark_alloc { path.extend_from_slice(rest); }
+                { let alloc = self.mark_alloc; path.extend_from_slice(rest); }
                 through = Some(path);
                 module = hit.at;
                 absolute = hit.abs;
@@ -2530,10 +2530,10 @@ impl<'n> Site<'n> {
             regions_owner,
             container: head.container,
             params: OwnedVec::from_slice_in(&head.params, alloc),
-            consts: with alloc = alloc { copy_scratch(&head.consts) },
-            bounds: with alloc = alloc { copy_scratch(&head.bounds) },
+            consts: { copy_scratch(&head.consts) },
+            bounds: { copy_scratch(&head.bounds) },
             self_: head.self_,
-            self_assoc: with alloc = alloc { copy_scratch(&head.self_assoc) },
+            self_assoc: { copy_scratch(&head.self_assoc) },
         }
     }
 }
@@ -2667,7 +2667,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
     // (`Locals::library_twin`), AND head-level anonymous constants mapped onto their enclosing item
     // all resolve block-local items and macro imports.
     let (blocks, scope_body) = names.crate_key(krate).map_or((None, None), |crate_key| {
-        let nested = with alloc = alloc { blaze_zir::nested::scan(text) };
+        let nested = { blaze_zir::nested::scan(text) };
         let (hand, body) = store.locals.body_block_modules(names, keys, crate_key, item, owner, text, &nested, alloc);
         (hand.map(|hand| super::scoped::body_blocks_from(crate_key, nested, hand, alloc)), body)
     });
@@ -2887,10 +2887,10 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
             if let Some(cr) = store.container_regions.get(&c) {
                 if matches!(self_, SelfTy::Ty(..)) {
                     if let Some(sr) = cr.self_regions.as_deref().map(CapVec::as_slice) {
-                        given_self = Some(with alloc = alloc { copy_scratch(sr) });
+                        given_self = Some({ copy_scratch(sr) });
                     }
                     if let Some(tr) = cr.trait_regions.as_deref().map(CapVec::as_slice) {
-                        given_impl_trait = Some(with alloc = alloc { copy_scratch(tr) });
+                        given_impl_trait = Some({ copy_scratch(tr) });
                     }
                 }
                 if let Some(filed) = store.regions.made(c) {
@@ -2918,9 +2918,9 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
                 if let SelfTy::Ty(self_ty, _) = self_ {
                     if let Some((self_col, trait_col)) = h.impl_header.as_ref() {
                         if self_col.ty() == self_ty {
-                            given_self = Some(with alloc = alloc { copy_scratch(self_col.as_slice()) });
+                            given_self = Some({ copy_scratch(self_col.as_slice()) });
                             if let Some(tc) = trait_col.as_ref() {
-                                given_impl_trait = Some(with alloc = alloc { copy_scratch(tc.as_slice()) });
+                                given_impl_trait = Some({ copy_scratch(tc.as_slice()) });
                             }
                         }
                     }
@@ -3002,7 +3002,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
             (None, true) => TypesInto::Store,
             (None, false) => TypesInto::Overlay,
         };
-        let mut convert = |tys: &mut PortableTys<'_>| with alloc = alloc { to_typeck(&view, owner, tys, &mut types) };
+        let mut convert = |tys: &mut PortableTys<'_>| { to_typeck(&view, owner, tys, &mut types) };
         let (converted, kept) = match target {
             TypesInto::Again(t) => (convert(t), None),
             TypesInto::Store => {
@@ -3679,7 +3679,7 @@ mod closure_param_regions_tests {
             .items(0)
             .find(|(k, _, _)| names.item_text(*k).and_then(|t| t.name) == Some(fn_name)), "target fn");
         let body = crate::must_ok(lower_fn(&names, &prepared, &mut front.keys, &mut store, item), "lower_fn");
-        with alloc = alloc { region_rows(&body.typeck) }
+        { region_rows(&body.typeck) }
     }
 
     fn lower_member_regions<'a>(source: &str, method_name: &str, alloc: blaze_own::Alloc<'a>) -> Covariant<'a, CapVec<RegionRow>> {
@@ -3718,7 +3718,7 @@ mod closure_param_regions_tests {
         }
         let key = crate::must_some(target, "target member fn");
         let body = crate::must_ok(lower_member(&names, &prepared, &mut front.keys, &mut store, key), "lower_member");
-        with alloc = alloc { region_rows(&body.typeck) }
+        { region_rows(&body.typeck) }
     }
 
     #[test]
@@ -3961,7 +3961,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: Pool<'a>> Machine<'w, 'l, 'g, 't, 'wk, 'a, W> {
             }
             let key = crate::must_some(target, "target member");
             let body = crate::must_ok(lower_member(&names, &prepared, &mut front.keys, &mut store, key), "lower_member");
-            with alloc = alloc { region_rows(&body.typeck) }
+            { region_rows(&body.typeck) }
         };
 
         let step = |p: u64, c: u32| crate::must_some(ClosureParamRegion::push_step(p, c), "step");
@@ -4066,7 +4066,7 @@ pub fn make_from() {
 
         let body = crate::must_ok(lower_fn(&names, &prepared, &mut front.keys, &mut store, fn_key), "lower_fn");
         assert!(store.maps.generics.contains_key(&names_key), "lower_at must ensure Names for closure_param_regions");
-        let out = with alloc = alloc { region_rows(&body.typeck) };
+        let out = { region_rows(&body.typeck) };
 
         let step = |p: u64, c: u32| crate::must_some(ClosureParamRegion::push_step(p, c), "step");
         let root = ClosureParamRegion::ROOT;

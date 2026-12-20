@@ -163,13 +163,13 @@ pub fn pgo_cumulative_hot_cutoff(
         return 0;
     }
     let bodies = pgo.body_entries();
-    let mut weights = with alloc = alloc {
+    let mut weights = {
         guard(CapVec::with_capacity(bodies.len()), alloc)
     };
     let mut total = 0u128;
     for entry in bodies.iter().filter(|entry| entry.weight > 0) {
         total += u128::from(entry.weight);
-        with alloc = alloc {
+        {
             weights.0.push(entry.weight);
         }
     }
@@ -186,7 +186,7 @@ pub fn pgo_cumulative_hot_cutoff(
         while explicit.next_if(|entry| entry.body < body).is_some() {}
         if weight > 0 && !explicit.peek().is_some_and(|entry| entry.body == body) {
             total += u128::from(weight);
-            with alloc = alloc {
+            {
                 weights.0.push(weight);
             }
         }
@@ -1451,7 +1451,7 @@ impl<'a> DedupHasher<'a> {
     }
 
     fn finish(mut self, adj_callee_syms: &[Symbol], scratch: Alloc<'_>) -> PreEmitLirHash {
-        let adj_used_alias = with alloc = scratch {
+        let adj_used_alias = { let alloc = scratch;
             hash_adj_callees_into(&mut self.h, self.self_sym, adj_callee_syms, self.alias_map)
         };
         PreEmitLirHash {
@@ -2389,11 +2389,11 @@ mod tests {
         let fn_shallow = build_single_loop_leaf(alloc);
         let fn_nested = build_nested_loop_leaf(alloc);
 
-        let heat = with alloc = alloc { compute_loop_heat(fn_init.view()) };
+        let heat = { compute_loop_heat(fn_init.view()) };
         assert_eq!(heat, LoopHeat { max_depth: 0, loop_blocks: 0 });
-        let heat = with alloc = alloc { compute_loop_heat(fn_shallow.view()) };
+        let heat = { compute_loop_heat(fn_shallow.view()) };
         assert_eq!(heat, LoopHeat { max_depth: 1, loop_blocks: 2 });
-        let heat = with alloc = alloc { compute_loop_heat(fn_nested.view()) };
+        let heat = { compute_loop_heat(fn_nested.view()) };
         assert_eq!(heat, LoopHeat { max_depth: 2, loop_blocks: 4 });
     }
     #[test]

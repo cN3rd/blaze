@@ -442,7 +442,7 @@ fn changed_paths(status: &str, diff: &str, alloc: Alloc<'_>) -> Result<CompactVe
 #[test]
 fn changed_paths_preserve_git_framing() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         match changed_paths("?? z\nfile\0 M  x \0", " x \0") {
             Ok(paths) => {
                 let framed = paths.iter().map(|s| s.as_str()).eq([" x ", "z\nfile"]);
@@ -739,7 +739,7 @@ fn session_home<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Option<crate::guarded::Guarded<'a, String>>, CliError> {
     if let Some(path) = crate::host::blaze_home(env)? {
-        return Ok(Some(with alloc = alloc { guard(String::from_str(path.trim_end_matches('/')), alloc) }));
+        return Ok(Some({ guard(String::from_str(path.trim_end_matches('/')), alloc) }));
     }
     Ok(crate::user_home(env)?.map(|home| {
         crate::guarded::format_scratch(alloc, format_args!("{}/{}", home.trim_end_matches('/'), crate::store::HOME_FOLDER))
@@ -859,7 +859,7 @@ fn corrupt_snapshot_does_not_replace_live_state() {
     let alloc = blaze_own::testing::heap().alloc();
     let rel = "session.blzrepl";
     let Ok(path) = Path::new(rel) else { panic!("snapshot path") };
-    with alloc = alloc {
+    {
         let scratch = crate::guarded::format_scratch(alloc, format_args!("scratch"));
         let mut driver = LinearGuard::new(ReplDriver::new(scratch, alloc), |d| d.drop_with(alloc));
         driver.set_workspace_catalog(WorkspaceCatalog::empty());
@@ -1071,7 +1071,7 @@ pub fn run(
         None => None,
     };
 
-    let resolved_ws_root = with alloc = raw_alloc {
+    let resolved_ws_root = { let alloc = raw_alloc;
         guard(resolve_workspace_root(cx, env)?, raw_alloc)
     };
 
@@ -1270,7 +1270,7 @@ fn eval_ephemeral_once(
     let session_rel =
         crate::guarded::format_scratch(raw_alloc, format_args!(".blaze/repl-sessions/e-{session_id}"));
 
-    with alloc = raw_alloc {
+    { let alloc = raw_alloc;
         let mut repl = LinearGuard::new(
             ReplDriver::new(session_rel, raw_alloc),
             |mut r| {
@@ -1315,7 +1315,7 @@ fn eval_in_named_session(
     let home_dir = home.dir();
     ensure_private_repl_dir(cx, home_dir)?;
 
-    with alloc = raw_alloc {
+    { let alloc = raw_alloc;
         let snap_rel = LinearGuard::new(
             session_snapshot_rel(ws_hex, session_name).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),
@@ -1457,7 +1457,7 @@ fn serve_session_worker(
     ensure_private_repl_dir(cx, home_dir)?;
 
     let ws_hex = workspace_hash_hex(ws_root_name);
-    with alloc = raw_alloc {
+    { let alloc = raw_alloc;
         let snap_rel = LinearGuard::new(
             session_snapshot_rel(&ws_hex, session_name).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),
@@ -1752,7 +1752,7 @@ impl<'a> CellBalance<'a> {
 #[cfg(test)]
 #[test]
 fn cell_balance_ignores_literals_lifetimes_and_nested_comments() {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         let mut cell = CellBalance::new();
         assert_eq!(cell.needs_more("fn f<'a>() { // }\n"), Ok(true));
         assert_eq!(cell.needs_more("/* /* */ } */ let c = '}'; let s = r##\"}\n"), Ok(true));
@@ -1768,7 +1768,7 @@ fn cell_balance_ignores_literals_lifetimes_and_nested_comments() {
 #[cfg(test)]
 #[test]
 fn cell_balance_bounds_nesting_across_lines() {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         for line in ["(\n", "/*\n"] {
             let mut cell = CellBalance::new();
             for _ in 0..CellBalance::MAX_DEPTH {
@@ -1814,7 +1814,7 @@ fn run_interactive_repl(
     let session_rel =
         crate::guarded::format_scratch(raw_alloc, format_args!(".blaze/repl-sessions/i-{session_id}"));
 
-    with alloc = raw_alloc {
+    { let alloc = raw_alloc;
         let owner = if let (Some(h), Some(name)) = (&home, session_name) {
             let socket = guard(session_socket_rel(ws_hex, name).map_err(CliError::Usage)?, raw_alloc);
             Some(lock_session(cx, clock, h.dir(), socket.0.as_str(), None)?)
@@ -1967,7 +1967,7 @@ fn list_sessions(
                         if names.0.len() >= 512 {
                             return Err(CliError::Usage("REPL session listing exceeds 512 sessions"));
                         }
-                        with alloc = raw_alloc {
+                        { let alloc = raw_alloc;
                             let _previous = names.0.insert(name, snapshot.is_some());
                         }
                     }
@@ -1976,7 +1976,7 @@ fn list_sessions(
         }
     }
 
-    with alloc = raw_alloc {
+    { let alloc = raw_alloc;
         let cols = ["session", "status", "turn", "bindings", "items", "snapshot"];
         let mut columns = CompactVec::with_capacity(cols.len());
         for c in cols {
@@ -2075,7 +2075,7 @@ fn close_session(
     let home = crate::store::Home::of_env(cx, fs, env)?;
     let home_dir = home.dir();
     ensure_private_repl_dir(cx, home_dir)?;
-    with alloc = raw_alloc {
+    { let alloc = raw_alloc;
         let sock_rel = LinearGuard::new(
             session_socket_rel(ws_hex, name).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),
@@ -2139,7 +2139,7 @@ fn reset_named_session(
     let home = crate::store::Home::of_env(cx, fs, env)?;
     let home_dir = home.dir();
     ensure_private_repl_dir(cx, home_dir)?;
-    with alloc = raw_alloc {
+    { let alloc = raw_alloc;
         let sock_rel = LinearGuard::new(
             session_socket_rel(ws_hex, name).map_err(CliError::Usage)?,
             |s| s.drop_with(raw_alloc),

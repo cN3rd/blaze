@@ -287,7 +287,7 @@ struct Found {
 /// `attr::find_by_name`): so a bare `test` after an earlier test marker is
 /// [`TestsSection::duplicated`], and `#[test] #[::core::prelude::v1::test]` is silent.
 pub fn encode<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSection<'b>, TestsRecordError> {
-    with alloc = alloc { encode_in(names) }
+    { encode_in(names) }
 }
 
 fn encode_in<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSection<'b>, TestsRecordError> {

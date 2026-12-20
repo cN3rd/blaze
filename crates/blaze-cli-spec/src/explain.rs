@@ -175,7 +175,7 @@ const _: () = assert!(core::mem::size_of::<RawSpan>() == 24);
 /// tracks `KEY=VAL` prefixes, wrapper commands (`sudo`, `env`, `time`), subcommand CLIs,
 /// flags, and flag values.
 pub fn tokenize_command_spans<'a>(source: &str, alloc: Alloc<'a>) -> Vec<CommandToken<'a>> {
-    with alloc = alloc { tokenize(source) }
+    { tokenize(source) }
 }
 
 fn tokenize<'a>(source: &str, alloc: Alloc<'a>) -> Vec<CommandToken<'a>> {
@@ -553,7 +553,7 @@ pub fn explain_token_in<'a>(
     builtin_summary: Option<&str>,
     alloc: Alloc<'a>,
 ) -> Option<TokenExplanation<'a>> {
-    with alloc = alloc {
+    {
         explain_token(tok, spec, man_summary, builtin_summary)
     }
 }
@@ -1283,7 +1283,7 @@ mod tests {
 
         // Build git-log man spec
         let mut spec = CliSpec::empty_in("git log", SpecSource::Man, alloc);
-        with alloc = alloc {
+        {
             spec.flags.push(make_flag(
                 Some("--max-count"),
                 Some("-n"),
@@ -1344,7 +1344,7 @@ mod tests {
         assert_eq!(toks[2].for_flag.as_deref(), Some("-rf"));
 
         let mut spec = CliSpec::empty_in("rm", SpecSource::Man, alloc);
-        with alloc = alloc {
+        {
             spec.flags.push(make_flag(
                 Some("--recursive"),
                 Some("-r"),
@@ -1396,7 +1396,7 @@ mod tests {
         assert!(toks[5].for_flag.is_none());
 
         let mut spec = CliSpec::empty_in("git clone", SpecSource::Help, alloc);
-        with alloc = alloc {
+        {
             spec.flags.push(make_flag(
                 Some("--depth"),
                 None,
@@ -1518,7 +1518,7 @@ mod tests {
 
         let toks = tokenize_command_spans("cargo test", alloc);
         let mut spec = CliSpec::empty_in("cargo", SpecSource::Help, alloc);
-        with alloc = alloc {
+        {
             spec.subcommands.push(SubcommandSpec {
                 name: String::from_str("test"),
                 description: String::from_str("Execute all unit and integration tests"),
@@ -1536,7 +1536,7 @@ mod tests {
         // Unknown command with a parsed spec falls back to flag/subcommand count summary
         let custom_toks = tokenize_command_spans("mytool --fast", alloc);
         let mut custom_spec = CliSpec::empty_in("mytool", SpecSource::Fish, alloc);
-        with alloc = alloc {
+        {
             custom_spec.flags.push(make_flag(
                 Some("--fast"),
                 None,

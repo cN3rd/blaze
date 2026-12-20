@@ -186,7 +186,7 @@ impl Vtables<'_> {
     fn write(images: &[VtableImage]) -> Result<Vtables<'_>, PlaceError> {
         u32::try_from(images.len()).map_err(|_| PlaceError::LayoutOverflow)?;
         let alloc = Alloc::global();
-        let mut at = with alloc = alloc {
+        let mut at = {
             Covariant::new(CapVec::with_capacity(images.len()), alloc)
         };
         for image in images {
@@ -197,7 +197,7 @@ impl Vtables<'_> {
             // SAFETY: `memory` is a fresh allocation of at least `image.bytes.len()` bytes, owned
             // here and never freed; nothing else refers to it yet.
             unsafe { core::ptr::copy_nonoverlapping(image.bytes.as_ptr(), base, image.bytes.len()) };
-            with alloc = alloc {
+            {
                 at.push(blaze_own::Int::widen_to::<u64>(base.expose_provenance()));
             }
         }
@@ -713,7 +713,7 @@ pub unsafe fn place(
         unsafe { write_statics(image, base, static_fns, static_vtables, &mut vtables, driver.place()) }?;
     }
     let alloc = Alloc::global();
-    let binds = with alloc = alloc {
+    let binds = {
         let mut binds = guard(CapVec::with_capacity(bodies.len()), alloc);
         // The slots conversion and alignment pass above bound both fields.
         for (n, body) in (0..slots).zip(bodies) {

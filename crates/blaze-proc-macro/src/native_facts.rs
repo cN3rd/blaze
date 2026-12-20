@@ -233,7 +233,7 @@ pub fn prepare_with_probes(
     if key_hex.is_empty() || !key_hex.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
         return Err(NativeFactsError::Files { path: key_hex.to_owned(), why: "invalid fact run directory name".to_owned() });
     }
-    let parent = with alloc = alloc { join_parts(&[work, "/facts"]) };
+    let parent = { join_parts(&[work, "/facts"]) };
     std::fs::create_dir_all(parent.0.as_str()).map_err(files(parent.0.as_str()))?;
     // The child sees this folder on PATH. Keep it stable for a given run key, and hold the
     // lease until reads() has consumed the log. The lock file lies outside the child's grants.
@@ -289,7 +289,7 @@ pub fn prepare_with_probes(
     write_file(&pins_path, text.as_bytes()).map_err(files(&pins_path))?;
     let mut probes_bytes = GuardedVec::new_in(alloc);
     fact_shim::encode_probes(host, table, &mut probes_bytes);
-    let probes_path = with alloc = alloc { join_parts(&[folder.as_str(), "/", PROBES_FILE]) };
+    let probes_path = { join_parts(&[folder.as_str(), "/", PROBES_FILE]) };
     write_file(probes_path.0.as_str(), probes_bytes.as_slice()).map_err(files(probes_path.0.as_str()))?;
     Ok(ShimRun { shim: snapshot.0.as_str().to_owned(), bin, log_dir, links, folder, _lease: Arc::new(lease) })
 }
@@ -868,7 +868,7 @@ mod rustc_probe_tests {
         .required("prepare_with_probes");
 
         let encoded = std::fs::read(format!("{}/{PROBES_FILE}", run.folder)).required("read probes");
-        let (host, decoded) = with alloc = alloc { fact_shim::decode_probes(&encoded).required("decode probes") };
+        let (host, decoded) = { fact_shim::decode_probes(&encoded).required("decode probes") };
         assert_eq!(host, "aarch64-unknown-linux-gnu");
         assert_eq!(decoded.len(), 1);
         assert_eq!(decoded[0].key, ContentId([0xab; 32]));

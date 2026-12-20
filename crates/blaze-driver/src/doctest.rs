@@ -488,7 +488,7 @@ mod tests {
     #[test]
     fn hoists_inner_attributes_after_unhiding_lines() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let code = preprocess_hidden_lines("#![no_std]\n# use core::fmt;\n##[test]");
             let (attrs, body) = split_crate_attrs(code.as_str());
             assert_eq!(attrs.as_str(), "#![no_std]\n");

@@ -532,7 +532,7 @@ pub fn fold<'r, A: Allocator + Copy>(
     scratch: A,
 ) -> Result<Profile, TelemetryError> {
     let arena = Erased::new(scratch);
-    with alloc = arena.handle() { fold_rings(rings, symbols, spans, sampler) }
+    { let alloc = arena.handle(); fold_rings(rings, symbols, spans, sampler) }
 }
 
 fn fold_rings<'r>(

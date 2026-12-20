@@ -284,7 +284,7 @@ impl<#[blaze::linear] R: Rights> Cache<R> {
         alloc: Alloc<'_>,
     ) -> Result<CacheLookup<Vec<u8>>, CacheError> {
         let key = CacheKey::key(hashes, key_bytes)?;
-        self.read(cx, hashes, &key, now_unix_s, policy, |bytes| with alloc = alloc { copy_bytes(bytes) })
+        self.read(cx, hashes, &key, now_unix_s, policy, |bytes| { copy_bytes(bytes) })
     }
 
     // Decode directly from Kv's read buffer. Only get_bytes needs a second owned copy.
@@ -380,9 +380,9 @@ impl Cache<ReadWrite> {
     ) -> Result<V, CacheError<E>> {
         self.get_or_try_with_hashes(
             cx, CacheIdentity::of::<K, V, F>(), key, now_unix_s, policy,
-            |k| with alloc = alloc { k.encode_cache_bytes() },
-            |v: &V| with alloc = alloc { v.encode_cache_bytes() },
-            |raw| with alloc = alloc { V::decode_cache_bytes(raw) },
+            |k| { k.encode_cache_bytes() },
+            |v: &V| { v.encode_cache_bytes() },
+            |raw| { V::decode_cache_bytes(raw) },
             compute,
         )
     }
@@ -396,9 +396,9 @@ impl Cache<ReadWrite> {
     ) -> Result<V, CacheError> {
         self.get_or_try_with_hashes(
             cx, CacheIdentity::of::<K, V, F>(), key, 0, CachePolicy::forever(),
-            |k| with alloc = alloc { k.encode_cache_bytes() },
-            |v: &V| with alloc = alloc { v.encode_cache_bytes() },
-            |raw| with alloc = alloc { V::decode_cache_bytes(raw) },
+            |k| { k.encode_cache_bytes() },
+            |v: &V| { v.encode_cache_bytes() },
+            |raw| { V::decode_cache_bytes(raw) },
             |k| Ok(compute(k)),
         )
     }
@@ -806,7 +806,7 @@ mod tests {
     #[test]
     fn memo_uses_the_function_item_for_identity() {
         let (cx, mut cache) = open(&Io::sim(11));
-        with alloc = heap().alloc() {
+        { let alloc = heap().alloc();
             assert_eq!(cache.memo(&cx, &42, plus_one).expect("first"), 43);
             assert_eq!(cache.memo(&cx, &42, plus_one).expect("hit"), 43);
             assert_eq!(cache.memo(&cx, &42, plus_two).expect("changed code"), 44);
@@ -819,7 +819,7 @@ mod tests {
     fn fallible_zero_sized_closure_uses_its_own_identity() {
         let (cx, mut cache) = open(&Io::sim(12));
         let compute = |key: &u32| key.checked_add(1).ok_or(7u8);
-        with alloc = heap().alloc() {
+        { let alloc = heap().alloc();
             let policy = CachePolicy::forever();
             assert_eq!(cache.get_or_try(&cx, &42, 1, policy, compute), Ok(43));
             assert_eq!(cache.get_or_try(&cx, &42, 2, policy, compute), Ok(43));
@@ -830,7 +830,7 @@ mod tests {
 
     #[test]
     fn nested_codec_rejects_trailing_bytes_and_bad_tags() {
-        with alloc = heap().alloc() {
+        { let alloc = heap().alloc();
             type Pair = (Option<bool>, [u8; 2]);
             let pair = (Some(true), [1u8, 2]);
             let mut raw = pair.encode_cache_bytes().expect("tuple");
@@ -846,7 +846,7 @@ mod tests {
     #[test]
     fn impossible_expiries_never_turn_into_forever() {
         let (cx, mut cache) = open(&Io::sim(12));
-        with alloc = heap().alloc() {
+        { let alloc = heap().alloc();
             for (stored_at_s, seconds) in [(0, 0), (u64::MAX, 1)] {
                 assert_eq!(
                     cache.put_bytes(&cx, ID, b"k", b"held", stored_at_s, CachePolicy::ttl(seconds)),
@@ -864,7 +864,7 @@ mod tests {
         let forever = CachePolicy::forever();
         let refresh = forever.with_refresh(true);
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             assert_eq!(read(&mut cache, &cx, ID, 100, ttl), CacheLookup::Miss(MissReason::Absent));
             cache.put_bytes(&cx, ID, b"k", b"warm", 100, ttl).expect("put");
             assert_eq!(read(&mut cache, &cx, ID, 159, ttl), CacheLookup::Hit(*b"warm"));
@@ -891,7 +891,7 @@ mod tests {
         let (cx, mut cache) = open(&Io::sim(17));
         let policy = CachePolicy::forever();
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             cache.put_bytes(&cx, ID, b"k", b"held", 0, policy).expect("put");
             let mut raw = cx.bytes();
             assert_eq!(cache.kv().get(&cx, &key(ID), &mut raw).expect("raw"), Some(HEADER_LEN + 4));
@@ -915,7 +915,7 @@ mod tests {
         let (cx, mut cache) = open(&Io::sim(19));
         let policy = CachePolicy::forever();
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             cache.put_bytes(&cx, ID, b"k", b"held", 0, policy).expect("put");
             let mut raw = cx.bytes();
             let k = key(ID);
@@ -944,13 +944,13 @@ mod tests {
     fn memo_hit_skips_compute_and_failed_refresh_preserves_the_entry() {
         let (cx, mut cache) = open(&Io::sim(23));
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let mut call = |policy, result: Result<u32, u8>| {
                 cache.get_or_try_with_hashes(
                     &cx, ID, &42u32, 0, policy,
-                    |k| with alloc = alloc { k.encode_cache_bytes() },
-                    |v: &u32| with alloc = alloc { v.encode_cache_bytes() },
-                    |raw| with alloc = alloc { u32::decode_cache_bytes(raw) },
+                    |k| { k.encode_cache_bytes() },
+                    |v: &u32| { v.encode_cache_bytes() },
+                    |raw| { u32::decode_cache_bytes(raw) },
                     |k| {
                         assert_eq!(*k, 42);
                         result
@@ -972,7 +972,7 @@ mod tests {
     fn barrier_never_exposes_a_torn_replacement() {
         let synced = CachePolicy::forever();
         let ordered = synced.with_durability(Durable::Barrier);
-        with alloc = heap().alloc() {
+        { let alloc = heap().alloc();
             for seed in 0..64 {
                 let io = Io::sim(seed);
                 let (cx, mut cache) = open(&io);
@@ -992,7 +992,7 @@ mod tests {
         let unsynced = synced.with_durability(Durable::No);
         let mut lost = 0;
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             for seed in 0..64 {
                 let io = Io::sim(seed);
                 let (cx, mut cache) = open(&io);

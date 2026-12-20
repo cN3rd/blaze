@@ -155,7 +155,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         }
         let slot = SlotId(self.slots());
         self.table.push(alloc, Row { function, state: State::Unasked, hooks: Hooks::NONE });
-        with alloc = self.alloc { self.ids.insert(function.instance, function.code); }
+        { let alloc = self.alloc; self.ids.insert(function.instance, function.code); }
         self.names.by_instance.insert(function.instance, slot);
         Ok(slot)
     }

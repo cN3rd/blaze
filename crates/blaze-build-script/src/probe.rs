@@ -44,7 +44,7 @@ pub fn is_cargo_version(program: &str, args: &[&str]) -> bool {
 
 /// The text `cargo -V` prints.
 pub fn cargo_version<'a>(alloc: Alloc<'a>) -> GuardedString<'a> {
-    with alloc = alloc {
+    {
         let mut out = GuardedString::from_str(CARGO_V);
         out.push('\n');
         out
@@ -79,7 +79,7 @@ pub fn is_deferred_tool(program: &str, args: &[&str]) -> bool {
 
 /// The text `rustc` prints for a version request.
 pub fn version<'a>(verbose: bool, host: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
-    with alloc = alloc { version_text(verbose, host) }
+    { version_text(verbose, host) }
 }
 
 fn version_text<'a>(verbose: bool, host: &str, alloc: Alloc<'a>) -> GuardedString<'a> {

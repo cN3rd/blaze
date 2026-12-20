@@ -478,7 +478,7 @@ pub struct Filing<'a, A: Allocator> {
 
 impl<A: Allocator> Drop for Filing<'_, A> {
     fn drop(&mut self) {
-        with alloc = self.alloc.handle() { self.placed.clear_and_free(); }
+        { let alloc = self.alloc.handle(); self.placed.clear_and_free(); }
     }
 }
 
@@ -497,7 +497,7 @@ impl<'a, A: Allocator> Filing<'a, A> {
 
     fn remember<E>(&mut self, at: Slot, list: &'a [u8]) -> Result<(), Error<E>> {
         if !self.forgetful {
-            with alloc = self.alloc.handle() {
+            { let alloc = self.alloc.handle();
                 self.placed.try_push((at, list)).map_err(|error| Error::Placement { at, why: error.why })?;
             }
         }
@@ -586,7 +586,7 @@ impl<'a, A: Allocator> Filing<'a, A> {
             ListRef::open(list, &self.base).map_err(|why| Error::List { at, why })?;
             // A successful put cannot be undone. Reserve its placement before publishing.
             if !self.forgetful {
-                with alloc = self.alloc.handle() {
+                { let alloc = self.alloc.handle();
                     self.placed.try_reserve(1).map_err(|why| Error::Placement { at, why })?;
                 }
             }

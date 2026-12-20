@@ -158,7 +158,7 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
     fn written_assoc(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, subject: Subject, me: PTy, name: Name, own: &[PTy], r: Range, shown: &str) -> Result<Option<PTy>, Why> {
         let scratch = tys.alloc();
         let mut bounds = guard(CapVec::new(), scratch);
-        with alloc = scratch {
+        { let alloc = scratch;
             written_bounds(v, subject, &mut bounds.0)?;
         }
         let mut found = guard(CapVec::new(), scratch);
@@ -173,7 +173,7 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
                 Bounded::Alias(alias) => {
                     let head = self.heads.trait_alias(alias).ok_or(Why::Need(alias))?;
                     for &(t, _) in &head.traits {
-                        let declares = with alloc = scratch { self.declares(t, name, r)? };
+                        let declares = { let alloc = scratch; self.declares(t, name, r)? };
                         if declares {
                             return Err(Why::Unsupported("a type-relative path (`T::X`, `Self::X`) declared through a trait alias bound, read while that header's bounds are lowered", r));
                         }
@@ -181,7 +181,7 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
                     continue;
                 }
             };
-            let declares = with alloc = scratch { self.declares(key, name, r)? };
+            let declares = { let alloc = scratch; self.declares(key, name, r)? };
             if !declares {
                 continue;
             }
@@ -202,7 +202,7 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
             let (key, args) = self.trait_args(tys, key, pr, me, &given?)?;
             if let Some(owner) = self.assoc_owner(tys, key, args, name, r, shown)? {
                 if !found.contains(&owner) {
-                    with alloc = scratch {
+                    { let alloc = scratch;
                         found.push(owner);
                     }
                 }

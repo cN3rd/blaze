@@ -254,7 +254,7 @@ fn dst_gpu_air_kernels_verify_spirv_and_cpu_oracle() {
             input: crate::numeric::i32_to_f32(tape.int_in(-16..=16_i32, "loaded value")) * 0.25,
         };
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut module = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
             let gpu = add_kernel(&mut module, &case, true, false, Some(0));
             let portable = add_kernel(&mut module, &case, true, false, None);
@@ -567,7 +567,7 @@ fn dst_compute_graph_egraph_ane_abi_and_oracle() {
             _ => Workload::Attention { causal: true },
         };
         let alloc = allocator.handle();
-        with alloc = alloc {
+        {
             let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
             let strict = NumericPolicy::STRICT;
             let rearrange = NumericPolicy::FLASH_F32;

@@ -23,7 +23,7 @@ fn keys(start: u32, count: u32, salt: u32, alloc: Alloc<'_>) -> cap::Vec<Digest>
 }
 
 fn same_keys(got: &[Digest], want: &[Digest]) {
-    with alloc = test_alloc() {
+    { let alloc = test_alloc();
         let mut sorted = cap::Vec::from_slice(want);
         sorted.sort_unstable();
         assert_eq!(got, sorted.as_slice());
@@ -39,7 +39,7 @@ fn exchange(
     let mut sender = must_ok(Encoder::new(remote, test_alloc()), "create encoder");
     let mut receiver = must_ok(Reconciler::new(local, test_alloc()), "create reconciler");
     let mut sent = 0;
-    with alloc = test_alloc() {
+    { let alloc = test_alloc();
         let mut symbols = cap::Vec::new();
         let mut bytes = Vec::new_in(test_alloc());
         while !receiver.is_complete() {
@@ -67,7 +67,7 @@ fn exchange(
 
 #[test]
 fn iblt_exact_difference_and_symbol_overhead() {
-    with alloc = test_alloc() {
+    { let alloc = test_alloc();
         for delta in [0u32, 1, 5, 100, 5_000] {
             let overlap = 1000;
             let local_only = delta / 2;
@@ -96,7 +96,7 @@ fn iblt_exact_difference_and_symbol_overhead() {
 
 #[test]
 fn iblt_disjoint_and_both_one_sided_differences() {
-    with alloc = test_alloc() {
+    { let alloc = test_alloc();
         let local = keys(0, 64, 1);
         let remote = keys(64, 64, 1);
         for (a, b) in [(local.as_slice(), remote.as_slice()), (&[], remote.as_slice()), (local.as_slice(), &[])] {
@@ -125,7 +125,7 @@ fn iblt_nonempty_cell_can_have_zero_key_xor() {
 
 #[test]
 fn iblt_set_difference_ignores_input_order_and_duplicates() {
-    with alloc = test_alloc() {
+    { let alloc = test_alloc();
         let universe = [[0; 32], [1; 32], [2; 32], [3; 32]];
         for local_mask in 0u32..16 {
             for remote_mask in 0u32..16 {
@@ -163,7 +163,7 @@ fn iblt_set_difference_ignores_input_order_and_duplicates() {
 
 #[test]
 fn iblt_corrupt_symbol_and_truncated_stream_are_refused() {
-    with alloc = test_alloc() {
+    { let alloc = test_alloc();
         let remote = keys(0, 1, 2);
         let mut sender = must_ok(Encoder::new(&remote, test_alloc()), "create encoder");
         let first = must_ok(sender.next_symbol(), "encode first symbol");
@@ -239,7 +239,7 @@ fn iblt_simulated_overlap_chunking_and_faults() {
         let overlap = tape.int_in(0..=128u32, "common digests");
         let deleted = tape.int_in(0..=64u32, "local-only digests");
         let added = tape.int_in(0..=64u32, "remote-only digests");
-        with alloc = test_alloc() {
+        { let alloc = test_alloc();
             let local = keys(0, overlap + deleted, salt);
             let mut remote = keys(0, overlap, salt);
             let remote_tail = keys(overlap + deleted, added, salt);

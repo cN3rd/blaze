@@ -78,7 +78,7 @@ fn refusal(error: RunModeError) -> (RecordId, SentRefused) {
 fn n_records_are_held_as_their_ids_name_with_no_file() {
     let mut received = Received::new(alloc());
     let allocator = alloc();
-    let records = with alloc = allocator {
+    let records = { let alloc = allocator;
         let mut records = guard(cap::Vec::with_capacity(12), allocator);
         for n in 0..12u8 {
             records.get_mut().0.push(record(n, 100 + 37 * usize::from(n)));
@@ -108,7 +108,7 @@ fn n_records_are_held_as_their_ids_name_with_no_file() {
 /// no output.
 #[test]
 fn each_breach_is_refused_by_name() {
-    let good = with alloc = alloc() { record(1, 300) };
+    let good = { let alloc = alloc(); record(1, 300) };
     let good = good.as_slice();
     let id = id_of(&good);
 
@@ -166,7 +166,7 @@ fn each_breach_is_refused_by_name() {
 /// with no output.
 #[test]
 fn a_run_reads_its_records_one_way() {
-    let bytes = with alloc = alloc() { record(3, 90) };
+    let bytes = { let alloc = alloc(); record(3, 90) };
     let file = OneFile { id: id_of(bytes.as_slice()), bytes };
     let bytes = file.bytes.as_slice();
     let mut received = Received::new(alloc());
@@ -184,7 +184,7 @@ fn a_run_reads_its_records_one_way() {
 #[test]
 fn the_wire_refuses_a_record_cut_short_and_takes_a_whole_one() {
     let part = usize::try_from(BYTES_PART_MOST).expect("part length");
-    let bytes = with alloc = alloc() { record(7, 2 * part + 5) };
+    let bytes = { let alloc = alloc(); record(7, 2 * part + 5) };
     let bytes = bytes.as_slice();
     let id = id_of(&bytes);
     let total = crate::wide(bytes.len());

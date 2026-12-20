@@ -439,7 +439,7 @@ fn unsigned_bv_result(
     scratch: Alloc<'_>,
 ) -> Result<Option<bool>, SmtEmitError> {
     let mut work = crate::scratch_vec(scratch);
-    with alloc = scratch { work.try_push((expr, depth)) }.map_err(|_| SmtEmitError::AllocFailure)?;
+    ({ let alloc = scratch; work.try_push((expr, depth)) }).map_err(|_| SmtEmitError::AllocFailure)?;
     let mut unsigned: Option<bool> = None;
     let mut record = |value: bool| {
         if unsigned.is_some_and(|old| old != value) {
@@ -496,11 +496,11 @@ fn unsigned_bv_result(
                     record(true)?;
                 }
             }
-            Expr::Neg(a) => with alloc = scratch { work.try_push((a, next)) }.map_err(|_| SmtEmitError::AllocFailure)?,
+            Expr::Neg(a) => { let alloc = scratch; work.try_push((a, next)) }.map_err(|_| SmtEmitError::AllocFailure)?,
             Expr::Add(a, b) | Expr::Sub(a, b) | Expr::Mul(a, b)
             | Expr::Ite { then_expr: a, else_expr: b, .. } => {
-                with alloc = scratch { work.try_push((a, next)) }.map_err(|_| SmtEmitError::AllocFailure)?;
-                with alloc = scratch { work.try_push((b, next)) }.map_err(|_| SmtEmitError::AllocFailure)?;
+                ({ let alloc = scratch; work.try_push((a, next)) }).map_err(|_| SmtEmitError::AllocFailure)?;
+                ({ let alloc = scratch; work.try_push((b, next)) }).map_err(|_| SmtEmitError::AllocFailure)?;
             }
             Expr::App { func, args_start, args_len } => {
                 let name = ir.func_name(func);
@@ -513,7 +513,7 @@ fn unsigned_bv_result(
                 } else {
                     let count = if name == "bvshl" { 1 } else { usize::from(args_len) };
                     for &arg in ir.app_args(args_start, args_len).iter().take(count) {
-                        with alloc = scratch { work.try_push((arg, next)) }.map_err(|_| SmtEmitError::AllocFailure)?;
+                        ({ let alloc = scratch; work.try_push((arg, next)) }).map_err(|_| SmtEmitError::AllocFailure)?;
                     }
                 }
             }
@@ -536,7 +536,7 @@ fn walk_pred<'a>(
     let limit = ir.limits().max_depth;
     let bv = logic == SmtLogic::QfBv64;
     let mut stack = crate::scratch_vec(scratch);
-    with alloc = scratch {
+    { let alloc = scratch;
         stack.try_push(Predicate(pred, 0)).map_err(|_| SmtEmitError::AllocFailure)?;
         // Every frame emits at least one byte. Bound the declaration pass too,
         // before a shared subexpression can expand into an oversized query.
@@ -844,7 +844,7 @@ fn push_unique<T: Copy + PartialEq>(
     scratch: Alloc<'_>,
 ) -> Result<(), SmtEmitError> {
     if !vec.as_slice().contains(&val) {
-        with alloc = scratch { vec.try_push(val) }.map_err(|_| SmtEmitError::AllocFailure)?;
+        ({ let alloc = scratch; vec.try_push(val) }).map_err(|_| SmtEmitError::AllocFailure)?;
     }
     Ok(())
 }

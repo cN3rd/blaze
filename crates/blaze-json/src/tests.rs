@@ -46,7 +46,7 @@ impl<'a> FromValue<Alloc<'a>> for Run<'a> {
             let suite = f.take("suite")?;
             let timeout = f.take("timeout")?;
             let ids = match f.cursor_opt("ids")? {
-                Some(field) if !field.is_null() => with alloc = *c.alloc() {
+                Some(field) if !field.is_null() => { let alloc = *c.alloc();
                     let mut ids = cap::Vec::new();
                     for index in 0..field.list()?.len() {
                         ids.push(field.index(index)?.get::<u64>()?);
@@ -100,7 +100,7 @@ fn typed_shortcuts_read_strictly_and_write() {
     let read = |bytes: &[u8]| from_slice_in::<Run<'static>, Alloc<'static>>(bytes, Limits::SHIPPED, heap());
     let run = ok(read(br#"{"suite": "unit", "timeout": 30}"#));
     let a = heap();
-    with alloc = a {
+    { let alloc = a;
         let compact = ok(crate::to_string(&run));
         let pretty = ok(crate::to_string_pretty(&run));
         assert_eq!(compact.as_str(), ok(to_string_of_in(&run, WriteOptions::COMPACT, a)).as_str());
@@ -452,7 +452,7 @@ fn what_json_cannot_say_is_refused_by_path() {
     let error = err(to_string_in(&v, WriteOptions::COMPACT, heap()));
     assert_eq!((error.path(), error.what), ("a[1]", Unwritable::Bytes));
     let a = heap();
-    let result = with alloc = a { crate::to_string(&v) };
+    let result = { let alloc = a; crate::to_string(&v) };
     match result {
         Err(error) => assert_eq!((error.path(), error.what), ("a[1]", Unwritable::Bytes)),
         Ok(text) => {
@@ -475,7 +475,7 @@ fn what_json_cannot_say_is_refused_by_path() {
 fn the_reader_streams_events() {
     let text = br#"{"a": [1, "x\n"], "b": "y"}"#;
     let mut reader = ok(Reader::new_in(text, Limits::SHIPPED, heap()));
-    with alloc = heap() {
+    { let alloc = heap();
         let mut seen = cap::Vec::new();
         while let Some(item) = ok(reader.next()) {
             let shown = match item.event {
@@ -543,7 +543,7 @@ fn draw_value(tape: &Tape, depth: u32) -> V {
 
 /// `value` as JSON in `options`, through the planted writer.
 fn written(value: &V, options: WriteOptions, plant: impl Planted<JsonPlant>) -> Result<TestString, Broken<TripBroken>> {
-    with alloc = heap() {
+    { let alloc = heap();
         let out = to_string_planted(value, options, plant)
             .map_err(|e| Broken::Harness(blaze_own::text::format(heap(), core::format_args!("{e}")).as_str().into()))?;
         Ok(String::from_str_in(out.as_str(), heap()))

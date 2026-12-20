@@ -112,7 +112,7 @@ impl<'k> Effects<'k> {
         }
         let mut open = guard(Vec::<ItemKey>::new(), scratch);
         // Every definition a cycle cut is on the walk from `def`, so `def`'s answer is whole.
-        let (effect, _) = with alloc = scratch { self.step(names, def, mac, &mut open.0) };
+        let (effect, _) = { let alloc = scratch; self.step(names, def, mac, &mut open.0) };
         self.known.insert(def, effect);
         effect
     }
@@ -145,7 +145,7 @@ impl<'k> Effects<'k> {
     /// the walk only (a key derived from the body and the rules, unique to it).
     pub fn of_local<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, root: ItemKey, rules: &'a str, scratch: Alloc<'_>) -> MacroEffect {
         let mut open = guard(Vec::new(), scratch);
-        with alloc = scratch { self.walk(names, def, root, [rules, ""], &mut open.0).0 }
+        { let alloc = scratch; self.walk(names, def, root, [rules, ""], &mut open.0).0 }
     }
 
     /// The walk of `def`'s texts, each `$crate` call resolved from `root`: `(effect, cut)` as
@@ -270,7 +270,7 @@ pub fn compute_crate_effects<'a, 'b>(
     built: Option<&crate::resolve::Built<'_, 'a>>,
     alloc: Alloc<'b>,
 ) -> GuardedVec<'b, (ItemKey, MacroEffect)> {
-    with alloc = alloc {
+    {
         let mut keys = guard(Vec::with_capacity(names.tables.macros.len()), alloc);
         keys.0.extend_from_iter(names.tables.macros.keys().copied());
         effects_for(names, built, &mut keys.0, alloc)
@@ -285,7 +285,7 @@ pub(crate) fn effects_for<'a, 'b>(
     alloc: Alloc<'b>,
 ) -> GuardedVec<'b, (ItemKey, MacroEffect)> {
     let mut out = GuardedVec::with_capacity_in(keys.len(), alloc);
-    with alloc = alloc {
+    {
         emit_effects(names, built, keys, |row| out.push(row));
     }
     out

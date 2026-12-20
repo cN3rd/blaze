@@ -246,7 +246,7 @@ impl DropWith<Alloc<'_>> for ExpandedFileItemFors {
             Self::Expanded(boxed) => {
                 // The public box leaves the expansion scope. Its caller must retain
                 // the original grant for both the box and the returned slab.
-                let payload = with alloc = alloc { boxed.into_inner() };
+                let payload = { boxed.into_inner() };
                 let _payload = scratch::guard(payload, alloc);
             }
         }
@@ -1624,7 +1624,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let ext = BlazeEdition::Blaze2026_11.default_extensions();
         let src = "comptime for T in [u8] { comptime fn Id(T: type, x: T) -> type { T } type X = T; }";
-        with alloc = alloc {
+        {
             let expanded = guard(
                 expand_file_item_comptime_fors(src, Edition::Edition2024, ext)
                     .map_err(|_| "expand metatype parameter")?,
@@ -1644,7 +1644,7 @@ mod tests {
     fn item_loop_rejects_one_level_beyond_the_nesting_limit() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
         let ext = BlazeEdition::Blaze2026_11.default_extensions();
-        with alloc = alloc {
+        {
             let mut src = string(alloc);
             for _ in 0..=MAX_ITEM_FOR_NESTING {
                 src.try_push_str("comptime for _ in [u8] { ").map_err(|_| "loop header")?;
@@ -1664,7 +1664,7 @@ mod tests {
     #[test]
     fn associated_type_labels_preserve_their_names_but_not_their_arguments() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut out = string(alloc);
             substitute_type_bindings(
                 "fn f(x: impl Trait<T: Copy>, y: impl Trait<T: Bound<T>>, z: impl Trait<T = T>) {}",
@@ -1679,7 +1679,7 @@ mod tests {
     #[test]
     fn pattern_values_shadow_only_their_guard_and_body() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut out = string(alloc);
             substitute_type_bindings(
                 "fn f() { match T { Some(T) if check(T) => T, _ => T }; \
@@ -1698,7 +1698,7 @@ mod tests {
     #[test]
     fn macro_argument_declarations_keep_names_and_substitute_types() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut out = string(alloc);
             substitute_type_bindings(
                 "emit!(fn T() -> T {} struct T(T); enum T {} union T { x: T } trait T {} \
@@ -1715,7 +1715,7 @@ mod tests {
     #[test]
     fn value_bindings_end_at_their_function_or_closure() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut out = string(alloc);
             substitute_type_bindings(
                 "fn f(T: u32) -> u32 { T } fn g((T, _): (T, T)) -> T { T } \
@@ -1732,7 +1732,7 @@ mod tests {
     #[test]
     fn value_shadows_distinguish_types_from_indices_and_array_lengths() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut out = string(alloc);
             substitute_type_bindings(
                 "fn f() { let T = 0; type X = (&[T], *const T, T); let _: [T; T] = [T; T]; \
@@ -1749,7 +1749,7 @@ mod tests {
     #[test]
     fn generic_shadow_lasts_through_array_lengths_and_ends_at_item_boundary() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut out = string(alloc);
             substitute_type_bindings(
                 "fn id<T>(a: [T; 1]) -> [T; 1] { a } type Pair<T> = ([T; 2], T); type X = T;",
@@ -1764,7 +1764,7 @@ mod tests {
     #[test]
     fn item_loop_reuses_scopes_across_concrete_types() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let expanded = guard(expand_file_item_comptime_fors(
                 "comptime for T in [u8, u16] { impl Marker for T { \
                     fn f(T: usize) -> usize { T + core::mem::size_of::<[T; 1]>() } \
@@ -1788,7 +1788,7 @@ mod tests {
         let events = blaze_own::testing::every_failure(&base, |allocator| -> Result<(), ItemComptimeForError> {
             let erased = blaze_own::Erased::new(allocator);
             let alloc = erased.handle();
-            with alloc = alloc {
+            {
                 let mut out = guard(CapString::try_with_capacity(16)?, alloc);
                 out.try_push_str("prefix ")?;
                 let result = substitute_type_bindings(
@@ -1832,7 +1832,7 @@ mod tests {
             }
         "#;
 
-        with alloc = alloc {
+        {
             let file = guard(
                 lower_file(src.as_bytes(), Edition::Edition2024, ext).map_err(|_| "lower file")?,
                 alloc,
@@ -1892,7 +1892,7 @@ mod tests {
             }
         "#;
 
-        with alloc = alloc {
+        {
             let file = guard(
                 lower_file(src.as_bytes(), Edition::Edition2024, ext).map_err(|_| "lower prims")?,
                 alloc,
@@ -1984,7 +1984,7 @@ mod tests {
     fn trailing_line_comments_cannot_hide_the_item_after_an_expansion() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
         let ext = BlazeEdition::Blaze2026_11.default_extensions();
-        with alloc = alloc {
+        {
             for src in [
                 "comptime for T in [u8] { fn f() {} // comment\n } fn next() {}",
                 "#[inline] comptime for T in [u8] { fn f() {} // comment\n } fn next() {}",
@@ -2034,7 +2034,7 @@ mod tests {
             }
         "#;
 
-        with alloc = alloc {
+        {
             let expanded = guard(
                 expand_file_item_comptime_fors(src, Edition::Edition2024, ext).map_err(|_| "expand rich file")?,
                 alloc,
@@ -2082,7 +2082,7 @@ mod tests {
             }
         "#;
 
-        with alloc = alloc {
+        {
             let expanded = guard(
                 expand_file_item_comptime_fors(src, Edition::Edition2024, ext).map_err(|_| "expand hygienic impls")?,
                 alloc,
@@ -2147,7 +2147,7 @@ mod tests {
                 , Option</* inner */ u32> /* last */), // trailing
             ] { type Y = (A, B); }
         "#;
-        with alloc = alloc {
+        {
             let expanded = guard(
                 expand_file_item_comptime_fors(src, Edition::Edition2024, ext).map_err(|_| "expand lists")?,
                 alloc,

@@ -357,7 +357,7 @@ pub fn synthesize_linux_landlock<'id, A: Allocator>(
     };
     let mut plan = crate::Scoped::new(plan, alloc);
     let erased = Erased::new(alloc.alloc());
-    with alloc = erased.handle() { collect_landlock_rules(policy, &mut plan)?; }
+    { let alloc = erased.handle(); collect_landlock_rules(policy, &mut plan)?; }
     Ok(plan.into_inner())
 }
 

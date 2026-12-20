@@ -570,7 +570,7 @@ pub struct PgoSiteTable<A: Allocator> {
 impl<A: Allocator> Drop for PgoSiteTable<A> {
     fn drop(&mut self) {
         let owner = Erased::new(&self.alloc);
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             self.sites.clear_and_free();
             self.bodies.clear_and_free();
             self.indirect_sites.clear_and_free();
@@ -580,7 +580,7 @@ impl<A: Allocator> Drop for PgoSiteTable<A> {
 }
 
 fn scratch<'a, T>(capacity: usize, cx: Alloc<'a>) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + 'a> {
-    let rows = with alloc = cx { Vec::with_capacity(capacity) };
+    let rows = { let alloc = cx; Vec::with_capacity(capacity) };
     LinearGuard::new(rows, move |rows: Vec<T>| rows.drop_with(cx))
 }
 
@@ -651,7 +651,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
     ) -> PgoSiteTable<A> {
         let owner = Erased::new(alloc);
         let mut table = Self::empty(default_weight, alloc);
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             table.sites.extend_from_slice(raw_sites);
             table.bodies.extend_from_slice(raw_bodies);
             table.indirect_sites.reserve_exact(raw_indirect.len());
@@ -677,7 +677,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
         let owner = Erased::new(self.alloc);
         let cx = owner.handle();
         match self.canonicalize::<core::convert::Infallible>(cx, |candidates, targets| {
-            with alloc = cx { candidates.extend_from_slice(targets) };
+            { let alloc = cx; candidates.extend_from_slice(targets) };
             Ok(())
         }) {
             Ok(table) => table,
@@ -687,7 +687,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
 
     fn try_finish(self, cx: Alloc<'_>) -> Result<Self, AllocFailure> {
         self.canonicalize(cx, |candidates, targets| {
-            with alloc = cx { candidates.try_extend_from_slice(targets) }
+            { let alloc = cx; candidates.try_extend_from_slice(targets) }
         })
     }
 
@@ -991,7 +991,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
         let mut current_bodies = scratch::<BodyId>(current.len(), cx);
         let mut old_to_new = scratch::<(BodyId, MatchConfidence, Option<BodyId>, u64)>(current.len(), cx);
         let mut table = Self::empty(self.default_weight, alloc);
-        with alloc = cx {
+        { let alloc = cx;
             table.bodies.reserve_exact(self.bodies.len().saturating_add(current.len()));
             table.sites.reserve_exact(self.sites.len());
             table.indirect_sites.reserve_exact(self.indirect_sites.len());
@@ -1136,7 +1136,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
         let den = u128::from(decay_den);
         let owner = Erased::new(alloc);
         let mut table = Self::empty(fresh.default_weight, alloc);
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             table.sites.reserve_exact(self.sites.len().saturating_add(fresh.sites.len()));
             for s in self.sites.iter() {
                 let decayed = scale_count(s.weight, decay_num, den);
@@ -1308,7 +1308,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
 
         let owner = Erased::new(alloc);
         let mut table = Self::empty(default_weight, alloc);
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             table.sites.try_reserve_exact(nsites).map_err(PgoRecordError::Allocation)?;
             for _ in 0..nsites {
                 let caller = BodyId(take(&mut input)?);
@@ -1398,7 +1398,7 @@ impl ProjectedPortableWeights<'_> {
         let owner = Erased::new(alloc);
         let cx = owner.handle();
         let mut table = PgoSiteTable::empty(default_weight, alloc);
-        with alloc = cx {
+        { let alloc = cx;
             table.bodies.try_reserve_exact(self.bodies.len())?;
             for b in self.bodies() {
                 if let Some(body) = resolve_body(b.key) {
@@ -1442,7 +1442,7 @@ impl ProjectedPortableWeights<'_> {
         let mut table = PgoSiteTable::empty(default_weight, alloc);
         let mut stats = StaleMatchStats::ZERO;
         let mut old_to_new = scratch::<(PortableBodyKey, MatchConfidence, Option<BodyId>, u64)>(0, cx);
-        with alloc = cx {
+        { let alloc = cx;
             table.bodies.try_reserve_exact(targets.len())?;
             table.identities.try_reserve_exact(targets.len())?;
             old_to_new.try_reserve_exact(targets.len())?;

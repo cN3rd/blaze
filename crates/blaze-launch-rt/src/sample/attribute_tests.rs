@@ -52,7 +52,7 @@ impl Default for Expected {
 
 fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
     let functions = tape.range(2..9, "functions");
     let mut ranges = guard(cap::Vec::new(), alloc);
     for at in 0..functions {

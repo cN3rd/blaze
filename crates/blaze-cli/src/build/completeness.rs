@@ -162,7 +162,7 @@ impl<'a> Drain<'a> {
                 return Err(text);
             }
         };
-        let target_crates = with alloc = alloc {
+        let target_crates = {
             let mut targets = crate::guarded::Scratch::new();
             targets.extend_from_iter(self.crates.package_crates(self.package));
             targets

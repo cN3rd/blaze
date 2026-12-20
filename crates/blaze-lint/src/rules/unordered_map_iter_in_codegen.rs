@@ -139,13 +139,13 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
     for_each_fn_param_type(v, open, close, |start, limit| {
         if let Some(id) = start.checked_sub(2).and_then(|at| v.path_ident(at)) {
             if typed(v, start, limit) {
-                with alloc = sink.alloc {
+                { let alloc = sink.alloc;
                     maps.insert(id);
                 }
             }
         }
     });
-    with alloc = sink.alloc {
+    { let alloc = sink.alloc;
         scan(v, sink, body, end, &mut maps);
         maps.free();
     }

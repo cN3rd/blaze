@@ -174,28 +174,28 @@ impl<'s> Clobbers<'s> {
         let mut offsets = scratch_vec(len, scratch);
         let mut writes = scratch_vec(0, scratch);
         for i in 0..view.len() {
-            with alloc = scratch { offsets.push(to_u32(writes.len())) };
+            { let alloc = scratch; offsets.push(to_u32(writes.len())) };
             let op = view.op(i);
             if op == Op::Call {
                 if !matches!(call(view, i, classify).0,
                     HeapFwdCallRole::ReadOnlyMemCmp { .. } | HeapFwdCallRole::ReadOnlyCall
                     | HeapFwdCallRole::NoAllocShim)
                 {
-                    with alloc = scratch { writes.push(NONE) };
+                    { let alloc = scratch; writes.push(NONE) };
                 }
             } else if matches!(op, Op::Store | Op::Memcpy | Op::Memmove | Op::Memset) {
                 let mut o = view.operands(i);
                 if op == Op::Store {
                     o.value();
                 }
-                with alloc = scratch { writes.push(if view.flags(i).contains(Flags::VOLATILE) { NONE } else { o.value().0 }) };
+                { let alloc = scratch; writes.push(if view.flags(i).contains(Flags::VOLATILE) { NONE } else { o.value().0 }) };
             } else if (op == Op::Load && view.flags(i).contains(Flags::VOLATILE))
                 || (op != Op::Load && op.may_clobber_memory())
             {
-                with alloc = scratch { writes.push(NONE) };
+                { let alloc = scratch; writes.push(NONE) };
             }
         }
-        with alloc = scratch { offsets.push(to_u32(writes.len())) };
+        { let alloc = scratch; offsets.push(to_u32(writes.len())) };
         Some(Self { offsets, writes })
     }
 }
@@ -220,12 +220,12 @@ fn components<'s, A: Allocator + Copy>(cfg: &CfgAnalysis<A>, scratch: Alloc<'s>)
         }
         let r = cfg.rpo_num(b);
         *rank.get_mut(to_idx(b))? = r;
-        with alloc = scratch { work.push(b) };
+        { let alloc = scratch; work.push(b) };
         while let Some(v) = work.pop() {
             for &pred in cfg.preds(v) {
                 if *rank.get(to_idx(pred))? == NONE {
                     *rank.get_mut(to_idx(pred))? = r;
-                    with alloc = scratch { work.push(pred) };
+                    { let alloc = scratch; work.push(pred) };
                 }
             }
         }
@@ -260,7 +260,7 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
         let mut work = scratch_vec(0, scratch);
         for bi in 0..view.blocks() {
             if bi == 0 || !self.cfg.is_reachable(to_u32(bi)) {
-                with alloc = scratch { work.push((to_u32(bi), None)) };
+                { let alloc = scratch; work.push((to_u32(bi), None)) };
             }
         }
         while let Some((b, leaving)) = work.pop() {
@@ -276,13 +276,13 @@ impl<A: Allocator + Copy> Analysis<'_, '_, A> {
                         let ordinal = u32::from(*succs.first()? != b);
                         if let Some(size) = zero_arm(view, view.terminator(Block(pred)), ordinal) {
                             *zeros.get_mut(to_idx(size))? += 1;
-                            with alloc = scratch { work.push((b, Some(size))) };
+                            { let alloc = scratch; work.push((b, Some(size))) };
                         }
                     }
                 }
             }
             for &child in self.cfg.dom_children(b) {
-                with alloc = scratch { work.push((child, None)) };
+                { let alloc = scratch; work.push((child, None)) };
             }
             let term = view.terminator(Block(b));
             let mut complete = true;
@@ -634,7 +634,7 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
     let mut offsets = scratch_filled(n.checked_add(1).ok_or_else(invalid)?, 0u32, grant);
     let mut users = scratch_vec(0, grant);
     let valid = core::cell::Cell::new(true);
-    let complete = build_csr::<usize, _>(&mut offsets, &mut *users, |v, len| with alloc = grant { v.resize(len, 0usize) }, |emit| {
+    let complete = build_csr::<usize, _>(&mut offsets, &mut *users, |v, len| { let alloc = grant; v.resize(len, 0usize) }, |emit| {
         for i in 0..n {
             dce::for_each_use(&view, i, |v| {
                 let Some(&p) = analysis.root.get(to_idx(v)) else { valid.set(false); return };
@@ -666,10 +666,10 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
         }
         unique.clear();
         let uses = users_of(p)?;
-        with alloc = grant { unique.extend_from_slice(uses) };
+        { let alloc = grant; unique.extend_from_slice(uses) };
         unique.dedup();
         let alternate = *alternates.get(p).ok_or_else(invalid)?;
-        let candidate = with alloc = grant {
+        let candidate = { let alloc = grant;
             analysis.source(p, alternate, &unique, &classify_call, &mut scratch)
         };
         if let Some(src) = candidate {
@@ -685,7 +685,7 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
     // parameter drops the corresponding argument on every incoming edge.
     let mut stands = scratch_vec(n, grant);
     for value in 0..to_u32(n) {
-        with alloc = grant { stands.push(value) };
+        { let alloc = grant; stands.push(value) };
     }
     let mut edit = Edit {
         block_kept,
@@ -698,7 +698,7 @@ pub fn forward_readonly_heap_clones<A: Allocator + Copy>(
         fma_fuse: scratch_vec(0, grant),
         flags_and: scratch_filled(n, u8::MAX, grant),
     };
-    let mut attrs = guard_vec(with alloc = grant { cap::Vec::from_slice(view.attrs) }, grant);
+    let mut attrs = guard_vec({ let alloc = grant; cap::Vec::from_slice(view.attrs) }, grant);
     for (i, &r) in analysis.root.iter().enumerate() {
         if r == NONE || *source.get(to_idx(r)).ok_or_else(invalid)? == NONE {
             continue;

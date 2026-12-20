@@ -239,7 +239,7 @@ impl<'a> DropWith<Alloc<'a>> for EventArray {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -2031,7 +2031,7 @@ impl<'a> DropWith<Alloc<'a>> for AirGpuModule {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -2042,7 +2042,7 @@ fn shared_tile_lookup_distinguishes_sparse_bindings() {
 
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut module = AirGpuModule::new();
         let tile = CuteTileAnnotation {
             layout: CuteLayoutAnnotation::new_2d(1, 1, 1, 1),

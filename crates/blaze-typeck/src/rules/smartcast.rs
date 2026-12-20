@@ -341,7 +341,7 @@ impl<'a, 's> NarrowFact<'a, 's> {
         Ok(match self {
             Self::Exact(t) => NarrowFact::Exact(*t),
             Self::UnionResidual(members) => {
-                NarrowFact::UnionResidual(with alloc = alloc { Vec::try_from_slice(members.as_slice()) }?)
+                NarrowFact::UnionResidual({ Vec::try_from_slice(members.as_slice()) }?)
             }
             Self::OptionSome { option_ty, inner_ty } => {
                 NarrowFact::OptionSome { option_ty: *option_ty, inner_ty: *inner_ty }
@@ -523,7 +523,7 @@ struct NarrowMap<'a, 's> {
 impl Drop for NarrowMap<'_, '_> {
     fn drop(&mut self) {
         self.clear();
-        with alloc = self.alloc { self.entries.clear_and_free() }
+        { let alloc = self.alloc; self.entries.clear_and_free() }
     }
 }
 
@@ -551,7 +551,7 @@ impl<'a, 's> NarrowMap<'a, 's> {
     }
 
     fn append(&mut self, place: PlaceKey, #[blaze::consumes] fact: NarrowFact<'a, 's>) -> Result<(), AllocFailure> {
-        with alloc = self.alloc { self.entries.try_push(NarrowEntry { place, fact }) }.map_err(|r| {
+        ({ let alloc = self.alloc; self.entries.try_push(NarrowEntry { place, fact }) }).map_err(|r| {
             r.value.fact.drop_with(self.alloc);
             r.why
         })
@@ -563,7 +563,7 @@ impl<'a, 's> NarrowMap<'a, 's> {
 
     fn clone_in<'b>(&self, alloc: Alloc<'b>) -> Result<NarrowMap<'b, 's>, AllocFailure> {
         let mut copy = NarrowMap::new_in(alloc);
-        with alloc = alloc { copy.entries.try_reserve(self.entries.len()) }?;
+        ({ copy.entries.try_reserve(self.entries.len()) })?;
         for entry in self.entries.iter() {
             copy.append_cloned(entry)?;
         }
@@ -587,7 +587,7 @@ impl<'a, 's> NarrowMap<'a, 's> {
             }
             Err(idx) => idx,
         };
-        with alloc = self.alloc { self.entries.try_insert_shift(idx, NarrowEntry { place, fact }) }.map_err(|r| {
+        ({ let alloc = self.alloc; self.entries.try_insert_shift(idx, NarrowEntry { place, fact }) }).map_err(|r| {
             r.value.fact.drop_with(self.alloc);
             r.why
         })
@@ -684,7 +684,7 @@ impl Drop for NarrowEnv<'_, '_> {
         while let Some(meta) = self.places.pop() {
             meta.domain.drop_with(self.alloc);
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.places.clear_and_free();
             self.refusals.clear_and_free();
             self.kills.clear_and_free();
@@ -749,7 +749,7 @@ impl<'a, 's> NarrowEnv<'a, 's> {
             }
             Err(idx) => {
                 let meta = PlaceMeta { place, eligibility, domain: LinearGuard::dismiss(domain) };
-                with alloc = alloc { self.places.try_insert_shift(idx, meta) }.map_err(|r| {
+                ({ self.places.try_insert_shift(idx, meta) }).map_err(|r| {
                     r.value.domain.drop_with(alloc);
                     r.why
                 })?;
@@ -802,15 +802,15 @@ impl<'a, 's> NarrowEnv<'a, 's> {
         let fact = LinearGuard::new(fact, |fact: NarrowFact<'a, 's>| fact.drop_with(alloc));
         let failure = |cause: AllocFailure| NarrowRefusal::Allocation(cause.into());
         let Some(meta) = self.place_index(place).and_then(|idx| self.places.get(idx)) else {
-            with alloc = alloc { self.refusals.try_push((place, NarrowRefusal::UnknownPlace)) }.map_err(|r| failure(r.why))?;
+            ({ self.refusals.try_push((place, NarrowRefusal::UnknownPlace)) }).map_err(|r| failure(r.why))?;
             return Err(NarrowRefusal::UnknownPlace);
         };
         if let Err(refusal) = meta.eligibility.check() {
-            with alloc = alloc { self.refusals.try_push((place, refusal)) }.map_err(|r| failure(r.why))?;
+            ({ self.refusals.try_push((place, refusal)) }).map_err(|r| failure(r.why))?;
             return Err(refusal);
         }
         if !meta.domain.accepts(&fact) {
-            with alloc = alloc { self.refusals.try_push((place, NarrowRefusal::IncompatibleNarrowing)) }.map_err(|r| failure(r.why))?;
+            ({ self.refusals.try_push((place, NarrowRefusal::IncompatibleNarrowing)) }).map_err(|r| failure(r.why))?;
             return Err(NarrowRefusal::IncompatibleNarrowing);
         }
         if meta.domain.covers_whole_domain(&fact) {
@@ -827,7 +827,7 @@ impl<'a, 's> NarrowEnv<'a, 's> {
 
     /// Kill-set invalidation: immediately clears `local` AND all projections rooted at `local`.
     pub fn kill_local(&mut self, local: LocalId, reason: KillReason) -> Result<(), AllocFailure> {
-        with alloc = self.alloc { self.kills.try_push((local, reason)) }.map_err(|r| r.why)?;
+        ({ let alloc = self.alloc; self.kills.try_push((local, reason)) }).map_err(|r| r.why)?;
         self.active.kill_root(local);
         Ok(())
     }
@@ -859,7 +859,7 @@ impl<'a, 's> NarrowEnv<'a, 's> {
     #[inline]
     pub fn begin_cond(&mut self) -> Result<(), AllocFailure> {
         let mark = self.kill_mark();
-        with alloc = self.alloc { self.cond_kills_stack.try_push(mark) }.map_err(|r| r.why)?;
+        ({ let alloc = self.alloc; self.cond_kills_stack.try_push(mark) }).map_err(|r| r.why)?;
         Ok(())
     }
 
@@ -901,7 +901,7 @@ impl<'a, 's> NarrowEnv<'a, 's> {
     /// a later iteration) while soundly preserving immutable-local and freeze-`&T` narrowings,
     /// and saves a loop-exit frame for `break` joining.
     pub fn enter_loop(&mut self) -> Result<(), AllocFailure> {
-        with alloc = self.alloc { self.loop_stack.try_reserve(1) }?;
+        ({ let alloc = self.alloc; self.loop_stack.try_reserve(1) })?;
         let mut to_kill = crate::scratch_vec::<LocalId>(self.alloc);
         for entry in self.active.entries.iter() {
             let survives = self
@@ -909,21 +909,21 @@ impl<'a, 's> NarrowEnv<'a, 's> {
                 .and_then(|i| self.places.get(i))
                 .is_some_and(|meta| meta.eligibility.survives_loop_backedge());
             if !survives {
-                with alloc = self.alloc { to_kill.try_push(entry.place.root_local()) }.map_err(|r| r.why)?;
+                ({ let alloc = self.alloc; to_kill.try_push(entry.place.root_local()) }).map_err(|r| r.why)?;
             }
         }
         if !to_kill.is_empty() {
             to_kill.sort_unstable();
             to_kill.dedup();
-            with alloc = self.alloc { self.kills.try_reserve(to_kill.len()) }?;
+            ({ let alloc = self.alloc; self.kills.try_reserve(to_kill.len()) })?;
             self.active.retain(|e| to_kill.binary_search(&e.place.root_local()).is_err());
             for &local in to_kill.iter() {
-                with alloc = self.alloc { self.kills.try_push((local, KillReason::LoopBackedge)) }.map_err(|r| r.why)?;
+                ({ let alloc = self.alloc; self.kills.try_push((local, KillReason::LoopBackedge)) }).map_err(|r| r.why)?;
             }
         }
         let pre_block = self.active.clone_in(self.alloc)?;
         let kills_mark = self.kill_mark();
-        with alloc = self.alloc { self.loop_stack.try_push(BlockFrame { pre_block, kills_mark }) }.map_err(|r| r.why)?;
+        ({ let alloc = self.alloc; self.loop_stack.try_push(BlockFrame { pre_block, kills_mark }) }).map_err(|r| r.why)?;
         Ok(())
     }
 
@@ -950,7 +950,7 @@ impl<'a, 's> NarrowEnv<'a, 's> {
     /// Any local killed during `cond` evaluation (since [`Self::begin_cond`]) is stripped from
     /// both `then` and `else` deltas.
     pub fn enter_if_then(&mut self, arena: &CondArena<'s>, cond: CondId) -> Result<(), AllocFailure> {
-        with alloc = self.alloc { self.if_stack.try_reserve(1) }?;
+        ({ let alloc = self.alloc; self.if_stack.try_reserve(1) })?;
         let cond_kills_mark = self.cond_kills_stack.pop();
         let base = self.active.clone_in(self.alloc)?;
         let mut fuel = MAX_COND_STEPS;
@@ -962,11 +962,11 @@ impl<'a, 's> NarrowEnv<'a, 's> {
         let mut else_entry = base;
         Self::apply_delta_with(&self.places, &mut else_entry, &else_delta)?;
         Self::apply_delta_with(&self.places, &mut self.active, &then_delta)?;
-        with alloc = self.alloc { self.if_stack.try_push(IfBranchFrame {
+        ({ let alloc = self.alloc; self.if_stack.try_push(IfBranchFrame {
             else_entry,
             then_exit: None,
             then_diverges: false,
-        }) }.map_err(|r| r.why)?;
+        }) }).map_err(|r| r.why)?;
         Ok(())
     }
 
@@ -1035,7 +1035,7 @@ impl<'a, 's> NarrowEnv<'a, 's> {
     /// Enters the RHS of a short-circuit `lhs && rhs` (assuming `when_true(lhs)`) or
     /// `lhs || rhs` (assuming `when_false(lhs)`).
     pub fn enter_shortcircuit_rhs(&mut self, op: BinOp, arena: &CondArena<'s>, lhs: CondId) -> Result<(), AllocFailure> {
-        with alloc = self.alloc { self.shortcircuit_stack.try_reserve(1) }?;
+        ({ let alloc = self.alloc; self.shortcircuit_stack.try_reserve(1) })?;
         let lhs_kills_mark = self.cond_kills_stack.pop();
         let pre_rhs = self.active.clone_in(self.alloc)?;
         let kills_mark = self.kill_mark();
@@ -1065,7 +1065,7 @@ impl<'a, 's> NarrowEnv<'a, 's> {
             | BinOp::Gt
             | BinOp::Ge => {}
         }
-        with alloc = self.alloc { self.shortcircuit_stack.try_push(ShortCircuitFrame { pre_rhs, kills_mark }) }.map_err(|r| r.why)?;
+        ({ let alloc = self.alloc; self.shortcircuit_stack.try_push(ShortCircuitFrame { pre_rhs, kills_mark }) }).map_err(|r| r.why)?;
         Ok(())
     }
 
@@ -1084,7 +1084,7 @@ impl<'a, 's> NarrowEnv<'a, 's> {
     pub fn enter_block(&mut self) -> Result<(), AllocFailure> {
         let pre_block = self.active.clone_in(self.alloc)?;
         let kills_mark = self.kill_mark();
-        with alloc = self.alloc { self.block_stack.try_push(BlockFrame { pre_block, kills_mark }) }.map_err(|r| r.why)?;
+        ({ let alloc = self.alloc; self.block_stack.try_push(BlockFrame { pre_block, kills_mark }) }).map_err(|r| r.why)?;
         Ok(())
     }
 
@@ -1171,12 +1171,12 @@ impl<'a, 's> NarrowEnv<'a, 's> {
 
     fn check_eligible_place(&mut self, place: PlaceKey) -> Result<Option<&PlaceMeta<'a, 's>>, AllocFailure> {
         let Some(meta) = self.place_index(place).and_then(|idx| self.places.get(idx)) else {
-            with alloc = self.alloc { self.refusals.try_push((place, NarrowRefusal::UnknownPlace)) }.map_err(|r| r.why)?;
+            ({ let alloc = self.alloc; self.refusals.try_push((place, NarrowRefusal::UnknownPlace)) }).map_err(|r| r.why)?;
             return Ok(None);
         };
         let eligibility = meta.eligibility;
         if let Err(refusal) = eligibility.check() {
-            with alloc = self.alloc { self.refusals.try_push((place, refusal)) }.map_err(|r| r.why)?;
+            ({ let alloc = self.alloc; self.refusals.try_push((place, refusal)) }).map_err(|r| r.why)?;
             return Ok(None);
         }
         Ok(Some(meta))
@@ -1221,7 +1221,7 @@ impl<'a, 's> NarrowEnv<'a, 's> {
         };
 
         if current.is_empty() {
-            with alloc = self.alloc { self.refusals.try_push((place, NarrowRefusal::IncompatibleNarrowing)) }.map_err(|r| r.why)?;
+            ({ let alloc = self.alloc; self.refusals.try_push((place, NarrowRefusal::IncompatibleNarrowing)) }).map_err(|r| r.why)?;
             return Ok((when_true, when_false));
         }
 
@@ -1233,7 +1233,7 @@ impl<'a, 's> NarrowEnv<'a, 's> {
         }
 
         let mut residual = crate::scratch_vec::<Ty>(alloc);
-        with alloc = alloc { residual.try_extend_from_iter(current.iter().copied().filter(|m| *m != target_ty)) }?;
+        ({ residual.try_extend_from_iter(current.iter().copied().filter(|m| *m != target_ty)) })?;
         let complement = match residual.as_slice() {
             [] => NarrowFact::Never,
             [only] => NarrowFact::Exact(*only),
@@ -1260,7 +1260,7 @@ impl<'a, 's> NarrowEnv<'a, 's> {
             return Ok((when_true, when_false));
         };
         let PlaceDomain::Option { option_ty, inner_ty } = meta.domain else {
-            with alloc = self.alloc { self.refusals.try_push((place, NarrowRefusal::IncompatibleNarrowing)) }.map_err(|r| r.why)?;
+            ({ let alloc = self.alloc; self.refusals.try_push((place, NarrowRefusal::IncompatibleNarrowing)) }).map_err(|r| r.why)?;
             return Ok((when_true, when_false));
         };
         let (some, none) = if positive_is_some {
@@ -1286,7 +1286,7 @@ impl<'a, 's> NarrowEnv<'a, 's> {
             return Ok((when_true, when_false));
         };
         let PlaceDomain::Result { result_ty, ok_ty, err_ty } = meta.domain else {
-            with alloc = self.alloc { self.refusals.try_push((place, NarrowRefusal::IncompatibleNarrowing)) }.map_err(|r| r.why)?;
+            ({ let alloc = self.alloc; self.refusals.try_push((place, NarrowRefusal::IncompatibleNarrowing)) }).map_err(|r| r.why)?;
             return Ok((when_true, when_false));
         };
         let (ok, err) = if positive_is_ok {
@@ -1334,7 +1334,7 @@ impl<'a, 's> NarrowEnv<'a, 's> {
                 | PlaceDomain::Option { .. }
                 | PlaceDomain::Result { .. }
                 | PlaceDomain::Other(_) => {
-                    with alloc = self.alloc { self.refusals.try_push((place, NarrowRefusal::IncompatibleNarrowing)) }.map_err(|r| r.why)?;
+                    ({ let alloc = self.alloc; self.refusals.try_push((place, NarrowRefusal::IncompatibleNarrowing)) }).map_err(|r| r.why)?;
                     return Ok((when_true, when_false));
                 }
             },
@@ -1459,7 +1459,7 @@ fn meet_facts<'a, 's>(
                     core::cmp::Ordering::Less => i += 1,
                     core::cmp::Ordering::Greater => j += 1,
                     core::cmp::Ordering::Equal => {
-                        with alloc = alloc { inter.try_push(t1) }.map_err(|r| r.why)?;
+                        ({ inter.try_push(t1) }).map_err(|r| r.why)?;
                         i += 1;
                         j += 1;
                     }
@@ -1547,11 +1547,11 @@ fn join_facts<'a, 'b, 's>(
             } else {
                 let mut merged = crate::scratch_vec::<Ty>(alloc);
                 if *t1 < *t2 {
-                    with alloc = alloc { merged.try_push(*t1) }.map_err(|r| r.why)?;
-                    with alloc = alloc { merged.try_push(*t2) }.map_err(|r| r.why)?;
+                    ({ merged.try_push(*t1) }).map_err(|r| r.why)?;
+                    ({ merged.try_push(*t2) }).map_err(|r| r.why)?;
                 } else {
-                    with alloc = alloc { merged.try_push(*t2) }.map_err(|r| r.why)?;
-                    with alloc = alloc { merged.try_push(*t1) }.map_err(|r| r.why)?;
+                    ({ merged.try_push(*t2) }).map_err(|r| r.why)?;
+                    ({ merged.try_push(*t1) }).map_err(|r| r.why)?;
                 }
                 Some(NarrowFact::UnionResidual(LinearGuard::dismiss(merged)))
             }
@@ -1561,17 +1561,17 @@ fn join_facts<'a, 'b, 's>(
             match rem.binary_search(t) {
                 Ok(_) => {
                     let mut merged = crate::scratch_vec::<Ty>(alloc);
-                    with alloc = alloc { merged.try_extend_from_slice(rem.as_slice()) }?;
+                    ({ merged.try_extend_from_slice(rem.as_slice()) })?;
                     Some(NarrowFact::UnionResidual(LinearGuard::dismiss(merged)))
                 }
                 Err(pos) => {
                     let mut merged = crate::scratch_vec::<Ty>(alloc);
                     if let Some(head) = rem.get(..pos) {
-                        with alloc = alloc { merged.try_extend_from_slice(head) }?;
+                        ({ merged.try_extend_from_slice(head) })?;
                     }
-                    with alloc = alloc { merged.try_push(*t) }.map_err(|r| r.why)?;
+                    ({ merged.try_push(*t) }).map_err(|r| r.why)?;
                     if let Some(tail) = rem.get(pos..) {
-                        with alloc = alloc { merged.try_extend_from_slice(tail) }?;
+                        ({ merged.try_extend_from_slice(tail) })?;
                     }
                     Some(NarrowFact::UnionResidual(LinearGuard::dismiss(merged)))
                 }
@@ -1583,25 +1583,25 @@ fn join_facts<'a, 'b, 's>(
             while let (Some(&t1), Some(&t2)) = (m1.get(i), m2.get(j)) {
                 match t1.cmp(&t2) {
                     core::cmp::Ordering::Less => {
-                        with alloc = alloc { merged.try_push(t1) }.map_err(|r| r.why)?;
+                        ({ merged.try_push(t1) }).map_err(|r| r.why)?;
                         i += 1;
                     }
                     core::cmp::Ordering::Greater => {
-                        with alloc = alloc { merged.try_push(t2) }.map_err(|r| r.why)?;
+                        ({ merged.try_push(t2) }).map_err(|r| r.why)?;
                         j += 1;
                     }
                     core::cmp::Ordering::Equal => {
-                        with alloc = alloc { merged.try_push(t1) }.map_err(|r| r.why)?;
+                        ({ merged.try_push(t1) }).map_err(|r| r.why)?;
                         i += 1;
                         j += 1;
                     }
                 }
             }
             if let Some(rest) = m1.get(i..) {
-                with alloc = alloc { merged.try_extend_from_slice(rest) }?;
+                ({ merged.try_extend_from_slice(rest) })?;
             }
             if let Some(rest) = m2.get(j..) {
-                with alloc = alloc { merged.try_extend_from_slice(rest) }?;
+                ({ merged.try_extend_from_slice(rest) })?;
             }
             Some(NarrowFact::UnionResidual(LinearGuard::dismiss(merged)))
         }
@@ -2148,7 +2148,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 if count > MAX_COND_STEPS {
                     return Err(CheckError::Limit(Limit::Steps).into());
                 }
-                let domain = with alloc = self.alloc {
+                let domain = { let alloc = self.alloc;
                     PlaceDomain::union((0..n).map(|i| self.ty.list_get(list, i)))
                 };
                 Ok(domain.map_err(table_alloc)?)
@@ -2253,7 +2253,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // Key cycle/DAG deduplication by full instantiated `Ty` (including generic args), never
         // bare `ItemKey`, so `(Wrapper<u32>, Wrapper<Cell<u32>>)` never skips `Wrapper<Cell<u32>>`!
         let mut seen_tys = blaze_hash::HashSet::new_in(self.alloc);
-        with alloc = self.alloc { work.try_push(root_ty) }.map_err(|r| table_alloc(r.why))?;
+        ({ let alloc = self.alloc; work.try_push(root_ty) }).map_err(|r| table_alloc(r.why))?;
         let mut steps = 0u32;
         while let Some(cur) = work.pop() {
             steps += 1;
@@ -2280,7 +2280,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                     for field in adt.fields {
                         let fty = self.lower(adt.types, field.ty, Lower::Args(args), Cause::Body)?;
-                        with alloc = self.alloc { work.try_push(fty) }.map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; work.try_push(fty) }).map_err(|r| table_alloc(r.why))?;
                     }
                 }
                 TyView::Tuple(l) | TyView::Record(_, l) | TyView::Union(l) => {
@@ -2290,11 +2290,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         return Ok(Some(InteriorMutKind::UnsafeCell));
                     }
                     for i in 0..n {
-                        with alloc = self.alloc { work.try_push(self.ty.list_get(l, i)) }.map_err(|r| table_alloc(r.why))?;
+                        ({ let alloc = self.alloc; work.try_push(self.ty.list_get(l, i)) }).map_err(|r| table_alloc(r.why))?;
                     }
                 }
                 TyView::Array(elem, _) | TyView::Slice(elem) | TyView::Pat(elem, _) => {
-                    with alloc = self.alloc { work.try_push(elem) }.map_err(|r| table_alloc(r.why))?;
+                    ({ let alloc = self.alloc; work.try_push(elem) }).map_err(|r| table_alloc(r.why))?;
                 }
                 // Known-`Freeze` primitives, pointers/references (checked at ref-chain level), fn items/ptrs, consts.
                 TyView::Bool
@@ -2380,7 +2380,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let expr = match self.body.is_pattern_expr(cond) {
             Some(origin) if self.body.package_edition().allows_is_pattern_expr() =>
                 Expr::Let { pat: origin.pat, init: origin.scrutinee },
-            Some(_) => return Ok(with alloc = self.alloc { arena.push(CondNode::Unknown) }?),
+            Some(_) => return Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown) }?),
             None => self.body.expr(cond)?,
         };
         match expr {
@@ -2389,26 +2389,26 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     .ok_or(crate::error::CheckError::Malformed(crate::error::Malformed::Expr(operand)))?;
                 let operand_ty = self.try_structurally_resolve(raw)?;
                 if !matches!(self.view(operand_ty), TyView::Bool) {
-                    return Ok(with alloc = self.alloc { arena.push(CondNode::Unknown) }?);
+                    return Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown) }?);
                 }
                 let inner = self.extract_smartcast_cond(operand, arena, depth + 1)?;
-                Ok(with alloc = self.alloc { arena.push(CondNode::Not(inner)) }?)
+                Ok({ let alloc = self.alloc; arena.push(CondNode::Not(inner)) }?)
             }
             Expr::Binary { op: BinOp::And, lhs, rhs } => {
                 let l = self.extract_smartcast_cond(lhs, arena, depth + 1)?;
                 let r = self.extract_smartcast_cond(rhs, arena, depth + 1)?;
-                Ok(with alloc = self.alloc { arena.push(CondNode::And(l, r)) }?)
+                Ok({ let alloc = self.alloc; arena.push(CondNode::And(l, r)) }?)
             }
             Expr::Binary { op: BinOp::Or, lhs, rhs } => {
                 let l = self.extract_smartcast_cond(lhs, arena, depth + 1)?;
                 let r = self.extract_smartcast_cond(rhs, arena, depth + 1)?;
-                Ok(with alloc = self.alloc { arena.push(CondNode::Or(l, r)) }?)
+                Ok({ let alloc = self.alloc; arena.push(CondNode::Or(l, r)) }?)
             }
             // PartialEq, Not on non-bools, and methods named is_some / is_ok
             // can have arbitrary implementations. Only typed patterns prove a tag.
             Expr::Let { pat, init } => {
                 let Some(place) = self.extract_place_key(init)? else {
-                    return Ok(with alloc = self.alloc { arena.push(CondNode::Unknown) }?);
+                    return Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown) }?);
                 };
                 self.ensure_place_registered(place, init)?;
                 match self.body.pat(pat)? {
@@ -2419,10 +2419,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             .find(|&&(p, _)| p == pat)
                             .map(|&(_, kind)| kind);
                         let Some(crate::columns::UnionPat::Variant(v)) = tag else {
-                            return Ok(with alloc = self.alloc { arena.push(CondNode::Unknown) }?);
+                            return Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown) }?);
                         };
                         let Some(&raw) = self.pat_ty.get(pat.ix()) else {
-                            return Ok(with alloc = self.alloc { arena.push(CondNode::Unknown) }?);
+                            return Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown) }?);
                         };
                         let mut ty = self.try_structurally_resolve(raw)?;
                         for _ in 0..MAX_PLACE_PEEL_DEPTH {
@@ -2435,45 +2435,45 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         if let TyView::Union(members) = self.view(ty) {
                             if v < self.ty.list_len(members) {
                                 let target_ty = self.ty.list_get(members, v);
-                                return Ok(with alloc = self.alloc { arena.push(CondNode::IsType { place, target_ty }) }?);
+                                return Ok({ let alloc = self.alloc; arena.push(CondNode::IsType { place, target_ty }) }?);
                             }
                         }
                     }
                     Pat::Path(_) | Pat::TupleStruct { .. } => {
                         if let Pat::TupleStruct { elems, .. } = self.body.pat(pat)? {
                             if !self.all_subpats_irrefutable(elems)? {
-                                return Ok(with alloc = self.alloc { arena.push(CondNode::Unknown) }?);
+                                return Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown) }?);
                             }
                         }
                         let ctor = self.defs.iter().rev()
                             .find(|&&(at, _)| at == crate::diag::At::Pat(pat))
                             .map(|&(_, def)| def);
                         let Some(Def::Ctor { adt: key, variant, .. }) = ctor else {
-                            return Ok(with alloc = self.alloc { arena.push(CondNode::Unknown) }?);
+                            return Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown) }?);
                         };
                         // A same-named constructor from another enum proves nothing.
                         let Some(meta) = self.smartcast_env.place_index(place)
                             .and_then(|idx| self.smartcast_env.places.get(idx)) else {
-                            return Ok(with alloc = self.alloc { arena.push(CondNode::Unknown) }?);
+                            return Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown) }?);
                         };
                         let declared = match &meta.domain {
                             PlaceDomain::Option { option_ty, .. } => *option_ty,
                             PlaceDomain::Result { result_ty, .. } => *result_ty,
                             PlaceDomain::Union(_) | PlaceDomain::LiteralUnion(_) | PlaceDomain::Other(_) => {
-                                return Ok(with alloc = self.alloc { arena.push(CondNode::Unknown) }?);
+                                return Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown) }?);
                             }
                         };
                         if !matches!(self.view(declared), TyView::Adt(k, _) if k == key) {
-                            return Ok(with alloc = self.alloc { arena.push(CondNode::Unknown) }?);
+                            return Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown) }?);
                         }
                         let Some(adt) = self.reads.adt(key)? else {
-                            return Ok(with alloc = self.alloc { arena.push(CondNode::Unknown) }?);
+                            return Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown) }?);
                         };
                         let Ok(index) = usize::try_from(variant) else {
-                            return Ok(with alloc = self.alloc { arena.push(CondNode::Unknown) }?);
+                            return Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown) }?);
                         };
                         let Some(v) = adt.variants.get(index) else {
-                            return Ok(with alloc = self.alloc { arena.push(CondNode::Unknown) }?);
+                            return Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown) }?);
                         };
                         let node = if v.name == Name::of("Some") {
                             CondNode::IsSome { place }
@@ -2486,7 +2486,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         } else {
                             CondNode::Unknown
                         };
-                        return Ok(with alloc = self.alloc { arena.push(node) }?);
+                        return Ok({ let alloc = self.alloc; arena.push(node) }?);
                     }
                     Pat::Missing
                     | Pat::Wild
@@ -2503,7 +2503,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     | Pat::Range { .. }
                     | Pat::Regex { .. } => {}
                 }
-                Ok(with alloc = self.alloc { arena.push(CondNode::Unknown) }?)
+                Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown) }?)
             }
             Expr::Missing
             | Expr::Lit(_)
@@ -2563,7 +2563,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             | Expr::RawRef { .. }
             | Expr::OutRef { .. }
             | Expr::ConstBlock { .. }
-            | Expr::Asm { .. } => Ok(with alloc = self.alloc { arena.push(CondNode::Unknown) }?),
+            | Expr::Asm { .. } => Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown) }?),
         }
     }
 }
@@ -2590,14 +2590,14 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let x = PlaceKey::Local(PatId(1));
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let cond = with alloc = alloc {
+        let cond = {
             arena.value_mut().push(CondNode::IsType { place: x, target_ty: TIMEOUT })
         }?;
         let events = every_failure(&TestHeap, |failing| {
             let erased = blaze_own::Erased::new(failing);
             let alloc = erased.handle();
             let mut env = NarrowEnv::new_in(alloc);
-            let domain = with alloc = alloc { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT]) }?;
+            let domain = { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT]) }?;
             env.register_place(x, PlaceEligibility::ImmutableLocal, domain)?;
             env.enter_if_then(&arena, cond)?;
             env.finish_if_no_else(true)?;
@@ -2618,12 +2618,12 @@ mod tests {
         env.register_place(
             x,
             PlaceEligibility::ImmutableLocal,
-            with alloc = alloc { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT]) }.map_err(table_alloc)?,
+            { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT]) }.map_err(table_alloc)?,
         ).map_err(table_alloc)?;
 
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let c_timeout = with alloc = alloc { arena.value_mut().push(CondNode::IsType { place: x, target_ty: TIMEOUT }) }?;
-        let c_not_found = with alloc = alloc { arena.value_mut().push(CondNode::IsType { place: x, target_ty: NOT_FOUND }) }?;
+        let c_timeout = { arena.value_mut().push(CondNode::IsType { place: x, target_ty: TIMEOUT }) }?;
+        let c_not_found = { arena.value_mut().push(CondNode::IsType { place: x, target_ty: NOT_FOUND }) }?;
 
         // `if x is Timeout { return retry(); }`
         env.enter_if_then(&arena, c_timeout).map_err(table_alloc)?;
@@ -2650,14 +2650,14 @@ mod tests {
         env.register_place(
             x,
             PlaceEligibility::ImmutableLocal,
-            with alloc = alloc { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT]) }.map_err(table_alloc)?,
+            { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT]) }.map_err(table_alloc)?,
         ).map_err(table_alloc)?;
 
         // `if x is Timeout || x is NotFound { return; }`
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let c_t = with alloc = alloc { arena.value_mut().push(CondNode::IsType { place: x, target_ty: TIMEOUT }) }?;
-        let c_nf = with alloc = alloc { arena.value_mut().push(CondNode::IsType { place: x, target_ty: NOT_FOUND }) }?;
-        let c_or = with alloc = alloc { arena.value_mut().push(CondNode::Or(c_t, c_nf)) }?;
+        let c_t = { arena.value_mut().push(CondNode::IsType { place: x, target_ty: TIMEOUT }) }?;
+        let c_nf = { arena.value_mut().push(CondNode::IsType { place: x, target_ty: NOT_FOUND }) }?;
+        let c_or = { arena.value_mut().push(CondNode::Or(c_t, c_nf)) }?;
 
         env.enter_if_then(&arena, c_or).map_err(table_alloc)?;
         assert!(matches!(env.lookup(x), Some(NarrowFact::UnionResidual(m)) if m.as_slice() == [NOT_FOUND, TIMEOUT]));
@@ -2687,7 +2687,7 @@ mod tests {
 
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
         // `if opt is None { return; }` -> opt is statically `User` after!
-        let c_none = with alloc = alloc { arena.value_mut().push(CondNode::IsNone { place: opt }) }?;
+        let c_none = { arena.value_mut().push(CondNode::IsNone { place: opt }) }?;
         env.enter_if_then(&arena, c_none).map_err(table_alloc)?;
         assert_eq!(env.lookup(opt), Some(&NarrowFact::OptionNone { option_ty: OPT_USER }));
         env.finish_if_no_else(true).map_err(table_alloc)?;
@@ -2698,8 +2698,8 @@ mod tests {
         assert_eq!(env.active_narrowed_ty(opt, OPT_USER), USER);
 
         // `if !(res is Err) { /* Ok(User) */ } else { /* Err(ERR_TY) */ }`
-        let c_err = with alloc = alloc { arena.value_mut().push(CondNode::IsErr { place: res }) }?;
-        let c_not_err = with alloc = alloc { arena.value_mut().push(CondNode::Not(c_err)) }?;
+        let c_err = { arena.value_mut().push(CondNode::IsErr { place: res }) }?;
+        let c_not_err = { arena.value_mut().push(CondNode::Not(c_err)) }?;
         env.enter_if_then(&arena, c_not_err).map_err(table_alloc)?;
         assert_eq!(
             env.lookup(res),
@@ -2726,9 +2726,9 @@ mod tests {
             PlaceEligibility::ImmutableLocal,
             PlaceDomain::Option { option_ty: OPT_USER, inner_ty: USER },
         ).map_err(table_alloc)?;
-        let c_some = with alloc = alloc { arena.value_mut().push(CondNode::IsSome { place: opt2 }) }?;
-        let c_unk = with alloc = alloc { arena.value_mut().push(CondNode::Unknown) }?;
-        let c_and = with alloc = alloc { arena.value_mut().push(CondNode::And(c_some, c_unk)) }?;
+        let c_some = { arena.value_mut().push(CondNode::IsSome { place: opt2 }) }?;
+        let c_unk = { arena.value_mut().push(CondNode::Unknown) }?;
+        let c_and = { arena.value_mut().push(CondNode::And(c_some, c_unk)) }?;
         env.enter_if_then(&arena, c_and).map_err(table_alloc)?;
         assert_eq!(env.active_narrowed_ty(opt2, OPT_USER), USER);
         env.switch_to_else(false);
@@ -2757,8 +2757,8 @@ mod tests {
         ).map_err(table_alloc)?;
 
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let c_none_x = with alloc = alloc { arena.value_mut().push(CondNode::IsNone { place: x }) }?;
-        let c_none_f = with alloc = alloc { arena.value_mut().push(CondNode::IsNone { place: x_field }) }?;
+        let c_none_x = { arena.value_mut().push(CondNode::IsNone { place: x }) }?;
+        let c_none_f = { arena.value_mut().push(CondNode::IsNone { place: x_field }) }?;
 
         // Narrow both `x` and `x.data` via guard clauses.
         env.enter_if_then(&arena, c_none_x).map_err(table_alloc)?;
@@ -2798,7 +2798,7 @@ mod tests {
             PlaceEligibility::InteriorMutable(InteriorMutKind::Cell),
             PlaceDomain::Option { option_ty: OPT_USER, inner_ty: USER },
         ).map_err(table_alloc)?;
-        let c_cell_some = with alloc = alloc { arena.value_mut().push(CondNode::IsSome { place: cell_place }) }?;
+        let c_cell_some = { arena.value_mut().push(CondNode::IsSome { place: cell_place }) }?;
         env.enter_if_then(&arena, c_cell_some).map_err(table_alloc)?;
         assert_eq!(env.lookup(cell_place), None);
         env.finish_if_no_else(false).map_err(table_alloc)?;
@@ -2817,12 +2817,12 @@ mod tests {
         env.register_place(
             x,
             PlaceEligibility::UnmutatedOwnedLocal,
-            with alloc = alloc { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT]) }.map_err(table_alloc)?,
+            { PlaceDomain::union([USER, NOT_FOUND, TIMEOUT]) }.map_err(table_alloc)?,
         ).map_err(table_alloc)?;
 
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let c_unk = with alloc = alloc { arena.value_mut().push(CondNode::Unknown) }?;
-        let c_user = with alloc = alloc { arena.value_mut().push(CondNode::IsType { place: x, target_ty: USER }) }?;
+        let c_unk = { arena.value_mut().push(CondNode::Unknown) }?;
+        let c_user = { arena.value_mut().push(CondNode::IsType { place: x, target_ty: USER }) }?;
 
         // Outer `if flag { if x is User { ... } } else { /* no narrowing */ }`
         env.enter_if_then(&arena, c_unk).map_err(table_alloc)?;
@@ -2872,11 +2872,11 @@ mod tests {
         ).map_err(table_alloc)?;
 
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let c_get = with alloc = alloc { arena.value_mut().push(CondNode::EqLiteral {
+        let c_get = { arena.value_mut().push(CondNode::EqLiteral {
             place: method,
             atom: LiteralAtom::Str("GET"),
         }) }?;
-        let c_post = with alloc = alloc { arena.value_mut().push(CondNode::EqLiteral {
+        let c_post = { arena.value_mut().push(CondNode::EqLiteral {
             place: method,
             atom: LiteralAtom::Str("POST"),
         }) }?;
@@ -2907,7 +2907,7 @@ mod tests {
         );
 
         // Incompatible `IsType` predicate on a `LiteralUnion` place MUST be refused!
-        let c_bad = with alloc = alloc { arena.value_mut().push(CondNode::IsType { place: method, target_ty: USER }) }?;
+        let c_bad = { arena.value_mut().push(CondNode::IsType { place: method, target_ty: USER }) }?;
         env.enter_if_then(&arena, c_bad).map_err(table_alloc)?;
         env.finish_if_no_else(false).map_err(table_alloc)?;
         assert!(env.refusals().contains(&(method, NarrowRefusal::IncompatibleNarrowing)));
@@ -2922,7 +2922,7 @@ mod tests {
         env.register_place(x, PlaceEligibility::ImmutableLocal,
             PlaceDomain::Option { option_ty: OPT_USER, inner_ty: USER }).map_err(table_alloc)?;
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let cond = with alloc = alloc { arena.value_mut().push(CondNode::IsSome { place: x }) }?;
+        let cond = { arena.value_mut().push(CondNode::IsSome { place: x }) }?;
         env.enter_if_then(&arena, cond).map_err(table_alloc)?;
         env.switch_to_else(false);
         assert!(env.lookup(x).is_some());
@@ -2954,8 +2954,8 @@ mod tests {
             env.register_place(place, PlaceEligibility::ImmutableLocal,
                 PlaceDomain::Option { option_ty: OPT_USER, inner_ty: USER }).map_err(table_alloc)?;
         }
-        let some = with alloc = alloc { arena.value_mut().push(CondNode::IsSome { place: x }) }?;
-        let none = with alloc = alloc { arena.value_mut().push(CondNode::IsNone { place: field }) }?;
+        let some = { arena.value_mut().push(CondNode::IsSome { place: x }) }?;
+        let none = { arena.value_mut().push(CondNode::IsNone { place: field }) }?;
         env.enter_if_then(&arena, some).map_err(table_alloc)?;
         env.enter_loop().map_err(table_alloc)?;
         env.enter_block().map_err(table_alloc)?;
@@ -3013,7 +3013,7 @@ mod tests {
         assert!(matches!(&*domain, PlaceDomain::Other(_)));
         let field = PlaceKey::Field { root: x, field: Name::of("data") };
         m.smartcast_env.register_place(field, PlaceEligibility::UnmutatedOwnedLocal,
-            with alloc = alloc { PlaceDomain::union([USER, TIMEOUT]) }.map_err(table_alloc)?).map_err(table_alloc)?;
+            { PlaceDomain::union([USER, TIMEOUT]) }.map_err(table_alloc)?).map_err(table_alloc)?;
         for target in [indirect, deep] {
             assert_eq!(m.smartcast_env.try_narrow_place(field, NarrowFact::Exact(USER)), Ok(()));
             m.smartcast_on_assign(target)?;
@@ -3199,9 +3199,9 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut env = NarrowEnv::new_in(alloc);
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let mut root = with alloc = alloc { arena.value_mut().push(CondNode::Unknown) }?;
+        let mut root = { arena.value_mut().push(CondNode::Unknown) }?;
         for _ in 0..20 {
-            root = with alloc = alloc { arena.value_mut().push(CondNode::Or(root, root)) }?;
+            root = { arena.value_mut().push(CondNode::Or(root, root)) }?;
         }
         let base = NarrowMap::new_in(alloc);
         let mut fuel = 24;
@@ -3231,9 +3231,9 @@ mod tests {
         ).map_err(table_alloc)?;
 
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let c_x_some = with alloc = alloc { arena.value_mut().push(CondNode::IsSome { place: mut_x }) }?;
-        let c_x_none = with alloc = alloc { arena.value_mut().push(CondNode::IsNone { place: mut_x }) }?;
-        let c_y_none = with alloc = alloc { arena.value_mut().push(CondNode::IsNone { place: imm_y }) }?;
+        let c_x_some = { arena.value_mut().push(CondNode::IsSome { place: mut_x }) }?;
+        let c_x_none = { arena.value_mut().push(CondNode::IsNone { place: mut_x }) }?;
+        let c_y_none = { arena.value_mut().push(CondNode::IsNone { place: imm_y }) }?;
 
         // `if x.is_some() && { x = None; true } { ... }`: mutation inside `cond` strips `x` from `then`!
         env.begin_cond().map_err(table_alloc)?;
@@ -3276,14 +3276,14 @@ mod tests {
         let mut env = NarrowEnv::new_in(alloc);
         let p2 = PlaceKey::Local(PatId(52));
         let p1 = PlaceKey::Local(PatId(51));
-        env.register_place(p2, PlaceEligibility::ImmutableLocal, with alloc = alloc { PlaceDomain::union([d, b, c, a]) }.map_err(table_alloc)?).map_err(table_alloc)?;
-        env.register_place(p1, PlaceEligibility::ImmutableLocal, with alloc = alloc { PlaceDomain::union([c, a, b]) }.map_err(table_alloc)?).map_err(table_alloc)?;
+        env.register_place(p2, PlaceEligibility::ImmutableLocal, { PlaceDomain::union([d, b, c, a]) }.map_err(table_alloc)?).map_err(table_alloc)?;
+        env.register_place(p1, PlaceEligibility::ImmutableLocal, { PlaceDomain::union([c, a, b]) }.map_err(table_alloc)?).map_err(table_alloc)?;
 
         let mut arena = crate::zir::Guarded::new(CondArena::new(), alloc);
-        let c_p1_a = with alloc = alloc { arena.value_mut().push(CondNode::IsType { place: p1, target_ty: a }) }?;
-        let c_p2_b = with alloc = alloc { arena.value_mut().push(CondNode::IsType { place: p2, target_ty: b }) }?;
-        let c_p2_c = with alloc = alloc { arena.value_mut().push(CondNode::IsType { place: p2, target_ty: c }) }?;
-        let c_not_a = with alloc = alloc { arena.value_mut().push(CondNode::Not(c_p1_a)) }?;
+        let c_p1_a = { arena.value_mut().push(CondNode::IsType { place: p1, target_ty: a }) }?;
+        let c_p2_b = { arena.value_mut().push(CondNode::IsType { place: p2, target_ty: b }) }?;
+        let c_p2_c = { arena.value_mut().push(CondNode::IsType { place: p2, target_ty: c }) }?;
+        let c_not_a = { arena.value_mut().push(CondNode::Not(c_p1_a)) }?;
 
         // Out-of-order narrowing and branch join on sorted `NarrowMap` & `UnionResidual`.
         env.enter_if_then(&arena, c_not_a).map_err(table_alloc)?;
@@ -3296,7 +3296,7 @@ mod tests {
         assert_eq!(env.lookup(p1), None);
 
         // `if p2 is b || p2 is c { ... }`: join produces sorted `[b, c]`, complement produces `[a, d]`.
-        let c_b_or_c = with alloc = alloc { arena.value_mut().push(CondNode::Or(c_p2_b, c_p2_c)) }?;
+        let c_b_or_c = { arena.value_mut().push(CondNode::Or(c_p2_b, c_p2_c)) }?;
         env.enter_if_then(&arena, c_b_or_c).map_err(table_alloc)?;
         assert!(matches!(
             env.lookup(p2),

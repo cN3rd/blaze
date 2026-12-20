@@ -116,7 +116,7 @@ fn scratch<'a, T>(
     capacity: usize,
     storage: Alloc<'a>,
 ) -> Result<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a>, AllocFailure> {
-    with alloc = storage {
+    { let alloc = storage;
         Ok(LinearGuard::new(cap::Vec::<T>::try_with_capacity(capacity)?, move |v| v.drop_with(storage)))
     }
 }
@@ -137,7 +137,7 @@ fn capacity(what: &'static str, len: usize) -> AllocFailure {
 pub fn encode_in<A: Allocator + Clone>(data: &[u8], opts: EncodeOpts, alloc: A) -> Result<Vec<u8, A>, AllocFailure> {
     let mut out = Vec::new_in(alloc.clone());
     let storage = Erased::new(alloc);
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         encode_blocks(&mut Bits { out: &mut out, acc: 0, n: 0 }, data, opts)?;
     }
     Ok(out)

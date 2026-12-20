@@ -288,7 +288,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
     where
         'a: 'static,
     {
-        with alloc = *alloc.alloc() {
+        { let alloc = *alloc.alloc();
             self.eval_formatted(
                 cx,
                 code,
@@ -1090,7 +1090,7 @@ mod tests {
                 ),
                 |driver| driver.free(branded),
             );
-            let workspace = with alloc = raw_alloc { repl.ensure_workspace(&cx, &fs) };
+            let workspace = { let alloc = raw_alloc; repl.ensure_workspace(&cx, &fs) };
             let session_dir = match workspace {
                 Ok(dir) => dir,
                 Err(msg) => panic!("workspace creation failed: {}", msg.0.as_str()),
@@ -1103,7 +1103,7 @@ mod tests {
                 ),
                 |driver| driver.free(branded),
             );
-            let rejected = with alloc = raw_alloc { collision.ensure_workspace(&cx, &fs) };
+            let rejected = { let alloc = raw_alloc; collision.ensure_workspace(&cx, &fs) };
             assert!(rejected.is_err());
             assert!(!collision.owns_workspace());
             collision.cleanup_scratch(&cx, &fs, raw_alloc);
@@ -1119,7 +1119,7 @@ mod tests {
             ];
             for (code, reject, expected_defs, expected_cells) in turns {
                 let mut ran = false;
-                let response = with alloc = raw_alloc {
+                let response = { let alloc = raw_alloc;
                     repl.eval_with_runner(
                         &cx,
                         code,

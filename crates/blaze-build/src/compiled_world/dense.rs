@@ -132,7 +132,7 @@ impl<'a> DenseShardWorld<'a> {
 
     pub(super) fn release(&mut self, alloc: Alloc<'_>) {
         replace_linear(&mut self.shards, Vec::new()).drop_with_alloc_elems(alloc);
-        with alloc = alloc { self.crates.clear_and_free(); }
+        { self.crates.clear_and_free(); }
     }
 
     pub(super) fn unfinished(&self) -> usize {

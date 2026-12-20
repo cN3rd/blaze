@@ -193,7 +193,7 @@ pub struct PlantedDeflate<A: Allocator, P> {
 
 impl<A: Allocator, P> Drop for PlantedDeflate<A, P> {
     fn drop(&mut self) {
-        with alloc = self.storage.handle() {
+        { let alloc = self.storage.handle();
             replace_linear(&mut self.data, cap::Vec::new()).free();
             replace_linear(&mut self.head, cap::Vec::new()).free();
             replace_linear(&mut self.prev, cap::Vec::new()).free();
@@ -262,7 +262,7 @@ impl<A: Allocator, P: Planted<DeflatePlant>> PlantedDeflate<A, P> {
     fn append<B: Allocator>(&mut self, input: &[u8], out: &mut Vec<u8, B>, last: bool) -> Result<(), AllocFailure> {
         // Bound the tail moved by slide even on a single multi-gigabyte write.
         for chunk in input.chunks(CHUNK) {
-            with alloc = self.storage.handle() { self.data.try_extend_from_slice(chunk)?; }
+            { let alloc = self.storage.handle(); self.data.try_extend_from_slice(chunk)?; }
             while self.data.len() - self.pos >= CHUNK + LOOKAHEAD {
                 let limit = self.pos + CHUNK;
                 self.encode(limit, out)?;
@@ -353,7 +353,7 @@ impl<A: Allocator, P: Planted<DeflatePlant>> PlantedDeflate<A, P> {
 
     fn literal(&mut self, pos: usize) -> Result<(), AllocFailure> {
         let byte = at(&self.data, pos)?;
-        with alloc = self.storage.handle() { self.syms.push(u32::from(byte)); }
+        { let alloc = self.storage.handle(); self.syms.push(u32::from(byte)); }
         *slot(&mut self.lit_freq, usize::from(byte))? += 1;
         Ok(())
     }
@@ -364,7 +364,7 @@ impl<A: Allocator, P: Planted<DeflatePlant>> PlantedDeflate<A, P> {
             false => distance,
         };
         let symbol = MATCH | (word(length - MIN_MATCH)? << 16) | word(distance - 1)?;
-        with alloc = self.storage.handle() { self.syms.push(symbol); }
+        { let alloc = self.storage.handle(); self.syms.push(symbol); }
         *slot(&mut self.lit_freq, 257 + usize::from(at(&LEN_CODE, length - MIN_MATCH)?))? += 1;
         *slot(&mut self.dist_freq, dist_code(distance))? += 1;
         Ok(())
@@ -380,7 +380,7 @@ impl<A: Allocator, P: Planted<DeflatePlant>> PlantedDeflate<A, P> {
             return Ok(());
         }
         if self.head.is_empty() && self.pos < limit {
-            with alloc = self.storage.handle() {
+            { let alloc = self.storage.handle();
                 self.head.try_reserve(HASH_SIZE)?;
                 self.prev.try_reserve(WINDOW)?;
                 self.syms.try_reserve(BLOCK_SYMBOLS)?;

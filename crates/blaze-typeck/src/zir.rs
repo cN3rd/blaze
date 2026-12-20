@@ -1019,7 +1019,7 @@ impl<'a> CloneIn<Alloc<'a>> for TypeckBody {
         out.fn_mode = self.fn_mode;
         out.coroutine = self.coroutine;
         out.ensures_ret = self.ensures_ret;
-        with alloc = alloc {
+        {
             out.params.try_extend_from_slice(&self.params)?;
             out.exprs.try_extend_from_slice(&self.exprs)?;
             out.source_exprs.try_extend_from_slice(&self.source_exprs)?;
@@ -2133,7 +2133,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                 let list = list_span(self.out.field_inits.len(), fields.len)?;
                 let rows = self.v.rows(fields)?;
                 let scratch = self.tys.alloc();
-                let mut named = with alloc = scratch { scratch_vec::<(&str, usize, Name)>(rows.len()) };
+                let mut named = { let alloc = scratch; scratch_vec::<(&str, usize, Name)>(rows.len()) };
                 for (i, &n) in rows.iter().enumerate() {
                     let f = FieldInit::decode(n)?;
                     let text = self.v.name_text(f.name)?;
@@ -2153,7 +2153,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                     self.out.record_expr_schemas.push((e, MULTI_SPREAD_RECORD_SCHEMA));
                 } else if matches!(base, tc::StructBase::None) {
                     named.sort_unstable_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
-                    let mut sorted_names = with alloc = scratch { scratch_vec::<Name>(named.len()) };
+                    let mut sorted_names = { let alloc = scratch; scratch_vec::<Name>(named.len()) };
                     for &(_, _, nm) in named.iter() {
                         sorted_names.push(nm);
                     }
@@ -3823,7 +3823,7 @@ pub fn lower_record_type_ref(
     types: &mut dyn Types,
     tys: &mut PortableTys<'_>,
 ) -> Result<PTy, Refused> {
-    with alloc = tys.alloc() { lower_record_type_in(view, fields, range, types, tys) }
+    { let alloc = tys.alloc(); lower_record_type_in(view, fields, range, types, tys) }
 }
 
 fn lower_record_type_in(
@@ -4024,7 +4024,7 @@ mod record_ops_tests {
         assert!(source.diags.is_empty(), "{:?}", source.diags);
         let mut tys = PortableTys::new_in(alloc);
         let mut env = RecordTestTypes::new(alloc);
-        let body = success(with alloc = alloc { to_typeck(&source, tc::ItemKey(1), &mut tys, &mut env) });
+        let body = success({ to_typeck(&source, tc::ItemKey(1), &mut tys, &mut env) });
         let input = body.view(tys.view());
         let operands = input.exprs.iter().filter_map(|expr| {
             let tc::Expr::Binary { lhs, rhs, .. } = expr else { return None };
@@ -4046,7 +4046,7 @@ mod record_ops_tests {
         assert!(source.diags.is_empty(), "{:?}", source.diags);
         let mut tys = PortableTys::new_in(alloc);
         let mut env = RecordTestTypes::new(alloc);
-        let body = success(with alloc = alloc { to_typeck(&source, tc::ItemKey(1), &mut tys, &mut env) });
+        let body = success({ to_typeck(&source, tc::ItemKey(1), &mut tys, &mut env) });
         let mut copy = success(blaze_own::CloneIn::try_clone_in(&body, alloc));
         let fork = success(tys.fork_in(alloc));
         tys.clear();
@@ -4082,7 +4082,7 @@ mod record_ops_tests {
     #[test]
     fn copied_item_keeps_callback_contract_from_signature() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        let file = super::Guarded::new(success(with alloc = alloc {
+        let file = super::Guarded::new(success({
             blaze_zir::lower_file(
                 b"fn run(x: u8, cb: fn[&](u8) -> bool / e) / e { cb(x); }",
                 blaze_zir::Edition::Edition2024,
@@ -4093,12 +4093,12 @@ mod record_ops_tests {
         let item = (0..view.item_kind.len()).find(|&i| view.item_name_text(i) == "run").ok_or("missing run")?;
         let mut tys = PortableTys::new_in(alloc);
         let mut env = RecordTestTypes::new(alloc);
-        let body = success(with alloc = alloc {
+        let body = success({
             super::lower_zir_item_to_typeck(
                 view, item, tc::ItemKey(1), &mut TestCfg, &mut blaze_zir::body::NoModule, &mut tys, &mut env,
             )
         });
-        let copy = with alloc = alloc { body.copy_in() };
+        let copy = { body.copy_in() };
         let kept = success(tys.keep_in(alloc));
         tys.clear();
         let input = copy.view(success(kept.view(&tys)));
@@ -4137,7 +4137,7 @@ mod record_ops_tests {
         // visited types while keeping fewer than 64 pending at every step.
         for (nested, leaves, complete) in [(0, 64, true), (0, 65, false), (16, 15, true), (16, 16, false)] {
             let mut src = cap::String::new();
-            with alloc = alloc {
+            {
                 src.push_str("type A = (");
                 for _ in 0..nested {
                     src.push_str("(");
@@ -4183,7 +4183,7 @@ mod record_ops_tests {
         }
 
         fn define_alias(&mut self, name: &str, ty: PTy) {
-            with alloc = self.alloc { self.aliases.push((Name::of(name), ty)); }
+            { let alloc = self.alloc; self.aliases.push((Name::of(name), ty)); }
         }
 
         fn lower_alias_sig(&mut self, src: &str, tys: &mut PortableTys<'_>) -> Result<PTy, Refused> {
@@ -4208,7 +4208,7 @@ mod record_ops_tests {
                 TypeRef::Record(fields) => lower_record_type_ref(view, fields, range, self, tys),
                 TypeRef::Union(members) => {
                     let ids = view.ids(members)?;
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         let mut out = scratch_vec::<PTy>(ids.len());
                         for &id in ids {
                             out.push(self.ty(view, TypeId(id), tys)?);
@@ -4253,7 +4253,7 @@ mod record_ops_tests {
 
         fn note_record_field_name(&mut self, name: Name, text: &str) {
             if !self.field_names.iter().any(|(nm, _, _)| *nm == name) {
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     let start = self.text.len();
                     self.text.push_str(text);
                     self.field_names.push((name, start, self.text.len()));
@@ -4328,8 +4328,8 @@ mod record_ops_tests {
         assert!(view.diags.is_empty(), "{src}: {:?}", view.diags);
         let mut tys = PortableTys::new_in(alloc);
         let mut env = RecordTestTypes::new(alloc);
-        let body = success(with alloc = alloc { to_typeck(&view, owner, &mut tys, &mut env) });
-        let body = with alloc = alloc { body.copy_in() };
+        let body = success({ to_typeck(&view, owner, &mut tys, &mut env) });
+        let body = { body.copy_in() };
         assert_eq!(body.fn_mode, mode, "{src}");
         let mut cx = tc::InferCtx::new_in(alloc);
         let input = body.view(tys.view());
@@ -4338,7 +4338,7 @@ mod record_ops_tests {
             tc::Outcome::Need(_) => return Err("unexpected verification dependency"),
         };
         {
-            let projection = with alloc = alloc { tc::project_exec(&input, &checked) };
+            let projection = { tc::project_exec(&input, &checked) };
             match mode {
                 FnMode::Spec | FnMode::Proof => assert!(matches!(projection, Ok(None)), "{src}"),
                 FnMode::Exec if checked.diags.is_empty() => {
@@ -4385,7 +4385,7 @@ mod record_ops_tests {
         assert!(view.diags.is_empty(), "{:?}", view.diags);
         let mut tys = PortableTys::new_in(alloc);
         let mut env = RecordTestTypes::new(alloc);
-        let mut body = success(with alloc = alloc { to_typeck(&view, owner, &mut tys, &mut env) });
+        let mut body = success({ to_typeck(&view, owner, &mut tys, &mut env) });
         let [first, rest] = body.arms.as_slice() else { return Err("expected two match arms") };
         let (first, rest) = (first.pat, rest.pat);
         // The parser accepts either a type annotation or an @ payload. Supply only the

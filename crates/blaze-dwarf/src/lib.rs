@@ -833,7 +833,7 @@ pub fn decode_debug_line<'r: 'a, 'a>(
         };
         let unit_len = usize::try_from(unit_len)
             .map_err(|cause| DwarfError::Integer { what: "DWARF line unit too large", cause })?;
-        with alloc = bump.alloc() {
+        { let alloc = bump.alloc();
             decode_unit(section.take(unit_len)?, dwarf64, &mut table.ranges)?;
         }
     }

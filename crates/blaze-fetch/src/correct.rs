@@ -301,7 +301,7 @@ impl<A: Allocator + Clone> Row<A> {
             }
         }
         let scratch = Erased::new(self.files.allocator());
-        with alloc = scratch.handle() {
+        { let alloc = scratch.handle();
             if significant(&self.find, cpu).map_err(|why| Refused::Alloc { name, decision, why })?.is_none() {
                 return Err(Refused::Pattern { name, decision, which: "find" });
             }
@@ -317,10 +317,10 @@ impl<A: Allocator + Clone> Row<A> {
     pub fn correct_text<'t, B: Allocator + Clone>(&self, text: &'t str, cpu: Cpu, alloc: B) -> Result<Corrected<'t, B>, AllocFailure> {
         let mut replaced: Vec<Range<u32>, B> = Vec::new_in(alloc.clone());
         let scratch = Erased::new(alloc.clone());
-        let Some(pattern) = (with alloc = scratch.handle() { significant(&self.find, cpu) })? else {
+        let Some(pattern) = ({ let alloc = scratch.handle(); significant(&self.find, cpu) })? else {
             return Ok(Corrected { text: Text::Same(text), replaced });
         };
-        let Some(tokens) = (with alloc = scratch.handle() { significant(text, cpu) })? else {
+        let Some(tokens) = ({ let alloc = scratch.handle(); significant(text, cpu) })? else {
             return Ok(Corrected { text: Text::Same(text), replaced });
         };
         let matched_range = |start: usize, end: usize| {
@@ -354,7 +354,7 @@ impl<A: Allocator + Clone> Row<A> {
                         }
                     }
                 }
-                with alloc = scratch.handle() { groups.try_push((args, i + 1)) }.map_err(|error| error.why)?;
+                ({ let alloc = scratch.handle(); groups.try_push((args, i + 1)) }).map_err(|error| error.why)?;
             } else if matches!(token.kind, TokenKind::Comma | TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace) {
                 if let Some((args, start)) = groups.last_mut() {
                     if matches!(args, Arguments::Predicates | Arguments::Condition) {

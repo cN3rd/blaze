@@ -209,7 +209,7 @@ pub(crate) fn fn_shim_key_args(instance: Instance, ground: &mut PortableTys<'_>)
     // Scratch in the ground table's own allocator (D102): the list is interned and dropped.
     let alloc = ground.alloc();
     let mut all = guard(Vec::new(), alloc);
-    with alloc = alloc {
+    {
         all.0.push(ground.intern(PNode::FnDef(instance.item, List::EMPTY)).map_err(full)?);
         all.0.extend_from_slice(ground.view().list(instance.args).map_err(malformed)?);
     }

@@ -392,7 +392,7 @@ impl<A: Allocator + Copy, B: Allocator + Copy> CloneIn<B> for Monomial<A> {
 
     fn try_clone_in(&self, alloc: B) -> Result<Monomial<B>, AllocFailure> {
         let storage = Erased::new(alloc);
-        let powers = with alloc = storage.handle() { self.powers.try_clone_in()? };
+        let powers = { let alloc = storage.handle(); self.powers.try_clone_in()? };
         Ok(Monomial { powers, alloc })
     }
 }
@@ -414,7 +414,7 @@ impl<A: Allocator + Copy> Monomial<A> {
         let mut out = Self::one_in(alloc);
         if exp > 0 {
             let storage = Erased::new(alloc);
-            with alloc = storage.handle() { out.powers.push((var, exp)); }
+            { let alloc = storage.handle(); out.powers.push((var, exp)); }
         }
         out
     }
@@ -470,7 +470,7 @@ impl<A: Allocator + Copy> Monomial<A> {
     pub fn mul_in<B: Allocator + Copy>(&self, other: &Self, alloc: B) -> Result<Monomial<B>, PolyError> {
         let mut out = Monomial::one_in(alloc);
         let storage = Erased::new(alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             out.powers.reserve_exact(self.powers.len() + other.powers.len());
             let a = self.powers.as_slice();
             let b = other.powers.as_slice();
@@ -516,7 +516,7 @@ impl<A: Allocator + Copy> Monomial<A> {
         let mut found = None;
         let mut out = Monomial::one_in(alloc);
         let storage = Erased::new(alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             out.powers.reserve_exact(self.powers.len());
             for &(v, e) in self.powers.iter() {
                 if v == var {
@@ -555,7 +555,7 @@ impl<A: Allocator + Copy, B: Allocator + Copy> CloneIn<B> for Poly<A> {
     fn try_clone_in(&self, alloc: B) -> Result<Poly<B>, AllocFailure> {
         let mut out = Poly::zero_in(alloc);
         let storage = Erased::new(alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             out.terms.try_reserve_exact(self.terms.len())?;
             for (m, c) in self.terms.iter() {
                 out.terms.try_push((m.try_clone_in(out.alloc)?, *c)).map_err(|r| r.why)?;
@@ -588,7 +588,7 @@ impl<A: Allocator + Copy> Poly<A> {
         let mut out = Self::zero_in(alloc);
         if !c.is_zero() {
             let storage = Erased::new(alloc);
-            with alloc = storage.handle() { out.terms.push((Monomial::one_in(out.alloc), c)); }
+            { let alloc = storage.handle(); out.terms.push((Monomial::one_in(out.alloc), c)); }
         }
         out
     }
@@ -596,7 +596,7 @@ impl<A: Allocator + Copy> Poly<A> {
     pub fn var_in(var: VarId, alloc: A) -> Self {
         let mut out = Self::zero_in(alloc);
         let storage = Erased::new(alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             out.terms.push((Monomial::var_in(var, 1, out.alloc), Rat::ONE));
         }
         out
@@ -678,7 +678,7 @@ impl<A: Allocator + Copy> Poly<A> {
             });
         }
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() { self.terms.insert_shift(pos, (mono, coeff)); }
+        { let alloc = storage.handle(); self.terms.insert_shift(pos, (mono, coeff)); }
         Ok(())
     }
 
@@ -700,7 +700,7 @@ impl<A: Allocator + Copy> Poly<A> {
         let capacity = (self.term_count() + rhs.term_count()).min(MAX_POLY_TERMS);
         let mut out = Self::zero_in(self.alloc);
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             out.terms.reserve_exact(capacity);
             let mut left = self.terms.as_slice();
             for (m, c) in rhs.terms.iter() {
@@ -753,7 +753,7 @@ impl<A: Allocator + Copy> Poly<A> {
     fn map_coefficients(&self, op: impl Fn(Rat) -> Result<Rat, PolyError>) -> Result<Self, PolyError> {
         let mut out = Self::zero_in(self.alloc);
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             out.terms.reserve_exact(self.terms.len());
             for (m, c) in self.terms.iter() {
                 out.terms.push((m.clone_in(self.alloc), op(*c)?));
@@ -814,7 +814,7 @@ impl<A: Allocator + Copy> Poly<A> {
                 let new_c = c.checked_mul(factor)?;
                 // Removing the same power preserves graded lexicographic order.
                 if !new_c.is_zero() {
-                    with alloc = storage.handle() { out.terms.push((reduced_m, new_c)); }
+                    { let alloc = storage.handle(); out.terms.push((reduced_m, new_c)); }
                 }
             }
         }
@@ -963,7 +963,7 @@ pub fn expr_to_poly<A: Allocator + Copy>(
     let n = g.root_len(root)?;
     let limit = crate::table_limit::<Option<Option<Poly<A>>>>(n)?;
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         // Poly owns allocations. Preserve the cache's reverse teardown order.
         let mut cache = LinearGuard::new(cap::Vec::<Option<Option<Poly<A>>>>::new(), |v| {
             v.drop_with_fn(storage.handle(), drop);

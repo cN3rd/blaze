@@ -115,7 +115,7 @@ where
     let mut item_paths: Map<ItemKey, Option<&str>, FixedState, Alloc<'_>> =
         Map::new(MapOpts { hasher: FixedState, alloc: heap.alloc(), capacity: Some(16) });
     let alloc = heap.alloc();
-    let mut lib_paths = with alloc = alloc {
+    let mut lib_paths = {
         crate::guarded::guard(blaze_hash::cap::Map::with_capacity(16), alloc)
     };
     for (offset, outcome) in slice.iter().enumerate() {
@@ -158,7 +158,7 @@ pub(super) fn make_unbuilt_stub_record(
     let formatted = blaze_own::text::format(scratch_ref, core::format_args!("{message}"));
     let scratch_erased = Erased::new(scratch_ref);
     let scratch_alloc = scratch_erased.handle();
-    let sealed = with alloc = scratch_alloc {
+    let sealed = { let alloc = scratch_alloc;
         crate::unbuilt_stub::record(arch, formatted.as_str())
     }.map_err(|why| ExportCliError::Materialize {
         symbol: symbol.0,
@@ -411,7 +411,7 @@ mod window_tests {
             Facts { boot: Some(boot), nonce: boot }, heap.alloc(),
         );
         let lent = open(Sim::new(17, Faults::default()), config_for(1), heap.alloc()).expect("open shard store");
-        let mut keys = with alloc = *lent.alloc() { crate::guarded::Scratch::new() };
+        let mut keys = { let alloc = *lent.alloc(); crate::guarded::Scratch::new() };
         let world = InRamShardWorld::new_in(&[1, 1], 2, heap.shared()).expect("world");
         let driver = AsyncShardFlusher::new(world, WalkShardSink { lent: &lent, keys: &mut keys });
         let mut driver = LinearGuard::new(driver, |pending| drain_shards((pending, &cx)));
@@ -687,12 +687,12 @@ struct ReadyInstance {
 fn ready_instances(
     early: &mut crate::engine_check::EarlyEntry, heap: &'static blaze_own::Heap,
 ) -> crate::guarded::Scratch<'static, ReadyInstance> {
-    let mut rows = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
+    let mut rows = { let alloc = heap.alloc(); crate::guarded::Scratch::new() };
     let mut collect = |key, result: &mut Option<crate::engine_check::EarlyCode>| {
         // A refusal still belongs to its exact order. Leave it there until
         // the normal walk proves that instance is actually demanded.
         match result.take() {
-            Some(Ok(product)) => with alloc = heap.alloc() {
+            Some(Ok(product)) => { let alloc = heap.alloc();
                 rows.push(ReadyInstance {
                     key, krate: CrateIdx(0), item: LocalItemIdx(0), product,
                     taken: core::cell::Cell::new(false),
@@ -716,7 +716,7 @@ fn index_instances(
     rows: &mut [ReadyInstance], heap: &'static blaze_own::Heap,
 ) -> Result<crate::guarded::Scratch<'static, u32>, CliError> {
     rows.sort_unstable_by(|a, b| (a.key, a.product.name.as_slice()).cmp(&(b.key, b.product.name.as_slice())));
-    let mut counts = with alloc = heap.alloc() { crate::guarded::Scratch::new() };
+    let mut counts = { let alloc = heap.alloc(); crate::guarded::Scratch::new() };
     let mut previous = None;
     let mut krate = CrateIdx(0);
     for row in rows {
@@ -724,7 +724,7 @@ fn index_instances(
         if previous != Some(prefix) {
             krate = CrateIdx(u32::try_from(counts.len())
                 .map_err(|_| CliError::Text { what: "walk shard crate index exceeds u32" })?);
-            with alloc = heap.alloc() { counts.push(0u32); }
+            { let alloc = heap.alloc(); counts.push(0u32); }
             previous = Some(prefix);
         }
         row.krate = krate;
@@ -809,7 +809,7 @@ impl<D: blaze_core::Driver> ShardPersistSink for WalkShardSink<'_, D> {
         // Even an identical record can disappear under concurrent GC before
         // the root checkpoint. Refresh its lease before retaining the key.
         self.lent.refresh_parts(&key, blaze_cas::plain::Namespace::LOCAL, blaze_keyed::kind::ReservedTag::Drive.tag(), &[bytes])?;
-        with alloc = *self.lent.alloc() { self.keys.push(key); }
+        { let alloc = *self.lent.alloc(); self.keys.push(key); }
         Ok(())
     }
 
@@ -1037,7 +1037,7 @@ impl<D: blaze_core::Driver> BatchWalkHost<crate::run_ids::Runnable, crate::engin
                 HotRowAdmission::AdmitData => {}
                 HotRowAdmission::Compile(profile) => retain_profile(profiles, row, profile),
                 HotRowAdmission::SkipColdLazy => {
-                    with alloc = self.heap.alloc() { self.outcomes.push(RowOutcome::SkippedColdLazy); }
+                    { let alloc = self.heap.alloc(); self.outcomes.push(RowOutcome::SkippedColdLazy); }
                     return Ok(());
                 }
             }
@@ -1052,7 +1052,7 @@ impl<D: blaze_core::Driver> BatchWalkHost<crate::run_ids::Runnable, crate::engin
                     let msg = blaze_own::text::format(&*self.row_scratch, core::format_args!("not runnable: {why}"));
                     self.failures.record(tabled, symbol.0, label.as_str(), msg.as_str(), false);
                     *self.failed += 1;
-                    with alloc = self.heap.alloc() { self.outcomes.push(RowOutcome::Failed); }
+                    { let alloc = self.heap.alloc(); self.outcomes.push(RowOutcome::Failed); }
                     return Ok(());
                 }
                 FailurePolicy::FailFast => {
@@ -1125,7 +1125,7 @@ impl<D: blaze_core::Driver> BatchWalkHost<crate::run_ids::Runnable, crate::engin
                     format_item_short_label(self.maker.records(), tabled, 64, &mut label);
                     self.failures.record(tabled, symbol.0, label.as_str(), panic_msg.as_str(), true);
                     *self.failed += 1;
-                    with alloc = self.heap.alloc() { self.outcomes.push(RowOutcome::Failed); }
+                    { let alloc = self.heap.alloc(); self.outcomes.push(RowOutcome::Failed); }
                     return Ok(());
                 }
                 FailurePolicy::FailFast => {
@@ -1147,7 +1147,7 @@ impl<D: blaze_core::Driver> BatchWalkHost<crate::run_ids::Runnable, crate::engin
             Ok((Stepped::Found(key), was_edge_hit, resolved_lir_key, _, _)) => {
                 *self.cached += 1;
                 if let Some(lk) = resolved_lir_key {
-                    with alloc = self.heap.alloc() { set_row_lir_key(self.row_lir_keys, row, lk); }
+                    { let alloc = self.heap.alloc(); set_row_lir_key(self.row_lir_keys, row, lk); }
                 }
                 let outcome = if was_edge_hit && lir_only_instance {
                     RowOutcome::LirStubKeyed(key)
@@ -1167,7 +1167,7 @@ impl<D: blaze_core::Driver> BatchWalkHost<crate::run_ids::Runnable, crate::engin
                     self.frame,
                     self.heap,
                 )?;
-                with alloc = self.heap.alloc() { self.outcomes.push(outcome); }
+                { let alloc = self.heap.alloc(); self.outcomes.push(outcome); }
             }
             Ok((Stepped::Made(key), _, resolved_lir_key, _, adopted_handoff)) => {
                 if adopted_handoff {
@@ -1180,7 +1180,7 @@ impl<D: blaze_core::Driver> BatchWalkHost<crate::run_ids::Runnable, crate::engin
                         self.maker.encode_air_in(tabled, self.heap.shared())
                     }) {
                         Some(DepBodyIrWriteback::Root(key)) => {
-                            with alloc = self.heap.alloc() { self.dep_typed_program.push(key); }
+                            { let alloc = self.heap.alloc(); self.dep_typed_program.push(key); }
                         }
                         Some(DepBodyIrWriteback::Put(record)) => self.pending_body_ir_puts.push(record),
                         None => {}
@@ -1211,7 +1211,7 @@ impl<D: blaze_core::Driver> BatchWalkHost<crate::run_ids::Runnable, crate::engin
                     self.heap,
                 )?;
                 if let Some(lk) = resolved_lir_key {
-                    with alloc = self.heap.alloc() { set_row_lir_key(self.row_lir_keys, row, lk); }
+                    { let alloc = self.heap.alloc(); set_row_lir_key(self.row_lir_keys, row, lk); }
                 }
                 let staged_puts = if is_stub { 2usize } else { 1usize };
                 self.record_staged_puts(staged_puts)?;
@@ -1221,9 +1221,9 @@ impl<D: blaze_core::Driver> BatchWalkHost<crate::run_ids::Runnable, crate::engin
                     }
                 }
                 if is_stub {
-                    with alloc = self.heap.alloc() { self.outcomes.push(RowOutcome::LirStubKeyed(key)); }
+                    { let alloc = self.heap.alloc(); self.outcomes.push(RowOutcome::LirStubKeyed(key)); }
                 } else {
-                    with alloc = self.heap.alloc() { self.outcomes.push(RowOutcome::Keyed(key)); }
+                    { let alloc = self.heap.alloc(); self.outcomes.push(RowOutcome::Keyed(key)); }
                 }
             }
             Ok((Stepped::Unkeyed(_), _, _, captured_lir, _)) => {
@@ -1264,9 +1264,9 @@ impl<D: blaze_core::Driver> BatchWalkHost<crate::run_ids::Runnable, crate::engin
                             self.heap,
                         ));
                     }
-                    with alloc = self.heap.alloc() { self.outcomes.push(RowOutcome::LirStub { stub: copied, lir: captured_lir }); }
+                    { let alloc = self.heap.alloc(); self.outcomes.push(RowOutcome::LirStub { stub: copied, lir: captured_lir }); }
                 } else {
-                    with alloc = self.heap.alloc() { self.outcomes.push(RowOutcome::Unkeyed(copied)); }
+                    { let alloc = self.heap.alloc(); self.outcomes.push(RowOutcome::Unkeyed(copied)); }
                 }
             }
             Err(why) if row >= self.root_count && kind == RowKind::Instance && why.scope() == blaze_ladder::scope::Scope::One => {
@@ -1279,7 +1279,7 @@ impl<D: blaze_core::Driver> BatchWalkHost<crate::run_ids::Runnable, crate::engin
                 )
                 .map_err(|e| box_err(e, self.heap))?;
                 *self.stubs += 1;
-                with alloc = self.heap.alloc() { self.outcomes.push(RowOutcome::UnbuiltStub(stub_bytes)); }
+                { let alloc = self.heap.alloc(); self.outcomes.push(RowOutcome::UnbuiltStub(stub_bytes)); }
             }
             Err(why) => {
                 if why.scope() == blaze_ladder::scope::Scope::Suite {
@@ -1299,7 +1299,7 @@ impl<D: blaze_core::Driver> BatchWalkHost<crate::run_ids::Runnable, crate::engin
                         let msg = blaze_own::text::format(&*self.row_scratch, core::format_args!("{why}"));
                         self.failures.record(tabled, symbol.0, label.as_str(), msg.as_str(), false);
                         *self.failed += 1;
-                        with alloc = self.heap.alloc() { self.outcomes.push(RowOutcome::Failed); }
+                        { let alloc = self.heap.alloc(); self.outcomes.push(RowOutcome::Failed); }
                     }
                     FailurePolicy::FailFast => {
                         return Err(box_err(
@@ -1468,7 +1468,7 @@ impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, '_, '_, D> {
     fn prepare_row(&mut self, row: usize) -> Result<BatchWalkBegin<crate::run_ids::Runnable>, CliError> {
         let need_len = self.walk.len().saturating_sub(self.start_row);
         while self.par_outcomes.len() < need_len {
-            with alloc = self.heap.alloc() { self.par_outcomes.push(None); }
+            { let alloc = self.heap.alloc(); self.par_outcomes.push(None); }
         }
         let rel = row.saturating_sub(self.start_row);
         let tabled = self.walk.tabled(row);
@@ -1564,7 +1564,7 @@ impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, '_, '_, D> {
             propagate_row_depths(self.row_depths, row, self.walk.len());
         }
         if let Some(lk) = resolved_lir_key {
-            with alloc = self.heap.alloc() { set_row_lir_key(self.row_lir_keys, row, lk); }
+            { let alloc = self.heap.alloc(); set_row_lir_key(self.row_lir_keys, row, lk); }
         }
         match begun {
             Ok(Ok(stepped)) => {
@@ -1950,7 +1950,7 @@ impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, '_, '_, D> {
                     Stepped::Found(key) => {
                         *self.cached += 1;
                         if let Some(lk) = resolved_lir_key {
-                            with alloc = self.heap.alloc() { set_row_lir_key(self.row_lir_keys, row, lk); }
+                            { let alloc = self.heap.alloc(); set_row_lir_key(self.row_lir_keys, row, lk); }
                         }
                         self.edge_recorder.record_row(
                             self.walk,
@@ -2007,7 +2007,7 @@ impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, '_, '_, D> {
                             self.heap,
                         )?;
                         if let Some(lk) = resolved_lir_key {
-                            with alloc = self.heap.alloc() { set_row_lir_key(self.row_lir_keys, row, lk); }
+                            { let alloc = self.heap.alloc(); set_row_lir_key(self.row_lir_keys, row, lk); }
                         }
                         if kind == RowKind::Instance && !is_stub && !done.adopted_handoff {
                             let item = self.walk.tabled(row);
@@ -2017,7 +2017,7 @@ impl<D: blaze_core::Driver> ExportWalkHost<'_, '_, '_, '_, '_, '_, '_, D> {
                             });
                             if !from_early {
                                 if let Some(body) = self.shared_front.get_typed_bytes(item) {
-                                    with alloc = self.heap.alloc() {
+                                    { let alloc = self.heap.alloc();
                                         self.made.push(ReadyInstance {
                                             key: item, krate: CrateIdx(0), item: LocalItemIdx(0),
                                             product: crate::engine_check::EarlyProduct {
@@ -2211,10 +2211,10 @@ pub(super) fn walk_remaining_parallel<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     let hot_crate_names = hot_filter.as_ref().map(|_| build_crate_name_map(list, heap.alloc()));
     let mut ready = match early.as_mut() {
         Some(entry) => ready_instances(entry, heap),
-        None => with alloc = heap.alloc() { crate::guarded::Scratch::new() },
+        None => { let alloc = heap.alloc(); crate::guarded::Scratch::new() },
     };
     let counts = index_instances(&mut ready, heap)?;
-    let mut shard_keys = with alloc = *lent.alloc() { crate::guarded::Scratch::new() };
+    let mut shard_keys = { let alloc = *lent.alloc(); crate::guarded::Scratch::new() };
     let flushing = if ready.is_empty() {
         None
     } else {
@@ -2225,8 +2225,8 @@ pub(super) fn walk_remaining_parallel<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
         early,
         ready: &ready,
         lent,
-        made: with alloc = heap.alloc() { crate::guarded::Scratch::new() },
-        made_keys: with alloc = *lent.alloc() { crate::guarded::Scratch::new() },
+        made: { let alloc = heap.alloc(); crate::guarded::Scratch::new() },
+        made_keys: { let alloc = *lent.alloc(); crate::guarded::Scratch::new() },
         flushing,
         cx,
         start_row,
@@ -2251,7 +2251,7 @@ pub(super) fn walk_remaining_parallel<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
         scratch,
         made_buf: body_ids::EntryBuffer::new(blaze_own::cap::Vec::new(), heap.alloc()),
         outcomes,
-        par_outcomes: with alloc = heap.alloc() { crate::guarded::Scratch::new() },
+        par_outcomes: { let alloc = heap.alloc(); crate::guarded::Scratch::new() },
         window: WalkWindow::new(start_row, heap.alloc()),
         dispatch: crate::engine_check::BodyEmitScheduler::new(start_row, worker_count, heap.alloc()),
         worker_verify_ns: 0,
@@ -2358,7 +2358,7 @@ pub(super) fn walk_remaining_parallel<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
         }
     }
 
-    with alloc = heap.alloc() { source.drain_hit_program_air(host.dep_typed_program); }
+    { let alloc = heap.alloc(); source.drain_hit_program_air(host.dep_typed_program); }
 
     if host.used_parallel {
         let need_len = host.walk.len().saturating_sub(start_row);
@@ -2377,15 +2377,15 @@ pub(super) fn walk_remaining_parallel<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
                     heap,
                 )
             })?;
-            with alloc = heap.alloc() { host.outcomes.push(outcome); }
+            { let alloc = heap.alloc(); host.outcomes.push(outcome); }
         }
     }
-    with alloc = heap.alloc() { host.dep_typed_program.extend_from_slice(&host.made_keys); }
+    { let alloc = heap.alloc(); host.dep_typed_program.extend_from_slice(&host.made_keys); }
     drop(host);
     // Speculation may include an unused or rejected order. Its immutable
     // payload may be collected, but it must never be part of the build root.
     if ready.iter().all(|r| r.taken.get()) {
-        with alloc = heap.alloc() { dep_typed_program.extend_from_slice(&shard_keys); }
+        { let alloc = heap.alloc(); dep_typed_program.extend_from_slice(&shard_keys); }
     }
     Ok(())
 }
@@ -2617,7 +2617,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
                     HotRowAdmission::AdmitData => {}
                     HotRowAdmission::Compile(profile) => retain_profile(&mut row_profiles, row, profile),
                     HotRowAdmission::SkipColdLazy => {
-                        with alloc = inputs.heap.alloc() { state.outcomes.push(RowOutcome::SkippedColdLazy); }
+                        { let alloc = inputs.heap.alloc(); state.outcomes.push(RowOutcome::SkippedColdLazy); }
                         continue;
                     }
                 }
@@ -2632,7 +2632,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
                         let msg = blaze_own::text::format(&state.row_scratch, core::format_args!("not runnable: {why}"));
                         failures.record(tabled, symbol.0, label.as_str(), msg.as_str(), false);
                         state.counts.failed += 1;
-                        with alloc = inputs.heap.alloc() { state.outcomes.push(RowOutcome::Failed); }
+                        { let alloc = inputs.heap.alloc(); state.outcomes.push(RowOutcome::Failed); }
                         continue;
                     }
                     FailurePolicy::FailFast => {
@@ -2706,7 +2706,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
                         format_item_short_label(state.maker.records(), tabled, 64, &mut label);
                         failures.record(tabled, symbol.0, label.as_str(), panic_msg.as_str(), true);
                         state.counts.failed += 1;
-                        with alloc = inputs.heap.alloc() { state.outcomes.push(RowOutcome::Failed); }
+                        { let alloc = inputs.heap.alloc(); state.outcomes.push(RowOutcome::Failed); }
                         continue;
                     }
                     FailurePolicy::FailFast => {
@@ -2728,7 +2728,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
                 Ok((Stepped::Found(key), was_edge_hit, resolved_lir_key, _, _)) => {
                     state.counts.cached += 1;
                     if let Some(lk) = resolved_lir_key {
-                        with alloc = inputs.heap.alloc() { set_row_lir_key(&mut state.row_lir_keys, row, lk); }
+                        { let alloc = inputs.heap.alloc(); set_row_lir_key(&mut state.row_lir_keys, row, lk); }
                     }
                     let outcome = if was_edge_hit && lir_only_instance {
                         RowOutcome::LirStubKeyed(key)
@@ -2748,7 +2748,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
                         inputs.frame,
                         inputs.heap,
                     )?;
-                    with alloc = inputs.heap.alloc() { state.outcomes.push(outcome); }
+                    { let alloc = inputs.heap.alloc(); state.outcomes.push(outcome); }
                 }
                 Ok((Stepped::Made(key), _, resolved_lir_key, _, adopted_handoff)) => {
                     if adopted_handoff {
@@ -2761,7 +2761,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
                             state.maker.encode_air_in(tabled, inputs.heap.shared())
                         }) {
                             Some(DepBodyIrWriteback::Root(key)) => {
-                                with alloc = inputs.heap.alloc() { state.dep_typed_program.push(key); }
+                                { let alloc = inputs.heap.alloc(); state.dep_typed_program.push(key); }
                             }
                             Some(DepBodyIrWriteback::Put(record)) => state.pending_body_ir_puts.push(record),
                             None => {}
@@ -2792,7 +2792,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
                         inputs.heap,
                     )?;
                     if let Some(lk) = resolved_lir_key {
-                        with alloc = inputs.heap.alloc() { set_row_lir_key(&mut state.row_lir_keys, row, lk); }
+                        { let alloc = inputs.heap.alloc(); set_row_lir_key(&mut state.row_lir_keys, row, lk); }
                     }
                     if let Some(top) = state.top_stats.as_mut() {
                         if let Some(sizes) = state.maker.take_last_make() {
@@ -2800,9 +2800,9 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
                         }
                     }
                     if is_stub {
-                        with alloc = inputs.heap.alloc() { state.outcomes.push(RowOutcome::LirStubKeyed(key)); }
+                        { let alloc = inputs.heap.alloc(); state.outcomes.push(RowOutcome::LirStubKeyed(key)); }
                     } else {
-                        with alloc = inputs.heap.alloc() { state.outcomes.push(RowOutcome::Keyed(key)); }
+                        { let alloc = inputs.heap.alloc(); state.outcomes.push(RowOutcome::Keyed(key)); }
                     }
                 }
                 Ok((Stepped::Unkeyed(_), _, _, captured_lir, _)) => {
@@ -2833,9 +2833,9 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
                     let mut copied: Vec<u8, SharedAlloc<'static>> = Vec::with_capacity_in(made_bytes.len(), inputs.heap.shared());
                     copied.extend_from_slice(made_bytes);
                     if is_stub {
-                        with alloc = inputs.heap.alloc() { state.outcomes.push(RowOutcome::LirStub { stub: copied, lir: captured_lir }); }
+                        { let alloc = inputs.heap.alloc(); state.outcomes.push(RowOutcome::LirStub { stub: copied, lir: captured_lir }); }
                     } else {
-                        with alloc = inputs.heap.alloc() { state.outcomes.push(RowOutcome::Unkeyed(copied)); }
+                        { let alloc = inputs.heap.alloc(); state.outcomes.push(RowOutcome::Unkeyed(copied)); }
                     }
                 }
                 Err(why) if row >= inputs.root_count && kind == RowKind::Instance && why.scope() == blaze_ladder::scope::Scope::One => {
@@ -2848,7 +2848,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
                     )
                     .map_err(|e| box_err(e, inputs.heap))?;
                     state.counts.stubs += 1;
-                    with alloc = inputs.heap.alloc() { state.outcomes.push(RowOutcome::UnbuiltStub(stub_bytes)); }
+                    { let alloc = inputs.heap.alloc(); state.outcomes.push(RowOutcome::UnbuiltStub(stub_bytes)); }
                 }
                 Err(why) => {
                     if why.scope() == blaze_ladder::scope::Scope::Suite {
@@ -2868,7 +2868,7 @@ pub(super) fn stage_export_walk<D: blaze_core::Driver>(
                             let msg = blaze_own::text::format(&state.row_scratch, core::format_args!("{why}"));
                             failures.record(tabled, symbol.0, label.as_str(), msg.as_str(), false);
                             state.counts.failed += 1;
-                            with alloc = inputs.heap.alloc() { state.outcomes.push(RowOutcome::Failed); }
+                            { let alloc = inputs.heap.alloc(); state.outcomes.push(RowOutcome::Failed); }
                         }
                         FailurePolicy::FailFast => {
                             return Err(box_err(
@@ -3090,18 +3090,18 @@ fn promote_pareto_rows<D: blaze_core::Driver>(
         let verified = blaze_lir::verify::verify_in(built.func.view(), alloc)
             .map_err(|why| error(format_args!("verify LIR: {why:?}")))?;
 
-        let mut funcs = with alloc = alloc { crate::guarded::Scratch::with_capacity(built.funcs.len()) };
+        let mut funcs = { crate::guarded::Scratch::with_capacity(built.funcs.len()) };
         for i in 0..built.funcs.len() {
             let place = u32::try_from(i).map_err(|why| error(format_args!("callee index overflow at {i}: {why}")))?;
             let callee = built.callee_at(place).ok_or_else(|| error(format_args!("invalid callee {i}")))?;
-            with alloc = alloc { funcs.push(callee); }
+            { funcs.push(callee); }
         }
         let mut c_statics = Vec::with_capacity_in(built.c_statics.len(), alloc);
         for cs in built.c_statics.iter() {
             let name = built.c_str(cs.start, cs.len).ok_or_else(|| error(format_args!("invalid foreign static name")))?;
             c_statics.push(ForeignStatic { item: cs.item, name, weak: cs.weak });
         }
-        let routines = with alloc = alloc { state.maker.as_maker().bind_routines(&mut funcs) }
+        let routines = { state.maker.as_maker().bind_routines(&mut funcs) }
             .map_err(|why| error(format_args!("bind routines: {why}")))?;
         let names = InstanceNames {
             funcs: &funcs,
@@ -3192,7 +3192,7 @@ pub(super) fn seed_export_walk_roots(
     heap: &'static blaze_own::Heap,
 ) -> Result<(Walk<'static>, crate::guarded::Scratch<'static, InitStatic>), CliError> {
     let mut walk = Walk::new_in(heap.alloc());
-    let mut root_order = with alloc = heap.alloc() {
+    let mut root_order = { let alloc = heap.alloc();
         let mut order = crate::guarded::Scratch::with_capacity(roots.len());
         order.extend_from_iter(0..roots.len());
         order
@@ -3215,7 +3215,7 @@ pub(super) fn seed_export_walk_roots(
         })?;
     }
     drop(root_order);
-    let mut rust_inits = with alloc = heap.alloc() { crate::guarded::Scratch::with_capacity(inits.len()) };
+    let mut rust_inits = { let alloc = heap.alloc(); crate::guarded::Scratch::with_capacity(inits.len()) };
     for &(init_item, priority) in inits.iter() {
         let checker_item = blaze_ladder::front2::keys::checker_of(init_item);
         let init_sym = blaze_ladder::symbols::static_symbol(checker_item);
@@ -3225,7 +3225,7 @@ pub(super) fn seed_export_walk_roots(
                 heap,
             )
         })?;
-        with alloc = heap.alloc() { rust_inits.push(InitStatic { symbol: init_sym, priority }); }
+        { let alloc = heap.alloc(); rust_inits.push(InitStatic { symbol: init_sym, priority }); }
     }
     Ok((walk, rust_inits))
 }

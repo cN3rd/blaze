@@ -3286,7 +3286,7 @@ fn constant_tensor_load_checks_logical_extent() {
 
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for index in [5, 6, u32::MAX] {
             let mut m = AirGpuModule::new();
             let u = Uniformity::Uniform;
@@ -3327,7 +3327,7 @@ fn constant_integer_division_rejects_zero_and_signed_overflow() {
 
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for op in [BinaryOp::Div, BinaryOp::Rem] {
             for divisor in [0, -1, 1] {
                 let mut m = AirGpuModule::new();
@@ -3377,7 +3377,7 @@ fn switch_cases_are_unique_at_selector_width() {
 
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for ty in [AirGpuTy::I32, AirGpuTy::I64] {
             let mut m = AirGpuModule::new();
             let uniform = Uniformity::Uniform;

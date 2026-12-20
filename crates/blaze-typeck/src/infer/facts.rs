@@ -192,7 +192,7 @@ impl<'a> BucketIndex<'a> {
             tree
         } else {
             let tree = ImplTree::compile(columns, alloc)?;
-            let owned = with alloc = alloc { blaze_own::cap::Box::try_new(tree) }
+            let owned = { blaze_own::cap::Box::try_new(tree) }
                 .map_err(|r| crate::error::table_alloc(r.why))?;
             // The tree and its box share this allocator. A noncapturing
             // teardown keeps the lazy index within the ImplsRow size bound.
@@ -1519,7 +1519,7 @@ impl<'a> FactCache<'a> {
                     if trait_.0 == d.0 {
                         saw_bucket_trait = true;
                     } else if seen_other.insert(trait_) {
-                        with alloc = self.alloc { other_traits.push(trait_); }
+                        { let alloc = self.alloc; other_traits.push(trait_); }
                     }
                     self.fp_scratch.push(fingerprint_portable_impl(h.types, h.self_ty, h.trait_args.list()));
                 }
@@ -1669,21 +1669,21 @@ impl<'a> FactCache<'a> {
             return Ok(s);
         }
         self.work.value_mut().clear();
-        with alloc = self.alloc { self.work.value_mut().try_push((root.0, false)).map_err(|r| crate::error::table_alloc(r.why))?; }
+        { let alloc = self.alloc; self.work.value_mut().try_push((root.0, false)).map_err(|r| crate::error::table_alloc(r.why))?; }
         while let Some((n, expanded)) = self.work.value_mut().pop() {
             if self.memo.contains_key(&(c.tab, n)) {
                 continue;
             }
             let node = c.t.node(PTy(n)).map_err(Stop::from)?;
             if !expanded {
-                with alloc = self.alloc { self.work.value_mut().try_push((n, true)).map_err(|r| crate::error::table_alloc(r.why))?; }
+                { let alloc = self.alloc; self.work.value_mut().try_push((n, true)).map_err(|r| crate::error::table_alloc(r.why))?; }
                 self.kids.value_mut().clear();
-                with alloc = self.alloc { crate::portable::node_children(c.t, node, self.kids.value_mut())?; }
+                { let alloc = self.alloc; crate::portable::node_children(c.t, node, self.kids.value_mut())?; }
                 for &ch in self.kids.iter() {
                     if ch >= n {
                         return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: ch }).into());
                     }
-                    with alloc = self.alloc { self.work.value_mut().try_push((ch, false)).map_err(|r| crate::error::table_alloc(r.why))?; }
+                    { let alloc = self.alloc; self.work.value_mut().try_push((ch, false)).map_err(|r| crate::error::table_alloc(r.why))?; }
                 }
                 continue;
             }
@@ -1701,7 +1701,7 @@ impl<'a> FactCache<'a> {
     fn list(&mut self, c: Conv<'_>, l: crate::ids::List) -> Result<SList, Stop> {
         let items = c.t.list(l)?;
         let mut terms = crate::scratch_vec(self.alloc);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             terms.reserve_exact(items.len().min(INITIAL_ARGS));
             for &p in items {
                 terms.push(self.ty(c, p)?);
@@ -1863,7 +1863,7 @@ impl<'a> FactCache<'a> {
         arity: &dyn Arity,
         scope: &mut RegionScope<'_>,
     ) -> Result<STy, Stop> {
-        let (s, pos) = with alloc = self.alloc { self.ty_regions_iter(c, root, slots, arity, scope) }?;
+        let (s, pos) = { let alloc = self.alloc; self.ty_regions_iter(c, root, slots, arity, scope) }?;
         if pos != slots.len() {
             let walked = u32::try_from(pos).unwrap_or(u32::MAX);
             let len = u32::try_from(slots.len()).unwrap_or(u32::MAX);
@@ -1921,7 +1921,7 @@ impl<'a> FactCache<'a> {
                 }).into());
             }
             for &p in c.t.list(l)?.iter().rev() {
-                with alloc = alloc { work.push(RegWork::Visit { t: p, depth: child_depth }); }
+                { work.push(RegWork::Visit { t: p, depth: child_depth }); }
             }
             Ok(())
         };
@@ -2222,7 +2222,7 @@ impl<'a> FactCache<'a> {
             };
             let items = c.t.list(args)?;
             let mut terms = crate::scratch_vec(self.alloc);
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 terms.reserve_exact(items.len().min(INITIAL_ARGS));
                 for (k, &p) in items.iter().enumerate() {
                     let slots = col.child(table_index(k)?).ok_or_else(unbalanced)?;
@@ -2407,7 +2407,7 @@ impl<'a> FactCache<'a> {
         let mut dyn_reads = crate::scratch_vec(scratch);
         let dyn_verdict = crate::dyn_compat::verdict_recording(reads, k, |tr| {
             if tr != k && !dyn_reads.contains(&tr) {
-                with alloc = scratch { dyn_reads.push(tr); }
+                { let alloc = scratch; dyn_reads.push(tr); }
             }
         })?;
         // Only lang traits whose builtin proof descends through the
@@ -2775,7 +2775,7 @@ impl<'a> FactCache<'a> {
         let len = table_index(s.inputs.len())?
             .checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
         let mut terms = crate::scratch_vec(self.alloc);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             terms.reserve_exact(crate::u32_to_usize(len).min(INITIAL_ARGS));
             for &p in s.inputs {
                 terms.push(self.ty(c, p)?);
@@ -3001,7 +3001,7 @@ impl<'a> FactCache<'a> {
         reads: &mut Reads<'w, '_, W>,
     ) -> Result<(), Stop> {
         let mut ordered = crate::scratch_vec(self.alloc);
-        with alloc = self.alloc { super::hidden_body_nodes(q, h, reads, &mut ordered)?; }
+        { let alloc = self.alloc; super::hidden_body_nodes(q, h, reads, &mut ordered)?; }
         for &(q, h) in ordered.iter() {
             let c = self.table(q, h.types);
             let n = h.ty.0;
@@ -3068,7 +3068,7 @@ impl<'a> FactCache<'a> {
         let o = self.ty(c, facts.output)?;
         let i = self.ty(c, facts.interior)?;
         let mut owner_args = crate::scratch_vec(self.alloc);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             owner_args.reserve_exact(crate::u32_to_usize(args.len).min(INITIAL_ARGS));
             for &p in hc.t.list(args)? {
                 owner_args.push(self.ty(hc, p)?);
@@ -3103,7 +3103,7 @@ impl<'a> FactCache<'a> {
         let len = args.len.checked_add(3).ok_or(CheckError::Limit(Limit::Table))?;
         let arguments = hc.t.list(args)?;
         let mut all = crate::scratch_vec(self.alloc);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             all.reserve_exact(arguments.len().min(INITIAL_ARGS) + 3);
             for &p in arguments {
                 all.push(self.ty(hc, p)?);
@@ -3117,7 +3117,7 @@ impl<'a> FactCache<'a> {
         };
         let k = STy(table_index(self.nodes.len())?);
         self.nodes.push(K::ConstValue(blaze_solve::term::ValTy::Uint(uint(UintTy::Usize)), u128::from(kind)));
-        with alloc = self.alloc { all.push(k); }
+        { let alloc = self.alloc; all.push(k); }
         // The rust-call signature (`rust_call_sig`): `fn((inputs..,)) -> output`.
         let fc = self.table(cq, facts.types);
         let PNode::FnPtr(io, _) = facts.types.node(facts.sig).map_err(Stop::from)? else {
@@ -3127,7 +3127,7 @@ impl<'a> FactCache<'a> {
             return Err(CheckError::Malformed(Malformed::NoRecord(cq)).into());
         };
         let mut ins = crate::scratch_vec(self.alloc);
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             ins.reserve_exact(inputs.len().min(INITIAL_ARGS));
             for &p in inputs {
                 ins.push(self.ty(fc, p)?);
@@ -3143,7 +3143,7 @@ impl<'a> FactCache<'a> {
         self.lists.push(out);
         let sig = STy(table_index(self.nodes.len())?);
         self.nodes.push(K::FnPtr(SList { start, len: 2 }, blaze_solve::term::FnPtrHeader::RUST));
-        with alloc = self.alloc { all.push(sig); }
+        { let alloc = self.alloc; all.push(sig); }
         let def = SDef(crate::coroutine_id::closure_of_def(owner, ordinal));
         let env = match upvars {
             Some(p) => self.ty(fc, p)?,
@@ -3153,7 +3153,7 @@ impl<'a> FactCache<'a> {
                 env
             }
         };
-        with alloc = self.alloc { all.push(env); }
+        { let alloc = self.alloc; all.push(env); }
         let start = table_index(self.lists.len())?;
         self.lists.extend_from_slice(&all);
         let t = STy(table_index(self.nodes.len())?);
@@ -3234,13 +3234,13 @@ impl<'a> FactCache<'a> {
                 for &idx in self.survivor_scratch.iter() {
                     let imp = impls.get(crate::u32_to_usize(idx))
                         .ok_or(CheckError::Malformed(Malformed::NoRecord(Question::ImplsOf(trait_, shape))))?;
-                    with alloc = out_alloc { out.try_push(ItemKey(imp.0)).map_err(|r| crate::error::table_alloc(r.why))?; }
+                    { let alloc = out_alloc; out.try_push(ItemKey(imp.0)).map_err(|r| crate::error::table_alloc(r.why))?; }
                 }
                 return Ok(());
             }
         }
         if !wide {
-            with alloc = out_alloc { out.try_extend_from_slice(bucket).map_err(crate::error::table_alloc)?; }
+            { let alloc = out_alloc; out.try_extend_from_slice(bucket).map_err(crate::error::table_alloc)?; }
             return Ok(());
         }
         // These columns have no replay log, so even a second recorder over
@@ -3278,7 +3278,7 @@ impl<'a> FactCache<'a> {
                 for &idx in self.survivor_scratch.iter() {
                     let imp = impls.get(crate::u32_to_usize(idx))
                         .ok_or(CheckError::Malformed(Malformed::NoRecord(Question::ImplsOf(trait_, shape))))?;
-                    with alloc = out_alloc { out.try_push(*imp).map_err(|r| crate::error::table_alloc(r.why))?; }
+                    { let alloc = out_alloc; out.try_push(*imp).map_err(|r| crate::error::table_alloc(r.why))?; }
                 }
                 return Ok(());
             }

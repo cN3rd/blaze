@@ -29,7 +29,7 @@ fn parse(text: &str) -> Outline<'static> {
 /// (`outline_fed_by`; [`parse`] is `ByTokens` in 2024, what `outline` makes).
 fn parse_as<F: blaze_zir::file_items::Feed>(text: &str, edition: Edition) -> Outline<'static> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc { OutlineScratch::new_in(alloc).outline_fed_by::<F>(text, edition) }
+    { OutlineScratch::new_in(alloc).outline_fed_by::<F>(text, edition) }
 }
 
 /// Keys from tokens: what moves an entry's digests and what does not.
@@ -761,7 +761,7 @@ fn extensions_change_batched_and_streamed_digests() -> Result<(), String> {
     let alloc = blaze_own::testing::heap().alloc();
     let mut scratch = OutlineScratch::new_in(alloc);
     let plain = parse(&text);
-    let extended = with alloc = alloc {
+    let extended = {
         scratch.outline_with_extensions(&text, Edition::E2024, Bodies::Skipped, Extensions::UNIQ)
     };
     for name in ["short", "long"] {
@@ -781,7 +781,7 @@ fn digests_are_the_definition(what: &str, text: &str) -> Result<(), String> {
     use blaze_zir::file_items::{OneByOne, SideBySide};
     let alloc = blaze_own::testing::heap().alloc();
     let mut scratch = OutlineScratch::new_in(alloc);
-    let (side, one) = with alloc = alloc {
+    let (side, one) = {
         (
             scratch.outline_hashed_by::<SideBySide>(text, Edition::E2024, Bodies::Skipped),
             scratch.outline_hashed_by::<OneByOne>(text, Edition::E2024, Bodies::Skipped),
@@ -859,7 +859,7 @@ fn digests_are_the_definition(what: &str, text: &str) -> Result<(), String> {
             return Err(format!("{what}: entry {at}'s digests are not the definition's"));
         }
     }
-    let parts = with alloc = blaze_own::testing::heap().alloc() { split_top_level(text) };
+    let parts = { let alloc = blaze_own::testing::heap().alloc(); split_top_level(text) };
     let mut digests = vec![ContentId([0; 32]); parts.len()];
     blaze_zir::file_items::part_digests::<SideBySide>(bytes, &parts, &mut digests);
     if !parts.iter().zip(&digests).all(|(range, digest)| {
@@ -940,7 +940,7 @@ fn defined_tokens(
 /// the file's one outline), and the parts each outlined alone and put together by `Assembled`,
 /// equal the walk of the whole file, and the parts cover the file in order.
 fn parts_equal_whole(what: &str, text: &str) -> Result<usize, String> {
-    let parts = with alloc = blaze_own::testing::heap().alloc() { split_top_level(text) };
+    let parts = { let alloc = blaze_own::testing::heap().alloc(); split_top_level(text) };
     let mut from = 0;
     for part in parts.iter() {
         if part.start != from || part.end < part.start {
@@ -984,14 +984,14 @@ fn parts_equal_whole(what: &str, text: &str) -> Result<usize, String> {
     let mut scratch = OutlineScratch::new_in(alloc);
     let alone: Vec<Outline<'static>> = parts
         .iter()
-        .map(|part| with alloc = alloc {
+        .map(|part| {
             scratch.outline_with_syntax(
                 &text[part.to_usize()], Edition::E2024, Bodies::Skipped,
                 whole.extensions(), whole.verification(),
             )
         })
         .collect();
-    let put = with alloc = alloc {
+    let put = {
         Assembled::new(parts.iter().zip(&alone).map(|(part, it)| (part.start, it))).to_outline()
     };
     if put != whole {
@@ -1310,7 +1310,7 @@ fn token_record_of<'a>(
     let stream = blaze_expand::lex(text, Edition::E2024, alloc)
         .map_err(|err| format!("lexing fixture: {err:?}"))?;
     let made = blaze_expand::TokenOrigin::Made(blaze_expand::Transparency::Transparent);
-    with alloc = alloc {
+    {
         let origins = guarded(Vec::from_elem(made, stream.len()), alloc);
         let record = blaze_expand::token_record(arena, &stream, &origins, &blaze_expand::OriginMaps::NONE)
             .map_err(|err| format!("writing token record: {err:?}"))?;
@@ -1337,7 +1337,7 @@ fn text_shape(text: &str) -> (Shape, bool) {
 fn token_shape(text: &str) -> Result<Shape, String> {
     let arena = blaze_own::testing::TestArena::new(blaze_own::testing::TestArenaOpts { .. });
     let tokens = token_record_of(text, arena.arena())?;
-    let outline = with alloc = arena.arena().alloc() {
+    let outline = { let alloc = arena.arena().alloc();
         blaze_zir::file_items::outline_token_record(tokens, blaze_zir::detect_verification_enabled(text))
             .map_err(|err| format!("outlining token record: {err:?}"))?
     };
@@ -1398,7 +1398,7 @@ fn a_token_outline_names_the_items_of_the_text_outline() -> Result<(), String> {
 fn token_digests(text: &str) -> Result<Vec<ContentId>, String> {
     let arena = blaze_own::testing::TestArena::new(blaze_own::testing::TestArenaOpts { .. });
     let tokens = token_record_of(text, arena.arena())?;
-    let outline = with alloc = arena.arena().alloc() {
+    let outline = { let alloc = arena.arena().alloc();
         blaze_zir::file_items::outline_token_record(tokens, blaze_zir::detect_verification_enabled(text))
             .map_err(|err| format!("outlining token record: {err:?}"))?
     };

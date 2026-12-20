@@ -125,16 +125,16 @@ impl<'a> CallBoundsTable<'a> {
         let made = match (head, clauses) {
             (None, _) => Err(CallBoundsRefusal::NoHead),
             (_, None) => Err(CallBoundsRefusal::NoClauses),
-            (Some(h), Some(c)) => with alloc = alloc {
+            (Some(h), Some(c)) => {
                 make(tc::ItemKey(k), &h.bounds, c, tys, regions, future, extra_outlives)
             },
         };
-        with alloc = self.reads.get().1 {
+        { let alloc = self.reads.get().1;
             self.reads.push(call_bounds_read(k, made.as_ref().map_err(|e| *e)));
         }
         if let Ok(buf) = made {
             if self.rows.last().map_or(true, |(last, _)| *last < k) {
-                with alloc = self.rows.get().1 {
+                { let alloc = self.rows.get().1;
                     self.rows.push((k, buf));
                 }
             }
@@ -343,7 +343,7 @@ mod tests {
         let mut tys = tc::PortableTys::new_in(a());
         let t = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: t, region: Region::Static }];
-        with alloc = a() {
+        { let alloc = a();
             make(tc::ItemKey(G), &[], &clauses, tys.view(), facts, None, &[])
         }
     }
@@ -382,7 +382,7 @@ mod tests {
         let u = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
         let r = crate::must_ok(tys.intern(tc::PNode::Ref(tc::Mutbl::Not, u)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: r, region: Region::Static }];
-        let b = crate::must_ok(with alloc = a() {
+        let b = crate::must_ok({ let alloc = a();
             make(tc::ItemKey(G), &[], &clauses, tys.view(), &Facts { outlives: Ok(&[]) }, None, &[])
         }, "filed");
         assert_eq!(b.unread_below, u32::MAX);

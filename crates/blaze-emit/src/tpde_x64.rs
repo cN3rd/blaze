@@ -274,16 +274,16 @@ fn edge(
 fn postorder<'a>(view: View<'_>, alloc: Alloc<'a>) -> Result<ScratchVecGuard<'a, u32>, Bail> {
     let mut seen = [false; MAX_BLOCKS];
     let seen = seen.get_mut(..view.blocks()).ok_or(Bail::Limit)?;
-    let mut order = with alloc = alloc { guard_scratch(cap::Vec::with_capacity(view.blocks()), alloc) };
-    let mut work = with alloc = alloc { guard_scratch(cap::Vec::with_capacity(view.blocks()), alloc) };
-    with alloc = alloc { work.0.push((0u32, false)); }
+    let mut order = { guard_scratch(cap::Vec::with_capacity(view.blocks()), alloc) };
+    let mut work = { guard_scratch(cap::Vec::with_capacity(view.blocks()), alloc) };
+    { work.0.push((0u32, false)); }
     while let Some((b, exit)) = work.0.pop() {
         if exit {
-            with alloc = alloc { order.0.push(b); }
+            { order.0.push(b); }
         } else if !core::mem::replace(seen.get_mut(to_idx(b)).ok_or(Bail::Abi)?, true) {
-            with alloc = alloc { work.0.push((b, true)); }
+            { work.0.push((b, true)); }
             blaze_lir::cfg::for_each_succ(&view, b, |succ| {
-                with alloc = alloc { work.0.push((succ, false)); }
+                { work.0.push((succ, false)); }
             });
         }
     }
@@ -302,7 +302,7 @@ pub(crate) fn emit<'a>(
     {
         return Err(Bail::Limit);
     }
-    with alloc = alloc { emit_body(view, names, machine, call_mode) }
+    { emit_body(view, names, machine, call_mode) }
 }
 
 fn emit_body<'a>(

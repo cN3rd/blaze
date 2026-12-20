@@ -36,7 +36,7 @@ pub(crate) struct Sink<'s, 'a>(pub(crate) &'s mut String, pub(crate) Alloc<'a>);
 
 impl fmt::Write for Sink<'_, '_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        let result = with alloc = self.1 { self.0.try_push_str(text) };
+        let result = { let alloc = self.1; self.0.try_push_str(text) };
         match result {
             Ok(()) => Ok(()),
             Err(_) => Err(fmt::Error),
@@ -217,7 +217,7 @@ fn build_structured_compute_kernel(
 fn air_backends_emit_valid_wgsl_msl_spirv_and_ptx_zero_leaks() -> Result<(), EmitError> {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let module = LinearGuard::new(build_structured_compute_kernel(0.25, 8), |v| v.drop_with(alloc));
         let verified = verify_module(&module)
             .unwrap_or_else(|e| panic!("verify GPU AIR module: {}", e.describe()));
@@ -308,7 +308,7 @@ fn air_backends_emit_valid_wgsl_msl_spirv_and_ptx_zero_leaks() -> Result<(), Emi
 fn air_safety_enforces_pod_loop_fuel_and_shared_budget_zero_leaks() -> Result<(), EmitError> {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
 
         // 1. Non-Pod `f64` buffer kernel refused loudly by `compile_shader_blob`.
         let mut f64_mod = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
@@ -480,7 +480,7 @@ fn fused_streams_require_writable_sinks_and_fit_their_allocations() -> Result<()
     use crate::gpu::{CuteLayoutAnnotation, CuteTileAnnotation, FusedSink, RangeU32};
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for (space, len) in [
             (AddrSpace::Constant, 1),
             (AddrSpace::Uniform, 1),
@@ -532,7 +532,7 @@ fn fused_streams_require_writable_sinks_and_fit_their_allocations() -> Result<()
 fn binary_archive_key_is_deterministic_and_device_and_target_sensitive_zero_leaks() -> Result<(), EmitError> {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let m1 = LinearGuard::new(build_structured_compute_kernel(0.25, 8), |v| v.drop_with(alloc));
         let m2 = LinearGuard::new(build_structured_compute_kernel(0.50, 8), |v| v.drop_with(alloc));
         let v1 =
@@ -646,7 +646,7 @@ fn welder_fuses_air_map_reduce_into_one_emitted_pipeline() -> Result<(), EmitErr
 
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut module_guard = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
         let module = &mut *module_guard;
         let root = module.create_region(
@@ -723,7 +723,7 @@ fn welder_fuses_air_map_reduce_into_one_emitted_pipeline() -> Result<(), EmitErr
 fn msl41_bf16_relu_chain_keeps_the_handoff_in_registers_zero_leaks() -> Result<(), crate::MslCoopError> {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let first = MslCoopMatmulStage::new(
             16,
             32,
@@ -761,7 +761,7 @@ fn rectangular_matmul_uses_msl24_simdgroups_and_graph_bound_ane_mil() -> Result<
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
         let policy = NumericPolicy::RELAXED;
         let a = graph.input(0, Shape::d2(32, 16), ScalarTy::F32, policy);
@@ -814,7 +814,7 @@ fn flash_attention_respects_numeric_policy_and_emits_msl41_and_wgsl_zero_leaks()
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         for (policy, causal) in [
             (NumericPolicy::STRICT, false),
             (NumericPolicy::FLASH_F32, false),
@@ -879,7 +879,7 @@ fn flash_attention_respects_numeric_policy_and_emits_msl41_and_wgsl_zero_leaks()
 fn placement_accounts_for_launch_transfer_and_npu_eligibility_zero_leaks() -> Result<(), crate::ComputeGraphError> {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for (dim, ty, expected) in [
             (4, ScalarTy::F32, Placement::Cpu),
             (1024, ScalarTy::F32, Placement::Gpu),
@@ -924,7 +924,7 @@ fn placement_accounts_for_launch_transfer_and_npu_eligibility_zero_leaks() -> Re
 fn device_atomics_emit_exact_msl_ptx_and_spirv_instructions_zero_leaks() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut m = AirGpuModule::new();
         let root = m.create_region(
             RegionKind::FuncRoot,
@@ -1217,7 +1217,7 @@ fn device_atomics_emit_exact_msl_ptx_and_spirv_instructions_zero_leaks() {
 fn device_atomics_verifier_rejects_constant_addrspace_and_type_mismatch_zero_leaks() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut m = AirGpuModule::new();
         let root = m.create_region(
             RegionKind::FuncRoot,
@@ -1271,7 +1271,7 @@ fn device_atomics_verifier_rejects_constant_addrspace_and_type_mismatch_zero_lea
 fn divergent_while_cannot_reenter_a_condition_barrier() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut m = AirGpuModule::new();
         let u = Uniformity::Uniform;
         let state = (AirGpuTy::State, u, EffectMask::PURE);
@@ -1308,7 +1308,7 @@ fn divergent_while_cannot_reenter_a_condition_barrier() {
 fn portable_buffers_reject_boolean_elements() -> Result<(), GpuAirVerifyError> {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut m_guard = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
         let m = &mut *m_guard;
         let ptr = AirGpuTy::Ptr { elem: ScalarTy::Bool, space: AddrSpace::Global };
@@ -1329,7 +1329,7 @@ fn portable_buffers_reject_boolean_elements() -> Result<(), GpuAirVerifyError> {
 fn ane_reduction_reserves_padded_rows_before_reshape() -> Result<(), NpuIneligibleReason> {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for (axis, required) in [(0, 192_u64), (1, 320_u64)] {
             let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
             let policy = NumericPolicy::STRICT;
@@ -1354,7 +1354,7 @@ fn lir_extrema_propagate_nan_and_keep_the_right_operand_on_ties() -> Result<(), 
 
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for (op, cmp) in [(MonoidOp::Min, FloatCond::Olt), (MonoidOp::Max, FloatCond::Ogt)] {
             let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
             let input = graph.input(0, Shape::d2(2, 4), ScalarTy::F32, NumericPolicy::STRICT);
@@ -1393,7 +1393,7 @@ fn looplet_folds_preserve_zero_sign_and_exceptional_products() -> Result<(), &'s
     use crate::{ElemOp, LoopletKind, LoopletProgram};
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut p = LinearGuard::new(LoopletProgram::new(), |v| v.drop_with(alloc));
         let x = p.lookup(0, 4, 0, 1, 0);
         let zero = p.run(0, 4, 0.0);
@@ -1441,7 +1441,7 @@ fn looplet_folds_preserve_zero_sign_and_exceptional_products() -> Result<(), &'s
 fn evaluator_rounds_half_casts_once_including_subnormals() -> Result<(), crate::EvalError> {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
         let policy = NumericPolicy::STRICT;
         let x = graph.input(0, Shape::d1(9), ScalarTy::F32, policy);
@@ -1480,7 +1480,7 @@ fn map_fusion_cannot_hide_invalid_arity_or_mask_rank() {
     use crate::{BoundaryMode, ComputeGraphError, ComputeNode, ElemOp};
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let policy = NumericPolicy::STRICT;
         let mut graph = ComputeGraph::new();
         let x = graph.input(0, Shape::d2(2, 4), ScalarTy::F32, policy);
@@ -1517,7 +1517,7 @@ fn direct_emitters_refuse_unimplemented_casts_before_writing_any_shader() -> Res
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let policy = NumericPolicy::STRICT;
         let shape = Shape::d2(2, 4);
         let mut src = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
@@ -1571,7 +1571,7 @@ fn direct_emitters_refuse_unimplemented_casts_before_writing_any_shader() -> Res
 fn fusion_keeps_stricter_intermediate_numeric_contracts() -> Result<(), crate::ComputeGraphError> {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
         let relaxed = NumericPolicy::FLASH_F32;
         let x = graph.input(0, Shape::d2(128, 32), ScalarTy::F32, relaxed);

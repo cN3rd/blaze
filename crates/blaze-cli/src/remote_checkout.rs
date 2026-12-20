@@ -162,7 +162,7 @@ fn stage_leaf_name<'a>(sha_hex: &str, pid: u32, seq: u64, alloc: Alloc<'a>) -> G
 
 
 fn owned_str(text: &str, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
-    with alloc = alloc { Covariant::new(CapString::from_str(text), alloc) }
+    { Covariant::new(CapString::from_str(text), alloc) }
 }
 
 fn format_owned(args: fmt::Arguments<'_>, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
@@ -1160,7 +1160,7 @@ impl<'a> StageUnpacker<'a> {
             alloc,
             pending_path: None,
             pending_exec: false,
-            buf: with alloc = alloc { Scratch::new() },
+            buf: { Scratch::new() },
         }
     }
 
@@ -1176,14 +1176,14 @@ impl<'a> StageUnpacker<'a> {
         self.flush_pending_file()?;
         self.buf.clear();
         if let Ok(cap) = usize::try_from(size) {
-            let reserved = with alloc = self.alloc { self.buf.try_reserve(cap) };
+            let reserved = { let alloc = self.alloc; self.buf.try_reserve(cap) };
             reserved.map_err(|alloc_err| RemoteCheckoutError::Unpack {
                 sha: owned_str(self.sha_hex, self.alloc),
                 url: owned_str(self.url, self.alloc),
                 why: format_owned(format_args!("reserving {size} bytes for `{rel_path}`: {alloc_err}"), self.alloc),
             })?;
         }
-        self.pending_path = Some(with alloc = self.alloc {
+        self.pending_path = Some({ let alloc = self.alloc;
             guard(CapString::from_str(rel_path), self.alloc)
         });
         self.pending_exec = (mode & 0o111) != 0;
@@ -1194,7 +1194,7 @@ impl<'a> StageUnpacker<'a> {
         if self.pending_path.is_none() || bytes.is_empty() {
             return Ok(());
         }
-        let appended = with alloc = self.alloc { self.buf.try_extend_from_slice(bytes) };
+        let appended = { let alloc = self.alloc; self.buf.try_extend_from_slice(bytes) };
         appended.map_err(|alloc_err| RemoteCheckoutError::Unpack {
             sha: owned_str(self.sha_hex, self.alloc),
             url: owned_str(self.url, self.alloc),
@@ -1570,14 +1570,14 @@ mod tests {
         let alloc = heap.alloc();
         let mut store = MemStore::new(alloc);
         let blob = store.write_object(ObjectKind::Blob, b"fn main() {}").unwrap_or_else(|e| panic!("blob: {e:?}"));
-        let mut scratch = with alloc = alloc { crate::guarded::Scratch::new() };
+        let mut scratch = { crate::guarded::Scratch::new() };
         let entries = [TreeBuildEntry { mode: 0o100755, name: b"main.rs", oid: blob }];
-        with alloc = alloc { encode_tree_into(&entries, &mut scratch) }.unwrap_or_else(|e| panic!("tree: {e:?}"));
+        ({ encode_tree_into(&entries, &mut scratch) }).unwrap_or_else(|e| panic!("tree: {e:?}"));
         let root = store.write_object(ObjectKind::Tree, scratch.as_slice()).unwrap_or_else(|e| panic!("root: {e:?}"));
         let author = Signature { name: "Blaze", email: "blaze@ix.dev", timestamp: 1, tz: "+0000" };
-        with alloc = alloc { encode_commit_into(root, &[], author, author, "demo", &mut scratch); }
+        { encode_commit_into(root, &[], author, author, "demo", &mut scratch); }
         let sha = store.write_object(ObjectKind::Commit, scratch.as_slice()).unwrap_or_else(|e| panic!("commit: {e:?}"));
-        let mut pack = with alloc = alloc { crate::guarded::Scratch::new() };
+        let mut pack = { crate::guarded::Scratch::new() };
         write_pack_from_store_planted(&store, &[sha, root, blob], PackWriteOpts::FAST, alloc, &mut pack, blaze_own::planted::NoPlant).unwrap_or_else(|e| panic!("pack: {e:?}"));
 
         let io = Io::simulated(SimWorld::new(1, Limits::USUAL));

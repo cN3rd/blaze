@@ -1876,7 +1876,7 @@ mod unmarked_tests {
     #[test]
     fn declarations_separate_capabilities_from_intrinsic_rows() {
         let alloc = Alloc::global();
-        with alloc = alloc {
+        {
             for (declared, expected) in [
                 (Declared::Exact(EffectSet::PURE), "`/ {}`"),
                 (Declared::Exact(EffectSet::STATE), "`/ {state}`"),
@@ -1950,7 +1950,7 @@ mod unmarked_tests {
         use blaze_typeck::{IntTy, List, PNode, UintTy};
 
         let alloc = Alloc::global();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let unit = types.push(PortableTy::Unit);
             let signed = types.push(PortableTy::Isize);
@@ -1991,7 +1991,7 @@ mod unmarked_tests {
 
     fn check_unmarked(kind: StmtKind, edition: Option<BlazeEdition>) -> (EffectCheckOutcome<'static>, bool) {
         let alloc = Alloc::global();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let unit = types.push(PortableTy::Unit);
             let mut builder = AirBodyBuilder::new(types);

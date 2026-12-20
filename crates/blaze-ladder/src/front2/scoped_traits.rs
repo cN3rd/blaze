@@ -20,7 +20,7 @@ struct Scope(Covariant<'static, Map<(ItemKey, Shape, Option<Name>), WitnessResol
 impl Clone for Scope {
     fn clone(&self) -> Self {
         let (bindings, owner) = self.0.get();
-        with alloc = *owner {
+        { let alloc = *owner;
             Self(Covariant::new(bindings.clone_in(), *owner))
         }
     }
@@ -50,7 +50,7 @@ impl ScopedWitnessTable {
 
     pub fn push_scope(&mut self) {
         let owner = self.scopes.get().1;
-        with alloc = owner {
+        { let alloc = owner;
             self.scopes.push(Scope(Covariant::new(Map::new(), owner)));
         }
     }
@@ -64,7 +64,7 @@ impl ScopedWitnessTable {
     /// not introduce a second candidate for implicit lookup.
     pub fn register(&mut self, trait_: ItemKey, shape: Shape, name: Option<Name>, key: LibKey) {
         let scope = self.scopes.last_mut().unwrap_or(&mut self.root);
-        with alloc = scope.0.get().1 {
+        { let alloc = scope.0.get().1;
             for selector in core::iter::once(None).chain(name.map(Some)) {
                 let entry = scope.0.entry((trait_, shape, selector)).or_insert(WitnessResolution::Resolved(key));
                 if let WitnessResolution::Resolved(first) = *entry {

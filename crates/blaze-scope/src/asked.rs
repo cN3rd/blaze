@@ -346,7 +346,7 @@ pub(crate) fn facts_digest(facts: CrateFacts<'_>, alloc: Alloc<'_>) -> ContentId
     if (1..reaches.len()).all(|i| reaches.get(i - 1) < reaches.get(i)) {
         feed(&mut h, reaches);
     } else {
-        with alloc = alloc {
+        {
             let mut set = guard(Vec::with_capacity(reaches.len()), alloc);
             set.0.extend_from_iter(reaches.iter());
             set.0.sort_unstable();
@@ -379,7 +379,7 @@ pub fn encode_handed<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)
 /// The read list record of a solve of `here`: `handed`, each crate whose exports record it was
 /// given with that record's digest, and the questions it asked.
 pub(crate) fn encode<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>], alloc: Alloc<'b>) -> GuardedVec<'b, u8> {
-    with alloc = alloc {
+    {
         encode_in(here, handed, asked)
     }
 }

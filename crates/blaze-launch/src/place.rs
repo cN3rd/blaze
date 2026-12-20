@@ -96,7 +96,7 @@ pub struct Pool<A: Allocator> {
 
 impl<A: Allocator> Drop for Pool<A> {
     fn drop(&mut self) {
-        with alloc = self.alloc.handle() {
+        { let alloc = self.alloc.handle();
             self.entries.clear_and_free();
             self.indices.clear_and_free();
         }
@@ -162,7 +162,7 @@ fn intern(
             return Ok(i);
         }
         if next < TINY {
-            with alloc = handle { entries.try_push(entry) }
+            ({ let alloc = handle; entries.try_push(entry) })
                 .map_err(|failure| pool_allocation(failure.why))?;
             return Ok(next);
         }
@@ -173,7 +173,7 @@ fn intern(
             what: "pool hash table size overflow",
             value: crate::wide(next),
         })?;
-        with alloc = handle {
+        { let alloc = handle;
             slots.try_reserve_exact(capacity - slots.len()).map_err(pool_allocation)?;
             slots.clear();
             slots.resize(capacity, NO_ENTRY);
@@ -186,7 +186,7 @@ fn intern(
     let slot = bucket(entries, slots, entry.through, entry.to);
     let index = slots.get_mut(slot).ok_or(invalid_slot)?;
     if *index == NO_ENTRY {
-        with alloc = handle { entries.try_push(entry) }
+        ({ let alloc = handle; entries.try_push(entry) })
             .map_err(|failure| pool_allocation(failure.why))?;
         *index = next;
     }
@@ -233,7 +233,7 @@ pub fn pool<A: Allocator + Clone>(record: &Record<'_>, alloc: A) -> Result<Pool<
         len,
     };
     let handle = pool.alloc.handle();
-    with alloc = handle {
+    { let alloc = handle;
         // Read each place once. The temporary tables expire before the pool moves.
         let mut functions = LinearGuard::new(
             CapVec::try_with_capacity(record.places.len()).map_err(pool_allocation)?,

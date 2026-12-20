@@ -105,7 +105,7 @@ fn digest_rows(list: &FiledList<'_>, scratch: Alloc<'_>, mut keep: Option<&mut C
         h.part(&bytes);
         h.update(&answer.to_le_bytes());
         if let Some(keep) = keep.as_deref_mut() {
-            with alloc = keep.get().1 {
+            { let alloc = keep.get().1;
                 keep.push(KeptRow { question: question_print(&bytes), answer: *answer });
             }
         }
@@ -278,7 +278,7 @@ impl Digests {
         } else {
             FiledReads { digest: ReadsDigest::of(list, scratch), count: u32::try_from(count).unwrap_or(u32::MAX), kept: None }
         };
-        with alloc = self.by_owner.get().1 { self.by_owner.insert(owner, filed); }
+        { let alloc = self.by_owner.get().1; self.by_owner.insert(owner, filed); }
         Ok(())
     }
 
@@ -522,7 +522,7 @@ pub(crate) fn check_body_keyed<'n, S: NamesSource<'n>>(
     if !r.store.provisional_used.borrow().is_empty() {
         used_provisional = true;
         let used = r.store.provisional_used.borrow();
-        let cycle = with alloc = scratch {
+        let cycle = { let alloc = scratch;
             provisional_pending_assoc_cycle(r.store, body, &done, &used)
         };
         drop(used);

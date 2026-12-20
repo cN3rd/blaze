@@ -282,14 +282,14 @@ mod tests {
         let mut blocks = Lookup::new(alloc);
         for row in view.value_reads {
             assert_eq!(row.flags, BY_USES | OWN_ITEM | UNBOUND);
-            let (local, asked) = with alloc = alloc {
+            let (local, asked) = {
                 blocks.resolve(&view, ScopeId(row.b), NameIdx(row.a), &mut NoModule)
             }.map_err(|_| "resolve block import")?;
             assert_eq!(local, Some(ValueName::Const));
             assert_eq!(asked, Asked::Unbound);
         }
         assert_eq!(blocks.lists.len(), 1);
-        let held = with alloc = alloc { reads_hold(&view, &mut NoModule) }
+        let held = { reads_hold(&view, &mut NoModule) }
             .map_err(|_| "replay block reads")?;
         assert!(held);
         Ok(())

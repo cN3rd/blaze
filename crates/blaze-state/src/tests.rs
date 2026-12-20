@@ -482,7 +482,7 @@ fn state_schema_hash_matches_runtime_and_root_queries_roundtrip() {
     assert_eq!(all_items.as_list().map(|l| l.len()), Some(3));
 
     // Compact `blaze-tab` query rendering.
-    let tab = with alloc = alloc { root.query_tab(StateQuery::Root) }.expect("query_tab");
+    let tab = { root.query_tab(StateQuery::Root) }.expect("query_tab");
     assert!(tab.as_str().contains("blaze-node"));
     assert!(tab.as_str().contains("hp:85"));
     tab.drop_with(alloc);
@@ -533,7 +533,7 @@ fn state_schema_hash_matches_runtime_and_root_queries_roundtrip() {
     v1_b.score = 999;
     let val_a = root.query(StateQuery::Root).expect("root a");
     let val_b = StateRoot::new(v1_b, 2, alloc).query(StateQuery::Root).expect("root b");
-    with alloc = alloc {
+    {
         let empty = diff_state_values(&val_a, &val_a, 0, alloc).expect("equal");
         assert!(empty.is_empty());
         empty.drop_with_alloc_elems(alloc);
@@ -770,7 +770,7 @@ fn prompt_tab_and_synthesized_migration_verification() {
 
     let root_v1 = StateRoot::new(SimpleV1 { counter: 21, legacy: 9 }, 1, alloc);
     let sample = root_v1.query(StateQuery::Root).expect("sample");
-    let prompt_tab = with alloc = alloc {
+    let prompt_tab = {
         build_migration_prompt_tab(&prompt_spec, &sample, 4, alloc)
     }.expect("prompt tab");
     assert!(prompt_tab.as_str().contains("SimpleV1"));
@@ -1490,7 +1490,7 @@ fn run_state_dst(tape: &Tape, plant: StatePlant) -> Result<(), Broken<StateBroke
     let mut submitted_events = crate::scratch(alloc);
     let mut executed_events = crate::scratch(alloc);
     // No growth can unwind between receiving a linear permit and guarding it.
-    with alloc = alloc {
+    {
         active_permits.reserve(in_flight_count.max(queued_count));
         executed_events.reserve(in_flight_count + queued_count);
     }
@@ -1499,14 +1499,14 @@ fn run_state_dst(tape: &Tape, plant: StatePlant) -> Result<(), Broken<StateBroke
     for _ in 0..in_flight_count {
         let ev_id = next_ev_id;
         next_ev_id += 1;
-        with alloc = alloc { submitted_events.push(ev_id) };
+        { submitted_events.push(ev_id) };
         let effs = host
             .step_planted(ReloadEvent::AppEvent(ev_id), plant)
             .map_err(|e| reload_harness_err("app event", e))?;
         for eff in effs {
             match eff {
                 ReloadEffect::RunTurn { permit, event } => {
-                    with alloc = alloc {
+                    {
                         executed_events.push(event);
                         active_permits.push(permit);
                     }
@@ -1553,7 +1553,7 @@ fn run_state_dst(tape: &Tape, plant: StatePlant) -> Result<(), Broken<StateBroke
     for _ in 0..queued_count {
         let ev_id = next_ev_id;
         next_ev_id += 1;
-        with alloc = alloc { submitted_events.push(ev_id) };
+        { submitted_events.push(ev_id) };
         let effs = host
             .step_planted(ReloadEvent::AppEvent(ev_id), plant)
             .map_err(|e| reload_harness_err("queued app event", e))?;
@@ -1652,7 +1652,7 @@ fn run_state_dst(tape: &Tape, plant: StatePlant) -> Result<(), Broken<StateBroke
                     let _ = permit.finish();
                     return Err(Broken::Oracle(StateBroken::AtomicRollbackPreservesV1StateAndCode));
                 }
-                with alloc = alloc {
+                {
                     executed_events.push(event);
                     active_permits.push(permit);
                 }
@@ -1773,7 +1773,7 @@ fn pack_raw_layout<A: Allocator + Copy>(
             max_align = align;
         }
         cursor = align_up(cursor, align);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             fields.push(raw_field(fname, type_id, cursor, size, align, fflags));
         }
         cursor += size;
@@ -1849,7 +1849,7 @@ fn comptime_reflection_bridge_builds_schema_and_raw_layout() {
     ];
     let erased = blaze_own::Erased::new(&alloc);
     let storage = erased.handle();
-    with alloc = storage {
+    { let alloc = storage;
         let enum_layout =
             RawEnumLayout::try_new("AnimState", 8, 4, 0, 1, &variants).expect("enum layout");
         let enum_layout = LinearGuard::new(enum_layout, move |layout| layout.drop_with(storage));
@@ -2484,7 +2484,7 @@ fn build_model_layout<'a>(
     alloc: Alloc<'a>,
 ) -> RawStructLayout<Alloc<'a>> {
     let mut specs = crate::scratch(alloc);
-    with alloc = alloc {
+    {
         for mf in fields {
             specs.push((DST_FIELD_NAMES[mf.name_idx], mf.type_id, mf.size, mf.align, mf.flags));
         }
@@ -2527,7 +2527,7 @@ fn run_hot_patch_dst(tape: &Tape, plant: HotPatchPlant) -> Result<(), Broken<Hot
         for (bi, slot) in bytes[..size].iter_mut().enumerate() {
             *slot = seed_fill.wrapping_add(u8::try_from((idx * 13 + bi * 7) & 0xff).unwrap_or(1));
         }
-        with alloc = alloc {
+        {
             model.push(ModelField { name_idx: idx, type_id, size, align, flags, bytes });
         }
     }
@@ -2551,7 +2551,7 @@ fn run_hot_patch_dst(tape: &Tape, plant: HotPatchPlant) -> Result<(), Broken<Hot
                     removed_needs_drop += 1;
                 }
             } else {
-                with alloc = alloc { next_model.push(*mf) };
+                { next_model.push(*mf) };
             }
         }
 
@@ -2593,7 +2593,7 @@ fn run_hot_patch_dst(tape: &Tape, plant: HotPatchPlant) -> Result<(), Broken<Hot
                 flags,
                 bytes: [0u8; 8],
             };
-            with alloc = alloc { next_model.push(field) };
+            { next_model.push(field) };
         }
 
         // Shuffle field declaration order to exercise arbitrary reorderings & padding shifts!
@@ -2835,12 +2835,12 @@ fn run_hot_patch_dst(tape: &Tape, plant: HotPatchPlant) -> Result<(), Broken<Hot
     );
     let (session, held_frames) = &mut *pinned;
     // Reserve before acquiring any pins so a failed growth cannot strand a token.
-    with alloc = alloc { held_frames.reserve(active_frames_to_hold) };
+    { held_frames.reserve(active_frames_to_hold) };
     for _ in 0..active_frames_to_hold {
         let tok = session
             .enter_slot_frame(SlotId(1))
             .map_err(|e| Broken::Oracle(HotPatchBroken::HarnessError { context: "enter", error: Some(e) }))?;
-        with alloc = alloc { held_frames.push(tok) };
+        { held_frames.push(tok) };
     }
 
     let mut ok_delta = ReloadDelta::new_in(alloc);

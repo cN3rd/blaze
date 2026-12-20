@@ -156,7 +156,7 @@ impl StepLog {
 #[test]
 fn archetype_transitions_edges_swap_remove_and_stale_entities() -> Result<(), EcsError> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let pos_id = w.register_copy_component::<Pos>("Pos")?;
@@ -236,7 +236,7 @@ fn archetype_transitions_edges_swap_remove_and_stale_entities() -> Result<(), Ec
 #[test]
 fn prefab_inheritance_chain_override_instantiate_and_query_exclusion() -> Result<(), EcsError> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let hp_id = w.register_copy_component::<Health>("Health")?;
@@ -303,7 +303,7 @@ fn prefab_inheritance_chain_override_instantiate_and_query_exclusion() -> Result
 #[test]
 fn hierarchy_exclusive_reparent_cycle_cascade_transforms_and_delete_cascade() -> Result<(), TestErr> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let local_id = w.register_copy_component::<LocalPos>("LocalPos")?;
@@ -378,7 +378,7 @@ fn hierarchy_exclusive_reparent_cycle_cascade_transforms_and_delete_cascade() ->
 #[test]
 fn symmetric_transitive_relations_and_wildcard_queries() -> Result<(), EcsError> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
 
@@ -442,7 +442,7 @@ fn symmetric_transitive_relations_and_wildcard_queries() -> Result<(), EcsError>
 #[test]
 fn cached_queries_incremental_sync_and_reactive_observers() -> Result<(), TestErr> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let pos_id = w.register_copy_component::<Pos>("Pos")?;
@@ -527,7 +527,7 @@ fn observer_callback_invoked_synchronously() -> Result<(), TestErr> {
     use blaze_own::{Rc as OwnRc, Share as _};
 
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let pos_id = w.register_copy_component::<Pos>("Pos")?;
@@ -558,7 +558,7 @@ fn sys_load<'w>(world: &mut World<'w>, _alloc: Alloc<'w>) -> Result<(), EcsError
 }
 
 fn sys_integrate_pos<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), EcsError> {
-    with alloc = alloc {
+    {
         let pos_id =
             world.component_id::<Pos>().ok_or(EcsError::UnknownComponent(super::ComponentId(0)))?;
         let vel_id =
@@ -589,7 +589,7 @@ fn sys_integrate_pos<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), 
 }
 
 fn sys_regen_health<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), EcsError> {
-    with alloc = alloc {
+    {
         let hp_id = world
             .component_id::<Health>()
             .ok_or(EcsError::UnknownComponent(super::ComponentId(2)))?;
@@ -629,7 +629,7 @@ fn sys_store<'w>(world: &mut World<'w>, _alloc: Alloc<'w>) -> Result<(), EcsErro
 #[test]
 fn phased_pipeline_scheduling_batches_and_conflict_detection() -> Result<(), TestErr> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let pos_id = w.register_copy_component::<Pos>("Pos")?;
@@ -703,7 +703,7 @@ fn phased_pipeline_scheduling_batches_and_conflict_detection() -> Result<(), Tes
 #[test]
 fn snapshot_tab_is_deterministic_and_complete() -> Result<(), EcsError> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let _pos =
@@ -866,7 +866,7 @@ impl RefWorld {
 
 fn run_ecs_model_case(tape: &blaze_sim::Tape, plant_skip_swap_row: bool) -> Result<(), Broke> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = World::new()
             .map_err(|e| Broke::Oracle(
                 blaze_own::text::format(a, format_args!("world init failed: {e}"))
@@ -1382,7 +1382,7 @@ fn short_type_name_and_lazy_auto_registration() -> Result<(), TestErr> {
     assert!(wrapped.ends_with('>'));
 
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
 
@@ -1418,7 +1418,7 @@ fn short_type_name_and_lazy_auto_registration() -> Result<(), TestErr> {
 #[test]
 fn typed_prefab_hierarchy_fluent_entity_tags_and_relations() -> Result<(), EcsError> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
 
@@ -1482,7 +1482,7 @@ fn typed_prefab_hierarchy_fluent_entity_tags_and_relations() -> Result<(), EcsEr
 #[test]
 fn typed_queries_chunks_3_and_4_components_filters_and_aliasing_rejection() -> Result<(), TestErr> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
 
@@ -1608,7 +1608,7 @@ fn typed_queries_chunks_3_and_4_components_filters_and_aliasing_rejection() -> R
 }
 
 fn sys_typed_move<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), EcsError> {
-    with alloc = alloc {
+    {
         world.each::<(&mut Pos, &Vel)>(|(p, v)| {
             p.x += v.dx;
             p.y += v.dy;
@@ -1617,7 +1617,7 @@ fn sys_typed_move<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), Ecs
 }
 
 fn sys_typed_heal<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), EcsError> {
-    with alloc = alloc {
+    {
         world.each::<&mut Health>(|hp| {
             hp.0 += 5;
         })
@@ -1625,7 +1625,7 @@ fn sys_typed_heal<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), Ecs
 }
 
 fn sys_typed_audit<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), EcsError> {
-    with alloc = alloc {
+    {
         let mut checksum = 0i32;
         world.each::<(&Pos, &Health)>(|(p, hp)| {
             checksum += p.x + p.y + hp.0;
@@ -1640,7 +1640,7 @@ fn sys_typed_audit<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), Ec
 #[test]
 fn typed_pipeline_add_query_automatic_disjoint_batching() -> Result<(), TestErr> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
 
@@ -1682,7 +1682,7 @@ fn typed_pipeline_add_query_automatic_disjoint_batching() -> Result<(), TestErr>
 #[test]
 fn change_ticks_set_if_changed_and_reverse_relation_indices() -> Result<(), EcsError> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let e1 = w.spawn_named("e1")?;
@@ -1727,7 +1727,7 @@ fn glitch_free_push_pull_signals_memos_diamonds_and_incremental_aggregates() -> 
     use crate::reactive::{IncrementalCount, IncrementalFilter, ReactiveGraph};
 
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut g_guard = guard_in(ReactiveGraph::new(), a);
         let g = &mut g_guard.0;
         let sig_a = g.signal(2i32)?;
@@ -1807,7 +1807,7 @@ fn flecs_4_2_dont_fragment_ordered_children_and_traversable_traits() -> Result<(
     }
 
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let _ = w.mark_tag_dont_fragment::<HoverTag>()?;
@@ -1858,7 +1858,7 @@ fn flecs_4_2_dont_fragment_ordered_children_and_traversable_traits() -> Result<(
 #[test]
 fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<(), TestErr> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let pos_cid = w.register_copy::<Pos>()?;
@@ -1951,7 +1951,7 @@ fn flecs_4_2_parent_component_storage_1000_nodes_zero_fragmentation() -> Result<
 #[test]
 fn resolved_slot_iteration_borrows_names_and_preserves_generations() -> Result<(), EcsError> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let root = Entity::from_parts(1, 1);
         let body = Entity::from_parts(2, 8);
         let title = Entity::from_parts(3, 17);
@@ -1990,7 +1990,7 @@ fn flecs_4_2_prefab_slots_tree_spawner_on_instantiate_and_reactive_templates() -
     struct PrefabEditorNote(u32);
 
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let _ = w.register_copy::<ThemeProp>()?;
@@ -2082,7 +2082,7 @@ fn flecs_4_2_prefab_slots_tree_spawner_on_instantiate_and_reactive_templates() -
 #[test]
 fn flecs_4_2_explicit_deferral_nested_and_mid_query_mutation() -> Result<(), EcsError> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let dead_tag = w.spawn_named("MarkedDead")?;
@@ -2148,7 +2148,7 @@ fn flecs_4_2_sparse_components_and_can_toggle_zero_archetype_moves() -> Result<(
     struct TempBuff(i32);
 
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let _ = w.register_copy::<Pos>()?;
@@ -2219,7 +2219,7 @@ fn flecs_4_2_sparse_components_and_can_toggle_zero_archetype_moves() -> Result<(
 #[test]
 fn with_rules_do_not_expand_through_despawned_pair_targets() -> Result<(), EcsError> {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let trigger = w.spawn()?;
@@ -2251,7 +2251,7 @@ fn flecs_4_2_monitor_data_bearing_pairs_and_relationship_traits() -> Result<(), 
     struct Amount(u32);
 
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let pos_cid = w.register_copy::<Pos>()?;
@@ -2408,7 +2408,7 @@ fn flecs_4_2_group_by_order_by_scene_builder_and_binary_snapshot_roundtrip() -> 
     }
 
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut world = guard_in(World::new()?, a);
         let w = &mut world.0;
         let pos_cid = w.register_copy_codec::<Pos>()?;
@@ -2559,7 +2559,7 @@ fn blaze_sim_flecs_4_2_sparse_toggle_parent_defer_dst() {
     let config = Config { first: 2026_4200, ..Config::cases(64) };
     blaze_sim::check(config, |tape| {
         let a = alloc();
-        with alloc = a {
+        { let alloc = a;
             let mut w = World::new()
                 .map_err(|e| Broke::Oracle(
                     blaze_own::text::format(a, format_args!("init: {e}"))

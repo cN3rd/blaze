@@ -1384,11 +1384,11 @@ pub fn check_body_item<'n, 'w>(
 fn check_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, work: Alloc<'w>, out: SharedAlloc<'a>, coverage: Coverage) -> Result<BodyChecked<'a, 'w>, TaskError> {
     let BodyReads { out: digest, failed, findings, reads, bytes, held, said, goal_hits, read_tally, work: mut work_bytes, typed, .. } = record_body(tables, task, frame, work, coverage, true)?;
     let mut made = SVec::new_in(out);
-    let mut cells = with alloc = work { Covariant::new(CapVec::with_capacity(reads.len()), work) };
+    let mut cells = { let alloc = work; Covariant::new(CapVec::with_capacity(reads.len()), work) };
     for read in &reads {
         let Some(id) = cell_id(tables, *read)? else { continue };
         let saw = make.make(&id, &mut made).map_err(TaskError::Make)?;
-        with alloc = work { cells.push((id, saw)) };
+        { let alloc = work; cells.push((id, saw)) };
     }
     cells.sort_unstable_by_key(|pair| pair.0);
     crate::guarded::dedup_sorted_by(&mut cells, |a, b| a.0 == b.0);
@@ -2086,7 +2086,7 @@ fn record_body_as<'n, 'w>(
             });
         }
         recorder.checking(Some("the body's shared goal hit list"));
-        with alloc = alloc { goal_hits.extend_from_slice(w.goal_hits()) };
+        { goal_hits.extend_from_slice(w.goal_hits()) };
         recorder.checking(Some("the body's reached verdict and local function lists"));
         pair
     };
@@ -2101,7 +2101,7 @@ fn record_body_as<'n, 'w>(
             Coverage::RootOnly => {
                 let mut check = check;
                 let mut one = Covariant::new(CapVec::new(), alloc);
-                with alloc = alloc { one.push(Reached { listed: root, within: None, got: check(&mut *world, body) }) };
+                { one.push(Reached { listed: root, within: None, got: check(&mut *world, body) }) };
                 one
             }
         }
@@ -2194,10 +2194,10 @@ fn collect_body_reads<'v, 'n, 'w>(
     // Each fn declared in a reached body: checked here, so covered by this check. A local is
     // always written `Free` (every_body.rs `each_from`); the root is the one with no `within`.
     recorder.checking(Some("the body's local function key list"));
-    let mut locals: Covariant<'w, CapVec<ItemKey>> = with alloc = alloc { Covariant::new(CapVec::with_capacity(reached.len().saturating_sub(1)), alloc) };
+    let mut locals: Covariant<'w, CapVec<ItemKey>> = { Covariant::new(CapVec::with_capacity(reached.len().saturating_sub(1)), alloc) };
     for one in reached.iter().filter(|one| one.within.is_some()) {
         if let BodyRef::Free(key) = one.listed.body {
-            with alloc = alloc { locals.push(key) };
+            { locals.push(key) };
         }
     }
     let reading = Cost::enter(frame.cost, Part::Reads);
@@ -2229,7 +2229,7 @@ fn collect_body_reads<'v, 'n, 'w>(
                 continue;
             }
             let is_impl_or_opaque = matches!(row.fact.kind, FactKind::ImplHeader | FactKind::Opaque);
-            if !(with alloc = alloc { seen_fact_keys.insert((row.fact.key, is_impl_or_opaque)) }) {
+            if !({ seen_fact_keys.insert((row.fact.key, is_impl_or_opaque)) }) {
                 continue;
             }
             // By the records, unrecorded: which cell holds a fact is the plan's, not the body's.
@@ -2243,7 +2243,7 @@ fn collect_body_reads<'v, 'n, 'w>(
         }
         recorder.checking(Some("the body's diagnostic lines and their words"));
         append_said(&mut said, verdict, borrows, view.records(), &world.front.keys, || {
-            with alloc = alloc { local_path(&reached, &mut local_owners, one.within) }
+            { local_path(&reached, &mut local_owners, one.within) }
         })?;
         // The root has precisely its original bytes. Each local appends another complete verdict.
         recorder.checking(Some("the body's encoded verdict bytes"));
@@ -2265,18 +2265,18 @@ fn collect_body_reads<'v, 'n, 'w>(
     recorder.checking(Some("the body's held head list"));
     let mut held_keys = Covariant::new(CapVec::new(), alloc);
     if sorted_report {
-        world.each_held_head(&mut |k| with alloc = alloc { held_keys.push(k) });
+        world.each_held_head(&mut |k| { held_keys.push(k) });
     }
-    let mut held: Covariant<'w, CapVec<(TableRead, u128)>> = with alloc = alloc { Covariant::new(CapVec::with_capacity(held_keys.len()), alloc) };
+    let mut held: Covariant<'w, CapVec<(TableRead, u128)>> = { Covariant::new(CapVec::with_capacity(held_keys.len()), alloc) };
     for &k in held_keys.iter() {
         if let Some(read) = fact_read(view.records(), &world.front.keys, FactKind::Head, k, None, alloc)? {
-            with alloc = alloc { held.push((read, k)) };
+            { held.push((read, k)) };
         }
     }
     held.sort_unstable();
     recorder.checking(Some("the body's constant definition reads"));
     let world_const_texts = world.take_const_texts().map_err(TaskError::Full)?;
-    let const_texts = with alloc = frame.alloc {
+    let const_texts = { let alloc = frame.alloc;
         Covariant::new(CapVec::from_slice(world_const_texts.as_slice()), frame.alloc)
     };
     drop(world_const_texts);
@@ -2338,7 +2338,7 @@ fn local_path<'n, 'a, T>(
     }
     // Only nested diagnostics need an index. Build it once so sibling paths never
     // rescan the reached list looking for the same parent.
-    let owners = owners.get_or_insert_with(|| with alloc = alloc {
+    let owners = owners.get_or_insert_with(|| {
         let mut owners = Covariant::new(CapMap::with_capacity(reached.len() - 1), alloc);
         for (i, row) in reached.iter().enumerate().skip(1) {
             if let BodyRef::Free(key) = row.listed.body {
@@ -2379,7 +2379,7 @@ fn append_said<'n, 'a>(
     mut local_path: impl FnMut() -> Result<Option<Covariant<'a, CapString>>, TaskError>,
 ) -> Result<(), TaskError> {
     let alloc = said.get().1;
-    let text = |s: &str| with alloc = alloc { Covariant::new(CapString::from_str(s), alloc) };
+    let text = |s: &str| { Covariant::new(CapString::from_str(s), alloc) };
     let first = said.len();
     let mut push = |what, start, end, words| -> Result<(), TaskError> {
         let within = if said.len() == first {
@@ -2387,7 +2387,7 @@ fn append_said<'n, 'a>(
         } else {
             said.as_slice().get(first).ok_or(TaskError::Write)?.within.as_ref().map(|path| text(path.as_str()))
         };
-        with alloc = alloc { said.push(Said { within, what, start, end, words }) };
+        { said.push(Said { within, what, start, end, words }) };
         Ok(())
     };
     for d in verdict.diagnostics.iter() {
@@ -2419,7 +2419,7 @@ fn append_said<'n, 'a>(
         }
         .map_err(|_| TaskError::Write)?;
         if d.borrowed.is_some() {
-            with alloc = alloc { words.push_str(" (byte ranges within the item)") };
+            { words.push_str(" (byte ranges within the item)") };
         }
         push(SaidWhat::Borrow { code: d.code }, d.start, d.end, words)?;
     }
@@ -2690,7 +2690,7 @@ impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
                         if self.impl_names.len() == Self::LIMIT {
                             self.impl_names.clear();
                         }
-                        with alloc = self.impl_names.get().1 { self.impl_names.insert(krate, of); }
+                        { let alloc = self.impl_names.get().1; self.impl_names.insert(krate, of); }
                         self.made += 1;
                         of
                     }
@@ -2720,7 +2720,7 @@ impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
                         if self.scope_names.len() == Self::LIMIT {
                             self.scope_names.clear();
                         }
-                        with alloc = self.scope_names.get().1 { self.scope_names.insert(krate, of); }
+                        { let alloc = self.scope_names.get().1; self.scope_names.insert(krate, of); }
                         self.made += 1;
                         of
                     }
@@ -2746,7 +2746,7 @@ impl<'t, 'n, 'a> ReadIds<'t, 'n, 'a> {
         if self.ids.len() == Self::LIMIT {
             self.ids.clear();
         }
-        with alloc = self.ids.get().1 { self.ids.insert(read, id); }
+        { let alloc = self.ids.get().1; self.ids.insert(read, id); }
         self.made += u64::from(id.is_some());
         Ok(id)
     }
@@ -4518,7 +4518,7 @@ pub fn body_4(x: u8) -> u8 {
             assert!(obs_ext.error.borrow().is_none());
             let (batch, tally) = crate::must_ok(rec_ext.take_item(), "take_item");
             total_ext_offers += tally.offered;
-            with alloc = all_ext_reads.get().1 { all_ext_reads.extend_from_slice(&batch) };
+            { let alloc = all_ext_reads.get().1; all_ext_reads.extend_from_slice(&batch) };
             if item_idx == 0 {
                 assert_eq!(tally.offered, 7, "item 0 offers each of 5 cells + 2 bindings once");
             } else {

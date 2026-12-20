@@ -473,7 +473,7 @@ impl<A: Allocator> Nfa<A> {
         max_steps: usize,
     ) -> Result<(), RegexError> {
         let erased = Erased::new(&dest.storage);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             eps_stack.clear();
             eps_stack.try_push(EpsFrame::Explore(start)).map_err(|r| RegexError::alloc(r.why))?;
 
@@ -724,7 +724,7 @@ impl<S: Allocator> PikeVmScratch<S> {
     ) -> Result<super::Captures<S>, RegexError> {
         let mut captures = super::Captures { storage: alloc, groups: Vec::new() };
         let erased = Erased::new(&captures.storage);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             captures.groups.try_reserve_exact(num_groups.min(crate::INITIAL_ITEMS))
                 .map_err(RegexError::alloc)?;
             for g in 0..num_groups {
@@ -1373,7 +1373,7 @@ fn try_fill_vec<T: Copy, A: Allocator>(
     storage: A,
 ) -> Result<(), RegexError> {
     let erased = Erased::new(storage);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         out.try_reserve_exact(len.min(crate::INITIAL_ITEMS)).map_err(RegexError::alloc)?;
         for _ in 0..len {
             out.try_push(value).map_err(|r| RegexError::alloc(r.why))?;

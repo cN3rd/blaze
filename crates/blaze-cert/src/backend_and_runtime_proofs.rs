@@ -1170,7 +1170,7 @@ mod tests {
     #[test]
     fn backend_and_runtime_suite_all_proofs_and_controls_pass() {
         let alloc = test_alloc();
-        let reports = with alloc = alloc { verify_backend_and_runtime_suite() };
+        let reports = { verify_backend_and_runtime_suite() };
         assert_eq!(reports.len(), 8, "expected 5 positive proofs + 3 planted controls");
 
         let manifest = EffectManifest::pure_total();

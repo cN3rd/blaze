@@ -2819,7 +2819,7 @@ pub(crate) fn lint_in_scratch<'a>(
     out: &mut Findings<'a>,
 ) -> Result<engine::PassDone, LintError> {
     let alloc = scratch.alloc;
-    let mut done = with alloc = alloc {
+    let mut done = {
         engine::run_with(rules, unit, scratch, out)?
     };
     finish_scratch(rules, unit, variants, base, out, &mut done)?;
@@ -2836,7 +2836,7 @@ pub(crate) fn lint_in_scratch_with_wave1<'a>(
     wave1: &mut wave1::Stream<'_, '_>,
 ) -> Result<engine::PassDone, LintError> {
     let alloc = scratch.alloc;
-    let mut done = with alloc = alloc {
+    let mut done = {
         engine::run_with_wave1(rules, unit, scratch, out, wave1)?
     };
     finish_scratch(rules, unit, variants, base, out, &mut done)?;
@@ -2861,7 +2861,7 @@ fn finish_scratch(
 }
 
 fn copy_children<'a>(scratch: &Scratch<'a>) -> Result<LintOutput<'a, Vec<Scope>>, LintError> {
-    with alloc = scratch.alloc {
+    { let alloc = scratch.alloc;
         Ok(LintOutput::keep(Vec::try_from_slice(scratch.children())?, scratch.alloc))
     }
 }
@@ -2909,7 +2909,7 @@ pub fn lint_own_with<'a>(
     out: &mut Findings<'a>,
 ) -> Result<Linted<'a>, LintError> {
     let alloc = scratch.alloc;
-    let mut done = with alloc = alloc {
+    let mut done = {
         engine::run_with(rules, &own.unit(scope), scratch, out)?
     };
     if rules.runs(Rule::VariantCount) {
@@ -2952,7 +2952,7 @@ pub fn lint_file_imports<'a>(
     out: &mut Findings<'a>,
 ) -> Result<Run, LintError> {
     let mut scratch = Scratch::new_in(alloc);
-    let done = with alloc = alloc {
+    let done = {
         engine::run_file_imports(full_text, scope, &mut scratch, out)?
     };
     Ok(done.findings)
@@ -2972,7 +2972,7 @@ pub fn unused_imports_for_range<'a>(
 ) -> Result<(), LintError> {
     let mut scratch = Scratch::new_in(alloc);
     let mut temp = Findings::new_in(alloc);
-    let done = with alloc = alloc {
+    let done = {
         engine::run_file_imports(full_text, scope, &mut scratch, &mut temp)?
     };
     linted.cost.add_all(&done.cost);
@@ -2982,7 +2982,7 @@ pub fn unused_imports_for_range<'a>(
         }
         Some(Span::new(s.start - base, s.end - base))
     };
-    with alloc = out.allocator() {
+    { let alloc = out.allocator();
         let out = out.columns_mut();
         for finding in temp.list.iter() {
             let Some(range) = map_span(finding.range) else { continue };

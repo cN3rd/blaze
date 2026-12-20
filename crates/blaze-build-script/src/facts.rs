@@ -417,7 +417,7 @@ fn joined<'a>(args: &[&str], by: char, alloc: Alloc<'a>) -> GuardedString<'a> {
 /// Answers a derived fact from the pins.
 pub fn answer<'a>(fact: &Fact<'_>, pins: &Pins<'_>, alloc: Alloc<'a>) -> Result<FactAnswer<'a>, FactRefused<'a>> {
     match *fact {
-        Fact::PkgConfig { args } => with alloc = alloc { pkg_config(args) },
+        Fact::PkgConfig { args } => { pkg_config(args) },
         Fact::SwVers { args } => {
             if pins.macos_product_version.is_empty() || pins.macos_build_version.is_empty() {
                 return Err(FactRefused::NoAppleUserland);
@@ -426,7 +426,7 @@ pub fn answer<'a>(fact: &Fact<'_>, pins: &Pins<'_>, alloc: Alloc<'a>) -> Result<
                 ["-productVersion"] => pins.macos_product_version,
                 ["-buildVersion"] => pins.macos_build_version,
                 ["-productName"] => MACOS_PRODUCT_NAME,
-                _ => return Err(FactRefused::SwVersArgs { args: with alloc = alloc { joined(args, ' ') } }),
+                _ => return Err(FactRefused::SwVersArgs { args: { joined(args, ' ') } }),
             };
             let mut stdout = GuardedString::from_str_in(value, alloc);
             stdout.push('\n');
@@ -467,7 +467,7 @@ pub fn answer<'a>(fact: &Fact<'_>, pins: &Pins<'_>, alloc: Alloc<'a>) -> Result<
                 Some(t) => t,
                 None => rustc_host_from_pins(pins).ok_or(FactRefused::RustcNoHost)?,
             };
-            let stdout = (with alloc = alloc { probe::target_features(eff_target) })
+            let stdout = ({ probe::target_features(eff_target) })
                 .ok_or_else(|| FactRefused::RustcTargetFeatures { target: GuardedString::from_str_in(eff_target, alloc) })?;
             Ok(FactAnswer { code: 0, stdout, stderr: GuardedString::new_in(alloc) })
         }

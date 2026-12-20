@@ -140,7 +140,7 @@ pub fn plan<'s, 'a>(producers: &[Producer<'s>], deps: &[DepMetadata<'s>], alloc:
 /// one resolution of a `links` metadata value (D112, brief N8); [`plan`] is its wasm form. The
 /// mounts are the same for every sight; only the values' text differs.
 pub fn plan_seen<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>], alloc: Alloc<'a>) -> Result<DepPlan<'s, 'a>, DepPathError<'s>> {
-    with alloc = alloc { plan_with_alloc(sight, producers, deps) }
+    { plan_with_alloc(sight, producers, deps) }
 }
 
 fn plan_with_alloc<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>], alloc: Alloc<'a>) -> Result<DepPlan<'s, 'a>, DepPathError<'s>> {
@@ -243,7 +243,7 @@ mod tests {
     fn a_dependency_s_paths_are_served_where_the_reader_looks() {
         let alloc = blaze_own::testing::heap().alloc();
         let producers = [Producer { links: "zstd", seen: SeenRoot::Package, out_dir: ZSTD_OUT }];
-        let include = with alloc = alloc {
+        let include = {
             let mut include = GuardedString::from_str(ZSTD_OUT);
             include.push_str("/include");
             include

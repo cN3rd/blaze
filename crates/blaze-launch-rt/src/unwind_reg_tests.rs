@@ -26,7 +26,7 @@ fn place_leaf(area: &mut Code, offset: usize) -> (crate::guarded::Guarded<'stati
     area.write(offset, &bytes).expect("place leaf");
     let code_lo = crate::wide(area.base() + offset);
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut record = blaze_tier::Emitted::new_in(alloc);
         record.is_x86_64 = cfg!(target_arch = "x86_64");
         record.code.extend_from_slice(&bytes);
@@ -154,7 +154,7 @@ fn the_dynamic_sections_finder_exists() {
 #[test]
 fn the_finder_finds_a_pcs_row() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut spans = crate::guarded::guard(cap::Vec::with_capacity(3), alloc);
         insert(&mut spans.get_mut().0, span(0x2000, 0x2040)).expect("first");
         insert(&mut spans.get_mut().0, span(0x1000, 0x1100)).expect("second, before the first");
@@ -307,7 +307,7 @@ mod placed {
         let bytes = code(crate::wide(core::ptr::from_mut(&mut landed).expose_provenance()), unsafe { crate::fn_address(resume) });
 
         let alloc = blaze_own::testing::heap().alloc();
-        let (eh, eh_at, made) = with alloc = alloc {
+        let (eh, eh_at, made) = {
             let mut record = Emitted::new_in(alloc);
             record.code.extend_from_slice(&bytes);
             record.unwind_frame = Some(Frame::PLAIN);

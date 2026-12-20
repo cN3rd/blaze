@@ -173,7 +173,7 @@ pub fn read_in<A: Allocator + Copy>(
         stack: &mut stack,
         root: None,
     };
-    with alloc = scratch { parser.parse() }
+    { let alloc = scratch; parser.parse() }
 }
 
 /// Write `value` as YAML 1.2 Core Schema text into `out` using an iterative stack in `alloc`.
@@ -183,7 +183,7 @@ pub fn write_into<A: Allocator + Copy, W: fmt::Write>(
     out: &mut W,
 ) -> Result<(), YamlWriteError> {
     let erased = Erased::new(alloc);
-    with alloc = erased.handle() { write_into_planted(value, out, false) }
+    { let alloc = erased.handle(); write_into_planted(value, out, false) }
 }
 
 /// Serialize `value` into a new YAML 1.2 Core Schema [`String`] in `alloc`.
@@ -201,7 +201,7 @@ fn to_string_in_planted<A: Allocator + Copy>(
 ) -> Result<String<A>, YamlWriteError> {
     let mut out = String::new_in(alloc);
     let erased = Erased::new(alloc);
-    with alloc = erased.handle() { write_into_planted(value, &mut out, plant_skip_keyword_quote) }?;
+    ({ let alloc = erased.handle(); write_into_planted(value, &mut out, plant_skip_keyword_quote) })?;
     Ok(out)
 }
 

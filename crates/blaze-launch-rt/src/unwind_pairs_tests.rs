@@ -129,7 +129,7 @@ fn run(old: bool) -> [u64; 4] {
     // Both frames say the same: a frame record and the pairs x19:x20 and x21:x22.
     let frame = Frame { x_pairs: 0b11, d_pairs: 0 };
 
-    let (outer_eh, inner_eh, outer_eh_at, inner_eh_at, outer_made, inner_made) = with alloc = alloc {
+    let (outer_eh, inner_eh, outer_eh_at, inner_eh_at, outer_made, inner_made) = {
         let mut outer_rec = Emitted::new_in(alloc);
         outer_rec.code.extend_from_slice(&outer);
         outer_rec.unwind_frame = Some(frame);

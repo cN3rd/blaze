@@ -394,7 +394,7 @@ impl<'a> ReadLog<'a> {
             drop(buf);
             return self.stop(ReadsError::TooMany);
         };
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             buf.args.extend_from_slice(args);
             buf.asked.push(Asked { kind, item, extra, args_start, args_len, answer });
         }
@@ -415,7 +415,7 @@ impl<'a> ReadLog<'a> {
         let answer = match resolved {
             Ok((item, list)) => {
                 let mut name = guard(CapVec::new(), scratch);
-                with alloc = scratch {
+                { let alloc = scratch;
                     if let Err(why) = encode_instance_into(item, list, ground, &mut name.0) {
                         return self.stop(ReadsError::Symbol { kind, item, why });
                     }
@@ -496,7 +496,7 @@ impl<'a> ReadLog<'a> {
         }
         let buf = self.buf.borrow();
         let mut bytes = Covariant::new(CapVec::new(), scratch);
-        let mut rows = with alloc = scratch {
+        let mut rows = { let alloc = scratch;
             guard(CapVec::with_capacity(buf.asked.len()), scratch)
         };
         for a in buf.asked.iter() {
@@ -504,7 +504,7 @@ impl<'a> ReadLog<'a> {
                 .ok_or(ReadsError::Malformed { kind: a.kind, item: a.item })?;
             let list = ground.intern_list(args).map_err(|_| ReadsError::Full { kind: a.kind, item: a.item })?;
             let question_start = bytes.len();
-            with alloc = scratch {
+            { let alloc = scratch;
                 bytes.push(a.kind.wire_byte());
                 bytes.extend_from_slice(&a.extra.to_le_bytes());
                 encode_instance_into(a.item, list, ground.view(), &mut bytes)
@@ -516,7 +516,7 @@ impl<'a> ReadLog<'a> {
         }
         let question = |start, len| slice_range(bytes.as_slice(), (start, len));
         rows.0.sort_unstable_by(|x, y| question(x.0, x.1).cmp(&question(y.0, y.1)));
-        let mut out = with alloc = scratch {
+        let mut out = { let alloc = scratch;
             Covariant::new(CapVec::with_capacity(rows.0.len()), scratch)
         };
         let mut previous: Option<(&[u8], ContentId)> = None;
@@ -528,7 +528,7 @@ impl<'a> ReadLog<'a> {
                 }
             } else {
                 previous = Some((q, answer));
-                with alloc = scratch {
+                { let alloc = scratch;
                     out.push((q_start, q_len, answer));
                 }
             }
@@ -764,7 +764,7 @@ pub(crate) fn term(out: &mut impl TermOut, t: PTy, types: PTys<'_>, scratch: All
     if remaining == TERM_EDGES {
         term_head(out, root);
     } else {
-        with alloc = scratch {
+        { let alloc = scratch;
             term_nodes(out, t, types, children, remaining)?;
         }
     }
@@ -1418,7 +1418,7 @@ impl Adts for Recorded<'_, '_> {
         let mut name = guard(CapVec::new(), self.log.alloc);
         let read: Read<&[u8], Refused> = match &result {
             Ok(instance) => {
-                with alloc = self.log.alloc {
+                { let alloc = self.log.alloc;
                     if let Err(why) = encode_instance_into(instance.item, instance.args, ground.view(), &mut name.0) {
                         self.log.stop(ReadsError::Symbol { kind, item: instance.item, why });
                         return result;
@@ -1648,7 +1648,7 @@ impl<'a> Answers<'a> {
     pub fn keep(&mut self, question: &[u8], answer: ContentId) {
         if !self.rows.contains_key(question) {
             let alloc = self.rows.get().1;
-            with alloc = alloc {
+            {
                 let key = AnswerQuestion(Covariant::new(CapVec::from_slice(question), alloc));
                 self.rows.insert(key, answer);
             }
@@ -1740,7 +1740,7 @@ pub fn verify_today<'r>(
         }
         let (item, list) = decode_instance(name, ground, scratch).map_err(|why| ReadsError::Symbol { kind, item: ItemKey(0), why })?;
         args.clear();
-        with alloc = scratch {
+        { let alloc = scratch;
             args.extend_from_slice(ground.view().list(list).map_err(|_| ReadsError::Malformed { kind, item })?);
         }
         log.clear();
@@ -1896,7 +1896,7 @@ pub fn verify_today<'r>(
             Err(e) => return Err(e),
         };
         if today == answer {
-            with alloc = scratch {
+            { let alloc = scratch;
                 held.0.push((kind, question, today));
             }
         } else {

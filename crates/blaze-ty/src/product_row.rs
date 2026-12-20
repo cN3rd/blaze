@@ -314,7 +314,7 @@ impl<'a, 's> ProductRow<'a, 's> {
     }
 
     fn with_slots(count: usize, tail: Option<RowVar>, alloc: Alloc<'a>) -> Self {
-        let slots = with alloc = alloc { Vec::with_capacity(count) };
+        let slots = { Vec::with_capacity(count) };
         Self { alloc, slots, tail, lacks: Vec::new() }
     }
 
@@ -340,7 +340,7 @@ impl<'a, 's> ProductRow<'a, 's> {
                 }
                 None => SlotKey::ByType(erased_ty),
             };
-            with alloc = alloc { row.slots.push(ProductSlot { key, erased_ty, ty }); }
+            { row.slots.push(ProductSlot { key, erased_ty, ty }); }
         }
         row.slots.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         for w in row.slots.windows(2) {
@@ -351,13 +351,13 @@ impl<'a, 's> ProductRow<'a, 's> {
             }
         }
 
-        with alloc = alloc { row.lacks.reserve_exact(lacks_raw.len()); }
+        { row.lacks.reserve_exact(lacks_raw.len()); }
         for &lk in lacks_raw {
             let norm = match lk {
                 SlotKey::Named(name) => SlotKey::Named(name),
                 SlotKey::ByType(t) => SlotKey::ByType(erase_regions(cx, t, alloc)),
             };
-            with alloc = alloc { row.lacks.push(norm); }
+            { row.lacks.push(norm); }
         }
         row.lacks.sort_unstable();
         row.lacks.dedup();
@@ -368,7 +368,7 @@ impl<'a, 's> ProductRow<'a, 's> {
     /// Lifts a closed [`RecordTy`] directly into a [`ProductRow`] with zero loss of information.
     pub fn from_record(rec: &RecordTy<'_, 's>, tail: Option<RowVar>, alloc: Alloc<'a>) -> Self {
         let mut row = Self::with_slots(rec.len(), tail, alloc);
-        with alloc = alloc {
+        {
             for f in rec.fields() {
                 row.slots.push(ProductSlot {
                     key: SlotKey::Named(f.name),
@@ -383,7 +383,7 @@ impl<'a, 's> ProductRow<'a, 's> {
     /// Lifts a [`TypeSet`] (including its open row tail and `Lacks` bounds) directly into a [`ProductRow`].
     pub fn from_type_set(set: &TypeSet<'_>, alloc: Alloc<'a>) -> Self {
         let mut row = Self::with_slots(set.len(), set.tail(), alloc);
-        with alloc = alloc {
+        {
             for m in set.members() {
                 row.slots.push(ProductSlot {
                     key: SlotKey::ByType(m.key),
@@ -476,7 +476,7 @@ impl<'a, 's> ProductRow<'a, 's> {
                 }
                 let mut row = ProductRow::with_slots(self.slots.len() + 1, self.tail, alloc);
                 let (before, after) = self.slots.split_at(pos);
-                with alloc = alloc {
+                {
                     row.slots.extend_from_slice(before);
                     row.slots.push(ProductSlot { key, erased_ty, ty });
                     row.slots.extend_from_slice(after);
@@ -562,7 +562,7 @@ impl<'a, 's> ProductRow<'a, 's> {
                 return Err(ProductRowError::BothOpen { lhs, rhs });
             }
             // The remaining tail must be disjoint from both explicit prefixes.
-            with alloc = alloc {
+            {
                 merged_lacks.extend_from_slice(&self.lacks);
                 merged_lacks.extend_from_slice(&other.lacks);
                 for slot in self.slots.iter().chain(other.slots.iter()) {
@@ -575,7 +575,7 @@ impl<'a, 's> ProductRow<'a, 's> {
 
         let make_row = |entries: &[(SlotKey<'s>, ProductSlot<'s>)], tail: Option<RowVar>, lacks: &[SlotKey<'s>]| {
             let mut row = ProductRow::with_slots(entries.len(), tail, alloc);
-            with alloc = alloc {
+            {
                 for &(_, s) in entries {
                     row.slots.push(s);
                 }
@@ -645,11 +645,11 @@ pub(crate) fn layout_fields<'a>(
     fields: impl ExactSizeIterator<Item = (u32, u32)>,
     alloc: Alloc<'a>,
 ) -> ProductLayout<'a> {
-    let mut scratch = with alloc = alloc { guard(Vec::<(usize, u32, u32)>::with_capacity(fields.len()), alloc) };
+    let mut scratch = { guard(Vec::<(usize, u32, u32)>::with_capacity(fields.len()), alloc) };
     let order = &mut scratch.0;
     for (idx, (size, align)) in fields.enumerate() {
         assert!(align.is_power_of_two(), "invalid product field alignment");
-        with alloc = alloc { order.push((idx, size, align)); }
+        { order.push((idx, size, align)); }
     }
     order.sort_unstable_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
     let mut offsets = GuardedVec::with_capacity_in(order.len(), alloc);

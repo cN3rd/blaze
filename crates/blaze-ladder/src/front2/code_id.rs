@@ -73,7 +73,7 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
         let home = names.crate_of(owner).ok_or(At("code_id_of missing defining crate", owner))?;
         let mut roots = guard(Vec::new(), alloc);
         let roots_alloc = Allocation("code_id_of cannot allocate roots", Some(owner));
-        with alloc = alloc {
+        {
             roots.0.try_push(home).map_err(|_| roots_alloc)?;
             for &dependency in dependencies {
                 if dependency.0 == 0 {
@@ -111,7 +111,7 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
         )?.map_err(DigestError::Roots)?;
         let mut crates = guard(Vec::new(), alloc);
         let mut deferred = DeferredReads::new(*inputs.allocator());
-        with alloc = alloc {
+        {
             for krate in linked.crates() {
                 current = Some(krate);
                 let unit = inputs.get(&krate).ok_or(Unit("code_id_of missing linked unit"))?;
@@ -196,7 +196,7 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
         if names.crate_key(index) != Some(dep) {
             return Err(At("code_id_of dependency crate key mismatch", target));
         }
-        with alloc = kept { deps.try_push(index) }.map_err(|_| Allocation("code_id_of cannot allocate dependency edge", Some(target)))?;
+        ({ let alloc = kept; deps.try_push(index) }).map_err(|_| Allocation("code_id_of cannot allocate dependency edge", Some(target)))?;
         inputs.external(name, dep.0);
     }
     for file in files.iter() {
@@ -268,7 +268,7 @@ fn source_digest<'a, 'n: 'a, S: super::source::NamesSource<'n>>(
                 }
             }
         }
-        with alloc = alloc {
+        {
             rows.0.try_push((key.0, digest.finish())).map_err(|_| Allocation("code_id_of cannot allocate host read", Some(key)))?;
         }
     }
@@ -525,7 +525,7 @@ pub fn compute_fn_code_id_with_limit<P: CodeGraphProvider>(
     max_nodes: usize,
     alloc: Alloc<'_>,
 ) -> Result<[u8; 32], CodeIdError> {
-    with alloc = alloc {
+    {
         compute_closure_id(provider, env, root_symbol, max_nodes)
     }
 }
@@ -765,19 +765,19 @@ mod tests {
         }
 
         fn insert(&mut self, node: CodeNode<'a>) {
-            with alloc = self.nodes.get().1 {
+            { let alloc = self.nodes.get().1;
                 self.nodes.insert(node.canonical_symbol, Ok(node));
             }
         }
 
         fn insert_err(&mut self, symbol: [u8; 32], err: CodeIdError) {
-            with alloc = self.nodes.get().1 {
+            { let alloc = self.nodes.get().1;
                 self.nodes.insert(symbol, Err(err));
             }
         }
 
         fn mark_active_const(&mut self, symbol: [u8; 32]) {
-            with alloc = self.active_consts.get().1 {
+            { let alloc = self.active_consts.get().1;
                 self.active_consts.insert(symbol);
             }
         }

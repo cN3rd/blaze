@@ -336,10 +336,10 @@ pub fn validate_rule<A: Allocator + Copy>(
     let alloc = owner.handle();
     match *rule {
         RuleKind::TokenPattern { pattern, replace } => {
-            with alloc = alloc { with_token_pattern(pattern, replace, |_| Ok(())) }?;
+            ({ with_token_pattern(pattern, replace, |_| Ok(())) })?;
         }
         RuleKind::RenamePath { from, to } => {
-            with alloc = alloc { with_path_pattern(from, to, |_| Ok(())) }?;
+            ({ with_path_pattern(from, to, |_| Ok(())) })?;
         }
         RuleKind::StringLiteral { match_kind, replace_expr, .. } => {
             if matches!(match_kind, StringMatch::Prefix("")) {
@@ -379,12 +379,12 @@ pub fn apply_rule_to_file_in<A: Allocator + Copy>(
     let grant = owner.handle();
     let mut edits = scratch(grant);
     let output = alloc;
-    with alloc = grant {
+    { let alloc = grant;
         match *rule {
             RuleKind::TokenPattern { pattern, replace } => {
                 with_token_pattern(pattern, replace, |compiled| {
                     let tokens = tokenize_source(src, grant)?;
-                    with alloc = grant {
+                    { let alloc = grant;
                         find_token_pattern_edits(src, tokens.as_slice(), compiled, &mut edits, output)
                     }
                 })?;
@@ -393,7 +393,7 @@ pub fn apply_rule_to_file_in<A: Allocator + Copy>(
                 with_path_pattern(from, to, |path_pat| {
                     let tokens = tokenize_source(src, grant)?;
                     let labels = argument_labels(src, tokens.as_slice(), grant)?;
-                    with alloc = grant {
+                    { let alloc = grant;
                         find_rename_path_edits(
                             src, tokens.as_slice(), labels.as_slice(), path_pat, to.trim(), &mut edits, output,
                         )
@@ -664,9 +664,9 @@ pub fn splice_span_edits<A: Allocator + Copy>(
 ) -> Result<SpliceOutcome<A>, CodemodError> {
     let owner = Erased::new(alloc);
     let mut hunks = MatchHunks { source: String::new_in(alloc), entries: Vec::new() };
-    with alloc = owner.handle() {
+    ({ let alloc = owner.handle();
         hunks.entries.try_reserve_exact(edits.len().min(INITIAL_EDIT_LIMIT))
-    }?;
+    })?;
     let mut newlines = src.match_indices('\n').peekable();
     let mut line_start = 0;
     let mut line = 1u32;
@@ -691,7 +691,7 @@ pub fn splice_span_edits<A: Allocator + Copy>(
                 end -= 1;
             }
             let replacement = String::try_from_str_in(replacement, alloc)?;
-            with alloc = owner.handle() {
+            ({ let alloc = owner.handle();
                 hunks.entries.try_push(MatchHunk {
                     line: first_line,
                     lines: first..end,
@@ -699,7 +699,7 @@ pub fn splice_span_edits<A: Allocator + Copy>(
                     byte_start,
                     byte_end,
                 })
-            }.map_err(|r| r.why)?;
+            }).map_err(|r| r.why)?;
             Ok(())
         },
         alloc,
@@ -743,7 +743,7 @@ fn splice_range<'a, A: Allocator + Copy, E>(
     let owner = Erased::new(alloc);
     let mut order = scratch(owner.handle());
     if (1..edits.len()).any(|i| key(i - 1) > key(i)) {
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             order.try_reserve_exact(edits.len().min(INITIAL_EDIT_LIMIT))?;
             for i in 0..edits.len() {
                 order.try_push(i).map_err(|r| r.why)?;
@@ -1006,7 +1006,7 @@ fn split_commas<'a>(
         if tok.kind == TokenKind::Comma && angle_depth == 0 {
             return_type = false;
             if i > seg_start {
-                with alloc = alloc { args.try_push(segment(seg_start, i)?) }.map_err(|r| r.why)?;
+                ({ args.try_push(segment(seg_start, i)?) }).map_err(|r| r.why)?;
             }
             seg_start = i + 1;
         }
@@ -1017,7 +1017,7 @@ fn split_commas<'a>(
         return Err(CodemodError::UnbalancedDelimiters { token_index: end_idx });
     }
     if end_idx > seg_start {
-        with alloc = alloc { args.try_push(segment(seg_start, end_idx)?) }.map_err(|r| r.why)?;
+        ({ args.try_push(segment(seg_start, end_idx)?) }).map_err(|r| r.why)?;
     }
 
     Ok(args)
@@ -1185,7 +1185,7 @@ fn tokenize_at<'a>(
         if !joint_with_prev {
             operator_start = start;
         }
-        with alloc = alloc {
+        ({
             out.try_push(SignificantToken {
                 kind: tok.kind,
                 start,
@@ -1194,10 +1194,10 @@ fn tokenize_at<'a>(
                 in_attr: is_doc_comment(tok.kind),
                 joint_with_prev,
             })
-        }.map_err(|r| r.why)?;
+        }).map_err(|r| r.why)?;
 
         if let Some(expected_close) = close_for_open(tok.kind) {
-            with alloc = alloc { open_stack.try_push((idx, expected_close)) }.map_err(|r| r.why)?;
+            ({ open_stack.try_push((idx, expected_close)) }).map_err(|r| r.why)?;
         } else if is_close_delim(tok.kind) {
             match open_stack.pop() {
                 Some((open_idx, expected)) if expected == tok.kind => {
@@ -1317,7 +1317,7 @@ fn argument_labels<'a>(
     alloc: Alloc<'a>,
 ) -> Result<LinearGuard<Vec<LexTok>, impl FnOnce(Vec<LexTok>) + 'a>, CodemodError> {
     let mut labels = scratch::<LexTok>(alloc);
-    with alloc = alloc { labels.try_resize(tokens.len(), LexTok { is_argument_label: false }) }?;
+    ({ labels.try_resize(tokens.len(), LexTok { is_argument_label: false }) })?;
     let mut open = 0usize;
     while let Some(&paren) = tokens.get(open) {
         // Matchers and templates can look like calls before macro expansion.
@@ -2702,7 +2702,7 @@ fn use_tree_imports(
                     None
                 }
             });
-            with alloc = alloc { parents.try_push(matched) }.map_err(|r| r.why)?;
+            ({ parents.try_push(matched) }).map_err(|r| r.why)?;
         } else {
             if let Some(pos) = prefix {
                 if pos == path_len + 2 {

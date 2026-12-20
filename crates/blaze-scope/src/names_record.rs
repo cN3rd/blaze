@@ -330,7 +330,7 @@ fn write_planted<'a>(
 /// The names record of a solved crate. Its bytes are a function of the solve's answers: every
 /// table is sorted by key, so any worker in any order writes the same bytes.
 pub fn encode<'b>(arena: Arena<'b>, names: &CrateNames<'_>) -> Result<RecordBytes<'b>, NamesRecordError> {
-    with alloc = arena.alloc() {
+    { let alloc = arena.alloc();
         encode_in(arena, names)
     }
 }
@@ -472,7 +472,7 @@ fn encode_in<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>) -> 
             Some(done) => {
                 let off = out.len().saturating_sub(blob_at);
                 #[cfg(test)]
-                let written = with alloc = arena.alloc() {
+                let written = { let alloc = arena.alloc();
                     write_planted(*m, &done.scope.0, &mut planted_once, &mut scope_buf, &mut out)
                 };
                 #[cfg(not(test))]
@@ -774,7 +774,7 @@ impl<A: Allocator> Drop for VerificationWords<A> {
         // Borrow the original allocator only for this operation. The cache can
         // move between construction and drop, so never retain a handle into it.
         let owner = Erased::new(&self.alloc);
-        with alloc = owner.handle() { self.bits.clear_and_free(); }
+        { let alloc = owner.handle(); self.bits.clear_and_free(); }
     }
 }
 
@@ -784,7 +784,7 @@ impl<'m, A: Allocator> VerifiedModules<'m, A> {
         let mut words = VerificationWords { bits: Vec::new(), alloc };
         {
             let owner = Erased::new(&words.alloc);
-            with alloc = owner.handle() {
+            { let alloc = owner.handle();
                 words.bits.reserve_exact(count);
                 words.bits.extend_from_iter((0..count).map(|_| AtomicU64::new(0)));
             }
@@ -1359,7 +1359,7 @@ impl<'a, L: LoadNames<'a>> RecordNames<'a, L> {
     /// `keys`: each crate by index, as `load` knows them. Nothing is read here; the tables are
     /// sized by the crates, never by their modules.
     pub fn new(keys: &[CrateItemKey], load: L, alloc: Alloc<'a>) -> RecordNames<'a, L> {
-        with alloc = alloc {
+        {
             Self::build(keys, load)
         }
     }

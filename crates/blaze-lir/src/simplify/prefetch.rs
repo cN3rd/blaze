@@ -262,8 +262,8 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
     let cfg = CfgAnalysis::build(&view, alloc);
 
     let mut plans = blaze_own::LinearGuard::new(
-        with alloc = wave_alloc { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<LoopPrefetchPlan<'_>>| with alloc = wave_alloc { v.free() },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
+        move |v: blaze_own::cap::Vec<LoopPrefetchPlan<'_>>| { let alloc = wave_alloc; v.free() },
     );
     let mut planned_body = scratch_filled(blocks, usize::MAX, wave_alloc);
 
@@ -413,7 +413,7 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
                 && Ty(at_u16(view.tys, inst)) == Ty::PTR
                 && at_u32(view.extra, ljat + 2 + (ptr_v - hparams.start)) == to_u32(inst)
             {
-                with alloc = wave_alloc { links.push(inst) };
+                { let alloc = wave_alloc; links.push(inst) };
             }
             if view.op(ptr_v) != Op::PtrAdd {
                 continue;
@@ -428,7 +428,7 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
             if let Some(scale) = decompose_iv_scale(&view, off_v, iv) {
                 let stream = StridedLoad { base, scale, load_off };
                 if seen.insert(stream) {
-                    with alloc = wave_alloc { strided.push(stream) };
+                    { let alloc = wave_alloc; strided.push(stream) };
                     if strided.len() == MAX_PREFETCHES_PER_LOOP {
                         break;
                     }
@@ -441,7 +441,7 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
         }
 
         set_at(&mut planned_body, body_i, plans.len());
-        with alloc = wave_alloc { plans.push(LoopPrefetchPlan {
+        { let alloc = wave_alloc; plans.push(LoopPrefetchPlan {
             iv,
             bound,
             lookahead_delta: lookahead.saturating_mul(step),

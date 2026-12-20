@@ -464,12 +464,12 @@ impl<'f> Discovered<'f> {
     /// proof held.
     pub(crate) fn ready(_stood: &Stood, frame: &'f Frame) -> Discovered<'f> {
         Discovered {
-            published: with alloc = frame.arena().alloc() { Scratch::new() },
+            published: { let alloc = frame.arena().alloc(); Scratch::new() },
             names: None,
             units: Units::default(),
             cause: UnitsCause::ReadBack,
             plan: PlanRows { stood: true, ..PlanRows::default() },
-            owed: with alloc = frame.arena().alloc() { Scratch::new() },
+            owed: { let alloc = frame.arena().alloc(); Scratch::new() },
         }
     }
 }
@@ -770,7 +770,7 @@ fn read_back<'f>(
     for (fetch, out) in standing.fetches.iter() {
         let mut record = Made::new_in(*fetch, frame);
         record.out = *out;
-        with alloc = frame.arena().alloc() { records.push(Published { name: *fetch, source: fetch.subject, wave: 0, made: Ok(record) }); }
+        { let alloc = frame.arena().alloc(); records.push(Published { name: *fetch, source: fetch.subject, wave: 0, made: Ok(record) }); }
     }
     let mut record = Made::new_in(name, frame);
     record.out = view.out;
@@ -779,7 +779,7 @@ fn read_back<'f>(
     record.reads.extend(standing.graph_reads.iter().copied());
     record.parts.extend(parts.iter().map(|(name, source)| Part { name: *name, locate: Locate::Source(*source), place: 0 }));
     record.payload.extend_from_slice(view.payload);
-    with alloc = frame.arena().alloc() { records.push(Published { name, source: graph.source, wave: 1, made: Ok(record) }); }
+    { let alloc = frame.arena().alloc(); records.push(Published { name, source: graph.source, wave: 1, made: Ok(record) }); }
     Ok(Ok(Some(made)))
 }
 
@@ -843,7 +843,7 @@ fn pre_adopt_crates_parallel<'f>(
     // Open cargo's `registry/cache` crates.io folder list once on the coordinator (read-only).
     let erased = blaze_own::Erased::new(&scratch);
     let alloc = erased.handle();
-    let mut cache_folders = with alloc = alloc { crate::guarded::Scratch::new() };
+    let mut cache_folders = { crate::guarded::Scratch::new() };
     let cargo_registry = if let Some(home) = env.cargo_home {
         let reg_path = Path::new("registry")?;
         if let Ok(reg) = env.fs.home(&span, home, &reg_path) {
@@ -852,7 +852,7 @@ fn pre_adopt_crates_parallel<'f>(
             if let Ok(Some(entries)) = reg.entries(&span, &cache_path) {
                 for (name, _) in entries.iter().filter(|(name, _)| blaze_fetch::local::crates_io_folder(name)) {
                     if let Ok(sub) = Path::new(name) {
-                        with alloc = alloc { cache_folders.push(cache_path.join(&sub)); }
+                        { cache_folders.push(cache_path.join(&sub)); }
                     }
                 }
             }
@@ -876,7 +876,7 @@ fn pre_adopt_crates_parallel<'f>(
         target: Option<CrateTarget<'a>>,
         result: PreAdopt,
     }
-    let mut jobs = with alloc = alloc { crate::guarded::Scratch::with_capacity(pending.len()) };
+    let mut jobs = { crate::guarded::Scratch::with_capacity(pending.len()) };
     for &fetch in pending.iter() {
         let target = lockfile.unit(fetch)
             .and_then(|unit| match unit {
@@ -890,7 +890,7 @@ fn pre_adopt_crates_parallel<'f>(
                 }),
                 blaze_fetch::plan::Unit::Git { .. } => None,
             });
-        with alloc = alloc { jobs.push(Job { target, result: PreAdopt::Fallback }); }
+        { jobs.push(Job { target, result: PreAdopt::Fallback }); }
     }
     let cargo_ref = cargo_registry.as_ref();
     let folders_slice = cache_folders.as_slice();
@@ -990,19 +990,19 @@ pub(crate) fn discover<'f>(
     let cx = cx.span(UNITS_STAGE_SPAN);
     let alloc = env.heap.alloc();
     let initial_records = laid.members.len() + 2; // root, members and unit graph
-    let mut records: Scratch<'f, Published<'f>> = with alloc = frame.arena().alloc() { Scratch::with_capacity(initial_records) };
+    let mut records: Scratch<'f, Published<'f>> = { let alloc = frame.arena().alloc(); Scratch::with_capacity(initial_records) };
     let mut counts = Units::default();
     // The tasks owed to the next command ([`owes`]), each pushed where its result is made.
-    let mut owed: Scratch<'f, Name> = with alloc = frame.arena().alloc() { Scratch::with_capacity(initial_records) };
+    let mut owed: Scratch<'f, Name> = { let alloc = frame.arena().alloc(); Scratch::with_capacity(initial_records) };
     // The units records, the root's and each member's.
     for unit in core::iter::once(&laid.root).chain(laid.members.iter().map(|(_, made)| made)) {
         let name = unit.name;
         let did = crate::units::copy_units(laid, unit, units, frame)?;
         if owes(name, &did) {
-            with alloc = frame.arena().alloc() { owed.push(name); }
+            { let alloc = frame.arena().alloc(); owed.push(name); }
         }
         let made = published(name, did)?;
-        with alloc = frame.arena().alloc() { records.push(Published { name, source: units, wave: 0, made }); }
+        { let alloc = frame.arena().alloc(); records.push(Published { name, source: units, wave: 0, made }); }
     }
     let mut names = None;
     let mut cause = UnitsCause::NoGraph;
@@ -1049,7 +1049,7 @@ pub(crate) fn discover<'f>(
         let mut level = 0u32;
         let erased_frame = blaze_own::Erased::new(frame);
         let frame_alloc = erased_frame.handle();
-        let mut git_dirs: crate::guarded::Scratch<'_, (blaze_manifest::lock::LockId, &'f str)> = with alloc = frame_alloc {
+        let mut git_dirs: crate::guarded::Scratch<'_, (blaze_manifest::lock::LockId, &'f str)> = { let alloc = frame_alloc;
             crate::guarded::Scratch::new()
         };
         // Stateful multi-wave discovery in one bump scratch frame: `plan::plan(lock)`, every
@@ -1076,7 +1076,7 @@ pub(crate) fn discover<'f>(
                         crate::work::held_str(words.as_str(), frame),
                     );
                     if owes(name, &did) {
-                        with alloc = frame.arena().alloc() { owed.push(name); }
+                        { let alloc = frame.arena().alloc(); owed.push(name); }
                     }
                     published(name, did)?
                 }
@@ -1093,7 +1093,7 @@ pub(crate) fn discover<'f>(
                             did => {
                                 // The graph whose sources were not fetched is owed with them.
                                 if owes(name, &did) {
-                                    with alloc = frame.arena().alloc() { owed.push(name); }
+                                    { let alloc = frame.arena().alloc(); owed.push(name); }
                                 }
                                 break published(name, did)?;
                             }
@@ -1107,7 +1107,7 @@ pub(crate) fn discover<'f>(
                             Standing(ContentId),
                             NeedFetch(UnitsCause),
                         }
-                        let (mut states, mut pending_fetches) = with alloc = frame_alloc {
+                        let (mut states, mut pending_fetches) = { let alloc = frame_alloc;
                             (crate::guarded::Scratch::with_capacity(wants.len()), crate::guarded::Scratch::new())
                         };
                         for want in wants.iter() {
@@ -1124,8 +1124,8 @@ pub(crate) fn discover<'f>(
                                 None => Err(UnitsCause::NoAnswer),
                             };
                             match stands {
-                                Ok(out) => with alloc = frame_alloc { states.push((fetch, fetch_key, WantState::Standing(out))); },
-                                Err(why) => with alloc = frame_alloc {
+                                Ok(out) => { let alloc = frame_alloc; states.push((fetch, fetch_key, WantState::Standing(out))); },
+                                Err(why) => { let alloc = frame_alloc;
                                     pending_fetches.push(fetch);
                                     states.push((fetch, fetch_key, WantState::NeedFetch(why)));
                                 },
@@ -1142,8 +1142,8 @@ pub(crate) fn discover<'f>(
                         });
                         lockfile.want_ahead(pending, env);
                         let mut pending_at = 0usize;
-                        with alloc = frame.arena().alloc() { records.reserve(states.len() + 1); }
-                        with alloc = frame.arena().alloc() { owed.reserve(states.len() + 1); }
+                        { let alloc = frame.arena().alloc(); records.reserve(states.len() + 1); }
+                        { let alloc = frame.arena().alloc(); owed.reserve(states.len() + 1); }
                         for (fetch, fetch_key, state) in states.into_iter() {
                             let made = match state {
                                 WantState::Standing(out) => {
@@ -1179,7 +1179,7 @@ pub(crate) fn discover<'f>(
                                             shown.end(board.now(&env.clock));
                                             let did = did?;
                                             if owes(fetch, &did) {
-                                                with alloc = frame.arena().alloc() { owed.push(fetch); }
+                                                { let alloc = frame.arena().alloc(); owed.push(fetch); }
                                                 plan.owed_still = plan.owed_still.saturating_add(u32::from(again));
                                             }
                                             published(fetch, did)?
@@ -1191,12 +1191,12 @@ pub(crate) fn discover<'f>(
                                 Ok(record) => inputs.push(Input { name: fetch, at: fetch_key, out: record.out }),
                                 Err(_) => failed.push(fetch),
                             }
-                            with alloc = frame.arena().alloc() { records.push(Published { name: fetch, source: fetch.subject, wave: 0, made }); }
+                            { let alloc = frame.arena().alloc(); records.push(Published { name: fetch, source: fetch.subject, wave: 0, made }); }
                         }
                         board.phase_ended(fetch_mark, u64::try_from(wants.len()).unwrap_or(u64::MAX), board.now(&env.clock));
                     };
                     for (id, dir) in session.located_git_dirs() {
-                        with alloc = frame_alloc { git_dirs.push((id, frame.alloc_str(dir))); }
+                        { let alloc = frame_alloc; git_dirs.push((id, frame.alloc_str(dir))); }
                     }
                     made
                 }
@@ -1227,7 +1227,7 @@ pub(crate) fn discover<'f>(
             }
             Err(failure) => Err(failure),
         };
-        with alloc = frame.arena().alloc() { records.push(Published { name, source: graph.source, wave: 1, made }); }
+        { let alloc = frame.arena().alloc(); records.push(Published { name, source: graph.source, wave: 1, made }); }
     }
     records.sort_unstable_by(|a, b| a.name.cmp(&b.name));
     plan.units_read = back.read.get();
@@ -1260,7 +1260,7 @@ fn seal_world<'f>(
                 // World also carries script and dependency file I/O errors as text. Without
                 // a typed distinction, no such failure can certify the next command.
                 NamesError::NoHome | NamesError::Frame | NamesError::Shelf(_) | NamesError::Toolchain(_)
-                | NamesError::Sources(_) | NamesError::SourcesDir(_) | NamesError::World(_) => with alloc = frame.arena().alloc() { owed.push(name) },
+                | NamesError::Sources(_) | NamesError::SourcesDir(_) | NamesError::World(_) => { let alloc = frame.arena().alloc(); owed.push(name) },
                 NamesError::Graph(_) | NamesError::NoLock | NamesError::NoMembers
                 | NamesError::SharedDirectory { .. } | NamesError::PathNotMember { .. } => {}
             }
@@ -1449,7 +1449,7 @@ mod tests {
     #[test]
     fn failed_world_refuses_the_graph_and_keeps_the_workspace_diagnostic() {
         let frame = Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).expect("test frame");
-        let mut owed = with alloc = frame.arena().alloc() { Scratch::new() };
+        let mut owed = { let alloc = frame.arena().alloc(); Scratch::new() };
         let name = Name::unit_graph();
         let error = seal_world(Made::new_in(name, &frame), Err(NamesError::NoMembers), &mut owed, &frame)
             .err().expect("no record without a world");
@@ -1461,7 +1461,7 @@ mod tests {
     #[test]
     fn missing_home_leaves_the_graph_owed() {
         let frame = Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).expect("test frame");
-        let mut owed = with alloc = frame.arena().alloc() { Scratch::new() };
+        let mut owed = { let alloc = frame.arena().alloc(); Scratch::new() };
         let name = Name::unit_graph();
         assert!(seal_world(Made::new_in(name, &frame), Err(NamesError::NoHome), &mut owed, &frame).is_err());
         assert_eq!(owed.as_slice(), &[name]);

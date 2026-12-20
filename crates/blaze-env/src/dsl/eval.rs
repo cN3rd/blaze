@@ -103,7 +103,7 @@ impl<'a> PureBlazeEval<'a> {
                 }
                 "pkg" => {
                     let pkg = self.parse_pkg_arg(arena)?;
-                    with alloc = arena.alloc() { env.packages.append_package(pkg) }?;
+                    ({ let alloc = arena.alloc(); env.packages.append_package(pkg) })?;
                 }
                 "var" => {
                     let key = self.parse_str_value(arena)?;
@@ -126,7 +126,7 @@ impl<'a> PureBlazeEval<'a> {
                             deterministic: true,
                         },
                     };
-                    with alloc = arena.alloc() { env.rules.append(rule) }?;
+                    ({ let alloc = arena.alloc(); env.rules.append(rule) })?;
                 }
                 _ => {
                     return Err(EnvError::PureEvalSyntax {
@@ -192,7 +192,7 @@ impl<'a> PureBlazeEval<'a> {
                 }
                 self.expect_kind(TokenKind::OpenBrace, "expected conditional block")?;
                 let scope = EvalScope { bindings: self.bindings.len(), builder, skip_else: cond };
-                with alloc = arena.alloc() { scopes.append(scope) }?;
+                ({ let alloc = arena.alloc(); scopes.append(scope) })?;
                 continue;
             }
             let returning = tok.text == "return";
@@ -292,7 +292,7 @@ impl<'a> PureBlazeEval<'a> {
                 }
                 "pkg" => {
                     let pkg = self.parse_pkg_arg(arena)?;
-                    with alloc = arena.alloc() { home.packages.append_package(pkg) }?;
+                    ({ let alloc = arena.alloc(); home.packages.append_package(pkg) })?;
                 }
                 "var" => {
                     let key = self.parse_str_value(arena)?;
@@ -380,7 +380,7 @@ impl<'a> PureBlazeEval<'a> {
                 }
                 "pkg" => {
                     let pkg = self.parse_pkg_arg(arena)?;
-                    with alloc = arena.alloc() { sys.packages.append_package(pkg) }?;
+                    ({ let alloc = arena.alloc(); sys.packages.append_package(pkg) })?;
                 }
                 "service" => {
                     let name = self.parse_str_value(arena)?;

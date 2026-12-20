@@ -353,7 +353,7 @@ pub fn read_record<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<DepScope<'a>
     let mut chains = HashMap::new_in(alloc);
     for module in record.modules() {
         if let Some(scope) = record.scope(module) {
-            let builder = with alloc = alloc { guard(ScopeBuilder::from(&scope.view()), alloc) };
+            let builder = { guard(ScopeBuilder::from(&scope.view()), alloc) };
             scopes.insert(module, builder);
         }
         if let Some(chain) = record.chain(module) {
@@ -646,7 +646,7 @@ fn write_records_opt<'a: 'b, 'b, P: Par>(
     opts: &ResolveOpts<'a>,
     alloc: Alloc<'b>,
 ) -> Result<Records<'b>, BuildError> {
-    with alloc = alloc {
+    {
         write_records_in(names, built, leak_private, par, opts)
     }
 }
@@ -1896,7 +1896,7 @@ pub fn block_scopes_bodies_side<'a, 'o: 'a, S: SourceTexts<'a>, P: Par>(
                     if u32::try_from(held.src.text.len()).is_err() {
                         return Err(CrateScopeError::Write { krate: input.name, error: BuildError::TooLarge { table: "body text" } });
                     }
-                    let nested = with alloc = alloc { blaze_zir::nested::scan(held.src.text) };
+                    let nested = { blaze_zir::nested::scan(held.src.text) };
                     refused_blocks.extend(crate::blocks::block_modules(c.key, held.src.key, &nested, alloc).iter().flatten().copied());
                     if !nested.head_calls.is_empty() {
                         refused_blocks.push(crate::blocks::head_call_module(c.key, held.src.key));

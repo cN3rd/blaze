@@ -139,7 +139,7 @@ fn rpc_push_debug<'r, 'a>(argv: &mut guarded::Scratch<'a, &'r str>, debug: blaze
 pub fn rpc_plan<'r, 'a>(req: &'r blaze_api::ARequest<'a>, alloc: blaze_own::Alloc<'a>) -> Result<RpcDispatch<'r, 'a>, RpcPlanError> {
     use blaze_api::{CompileMode, Request, Target, WhyQuery};
 
-    with alloc = alloc {
+    {
         let mut argv = guarded::Scratch::new();
         argv.push("blaze");
         match req {

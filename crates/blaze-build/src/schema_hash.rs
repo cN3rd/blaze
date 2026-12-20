@@ -284,7 +284,7 @@ pub fn hash_type_schema<F: SchemaFacts>(
     root: PTy,
     alloc: Alloc<'_>,
 ) -> Result<[u8; 32], SchemaHashError> {
-    with alloc = alloc {
+    {
         hash_type_schema_inner(facts, tys, root)
     }
 }
@@ -552,7 +552,7 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         let mut path_result = Ok(());
                         facts.item_path(adt, &mut |piece| {
                             if path_result.is_ok() {
-                                path_result = with alloc = alloc { path_buf.0.try_push_str(piece) };
+                                path_result = { path_buf.0.try_push_str(piece) };
                             }
                         })?;
                         path_result.map_err(SchemaHashError::Alloc)?;
@@ -818,7 +818,7 @@ mod tests {
     }
 
     fn append<T>(items: &mut Guarded<'_, Vec<T>>, #[blaze::consumes] value: T) {
-        with alloc = items.1 {
+        { let alloc = items.1;
             items.0.push(value);
         }
     }
@@ -1048,7 +1048,7 @@ mod tests {
                 ComptimeTypes::new(base.view(), &|key| key == STRUCT_A),
                 alloc,
             );
-            let reg = with alloc = alloc {
+            let reg = {
                 match types.0.intern(key, def, |_| Some(payload)) {
                     Ok(value) => value,
                     Err(err) => panic!("synthesized enum: {err:?}"),

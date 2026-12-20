@@ -622,7 +622,7 @@ pub fn count_shared_stencils(members: &[Member<'_>], alloc: Alloc<'_>) -> usize 
     if members.len() < 2 {
         return 0;
     }
-    with alloc = alloc {
+    {
         let mut digests: CapVec<StencilDigest> = CapVec::with_capacity(members.len());
         for m in members {
             digests.push(stencil_digest(m.record));
@@ -2208,7 +2208,7 @@ fn order_members<R: ExportRunner>(
 ) -> Result<CapVec<u32>, ExportError> {
     let n = members.len();
     let indices = LinearGuard::new(FastIndices::build(members, &[], &[])?, move |v| {
-        with alloc = alloc { v.free(); }
+        { v.free(); }
     });
     let lookup = indices.view();
     let mut queue = LinearGuard::new(CapVec::with_capacity(n), move |v| v.drop_with(alloc));
@@ -2326,7 +2326,7 @@ fn order_members<R: ExportRunner>(
                 match layout_row_mut(reach, v, "callback reach") {
                     Ok(state) if *state == Reach::Unseen => {
                         *state = kind;
-                        with alloc = alloc { queue.push(v); }
+                        { queue.push(v); }
                     }
                     Ok(_) => {}
                     Err(error) => result = Err(error),
@@ -2393,12 +2393,12 @@ fn order_members<R: ExportRunner>(
             let base = stack.len();
             for &raw in callee_range(&offsets, &callees, u)? {
                 if *layout_row(pending, to_idx(raw), "pending member")? {
-                    with alloc = alloc { stack.push(raw); }
+                    { stack.push(raw); }
                 }
             }
             let mut push = |sym| {
                 if let Some(v) = lookup.member_of(sym).filter(|&v| pending.get(v) == Some(&true)) {
-                    with alloc = alloc { stack.push(to_u32(v)); }
+                    { stack.push(to_u32(v)); }
                 }
             };
             let member = layout_row(members, u, "cold member")?;
@@ -2442,7 +2442,7 @@ pub fn lay_out<'a, 'r>(
     tail: u64,
     alloc: Alloc<'a>,
 ) -> Result<Laid<'a, 'r>, ExportError> {
-    with alloc = alloc {
+    {
         lay_out_with_tls(members, data, entry, profile, plan, tail, None, InitPlan::default())
     }
 }
@@ -3525,7 +3525,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
     let t_fold = runner.now_ns();
     let datum_sections = LinearGuard::new(
         plan_datum_sections(data, by_target.as_slice(), init_plan)?,
-        move |v| { with alloc = alloc { v.free(); } },
+        move |v| { { v.free(); } },
     );
     let data_dedup_plan = if incremental.independent_slots() {
         None
@@ -3538,7 +3538,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
                 datum_sections.is_custom.as_slice(),
                 init_plan.pinned_exports,
             )?,
-            move |v| { with alloc = alloc { v.free(); } },
+            move |v| { { v.free(); } },
         ))
     };
     let data_dedup = data_dedup_plan.as_deref();
@@ -3730,7 +3730,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
         cause, what: "import count", len: usize_to_u64(imports.len()),
     })?;
     let indices = LinearGuard::new(FastIndices::build(members, data, &imports)?, move |v| {
-        with alloc = alloc { v.free(); }
+        { v.free(); }
     });
 
     // Direct-branch PLT stubs: one 16-byte stub per C import reached by a direct branch
@@ -3873,7 +3873,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
             members, &order, &rep, data, &by_target, &datum_sections, data_dedup, imports.len(),
             fn_got_count, tls_plan, init_plan, text_end, plan, tail,
         )?,
-        move |v| { with alloc = alloc { v.free(); } },
+        move |v| { { v.free(); } },
     );
     LinearGuard::dismiss(datum_sections).free();
     times.reloc_ns = runner.now_ns().saturating_sub(t_reloc);
@@ -4027,8 +4027,8 @@ pub(crate) fn lay_out_with_tls_par<'a, 'r, R: ExportRunner>(
         let (laid, text_plan) = lay_out_plan_par(
             members, data, entry, profile, plan, tail, tls_plan, init_plan, is_x86_64, IncrementalLayoutConfig::COMPACT, balloc, runner, times,
         )?;
-        let laid = LinearGuard::new(laid, move |v| { with alloc = alloc { v.free(); } });
-        let text_plan = LinearGuard::new(text_plan, move |v| { with alloc = alloc { v.free(); } });
+        let laid = LinearGuard::new(laid, move |v| { { v.free(); } });
+        let text_plan = LinearGuard::new(text_plan, move |v| { { v.free(); } });
         let t_emit = runner.now_ns();
         let mut text = LinearGuard::new(alloc_zeroed(text_plan.total_text_len())?, move |v| v.drop_with(alloc));
         text_plan.emit_into_par(members, laid.imports.as_slice(), text.as_mut_slice(), runner)?;
@@ -4447,7 +4447,7 @@ impl SlotRows {
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (rows, alloc) = owned;
         let Self { slots, slot_meta, reloc_sums, got_imports, data_homes, tls_symbols, free_holes, stub_homes } = rows;
-        with alloc = alloc {
+        {
             slots.free();
             slot_meta.free();
             reloc_sums.free();
@@ -4799,10 +4799,10 @@ impl<'a> SlotTable<'a> {
 
         // Sort unique physical slot addresses so each slot's aligned capacity is exact up to the
         // next placed function (or end of `__text`), and detect folded slots shared by 2+ symbols.
-        let unique_ats = with alloc = alloc { slot_address_counts(&laid.placed) };
+        let unique_ats = { slot_address_counts(&laid.placed) };
         let unique_ats = LinearGuard::new(unique_ats, move |values| values.drop_with(alloc));
 
-        let mut rows = with alloc = alloc {
+        let mut rows = {
             SlotRows::guarded(laid.placed.len(), 0, laid.imports.len(), laid.placed_data.len(), 0)
         };
         for p in laid.placed.iter() {
@@ -4836,7 +4836,7 @@ impl<'a> SlotTable<'a> {
                 next_at.saturating_sub(p.at)
             };
 
-            with alloc = alloc {
+            {
                 rows.0.slots.push(SlotEntry {
                     symbol: p.symbol,
                     at: p.at,
@@ -4856,7 +4856,7 @@ impl<'a> SlotTable<'a> {
         }
         rows.0.slots.sort_unstable_by(|a, b| a.symbol.cmp(&b.symbol));
 
-        with alloc = alloc {
+        {
             for imp in laid.imports.iter() {
                 rows.0.got_imports.push(GotSlot { symbol: imp.symbol, weak: imp.weak });
             }
@@ -5377,7 +5377,7 @@ impl<'a> SlotTable<'a> {
             return Err(SlotTableCodecError::TrailingBytes { extra: payload_len.saturating_sub(expected_payload) });
         }
 
-        let mut rows = with alloc = alloc {
+        let mut rows = {
             SlotRows::guarded(slots_len, if has_meta { slots_len } else { 0 }, got_len, data_len, tls_len)
         };
         let mut prev_slot_sym: Option<Symbol> = None;
@@ -5440,7 +5440,7 @@ impl<'a> SlotTable<'a> {
             }
             let code_digest = r.fixed::<32>()?;
             let abi_hash = r.fixed::<32>()?;
-            with alloc = alloc {
+            {
                 rows.0.slots.push(SlotEntry {
                     symbol,
                     at,
@@ -5481,7 +5481,7 @@ impl<'a> SlotTable<'a> {
                     });
                 }
                 users += u32::from(meta_flags & 0b10 != 0);
-                with alloc = alloc {
+                {
                     rows.0.slot_meta.push(SlotMeta {
                         reloc_count,
                         record_digest,
@@ -5500,7 +5500,7 @@ impl<'a> SlotTable<'a> {
             }
         }
 
-        with alloc = alloc { rows.0.index_relocs(); }
+        { rows.0.index_relocs(); }
 
         let mut prev_got: Option<Symbol> = None;
         for _ in 0..got_len {
@@ -5515,7 +5515,7 @@ impl<'a> SlotTable<'a> {
                 1 => true,
                 other => return Err(SlotTableCodecError::InvalidFlags { what: "GOT weak", value: u32::from(other) }),
             };
-            with alloc = alloc { rows.0.got_imports.push(GotSlot { symbol, weak }); }
+            { rows.0.got_imports.push(GotSlot { symbol, weak }); }
         }
 
         let mut prev_target: Option<Target> = None;
@@ -5531,7 +5531,7 @@ impl<'a> SlotTable<'a> {
             if at < const_at || at > end {
                 return Err(SlotTableCodecError::InvalidRange { what: "data home" });
             }
-            with alloc = alloc { rows.0.data_homes.push(PlacedData { target, at }); }
+            { rows.0.data_homes.push(PlacedData { target, at }); }
         }
 
         let mut prev_tls: Option<Symbol> = None;
@@ -5541,10 +5541,10 @@ impl<'a> SlotTable<'a> {
                 return Err(SlotTableCodecError::UnsortedOrDuplicate { table: "tls_symbols" });
             }
             prev_tls = Some(symbol);
-            with alloc = alloc { rows.0.tls_symbols.push(symbol); }
+            { rows.0.tls_symbols.push(symbol); }
         }
 
-        with alloc = alloc {
+        {
             rows.0.free_holes.reserve_exact(holes_len);
             rows.0.stub_homes.reserve_exact(stubs_len);
         }
@@ -5560,7 +5560,7 @@ impl<'a> SlotTable<'a> {
                 return Err(SlotTableCodecError::InvalidRange { what: "free hole" });
             }
             previous_end = Some(end);
-            with alloc = alloc { rows.0.free_holes.push(FreeHole { at, cap }); }
+            { rows.0.free_holes.push(FreeHole { at, cap }); }
         }
         let mut previous_stub = None;
         for _ in 0..stubs_len {
@@ -5575,12 +5575,12 @@ impl<'a> SlotTable<'a> {
                 return Err(SlotTableCodecError::InvalidRange { what: "stub home" });
             }
             previous_stub = Some(symbol);
-            with alloc = alloc { rows.0.stub_homes.push((symbol, at)); }
+            { rows.0.stub_homes.push((symbol, at)); }
         }
 
         // Validate once at decode, never by scanning the table on the sparse patch path.
         // Only matching, explicitly shared homes may overlap (compact folding).
-        with alloc = alloc {
+        {
             let mut ranges = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
             for slot in rows.0.slots.iter() {
                 if incremental.incremental_padded && (slot.folded || slot.shared_slot) {
@@ -5632,10 +5632,10 @@ impl<'a> SlotTable<'a> {
     /// Deep-copies this [`SlotTable`] into `alloc`.
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> SlotTable<'b> {
         let source = &self.rows.0;
-        let mut rows = with alloc = alloc {
+        let mut rows = {
             SlotRows::guarded(source.slots.len(), source.slot_meta.len(), source.got_imports.len(), source.data_homes.len(), source.tls_symbols.len())
         };
-        with alloc = alloc {
+        {
             rows.0.slots.extend_from_slice(source.slots.as_slice());
             rows.0.slot_meta.extend_from_slice(source.slot_meta.as_slice());
             rows.0.reloc_sums.extend_from_slice(source.reloc_sums.as_slice());
@@ -5782,7 +5782,7 @@ impl<'a> SlotTable<'a> {
         let alloc = self.rows.1;
         let dest = &mut self.rows.0.free_holes;
         dest.clear();
-        with alloc = alloc {
+        {
             for hole in holes {
                 dest.push(hole);
             }
@@ -5851,7 +5851,7 @@ impl<'a> SlotTable<'a> {
                 *slot = merged;
             }
             (None, None) => {
-                with alloc = alloc { holes.insert_shift(i, merged); }
+                { holes.insert_shift(i, merged); }
             }
         }
         true
@@ -6047,7 +6047,7 @@ type PatchBuffersGuard<'a> = LinearGuard<(PatchBuffers, Alloc<'a>), fn((PatchBuf
 impl PatchBuffers {
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (Self { spans, bytes }, alloc) = owned;
-        with alloc = alloc {
+        {
             spans.free();
             bytes.free();
         }
@@ -6319,7 +6319,7 @@ impl<'a> DeltaPlan<'a> {
                 .map_err(|cause| PatchSkipReason::Integer { what: "patch byte offset", cause })?;
             let bytes_len = u32::try_from(write_len)
                 .map_err(|cause| PatchSkipReason::Integer { what: "patch byte length", cause })?;
-            with alloc = alloc {
+            {
                 patch_bytes.extend_from_slice(new_code);
                 let pad_bytes = write_len.saturating_sub(p.len);
                 for _ in 0..(pad_bytes / 4) {
@@ -6360,7 +6360,7 @@ impl<'a> DeltaPlan<'a> {
         resolve_tls_index: impl Fn(Symbol) -> Option<u64>,
         alloc: Alloc<'a>,
     ) -> Result<DeltaPlan<'a>, PatchSkipReason> {
-        let patches = with alloc = alloc { CapVec::<PatchedSlot>::with_capacity(changed.len()) };
+        let patches = { CapVec::<PatchedSlot>::with_capacity(changed.len()) };
         let mut patches = LinearGuard::new(patches, move |values| values.drop_with(alloc));
         let mut patch_bytes = LinearGuard::new(CapVec::<u8>::new(), move |values| values.drop_with(alloc));
 
@@ -6394,7 +6394,7 @@ impl<'a> DeltaPlan<'a> {
             }
             let write_usize = usize::try_from(write_len)
                 .map_err(|cause| PatchSkipReason::Integer { what: "slot write length", cause })?;
-            let relocated = with alloc = alloc { CapVec::from_elem(0u8, write_usize) };
+            let relocated = { CapVec::from_elem(0u8, write_usize) };
             let mut relocated = LinearGuard::new(relocated, move |values| values.drop_with(alloc));
             let code_digest = relocate_a64_record_in_slot(
                 m.symbol,
@@ -6415,7 +6415,7 @@ impl<'a> DeltaPlan<'a> {
                 .map_err(|cause| PatchSkipReason::Integer { what: "patch byte offset", cause })?;
             let bytes_len = u32::try_from(relocated.len())
                 .map_err(|cause| PatchSkipReason::Integer { what: "patch byte length", cause })?;
-            with alloc = alloc {
+            {
                 patch_bytes.extend_from_slice(relocated.as_slice());
                 patches.push(PatchedSlot {
                     symbol: m.symbol,
@@ -6843,7 +6843,7 @@ mod bolt_tests {
     ) -> TestResult<(&'static str, RecordBytes<'a>)> {
         let mut r = Emitted::new_in(alloc);
         let push_inst = |record: &mut Emitted<'_>, inst: u32| {
-            with alloc = alloc { record.code.extend_from_slice(&inst.to_le_bytes()); }
+            { record.code.extend_from_slice(&inst.to_le_bytes()); }
         };
         push_inst(&mut r, STP_FP_LR);
         push_inst(&mut r, MOV_FP_SP);
@@ -7030,7 +7030,7 @@ mod bolt_tests {
     #[test]
     fn flat_pic_honors_a_complete_order_even_when_the_callee_is_first() -> TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        let graph = with alloc = alloc { synth_20_graph() }?;
+        let graph = { synth_20_graph() }?;
         let members = members_of(&graph, &core::array::from_fn(|i| i))?;
         let hot: [Symbol; 20] = core::array::from_fn(|i| members[19 - i].symbol);
         let profile = Profile { digest: [0; 32], hot: &hot };
@@ -7042,7 +7042,7 @@ mod bolt_tests {
         // Flat-PIC uses a 4 KiB page on both architectures. Pass the explicit
         // AArch64 selection just as export_flat_pic does.
         let mut times = crate::par::ExportLinkTimes::default();
-        let laid = with alloc = alloc {
+        let laid = {
             super::lay_out_with_tls_par(
                 &members, &[], sym("entry"), Some(profile), plan, 0, None,
                 super::InitPlan::default(), false, &super::SequentialExportRunner, &mut times,
@@ -7053,20 +7053,20 @@ mod bolt_tests {
             assert_eq!(placed.symbol, symbol);
         }
         assert_eq!(laid.entry, laid.placed[19].at);
-        with alloc = alloc { laid.free(); }
+        { laid.free(); }
         Ok(())
     }
 
     #[test]
     fn exttsp_preserves_entry_member_indices_and_relaxed_calls() -> TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        let graph = with alloc = alloc { synth_20_graph() }?;
+        let graph = { synth_20_graph() }?;
         let members = members_of(&graph, &core::array::from_fn(|i| 19 - i))?;
         let hot = [sym("hot_loop"), sym("hot_a"), sym("hot_loop"), sym("missing")];
         let profile = Profile { digest: [0x37; 32], hot: &hot };
         for plan in [macho::plan(), elf::plan()] {
-            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { with alloc = alloc { v.free(); } });
-            let again = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { with alloc = alloc { v.free(); } });
+            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { { v.free(); } });
+            let again = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { { v.free(); } });
             assert_eq!(laid.placed.as_slice(), again.placed.as_slice());
             assert_eq!(laid.text.as_slice(), again.text.as_slice());
             assert_eq!(laid.placed.len(), members.len());
@@ -7113,7 +7113,7 @@ mod bolt_tests {
     #[test]
     fn bolt_order_is_deterministic_across_input_permutations() -> TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        let graph = with alloc = alloc { synth_20_graph() }?;
+        let graph = { synth_20_graph() }?;
         let id_perm: [usize; 20] = core::array::from_fn(|i| i);
         let rev_perm: [usize; 20] = core::array::from_fn(|i| 19 - i);
         let rot_perm: [usize; 20] = core::array::from_fn(|i| (i * 7 + 3) % 20);
@@ -7124,9 +7124,9 @@ mod bolt_tests {
             let m0 = members_of(&graph, &id_perm)?;
             let m1 = members_of(&graph, &rev_perm)?;
             let m2 = members_of(&graph, &rot_perm)?;
-            let l0 = LinearGuard::new(lay_out(&m0, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { with alloc = alloc { v.free(); } });
-            let l1 = LinearGuard::new(lay_out(&m1, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { with alloc = alloc { v.free(); } });
-            let l2 = LinearGuard::new(lay_out(&m2, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { with alloc = alloc { v.free(); } });
+            let l0 = LinearGuard::new(lay_out(&m0, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { { v.free(); } });
+            let l1 = LinearGuard::new(lay_out(&m1, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { { v.free(); } });
+            let l2 = LinearGuard::new(lay_out(&m2, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { { v.free(); } });
             assert_eq!(l0.placed.as_slice(), l1.placed.as_slice(), "reversed input permutation must yield identical placement");
             assert_eq!(l0.placed.as_slice(), l2.placed.as_slice(), "rotated input permutation must yield identical placement");
             assert_eq!(l0.text.as_slice(), l1.text.as_slice(), "reversed input permutation must yield identical text bytes");
@@ -7140,7 +7140,7 @@ mod bolt_tests {
     #[test]
     fn bolt_packs_hot_call_graph_into_fewer_16kb_pages_and_sinks_cold_tail() -> TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        let graph = with alloc = alloc { synth_20_graph() }?;
+        let graph = { synth_20_graph() }?;
         let perm: [usize; 20] = core::array::from_fn(|i| i);
         let members = members_of(&graph, &perm)?;
         let plan = macho::plan();
@@ -7162,14 +7162,14 @@ mod bolt_tests {
             sym("cold_vtable_3"),
         ];
 
-        let baseline_pages = with alloc = alloc { naive_dfs_pages(&members, sym("entry"), &hot_syms, plan.text_at) }?;
+        let baseline_pages = { naive_dfs_pages(&members, sym("entry"), &hot_syms, plan.text_at) }?;
         assert!(baseline_pages >= 3, "naive DFS scatters hot call graph across >= 3 16KB pages (got {baseline_pages})");
 
         let profile = Profile { digest: [0x99; 32], hot: &hot_syms };
         for prof in [None, Some(profile)] {
-            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { with alloc = alloc { v.free(); } });
+            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { { v.free(); } });
             assert_eq!(laid.placed.len(), 20);
-            let packed_pages = with alloc = alloc { hot_pages_of(&laid.placed, &hot_syms) };
+            let packed_pages = { hot_pages_of(&laid.placed, &hot_syms) };
             assert_eq!(packed_pages, 1, "BOLT 16KB packing must fit all 6 hot functions onto 1 single 16KB page");
             assert!(
                 packed_pages < baseline_pages,
@@ -7202,7 +7202,7 @@ mod bolt_tests {
     #[test]
     fn bolt_layout_is_byte_identical_across_serial_and_parallel_runners() -> TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        let graph = with alloc = alloc { synth_20_graph() }?;
+        let graph = { synth_20_graph() }?;
         let perm: [usize; 20] = core::array::from_fn(|i| i);
         let members = members_of(&graph, &perm)?;
 
@@ -7211,10 +7211,10 @@ mod bolt_tests {
 
         for plan in [macho::plan(), elf::plan()] {
             for prof in [None, Some(profile)] {
-                let laid_seq = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { with alloc = alloc { v.free(); } });
+                let laid_seq = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { { v.free(); } });
                 let mut times = crate::par::ExportLinkTimes::default();
                 let runner = crate::tests::ThreadExportRunner::new_forced(4);
-                let laid_par = with alloc = alloc {
+                let laid_par = {
                     super::lay_out_with_tls_par(
                         &members,
                         &[],
@@ -7238,7 +7238,7 @@ mod bolt_tests {
                 assert_eq!(laid_seq.const_at, laid_par.const_at);
                 assert_eq!(laid_seq.data_at, laid_par.data_at);
                 assert_eq!(laid_seq.end, laid_par.end);
-                with alloc = alloc {
+                {
                     laid_par.free();
                 }
             }

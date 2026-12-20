@@ -3410,7 +3410,7 @@ mod tests {
     fn reject_malformed_strings_constants_and_memory_operands() -> Result<(), LowerGpuError> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut words = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
             words.extend_from_slice(&[SPIRV_MAGIC, SPIRV_VERSION_1_6, 0, 9, 0]);
             emit_inst_str(&mut words, OP_EXTENSION, &[], "abcé", &[])?;
@@ -3471,7 +3471,7 @@ mod tests {
     fn reject_truncated_integer_type_and_label_initializer() -> Result<(), LowerGpuError> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut words = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
             words.extend_from_slice(&[SPIRV_MAGIC, SPIRV_VERSION_1_6, 0, 8, 0]);
             emit_inst(&mut words, OP_TYPE_INT, &[1, 32])?;
@@ -3503,7 +3503,7 @@ mod tests {
         use crate::lower_gpu::{emit_msl, emit_wgsl};
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             for src in [ScalarTy::F32, ScalarTy::F64] {
                 for dst in [ScalarTy::I32, ScalarTy::U32, ScalarTy::I64, ScalarTy::U64] {
                     let mut m_guard = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
@@ -3565,7 +3565,7 @@ mod tests {
     fn float_extrema_distinguish_binary_and_reduction_nan_rules() -> Result<(), &'static str> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             for (op, reduce_op, ext, cmp) in [
                 (BinaryOp::Min, MonoidOp::Min, 79, OP_F_ORD_LESS_THAN),
                 (BinaryOp::Max, MonoidOp::Max, 80, OP_F_ORD_GREATER_THAN),
@@ -3649,7 +3649,7 @@ mod tests {
     fn reject_glsl_transcendentals_without_double_precision_overloads() -> Result<(), &'static str> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             for i in 0..5 {
                 let mut m_guard = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
                 let m = &mut *m_guard;
@@ -3686,7 +3686,7 @@ mod tests {
     fn wide_switch_preserves_selector_and_case_bits() -> Result<(), &'static str> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             for (src, dst, extension) in [
                 (AirGpuTy::I32, ScalarTy::U64, OP_S_CONVERT),
                 (AirGpuTy::U32, ScalarTy::I64, OP_U_CONVERT),
@@ -3784,7 +3784,7 @@ mod tests {
     fn barrier_fences_both_memory_classes_and_ignores_unrelated_interfaces() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut m = AirGpuModule::new();
             let uniform = Uniformity::Uniform;
             let root = m.create_region(

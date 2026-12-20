@@ -186,7 +186,7 @@ impl<'a> RepoConfig<'a> {
             return None;
         }
         let short_branch = merge.strip_prefix("refs/heads/").unwrap_or(merge);
-        with alloc = alloc {
+        {
             let ref_path = if remote != "." && merge.starts_with("refs/heads/") {
                 let mut s = guard(String::from_str("refs/remotes/"), alloc);
                 s.0.push_str(remote);
@@ -221,7 +221,7 @@ fn config_string<'a>(value: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
 
 /// Parse `.git/config` in a single pass, extracting `[core]` settings and `[branch "<branch>"]`.
 pub fn parse_config<'a>(bytes: &[u8], branch: Option<&str>, alloc: Alloc<'a>) -> RepoConfig<'a> {
-    with alloc = alloc {
+    {
         parse_config_inner(bytes, branch)
     }
 }

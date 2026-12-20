@@ -68,7 +68,7 @@ impl<A: Allocator + Clone> Plain<A> {
         self.reset_commit();
         self.direct_extent = Some((key, loc));
         let owner = blaze_own::Erased::new(&self.alloc);
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             if self.cfg.reads.contains(&seg.namespace) {
                 self.committed_in_commit.push((seg.namespace, key.0));
             }

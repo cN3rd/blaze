@@ -127,7 +127,7 @@ pub(crate) fn bytes<'a>(
         (false, text)
     };
     let mut out = scratch_vec::<u8>(alloc);
-    with alloc = alloc {
+    {
         if let Some(raw) = rest.strip_prefix('r') {
             let hashes = raw.bytes().take_while(|&b| b == b'#').count();
             let body = raw.get(hashes..raw.len().saturating_sub(hashes)).ok_or(LitError::NotThatKind)?;

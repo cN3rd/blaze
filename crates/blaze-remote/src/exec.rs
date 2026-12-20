@@ -163,7 +163,7 @@ impl PartialEq for Batch<'_> {
 impl Eq for Batch<'_> {}
 
 fn buffer<'a, T>(len: usize, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a>, AllocFailure> {
-    let items = with alloc = alloc { cap::Vec::try_with_capacity(len)? };
+    let items = { cap::Vec::try_with_capacity(len)? };
     Ok(LinearGuard::new(items, move |v: cap::Vec<T>| v.drop_with(alloc)))
 }
 
@@ -194,7 +194,7 @@ impl<'a> Batch<'a> {
             if len > BATCH_MOST {
                 return Err(ExecRefused::BatchTooLarge);
             }
-            with alloc = alloc {
+            {
                 batch.actions.try_push(action).map_err(|err| ExecRefused::Allocate(err.why))?;
             }
         }
@@ -216,7 +216,7 @@ impl<'a> Batch<'a> {
     pub fn encode<'o>(&self, alloc: Alloc<'o>) -> Result<LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'o>, AllocFailure> {
         let len = 56 + self.actions.iter().map(Sent::wire_len).sum::<u64>();
         let mut out = buffer(usize::try_from(len).unwrap_or(usize::MAX), alloc)?;
-        with alloc = alloc {
+        {
             out.try_extend_from_slice(b"BLRA")?;
             out.try_extend_from_slice(&1u32.to_le_bytes())?;
             out.try_extend_from_slice(&self.namespace.0.to_le_bytes())?;
@@ -264,7 +264,7 @@ impl<'a> Batch<'a> {
                 at += 36;
             }
             let inputs = Bounded::within_limit(inputs).ok_or(ExecRefused::TooManyInputs)?;
-            with alloc = alloc {
+            {
                 actions.try_push(Sent { made, inputs }).map_err(|err| ExecRefused::Allocate(err.why))?;
             }
         }
@@ -313,7 +313,7 @@ impl<'a> Outcome<'a> {
         };
         let len = 72 + segments.len() * ROW + self.logs.len() + usize::from(status == 1) * 36;
         let mut out = buffer(len, alloc)?;
-        with alloc = alloc {
+        {
             out.try_extend_from_slice(b"BLRO")?;
             out.try_extend_from_slice(&1u32.to_le_bytes())?;
             out.try_extend_from_slice(&self.action.0)?;
@@ -456,7 +456,7 @@ pub fn run<'a>(
     let mut made = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<(RecordRef, cap::Vec<u8>)>| {
         v.drop_with_fn(alloc, |(_, bytes)| bytes.drop_with(alloc));
     });
-    with alloc = alloc {
+    {
         made.try_reserve_exact(batch.actions.len()).map_err(RunError::Allocate)?;
     }
     let mut outcomes = buffer(batch.actions.len(), alloc).map_err(RunError::Allocate)?;
@@ -468,7 +468,7 @@ pub fn run<'a>(
             Ok(()) => {
                 remaining = remaining.checked_sub(crate::wide(bytes.len()))
                     .ok_or(RunError::Store(StoreError::Other { what: "action outputs exceed one store segment" }))?;
-                with alloc = alloc {
+                {
                     if let Err(err) = made.try_push((sent.made, LinearGuard::dismiss(bytes))) {
                         err.value.1.drop_with(alloc);
                         return Err(RunError::Allocate(err.why));
@@ -479,7 +479,7 @@ pub fn run<'a>(
             Err(TaskError::Denied(not)) => Status::NotAnInput(not),
             Err(TaskError::Allocate(cause)) => return Err(RunError::Allocate(cause)),
         };
-        with alloc = alloc {
+        {
             outcomes.try_push(Outcome { action: sent.made.key, status, logs: Bounded::empty(alloc), usage: Usage::default() })
                 .map_err(|err| RunError::Allocate(err.why))?;
         }
@@ -487,7 +487,7 @@ pub fn run<'a>(
     // The store's writer still owns its std vector. Copy only the sealed payload.
     let sealed = crate::segment::make(batch.namespace, made.as_slice(), alloc).map_err(RunError::Store)?;
     let mut bytes = buffer(sealed.len(), alloc).map_err(RunError::Allocate)?;
-    with alloc = alloc {
+    {
         bytes.try_extend_from_slice(&sealed).map_err(RunError::Allocate)?;
     }
     Ok((bytes, outcomes))

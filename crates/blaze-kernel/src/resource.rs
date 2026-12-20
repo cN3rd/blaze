@@ -570,7 +570,7 @@ impl<'a> DropWith<Alloc<'a>> for ResourceSolver {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 

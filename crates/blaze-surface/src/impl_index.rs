@@ -633,7 +633,7 @@ fn build_impl_index_with_reuse_inner<'a, 'b, C: BucketClaim<'b>>(
     if dirty_rows.len() > MAX_ROWS {
         return Err(ImplIndexError::TooManyRows { krate, count: dirty_rows.len() });
     }
-    with alloc = alloc {
+    {
         build_impl_records(krate, dirty_rows, reused, dirty_buckets, skip_dirty)
     }
 }
@@ -1550,7 +1550,7 @@ mod reuse_tests {
 
     fn reuse_matches_full(tape: &Tape, plant: DeltaPlant) -> Result<(), Broke> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             check_reuse(tape, plant)
         }
     }

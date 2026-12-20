@@ -116,7 +116,7 @@ fn verify_wrapper<'a>(grants: impl Iterator<Item = &'a str>, main: bool) {
 #[test]
 fn native_main_and_discovered_tests_pass_grants_in_order() {
     let alloc = blaze_own::testing::heap().alloc();
-    let file = with alloc = alloc {
+    let file = {
         let zir = lower_file(APP.as_bytes(), BLAZE.rust(), BLAZE.default_extensions());
         Covariant::new(must_ok(zir, "lower entries"), alloc)
     };
@@ -166,7 +166,7 @@ fn bare_test_grant_survives_outline_recovery() {
     // The parser requires a type outside parentheses. The recovering ZIR
     // outline still needs to expose the binding before a type is written.
     let alloc = blaze_own::testing::heap().alloc();
-    let file = with alloc = alloc {
+    let file = {
         let source = b"#[blaze::test] fn f() using alloc {}";
         let zir = lower_file(source, BLAZE.rust(), BLAZE.default_extensions());
         Covariant::new(must_ok(zir, "outline bare test grant"), alloc)

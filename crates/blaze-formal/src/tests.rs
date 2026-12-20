@@ -415,7 +415,7 @@ fn octagon_transfers_widening_thresholds_and_narrowing_loop() {
 fn sct_closure_requires_full_frontier_and_dense_work_budget() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let weak = CallArc {
             src_param: ParamIdx(0),
             dst_param: ParamIdx(0),
@@ -462,7 +462,7 @@ fn sct_ackermann_mutual_recursion_swap_and_non_terminating_refusals() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
 
         // (a) Ackermann `ack(m, n)`:
         //   call 1: ack(m - 1, 1)         => m' < m
@@ -597,7 +597,7 @@ fn sct_ackermann_mutual_recursion_swap_and_non_terminating_refusals() {
 fn tv_ub_requires_the_entire_path_and_preserves_guard_implication() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         // Both return zero. Only the target executes assume(0) on !a && b.
         let ops = [IrOp::Param(0), IrOp::Param(1), IrOp::Const(0), IrOp::AssumeNonZero(ValId(2))];
         let branch = |v: u16, t: u16| Terminator::Branch {
@@ -633,7 +633,7 @@ fn tv_ub_requires_the_entire_path_and_preserves_guard_implication() {
 fn tv_rejects_redefinition_bad_dead_edges_and_exhausted_walks() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let ops = [IrOp::Const(0)];
         let ret = IrBlock { inst_start: 0, inst_len: 1, term: Terminator::Return(ValId(0)) };
         let duplicate = [IrBlock { term: Terminator::Jump(BlockId(1)), ..ret }, ret];
@@ -695,7 +695,7 @@ fn tv_validates_sound_optimizations_and_catches_buggy_rewrites() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
 
         // (a) Strength reduction + algebraic identity + GVN + DCE:
         //   before: t0 = param(0); t1 = t0 + 1; t2 = t0 + 2; dead = t0 * 99; ret (t1 + t2)
@@ -875,7 +875,7 @@ fn cegar_refines_spurious_trace_to_safety_and_finds_genuine_counterexample() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
         let x = VarId(0);
         let y = VarId(1);
 
@@ -976,7 +976,7 @@ fn cegar_binds_transitions_and_validates_unreachable_operands() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
         let x = VarId(0);
         let init = [OctConstraint::EqConst { var: x, value: 0 }];
         let bad = [OctConstraint::Lower { var: x, bound: 2 }];
@@ -1308,7 +1308,7 @@ fn stutter_catchup_must_preserve_choices_and_report_a_failing_edge() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
         let a = StateId(0);
         let b = StateId(1);
         let c = StateId(2);
@@ -1351,7 +1351,7 @@ fn stutter_rejects_unmatched_cycles_and_exhausted_products() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
         let cycle = Lts {
             state_count: 2,
             initial: &[StateId(0)],
@@ -1382,7 +1382,7 @@ fn stutter_vectorized_refines_scalar_and_refuses_livelock_or_wrong_result() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let handle = erased.handle();
-    with alloc = handle {
+    { let alloc = handle;
         let running = ObsLabel(0);
         let done_100 = ObsLabel(100);
         let done_99 = ObsLabel(99);
@@ -1705,7 +1705,7 @@ fn run_sct_soundness_oracle(
             max_closure_graphs: DEFAULT_MAX_CLOSURE_GRAPHS,
         };
 
-        let result = with alloc = erased.handle() { verify_termination_planted(&prog, plant) };
+        let result = { let alloc = erased.handle(); verify_termination_planted(&prog, plant) };
         if result.is_ok() {
             // Concrete termination oracle: simulate worst-case non-negative integer execution
             // starting from small non-negative inputs `(p0, p1)` taking matching outgoing calls!
@@ -1810,12 +1810,12 @@ fn run_all_controls_oracle(
         let before = FuncIr { param_count: 2, insts: &wrap_insts, blocks: &blk, entry: BlockId(0) };
         let after = FuncIr { param_count: 2, insts: &nsw_insts, blocks: &blk, entry: BlockId(0) };
         let erased = Erased::new(&counting);
-        let result = with alloc = erased.handle() { validate_transform_planted(&before, &after, plant) };
+        let result = { let alloc = erased.handle(); validate_transform_planted(&before, &after, plant) };
         if result.is_ok() {
             // Confirm concrete UB introduction witness!
             let k = tape.int_in(1i64..=10, "overflow_delta");
-            let s_out = with alloc = erased.handle() { eval_ir(&before, &[i64::MAX, k]) };
-            let t_out = with alloc = erased.handle() { eval_ir(&after, &[i64::MAX, k]) };
+            let s_out = { let alloc = erased.handle(); eval_ir(&before, &[i64::MAX, k]) };
+            let t_out = { let alloc = erased.handle(); eval_ir(&after, &[i64::MAX, k]) };
             if matches!(s_out, EvalOutcome::Value(_)) && t_out == EvalOutcome::Ub {
                 return Err(Broken::Oracle(Shown(FormalBroken::TvAcceptedUbIntroduction)));
             }

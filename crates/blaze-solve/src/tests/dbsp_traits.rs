@@ -326,7 +326,7 @@ fn zset_algebra_identities_and_bilinear_join() {
             db_raw.push((kb, t.below(7, "dwb").truncate_to::<i32>() - 3));
         }
 
-        with alloc = alloc {
+        {
             let a = guard(ZSet::from_entries(a_raw).map_err(harness)?, alloc);
             let da = guard(ZSet::from_entries(da_raw).map_err(harness)?, alloc);
             let b = guard(ZSet::from_entries(b_raw).map_err(harness)?, alloc);
@@ -392,7 +392,7 @@ fn zset_algebra_identities_and_bilinear_join() {
 #[test]
 fn zset_overflow_and_wide_cancellation() -> Result<(), TraitDbspError> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut z = guard(ZSet::singleton(1u32, i32::MAX), alloc);
         let one = guard(ZSet::singleton(1u32, 1), alloc);
         let value = i128::from(i32::MAX) + 1;
@@ -435,7 +435,7 @@ fn zset_overflow_and_wide_cancellation() -> Result<(), TraitDbspError> {
 #[test]
 fn rule23_single_impl_edit_is_o_delta_across_1000_goals() -> Result<(), TraitDbspError> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut solver = guard(IncrementalTraitSolver::new(), alloc);
         let display_trait = tr(0);
         let foo_head = adt_head(0);
@@ -548,7 +548,7 @@ fn check_conflicts<const N: usize>(
 #[test]
 fn auto_metadata_reclassifies_scoped_impls_on_root_and_descendants() -> Result<(), TraitDbspError> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut solver = guard(IncrementalTraitSolver::new(), alloc);
         let root = ImplEntry::new(
             imp(1), tr(1), adt_head(1), ImplPolarity::Positive, ImplFlags(ImplFlags::SCOPED), 1,
@@ -572,7 +572,7 @@ fn auto_metadata_reclassifies_scoped_impls_on_root_and_descendants() -> Result<(
 #[test]
 fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspError> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut solver = guard(IncrementalTraitSolver::new(), alloc);
         let behavioral = tr(1);
         let coherent_tr = tr(2);
@@ -705,7 +705,7 @@ fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspErr
 #[test]
 fn weighted_multiplicity_and_atomic_rejection() -> Result<(), TraitDbspError> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut solver = guard(IncrementalTraitSolver::new(), alloc);
         let foo = adt_head(10);
         let g = GoalKey::new(0, tr(0), foo);
@@ -877,7 +877,7 @@ fn verify_parity(
         })?;
     }
 
-    let got_zset = with alloc = alloc {
+    let got_zset = {
         guard(solver.impl_zset().map_err(harness)?, alloc)
     };
     let want_entries: Vec<_> = reference.impl_weights.iter().map(|(&k, &w)| (k, w)).collect();
@@ -886,7 +886,7 @@ fn verify_parity(
         || format!("step {step}: impl Z-set diverged from reference"),
     )?;
 
-    let got_supers = with alloc = alloc {
+    let got_supers = {
         guard(solver.supertrait_zset().map_err(harness)?, alloc)
     };
     let want_supers: Vec<_> = reference.super_weights.iter().map(|(&k, &w)| (k, w)).collect();
@@ -899,7 +899,7 @@ fn verify_parity(
 
 fn run_dst(tape: &Tape, plant: TraitDbspPlant) -> Result<(), Broke> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut solver = guard(IncrementalTraitSolver::new(), alloc);
         let mut reference = ReferenceWorld::default();
 

@@ -79,7 +79,7 @@ impl Drop for RemoteContext<'_> {
 
 impl<'a> RemoteContext<'a> {
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> RemoteContext<'b> {
-        with alloc = alloc {
+        {
             RemoteContext {
                 provider: self.provider,
                 query: String::from_str(&self.query),
@@ -130,7 +130,7 @@ impl Drop for RemoteEndpoint<'_> {
 
 impl<'a> RemoteEndpoint<'a> {
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> RemoteEndpoint<'b> {
-        with alloc = alloc {
+        {
             RemoteEndpoint {
                 url: String::from_str(&self.url),
                 gh_api_path: self.gh_api_path.as_deref().map(|s| String::from_str(s)),
@@ -210,7 +210,7 @@ impl<'a> RemoteCandidate<'a> {
     }
 
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> RemoteCandidate<'b> {
-        with alloc = alloc {
+        {
             RemoteCandidate {
                 label: String::from_str(&self.label),
                 insert: String::from_str(&self.insert),
@@ -242,7 +242,7 @@ pub fn detect_remote_context<'a>(
 ) -> Option<RemoteContext<'a>> {
     let mut tokens = LinearGuard::new(Vec::<Token<'_>>::new(), |tokens| tokens.drop_with(alloc));
     let trailing_ws = scan_command_words(line_before_cursor, |start, raw| {
-        with alloc = alloc { tokens.push(Token { raw, start }) }
+        { tokens.push(Token { raw, start }) }
     })?;
 
     let (active_text, replace_start) = if trailing_ws {
@@ -270,7 +270,7 @@ pub fn detect_remote_context<'a>(
         "yarn" => (detect_js_pkg(rest, active_text, true)?, active_text, replace_start),
         "brew" => (detect_brew(rest)?, active_text, replace_start),
         "blaze" => {
-            let (provider, query, offset) = with alloc = alloc {
+            let (provider, query, offset) = {
                 detect_blaze(command, active_text)?
             };
             (provider, query, replace_start.checked_add(offset)?)
@@ -280,7 +280,7 @@ pub fn detect_remote_context<'a>(
 
     Some(RemoteContext {
         provider,
-        query: with alloc = alloc { String::from_str(query_text) },
+        query: { String::from_str(query_text) },
         alloc,
         replace_start: final_replace_start,
         hint: provider.hint(),
@@ -767,7 +767,7 @@ pub fn build_endpoint<'a>(
     query: &str,
     alloc: Alloc<'a>,
 ) -> Option<RemoteEndpoint<'a>> {
-    with alloc = alloc { endpoint(provider, query.trim()) }
+    { endpoint(provider, query.trim()) }
 }
 
 fn endpoint<'a>(provider: RemoteProvider, q: &str, alloc: Alloc<'a>) -> Option<RemoteEndpoint<'a>> {
@@ -880,7 +880,7 @@ pub fn parse_response<'a>(
 ) -> Result<Vec<RemoteCandidate<'a>>, RemoteParseError> {
     let mut out = Vec::new();
     let mut scanner = JsonScanner::new(body);
-    let parsed = with alloc = alloc {
+    let parsed = {
         let mut emit = |row| out.push(row);
         match provider {
             RemoteProvider::GitHubRepo { insert_git_url } => {

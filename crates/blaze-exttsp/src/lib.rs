@@ -615,7 +615,7 @@ mod tests {
     #[test]
     fn score_uses_caller_end_and_callee_entry_in_both_directions() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             // Physical ranges are 2: 0..32, 0: 32..32, 3: 32..96, 1: 96..112.
             let sizes = [0, 16, 32, 64];
             let order = [2, 0, 3, 1];
@@ -635,7 +635,7 @@ mod tests {
     #[test]
     fn scoring_rejects_invalid_orders_and_preserves_wide_offsets() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let sizes = [u32::MAX, 1, 64, 64];
             let calls = [edge(2, 3, 7)];
             assert_eq!(exttsp_score(&sizes, &[0, 1, 2, 3], &calls), exttsp_edge_score(0, true, 7));
@@ -651,7 +651,7 @@ mod tests {
     #[test]
     fn only_in_range_profile_counts_override_static_calls() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let single = order_functions(&[0], &[u64::MAX], &[]);
             assert_eq!(single.as_slice(), &[0]);
             single.free();
@@ -668,7 +668,7 @@ mod tests {
     #[test]
     fn identity_dense_disconnected_and_extreme_inputs() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let invalid = [edge(0, 0, 7), edge(0, 1, 0), edge(99, 2, 3), edge(1, u32::MAX, 1)];
             for n in 0..=5 {
                 let order = order_functions(&[0; 5][..n], &[], &invalid);
@@ -699,7 +699,7 @@ mod tests {
     #[test]
     fn static_and_profiled_paths_improve_score_and_pack_hot_code() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             // A parser loop and a second independent call path interleaved
             // with large, cold bodies. Only the profile marks node 7 cold
             // when the rare error path is present.
@@ -727,7 +727,7 @@ mod tests {
     #[test]
     fn duplicate_counts_and_ties_are_independent_of_input_order() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let sizes = [64; 6];
             let mut raw = [
                 edge(2, 3, 4), edge(0, 2, 2), edge(0, 1, 5), edge(0, 2, 3),
@@ -755,7 +755,7 @@ mod tests {
     #[test]
     fn distinct_maximum_calls_keep_the_hub_denser_than_its_leaves() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             // Oversized singletons isolate density ordering from merging.
             let calls = [edge(0, 2, u64::MAX), edge(0, 2, 1), edge(2, 1, u64::MAX)];
             let order = order_functions(&[u32::MAX; 4], &[], &calls);
@@ -780,7 +780,7 @@ mod tests {
     #[test]
     fn empty_singleton_and_zero_byte_cycle_ignore_invalid_calls() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let calls = [
                 edge(0, 1, u64::MAX), edge(1, 2, u64::MAX), edge(2, 0, u64::MAX),
                 edge(0, 0, u64::MAX), edge(u32::MAX, 0, 1), edge(2, 3, 0),
@@ -804,7 +804,7 @@ mod tests {
     fn cap_reverse_and_split_account_for_lost_adjacency() -> Result<(), core::num::TryFromIntError> {
         let half = u32::try_from(MAX_CHAIN_BYTES / 2)?;
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             // A colder caller moves first only if the target page can fit both.
             for (page, size, expected) in [
                 (0, 2048, [1, 0]),

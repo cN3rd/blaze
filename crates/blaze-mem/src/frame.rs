@@ -3218,7 +3218,7 @@ mod tests {
 
         let frame = ok(Frame::new(Tag::Other));
         let arena = frame.arena();
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             let mut v = cap::Vec::<u64>::new();
             let pushed = v.try_extend_from_iter(0..64);
             let ordered = v.iter().copied().eq(0..64);
@@ -3235,7 +3235,7 @@ mod tests {
 
         let shared = ok(crate::SharedBump::new(1 << 20, Tag::Other));
         let shared_arena = shared.arena();
-        with alloc = shared_arena.alloc() {
+        { let alloc = shared_arena.alloc();
             let mut s = cap::String::new();
             let appended = s.try_push_str("shared");
             let matches = s.as_str() == "shared";
@@ -3301,7 +3301,7 @@ mod tests {
         use blaze_own::{DropWith, cap};
 
         let arena = frame.arena();
-        with alloc = arena.alloc() {
+        { let alloc = arena.alloc();
             let mut a = cap::Vec::<u64>::new();
             let mut b = cap::Vec::<u64>::new();
             for i in 0..40_000u64 {

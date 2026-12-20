@@ -76,7 +76,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, at: usize) -> 
         return Ok(());
     }
 
-    with alloc = sink.alloc {
+    { let alloc = sink.alloc;
         let mut scan = Scan {
             loops: Vec::new(), blocks: Vec::new(), headers: Map::new(), labels: Map::new(), breaks: Vec::new(),
         };

@@ -96,7 +96,7 @@ pub struct View {
 
 impl View {
     fn from_entries(entries: &[(usize, u64)]) -> Self {
-        let entries = with alloc = WORLD_ALLOC.handle() { Vec::from_slice(entries) };
+        let entries = { let alloc = WORLD_ALLOC.handle(); Vec::from_slice(entries) };
         Self { entries }
     }
 
@@ -107,7 +107,7 @@ impl View {
 
 impl Drop for View {
     fn drop(&mut self) {
-        with alloc = WORLD_ALLOC.handle() { self.entries.clear_and_free() }
+        { let alloc = WORLD_ALLOC.handle(); self.entries.clear_and_free() }
     }
 }
 
@@ -170,7 +170,7 @@ pub fn get_at<'a, K: PartialEq, V>(list: &'a [(K, V)], key: &K) -> Option<&'a V>
 fn put_at<K: PartialEq, V>(list: &mut Vec<(K, V)>, key: K, value: V) {
     match list.iter_mut().find(|(k, _)| *k == key) {
         Some(entry) => entry.1 = value,
-        None => with alloc = WORLD_ALLOC.handle() { list.push((key, value)) },
+        None => { let alloc = WORLD_ALLOC.handle(); list.push((key, value)) },
     }
 }
 
@@ -219,7 +219,7 @@ pub fn unglued(msgs: &[Msg], place: usize) -> usize {
 /// `msgs` with `m` put at place `n` (at the end where `n` is past it). Answers where it went.
 fn insert_at(msgs: &mut Vec<Msg>, n: usize, m: Msg) -> usize {
     let at = n.min(msgs.len());
-    with alloc = WORLD_ALLOC.handle() { msgs.insert_shift(at, m) };
+    { let alloc = WORLD_ALLOC.handle(); msgs.insert_shift(at, m) };
     at
 }
 
@@ -275,7 +275,7 @@ impl Drop for World {
         // Each message owns its view. Free both levels of the cell table, letting
         // each message and each thread entry drop its own view.
         replace_linear(&mut self.cells, Vec::new()).drop_with_alloc_elems(WORLD_ALLOC.handle());
-        with alloc = WORLD_ALLOC.handle() {
+        { let alloc = WORLD_ALLOC.handle();
             self.views.clear_and_free();
             self.loaded.clear_and_free();
             self.asleep.clear_and_free();
@@ -321,7 +321,7 @@ impl World {
             join_view(&self.cells, &mut all, &view.entries);
         }
         self.views.clear();
-        with alloc = WORLD_ALLOC.handle() { self.views.push((0, all)) };
+        { let alloc = WORLD_ALLOC.handle(); self.views.push((0, all)) };
         self.loaded.clear();
     }
 
@@ -351,7 +351,7 @@ impl World {
         }
         put_at(&mut self.views, who, view);
         if !acquires(order) && who != 0 && !self.loaded.contains(&(who, cell)) {
-            with alloc = WORLD_ALLOC.handle() { self.loaded.insert_shift(0, (who, cell)) };
+            { let alloc = WORLD_ALLOC.handle(); self.loaded.insert_shift(0, (who, cell)) };
         }
         Ok(())
     }
@@ -448,7 +448,7 @@ impl World {
         let id = self.next;
         self.push_first(cell, id, value);
         if get_at(&self.views, &0).is_none() {
-            with alloc = WORLD_ALLOC.handle() { self.views.push((0, View::from_entries(&[]))) };
+            { let alloc = WORLD_ALLOC.handle(); self.views.push((0, View::from_entries(&[]))) };
         }
         for (_, view) in self.views.iter_mut() {
             view.put(cell, id);
@@ -460,7 +460,7 @@ impl World {
     /// A cell's first message: `id`, holding `value`, whose view names itself.
     fn push_first(&mut self, cell: usize, id: u64, value: u64) {
         let view = View::from_entries(&[(cell, id)]);
-        with alloc = WORLD_ALLOC.handle() {
+        { let alloc = WORLD_ALLOC.handle();
             self.cells.reserve(1);
             let mut msgs = Vec::with_capacity(1);
             msgs.push(Msg { id, value, view, glued: false });
@@ -562,7 +562,7 @@ impl World {
         if self.sees(who, cell, place)? != expected {
             return Ok(Waited::Returned(Woke::Changed));
         }
-        with alloc = WORLD_ALLOC.handle() { self.asleep.insert_shift(0, (who, cell)) };
+        { let alloc = WORLD_ALLOC.handle(); self.asleep.insert_shift(0, (who, cell)) };
         Ok(Waited::Asleep)
     }
 
@@ -583,7 +583,7 @@ impl World {
         };
         if all {
             let before = self.woken.len();
-            with alloc = WORLD_ALLOC.handle() {
+            { let alloc = WORLD_ALLOC.handle();
                 self.woken.extend_from_iter(self.asleep.iter().copied().filter(|it| it.1 == cell));
             }
             self.asleep.retain_mut(|it| it.1 != cell);
@@ -592,7 +592,7 @@ impl World {
             return Ok(woke);
         }
         let one = self.asleep.remove_shift(at);
-        with alloc = WORLD_ALLOC.handle() { self.woken.insert_shift(0, one) };
+        { let alloc = WORLD_ALLOC.handle(); self.woken.insert_shift(0, one) };
         Ok(1)
     }
 
@@ -610,7 +610,7 @@ impl World {
 
     pub(super) fn install_readings(&mut self, readings: &[u128]) {
         self.readings.clear();
-        with alloc = WORLD_ALLOC.handle() { self.readings.extend_from_slice(readings) };
+        { let alloc = WORLD_ALLOC.handle(); self.readings.extend_from_slice(readings) };
     }
 
     /// Reads the clock. `moves`: it first becomes the later of itself and the script's next
@@ -666,7 +666,7 @@ impl World {
         if passed(self.clock, deadline) {
             return Ok(Waited::Returned(Woke::TimedOut));
         }
-        with alloc = WORLD_ALLOC.handle() { self.asleep.insert_shift(0, (who, cell)) };
+        { let alloc = WORLD_ALLOC.handle(); self.asleep.insert_shift(0, (who, cell)) };
         Ok(Waited::Asleep)
     }
 

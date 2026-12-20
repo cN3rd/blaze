@@ -474,7 +474,7 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
     let erased = Erased::new(&frame);
     let alloc = erased.handle();
     let mut app_wide = wide_buf(alloc);
-    let has_app = with alloc = alloc {
+    let has_app = {
         resolve_program_into(&command.program, &command.env, &command.dir, &mut app_wide)
     }.map_err(map_win)?;
     let argv0 = match link.arg0 {
@@ -483,7 +483,7 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
     };
     // The environment can exceed the PATH scratch frame's bound.
     let encoded = Frame::new(MemTag::Frames).map_err(|_| map_win(WinError(ERROR_NOT_ENOUGH_MEMORY)))?;
-    let (mut cmd_line, env_block) = with alloc = Alloc::of(&encoded) {
+    let (mut cmd_line, env_block) = { let alloc = Alloc::of(&encoded);
         (
             crate::create_process::command_line(argv0, &command.args).map_err(map_io)?,
             crate::create_process::environment(&command.env).map_err(map_io)?,
@@ -492,7 +492,7 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
     let mut dir_wide = wide_buf(alloc);
     let has_dir = !command.dir.as_os_str().is_empty();
     if has_dir {
-        with alloc = alloc { encode_wide_nul_into(command.dir.as_os_str(), &mut dir_wide) }.map_err(map_win)?;
+        ({ encode_wide_nul_into(command.dir.as_os_str(), &mut dir_wide) }).map_err(map_win)?;
     }
 
     let streams = prepare_streams(command, link.streams)?;
@@ -596,11 +596,11 @@ pub fn start_detached(command: &Command) -> Result<u32, LinkError> {
     let erased = Erased::new(&frame);
     let alloc = erased.handle();
     let mut app_wide = wide_buf(alloc);
-    let has_app = with alloc = alloc {
+    let has_app = {
         resolve_program_into(&command.program, &command.env, &command.dir, &mut app_wide)
     }.map_err(map_win)?;
     let encoded = Frame::new(MemTag::Frames).map_err(|_| map_win(WinError(ERROR_NOT_ENOUGH_MEMORY)))?;
-    let (mut cmd_line, env_block) = with alloc = Alloc::of(&encoded) {
+    let (mut cmd_line, env_block) = { let alloc = Alloc::of(&encoded);
         (
             crate::create_process::command_line(&command.program, &command.args).map_err(map_io)?,
             crate::create_process::environment(&command.env).map_err(map_io)?,
@@ -609,7 +609,7 @@ pub fn start_detached(command: &Command) -> Result<u32, LinkError> {
     let mut dir_wide = wide_buf(alloc);
     let has_dir = !command.dir.as_os_str().is_empty();
     if has_dir {
-        with alloc = alloc { encode_wide_nul_into(command.dir.as_os_str(), &mut dir_wide) }.map_err(map_win)?;
+        ({ encode_wide_nul_into(command.dir.as_os_str(), &mut dir_wide) }).map_err(map_win)?;
     }
 
     let null_in = open_null_device(false, true).map_err(map_win)?;
@@ -685,7 +685,7 @@ mod tests {
         let mut buf = [0u8; 256];
         loop {
             match crate::ok(pipe.read_some(&mut buf, bound, clock)) {
-                Read::Bytes(n) => with alloc = alloc { out.extend_from_slice(&buf[..n]) },
+                Read::Bytes(n) => { out.extend_from_slice(&buf[..n]) },
                 Read::Closed => break,
                 Read::Deadline => panic!("pipe read hit deadline before closing"),
             }

@@ -395,9 +395,9 @@ impl<'a, H: Handles, P: Planted<ServePlant>> ServeLoop<'a, H, P> {
         if row.state == ChildState::Serving {
             // Reserve both queues before publishing either half of an ask.
             let end = row.first.checked_add(u64::from(unanswered)).ok_or(ServeError::Full { what: "ask sequence" })?;
-            with alloc = self.waiting.1 {
+            { let alloc = self.waiting.1;
                 self.waiting.0.try_reserve(1).map_err(|_| ServeError::Full { what: "asks waiting for a worker" })?;
-                with alloc = row.slots.1 {
+                { let alloc = row.slots.1;
                     row.slots.0.try_push_back(Slot::Waiting(ask)).map_err(|_| ServeError::Full { what: "a child's asks" })?;
                 }
                 self.waiting.0.push_back((child, Seq(end - 1)));

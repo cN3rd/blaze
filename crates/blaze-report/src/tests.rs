@@ -98,7 +98,7 @@ fn example_as_json() {
         r#""causes":[],"headline":[{"Plain":"llvm-sys can't find LLVM"}],"severity":"Error"}"#,
     );
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let text = json(&example());
         assert_eq!(text.as_str(), expected);
         text.free();
@@ -108,7 +108,7 @@ fn example_as_json() {
     };
     assert_eq!(back, example());
     // The `--message-format=json` line wraps the same text.
-    with alloc = alloc {
+    {
         let line = crate::json_message(&example());
         assert_eq!(line.as_str(), format!("{{\"reason\":\"blaze-report\",\"report\":{expected}}}"));
         line.free();
@@ -144,7 +144,7 @@ fn causes_keep_sibling_and_footer_order() {
         "root\n  fix: retry\n  caused by: first\n  log: details\n  caused by: leaf\n  caused by: second"
     );
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let text = json(&report);
         let Ok(back) = blaze_json::from_slice_in::<Report, _>(text.as_str().as_bytes(), blaze_json::Limits::SHIPPED, alloc) else {
             panic!("a report with causes must decode");
@@ -194,7 +194,7 @@ fn deep_causes_have_bounded_indentation() {
     let flat = report.flat();
     let alloc = blaze_own::testing::heap().alloc();
     let encoded;
-    with alloc = alloc {
+    {
         let text = json(&report);
         encoded = text.as_str().matches("\"causes\"").count();
         text.free();
@@ -370,7 +370,7 @@ fn fix_json_rejects_invalid_edits_and_conflicts() {
 fn witness_and_patch_json() {
     let report = witnessed();
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let text = json(&report);
         assert!(text.as_str().contains(
             r#""patches":[{"end":5,"path":"src/lib.rs","with":"new","start":2,"reason":"pass alloc","replace":"old"}]"#

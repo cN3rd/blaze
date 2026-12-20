@@ -142,17 +142,17 @@ pub(super) fn intern_portable_args<A: Allocator + Copy>(
             | PNode::Infer | PNode::Error | PNode::Dynamic(_) | PNode::ExTrait(_, _)
             | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => {
                 let id = import_ty(pool, tys, arg, imports, &mut fuel)?;
-                with alloc = alloc { types.try_push(id).map_err(|error| scratch_failure(error.why))?; }
+                { types.try_push(id).map_err(|error| scratch_failure(error.why))?; }
                 continue;
             }
         };
         if order.is_empty() {
             let words = args.len() / 32 + usize::from(args.len() % 32 != 0);
-            with alloc = alloc { order.try_resize(words, 0u32).map_err(scratch_failure)?; }
+            { order.try_resize(words, 0u32).map_err(scratch_failure)?; }
         }
         let word = order.get_mut(i / 32).ok_or(Refusal::Malformed { what: "a short argument order bitmap" })?;
         *word |= 1u32 << (i % 32);
-        with alloc = alloc { values.try_push(value).map_err(|error| scratch_failure(error.why))?; }
+        { values.try_push(value).map_err(|error| scratch_failure(error.why))?; }
     }
     Ok(pool.intern_mono_key_pooled(item_key(item.0), &types, &values, &order))
 }
@@ -180,7 +180,7 @@ fn import_ty<A: Allocator + Copy>(
     impl Extend<PTy> for Children<'_, '_> {
         fn extend<I: IntoIterator<Item = PTy>>(&mut self, items: I) {
             if self.status.is_ok() {
-                self.status = with alloc = self.alloc {
+                self.status = { let alloc = self.alloc;
                     self.stack.try_extend_from_iter(items.into_iter().map(|child| (child, None)))
                 };
             }
@@ -191,10 +191,10 @@ fn import_ty<A: Allocator + Copy>(
     let mut stack = scratch_vec::<(PTy, Option<usize>)>(alloc);
     let mut ids = scratch_vec::<PoolTyId>(alloc);
     // A finish task replaces its ordered child results by the parent's ID.
-    with alloc = alloc { stack.try_push((t, None)).map_err(|error| scratch_failure(error.why))?; }
+    { stack.try_push((t, None)).map_err(|error| scratch_failure(error.why))?; }
     while let Some((current, finish)) = stack.pop() {
         if let Some(&id) = imports.get(&current) {
-            with alloc = alloc { ids.try_push(id).map_err(|error| scratch_failure(error.why))?; }
+            { ids.try_push(id).map_err(|error| scratch_failure(error.why))?; }
             continue;
         }
         let (n, cost) = node_and_cost(tys, current)?;
@@ -207,7 +207,7 @@ fn import_ty<A: Allocator + Copy>(
             tys.children_of(n, &mut children).map_err(super::ground_failure)?;
             children.status.map_err(scratch_failure)?;
             if stack.len() != start {
-                with alloc = alloc {
+                {
                     stack.try_push((current, Some(ids.len()))).map_err(|error| scratch_failure(error.why))?;
                 }
                 let pending = stack.get_mut(start..).ok_or(Refusal::Malformed { what: "missing ground type children" })?;
@@ -226,7 +226,7 @@ fn import_ty<A: Allocator + Copy>(
             return Err(Refusal::Malformed { what: "a ground type imported twice" });
         }
         ids.truncate(first);
-        with alloc = alloc { ids.try_push(id).map_err(|error| scratch_failure(error.why))?; }
+        { ids.try_push(id).map_err(|error| scratch_failure(error.why))?; }
     }
     match ids.as_slice() {
         [root] => Ok(*root),

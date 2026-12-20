@@ -309,7 +309,7 @@ pub(crate) fn install_layer(
     if let Err(errno) = drive(&mut layer) {
         return Err(InstallError::Args { errno });
     }
-    with alloc = alloc { build_argv(&mut layer).map_err(InstallError::Fault)?; }
+    { build_argv(&mut layer).map_err(InstallError::Fault)?; }
     *cell = Some(layer);
     OWNS_LAYER.set(true);
     Ok(())
@@ -342,7 +342,7 @@ fn pump(layer: &mut Layer) -> Result<(), ChildFault> {
     if let SysState::Ended { code } = layer.sys.state() {
         layer.transport.get().end(code);
     }
-    with alloc = layer.buffers.1 {
+    { let alloc = layer.buffers.1;
         layer.transport.get().receive(&mut layer.buffers.0.frame).map_err(ChildFault::Transport)?;
     }
     let now = layer.transport.get().now();
@@ -524,7 +524,7 @@ fn build_environ(layer: &mut Layer) {
     if layer.sys.environ_words().is_none() {
         layer.transport.get().fault(ChildFault::AnswerMissing { what: "environ words after EnvAll" });
     }
-    with alloc = layer.buffers.1 {
+    { let alloc = layer.buffers.1;
         layer.buffers.0.environ.clear();
         if let Some(words) = layer.sys.environ_words_mut() {
             if !words.is_empty() && words.last() != Some(&0) {
@@ -1092,7 +1092,7 @@ unsafe fn write_many(layer: &mut Layer, fd: Fd, iov: *const IoVec, count: c_int,
             return Err(Errno::FBig);
         }
         layer.buffers.0.gather.clear();
-        with alloc = layer.buffers.1 {
+        { let alloc = layer.buffers.1;
             for one in entries {
                 if one.len != 0 {
                     // SAFETY: as for one record above.
@@ -1701,7 +1701,7 @@ unsafe extern "C" fn c_readdir(dir: *mut c_void) -> *mut c_void {
         };
         let result = match layer.sys.readdir(fd) {
             Ok(Some(entry)) => {
-                let to = with alloc = layer.buffers.1 {
+                let to = { let alloc = layer.buffers.1;
                     entry_buffer(&mut layer.buffers.0.dirents, index)
                 };
                 // SAFETY: entry_buffer holds 1048 aligned bytes for this descriptor.
@@ -1820,7 +1820,7 @@ mod layout_tests {
     fn directory_answers_survive_reads_on_other_streams() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut slots = Vec::new();
-        with alloc = alloc {
+        {
             let first = entry_buffer(&mut slots, 1);
             // SAFETY: independent inner allocations remain live as the outer vector grows.
             unsafe {
@@ -1985,7 +1985,7 @@ unsafe extern "C" fn copyfile_state_alloc() -> *mut c_void {
             }
             None => {
                 let index = buffers.copies.len();
-                with alloc = alloc { buffers.copies.push(Some(0)); }
+                { buffers.copies.push(Some(0)); }
                 index
             }
         };
@@ -2001,7 +2001,7 @@ unsafe extern "C" fn copyfile_state_free(state: *mut c_void) -> c_int {
         let buffers = &mut layer.buffers.0;
         let result = copy_slot(&buffers.copies, state).map(|index| {
             buffers.copies[index] = None;
-            with alloc = alloc { buffers.free_copies.push(index); }
+            { buffers.free_copies.push(index); }
             0
         });
         answer(result, layer)
@@ -2053,7 +2053,7 @@ unsafe extern "C" fn fcopyfile(from: c_int, to: c_int, state: *mut c_void, _: c_
             Err(errno) => return answer(Err(errno), layer),
         };
         layer.buffers.0.gather.clear();
-        with alloc = layer.buffers.1 { layer.buffers.0.gather.resize(len, 0); }
+        { let alloc = layer.buffers.1; layer.buffers.0.gather.resize(len, 0); }
         let read = layer.sys.read(Fd(from), &mut layer.buffers.0.gather, Some(0));
         let ret = match read {
             Ok(n) => {
@@ -2124,7 +2124,7 @@ unsafe fn change_env(name: *const c_char, value: Option<*const c_char>, overwrit
         let buffers = &mut layer.buffers.0;
         buffers.words.clear();
         buffers.envp.clear();
-        with alloc = alloc {
+        {
             // SAFETY: C string inputs remain valid until the mutation below.
             buffers.words.extend_from_slice(unsafe { bytes(name) });
             if let Some(p) = value {
@@ -2737,7 +2737,7 @@ unsafe extern "C" fn posix_spawn(
     // SAFETY: a C string.
     let program = unsafe { bytes(program) };
     c(|layer| {
-        with alloc = layer.buffers.1 {
+        { let alloc = layer.buffers.1;
             // SAFETY: NULL-ended arrays, as posix_spawn's contract says.
             unsafe {
                 join(argv, 1, &mut layer.buffers.0.words);

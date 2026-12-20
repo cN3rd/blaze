@@ -79,7 +79,7 @@ impl<'a> DropWith<Alloc<'a>> for ReplDefKey {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx {
+        { let alloc = cx;
             self.free();
         }
     }
@@ -135,7 +135,7 @@ impl<'a> DropWith<Alloc<'a>> for MetaCommand {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx {
+        { let alloc = cx;
             self.free();
         }
     }
@@ -226,7 +226,7 @@ impl<'a> DropWith<Alloc<'a>> for Snippet {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx {
+        { let alloc = cx;
             self.free();
         }
     }

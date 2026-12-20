@@ -615,7 +615,7 @@ impl Machine<'_, '_, '_, '_> {
     /// for its `ASM_EXPR`. A part refused here writes its diagnostic and leaves a value marked
     /// [`BROKEN`], so the `asm!` gives no form and says nothing twice.
     pub(crate) fn asm_part(&mut self, f: &Frame, r: Range, part: AsmPart) {
-        with alloc = self.scratch_allocator() { self.asm_part_in(f, r, part) }
+        { let alloc = self.scratch_allocator(); self.asm_part_in(f, r, part) }
     }
 
     fn asm_part_in(&mut self, f: &Frame, r: Range, part: AsmPart, alloc: Alloc<'_>) {
@@ -785,7 +785,7 @@ impl Machine<'_, '_, '_, '_> {
             self.diag(DiagKind::Asm(rule), r);
             node.e = BROKEN;
         }
-        with alloc = self.scratch_allocator() { self.vals.0.push(Val { v: V::Row(node.tag), id: NONE, node, range: r }) };
+        { let alloc = self.scratch_allocator(); self.vals.0.push(Val { v: V::Row(node.tag), id: NONE, node, range: r }) };
     }
 
     /// The name of a string token's contents (an explicit register, an ABI).
@@ -799,7 +799,7 @@ impl Machine<'_, '_, '_, '_> {
     /// `builtin # asm(..)`: its templates, then its parts as [`Machine::asm_part`] packed them.
     /// Reads and clears the frame's values; the caller places the expression returned.
     pub(crate) fn asm_expr(&mut self, f: &Frame, r: Range) -> Expr {
-        with alloc = self.scratch_allocator() { self.asm_expr_in(f, r) }
+        { let alloc = self.scratch_allocator(); self.asm_expr_in(f, r) }
     }
 
     fn asm_expr_in(&mut self, f: &Frame, r: Range, alloc: Alloc<'_>) -> Expr {
@@ -1079,7 +1079,7 @@ mod tests {
     #[test]
     fn continuations_after_placeholders_and_between_doubled_braces_stay_out_of_spans() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let named = crate::scratch::guard(Map::<u64, u32>::new(), alloc);
             let mut pieces = crate::scratch::vector(alloc);
             let s = "{0}\\\n  \\x7b\\\n  {\\u{7d}\\\n  }";
@@ -1096,7 +1096,7 @@ mod tests {
     #[test]
     fn doubled_escaped_braces_and_raw_options_keep_cooked_text() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let named = crate::scratch::guard(Map::<u64, u32>::new(), alloc);
             let mut pieces = crate::scratch::vector(alloc);
             let s = r"\x7b{\u{7d}}";

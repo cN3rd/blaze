@@ -115,12 +115,12 @@ impl<'b> Spelling<'b> {
             }
             return Ok(Spelling { entries: Entries::Inline { entries, len } });
         }
-        let mut by_name = with alloc = alloc {
+        let mut by_name = {
             Covariant::new(Map::with_capacity(view.names.len()), alloc)
         };
         for (i, &hash) in view.names.iter().enumerate() {
             let Some(text) = written(i)? else { continue };
-            with alloc = alloc {
+            {
                 by_name.insert(Name(hash), text);
             }
         }

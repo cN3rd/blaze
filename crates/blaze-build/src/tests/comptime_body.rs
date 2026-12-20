@@ -29,7 +29,7 @@ fn evaluated_alias_is_read_by_typeck_and_lowered_to_lir() {
     let alloc = blaze_own::testing::heap().alloc();
     let edition = blaze_typeck::BlazeEdition::LATEST;
     let mut types = guard(ComptimeTypes::new(PTys::EMPTY, &|item| item == MAIN), alloc);
-    let registered = with alloc = alloc {
+    let registered = {
         let mut resolver = guard(fixture_ok(ComptimeTypeResolver::with_builtins(), "resolver"), alloc);
         let source = fixture_ok(resolver.0.arena.register_source_struct(
             "Empty", Default::default(), Default::default(), &[],
@@ -116,7 +116,7 @@ fn checked_synthesized_struct_and_enum_reach_verified_lir() {
     assert_eq!(world.ty(I32), scalar, "fixture and source share the scalar index");
     world.func(MAIN.0, "main", &[], I32);
     let edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
-    with alloc = alloc {
+    {
         let mut resolver = guard(fixture_ok(ComptimeTypeResolver::with_builtins(), "resolver"), alloc);
         let fields = [field("a"), field("b")];
         let record = ComptimeTypeDef::Struct(SynthStructDef { repr: SynthRepr::C, fields: &fields });
@@ -177,7 +177,7 @@ fn checked_synthesized_struct_and_enum_reach_verified_lir() {
     let n = body.bind("n");
     let present = variant_pat(&mut body, "Present", &[n]);
     let result = body.local(n);
-    with alloc = alloc {
+    {
         body.arms.0.push(Arm { pat: empty, guard: None, body: zero });
         body.arms.0.push(Arm { pat: present, guard: None, body: result });
     }

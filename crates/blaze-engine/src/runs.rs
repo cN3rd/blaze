@@ -79,7 +79,7 @@ pub struct Runs<'a, K, V> {
 
 impl<K, V> Drop for Runs<'_, K, V> {
     fn drop(&mut self) {
-        with alloc = self.alloc.local() {
+        { let alloc = self.alloc.local();
             while let Some(run) = self.runs.pop() {
                 run.free();
             }
@@ -105,7 +105,7 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
         if target > had {
             // Keep geometric growth without letting reserve double past the retention limit.
             let capacity = target.max(had.saturating_mul(2)).min(limit);
-            with alloc = self.alloc.local() { self.tail.try_reserve_exact(capacity - len) }?;
+            ({ let alloc = self.alloc.local(); self.tail.try_reserve_exact(capacity - len) })?;
             self.allocations = self.allocations.saturating_add(1);
         }
         Ok(())
@@ -121,7 +121,7 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
             }
         };
         let had = self.tail.capacity();
-        with alloc = self.alloc.local() { self.tail.try_push((key, place, value)) }.map_err(|refused| refused.why)?;
+        ({ let alloc = self.alloc.local(); self.tail.try_push((key, place, value)) }).map_err(|refused| refused.why)?;
         self.allocations = self.allocations.saturating_add(u64::from(self.tail.capacity() != had));
         Ok(())
     }
@@ -145,10 +145,10 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
         tail.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
         let unique = newest_by(&**tail, |entry| entry.0).count();
         let cap = self.alloc.local();
-        let mut run = guard_column(with alloc = cap { CapVec::try_with_capacity(unique) }?, cap);
+        let mut run = guard_column({ let alloc = cap; CapVec::try_with_capacity(unique) }?, cap);
         self.allocations = self.allocations.saturating_add(1);
         for newest in newest_by(&**tail, |entry| entry.0) {
-            with alloc = cap { run.push((newest.0, newest.2)) };
+            { let alloc = cap; run.push((newest.0, newest.2)) };
         }
         // Keep the old runs installed through every fallible merge. Removing
         // any suffix leaves room for the replacement without another growth.
@@ -163,7 +163,7 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
             keep = at;
         }
         let had = self.runs.capacity();
-        with alloc = cap {
+        { let alloc = cap;
             // Reserve before releasing the guard. Growth can unwind.
             if keep == self.runs.len() {
                 self.runs.try_reserve(1)?;
@@ -180,7 +180,7 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
         LinearGuard::dismiss(tail);
         self.tail.clear();
         if self.tail.capacity().saturating_mul(size_of::<(K, u32, V)>()) > TAIL_RETAIN_BYTES {
-            with alloc = self.alloc.local() { self.tail.clear_and_free() };
+            { let alloc = self.alloc.local(); self.tail.clear_and_free() };
         }
         Ok(())
     }
@@ -261,7 +261,7 @@ pub(crate) fn merged<K: Ord + Copy, V: Copy>(
     cap: Alloc<'_>,
 ) -> Result<CapVec<(K, V)>, AllocFailure> {
     let mut out = try_guarded_column(older.len().saturating_add(newer.len()), cap)?;
-    merge_each(older, newer, |entry| with alloc = cap { out.push(entry) });
+    merge_each(older, newer, |entry| { let alloc = cap; out.push(entry) });
     Ok(LinearGuard::dismiss(out))
 }
 

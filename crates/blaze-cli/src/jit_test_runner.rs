@@ -311,10 +311,10 @@ pub(crate) fn verify_sfi_test_record<'a>(
     if raw.is_empty() || raw.len() % 4 != 0 {
         return Err(SfiTrapKind::MalformedRecord);
     }
-    let mut words = with alloc = alloc { Scratch::with_capacity(raw.len() / 4) };
+    let mut words = { Scratch::with_capacity(raw.len() / 4) };
     for chunk in raw.chunks_exact(4) {
         let word = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-        with alloc = alloc { words.push(word); }
+        { words.push(word); }
     }
     verify_aarch64_blob(words.as_slice(), SfiVerifyPolicy::Basic).map_err(classify_sfi_error)?;
     Ok(VerifiedSfiWords { words })
@@ -341,7 +341,7 @@ impl<'a> TestExecOutcome<'a> {
             TestCompletion::NormalReturn => Self::Returned,
             TestCompletion::Panicked(None) => Self::Panicked { payload: None, truncated: false },
             TestCompletion::Panicked(Some(payload)) => Self::Panicked {
-                payload: Some(with alloc = alloc {
+                payload: Some({
                     Covariant::new(String::from_str(payload.message()), alloc)
                 }),
                 truncated: payload.truncated(),
@@ -494,7 +494,7 @@ impl<'a, 's> JitPoolCore<'a, 's> {
         let cap = width.max(1);
         Self {
             width: cap,
-            active: with alloc = alloc { Scratch::with_capacity(cap.min(1024)) },
+            active: { Scratch::with_capacity(cap.min(1024)) },
             completed: Covariant::new(Vec::new(), alloc),
             stats: TestExecutionStats::default(),
             alloc,
@@ -532,7 +532,7 @@ impl<'a, 's> JitPoolCore<'a, 's> {
             return false;
         }
         let deadline = Nanos(now.0.saturating_add(spec.budget.0));
-        with alloc = self.alloc { self.active.push(ActiveSlot { spec, started_at: now, deadline }); }
+        { let alloc = self.alloc; self.active.push(ActiveSlot { spec, started_at: now, deadline }); }
         true
     }
 
@@ -591,7 +591,7 @@ impl<'a, 's> JitPoolCore<'a, 's> {
         } else {
             self.stats.tests_failed = self.stats.tests_failed.saturating_add(1);
         }
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.completed.push(JitCompletedTest {
                 row: spec.row,
                 test: spec.test,
@@ -671,7 +671,7 @@ impl<'a, 'p, Z: Zygotes, P: RowSfiProbe> HybridJitZygotes<'a, 'p, Z, P> {
             inner,
             probe,
             pool: JitPoolCore::new(width, alloc),
-            local_batch: with alloc = alloc { Scratch::new() },
+            local_batch: { Scratch::new() },
             isolated_started: 0,
             alloc,
         }
@@ -692,7 +692,7 @@ impl<'a, 'p, Z: Zygotes, P: RowSfiProbe> HybridJitZygotes<'a, 'p, Z, P> {
         for done in self.pool.drain_completed().into_items() {
             let micros = done.elapsed.0 / 1_000;
             let (how, text) = done.outcome.into_report(self.alloc);
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 self.local_batch.push(LocalEnded { row: done.row, test: done.test, micros, how, text });
             }
         }
@@ -1088,7 +1088,7 @@ mod tests {
                         Nanos(start.0 + 500),
                         TestExecOutcome::SfiTrap {
                             kind: err.0,
-                            detail: with alloc = alloc { Covariant::new(String::from_str(err.1), alloc) },
+                            detail: { Covariant::new(String::from_str(err.1), alloc) },
                         },
                     );
                     expected_failed += 1;

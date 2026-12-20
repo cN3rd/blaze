@@ -40,7 +40,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         let owner_local = self.place_row(owner)?.local;
         let pinned = &mut self.work.0.emitted_drop_locals;
         if pinned.len() < self.air.0.locals.len() {
-            with alloc = self.air.1 { pinned.resize(self.air.0.locals.len(), false); }
+            { let alloc = self.air.1; pinned.resize(self.air.0.locals.len(), false); }
         }
         *pinned.get_mut(local.index()).ok_or(malformed("an AIR drop local"))? = true;
         *pinned.get_mut(owner_local.index()).ok_or(malformed("an AIR drop owner"))? = true;
@@ -51,7 +51,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         let emitted = EmittedDrop {
             stmt_index: at, place: owner, region, epoch: self.current_epoch(owner)?,
         };
-        with alloc = self.air.1 {
+        { let alloc = self.air.1;
             self.work.0.emitted_drops.push(emitted);
         }
         Ok(())
@@ -178,7 +178,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         let epochs = &mut self.work.0.place_epochs;
         if epochs.len() <= place.index() {
             let len = place.index().checked_add(1).ok_or(malformed("an AIR epoch index overflow"))?;
-            with alloc = self.air.1 { epochs.resize(len, 0); }
+            { let alloc = self.air.1; epochs.resize(len, 0); }
         }
         *epochs.get_mut(place.index()).ok_or(malformed("a missing AIR epoch"))? =
             epoch.checked_add(1).ok_or(malformed("an AIR move epoch past u32"))?;
@@ -217,7 +217,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             return Ok(());
         }
         let edge = self.edge(src, dest)?;
-        with alloc = self.air.1 { self.work.0.reference_edges.push((edge, borrow)); }
+        { let alloc = self.air.1; self.work.0.reference_edges.push((edge, borrow)); }
         Ok(())
     }
 
@@ -239,11 +239,11 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             Some(RefTarget::Ambiguous | RefTarget::External(_)) | None => src,
         };
         let edge = self.edge(src, dest)?;
-        with alloc = self.air.1 { self.work.0.origin_edges.push(edge); }
+        { let alloc = self.air.1; self.work.0.origin_edges.push(edge); }
         if let Some(RefTarget::Place(owner)) = self.deref_target(dest)? {
             self.record_loop_write(owner);
             let edge = self.edge(src, owner)?;
-            with alloc = self.air.1 { self.work.0.origin_edges.push(edge); }
+            { let alloc = self.air.1; self.work.0.origin_edges.push(edge); }
         }
         Ok(())
     }
@@ -291,7 +291,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             let check = CheckedCall {
                 loop_id: target.loop_id, place, epoch: self.current_epoch(place)?, requirement,
             };
-            with alloc = self.air.1 { self.work.0.checked_calls.push(check); }
+            { let alloc = self.air.1; self.work.0.checked_calls.push(check); }
         }
         Ok(())
     }
@@ -303,7 +303,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             let check = CheckedCapture {
                 loop_id: target.loop_id, expr, place, epoch: self.current_epoch(place)?, expected_region, is_ref,
             };
-            with alloc = self.air.1 { self.work.0.checked_captures.push(check); }
+            { let alloc = self.air.1; self.work.0.checked_captures.push(check); }
         }
         Ok(())
     }
@@ -325,7 +325,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
             let check = CheckedReturn {
                 loop_id: target.loop_id, place, epoch: self.current_epoch(place)?, entry_region,
             };
-            with alloc = self.air.1 { self.work.0.checked_returns.push(check); }
+            { let alloc = self.air.1; self.work.0.checked_returns.push(check); }
         }
         Ok(())
     }
@@ -333,7 +333,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
     pub(super) fn record_indirect_ref_write(&mut self, base: PlaceId) -> Result<(), BuildError> {
         if let (Some(target), Some(block)) = (self.active_loop(), self.current) {
             let write = IndirectRefWrite { base, block, epoch: self.current_epoch(base)?, loop_id: target.loop_id };
-            with alloc = self.air.1 { self.work.0.indirect_ref_writes.push(write); }
+            { let alloc = self.air.1; self.work.0.indirect_ref_writes.push(write); }
         }
         Ok(())
     }
@@ -419,7 +419,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         let blocks = self.work.0.blocks.get(head.index()..).ok_or(malformed("an AIR loop head"))?;
         let exit = target.exit.index().checked_sub(head.index());
         let mut reaches_head = scratch(CapVec::new(), self.air.1);
-        with alloc = self.air.1 { reaches_head.resize(blocks.len(), false); }
+        { let alloc = self.air.1; reaches_head.resize(blocks.len(), false); }
         let reaches = |block: Block, flags: &[bool]| {
             block.index().checked_sub(head.index()).and_then(|i| flags.get(i)) == Some(&true)
         };
@@ -473,7 +473,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> Lower<'a, 'b, 'v, 'c, 'g, 
         }
         let Some(head) = target.head else { return Ok(()) };
         let mut written = scratch(CapVec::new(), self.air.1);
-        with alloc = self.air.1 { written.resize(self.air.0.places.len(), false); }
+        { let alloc = self.air.1; written.resize(self.air.0.places.len(), false); }
         self.mark_backedge_writes(target, head, &mut written)?;
         // Opaque result IDs share the counter but can never identify a live scope.
         let carried = |this: &Self, region: AllocRegionId| -> Result<bool, BuildError> {

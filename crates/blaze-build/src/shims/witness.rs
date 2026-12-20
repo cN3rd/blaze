@@ -78,7 +78,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
             return self.witness_same_layout(concrete, erased);
         }
         let mut erased_args = scratch_vec(CapVec::new(), self.subst.scratch);
-        with alloc = self.subst.scratch {
+        { let alloc = self.subst.scratch;
             erased_args.extend_from_slice(
                 self.subst
                     .ground
@@ -152,7 +152,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
             return Err(self.malformed("a witness enum without a concrete ADT"));
         };
         let mut concrete_args = scratch_vec(CapVec::new(), self.subst.scratch);
-        with alloc = self.subst.scratch {
+        { let alloc = self.subst.scratch;
             concrete_args.extend_from_slice(
                 self.subst
                     .ground
@@ -326,7 +326,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
             });
         }
         let mut erased_args = scratch_vec(CapVec::new(), self.subst.scratch);
-        with alloc = self.subst.scratch {
+        { let alloc = self.subst.scratch;
             erased_args.extend_from_slice(
                 self.subst
                     .ground
@@ -343,7 +343,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
             let layout = self.layout(concrete)?;
             let pass = self.pass_of(concrete)?;
             let adapt = self.adapt_pass(sig.types, ty, concrete, &erased_args)?;
-            with alloc = self.subst.scratch {
+            { let alloc = self.subst.scratch;
                 inputs.push((layout, pass, adapt));
                 own_passes.push(pass);
                 callee_passes.push(adapt.body_pass(pass));
@@ -361,12 +361,12 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
         let tracked = sig.tracks_caller()
             || self.adts.using_caps(Instance { item: owner, args }, self.subst.ground)?.tracks_caller();
         if tracked {
-            with alloc = self.subst.scratch {
+            { let alloc = self.subst.scratch;
                 own_passes.push(POINTER);
                 callee_passes.push(POINTER);
             }
         }
-        with alloc = self.subst.scratch { callee_passes.extend_from_iter(tables.iter().map(|_| POINTER)); }
+        { let alloc = self.subst.scratch; callee_passes.extend_from_iter(tables.iter().map(|_| POINTER)); }
         let (callee_params, callee_rets) =
             abi::sig_scratch(&callee_passes, &[], output_adapt.body_pass(output_pass), self.subst.scratch);
         let registers = self.begin_signature(&own_passes, output_pass);
@@ -402,7 +402,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
             Adapt::Indirect | Adapt::Unchanged => concrete_result,
         };
         let mut call_args = shim_scratch(callee_params.0.len(), self.subst.scratch);
-        with alloc = self.subst.scratch { call_args.extend_from_iter(erased_result); }
+        { let alloc = self.subst.scratch; call_args.extend_from_iter(erased_result); }
         let mut needs_frame = caller_sret != erased_result;
         for &(layout, pass, adapt) in inputs.iter() {
             if matches!(adapt, Adapt::Unchanged) {
@@ -414,7 +414,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
                     Pass::Hfa { count, .. } => u32::from(count),
                 };
                 for _ in 0..words {
-                    with alloc = self.subst.scratch {
+                    { let alloc = self.subst.scratch;
                         call_args.push(values.next().ok_or(
                             self.malformed("a witness trampoline missing a passthrough argument"),
                         )?);
@@ -432,13 +432,13 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
                     }
                     Adapt::Indirect | Adapt::Unchanged => concrete,
                 };
-                with alloc = self.subst.scratch { call_args.push(erased); }
+                { let alloc = self.subst.scratch; call_args.push(erased); }
                 needs_frame |=
                     !matches!(pass, Pass::Ref | Pass::Memory { .. }) || erased != concrete;
             }
         }
         if tracked {
-            with alloc = self.subst.scratch {
+            { let alloc = self.subst.scratch;
                 call_args.push(values.next().ok_or(
                     self.malformed("a tracked witness trampoline without its location parameter"),
                 )?);
@@ -448,7 +448,7 @@ impl<A: Allocator + Copy> ShimCx<'_, '_, '_, A> {
             return Err(self.malformed("unused witness trampoline parameters"));
         }
         for &table in tables {
-            with alloc = self.subst.scratch { call_args.push(self.witness_table(table)?); }
+            { let alloc = self.subst.scratch; call_args.push(self.witness_table(table)?); }
         }
         let callee_sig = self.b.sig(Conv::C, Variadic::No, &callee_params.0, &callee_rets.0);
         let callee_ref = self.func_ref(target)?;

@@ -108,7 +108,7 @@ impl<'a> DropWith<Alloc<'a>> for ActionExecution {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -263,7 +263,7 @@ impl<'a> DropWith<Alloc<'a>> for RecordField {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -294,7 +294,7 @@ impl<'a> DropWith<Alloc<'a>> for CapturedBinding {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -348,7 +348,7 @@ impl<'a> DropWith<Alloc<'a>> for CompiledClosureRef {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -404,7 +404,7 @@ impl<'a> DropWith<Alloc<'a>> for PersistedClosure {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -580,7 +580,7 @@ impl<'a> DropWith<Alloc<'a>> for PipelineValue {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -603,7 +603,7 @@ impl<'a> DropWith<Alloc<'a>> for PipelineBinding {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -817,7 +817,7 @@ impl<'a> DropWith<Alloc<'a>> for PipelineEnv {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -842,7 +842,7 @@ impl<'a> DropWith<Alloc<'a>> for PipelineError {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -879,7 +879,7 @@ impl<'a> DropWith<Alloc<'a>> for PipelineOutcome {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -1195,7 +1195,7 @@ impl<'a> DropWith<Alloc<'a>> for ActionLogRow {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -1380,7 +1380,7 @@ fn typed_records_are_single_tab_maps_inside_records_and_lists() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let catalog = WorkspaceCatalog::empty();
         let mut fields = CompactVec::new();
         fields.push(RecordField {
@@ -1452,7 +1452,7 @@ impl<'a> DropWith<Alloc<'a>> for LocalValue {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -1474,7 +1474,7 @@ impl<'a> DropWith<Alloc<'a>> for LocalBinding {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 
@@ -4165,7 +4165,7 @@ impl<'a> DropWith<Alloc<'a>> for RestoredSession {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }
 

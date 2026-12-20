@@ -177,7 +177,7 @@ fn bind<'a>(
         let mut outcome = Ok(());
         each_pattern_name(v, at, top_colon(v, at, eq).unwrap_or(eq), |index| {
             if let Some(key) = v.path_ident(index) {
-                with alloc = alloc {
+                {
                     if outcome.is_ok() {
                         outcome = shadow(key, Number::Unknown, scope, locals, undo);
                     }
@@ -342,7 +342,7 @@ fn scan<'a>(
             let first = patterns.len();
             let mut outcome = Ok(());
             control_patterns(v, i, scope.end, |from, to, start, end| {
-                with alloc = alloc {
+                {
                     if outcome.is_ok() {
                         outcome = patterns.try_push((from, to, start, end));
                     }

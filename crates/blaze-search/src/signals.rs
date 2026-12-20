@@ -244,7 +244,7 @@ impl<A: Allocator + Clone> SignalLedger<A> {
     #[inline]
     pub fn record_event(&mut self, event: SignalEvent) {
         let owner = Erased::new(&self.alloc);
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             self.events.reserve(1);
             self.by_doc.entry(event.doc_id).or_insert_with(cap::Vec::new).push(self.events.len());
             self.events.push(event);
@@ -411,7 +411,7 @@ impl<A: Allocator + Clone> SignalLedger<A> {
         }
         {
             let owner = Erased::new(&ledger.alloc);
-            with alloc = owner.handle() {
+            { let alloc = owner.handle();
                 ledger.events.reserve_exact(count.min(4096));
             }
         }

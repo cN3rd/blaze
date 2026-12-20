@@ -251,7 +251,7 @@ fn split_fields_and_metatypes_preserve_following_siblings_and_item_extents() -> 
         let stream = lex(text, blaze_expand::Edition::E2024, alloc)
             .map_err(|err| std::format!("fixture lexes: {err:?}"))?;
         let mut origins = vector::<TokenOrigin>(alloc);
-        with alloc = alloc {
+        {
             origins.resize(stream.len(), TokenOrigin::Made(Transparency::Transparent));
             let record = token_record(arena, &stream, &origins, &OriginMaps::NONE)
                 .map_err(|err| std::format!("fixture token record: {err:?}"))?;

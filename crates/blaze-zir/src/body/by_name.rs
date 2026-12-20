@@ -538,7 +538,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
     fn note_reads(&mut self, at: Option<blaze_surface::Range>, path: &str, shape: blaze_surface::CallShape, before: usize) {
         let after = self.reads.list().len();
         if after > before {
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 self.buffers.call_reads.reserve(1);
                 let path = crate::Guarded::from_str(path);
                 self.buffers.call_reads.push(crate::body::call_reads::CallReads { at, path, shape, reads: before..after });
@@ -547,7 +547,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
     }
 
     fn note_finding(&mut self, at: blaze_surface::Range, path: &str, why: NotExpanded<'a>) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.buffers.findings.reserve(1);
             let path = crate::Guarded::from_str(path);
             self.buffers.findings.push(MacroFinding { at, path, why });
@@ -739,7 +739,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     .filter(|path| !path.is_empty()).ok_or(Refused::Unknown(NoMacro::NotAPath))?;
                 let (path_start, path_end) = (path.start, path.end);
                 let mut child_path = string(alloc);
-                with alloc = alloc { push_path_text(&current.input, path_start, path_end, &mut child_path) };
+                { push_path_text(&current.input, path_start, path_end, &mut child_path) };
                 let inner = token_range(&current.input, crate::wide(n.args.start), crate::wide(n.args.end), true)
                     .ok_or(Refused::Failed(Failure::NoDelimiters))?;
                 let mut args = current
@@ -763,7 +763,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     &scope,
                     current.written,
                 )?;
-                with alloc = alloc {
+                {
                     parents.reserve(1);
                     parents.push(current);
                 }
@@ -778,7 +778,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     Resolved::Failed { error, .. } => return Err(Refused::Failed(Failure::Expand(*error))),
                 };
                 let mut refs = vector::<&TokenStream<'a>>(alloc);
-                with alloc = alloc {
+                {
                     for answer in current.answers.iter() {
                         refs.push(answer);
                     }
@@ -805,7 +805,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                 Ok(Expanded::Expansion(exp)) => {
                     self.join_reads(&exp.reads).map_err(Refused::ReadList)?;
                     if let Some(diagnostic) = exp.diagnostics.iter().find(|d| d.is_error()) {
-                        let text = with alloc = alloc { diagnostic_text(diagnostic, &exp.notes) };
+                        let text = { diagnostic_text(diagnostic, &exp.notes) };
                         return Err(Refused::Failed(Failure::Diagnostic { diagnostic: *diagnostic, text }));
                     }
                     let tokens = if exp.holes.is_empty() {
@@ -826,7 +826,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                                 return Err(Refused::Failed(Failure::EagerAgain { depth: current.depth }));
                             }
                             let mut next_path = string(alloc);
-                            with alloc = alloc { push_path_text(&tokens, next_call.path.0, next_call.path.1, &mut next_path) };
+                            { push_path_text(&tokens, next_call.path.0, next_call.path.1, &mut next_path) };
                             let mut next_args = tokens
                                 .copy_in(next_call.open + 1..next_call.close, self.alloc)
                                 .map_err(|e| Refused::Failed(Failure::Stream(e)))?;
@@ -850,7 +850,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                             continue;
                         }
                         if let Some(mut parent) = parents.pop() {
-                            with alloc = alloc {
+                            {
                                 parent.answers.reserve(1);
                                 parent.answers.push(tokens);
                             }
@@ -923,7 +923,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     // `TokenStream` stores the unquoted body of `LitKind::Str` and wraps it in
                     // `"` quotes on print (matching `blaze_expand::builtin::push_str_literal`).
                     let mut text = string(self.alloc);
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         for ch in value.chars() {
                             match ch {
                                 '\\' => text.push_str("\\\\"),
@@ -1241,7 +1241,7 @@ impl<'d: 'a, 'a, C: ExpandCx> Expand for ByName<'d, 'a, C> {
                 out.key = key;
                 out.words = blaze_expand::body_words(&tokens, hygiene, alloc);
                 out.non_local = non_local;
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     self.buffers.expansions.reserve(1);
                     self.buffers.expansions.push((hygiene, tokens));
                 }

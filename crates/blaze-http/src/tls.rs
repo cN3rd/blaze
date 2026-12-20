@@ -158,7 +158,7 @@ impl<'a> Session<'a> {
             pending_send: Scratch::new(alloc),
             pending_offset: 0,
         };
-        let session = with alloc = alloc.local() { cap::Box::try_new(session) }
+        let session = { let alloc = alloc.local(); cap::Box::try_new(session) }
             .map_err(|refused| TlsError::OutOfMemory(refused.why))?;
         Ok(Session::Tls(LinearGuard::new(session, release)))
     }

@@ -1134,7 +1134,7 @@ fn encode_expansions_section<'a>(
     kept: blaze_own::SharedAlloc<'static>,
 ) -> Result<(KeptSection, crate::work::Extras, ContentId), Unwritten> {
     metered.with_scratch(|scratch| {
-        with alloc = scratch.alloc() {
+        { let alloc = scratch.alloc();
             let (dir_kept, extras, digest) = encode_expansions_in(cx, workers, names, crate_name, kept)?;
             Ok((KeptSection::new(Section::Expansions, dir_kept, has_surface), extras, digest))
         }
@@ -2446,7 +2446,7 @@ impl Names<'_> {
     /// once: the list's runs table ([`NamesWorld::script_runs`] wrote it). The runs a `Script`
     /// part can name (scripts.rs `Scripts::open`), no unit of the graph walked beyond them.
     pub(crate) fn script_runs<'s>(&self, alloc: Alloc<'s>) -> crate::guarded::Scratch<'s, (ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
-        with alloc = alloc {
+        {
             let mut runs = crate::guarded::Scratch::new();
             runs.extend_from_iter(self.list.runs().map(|run| (ContentId(run.subject), blaze_unit_graph::UnitId(run.unit), run.side)));
             runs
@@ -2632,9 +2632,9 @@ impl Names<'_> {
             }
         };
         blaze_world::crate_list::ListFacts::runs(made, &mut each);
-        let mut macros = with alloc = made.heap { crate::guarded::Scratch::new() };
+        let mut macros = { let alloc = made.heap; crate::guarded::Scratch::new() };
         blaze_world::crate_list::ListFacts::macros(made, &mut |subject| {
-            with alloc = made.heap { macros.push(subject); }
+            { let alloc = made.heap; macros.push(subject); }
         });
         if !self.list.macros().eq(macros.iter().copied()) {
             tally.note(None, ListedFact::MacroSubjects, FactValue::Count(self.list.macros().count()), FactValue::Count(macros.len()));
@@ -2664,14 +2664,14 @@ impl blaze_world::crate_list::ListFacts for NamesWorld<'_> {
 
     fn runs(&self, each: &mut dyn FnMut(blaze_world::crate_list::Run<'_>)) {
         let runs = self.script_runs(self.heap);
-        let mut producers = with alloc = self.heap { crate::guarded::Scratch::new() };
+        let mut producers = { let alloc = self.heap; crate::guarded::Scratch::new() };
         for (subject, script, side) in runs.iter() {
             producers.clear();
             // The plan's reads of the run (engine_scripts.rs `plan`): each `Script` run its
             // `links` closure reads, by the subject its side names.
             for (input, _, _) in blaze_proc_macro::script_unit::links_closure(self.graph, *script).iter() {
                 if let Some(producer) = crate::scripts::name_of(self.graph, *input, *side, self.heap) {
-                    with alloc = self.heap { producers.push(producer.subject.0); }
+                    { let alloc = self.heap; producers.push(producer.subject.0); }
                 }
             }
             let unit = &self.graph.units[script.index()];
@@ -2680,7 +2680,7 @@ impl blaze_world::crate_list::ListFacts for NamesWorld<'_> {
     }
 
     fn macros(&self, each: &mut dyn FnMut([u8; 32])) {
-        let mut subjects = with alloc = self.heap {
+        let mut subjects = { let alloc = self.heap;
             let mut subjects = crate::guarded::Scratch::new();
             subjects.extend_from_iter(crate::macros::macro_subjects(self.graph).map(|subject| subject.0));
             subjects
@@ -2737,7 +2737,7 @@ pub(crate) fn world_with_mapped<'f>(
     let lock = lock.ok_or(NamesError::NoLock)?;
     let members = members.ok_or(NamesError::NoMembers)?;
     let heap: Alloc<'static> = env.heap.alloc();
-    let dirs = with alloc = heap {
+    let dirs = { let alloc = heap;
         let mut dirs = crate::guarded::Scratch::with_capacity(members.len());
         dirs.extend_from_iter(members.iter().map(|entry| blaze_world::CheckoutPath { id: entry.id, dir: entry.dir.as_str(), kind: entry.kind }));
         dirs
@@ -2937,7 +2937,7 @@ fn make_world<'f>(
         (world, packages.finish().into_places(), None)
     };
     let span_cx = cx.span("names: the world's public crates and scripts");
-    let crate_public = with alloc = heap {
+    let crate_public = { let alloc = heap;
         let mut flags = crate::guarded::Scratch::with_capacity(world.crates.len());
         for (row, krate) in world.crates.iter().enumerate() {
             let public = match krate.origin {
@@ -3118,7 +3118,7 @@ fn collect_script_runs_with_links<'s>(
     heap: Alloc<'_>,
     alloc: Alloc<'s>,
 ) -> crate::guarded::Scratch<'s, (ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
-    with alloc = alloc {
+    {
         let mut runs = crate::guarded::Scratch::new();
         for (subject, script, side) in initial {
             runs.push((subject, script, side));

@@ -336,7 +336,7 @@ impl<A: Allocator + Clone> RePgm<A> {
         alloc: A,
     ) -> Result<Self, Error> {
         let erased = Erased::new(&alloc);
-        let (bytes, split) = with alloc = erased.handle() {
+        let (bytes, split) = { let alloc = erased.handle();
             Self::encode(len, key_at, epsilon)?
         };
         Ok(Self { bytes, alloc, split, len, epsilon })
@@ -631,7 +631,7 @@ mod tests {
 
     fn check_keys(keys: &[u64], epsilon: u16) -> (usize, usize) {
         let owned = must_ok(RePgm::build(keys, epsilon, Kept(Tag::Store)), "build index");
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             let mut unaligned = Vec::from_elem(0, 1);
             unaligned.extend_from_slice(owned.as_bytes());
             let view = must_ok(RePgmView::from_bytes(&unaligned[1..]), "borrow unaligned image");
@@ -655,7 +655,7 @@ mod tests {
     #[test]
     fn re_pgm_edge_ranks_and_malformed_images() {
         for n in [0u64, 1, 2, 3, 16, 64] {
-            with alloc = blaze_own::testing::heap().alloc() {
+            { let alloc = blaze_own::testing::heap().alloc();
                 let mut keys = Vec::new();
                 keys.extend_from_iter((0..n).map(|i| u64::MAX - (n - 1 - i) * 3));
                 for epsilon in [0, 1, 8, u16::MAX] {
@@ -677,7 +677,7 @@ mod tests {
         for n in 0..bytes.len() {
             assert!(RePgmView::from_bytes(&bytes[..n]).is_err());
         }
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             let mut corrupted = Vec::from_slice(bytes);
             for i in 0..corrupted.len() {
                 corrupted[i] ^= 1;
@@ -698,7 +698,7 @@ mod tests {
     fn re_pgm_rejects_corrupted_slope_numerator() {
         let keys = [0, 1, 2];
         let image = must_ok(RePgm::build(&keys, 0, Kept(Tag::Store)), "build index");
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             let mut bytes = Vec::from_slice(image.as_bytes());
             let view = must_ok(RePgmView::from_bytes(&bytes), "validate original image");
             assert_eq!(view.lower_bound(&keys, 1), 1);
@@ -772,7 +772,7 @@ mod tests {
         const N: usize = 100_000;
         const EPSILON: u16 = 16;
         let mut metrics = [(0, 0); 3];
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             let count = blaze_int::Cast::<usize, u64>::widen(N);
             let mut uniform = Vec::with_capacity(N);
             uniform.extend_from_iter((0..count).map(|i| 11 + i * 4096));

@@ -338,10 +338,10 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
         }
         let entries = 1usize << limits.cache_bits;
         let unique = LinearGuard::new(
-            with alloc = arena.alloc() { CompactVec::try_from_elem(0u64, 1024)? },
+            { let alloc = arena.alloc(); CompactVec::try_from_elem(0u64, 1024)? },
             |v: CompactVec<u64>| v.drop_in_bump(),
         );
-        let cache = with alloc = arena.alloc() {
+        let cache = { let alloc = arena.alloc();
             CompactVec::try_from_elem(Entry { a: EMPTY, b: 0, c: 0, r: 0 }, entries)?
         };
         let mut bdd = PlantedBdd {
@@ -494,7 +494,7 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
     fn grow_unique(&mut self, arena: Arena<'a>) -> Result<(), CondError> {
         let len = self.unique.len() * 2;
         let mut table = LinearGuard::new(
-            with alloc = arena.alloc() { CompactVec::try_from_elem(0u64, len)? },
+            { let alloc = arena.alloc(); CompactVec::try_from_elem(0u64, len)? },
             |v: CompactVec<u64>| v.drop_in_bump(),
         );
         let mask = len - 1;
@@ -775,7 +775,7 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
         if self.stamp.len() < n {
             // Reserve both before changing either length, so a refusal can be retried.
             let more = n - self.stamp.len();
-            with alloc = arena.alloc() {
+            { let alloc = arena.alloc();
                 crate::reserve(&mut self.stamp, more)?;
                 crate::reserve(&mut self.slot, more)?;
                 self.stamp.try_resize(n, 0)?;
@@ -882,7 +882,7 @@ impl<'a, P: Planted<CondPlant>> PlantedBdd<'a, P> {
         }
         self.post_order(arena, f)?;
         self.counts.clear();
-        with alloc = arena.alloc() { crate::reserve(&mut self.counts, self.order.len())? };
+        { let alloc = arena.alloc(); crate::reserve(&mut self.counts, self.order.len())? };
         // Models of edge `e` over the variables from its node's on.
         let from = |bdd: &Self, e: Cond| -> Result<(u128, u32), CondError> {
             let lvl = u32::from(bdd.level(e)).min(n);

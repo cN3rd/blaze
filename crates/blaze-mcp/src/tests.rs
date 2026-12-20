@@ -34,7 +34,7 @@ fn zero_stored_allocator_layout_proof() {
 fn initialize_notification_and_ping_lifecycle() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut core = McpCore::with_version("0.9.0-test");
         assert!(!core.is_initialized());
         assert_error_code(
@@ -98,7 +98,7 @@ fn initialize_notification_and_ping_lifecycle() {
 fn initialize_and_ping_reject_unexpected_params_before_dispatch() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut core = McpCore::new();
         for frame in [
             r#"{"jsonrpc":"2.0","id":7,"method":"initialize","params":{"protocolVerison":"v"}}"#,
@@ -123,7 +123,7 @@ fn initialize_and_ping_reject_unexpected_params_before_dispatch() {
 fn malformed_frames_do_not_initialize_or_poison_the_next_request() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut core = McpCore::new();
         for frame in [
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize""#,
@@ -147,7 +147,7 @@ fn malformed_frames_do_not_initialize_or_poison_the_next_request() {
 fn tools_list_exposes_exactly_two_tools() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut core = McpCore::new();
 
         let step =
@@ -194,7 +194,7 @@ fn tools_list_exposes_exactly_two_tools() {
 fn mcp_request_metadata_stays_out_of_tool_arguments() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut core = McpCore::new();
         let list = core.step(
             br#"{"jsonrpc":"2.0","id":"a\nb","method":"tools/list","params":{"_meta":{"progressToken":42,"client/custom":true},"cursor":"next"}}"#,
@@ -229,7 +229,7 @@ fn mcp_request_metadata_stays_out_of_tool_arguments() {
 fn tools_call_blaze_eval_happy_and_error_paths() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut core = McpCore::new();
 
         assert_error_code(
@@ -302,7 +302,7 @@ fn tools_call_blaze_eval_happy_and_error_paths() {
 fn tools_call_blaze_rpc_delegates_strictly_to_blaze_api() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut core = McpCore::new();
 
         let step = core.step(
@@ -348,7 +348,7 @@ fn tools_call_blaze_rpc_delegates_strictly_to_blaze_api() {
 fn invalid_envelopes_unknown_methods_and_oversized_frames() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut core = McpCore::new();
 
         assert_error_code(core.step(b"{not valid json"), ERR_PARSE, None);
@@ -427,7 +427,7 @@ fn invalid_envelopes_unknown_methods_and_oversized_frames() {
 fn encode_tool_result_and_error_are_deterministic_compact_json() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let id = RequestId::Int(Int::from_u64(7));
         let eval_resp = LinearGuard::new(
             EvalResponse::ok(
@@ -510,7 +510,7 @@ fn driver_helpers_resolve_home_parse_diagnostics_and_format_summaries() {
 
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let stderr = "xqz9m  error[types]  src/cell_4.rs:7:30  found `&str`, expected `i32` (E0308 Mismatch)\n\
                       src/cell_3.rs:12:9: error[E0308]: mismatched types\n\
                       warning: unused variable\n\
@@ -598,7 +598,7 @@ fn driver_helpers_resolve_home_parse_diagnostics_and_format_summaries() {
 fn warning_only_eval_failure_keeps_the_driver_error() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for stderr in ["worker exited\n", "worker exited\nwarning: unused variable\n"] {
             let failed = EvalResponse {
                 ok: false,
@@ -622,7 +622,7 @@ fn warning_only_eval_failure_keeps_the_driver_error() {
 fn rpc_failure_summary_surfaces_diagnostic_code_despite_stdout() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let Ok(response) = blaze_api::decode_response_json(
             r#"{"status":"ok","exit_code":1,"stdout":"partial","diagnostics":[{"severity":"error","code":"E0308","message":"mismatch"}]}"#,
             &counting,
@@ -640,7 +640,7 @@ fn rpc_failure_summary_surfaces_diagnostic_code_despite_stdout() {
 fn rpc_failure_without_error_keeps_output_before_diagnostics() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let Ok(response) = blaze_api::decode_response_json(
             r#"{"status":"ok","exit_code":2,"stderr":"link failed","stdout":"partial","diagnostics":[{"severity":"warning","message":"unused"},{"severity":"note","message":"details"}]}"#,
             &counting,
@@ -661,7 +661,7 @@ fn rpc_failure_without_error_keeps_output_before_diagnostics() {
 fn diagnostics_distinguish_severity_filenames_from_quoted_locations() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    let diagnostics = with alloc = erased.handle() {
+    let diagnostics = { let alloc = erased.handle();
         parse_blaze_diagnostics(
             "warning:12:4: error[E1]: bad\nwarning: src/lib.rs:12:4: error[E1]: bad",
         )
@@ -685,7 +685,7 @@ fn diagnostics_distinguish_severity_filenames_from_quoted_locations() {
 fn diagnostic_paths_can_contain_coordinates_and_native_field_separators() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    let diagnostics = with alloc = erased.handle() {
+    let diagnostics = { let alloc = erased.handle();
         parse_blaze_diagnostics(
             "src/a:1:2:b.rs:3:4: error: bad\nx  error  my  path.rs:1:2  bad\n\
              warning:1:2:b.rs:3:4: error: bad",
@@ -712,7 +712,7 @@ fn diagnostic_paths_can_contain_coordinates_and_native_field_separators() {
 fn diagnostic_locations_preserve_drive_prefix_spaces_and_utf8() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    let diagnostics = with alloc = erased.handle() {
+    let diagnostics = { let alloc = erased.handle();
         parse_blaze_diagnostics(
             "C:\\my project\\λ.rs:12:4: error[E0308]: type: mismatch\n\
              xqz9m  error[types]  C:\\my project\\λ.rs:12:4  type: mismatch\n",
@@ -732,7 +732,7 @@ fn diagnostic_locations_preserve_drive_prefix_spaces_and_utf8() {
 fn diagnostics_skip_malformed_lines_and_release_owned_fields() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    let diagnostics = with alloc = erased.handle() {
+    let diagnostics = { let alloc = erased.handle();
         parse_blaze_diagnostics("error[broken\nsrc/lib.rs:2:7: error[E0001]: bad type\nnoise\n")
     };
     assert_eq!(diagnostics.len(), 1);
@@ -744,7 +744,7 @@ fn diagnostics_skip_malformed_lines_and_release_owned_fields() {
 fn only_notifications_can_skip_the_initialized_reply() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut core = McpCore::new();
         let step = core.step(br#"{"jsonrpc":"2.0","method":"initialize"}"#);
         assert!(matches!(step, Step::NoReply));
@@ -777,7 +777,7 @@ fn only_notifications_can_skip_the_initialized_reply() {
 fn frame_limit_requires_a_complete_terminator() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut core = McpCore::new();
         assert_error_code(
             core.step(b"{\n\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}"),
@@ -803,7 +803,7 @@ fn frame_limit_requires_a_complete_terminator() {
 fn unwritable_result_leaves_return_an_error_with_the_original_id() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let id = RequestId::Text(CompactString::from_str("a\nb"));
         let bytes = Value::Bytes(DataVec::new_in(&counting));
         let reply = encode_result_in(&id, &bytes);
@@ -821,7 +821,7 @@ fn unwritable_result_leaves_return_an_error_with_the_original_id() {
 fn deeply_nested_results_use_the_iterative_json_writer() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut body = Value::Null;
         for _ in 0..4096 {
             let mut items = DataVec::with_capacity_in(1, &counting);

@@ -207,7 +207,7 @@ fn predicted(costs: &[u32], from: usize, to: usize) -> u64 {
 /// (its body then costs [`MIN_BODY_BYTES`]; its check reads the row again and says why).
 fn member_lens(items: &ItemsRecord<'_>, g: blaze_own::Alloc<'static>) -> Scratch<'static, (ItemKey, u32)> {
     use blaze_scope::resolve::At;
-    let mut lens = with alloc = g { Scratch::new() };
+    let mut lens = { let alloc = g; Scratch::new() };
     for i in 0..items.items() {
         let Ok(Some(id)) = items.identity_at(i) else { continue };
         if !matches!(id.kind, blaze_surface::ItemKind::Impl | blaze_surface::ItemKind::Trait) || !matches!(id.at, Some(At::Expansion(_))) {
@@ -215,7 +215,7 @@ fn member_lens(items: &ItemsRecord<'_>, g: blaze_own::Alloc<'static>) -> Scratch
         }
         let Ok(Some(members)) = items.members(id.key) else { continue };
         for member in members.iter().flatten() {
-            with alloc = g { lens.push((member.key, member.text.map_or(0, |span| span.len))); }
+            { let alloc = g; lens.push((member.key, member.text.map_or(0, |span| span.len))); }
         }
     }
     lens.sort_unstable_by_key(|member| member.0);
@@ -301,7 +301,7 @@ fn list_owed_files<'n, 'a>(
                 ItemKind::Impl | ItemKind::Trait => {
                     let is_trait = id.kind == ItemKind::Trait;
                     NamesSource::each_member(records, key, &mut |m| {
-                        with alloc = alloc { members.push(m.key); }
+                        { members.push(m.key); }
                         if m.written_by.is_some() {
                             return;
                         }
@@ -317,7 +317,7 @@ fn list_owed_files<'n, 'a>(
                             return;
                         }
                         let Some(start) = start_in(file, m.text) else { return };
-                        with alloc = alloc {
+                        {
                             out.push(Listed {
                                 body: BodyRef::Member { container: key, is_trait, kind, name },
                                 at: Some(BodyAt { file, start }),
@@ -409,7 +409,7 @@ const REFUSED_CAUSES_SHOWN: usize = 16;
 pub(crate) fn plan_views<'h, P: ViewPlan>(outlined: &[Outlined<'_>], skipped: &[Name], external: &[Name], reach: Option<&Reach>, alloc: SharedAlloc<'h>) -> Result<SVec<'h, Planned>, EngineCheckError> {
     let mut planned: SVec<'h, Planned> = SVec::new_in(alloc);
     // The holders' views of the body at hand, in rank: what `P` is asked over.
-    let mut views = with alloc = alloc.local() { Scratch::new() };
+    let mut views = { let alloc = alloc.local(); Scratch::new() };
     for one in outlined.iter() {
         // Outlines are retained for the module closure and its note, but a file exclusive to a
         // skipped target or an external checkout path package has no Bodies task.
@@ -427,7 +427,7 @@ pub(crate) fn plan_views<'h, P: ViewPlan>(outlined: &[Outlined<'_>], skipped: &[
             if let (Kind::BodyCheck, Locate::Source(source)) = (part.name.kind, part.locate) {
                 let cut = crate::engine_plan_cfg::part_cut(cuts.as_ref(), part);
                 match reach {
-                    Some(reach) => with alloc = alloc.local() { reach.views_into(one.name, cut, &mut views); },
+                    Some(reach) => { let alloc = alloc.local(); reach.views_into(one.name, cut, &mut views); },
                     None => views.clear(),
                 }
                 let source = crate::engine_tasks::edition_source(source, one.edition);
@@ -1961,10 +1961,10 @@ fn build_outlined_by_path<'o>(
     outlined: &'o [Outlined<'_>],
     alloc: blaze_own::Alloc<'static>,
 ) -> Scratch<'static, (&'o [u8], usize)> {
-    let mut index: Scratch<'static, (&'o [u8], usize)> = with alloc = alloc { Scratch::with_capacity(outlined.len()) };
+    let mut index: Scratch<'static, (&'o [u8], usize)> = { Scratch::with_capacity(outlined.len()) };
     for (at, one) in outlined.iter().enumerate() {
         if !crate::data_include::is_data(one.edition) {
-            with alloc = alloc { index.push((one.path.as_slice(), at)); }
+            { index.push((one.path.as_slice(), at)); }
         }
     }
     index.sort_unstable_by(|a, b| a.0.cmp(b.0).then_with(|| a.1.cmp(&b.1)));
@@ -2370,10 +2370,10 @@ fn execute_member_job<'f, 'r, 'snap>(
                 #[cfg(test)]
                 if let Some(records) = records {
                     let made = crate::engine_member_rows::make(records, expansions.as_ref(), member_frame, worker_g);
-                    let mut fresh = with alloc = worker_g { Scratch::new() };
-                    let mut read = with alloc = worker_g { Scratch::new() };
-                    crate::engine_member_rows::encode(&made, &mut |chunk| with alloc = worker_g { fresh.extend_from_slice(chunk) });
-                    crate::engine_member_rows::encode(&row, &mut |chunk| with alloc = worker_g { read.extend_from_slice(chunk) });
+                    let mut fresh = { let alloc = worker_g; Scratch::new() };
+                    let mut read = { let alloc = worker_g; Scratch::new() };
+                    crate::engine_member_rows::encode(&made, &mut |chunk| { let alloc = worker_g; fresh.extend_from_slice(chunk) });
+                    crate::engine_member_rows::encode(&row, &mut |chunk| { let alloc = worker_g; read.extend_from_slice(chunk) });
                     if fresh != read {
                         out.rows.unequal = 1;
                     }
@@ -2427,13 +2427,13 @@ fn execute_member_job<'f, 'r, 'snap>(
         if let (false, Some(records), Some(row)) = (job.owed_files.is_empty(), records, row) {
             let mut list_mark = ctx.clock.now();
             let items = ItemsRecord::from_verified(job.items_proof, worker_g);
-            let mut owed_in: Scratch<'static, u32> = with alloc = worker_g { Scratch::with_capacity(job.owed_files.len()) };
-            with alloc = worker_g { owed_in.extend_from_iter(job.owed_files.iter().map(|(file, _)| *file)); }
+            let mut owed_in: Scratch<'static, u32> = { let alloc = worker_g; Scratch::with_capacity(job.owed_files.len()) };
+            { let alloc = worker_g; owed_in.extend_from_iter(job.owed_files.iter().map(|(file, _)| *file)); }
             if owed_in.len() > 1 {
                 owed_in.sort_unstable();
                 owed_in.dedup();
             }
-            let mine = with alloc = worker_g { list_owed_files(records, &items, &owed_in) };
+            let mine = { let alloc = worker_g; list_owed_files(records, &items, &owed_in) };
             let cfg_version = NamesSource::has_feature(records, 0, "cfg_version").unwrap_or(false);
             let cfg = NamesSource::cfg_atoms(records, 0).map(|atoms| blaze_scope::task::Cfg::from_atoms(atoms, worker_g).with_cfg_version(cfg_version));
             let written_index = row.written_index(worker_g);
@@ -2447,14 +2447,14 @@ fn execute_member_job<'f, 'r, 'snap>(
 
             // Reusable per-entry scratch buffers (allocated once per member, cleared per entry).
             let mut label_scratch: blaze_own::String<blaze_own::Alloc<'static>> = blaze_own::String::new_in(worker_g);
-            let mut entry_keys: Scratch<'static, ItemKey> = with alloc = worker_g { Scratch::new() };
-            let mut entry_written: Scratch<'static, RawUnplaced> = with alloc = worker_g { Scratch::new() };
-            let mut entry_called: Scratch<'static, blaze_typeck::ItemKey> = with alloc = worker_g { Scratch::new() };
-            let mut block_queue: Scratch<'static, ItemKey> = with alloc = worker_g { Scratch::new() };
-            let mut own_keys_buf: Scratch<'static, ItemKey> = with alloc = worker_g { Scratch::new() };
-            let mut views: Scratch<'static, blaze_drive::view::ViewKey> = with alloc = worker_g { Scratch::new() };
-            let mut matched: Scratch<'static, (u32, blaze_surface::Item, bool, Name, ContentId)> = with alloc = worker_g { Scratch::new() };
-            let mut wanted_entries: Scratch<'static, u32> = with alloc = worker_g { Scratch::new() };
+            let mut entry_keys: Scratch<'static, ItemKey> = { let alloc = worker_g; Scratch::new() };
+            let mut entry_written: Scratch<'static, RawUnplaced> = { let alloc = worker_g; Scratch::new() };
+            let mut entry_called: Scratch<'static, blaze_typeck::ItemKey> = { let alloc = worker_g; Scratch::new() };
+            let mut block_queue: Scratch<'static, ItemKey> = { let alloc = worker_g; Scratch::new() };
+            let mut own_keys_buf: Scratch<'static, ItemKey> = { let alloc = worker_g; Scratch::new() };
+            let mut views: Scratch<'static, blaze_drive::view::ViewKey> = { let alloc = worker_g; Scratch::new() };
+            let mut matched: Scratch<'static, (u32, blaze_surface::Item, bool, Name, ContentId)> = { let alloc = worker_g; Scratch::new() };
+            let mut wanted_entries: Scratch<'static, u32> = { let alloc = worker_g; Scratch::new() };
             out.file_claims.reserve(job.owed_files.len());
 
             for &(file, outline_at) in job.owed_files.iter() {
@@ -2525,15 +2525,15 @@ fn execute_member_job<'f, 'r, 'snap>(
                         Err(why) => Err(why),
                         Ok(own_body_keys) => 'own: {
                             for &key in own_body_keys.iter() {
-                                with alloc = worker_g { entry_keys.push(key); }
-                                with alloc = worker_g { entry_written.push(RawUnplaced::None); }
+                                { let alloc = worker_g; entry_keys.push(key); }
+                                { let alloc = worker_g; entry_written.push(RawUnplaced::None); }
                             }
                             for &(_, _, _, w) in at_written.iter() {
                                 match w.key {
                                     Some(key) => {
-                                        with alloc = worker_g { entry_keys.push(key); }
+                                        { let alloc = worker_g; entry_keys.push(key); }
                                         let (from, to) = took_buf.push_str(w.label);
-                                        with alloc = worker_g { entry_written.push(RawUnplaced::Text {
+                                        { let alloc = worker_g; entry_written.push(RawUnplaced::Text {
                                             from,
                                             to,
                                             words: crate::body_types::covered::WRITTEN_UNPLACED,
@@ -2562,8 +2562,8 @@ fn execute_member_job<'f, 'r, 'snap>(
                             if body && entry_keys.is_empty() && !taken_above {
                                 match absent_entry_with(records, item, text, root_file, max_steps, parent_item, file_cfg, eval_attrs, ctx.silent_absent, worker_g) {
                                     Ok(key) => {
-                                        with alloc = worker_g { entry_keys.push(key); }
-                                        with alloc = worker_g { entry_written.push(RawUnplaced::Static {
+                                        { let alloc = worker_g; entry_keys.push(key); }
+                                        { let alloc = worker_g; entry_written.push(RawUnplaced::Static {
                                             label: REPLACED_MAIN,
                                             words: crate::body_types::covered::WRITTEN_UNPLACED,
                                         }); }
@@ -2589,8 +2589,8 @@ fn execute_member_job<'f, 'r, 'snap>(
                                         let text_from = took_buf.text.len();
                                         BlockLabel { entry: entry_label, name: b.name }.append(&mut took_buf.text);
                                         let text_to = took_buf.text.len();
-                                        with alloc = worker_g { entry_keys.push(b.key); }
-                                        with alloc = worker_g { entry_written.push(RawUnplaced::Text {
+                                        { let alloc = worker_g; entry_keys.push(b.key); }
+                                        { let alloc = worker_g; entry_written.push(RawUnplaced::Text {
                                             from: text_from,
                                             to: text_to,
                                             words: crate::body_types::covered::BLOCK_UNPLACED,
@@ -2619,11 +2619,11 @@ fn execute_member_job<'f, 'r, 'snap>(
                     entry_called.clear();
                     if let Ok((_, keys_from, keys_to)) = found {
                         let keys = took_buf.keys.get(keys_from..keys_to).unwrap_or(&[]);
-                        with alloc = worker_g { asked_keys(records, keys, &mut entry_called); }
+                        { let alloc = worker_g; asked_keys(records, keys, &mut entry_called); }
                         if !block_locals.is_empty() {
                             let krate = items.key();
                             block_queue.clear();
-                            with alloc = worker_g { block_queue.extend_from_slice(keys); }
+                            { let alloc = worker_g; block_queue.extend_from_slice(keys); }
                             let mut alias_indexes = None;
                             let mut head = 0usize;
                             let limit = block_locals.len().saturating_add(keys.len());
@@ -2641,7 +2641,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                                     ));
                                     let asked_alias = blaze_ladder::front2::keys::asked_key(records, alias);
                                     if called_keys.insert(asked_alias) {
-                                        with alloc = worker_g { entry_called.push(asked_alias); }
+                                        { let alloc = worker_g; entry_called.push(asked_alias); }
                                     }
                                     if let Some((alias_text, atoms)) = NamesSource::text_of(records, alias)
                                         .and_then(|text| NamesSource::cfg_atoms(records, 0).map(|atoms| (text, atoms)))
@@ -2664,14 +2664,14 @@ fn execute_member_job<'f, 'r, 'snap>(
                                                 if let Ok(local_key) = local.key {
                                                     let asked_local = blaze_ladder::front2::keys::checker_of(local_key);
                                                     if called_keys.insert(asked_local) {
-                                                        with alloc = worker_g { entry_called.push(asked_local); }
+                                                        { let alloc = worker_g; entry_called.push(asked_local); }
                                                     }
                                                 }
                                             }
                                         }
                                     }
                                     if queued_blocks.insert(alias) {
-                                        with alloc = worker_g { block_queue.push(alias); }
+                                        { let alloc = worker_g; block_queue.push(alias); }
                                     }
                                 }
                             }
@@ -2755,7 +2755,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                                     if name != base {
                                         continue;
                                     }
-                                    with alloc = worker_g { matched.push((entry_u32, item, body, name, chain)); }
+                                    { let alloc = worker_g; matched.push((entry_u32, item, body, name, chain)); }
                                     break;
                                 }
                             };
@@ -2774,7 +2774,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                             matched.sort_unstable_by_key(|row| row.0);
                             crate::guarded::dedup_sorted_by_key(&mut matched, |row| row.0);
                             wanted_entries.clear();
-                            with alloc = worker_g { wanted_entries.extend_from_iter(matched.iter().filter(|row| row.2).map(|row| row.0)); }
+                            { let alloc = worker_g; wanted_entries.extend_from_iter(matched.iter().filter(|row| row.2).map(|row| row.0)); }
                             let mut chain_mark = ctx.clock.now();
                             let chains = index_view_by_chain(file, run, view, Some(&wanted_entries), &crate::signature::stored_chain, worker_g);
                             *chains_ns = chains_ns.saturating_add(lap(ctx.clock, &mut chain_mark));
@@ -2816,7 +2816,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                                         if body {
                                             for listed in by.all(file, chain) {
                                                 match crate::body_types::covered::body_key(records, listed) {
-                                                    Some(key) => with alloc = worker_g { own_keys_buf.push(key) },
+                                                    Some(key) => { let alloc = worker_g; own_keys_buf.push(key) },
                                                     None => {
                                                         missing = true;
                                                         break;
@@ -2874,7 +2874,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                                     let own_view = match (ctx.owed_reach, job.own_rank) {
                                         (Some(plan), Some(rank)) => {
                                             let cut = file_cuts.as_ref().map_or(crate::engine_plan_cfg::Cut::HOLDS, |cuts| cuts.of(item.range.start));
-                                            let view = with alloc = worker_g { plan.view_in(file_name, cut, rank, &mut views) };
+                                            let view = { let alloc = worker_g; plan.view_in(file_name, cut, rank, &mut views) };
                                             match view {
                                                 Some(v) => v,
                                                 None => continue,
@@ -2893,7 +2893,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                                             if body {
                                                 for listed in by.all(file, chain) {
                                                     match crate::body_types::covered::body_key(records, listed) {
-                                                        Some(key) => with alloc = worker_g { own_keys_buf.push(key) },
+                                                        Some(key) => { let alloc = worker_g; own_keys_buf.push(key) },
                                                         None => {
                                                             missing = true;
                                                             break;
@@ -2977,10 +2977,10 @@ fn scope_cells_of<'f>(
     frame: &'f Frame,
     g: blaze_own::Alloc<'static>,
 ) -> &'f [CellId] {
-    let mut ids: Scratch<'static, CellId> = with alloc = g { Scratch::new() };
-    with alloc = g { ids.push(CellId { of: graph_name, cell: WHOLE }); }
+    let mut ids: Scratch<'static, CellId> = { let alloc = g; Scratch::new() };
+    { let alloc = g; ids.push(CellId { of: graph_name, cell: WHOLE }); }
     for one in crates.iter() {
-        with alloc = g { ids.push(grains.place(CellId { of: *one, cell: WHOLE }, false)); }
+        { let alloc = g; ids.push(grains.place(CellId { of: *one, cell: WHOLE }, false)); }
     }
     ids.sort_unstable();
     ids.dedup();
@@ -3107,9 +3107,9 @@ struct WorkspaceScopeSetup<'f> {
 
 impl<'f> WorkspaceScopeSetup<'f> {
     fn new(count: usize, g: blaze_own::Alloc<'static>) -> Self {
-        let mut inputs = with alloc = g { Scratch::with_capacity(count) };
-        let mut rows = with alloc = g { Scratch::with_capacity(count) };
-        with alloc = g {
+        let mut inputs = { let alloc = g; Scratch::with_capacity(count) };
+        let mut rows = { let alloc = g; Scratch::with_capacity(count) };
+        { let alloc = g;
             for _ in 0..count {
                 inputs.push(core::cell::OnceCell::new());
                 rows.push([core::cell::OnceCell::new(), core::cell::OnceCell::new()]);
@@ -3248,7 +3248,7 @@ fn try_stand_member<'f, 'h>(
         }
     };
     if below_heads {
-        with alloc = ctx.g { below.push((slot.member, slot.unit)); }
+        { let alloc = ctx.g; below.push((slot.member, slot.unit)); }
     } else {
         state.tally.members_stood = state.tally.members_stood.saturating_add(1);
     }
@@ -3260,7 +3260,7 @@ fn try_stand_member<'f, 'h>(
         state.tally.files = state.tally.files.saturating_add(u32::try_from(files.len()).unwrap_or(u32::MAX));
     }
     state.member_files.extend(kept.not_held.iter().map(|file| FileClaim { file: *file, unit: slot.unit, is, reads: slot.own_cells }));
-    with alloc = ctx.g { state.deferred_out.push(DeferredMemberOut::Stood { place: slot.place }); }
+    { let alloc = ctx.g; state.deferred_out.push(DeferredMemberOut::Stood { place: slot.place }); }
     state.tally.parts.stood_ns = state.tally.parts.stood_ns.saturating_add(lap(ctx.handles.clock, &mut member_mark));
     true
 }
@@ -3290,7 +3290,7 @@ fn resolve_member_reach<'h, 'o>(
                 return Err(EngineCheckError::Unoutlined(crate::engine_body_plan::Unoutlined { file, root }).into());
             }
         }
-        Ok(with alloc = ctx.g { Scratch::new() })
+        Ok({ let alloc = ctx.g; Scratch::new() })
     } else {
         let cuts = plan_cuts.get_or_insert_with(|| crate::engine_plan_cfg::PlanCuts::of(ctx.handles.outlined, ctx.g));
         let reach = crate::engine_body_plan::reached_under(
@@ -3326,8 +3326,8 @@ fn scan_member_files_and_probe_row<'f, 'h, 'snap, S: SetupInputs>(
 ) -> Result<Result<ProbedMemberFiles<'snap>, Stop<'f>>, CliError> {
     let (outlined_by_path, heads) = scratch;
     let g = ctx.g;
-    let mut files: Scratch<'static, (u32, u32)> = with alloc = g { Scratch::new() };
-    let mut file_heads: Scratch<'static, crate::engine_member_rows::FileHead> = with alloc = g { Scratch::new() };
+    let mut files: Scratch<'static, (u32, u32)> = { let alloc = g; Scratch::new() };
+    let mut file_heads: Scratch<'static, crate::engine_member_rows::FileHead> = { let alloc = g; Scratch::new() };
     let mut owed_files: Vec<(u32, u32), SharedAlloc<'static>> = Vec::new_in(ctx.heap.shared());
     let row_key = if let Some((held, _)) = kept_below {
         for h in held.held.iter() {
@@ -3346,7 +3346,7 @@ fn scan_member_files_and_probe_row<'f, 'h, 'snap, S: SetupInputs>(
         };
         let file_count = u32::try_from(items.files())
             .map_err(|_| CliError::Text { what: "member file count exceeds u32" })?;
-        with alloc = g {
+        { let alloc = g;
             file_heads.try_reserve_exact(items.files())
                 .map_err(|_| EngineCheckError::Grow { what: "member file heads", had: file_heads.len() })?;
         }
@@ -3375,7 +3375,7 @@ fn scan_member_files_and_probe_row<'f, 'h, 'snap, S: SetupInputs>(
                 };
                 let outline_at = u32::try_from(at)
                     .map_err(|_| CliError::Text { what: "member outline index exceeds u32" })?;
-                with alloc = g {
+                { let alloc = g;
                     files.try_push((file, outline_at))
                         .map_err(|_| EngineCheckError::Grow { what: "member file outlines", had: files.len() })?;
                 }
@@ -3389,7 +3389,7 @@ fn scan_member_files_and_probe_row<'f, 'h, 'snap, S: SetupInputs>(
                     None => crate::engine_member_rows::FileHead::NotOutlined,
                 }
             };
-            with alloc = g { file_heads.push(head); }
+            { let alloc = g; file_heads.push(head); }
         }
         owed_files.extend(files.iter().copied().filter(|(_, outline)| ctx.owed.binary_search(outline).is_ok()));
         if ctx.row_key_unit_only {
@@ -3559,18 +3559,18 @@ fn queue_or_complete_stage1_member<'f, 'r, 'h, 'snap>(
         mut member_mark,
     } = visited;
     let mut held_kept = Covariant::new(CapVec::new(), g);
-    let mut not_held_kept = with alloc = g { Scratch::new() };
+    let mut not_held_kept = { let alloc = g; Scratch::new() };
     if slot.again.is_none() {
         let mut held_slots = blaze_hash::HashSet::new_in(g);
         for &(file, at) in files.iter() {
             let one = ctx.handles.outlined.get(bstd::int::idx(at)).ok_or_else(|| CliError::Text { what: "held member outline missing" })?;
             held_slots.insert(one.name);
-            with alloc = g { held_kept.push(rec::Held { file, slot: one.name, path: one.path.as_slice(), entries: crate::engine_listing_record::entries_of(one) }); }
+            { let alloc = g; held_kept.push(rec::Held { file, slot: one.name, path: one.path.as_slice(), entries: crate::engine_listing_record::entries_of(one) }); }
         }
         for &file in reach.iter() {
             if !held_slots.contains(&file) {
                 state.member_files.push(FileClaim { file, unit: slot.unit, is: FileIs::NotHeld, reads: slot.own_cells });
-                with alloc = g { not_held_kept.push(file); }
+                { let alloc = g; not_held_kept.push(file); }
             }
         }
         state.tally.files = state.tally.files.saturating_add(u32::try_from(files.len()).unwrap_or(u32::MAX));
@@ -3635,7 +3635,7 @@ fn queue_or_complete_stage1_member<'f, 'r, 'h, 'snap>(
         };
         state.tally.parts.opened_ns = state.tally.parts.opened_ns.saturating_add(lap(ctx.handles.clock, &mut member_mark));
         if slot.again.is_none() {
-            with alloc = g { state.deferred_out.push(DeferredMemberOut::Ready {
+            { let alloc = g; state.deferred_out.push(DeferredMemberOut::Ready {
                 record,
                 kept,
                 has_row,
@@ -3655,7 +3655,7 @@ fn queue_or_complete_stage1_member<'f, 'r, 'h, 'snap>(
     }
     let job_idx = state.jobs.len();
     let own_rank = ctx.plan_reach.and_then(|plan| plan.rank_of(slot.own_name));
-    with alloc = g { state.jobs.push(MemberJob {
+    { let alloc = g; state.jobs.push(MemberJob {
         member: slot.member,
         unit: slot.unit,
         group_at,
@@ -3669,7 +3669,7 @@ fn queue_or_complete_stage1_member<'f, 'r, 'h, 'snap>(
         owed_files,
     }); }
     if slot.again.is_none() {
-        with alloc = g { state.deferred_out.push(DeferredMemberOut::FromJob { job_idx, record }); }
+        { let alloc = g; state.deferred_out.push(DeferredMemberOut::FromJob { job_idx, record }); }
     }
     Ok(())
 }
@@ -3714,7 +3714,7 @@ fn visit_stage1_member<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
             slot.own_cells,
         );
         if slot.again.is_none() {
-            with alloc = g { state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why, reach }); }
+            { let alloc = g; state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why, reach }); }
         }
         return Ok(Ok(()));
     };
@@ -3736,7 +3736,7 @@ fn visit_stage1_member<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
                 );
                 bstd::error::ignored(cause, Ignore::SaidInRefusal);
                 if slot.again.is_none() {
-                    with alloc = g { state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why: rec::RefusedWhy::Unstood, reach }); }
+                    { let alloc = g; state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why: rec::RefusedWhy::Unstood, reach }); }
                 }
                 return Ok(Ok(()));
             }
@@ -3759,7 +3759,7 @@ fn visit_stage1_member<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
                 );
                 bstd::error::ignored(cause, Ignore::SaidInRefusal);
                 if slot.again.is_none() {
-                    with alloc = g { state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why: rec::RefusedWhy::Unstood, reach }); }
+                    { let alloc = g; state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why: rec::RefusedWhy::Unstood, reach }); }
                 }
                 return Ok(Ok(()));
             }
@@ -3815,7 +3815,7 @@ fn visit_stage1_member<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
                 );
                 bstd::error::ignored(cause, Ignore::SaidInRefusal);
                 if slot.again.is_none() {
-                    with alloc = g { state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why: rec::RefusedWhy::Unstood, reach }); }
+                    { let alloc = g; state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why: rec::RefusedWhy::Unstood, reach }); }
                 }
                 return Ok(Ok(()));
             }
@@ -3870,7 +3870,7 @@ fn groups_stage1_collect<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
         scopes: WorkspaceScopeSetup::new(count, g),
         records: crate::front_load::CrateRecordsCache::new(count, g),
     };
-    let mut below: Scratch<'static, (usize, u32)> = with alloc = g { Scratch::new() };
+    let mut below: Scratch<'static, (usize, u32)> = { let alloc = g; Scratch::new() };
     let mut below_at = 0usize;
 
     loop {
@@ -3892,7 +3892,7 @@ fn groups_stage1_collect<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
                     continue;
                 }
                 state.tally.members_needed = state.tally.members_needed.saturating_add(1);
-                with alloc = g { state.needed.push(unit); }
+                { let alloc = g; state.needed.push(unit); }
                 (member, Some(unit))
             }
         };
@@ -3933,8 +3933,8 @@ fn run_member_setup_stage2<'f, 'r, 'snap>(
     tally: &mut OwedListing,
 ) -> Result<Scratch<'static, Option<MemberJobOut<'f>>>, CliError> {
     let g = ctx.heap.alloc();
-    let mut results: Scratch<'static, Option<MemberJobOut<'f>>> = with alloc = g { Scratch::with_capacity(jobs.len()) };
-    with alloc = g { results.extend_from_iter((0..jobs.len()).map(|_| None)); }
+    let mut results: Scratch<'static, Option<MemberJobOut<'f>>> = { let alloc = g; Scratch::with_capacity(jobs.len()) };
+    { let alloc = g; results.extend_from_iter((0..jobs.len()).map(|_| None)); }
     let workers_usize = usize::try_from(workers.get()).unwrap_or(1).max(1);
     let worker_count = workers_usize.min(jobs.len());
     let mut parallel_mark = ctx.clock.now();
@@ -4055,7 +4055,7 @@ fn emit_deferred_member_record<'h>(
         member_rows.get_or_insert_with(|| Vec::new_in(g)).push(record.row_key);
     }
     if kept && has_row && record.all_outlined {
-        let named = with alloc = g {
+        let named = { let alloc = g;
             let mut named = Covariant::new(CapVec::with_capacity(row_named.len()), g);
             named.extend_from_iter(row_named.iter().map(blaze_own::String::as_str));
             named
@@ -4099,7 +4099,7 @@ fn emit_deferred_member_record<'h>(
         *uncovered = uncovered.saturating_add(row_uncovered);
         for label in row_named.iter() {
             if uncovered_named.len() < MOST_UNCOVERED_NAMED {
-                with alloc = g { uncovered_named.push(crate::engine_head_notes::leak(g, format_args!("{}", label.as_str()))); }
+                { let alloc = g; uncovered_named.push(crate::engine_head_notes::leak(g, format_args!("{}", label.as_str()))); }
             }
         }
     }
@@ -4160,9 +4160,9 @@ fn apply_member_setup_stage3<'f, 'r, 'h, 'snap, 'a, 'v>(
         stage1.tally.rows.add(out.rows);
     }
     let mut uncovered = 0u32;
-    let mut uncovered_named: Scratch<'static, &'static str> = with alloc = g { Scratch::new() };
+    let mut uncovered_named: Scratch<'static, &'static str> = { let alloc = g; Scratch::new() };
     let mut took: Vec<Took<'f>, blaze_own::Alloc<'static>> = Vec::new_in(g);
-    for action in core::mem::replace(&mut stage1.deferred_out, with alloc = g { Scratch::new() }).into_iter() {
+    for action in core::mem::replace(&mut stage1.deferred_out, { let alloc = g; Scratch::new() }).into_iter() {
         match action {
             DeferredMemberOut::Stood { place } => {
                 if let Some(kept) = ctx.stood_view.and_then(|view| view.member(place)) {
@@ -4171,7 +4171,7 @@ fn apply_member_setup_stage3<'f, 'r, 'h, 'snap, 'a, 'v>(
                         uncovered = uncovered.saturating_add(held.uncovered);
                         for label in held.named.iter() {
                             if uncovered_named.len() < MOST_UNCOVERED_NAMED {
-                                with alloc = g { uncovered_named.push(crate::engine_head_notes::leak(g, format_args!("{label}"))); }
+                                { let alloc = g; uncovered_named.push(crate::engine_head_notes::leak(g, format_args!("{label}"))); }
                             }
                         }
                     }
@@ -4256,9 +4256,9 @@ fn own_row_entered(kept: &crate::engine_members_record::Member<'_>, rows: &RowsI
 /// and, for `x/mod.rs`, `x.bl`, or `x/mod.bl`, the slot `x.rs` it is found at (sweep.rs `real_path`).
 fn slot_names(path: &str, g: blaze_own::Alloc<'static>) -> [Option<Name>; 2] {
     let alt = crate::sweep::module_slot_stem(path).map(|stem| {
-        let mut slot: Scratch<'static, u8> = with alloc = g { Scratch::with_capacity(stem.len() + 3) };
-        with alloc = g { slot.extend_from_slice(stem.as_bytes()); }
-        with alloc = g { slot.extend_from_slice(b".rs"); }
+        let mut slot: Scratch<'static, u8> = { let alloc = g; Scratch::with_capacity(stem.len() + 3) };
+        { let alloc = g; slot.extend_from_slice(stem.as_bytes()); }
+        { let alloc = g; slot.extend_from_slice(b".rs"); }
         Name::file(&slot)
     });
     [Some(Name::file(path.as_bytes())), alt]
@@ -4525,14 +4525,14 @@ impl<'r> GroupCrates<'_, 'r> {
     /// index kept is its crate's; that crate's job is refused by the load's words when a body
     /// asked it: front_load.rs `StoreLoad::refused`).
     fn opened<'a>(&'a self, records: &'a dyn crate::front_load::OpenByNeed, g: blaze_own::Alloc<'static>) -> Scratch<'static, Crate<'a>> {
-        let mut all = with alloc = g { Scratch::with_capacity(self.len()) };
+        let mut all = { let alloc = g; Scratch::with_capacity(self.len()) };
         match self {
-            GroupCrates::Opened(crates) => with alloc = g { all.extend_from_slice(crates) },
+            GroupCrates::Opened(crates) => { let alloc = g; all.extend_from_slice(crates) },
             GroupCrates::ByNeed { own, rest } => {
-                with alloc = g { all.push(*own); }
+                { let alloc = g; all.push(*own); }
                 for one in rest.iter() {
                     let Ok(opened) = records.open(one) else { break };
-                    with alloc = g { all.push(Crate { records: opened, name: one.name, package: one.package, world_at: one.world_at }); }
+                    { let alloc = g; all.push(Crate { records: opened, name: one.name, package: one.package, world_at: one.world_at }); }
                 }
             }
         }
@@ -5209,14 +5209,14 @@ impl<'a, 'r> MembersOut<'a, 'r> {
         alloc: blaze_own::Alloc<'static>,
     ) -> Self {
         let prior = prior.filter(|(_, view)| view.header == header);
-        Self { header, prior, pending_stood: with alloc = alloc { Scratch::new() }, writer: None, alloc }
+        Self { header, prior, pending_stood: { Scratch::new() }, writer: None, alloc }
     }
 
     fn stood(&mut self, kept: &crate::engine_members_record::Member<'_>) {
         if let Some(writer) = self.writer.as_mut() {
             writer.member(kept);
         } else if self.prior.is_some() {
-            with alloc = self.alloc { self.pending_stood.push(kept.at); }
+            { let alloc = self.alloc; self.pending_stood.push(kept.at); }
         } else {
             let mut writer = crate::engine_members_record::Writer::new(&self.header, self.alloc);
             writer.member(kept);
@@ -5980,13 +5980,13 @@ impl DependencyFiles {
             return Ok(());
         }
         let g = heap.alloc();
-        let mut entries: Scratch<'static, (Key, DepFilePin, Option<&[u8]>)> = with alloc = g { Scratch::new() };
+        let mut entries: Scratch<'static, (Key, DepFilePin, Option<&[u8]>)> = { let alloc = g; Scratch::new() };
         for slab in [self.small.get(), self.large.get()].into_iter().flatten() {
             for slot in slab.iter() {
                 if let Some(entry) = slot.get() {
                     let bytes = entry.owned().and_then(|record| record.record_bytes());
                     if bytes.is_some() || entry.pin != DepFilePin::LocalOnly {
-                        with alloc = g { entries.push((entry.key, entry.pin, bytes)); }
+                        { let alloc = g; entries.push((entry.key, entry.pin, bytes)); }
                     }
                 }
             }
@@ -6114,7 +6114,7 @@ impl<'n> blaze_ladder::front2::source::Load<'n> for BodiesLoad<'n> {
                     let find = |path: &str| digests.binary_search_by(|(p, _)| p.as_str().cmp(path)).ok().and_then(|i| digests.get(i)).map(|row| row.1);
                     let expected = find(real).or_else(|| {
                         let stem = crate::sweep::module_slot_stem(real)?;
-                        with alloc = alloc {
+                        {
                             let mut slot = crate::guarded::guard(blaze_own::cap::String::from_str(stem), alloc);
                             slot.0.push_str(".rs");
                             find(slot.0.as_str())
@@ -6293,7 +6293,7 @@ fn open_stretch_records<'n>(
             env: env.map(|env| (0, env)),
             envs: None,
             read: RefCell::new(std::vec::Vec::new_in(Global)),
-            unread: RefCell::new(with alloc = frame.arena().alloc() { crate::guarded::Scratch::new() }),
+            unread: RefCell::new({ let alloc = frame.arena().alloc(); crate::guarded::Scratch::new() }),
             data: RefCell::new(std::vec::Vec::new_in(Global)),
             left: RefCell::new(std::vec::Vec::new_in(Global)),
             procs: crate::job_texts::Procs::of(procs),
@@ -7297,8 +7297,8 @@ impl<'f> BodiesStage<'f> {
     /// this request moves; the next setups take a member none of whose files moved, and none of
     /// whose files a body entered is in, from the members record ([`StandingMembers`]).
     pub(crate) fn stand_members(&mut self, entering: &[Name], plant: crate::engine_ready_edit::CommitPlant, heap: blaze_own::Alloc<'static>) {
-        let mut moved: Scratch<'static, Name> = with alloc = heap { Scratch::new() };
-        with alloc = heap { moved.extend_from_iter(entering.iter().copied().filter(|name| name.kind == Kind::FileItems)); }
+        let mut moved: Scratch<'static, Name> = { let alloc = heap; Scratch::new() };
+        { let alloc = heap; moved.extend_from_iter(entering.iter().copied().filter(|name| name.kind == Kind::FileItems)); }
         moved.sort_unstable();
         moved.dedup();
         self.outlines_moved = Some(moved);
@@ -7433,8 +7433,8 @@ impl<'f> BodiesStage<'f> {
         let outlines_alloc = outlines.get().1;
         for name in names {
             match name.kind {
-                Kind::CrateScope | Kind::ImplBucket => with alloc = grains_alloc { grains.push(name) },
-                Kind::FileItems => with alloc = outlines_alloc { outlines.push(name) },
+                Kind::CrateScope | Kind::ImplBucket => { let alloc = grains_alloc; grains.push(name) },
+                Kind::FileItems => { let alloc = outlines_alloc; outlines.push(name) },
                 Kind::Units | Kind::UnitGraph | Kind::Fetch | Kind::ModuleScope | Kind::Group
                 | Kind::Expansion | Kind::Signature | Kind::BodyCheck | Kind::Code | Kind::Test
                 | Kind::MacroModule | Kind::Surface | Kind::Owners | Kind::Script | Kind::Links
@@ -7669,7 +7669,7 @@ impl<'f> BodiesStage<'f> {
                 body,
                 what: "a body task that is no unit's row of a body of its file under the plan's reach (engine_body_plan.rs `task_rows`): the plan and the Bodies setup disagree",
             })?,
-            None => with alloc = heap.alloc() { crate::guarded::Scratch::new() },
+            None => { let alloc = heap.alloc(); crate::guarded::Scratch::new() },
         };
         // The rows of bodies two units or more hold, kept for the request's lines: each such
         // row's block names its body and units (engine_lines.rs `VIEW`, [`BodiesStage::lines`]).
@@ -7682,7 +7682,7 @@ impl<'f> BodiesStage<'f> {
             self.outside.undecided = self.outside.undecided.saturating_add(u32::try_from(undecided).unwrap_or(u32::MAX));
             let shared = self.shared_rows.get_or_insert_with(|| Covariant::new(CapVec::new(), heap.alloc()));
             let owner = shared.get().1;
-            with alloc = owner { shared.extend_from_iter(rows.iter().filter(|row| row.rows >= 2).copied()); }
+            { let alloc = owner; shared.extend_from_iter(rows.iter().filter(|row| row.rows >= 2).copied()); }
             shared.sort_unstable_by_key(|row| row.name);
             crate::engine_listing_record::dedup_sorted_by_key(shared, |row| row.name);
         }
@@ -7720,10 +7720,10 @@ impl<'f> BodiesStage<'f> {
         let mut labels: Labels<'f> = blaze_own::BTreeMap::new_in(frame);
         let unit_cells = found.as_ref().map(|f| f.holders.unit_cells(&f.grains, heap.alloc()));
         // Each reach rank's unit among the found units (by its `CrateScope` name), once a phase.
-        let mut by_rank: Scratch<'static, Option<u32>> = with alloc = heap.alloc() { Scratch::new() };
+        let mut by_rank: Scratch<'static, Option<u32>> = { let alloc = heap.alloc(); Scratch::new() };
         let mut outside_seen = blaze_hash::HashSet::new_in(heap.alloc());
         if let (Some(found), Some(reach)) = (found.as_ref(), reach.as_ref()) {
-            with alloc = heap.alloc() { by_rank.extend_from_iter((0..reach.len()).map(|rank| reach.unit(rank).and_then(|one| found.holders.unit_named(one.unit)))); }
+            { let alloc = heap.alloc(); by_rank.extend_from_iter((0..reach.len()).map(|rank| reach.unit(rank).and_then(|one| found.holders.unit_named(one.unit)))); }
         }
         if handles.board.stopping().is_some() {
             return stopped_out(self, reach, snapshot_owner, expansion_keys);
@@ -8567,10 +8567,10 @@ impl<'f> BodiesStage<'f> {
             None
         };
         tally.parts.members_record_ns = lap(handles.clock, &mut mark);
-        let mut moved: Scratch<'static, Name> = with alloc = g { Scratch::new() };
+        let mut moved: Scratch<'static, Name> = { let alloc = g; Scratch::new() };
         if S::STANDING {
-            with alloc = g { moved.extend_from_iter(self.outlines_moved.iter().flat_map(|rows| rows.iter()).copied()); }
-            with alloc = g { moved.extend_from_iter(owed.iter().filter_map(|at| handles.outlined.get(bstd::int::idx(*at))).map(|one| one.name)); }
+            { let alloc = g; moved.extend_from_iter(self.outlines_moved.iter().flat_map(|rows| rows.iter()).copied()); }
+            { let alloc = g; moved.extend_from_iter(owed.iter().filter_map(|at| handles.outlined.get(bstd::int::idx(*at))).map(|one| one.name)); }
             moved.sort_unstable();
             moved.dedup();
         }
@@ -8584,12 +8584,12 @@ impl<'f> BodiesStage<'f> {
         let mut member_cells: Vec<CellId, Global> = Vec::new_in(Global);
         member_cells.push(graph_cell[0]);
         let procs = names.stage().names.as_ref().and_then(|names| names.procs());
-        let mut needed_units: Scratch<'static, Name> = with alloc = g { Scratch::new() };
+        let mut needed_units: Scratch<'static, Name> = { let alloc = g; Scratch::new() };
         if self.pipelined_partial {
             if let Some(reach) = plan_reach {
                 for row in rows.iter() {
                     if let Some(unit) = reach.unit(row.rank) {
-                        with alloc = g { needed_units.push(unit.unit); }
+                        { let alloc = g; needed_units.push(unit.unit); }
                     }
                 }
                 needed_units.sort_unstable();
@@ -8607,10 +8607,10 @@ impl<'f> BodiesStage<'f> {
         // Precomputed `(slot, outline_at)` pairs for the owed files, sorted by `slot`, so a
         // member stood below its heads (`kept_below`) intersects its recorded held files with
         // `owed` in O(held * log(owed)) without scanning `items.files()`.
-        let mut owed_slots: Scratch<'static, (Name, u32)> = with alloc = g { Scratch::with_capacity(owed.len()) };
+        let mut owed_slots: Scratch<'static, (Name, u32)> = { let alloc = g; Scratch::with_capacity(owed.len()) };
         for &outline_at in owed.iter() {
             if let Some(one) = usize::try_from(outline_at).ok().and_then(|at| handles.outlined.get(at)) {
-                with alloc = g { owed_slots.push((one.name, outline_at)); }
+                { let alloc = g; owed_slots.push((one.name, outline_at)); }
             }
         }
         owed_slots.sort_unstable_by_key(|&(slot, _)| slot);
@@ -8627,9 +8627,9 @@ impl<'f> BodiesStage<'f> {
             members: Vec::new_in(Global),
             member_cells,
             heads: SVec::new_in(heap.shared()),
-            needed: with alloc = g { Scratch::new() },
-            deferred_out: with alloc = g { Scratch::new() },
-            jobs: with alloc = g { Scratch::new() },
+            needed: { let alloc = g; Scratch::new() },
+            deferred_out: { let alloc = g; Scratch::new() },
+            jobs: { let alloc = g; Scratch::new() },
             tally,
         };
         {
@@ -8706,7 +8706,7 @@ impl<'f> BodiesStage<'f> {
             };
             run_member_setup_stage2(cx, &setup_ctx, &stage1.jobs, handles.workers, &mut stage1.tally)?
         } else {
-            with alloc = g { Scratch::new() }
+            { let alloc = g; Scratch::new() }
         };
 
         // STAGE 3 (serial, deterministic ascending order — rule 25): surface any stop/error, put
@@ -8857,7 +8857,7 @@ impl<'f> BodiesStage<'f> {
                         Ok(record) => {
                             let erased = blaze_own::Erased::new(frame);
                             let cuts = crate::engine_plan_cfg::file_cuts(one, erased.handle())?;
-                            let mut views = with alloc = erased.handle() { Scratch::new() };
+                            let mut views = { let alloc = erased.handle(); Scratch::new() };
                             let mut map: blaze_hash::Map<Name, StandingFileEntry, blaze_hash::BuildKeyHasher, blaze_own::Alloc<'static>> =
                                 blaze_hash::Map::new(blaze_hash::MapOpts {
                                     hasher: blaze_hash::BuildKeyHasher::default(),
@@ -8866,7 +8866,7 @@ impl<'f> BodiesStage<'f> {
                                 });
                             for part in record.parts.iter().filter(|part| matches!((part.name.kind, part.locate), (Kind::BodyCheck, Locate::Source(_)))) {
                                 let cut = crate::engine_plan_cfg::part_cut(cuts.as_ref(), part);
-                                with alloc = erased.handle() { reach.views_into(file, cut, &mut views); }
+                                { let alloc = erased.handle(); reach.views_into(file, cut, &mut views); }
                                 if views.len() < 2 {
                                     continue;
                                 }
@@ -8905,11 +8905,11 @@ impl<'f> BodiesStage<'f> {
             };
             let erased = blaze_own::Erased::new(frame);
             let cuts = crate::engine_plan_cfg::file_cuts(one, erased.handle())?;
-            let mut views = with alloc = erased.handle() { Scratch::new() };
+            let mut views = { let alloc = erased.handle(); Scratch::new() };
             let mut found = None;
             for part in record.parts.iter().filter(|part| matches!((part.name.kind, part.locate), (Kind::BodyCheck, Locate::Source(_)))) {
                 let cut = crate::engine_plan_cfg::part_cut(cuts.as_ref(), part);
-                with alloc = erased.handle() { reach.views_into(file, cut, &mut views); }
+                { let alloc = erased.handle(); reach.views_into(file, cut, &mut views); }
                 for i in 0..views.len() {
                     if at_view(part.name, Production::view_of(&views, i)) == name {
                         if views.len() < 2 {
@@ -9562,7 +9562,7 @@ impl<'a> FrozenScope<'a> {
         let crate_count = records.crate_count();
         let shared = SharedAlloc::global();
         let mut first_by_prefix = blaze_hash::Map::with_capacity_and_hasher_in(crate_count, blaze_hash::BuildKeyHasher::default(), shared);
-        let mut keys = with alloc = alloc {
+        let mut keys = {
             let mut keys = crate::guarded::Scratch::with_capacity(crate_count);
             keys.extend_from_iter((0..crate_count).filter_map(|k| {
                 let key = records.crate_key(k)?;
@@ -9733,7 +9733,7 @@ impl<'w> ImplBucketWidener<'w> {
         Self {
             own_tables,
             own_widened: false,
-            own_buckets: with alloc = alloc { crate::guarded::Scratch::new() },
+            own_buckets: { crate::guarded::Scratch::new() },
             foreign: crate::guarded::guard(blaze_hash::cap::Map::with_hasher(blaze_hash::BuildKeyHasher::default()), alloc),
             last_widened: None,
             collapsed: 0,
@@ -9782,7 +9782,7 @@ impl<'w> ImplBucketWidener<'w> {
             self.own_buckets.clear();
         } else {
             let alloc = self.foreign.1;
-            with alloc = alloc { self.foreign.0.insert(of, ForeignImplState::Widened); }
+            { self.foreign.0.insert(of, ForeignImplState::Widened); }
             self.last_widened = Some(of);
         }
     }
@@ -9810,7 +9810,7 @@ impl<'w> ImplBucketWidener<'w> {
             let limit = bstd::int::idx(OWN_IMPL_WIDEN_THRESHOLD);
             if self.own_buckets.len() < limit {
                 let alloc = self.foreign.1;
-                with alloc = alloc {
+                {
                     if self.own_buckets.capacity() == 0 {
                         self.own_buckets.reserve_exact(limit);
                     }
@@ -9851,7 +9851,7 @@ impl<'w> ImplBucketWidener<'w> {
             None => {
                 let mut buckets = [[0u8; 16]; bstd::int::idx(FOREIGN_IMPL_WIDEN_THRESHOLD)];
                 buckets[0] = bucket;
-                with alloc = alloc { self.foreign.0.insert(of, ForeignImplState::Fine { buckets, len: 1 }); }
+                { self.foreign.0.insert(of, ForeignImplState::Fine { buckets, len: 1 }); }
                 Cell(bucket)
             }
         }
@@ -11561,7 +11561,7 @@ where
     let interface_own = shared.stage.scope_reads.is_interface().then_some(own_prefix);
     let preplaced_frozen = crate::engine_scope_reads::FrozenCrateBitset::new(frozen_scope.len_u32(), fa);
     let mut front_deps = Covariant::new(CapVec::new(), fa);
-    let mut front_blooms = with alloc = fa { Scratch::new() };
+    let mut front_blooms = { let alloc = fa; Scratch::new() };
     let preplaced_front = front_ref.and_then(|sf| {
         let keyer = BodyReadKeyer::new(shared.grains, frozen_scope, &preplaced_frozen, shared.plants.fine_buckets, &mut ids)
             .with_interface_own(interface_own);
@@ -11586,7 +11586,7 @@ where
         if keys.len() != placed.len() {
             return Some(Err("StretchFront read and placement counts differ"));
         }
-        with alloc = fa {
+        { let alloc = fa;
             let mut out = Scratch::with_capacity(keys.len());
             out.extend_from_iter(keys.iter().copied().zip(placed.iter()));
             front.collect_semantic_deps(own_prefix, &mut front_deps);
@@ -11808,7 +11808,7 @@ where
             // Each body the task checks (one; or each an expansion at its entry wrote), merged into
             // the task's one result: its reads the union, its verdict the digest of theirs.
             let mut whole = Hasher::new(ENTRY_DOMAIN);
-            let mut reads = with alloc = w { Scratch::new() };
+            let mut reads = { let alloc = w; Scratch::new() };
             // Sibling items often share constant sources and coarse targets. Deduplicate
             // these by their complete retained identities across the entry.
             let mut entry_shared = (one.items.len() > 1).then(|| DistinctIds::new_in(w));
@@ -11948,7 +11948,7 @@ where
                         mem.allocating = "the constant text cell list";
                         if let Err(unplaced) = crate::engine_head_consts::eval_reads(opened.records, shared.heads, &body.const_texts, &mut |cell| {
                             if entry_shared.as_mut().map_or(true, |seen| seen.insert(cell)) {
-                                with alloc = w { reads.push(cell); }
+                                { let alloc = w; reads.push(cell); }
                             }
                         }) {
                             let crates = group.crates.opened(shared.by_need, g);
@@ -11967,7 +11967,7 @@ where
                         let direct_impl_widen = !shared.plants.fine_buckets && !shared.plants.all_dependencies_settled;
                         #[cfg(not(test))]
                         let direct_impl_widen = !shared.plants.fine_buckets;
-                        with alloc = w { reads.reserve(body.reads.len()); }
+                        { let alloc = w; reads.reserve(body.reads.len()); }
                         let placements = active.transferred_placements();
                         if body.reads.len() != placements.len() {
                             return Err(GatherFailure::Placement("body read placements lost alignment"));
@@ -11980,7 +11980,7 @@ where
                                     } else if (id.of.kind != Kind::UnitGraph && id.cell != WHOLE)
                                         || entry_shared.as_mut().map_or(true, |seen| seen.insert(id))
                                     {
-                                        with alloc = w { reads.push(id); }
+                                        { let alloc = w; reads.push(id); }
                                     }
                                 }
                                 Ok(None) => {}
@@ -12123,7 +12123,7 @@ where
                             // The owner's root and the graph selected the lang crates
                             // and the unit in which body_of looked for this item.
                             // An unplaceable key below restores the scope requirement.
-                            with alloc = w { reads.push(CellId { of: group.own, cell: WHOLE }); }
+                            { let alloc = w; reads.push(CellId { of: group.own, cell: WHOLE }); }
                             // D187: the graph's cells of the owner's crate and of its lang
                             // crates (engine_units.rs `crate_cell`), what selected them, not
                             // the whole graph's: a bump of another crate leaves this body.
@@ -12131,7 +12131,7 @@ where
                             // precondition of any group (engine_check.rs `publish`).
                             for &at in core::iter::once(&0).chain(group.lang.iter()) {
                                 if let Some(world_at) = group.crates.world_at(at) {
-                                    with alloc = w { reads.push(crate::engine_units::crate_cell_id(&group.list.key(world_at))); }
+                                    { let alloc = w; reads.push(crate::engine_units::crate_cell_id(&group.list.key(world_at))); }
                                 }
                             }
                             match active.keys() {
@@ -12146,7 +12146,7 @@ where
                                                 if !shared.plants.fine_buckets && id.of.kind == Kind::ImplBucket && id.of.subject != ABSENT && impl_widener.borrow().is_widened(id.of) {
                                                     id.cell = WHOLE;
                                                 }
-                                                with alloc = w { reads.push(id); }
+                                                { let alloc = w; reads.push(id); }
                                             }
                                             Ok(None) => {}
                                             Err(EvalReadError::Full(_) | EvalReadError::Id(_) | EvalReadError::InvalidKind(_) | EvalReadError::Text(_)) => {
@@ -12170,12 +12170,12 @@ where
             // (a literal include), else through its checkout-read `Given` cell, the one a build
             // script's `file:` read of it has, followed from the next request on ([`data_read`]).
             mem.allocating = "the included data-file read list";
-            let mut data_reads = with alloc = w { Scratch::new() };
-            let mut data_seen = with alloc = w { Scratch::new() };
+            let mut data_reads = { let alloc = w; Scratch::new() };
+            let mut data_seen = { let alloc = w; Scratch::new() };
             let mut data_unnamed = false;
             for &(path, _, bytes) in opened.sources.0.data.borrow().iter().skip(data_at) {
                 let read = data_read(shared.reads, path, bytes);
-                with alloc = w {
+                { let alloc = w;
                     data_reads.push(read.id);
                     data_seen.push((read.id, read.seen));
                 }
@@ -12363,12 +12363,12 @@ where
                         // to its file would wake unrelated edits; keep its exact head cell.
                         let raw = head_cell_id(want);
                         match owners.place(opened.records, &raw, g) {
-                            Some(crate::engine_heads::HeadAt::Cell { cell, .. }) => with alloc = w { data_reads.push(cell) },
+                            Some(crate::engine_heads::HeadAt::Cell { cell, .. }) => { let alloc = w; data_reads.push(cell) },
                             Some(
                                 crate::engine_heads::HeadAt::Dependency(of)
                                 | crate::engine_heads::HeadAt::OfTheBody(of)
                                 | crate::engine_heads::HeadAt::Unlisted { scope: of, .. },
-                            ) => with alloc = w { data_reads.push(CellId { of, cell: WHOLE }) },
+                            ) => { let alloc = w; data_reads.push(CellId { of, cell: WHOLE }) },
                             None => scope_required = true,
                         }
                     }
@@ -12393,7 +12393,7 @@ where
                     mem.count_scope(&done);
                     (done, Stands::ByReads)
                 } else {
-                    with alloc = w { reads.extend_from_slice(&eval.ids); }
+                    { let alloc = w; reads.extend_from_slice(&eval.ids); }
                     let mut widener_ref = impl_widener.borrow_mut();
                     mem.before = u64::try_from(reads.len())
                         .unwrap_or(u64::MAX)
@@ -12433,9 +12433,9 @@ where
                 None => (whole.finish(), true),
             };
             if one.items.is_empty() {
-                with alloc = w { reads.push(CellId { of: group.own, cell: WHOLE }); }
+                { let alloc = w; reads.push(CellId { of: group.own, cell: WHOLE }); }
             }
-            with alloc = w { reads.extend_from_slice(&eval.ids); }
+            { let alloc = w; reads.extend_from_slice(&eval.ids); }
             let mut widener_ref = impl_widener.borrow_mut();
             mem.before = u64::try_from(reads.len())
                 .unwrap_or(u64::MAX)
@@ -13138,7 +13138,7 @@ impl EvalReads<'_> {
         for &key in keys.iter().skip(self.placed) {
             if let Some(id) = EvalReadError::place(key, memo, records, subjects, frozen, fine_buckets, interface_own)? {
                 let owner = self.ids.get().1;
-                with alloc = owner { self.ids.push(id); }
+                { let alloc = owner; self.ids.push(id); }
             }
             self.placed += 1;
         }
@@ -13452,7 +13452,7 @@ impl<'a, S: blaze_scope::resolve::SourceTexts<'a>> RecordBodyScopes<'a, S> {
             prepares,
             stretch,
             memo: core::cell::RefCell::new(blaze_hash::HashMap::new_in(alloc)),
-            refusals: core::cell::RefCell::new(with alloc = alloc { Scratch::new() }),
+            refusals: core::cell::RefCell::new({ Scratch::new() }),
         }
     }
 
@@ -13486,7 +13486,7 @@ impl<'a, S: blaze_scope::resolve::SourceTexts<'a>> RecordBodyScopes<'a, S> {
             Ok(Some(scope)) => scope,
             Ok(None) => return Err(NoBodyScope::NotHeld),
             Err(refusal) => {
-                with alloc = alloc { self.refusals.borrow_mut().push(refusal); }
+                { self.refusals.borrow_mut().push(refusal); }
                 return Err(NoBodyScope::Refused);
             }
         };
@@ -14500,7 +14500,7 @@ mod worker_frame_caps_tests {
         };
         let make_member = |at: u32, test: bool, row_byte: u8| {
             let mut held = Covariant::new(CapVec::new(), alloc);
-            with alloc = alloc {
+            {
                 held.push(rec::Held {
                     file: 0,
                     slot: Name::file(b"src/lib.rs"),
@@ -14523,7 +14523,7 @@ mod worker_frame_caps_tests {
                     named: Covariant::new(CapVec::new(), alloc),
                     held,
                 }),
-                not_held: with alloc = alloc { Scratch::new() },
+                not_held: { Scratch::new() },
             }
         };
 
@@ -14760,7 +14760,7 @@ mod worker_frame_caps_tests {
         // 4. `WrittenIndex` matches brute-force `MemberRow::written_in` + `find`/`filter`/`any`.
         let ik = |v: u8| ItemKey(ContentId([v; 32]));
         let mut written = Covariant::new(CapVec::new(), g);
-        with alloc = g {
+        { let alloc = g;
             written.push(crate::engine_member_rows::Written { top: (1, blaze_surface::ItemIndex(4)), key: Some(ik(1)), by: "m1", label: "l1" });
             written.push(crate::engine_member_rows::Written { top: (0, blaze_surface::ItemIndex(2)), key: Some(ik(2)), by: "m0", label: "l0" });
             written.push(crate::engine_member_rows::Written { top: (1, blaze_surface::ItemIndex(4)), key: Some(ik(3)), by: "m2", label: "l2" });
@@ -15732,12 +15732,12 @@ mod worker_frame_caps_tests {
         // Build both: (a) real canonicalized row (widened to `WHOLE`), and (b) planted-bug row
         // that omits `WHOLE` canonicalization after recording-time collapsing.
         let mut final_widener = ImplBucketWidener::new(Some(table_names[0]), alloc);
-        let mut planted_row_ids: Scratch<'_, CellId> = with alloc = alloc { Scratch::new() };
+        let mut planted_row_ids: Scratch<'_, CellId> = { Scratch::new() };
         for &key in kept.iter() {
             let placed = EvalReadError::place(key, &mut ids, records, &[], &frozen_scope, false, None);
             assert!(matches!(placed, Ok(Some(_))));
             if let Ok(Some(mut id)) = placed {
-                with alloc = alloc { planted_row_ids.push(id); }
+                { planted_row_ids.push(id); }
                 if widener.borrow().is_widened(id.of) {
                     id.cell = WHOLE;
                 }
@@ -15769,13 +15769,13 @@ mod worker_frame_caps_tests {
             }
         };
 
-        let mut real_row: Scratch<'_, (CellId, ContentId)> = with alloc = alloc { Scratch::with_capacity(wide.len()) };
+        let mut real_row: Scratch<'_, (CellId, ContentId)> = { Scratch::with_capacity(wide.len()) };
         for &id in wide.iter() {
-            with alloc = alloc { real_row.push((id, digest_of(&id, None))); }
+            { real_row.push((id, digest_of(&id, None))); }
         }
-        let mut planted_row: Scratch<'_, (CellId, ContentId)> = with alloc = alloc { Scratch::with_capacity(planted_row_ids.len()) };
+        let mut planted_row: Scratch<'_, (CellId, ContentId)> = { Scratch::with_capacity(planted_row_ids.len()) };
         for &id in planted_row_ids.iter() {
-            with alloc = alloc { planted_row.push((id, digest_of(&id, None))); }
+            { planted_row.push((id, digest_of(&id, None))); }
         }
 
         // Real soundness check: adding an impl to bucket #99 of ANY crate invalidates `real_row`.
@@ -15820,22 +15820,22 @@ mod worker_frame_caps_tests {
         let grains = ReadGrains::for_test_frozen(&[], graph, heap.shared());
         let frozen_scope = FrozenScope::new(records, &grains, &[], alloc);
 
-        let mut tape: Scratch<'_, TableRead> = with alloc = alloc { Scratch::new() };
+        let mut tape: Scratch<'_, TableRead> = { Scratch::new() };
         // Own crate: 5 fine buckets (<= OWN_IMPL_WIDEN_THRESHOLD)
         for seq in 0..5u32 {
-            with alloc = alloc { tape.push(TableRead::Impls { krate: krate16(keys[0]), bucket: bucket16(seq) }); }
+            { tape.push(TableRead::Impls { krate: krate16(keys[0]), bucket: bucket16(seq) }); }
         }
         // dep_fine: 2 fine buckets (<= FOREIGN_IMPL_WIDEN_THRESHOLD)
         for seq in 0..2u32 {
-            with alloc = alloc { tape.push(TableRead::Impls { krate: krate16(keys[1]), bucket: bucket16(seq) }); }
+            { tape.push(TableRead::Impls { krate: krate16(keys[1]), bucket: bucket16(seq) }); }
         }
         // dep_wide: 10 buckets (> FOREIGN_IMPL_WIDEN_THRESHOLD -> WHOLE)
         for seq in 0..10u32 {
-            with alloc = alloc { tape.push(TableRead::Impls { krate: krate16(keys[2]), bucket: bucket16(seq) }); }
+            { tape.push(TableRead::Impls { krate: krate16(keys[2]), bucket: bucket16(seq) }); }
         }
         // dep_whole: explicit WHOLE_BUCKET + 1 fine bucket -> WHOLE
-        with alloc = alloc { tape.push(TableRead::Impls { krate: krate16(keys[3]), bucket: bucket16(42) }); }
-        with alloc = alloc { tape.push(TableRead::Impls { krate: krate16(keys[3]), bucket: ImplShelf::WHOLE_BUCKET }); }
+        { tape.push(TableRead::Impls { krate: krate16(keys[3]), bucket: bucket16(42) }); }
+        { tape.push(TableRead::Impls { krate: krate16(keys[3]), bucket: ImplShelf::WHOLE_BUCKET }); }
 
         let run_order = |reversed: bool| -> Scratch<'_, CellId> {
             let mut ids = ReadIds::new(tables, alloc);
@@ -15857,7 +15857,7 @@ mod worker_frame_caps_tests {
             }
             let finished = rec.finish();
             assert!(finished.is_ok(), "recorder within bound");
-            let Ok(kept) = finished else { return with alloc = alloc { Scratch::new() } };
+            let Ok(kept) = finished else { return { Scratch::new() } };
             let mut final_widener = ImplBucketWidener::new(Some(own_tables), alloc);
             for &key in kept.iter() {
                 if let Ok(Some(mut id)) = EvalReadError::place(key, &mut ids, records, &[], &frozen_scope, false, None) {
@@ -15870,8 +15870,8 @@ mod worker_frame_caps_tests {
             let mut wide = DistinctIds::new_in(alloc);
             let mut mem = BodyMem::default();
             final_widener.emit_into(&mut wide, &mut mem);
-            let mut out: Scratch<'_, CellId> = with alloc = alloc { Scratch::with_capacity(wide.len()) };
-            with alloc = alloc { out.extend_from_iter(wide.into_iter()); }
+            let mut out: Scratch<'_, CellId> = { Scratch::with_capacity(wide.len()) };
+            { out.extend_from_iter(wide.into_iter()); }
             out.sort_unstable();
             out
         };

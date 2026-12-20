@@ -177,7 +177,7 @@ pub fn plan_ssa_regalloc<A: Allocator + Copy>(
                 latch = latch.max(end);
                 let _ = stack.pop();
             }
-            with alloc = wave_alloc { stack.push((pos, latch)) };
+            { let alloc = wave_alloc; stack.push((pos, latch)) };
         }
     }
 
@@ -322,7 +322,7 @@ block2 normal:
         let wave_alloc = wave_allocator.handle();
         let mut last_use = crate::simplify::scratch_vec(len, wave_alloc);
         for i in 0..len {
-            with alloc = wave_alloc { last_use.push(i) };
+            { let alloc = wave_alloc; last_use.push(i) };
         }
         let mut total_cycles = 0u32;
         for b in 0..view.blocks() {

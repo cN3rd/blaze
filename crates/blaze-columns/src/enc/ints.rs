@@ -198,7 +198,7 @@ pub fn ints_size(values: &[u64], policy: IntPolicy, alloc: Alloc<'_>) -> Result<
     let size = match policy.dict {
         DictUse::Never => plain,
         DictUse::Try | DictUse::Always => {
-            let (distinct, codes) = with alloc = alloc { dictionary(values) }?;
+            let (distinct, codes) = { dictionary(values) }?;
             let dict = 9 + blocks_size(&distinct, policy) + blocks_size(&codes, policy);
             if policy.dict == DictUse::Always || dict < plain { dict } else { plain }
         }

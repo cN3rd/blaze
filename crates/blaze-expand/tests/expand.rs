@@ -90,7 +90,7 @@ impl TestCx {
 const FAILED: HostError = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Failed };
 
 fn proc_output<'a>(tokens: TokenStream<'a>, alloc: Alloc<'a>) -> Produced<'a> {
-    with alloc = alloc {
+    {
         Produced {
             tokens,
             origins: GuardedVec::empty(),
@@ -302,8 +302,8 @@ fn same_encoding(one: &Expansion<'_>, two: &Expansion<'_>) -> bool {
     }
 
     let alloc = blaze_own::testing::heap().alloc();
-    let mut left = with alloc = alloc { Encoding(GuardedVec::empty()) };
-    let mut right = with alloc = alloc { Encoding(GuardedVec::empty()) };
+    let mut left = { Encoding(GuardedVec::empty()) };
+    let mut right = { Encoding(GuardedVec::empty()) };
     one.encode(&mut left);
     two.encode(&mut right);
     left.0 == right.0
@@ -966,7 +966,7 @@ fn attribute_words(t: &TokenStream<'_>, range: &core::ops::Range<u32>) -> String
 fn a_derive_attribute_names_its_paths() {
     let names = |attr: &str| {
         let t = tokens(attr);
-        let derive = with alloc = t.allocator() {
+        let derive = { let alloc = t.allocator();
             blaze_expand::derive_attr(&t)
         };
         derive.map(|(constness, paths)| {
@@ -988,7 +988,7 @@ fn a_derive_attribute_names_its_paths() {
 fn a_cfg_attr_leaves_its_attributes_when_its_predicate_holds() {
     let metas = |attr: &str| {
         let t = tokens(attr);
-        let got = with alloc = t.allocator() {
+        let got = { let alloc = t.allocator();
             blaze_expand::cfg_attr_metas(&t, &mut |name, value| -> Result<bool, ()> {
                 Ok(matches!((name, value), ("unix", None) | ("feature", Some("serde"))))
             })
@@ -1006,7 +1006,7 @@ fn a_cfg_attr_leaves_its_attributes_when_its_predicate_holds() {
     assert_eq!(metas("#[derive(Clone)]"), Err(blaze_expand::CfgAttrError::NotCfgAttr));
     // The derive it leaves, read in place.
     let t = tokens("#[cfg_attr(unix, derive(Debug, ::core::hash::Hash))]");
-    let (constness, paths) = with alloc = t.allocator() {
+    let (constness, paths) = { let alloc = t.allocator();
         let ranges = ok(blaze_expand::cfg_attr_metas(&t, &mut |_, _| -> Result<bool, ()> { Ok(true) }), "the predicate holds");
         some(blaze_expand::derive_meta(&t, ranges[0].clone()), "a derive")
     };
@@ -1021,7 +1021,7 @@ fn a_cfg_attr_leaves_its_attributes_when_its_predicate_holds() {
 fn derive_named_by_its_prelude_path_is_a_derive() {
     let derives = |text: &str| {
         let t = tokens(text);
-        with alloc = t.allocator() {
+        { let alloc = t.allocator();
             let end = ok(u32::try_from(t.tokens().len() - 1), "short attribute");
             blaze_expand::derive_meta(&t, 2..end).map(|(c, paths)| (c, paths.len()))
         }
@@ -1336,7 +1336,7 @@ fn a_cfg_predicate_unwraps_none_delim_groups_from_macro_captures() {
 
     let attr_def = rules("($s:expr) => { #[cfg_attr(all(feature = $s), derive(Debug))] };", 1);
     let attr_exp = call_fn(&attr_def, "\"gzip\"", &cx);
-    let metas = with alloc = attr_exp.tokens.allocator() {
+    let metas = { let alloc = attr_exp.tokens.allocator();
         ok(blaze_expand::cfg_attr_metas(&attr_exp.tokens, &mut |name, value| -> Result<bool, ()> {
             Ok(matches!((name, value), ("feature", Some("gzip"))))
         }), "cfg_attr with :expr capture parses")
@@ -3000,7 +3000,7 @@ fn doc_comment_desugars_to_str_raw_with_minimal_hashes() {
         // Every desugared doc comment must round-trip through source rendering back to the exact
         // same raw/cooked literal kind (without doc provenance) and body text.
         let mut rendered = ScratchText::new(alloc);
-        with alloc = alloc {
+        {
             blaze_expand::write_tokens(&stream, &mut rendered.0);
         }
         let relexed = ok(lex(rendered.0.as_str(), Edition::E2021, alloc), "rendered doc comment re-lexes");
@@ -3061,17 +3061,17 @@ fn doc_comment_desugars_to_str_raw_with_minimal_hashes() {
         // whose string literal decodes back to the exact original doc body (falling back to a
         // cooked escaped string literal because `"` + 255 `#`s cannot fit in a raw string).
         let mut rendered = ScratchText::new(alloc);
-        with alloc = alloc {
+        {
             blaze_expand::write_tokens(&forwarded.tokens, &mut rendered.0);
         }
         let relexed = ok(lex(rendered.0.as_str(), Edition::E2021, alloc), "rendered saturated doc comment lexes");
         let token = &relexed.tokens()[4];
         let mut decoded = ScratchText::new(alloc);
-        with alloc = alloc {
+        {
             blaze_expand::write_token(&relexed, token, &mut decoded.0);
         }
         let mut value = ScratchText::new(alloc);
-        let valid = with alloc = alloc {
+        let valid = {
             blaze_expand::decode_str_literal(decoded.0.as_str(), |ch| value.0.push(ch))
         };
         assert!(valid, "rendered literal decodes");

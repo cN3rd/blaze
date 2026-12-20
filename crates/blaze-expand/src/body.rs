@@ -90,7 +90,7 @@ impl ParserWords<'_> {
 
 /// The parser's words for `stream`, in `alloc`.
 pub fn parser_words<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> ParserWords<'a> {
-    with alloc = alloc {
+    {
         let count = stream.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<u32>());
         let mut words = GuardedVec::new(guard(Vec::with_capacity(count + parser::Tokens::PAD), alloc));
         let mut word_at = GuardedVec::new(guard(Vec::with_capacity(count + 1), alloc));
@@ -199,7 +199,7 @@ pub struct BodyWords<'a> {
 
 impl<'a> BodyWords<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> BodyWords<'a> {
-        with alloc = alloc {
+        {
             BodyWords {
                 parser: ParserWords { words: GuardedVec::empty(), word_at: GuardedVec::empty() },
                 words: GuardedVec::empty(),
@@ -213,7 +213,7 @@ impl<'a> BodyWords<'a> {
 pub fn body_words<'a>(stream: &TokenStream<'_>, this: ContentId, alloc: Alloc<'a>) -> BodyWords<'a> {
     let parser = parser_words(stream, alloc);
     let tokens = stream.tokens();
-    with alloc = alloc {
+    {
         let count = tokens.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<BodyWord>());
         let mut words: GuardedVec<'a, BodyWord> = GuardedVec::new(guard(Vec::with_capacity(count), alloc));
         let mut text = crate::GuardedString::new_in(alloc);

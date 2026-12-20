@@ -483,7 +483,7 @@ fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
                     *align = (*align).max(child_map.align());
                 }
                 Some(BuildFrame::Struct { .. } | BuildFrame::Tuple { .. }) => {
-                    if let Err(r) = (with alloc = alloc { built.try_push(child_map) }) {
+                    if let Err(r) = ({ built.try_push(child_map) }) {
                         return Ok(Err(PodCheckError::Allocation(r.why.into())));
                     }
                 }
@@ -599,7 +599,7 @@ fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
             return Ok(Err(PodCheckError::MissingWorldData { adt: None }));
         };
         let mut refs = crate::scratch_vec(alloc);
-        let collected = with alloc = alloc { refs.try_extend_from_iter(built.iter().skip(start)) };
+        let collected = { refs.try_extend_from_iter(built.iter().skip(start)) };
         if let Err(cause) = collected {
             return Ok(Err(PodCheckError::Allocation(cause.into())));
         }
@@ -785,7 +785,7 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
                     return Ok(Err(PodCheckError::DepthLimitExceeded { adt: None }));
                 }
                 let frame = BuildFrame::Tuple { types, elems, next_elem: 0, subst };
-                if let Err(r) = (with alloc = alloc { stack.try_push(frame) }) {
+                if let Err(r) = ({ stack.try_push(frame) }) {
                     return Ok(Err(PodCheckError::Allocation(r.why.into())));
                 }
                 return Ok(Ok(None));
@@ -807,7 +807,7 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
                 if stack.len() >= MAX_WALK_DEPTH {
                     return Ok(Err(PodCheckError::DepthLimitExceeded { adt: None }));
                 }
-                if let Err(r) = (with alloc = alloc { stack.try_push(BuildFrame::Array { count }) }) {
+                if let Err(r) = ({ stack.try_push(BuildFrame::Array { count }) }) {
                     return Ok(Err(PodCheckError::Allocation(r.why.into())));
                 }
                 // Continue iteratively to dispatch `elem_ty` as the child of `BuildFrame::Array`.
@@ -821,7 +821,7 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
                     return Ok(Err(PodCheckError::DepthLimitExceeded { adt: None }));
                 }
                 let frame = BuildFrame::Pat { types, ranges, base_node, subst };
-                if let Err(r) = (with alloc = alloc { stack.try_push(frame) }) {
+                if let Err(r) = ({ stack.try_push(frame) }) {
                     return Ok(Err(PodCheckError::Allocation(r.why.into())));
                 }
                 ty = base_ty;
@@ -913,7 +913,7 @@ fn pointer_width<'a, 'w, 'world: 'w, W: World>(
                 let args = types.list(list)?;
                 let idx = substs.len();
                 let frame = SubstNode { caller_types: types, args, parent: subst };
-                if let Err(r) = (with alloc = alloc { substs.try_push(frame) }) {
+                if let Err(r) = ({ substs.try_push(frame) }) {
                     return Ok(Err(PodCheckError::Allocation(r.why.into())));
                 }
                 subst = Some(idx);
@@ -1182,10 +1182,10 @@ fn open_adt_node<'a, 'w, 'world: 'w, W: World>(
         }
     };
     let node = SubstNode { caller_types, args, parent: parent_subst };
-    if let Err(r) = (with alloc = alloc { substs.try_push(node) }) {
+    if let Err(r) = ({ substs.try_push(node) }) {
         return Ok(Err(PodCheckError::Allocation(r.why.into())));
     }
-    if let Err(r) = (with alloc = alloc { stack.try_push(frame) }) {
+    if let Err(r) = ({ stack.try_push(frame) }) {
         let _ = substs.pop();
         return Ok(Err(PodCheckError::Allocation(r.why.into())));
     }
@@ -1259,9 +1259,9 @@ fn apply_pat_ranges<'a, 'w>(
             // canonical_ranges joins runs touching opposite ends of the domain.
             // Dropping the wrapping run would understate the source's possible bytes.
             if let Some(br) = ByteRange::new(lo8, hi8) {
-                with alloc = alloc { parsed.try_push(br) }.map_err(|r| r.why)
+                ({ parsed.try_push(br) }).map_err(|r| r.why)
             } else {
-                with alloc = alloc {
+                {
                     parsed.try_extend_from_slice(&[ByteRange { lo: lo8, hi: u8::MAX }, ByteRange { lo: 0, hi: hi8 }])
                 }
             }.map_err(|cause| PodCheckError::Allocation(cause.into()))?;
@@ -1362,7 +1362,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let (site, root) = entry?;
             let mut import_steps = MAX_WALK_STEPS;
             queue.clear();
-            with alloc = alloc { queue.try_push(root) }
+            ({ queue.try_push(root) })
                 .map_err(|r| crate::error::table_alloc(r.why))?;
             // Retain processed entries so the queue length charges every edge,
             // including repeated children, against this root's step budget.
@@ -1371,7 +1371,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let end = queue.len();
                 for cursor in start..end {
                     let ty = *queue.get(cursor).ok_or(CheckError::Limit(crate::error::Limit::Steps))?;
-                    let fresh = with alloc = alloc { checked.value_mut().try_insert(ty) }
+                    let fresh = { checked.value_mut().try_insert(ty) }
                         .map_err(|r| crate::error::table_alloc(r.why))?;
                     if !fresh {
                         continue;
@@ -1390,9 +1390,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     let room = if depth == MAX_WALK_DEPTH { 0 } else { MAX_WALK_STEPS - first };
                     let remaining = room.checked_sub(def.map_or(0, |d| d.fields.len()))
                         .ok_or(CheckError::Limit(crate::error::Limit::Steps))?;
-                    with alloc = alloc {
+                    ({
                         types.collect_bounded(node, &mut queue, remaining, crate::error::Limit::Steps)
-                    }?;
+                    })?;
                     if let Some(def) = def {
                         // An ADT's portable children are exactly its arguments.
                         // Borrow them from the queue while the overlay grows.
@@ -1403,7 +1403,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             let child = instantiated.copy_from_bounded(
                                 def.types, field.ty, Some(args), &mut import_steps,
                             )?;
-                            with alloc = alloc { queue.try_push(child) }
+                            ({ queue.try_push(child) })
                                 .map_err(|r| crate::error::table_alloc(r.why))?;
                         }
                     }

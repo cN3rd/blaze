@@ -485,7 +485,7 @@ impl blaze_cas::plain::Par for CxPar<'_> {
         {
             let scope = self.cx.scope();
             scope.narrow_workers(self.workers, bstd::task::Class::Foreground);
-            let mut handles = with alloc = STORE_BUFFERS.handle() { blaze_own::cap::Vec::with_capacity(workers - 1) };
+            let mut handles = { let alloc = STORE_BUFFERS.handle(); blaze_own::cap::Vec::with_capacity(workers - 1) };
             let mut stripes = stripes.as_mut_slice().iter_mut();
             let first = stripes.next();
             let run_ref = &run;
@@ -495,7 +495,7 @@ impl blaze_cas::plain::Par for CxPar<'_> {
                     *result = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_ref(*at, mine))));
                     Ok(())
                 });
-                with alloc = STORE_BUFFERS.handle() { handles.push(handle); }
+                { let alloc = STORE_BUFFERS.handle(); handles.push(handle); }
             }
             if let Some((at, mine, result)) = first {
                 *result = Some(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(*at, mine))));
@@ -1289,8 +1289,8 @@ impl<'m, 'r, D: Driver> CommandStore<'m, 'r, D, ToolchainCrates> {
         Ok(CommandStore {
             place: PlainPlace::new(lent, public_writer || TRUSTED_BUILDER),
             sharing: ToolchainCrates::new(),
-            toolchain: with alloc = store_alloc { Scratch::new() },
-            toolchain_records: with alloc = store_alloc { Scratch::new() },
+            toolchain: { let alloc = store_alloc; Scratch::new() },
+            toolchain_records: { let alloc = store_alloc; Scratch::new() },
             remote,
             remote_cas: None,
             mapped_all: false,
@@ -1610,9 +1610,9 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
                 let held = self.place.get(key)?;
                 // A refusal alone joins the parts, to name the first differing byte.
                 let alloc = *self.place.lent().alloc();
-                let mut bytes = with alloc = alloc { Scratch::new() };
+                let mut bytes = { Scratch::new() };
                 for part in parts {
-                    with alloc = alloc { bytes.extend_from_slice(part); }
+                    { bytes.extend_from_slice(part); }
                 }
                 let clash = Clash::of(held.map(|held| held.bytes), bytes.as_slice());
                 Err(CliError::Store(StoreFailure::TwoValues { key, lent, clash }))
@@ -1773,10 +1773,10 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
         }
         let _cx = cx.span("store: batched remote prefetch");
         let alloc = *self.place.lent().alloc();
-        let mut missing = with alloc = alloc { Scratch::with_capacity(keys.len()) };
+        let mut missing = { Scratch::with_capacity(keys.len()) };
         for &key in keys {
             if !self.place.contains(key)? {
-                with alloc = alloc { missing.push(key.0); }
+                { missing.push(key.0); }
             }
         }
         if missing.is_empty() {
@@ -1829,10 +1829,10 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
             }
         }
         if let Some(remote_cas) = self.remote_cas {
-            let mut cas_keys = with alloc = alloc { Scratch::with_capacity(missing.len()) };
+            let mut cas_keys = { Scratch::with_capacity(missing.len()) };
             for &id in missing.as_slice().iter() {
                 if !self.place.contains(Key(id))? {
-                    with alloc = alloc { cas_keys.push(id.0); }
+                    { cas_keys.push(id.0); }
                 }
             }
             if !cas_keys.is_empty() {
@@ -1876,19 +1876,19 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
     /// command that answers with them.
     pub fn keep_toolchain(&mut self, toolchain: blaze_toolchain::ToolchainId, records: &[Key]) -> Result<(), CliError> {
         let alloc = *self.place.lent().alloc();
-        let mut made = with alloc = alloc { Scratch::with_capacity(records.len() + self.toolchain_records.len()) };
-        with alloc = alloc { made.extend_from_iter(records.iter().map(|key| blaze_cas::Key(key.0))); }
+        let mut made = { Scratch::with_capacity(records.len() + self.toolchain_records.len()) };
+        { made.extend_from_iter(records.iter().map(|key| blaze_cas::Key(key.0))); }
         // The records of the toolchain alone this command read or put (`keep_with_toolchain`):
         // sorted and once each, so an equal set is an equal index (rule 25).
-        let mut alone = with alloc = alloc { Scratch::with_capacity(self.toolchain_records.len()) };
-        with alloc = alloc { alone.extend_from_iter(self.toolchain_records.as_slice().iter().map(|key| blaze_cas::Key(key.0))); }
+        let mut alone = { Scratch::with_capacity(self.toolchain_records.len()) };
+        { alone.extend_from_iter(self.toolchain_records.as_slice().iter().map(|key| blaze_cas::Key(key.0))); }
         alone.as_mut_slice().sort_unstable();
         alone.dedup();
-        with alloc = alloc { made.extend_from_slice(alone.as_slice()); }
-        let mut beside = with alloc = alloc { Scratch::new() };
+        { made.extend_from_slice(alone.as_slice()); }
+        let mut beside = { Scratch::new() };
         for record in records {
             if let Some(index) = self.place.beside(*record)? {
-                with alloc = alloc { beside.push(index); }
+                { beside.push(index); }
             }
         }
         roots::keep_toolchain(self.place.lent(), toolchain, made.as_slice(), beside.as_slice()).map_err(|why| CliError::Store(StoreFailure::Root(why)))?;
@@ -1973,7 +1973,7 @@ impl<'m, D: Driver, S: Sharing> Store<'m> for CommandStore<'m, '_, D, S> {
 
     fn toolchain_crates(&mut self, subjects: &[ContentId]) {
         let alloc = *self.place.lent().alloc();
-        with alloc = alloc { self.toolchain.extend_from_slice(subjects); }
+        { self.toolchain.extend_from_slice(subjects); }
         self.toolchain.as_mut_slice().sort_unstable();
         self.toolchain.dedup();
     }
@@ -1982,8 +1982,8 @@ impl<'m, D: Driver, S: Sharing> Store<'m> for CommandStore<'m, '_, D, S> {
         // keep_toolchain sorts and deduplicates the batch once at publication.
         let had = self.toolchain_records.len();
         let alloc = *self.place.lent().alloc();
-        with alloc = alloc { self.toolchain_records.try_reserve(1) }.map_err(|_| CliError::EngineCheck(crate::engine_check::EngineCheckError::Grow { what: "the store's records of the toolchain alone", had }))?;
-        with alloc = alloc { self.toolchain_records.push(key); }
+        ({ self.toolchain_records.try_reserve(1) }).map_err(|_| CliError::EngineCheck(crate::engine_check::EngineCheckError::Grow { what: "the store's records of the toolchain alone", had }))?;
+        { self.toolchain_records.push(key); }
         Ok(())
     }
 
@@ -2065,9 +2065,9 @@ impl<'m, D: Driver, S: Sharing> Store<'m> for CommandStore<'m, '_, D, S> {
         }
         let par = CxPar::new(cx);
         let alloc = *self.place.lent().alloc();
-        let mut batch = with alloc = alloc { Scratch::with_capacity(items.len()) };
+        let mut batch = { Scratch::with_capacity(items.len()) };
         for &(key, tag, bytes, crc) in items {
-            with alloc = alloc { batch.push((blaze_cas::Key(key.0), tag, bytes, crc)); }
+            { batch.push((blaze_cas::Key(key.0), tag, bytes, crc)); }
         }
         match PlainPlace::put_local_batch_with_crc_par(self.place.lent(), batch.as_slice(), &par) {
             Ok(_) => {
@@ -2502,7 +2502,7 @@ impl<'o> HttpOrigin<'o> {
             Some(origin) => http.only(origin),
             None => http,
         };
-        HttpOrigin { cx, at, clock, http, url: with alloc = STORE_BUFFERS.handle() { Scratch::new() } }
+        HttpOrigin { cx, at, clock, http, url: { let alloc = STORE_BUFFERS.handle(); Scratch::new() } }
     }
 }
 
@@ -2548,7 +2548,7 @@ impl HttpOrigin<'_> {
     fn object_url<'a>(base: &Url, object: &Object, url: &'a mut Scratch<'static, u8>) -> Result<&'a str, OriginError> {
         let name = object.name();
         url.clear();
-        with alloc = STORE_BUFFERS.handle() {
+        { let alloc = STORE_BUFFERS.handle();
             for part in [base.as_str().as_bytes(), b"/", name.as_str().as_bytes()] {
                 url.try_extend_from_slice(part).map_err(|_| OriginError::Unreadable)?;
             }

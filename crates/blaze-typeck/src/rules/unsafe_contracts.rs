@@ -689,7 +689,7 @@ mod tests {
             ops: &ops,
         };
 
-        let result = with alloc = alloc { check_scoped_unsafe_block(&block) };
+        let result = { check_scoped_unsafe_block(&block) };
         let Ok(Err(errs)) = result else {
             panic!("unsafe(bounds) must refuse FFI, TRANSMUTE, and ASM privilege escalation");
         };
@@ -728,7 +728,7 @@ mod tests {
             granted: UnsafeCapSet::BOUNDS.union(UnsafeCapSet::INIT),
             ops: &valid_ops,
         };
-        let result = with alloc = alloc { check_scoped_unsafe_block(&ok_block) };
+        let result = { check_scoped_unsafe_block(&ok_block) };
         let Ok(Ok(outcome)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
             panic!("scoped block covering all exercised capabilities must pass");
         };
@@ -767,7 +767,7 @@ mod tests {
 
         // Mint a real `PureProof` witness to verify PureProof integration in Tier 1.
         let pure_item = ItemKey(0x7000_0001);
-        let result = with alloc = alloc { check_blaze_pure(
+        let result = { check_blaze_pure(
             &PureCheckInput {
                 item: pure_item,
                 body_hash: 0xABCD_1234,
@@ -834,7 +834,7 @@ mod tests {
         assert!(proofs.tier1.has_pure_proof_for(pure_item));
 
         // Safe code (`granted = UnsafeCapSet::NONE`): 0 unsafe needed!
-        let result = with alloc = alloc {
+        let result = {
             discharge_safety_contract(
                 ExprId(42),
                 &contract,
@@ -894,7 +894,7 @@ mod tests {
         };
 
         // Without granting `BOUNDS | ALIAS`, Tier-2/3 proofs do NOT bypass capability grants!
-        let result = with alloc = alloc {
+        let result = {
             discharge_safety_contract(
                 ExprId(50),
                 &contract,
@@ -920,7 +920,7 @@ mod tests {
         // With `unsafe(bounds, alias)`, all obligations discharge statically; `p_bounds` chooses
         // Tier-2 `FastSmt` over the lower-priority Tier-3 Lean witness, and the overall contract
         // tier reflects the weakest static tier (`LeanTheorem(theorem_id)`).
-        let result = with alloc = alloc {
+        let result = {
             discharge_safety_contract(
                 ExprId(51),
                 &contract,
@@ -976,7 +976,7 @@ mod tests {
 
         // Debug / DST build: emits deterministic `RuntimeAssertSite`s for every undischarged
         // obligation and returns `ContractVerdict::NeedsRuntimeAssert`.
-        let result = with alloc = alloc {
+        let result = {
             discharge_safety_contract(
                 ExprId(77),
                 &contract,
@@ -989,7 +989,7 @@ mod tests {
             panic!("DebugOrDst must emit RuntimeAssertSite entries rather than hard-failing");
         };
         let debug_report_a = crate::zir::Guarded::new(debug_report_a, alloc);
-        let result = with alloc = alloc {
+        let result = {
             discharge_safety_contract(
                 ExprId(77),
                 &contract,
@@ -1019,7 +1019,7 @@ mod tests {
         );
 
         // Strict release build refuses undischarged obligations with typed error.
-        let strict = with alloc = alloc {
+        let strict = {
             discharge_safety_contract(
                 ExprId(77),
                 &contract,

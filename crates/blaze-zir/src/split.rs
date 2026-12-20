@@ -138,7 +138,7 @@ pub fn split_top_level_with<'a>(
     alloc: Alloc<'a>,
 ) -> crate::Guarded<'a, Vec<Range>> {
     let mut parts = vector::<Range>(alloc);
-    serial_ranges(text, options, |range| with alloc = alloc { parts.push(range) });
+    serial_ranges(text, options, |range| { parts.push(range) });
     parts.freeze()
 }
 
@@ -194,12 +194,12 @@ fn parallel_cuts<'a>(
 
     let end = u32::try_from(text.len()).ok()?;
     let shared = par.shared_alloc();
-    let starts = with alloc = shared.local() { chunk_starts(text, chunks) };
+    let starts = { let alloc = shared.local(); chunk_starts(text, chunks) };
     if starts.len() == 1 {
         return None;
     }
     let mut jobs = vector::<Job<'a>>(shared.local());
-    with alloc = shared.local() {
+    { let alloc = shared.local();
         jobs.extend_from_iter(starts.iter().enumerate().map(|(i, &start)| Job {
             start,
             until: starts.get(i + 1).copied().unwrap_or(end),
@@ -211,7 +211,7 @@ fn parallel_cuts<'a>(
         let end = scan_chunk(text, job.start, job.until, options, |cut| cuts.push(cut));
         job.scan = Some((cuts, end));
     });
-    with alloc = shared.local() {
+    { let alloc = shared.local();
         let mut scans = vector::<Speculated<'a>>(shared.local());
         scans.reserve(jobs.len());
         for job in jobs.iter_mut() {
@@ -488,7 +488,7 @@ fn resplit_in<'a>(
     if !valid || u32::try_from(text.len()).is_err() {
         serial_ranges(text, options, |range| {
             if let Some(bytes) = text.as_bytes().get(range.to_usize()) {
-                with alloc = alloc { parts.push(Part { range, digest: part_digest(bytes) }); }
+                { parts.push(Part { range, digest: part_digest(bytes) }); }
             }
         });
         return Resplit { parts: parts.freeze(), rescanned: Range::new(0, u32::try_from(text.len()).unwrap_or(0)), synced: false };
@@ -521,7 +521,7 @@ fn resplit_in<'a>(
                 }
             }
         }
-        with alloc = alloc {
+        {
             parts.push(Part { range: Range::new(start, cut), digest: ContentId([0; 32]) });
         }
         start = cut;
@@ -620,7 +620,7 @@ pub fn speculate_with<'a>(
 ) -> Speculated<'a> {
     let mut cuts = vector::<u32>(alloc);
     let end = scan_chunk(text, start, until, options, |cut| {
-        with alloc = alloc { cuts.push(cut) }
+        { cuts.push(cut) }
     });
     Speculated { start, cuts, end, options }
 }
@@ -679,7 +679,7 @@ fn join_cuts<'a>(
     });
     let Some(first) = chunks.first().filter(|chunk| valid && chunk.start == 0) else {
         scan(text, 0, options, |cut| {
-            with alloc = alloc { cuts.push(cut) }
+            { cuts.push(cut) }
             true
         });
         return (cuts, text.len());
@@ -704,7 +704,7 @@ fn join_cuts<'a>(
             let resumed = wide(last);
             let before = again;
             end = scan(text, resumed, options, |cut| {
-                with alloc = alloc { cuts.push(cut) }
+                { cuts.push(cut) }
                 again = before.saturating_add(wide(cut).saturating_sub(resumed));
                 while chunks.get(look).is_some_and(|chunk| chunk.end == End::Stopped
                     && chunk.cuts.last().is_some_and(|last| *last < cut))
@@ -735,7 +735,7 @@ fn join_cuts<'a>(
     if end == End::Stopped && next >= chunks.len() {
         let resumed = wide(cuts.last().copied().unwrap_or(0));
         scan(text, resumed, options, |cut| {
-            with alloc = alloc { cuts.push(cut) }
+            { cuts.push(cut) }
             true
         });
         again = again.saturating_add(text.len().saturating_sub(resumed));

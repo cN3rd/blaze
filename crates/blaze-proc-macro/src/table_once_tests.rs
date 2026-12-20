@@ -38,7 +38,7 @@ fn produced(alloc: Alloc<'static>) -> Produced<'static> {
     reads.push(ReadKind::Env, "CARGO_PKG_NAME", ReadAnswer::Digest(ContentId::of("table once test", b"name"))).required("a read");
     reads.push(ReadKind::Env, "ABSENT", ReadAnswer::Absent).required("a read");
     let text: &[u8] = b"a note on S; the macro panicked";
-    let mut out = with alloc = alloc { crate::record::new_produced(tokens, reads) };
+    let mut out = { crate::record::new_produced(tokens, reads) };
     for at in 0..out.tokens.len() {
         out.origins.push(if at % 3 == 0 { TokenOrigin::Input(0) } else { TokenOrigin::Made(Transparency::Transparent) });
     }
@@ -65,7 +65,7 @@ fn table_once_a_row_is_two_blocks_of_their_own_length() {
     // Control: a block made in the counter is counted, and freed.
     let before = counting.inner().allocations();
     let shared = counting.shared();
-    with alloc = shared.local() {
+    { let alloc = shared.local();
         drop(crate::guarded::shared_guard(blaze_own::cap::Vec::<u8>::with_capacity(1), shared));
     }
     assert_eq!(counting.inner().allocations(), before + 1, "control: the counter does not count");

@@ -280,7 +280,7 @@ impl<'a, A: Allocator + Copy> Template<'a, A> {
                         limits.most_nodes,
                     )?;
                     let section = OpenSection { key, start_idx, offset: tag_start };
-                    with alloc = grant { open_sections.try_push(section) }.map_err(|r| TemplateError::Alloc(r.why))?;
+                    ({ let alloc = grant; open_sections.try_push(section) }).map_err(|r| TemplateError::Alloc(r.why))?;
                 }
                 b'/' => {
                     let key = trimmed.get(1..).unwrap_or("").trim();
@@ -336,7 +336,7 @@ impl<'a, A: Allocator + Copy> Template<'a, A> {
         alloc: A,
     ) -> Result<(), TemplateError> {
         let scratch = Erased::new(alloc);
-        with alloc = scratch.handle() { self.render_into_planted(data, limits, out, false) }
+        { let alloc = scratch.handle(); self.render_into_planted(data, limits, out, false) }
     }
 
     fn render_into_planted<W: fmt::Write>(
@@ -507,7 +507,7 @@ impl<'a, A: Allocator + Copy> Template<'a, A> {
         let mut out = String::new_in(alloc);
         let mut sink = TryStringSink { buf: &mut out, alloc_err: None };
         let scratch = Erased::new(alloc);
-        let result = with alloc = scratch.handle() {
+        let result = { let alloc = scratch.handle();
             self.render_into_planted(data, limits, &mut sink, plant_skip_html_escape)
         };
         if let Err(err) = result {

@@ -823,7 +823,7 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
             }
             Err(why) => {
                 asked.retain(|a| *a != k);
-                with alloc = work_alloc { refused.insert(k); }
+                { let alloc = work_alloc; refused.insert(k); }
                 let (trait_, why) = (fn_shown(r, k).into_boxed_str(), why.into_boxed_str());
                 match left_out.as_deref_mut() {
                     Some(out) => {
@@ -1173,15 +1173,15 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // the call, then resolves it to the impl's fn the walk reached. Tabled as declared.
         let mut met = Covariant::new(Set::new(), self.alloc);
         for &(key, _) in census.fns.iter() {
-            with alloc = self.alloc { met.insert(key); }
+            { let alloc = self.alloc; met.insert(key); }
         }
         for m in self.mains.iter() {
-            with alloc = self.alloc { met.insert(m.owner); }
+            { let alloc = self.alloc; met.insert(m.owner); }
         }
         for c in self.checked.iter().flatten().chain(census.bodies.iter().map(|(_, c)| c)).chain(self.inline_specs.iter().map(|s| &s.checked)) {
             for &item in c.callees.column::<1>() {
                 let of_trait = matches!(records.keys.origin(item), Some(super::keys::Origin::Member { container, kind: MemberKind::Fn, .. }) if !records.store.impls.contains_key(container));
-                if of_trait && (with alloc = self.alloc { met.insert(item) }) {
+                if of_trait && ({ let alloc = self.alloc; met.insert(item) }) {
                     self.declared.push_in((item, super::row_path::row_path_of(records, item)));
                 }
             }
@@ -1189,7 +1189,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // If any test of a suite is entered through the report shim, table `Termination::report`
         // as a declared trait fn so whole-program builds can read its signature and ABI.
         if let Some(report_fn) = self.termination_report_fn {
-            let inserted = with alloc = self.alloc { met.insert(report_fn) };
+            let inserted = { let alloc = self.alloc; met.insert(report_fn) };
             if inserted {
                 self.declared.push_in((report_fn, super::row_path::row_path_of(records, report_fn)));
             }
@@ -1219,7 +1219,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
                 for n in v.nodes() {
                     if let tc::PNode::Adt(k, _) = n {
                         if !records.store.adts.contains_key(k) && !given_up.contains(k) {
-                            with alloc = self.alloc { missing.push(*k); }
+                            { let alloc = self.alloc; missing.push(*k); }
                         }
                     }
                 }
@@ -1227,7 +1227,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
             if let Some(lib) = records.index.lang("panic_location") {
                 let k = super::keys::asked_key(records.names, lib);
                 if !records.store.adts.contains_key(&k) && !given_up.contains(&k) {
-                    with alloc = self.alloc { missing.push(k); }
+                    { let alloc = self.alloc; missing.push(k); }
                 }
             }
             missing.sort_unstable();
@@ -1253,7 +1253,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
                         let class = format!("ADT row: {cut}").into_boxed_str();
                         self.left.insert(k, (&*class).into());
                         out.push((adt, LeftOut::named(class, Front2Refusal::AdtRow { adt: super::item_shown::refused(records, k), why })));
-                        with alloc = self.alloc { given_up.insert(k); }
+                        { let alloc = self.alloc; given_up.insert(k); }
                     }
                     None => return Err(Front2Refusal::AdtRow { adt: super::item_shown::refused(records, k), why }),
                 }

@@ -40,7 +40,7 @@ pub fn checkout<A: Allocator>(raw: Option<&str>, alloc: A) -> Result<Checkout, P
     }
     let erased = Erased::new(alloc);
     let mut canonical = guard(String::new(), erased.handle());
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         for part in raw.split('/').filter(|part| !part.is_empty() && *part != ".") {
             if !canonical.is_empty() {
                 canonical.0.push('/');
@@ -88,7 +88,7 @@ pub fn file_location(cx: &Cx, fs: &Fs, raw: &str, alloc: Alloc<'_>) -> Result<(D
         return Err(CliError::Usage("use a workspace-relative or drive-absolute path"));
     }
     let relative = absolute.unwrap_or(raw);
-    let normalized = with alloc = alloc {
+    let normalized = {
         let mut normalized = guard(String::new(), alloc);
         // Confined drivers may retain each directory prefix during the walk.
         let mut remaining = 128usize;
@@ -145,7 +145,7 @@ pub fn walk_confined<E>(
     let mut folders = limits.folders.checked_sub(1).ok_or(Limit("checkout folder limit exceeded"))?;
     let mut remaining = limits.entries;
     let erased = Erased::new(frame);
-    let mut pending = with alloc = erased.handle() { Scratch::new() };
+    let mut pending = { let alloc = erased.handle(); Scratch::new() };
     let base = dir.name().name().map(|base| checked_path(base.as_str()))
         .transpose().map_err(WalkFailure::Path)?;
     let start = start.map(|path| checked_path(path.as_str())).transpose().map_err(WalkFailure::Path)?;
@@ -189,7 +189,7 @@ pub fn walk_confined<E>(
                     return Err(Limit("checkout depth limit exceeded"));
                 }
                 folders = folders.checked_sub(1).ok_or(Limit("checkout folder limit exceeded"))?;
-                with alloc = erased.handle() {
+                { let alloc = erased.handle();
                     pending.try_push((Some(path), depth + 1)).map_err(|error| match error.why {
                         AllocFailure::CapacityOverflow { .. } => Limit("checkout pending folder count overflowed"),
                         AllocFailure::Refused { .. } => Limit("checkout walk exhausted its frame"),

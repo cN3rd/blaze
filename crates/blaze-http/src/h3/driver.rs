@@ -1363,7 +1363,7 @@ impl Routes {
                 }
                 Some(tx) => {
                     let first = tx.opening.queue.is_empty();
-                    let queued = with alloc = tx.opening.grant.local() {
+                    let queued = { let alloc = tx.opening.grant.local();
                         tx.opening.queue.try_push_back(open)
                     };
                     if let Err(refused) = queued {
@@ -1415,7 +1415,7 @@ impl Routes {
             }
             Message::SetIdentity { identity, reply } => deliver(&reply, endpoint.set_identity(identity)),
             Message::CloseAll { code, reason, reply } => {
-                let queued = with alloc = self.alloc.local() { self.closing.try_push(reply) };
+                let queued = { let alloc = self.alloc.local(); self.closing.try_push(reply) };
                 match queued {
                     Ok(()) => endpoint.close_all(code, &reason),
                     Err(refused) => deliver(&refused.value, Err(AskError::Allocation(refused.why))),

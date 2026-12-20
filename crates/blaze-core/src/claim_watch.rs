@@ -148,7 +148,7 @@ impl<A: Allocator> ClaimWatch<A> {
         let mut watch = Self {
             alloc: Erased::new(alloc), live: cap::Vec::new(), index: cap::Vec::new(), cap, plant,
         };
-        with alloc = watch.alloc.handle() {
+        { let alloc = watch.alloc.handle();
             watch.live.try_reserve_exact(usize::try_from(cap).map_err(|_| refused)?).map_err(|_| refused)?;
             let len = usize::try_from(buckets).map_err(|_| refused)?;
             watch.index.try_reserve_exact(len).map_err(|_| refused)?;
@@ -173,7 +173,7 @@ impl<A: Allocator> ClaimWatch<A> {
             return Err(WatchError::Full { cap: self.cap, at });
         }
         let entry = self.index.get_mut(bucket).ok_or(WatchError::Full { cap: self.cap, at })?;
-        with alloc = self.alloc.handle() {
+        { let alloc = self.alloc.handle();
             self.live.push(Watched { at, by, kind, since: now, report: Report::Waiting });
         }
         *entry = position;
@@ -356,7 +356,7 @@ mod tests {
         [49 * MS, 50 * MS, 60 * MS].map(|now| {
             let alloc = heap().alloc();
             let mut out = LinearGuard::new(cap::Vec::<Hung>::new(), |v| v.drop_with(alloc));
-            with alloc = alloc {
+            {
                 crate::ok(watch.tick(Nanos(now), deadline, &mut out));
             }
             out.as_slice().to_vec()
@@ -370,7 +370,7 @@ mod tests {
         let calls = core::cell::Cell::new(0u64);
         let alloc = heap().alloc();
         let mut out = cap::Vec::<Hung>::new();
-        let tick = with alloc = alloc {
+        let tick = {
             watch.tick(Nanos(0), |_| Nanos(calls.replace(calls.get() + 1)), &mut out)
         };
         let count = out.len();
@@ -453,7 +453,7 @@ mod tests {
                 want.sort_by_key(|h| (h.kind, h.at.0));
                 let alloc = heap().alloc();
                 let mut out = LinearGuard::new(cap::Vec::<Hung>::new(), |v| v.drop_with(alloc));
-                with alloc = alloc {
+                {
                     watch.tick(Nanos(ms * MS), deadline, &mut out).map_err(|e| Broke::Oracle(format!("tick: {e}")))?;
                 }
                 if !want.is_empty() {

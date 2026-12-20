@@ -84,7 +84,7 @@ impl<'s, 'a> TextSink<'s, 'a> {
 impl Put for TextSink<'_, '_> {
     fn put_str(&mut self, text: &str) {
         if self.status.is_ok() {
-            self.status = with alloc = self.alloc { self.text.try_push_str(text) };
+            self.status = { let alloc = self.alloc; self.text.try_push_str(text) };
         }
     }
 }

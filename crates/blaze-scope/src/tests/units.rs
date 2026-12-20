@@ -132,7 +132,7 @@ fn unit(package: u32, name: &str, kind: UnitKind<'static>, for_host: bool, deps:
 }
 
 fn graph(units: Vec<Unit<'static>>) -> UnitGraph<'static> {
-    let units = with alloc = a() { Scratch::from_iter(units) };
+    let units = { let alloc = a(); Scratch::from_iter(units) };
     UnitGraph { units, resolver: Resolver::V3, meta: scratch(a()), left_out: scratch(a()) }
 }
 
@@ -306,7 +306,7 @@ fn binary_and_integration_tests_with_the_same_name_have_distinct_keys() {
     let extra = ExtraUnit { name: t("demo"), harness: true, test: true, required_features: scratch(a()) };
     let integration = unit(0, "app", UnitKind::IntegrationTest(extra), false, &[]);
     // Keep even the root identical so only the kind distinguishes the two tests.
-    with alloc = a() {
+    { let alloc = a();
         assert_ne!(unit_key(&binary, ""), unit_key(&integration, ""));
     }
 }
@@ -316,7 +316,7 @@ fn workspace_unit_keys_cover_syntax_and_blaze_editions() {
     let key = |edition: &str| {
         let mut u = unit(0, "app", UnitKind::Lib, false, &[]);
         u.edition = PackageEdition::of_manifest(edition).expect("an edition");
-        with alloc = a() { unit_key(&u, "") }
+        { let alloc = a(); unit_key(&u, "") }
     };
     let rust_2021 = key("2021");
     let rust_2024 = key("2024");
@@ -329,7 +329,7 @@ fn workspace_unit_keys_cover_syntax_and_blaze_editions() {
 #[test]
 fn workspace_unit_keys_cover_the_package_relative_root_crate_name_and_harness() {
     let mut u = unit(0, "app", UnitKind::Lib, false, &[]);
-    with alloc = a() {
+    { let alloc = a();
         let original = unit_key(&u, "");
         u.root = t("src/other.rs");
         assert_ne!(original, unit_key(&u, ""));

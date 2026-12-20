@@ -66,7 +66,7 @@ fn put64(bytes: &mut [u8], at: u64, value: u64) {
 /// `_puts`, the descriptor, a data pointer to `_c_entry`, a data pointer to `_weak_hook + 8`,
 /// one Rust word, one initializer (`_c_entry2`), 16 bytes of zero fill; libraries c, z, m.
 fn image<'a>(word_pointer: bool) -> common::TestGuard<Image<'a>> {
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut regions = cap::Vec::new();
         let rows: [(Region, u64, u64, u8); 12] = [
             (Region::Text, 0x4000, 8, 2),
@@ -168,7 +168,7 @@ fn trie_lookup(trie: &[u8], name: &[u8]) -> TestResult<Option<u64>> {
 
 fn written(image: &Image<'_>) -> common::TestBytes {
     let mut out = guard_bytes(cap::Vec::new());
-    let result = with alloc = alloc() { write(image, IDENT, &mut out) };
+    let result = { let alloc = alloc(); write(image, IDENT, &mut out) };
     match result {
         Ok(()) => out,
         Err(e) => panic!("write refused: {e:?}"),
@@ -193,7 +193,7 @@ fn writes_loadable_shape() -> TestResult<()> {
         let (cmd, size) = (u32_at(&file, at), offset(u32_at(&file, at + 4)));
         match cmd {
             0xd => id = Some(cstr(&file, at + offset(u32_at(&file, at + 8)))),
-            0xc => with alloc = alloc { loads.push(cstr(&file, at + offset(u32_at(&file, at + 8)))) },
+            0xc => { loads.push(cstr(&file, at + offset(u32_at(&file, at + 8)))) },
             0x8000_0034 => fixups = Some((offset(u32_at(&file, at + 8)), offset(u32_at(&file, at + 12)))),
             0x8000_0033 => trie = Some((offset(u32_at(&file, at + 8)), offset(u32_at(&file, at + 12)))),
             _ => {}
@@ -203,7 +203,7 @@ fn writes_loadable_shape() -> TestResult<()> {
     assert_eq!(id, Some(IDENT.as_bytes()), "LC_ID_DYLIB is the identifier");
     let want: [&[u8]; 2] = [b"/usr/lib/libSystem.B.dylib", b"/usr/lib/libz.1.dylib"];
     assert_eq!(&loads[..], &want[..], "libSystem first, each install name once");
-    with alloc = alloc { loads.free() };
+    { loads.free() };
 
     let (f, _) = fixups.ok_or("LC_DYLD_CHAINED_FIXUPS")?;
     assert_eq!(u32_at(&file, f + 20), 3, "imports_format DYLD_CHAINED_IMPORT_ADDEND64");
@@ -294,7 +294,7 @@ fn long_install_names_read_back_by_walking_and_past_the_room_is_refused_by_type(
     let with = |count: usize| {
         let mut img = image(false);
         for stub in &stubs[..count] {
-            with alloc = alloc() { img.libraries.push(mac_dylib("z", stub.as_str())) };
+            { let alloc = alloc(); img.libraries.push(mac_dylib("z", stub.as_str())) };
         }
         img
     };
@@ -308,7 +308,7 @@ fn long_install_names_read_back_by_walking_and_past_the_room_is_refused_by_type(
         let (cmd, size) = (u32_at(&file, at), offset(u32_at(&file, at + 4)));
         assert!(size > 0 && size % 8 == 0, "cmdsize {size} at {at:#x}");
         if cmd == 0xc {
-            with alloc = alloc { loads.push(cstr(&file, at + offset(u32_at(&file, at + 8)))) };
+            { loads.push(cstr(&file, at + offset(u32_at(&file, at + 8)))) };
         }
         if cmd == 0x1d {
             signature = Some(offset(u32_at(&file, at + 8)));
@@ -322,12 +322,12 @@ fn long_install_names_read_back_by_walking_and_past_the_room_is_refused_by_type(
     for k in 0..fits {
         assert_eq!(loads[2 + k], names[k].as_str().as_bytes(), "LC_LOAD_DYLIB {k} reads back whole");
     }
-    with alloc = alloc { loads.free() };
+    { loads.free() };
     assert!(signature.is_some(), "LC_CODE_SIGNATURE is among the counted commands");
     // Twin: ten more do not fit the room; refused by type, the need the list's own size.
     let too_many = TOO_MANY;
     let mut out = guard_bytes(cap::Vec::new());
-    let result = with alloc = alloc { write(&with(too_many), IDENT, &mut out) };
+    let result = { write(&with(too_many), IDENT, &mut out) };
     match result {
         Err(DylibError::HeaderRoom { need, room }) => {
             assert_eq!(room, 0x4000, "the room is where Text starts");
@@ -356,7 +356,7 @@ fn a_rebase_keeps_its_top_byte_and_refuses_bits_36_to_55_by_slot() {
         let mut far = image(false);
         far.fixups[1] = Fixup { at: 0xC020, to: FixTo::rebase(target) };
         let mut out = guard_bytes(cap::Vec::new());
-        let result = with alloc = alloc() { write(&far, IDENT, &mut out) };
+        let result = { let alloc = alloc(); write(&far, IDENT, &mut out) };
         match result {
             Err(DylibError::Slot { at, value, .. }) => assert_eq!((at, value), (0xC020, target)),
             other => panic!("the rebase target {target:#x} was not refused by its slot: {other:?}"),
@@ -381,11 +381,11 @@ fn same_bytes_twice() {
 #[test]
 fn word_pointer_left_to_launcher() -> TestResult<()> {
     let mut out = guard_bytes(cap::Vec::new());
-    with alloc = alloc() { write(&image(true), IDENT, &mut out) }.map_err(|error| format!("{error:?}"))?;
+    ({ let alloc = alloc(); write(&image(true), IDENT, &mut out) }).map_err(|error| format!("{error:?}"))?;
     let cell = u64_at(&out, 0xC020);
     assert_eq!(cell, 0, "the launcher's cell is in no chain");
     let mut rebased = guard_bytes(cap::Vec::new());
-    with alloc = alloc() { write(&image(false), IDENT, &mut rebased) }.map_err(|error| format!("{error:?}"))?;
+    ({ let alloc = alloc(); write(&image(false), IDENT, &mut rebased) }).map_err(|error| format!("{error:?}"))?;
     let chained = u64_at(&rebased, 0xC020);
     assert_ne!(chained, 0, "control: a rebase slot holds its chain entry");
     println!("native_dylib: word pointer at 0xc020 left to the launcher (cell 0; the same cell as a rebase holds {chained:#x})");

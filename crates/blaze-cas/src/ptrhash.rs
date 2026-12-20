@@ -102,11 +102,11 @@ impl<A: Allocator + Clone> PtrHash<A> {
         let len = HEADER + buckets + (slots - keys.len()) * remap_width;
         let erased = Erased::new(&alloc);
         let owner = Erased::new(alloc.clone());
-        let (bytes, hashes, seed) = with alloc = erased.handle() {
+        let (bytes, hashes, seed) = { let alloc = erased.handle();
             let mut bytes = scratch(len, 0u8)?;
             bytes.get_mut(..4)?.copy_from_slice(&n.to_le_bytes());
             // Hashes escape with their allocator, independently of the table.
-            let hashes = with alloc = owner.handle() {
+            let hashes = { let alloc = owner.handle();
                 let mut hashes = match Vec::try_with_capacity(keys.len()) {
                     Ok(hashes) => hashes,
                     Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,

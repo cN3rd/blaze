@@ -192,7 +192,7 @@ impl<'a> TraitImplIndexBuilder<'a> {
             shape != SelfShapeKey::ANY_INT && shape != SelfShapeKey::ANY_FLOAT,
             "numeric wildcard is a query-only shape"
         );
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.entries.push((trait_id, shape, id));
             if let Some(family) = shape.family() {
                 self.entries.push((trait_id, family, id));
@@ -219,9 +219,9 @@ impl<'a> TraitImplIndexBuilder<'a> {
             }
         }
         let mut index = Index::with_capacity_in(count, alloc);
-        let rows = with alloc = alloc { Soa::<Bucket>::with_capacity(count) };
+        let rows = { Soa::<Bucket>::with_capacity(count) };
         let mut rows = guard(rows, alloc);
-        let members = with alloc = alloc { CompactVec::<ImplId>::with_capacity(self.entries.len()) };
+        let members = { CompactVec::<ImplId>::with_capacity(self.entries.len()) };
         let mut members = guard(members, alloc);
         // Sorted runs give the prefix offsets directly, including blanket runs.
         let mut i = 0;
@@ -229,14 +229,14 @@ impl<'a> TraitImplIndexBuilder<'a> {
             let (t, s, _) = self.entries[i];
             let Ok(start) = len32(i) else { panic!("impl member offset") };
             while i < self.entries.len() && (self.entries[i].0, self.entries[i].1) == (t, s) {
-                with alloc = alloc { members.0.push(self.entries[i].2); }
+                { members.0.push(self.entries[i].2); }
                 i += 1;
             }
             let Ok(end) = len32(i) else { panic!("impl member offset") };
             let Ok(id) = len32(rows.0.len()) else { panic!("impl bucket index") };
             // Each (trait, shape) has exactly one run, so the key is known absent.
             let Probe::Vacant(v) = index.probe(hash::row(0, t.0, s.0), |_| false) else { unreachable!() };
-            with alloc = alloc { rows.0.push((t, s, start, end)); }
+            { rows.0.push((t, s, start, end)); }
             let (ts, ss, _, _) = rows.0.columns();
             index.fill(v, id, |r| hash::row(0, ts[ix(r)].0, ss[ix(r)].0));
         }

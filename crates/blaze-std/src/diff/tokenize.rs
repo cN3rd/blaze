@@ -54,7 +54,7 @@ fn collect_lines<'a, T>(
         let end = newline + 1;
         // An ASCII newline ends at a UTF-8 character boundary.
         if let Some(line) = text.get(start..end) {
-            with alloc = alloc { out.try_push(map(Token { text: line, start, end })) }
+            ({ out.try_push(map(Token { text: line, start, end })) })
                 .map_err(|r| r.why)?;
             start = end;
         }

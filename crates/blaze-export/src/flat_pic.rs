@@ -304,7 +304,7 @@ pub fn export_flat_pic(
             FlatPicError::Export(e)
         }
     })?;
-    let laid = LinearGuard::new(laid, move |l| with alloc = alloc { l.free() });
+    let laid = LinearGuard::new(laid, move |l| { l.free() });
 
     if !laid.imports.is_empty() {
         return Err(FlatPicError::ExternalImports { count: laid.imports.len() });
@@ -532,7 +532,7 @@ mod tests {
     #[test]
     fn flat_pic_is_deterministic_and_honors_caller_function_order() -> TestResult {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let s_entry = test_sym(1);
             let s_h1 = test_sym(2);
             let s_h2 = test_sym(3);
@@ -587,7 +587,7 @@ mod tests {
     #[test]
     fn flat_pic_aarch64_rodata_is_page_aligned_and_adrp_add_exact() -> TestResult {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let s_entry = test_sym(21);
             let s_ro = test_sym(22);
             let payload = b"flat-pic-aarch64-rodata-payload!";
@@ -631,7 +631,7 @@ mod tests {
     #[test]
     fn flat_pic_x86_64_entry_stub_internal_call_and_rodata() -> TestResult {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let s_entry = test_sym(31);
             let s_callee = test_sym(32);
             let s_other = test_sym(33);
@@ -705,7 +705,7 @@ mod tests {
     #[test]
     fn flat_pic_function_order_deduplicates_and_ignores_unknown_symbols() -> TestResult {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let s_entry = test_sym(41);
             let s_h1 = test_sym(42);
             let s_h2 = test_sym(43);
@@ -738,7 +738,7 @@ mod tests {
     #[test]
     fn flat_pic_refuses_invalid_inputs_without_corrupting_output() -> TestResult {
         let alloc = heap().alloc();
-        with alloc = alloc {
+        {
             let s_ext = test_sym(10);
             let b_ext = seal_a64_fn(0, None, Some("puts"), None)?;
             let fns_ext = [RecordFunction { symbol: s_ext, record: read_record(b_ext.as_slice())?, tier: crate::input::Tier::Optimized }];

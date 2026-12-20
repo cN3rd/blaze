@@ -865,7 +865,7 @@ impl<'id> SharedCodeRegistry<'id> {
         records: &[CodeRecordInput<'_>],
     ) -> Result<AppHash, ProfileError> {
         let erased = Erased::new(brand.alloc());
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.install(brand, app_name, target_triple, records)
         }
     }

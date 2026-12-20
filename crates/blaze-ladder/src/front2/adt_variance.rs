@@ -427,7 +427,7 @@ fn concrete_arguments_do_not_require_variance_but_owner_parameters_do() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut ctx = guard(Vec::new(), alloc);
     let mut out = [Solving::Bi];
-    with alloc = alloc {
+    {
         let concrete = [Region::Param(0), Region::Static];
         assert_eq!(constrain_field(&laid, &concrete, 1, 0, &Missing, &mut ctx.0, &mut out), Ok(()));
         assert_eq!(out, [Solving::Co]);

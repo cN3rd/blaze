@@ -751,7 +751,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
     let inst_block = scratch_owners(view, wave_alloc);
     let mut offsets = scratch_filled(len + 1, 0u32, wave_alloc);
     let mut users = scratch_vec::<u32>(0, wave_alloc);
-    if !build_csr(&mut offsets, &mut *users, |v, n| with alloc = wave_alloc { v.resize(n, NONE) }, |emit| {
+    if !build_csr(&mut offsets, &mut *users, |v, n| { let alloc = wave_alloc; v.resize(n, NONE) }, |emit| {
         for (inst, &user) in inst_block.iter().enumerate() {
             for_each_use(view, inst, |v| {
                 if at_u32(&inst_block, to_idx(v)) != user {
@@ -1317,7 +1317,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
                 update_inst: back_v,
                 contrib_val,
             };
-            with alloc = wave_alloc { outer_reductions.push(reduction) };
+            { let alloc = wave_alloc; outer_reductions.push(reduction) };
         }
         if !outer_params_ok {
             continue;
@@ -1382,7 +1382,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
             }
             if is_load {
                 let lat = to_idx(at_u32(view.data, inst));
-                with alloc = wave_alloc { all_load_ptrs.push(at_u32(view.extra, lat)) };
+                { let alloc = wave_alloc; all_load_ptrs.push(at_u32(view.extra, lat)) };
             }
             let mut all_ops_inv = !is_load;
             for_each_use(view, inst, |v| {
@@ -1401,8 +1401,8 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
                 break;
             }
             set_at(&mut is_ob_inv_val, inst, all_ops_inv);
-            with alloc = wave_alloc { outer_body_insts.push(to_u32(inst)) };
-            with alloc = wave_alloc { outer_body_inv.push(all_ops_inv) };
+            { let alloc = wave_alloc; outer_body_insts.push(to_u32(inst)) };
+            { let alloc = wave_alloc; outer_body_inv.push(all_ops_inv) };
         }
         if !ob_ok {
             continue;
@@ -1499,7 +1499,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
                 }
                 let lat = to_idx(at_u32(view.data, inst));
                 let ptr = at_u32(view.extra, lat);
-                with alloc = wave_alloc { load_ptrs.push(ptr); }
+                { let alloc = wave_alloc; load_ptrs.push(ptr); }
                 if is_inner_blk(at_u32(&inst_block, to_idx(ptr))) && at_bool(dep, to_idx(ptr)) {
                     *dep_loads += 1;
                 }
@@ -1661,7 +1661,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
             }
             if is_load {
                 let lat = to_idx(at_u32(view.data, inst));
-                with alloc = wave_alloc { all_load_ptrs.push(at_u32(view.extra, lat)) };
+                { let alloc = wave_alloc; all_load_ptrs.push(at_u32(view.extra, lat)) };
             }
             if is_store {
                 // Require unit-stride store `out[q]` with outer-invariant `out_base`.
@@ -1677,7 +1677,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
                     ol_ok = false;
                     break;
                 }
-                with alloc = wave_alloc { store_bases.push(st_base) };
+                { let alloc = wave_alloc; store_bases.push(st_base) };
             }
 
             for_each_use(view, inst, |v| {
@@ -1694,7 +1694,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
                     if inner_entry_guard.is_some() || vb != inner_hdr {
                         ol_ok = false;
                     } else if seen_inner_direct_uses.insert(v) {
-                        with alloc = wave_alloc { inner_direct_uses.push(v) };
+                        { let alloc = wave_alloc; inner_direct_uses.push(v) };
                     }
                 } else if !is_pre_outer_inv(v) && vb != outer_body && vb != outer_latch && v != iv_inst {
                     ol_ok = false;
@@ -1703,7 +1703,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
             if !ol_ok {
                 break;
             }
-            with alloc = wave_alloc { outer_latch_insts.push(inst32) };
+            { let alloc = wave_alloc; outer_latch_insts.push(inst32) };
         }
         if !ol_ok {
             continue;
@@ -1725,7 +1725,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
                     break;
                 }
                 if seen_inner_direct_uses.insert(cv) {
-                    with alloc = wave_alloc { inner_direct_uses.push(cv) };
+                    { let alloc = wave_alloc; inner_direct_uses.push(cv) };
                 }
             } else if !is_pre_outer_inv(cv) && vb != outer_body && vb != outer_latch && cv != iv_inst {
                 ol_ok = false;
@@ -1756,7 +1756,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
         let mut seed = |inst: usize| {
             if at_bool(&inner_inst_uniform, inst) {
                 set_at(&mut inner_inst_uniform, inst, false);
-                with alloc = wave_alloc { varying.push(inst) };
+                { let alloc = wave_alloc; varying.push(inst) };
             }
         };
         for blk in inner_blocks.into_iter().flatten() {
@@ -1770,7 +1770,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
             let src = to_idx(v);
             if is_inner_blk(at_u32(&inst_block, src)) {
                 let edge = to_u32(edges.len());
-                with alloc = wave_alloc { edges.push((dest, at_u32(&first_use, src))) };
+                { let alloc = wave_alloc; edges.push((dest, at_u32(&first_use, src))) };
                 set_at(&mut first_use, src, edge);
             } else if !external_uniform(v) {
                 seed(dest);
@@ -1811,14 +1811,14 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
             while let Some(&(dest, next)) = edges.get(to_idx(edge)) {
                 if at_bool(&inner_inst_uniform, dest) {
                     set_at(&mut inner_inst_uniform, dest, false);
-                    with alloc = wave_alloc { varying.push(dest) };
+                    { let alloc = wave_alloc; varying.push(dest) };
                 }
                 edge = next;
             }
         }
         let mut inner_param_uniform = scratch_vec::<bool>(n_ip, wave_alloc);
         for p in ih_params.clone() {
-            with alloc = wave_alloc { inner_param_uniform.push(at_bool(&inner_inst_uniform, p)) };
+            { let alloc = wave_alloc; inner_param_uniform.push(at_bool(&inner_inst_uniform, p)) };
         }
         let inner_is_uniform = if is_inner_blk(at_u32(&inst_block, to_idx(inner_cond))) {
             at_bool(&inner_inst_uniform, to_idx(inner_cond))
@@ -1846,7 +1846,7 @@ fn detect_amac_nest<'v, 'a, A: Allocator + Copy>(
                     if !is_latchable_scalar_ty(ty) {
                         latch_types_ok = false;
                     } else {
-                        with alloc = wave_alloc { extra_latched.push(v) };
+                        { let alloc = wave_alloc; extra_latched.push(v) };
                     }
                 }
             };
@@ -2211,7 +2211,7 @@ fn emit_lockstep_inner_waves<A: Allocator + Copy>(
             for idx in 0..count {
                 let inst = inst_start + idx;
                 if !at_bool(&emitted, idx) && view.op(inst) == Op::Load && at_u32(&wave_of, idx) == w {
-                    with alloc = wave_alloc { wave_loads.push(inst) };
+                    { let alloc = wave_alloc; wave_loads.push(inst) };
                     set_at(&mut emitted, idx, true);
                 }
             }
@@ -2223,12 +2223,12 @@ fn emit_lockstep_inner_waves<A: Allocator + Copy>(
                 let orig_ptr = at_u32(view.extra, lat);
                 let mut raw_ptrs = scratch_vec::<EmitVal>(k_width, wave_alloc);
                 for lm in lane_maps.iter().take(k_width) {
-                    with alloc = wave_alloc { raw_ptrs.push(resolve_lane_val(orig_ptr, lm, val_map)) };
+                    { let alloc = wave_alloc; raw_ptrs.push(resolve_lane_val(orig_ptr, lm, val_map)) };
                 }
                 let mut safe_ptrs = scratch_vec::<EmitVal>(k_width, wave_alloc);
                 if is_uniform_loop {
                     for &rp in raw_ptrs.iter() {
-                        with alloc = wave_alloc { safe_ptrs.push(rp) };
+                        { let alloc = wave_alloc; safe_ptrs.push(rp) };
                     }
                 } else {
                     // At least one lane is active whenever the inner body runs; select chain yields
@@ -2243,10 +2243,10 @@ fn emit_lockstep_inner_waves<A: Allocator + Copy>(
                         let act = active_lanes.get(lane).copied().unwrap_or(EmitVal::New(0));
                         let rp = raw_ptrs.get(lane).copied().unwrap_or(EmitVal::New(0));
                         let sp = push_select_emit(func, Ty::PTR, act, rp, fallback, fixups);
-                        with alloc = wave_alloc { safe_ptrs.push(EmitVal::New(sp)) };
+                        { let alloc = wave_alloc; safe_ptrs.push(EmitVal::New(sp)) };
                     }
                 }
-                with alloc = wave_alloc { safe_ptrs_per_load.push(safe_ptrs) };
+                { let alloc = wave_alloc; safe_ptrs_per_load.push(safe_ptrs) };
             }
 
             // Issue all `K` prefetches for wave `w` BEFORE any `Op::Load` in wave `w`!
@@ -2346,7 +2346,7 @@ fn emit_assoc_tree_reduction<A: Allocator + Copy>(
     let wave_alloc = scratch.handle();
     let mut cur = scratch_vec::<EmitVal>(vals.len(), wave_alloc);
     for &v in vals {
-        with alloc = wave_alloc { cur.push(v) };
+        { let alloc = wave_alloc; cur.push(v) };
     }
     for _ in 0..8 {
         if cur.len() <= 1 {
@@ -2358,11 +2358,11 @@ fn emit_assoc_tree_reduction<A: Allocator + Copy>(
             let lhs = cur.get(i).copied().unwrap_or(EmitVal::New(0));
             let rhs = cur.get(i + 1).copied().unwrap_or(EmitVal::New(0));
             let combined = push_bin_emit(func, op, Flags::NONE, ty, lhs, rhs, fixups);
-            with alloc = wave_alloc { next.push(EmitVal::New(combined)) };
+            { let alloc = wave_alloc; next.push(EmitVal::New(combined)) };
             i += 2;
         }
         if i < cur.len() {
-            with alloc = wave_alloc { next.push(cur.get(i).copied().unwrap_or(EmitVal::New(0))) };
+            { let alloc = wave_alloc; next.push(cur.get(i).copied().unwrap_or(EmitVal::New(0))) };
         }
         cur = next;
     }
@@ -2441,7 +2441,7 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
     let mut entry_params_new = scratch_vec::<u32>(n_op, wave_alloc);
     for p in 0..n_op {
         let ty = Ty(at_u16(view.tys, oh_params.start + p));
-        with alloc = wave_alloc { entry_params_new.push(push_param(&mut func, ty)) };
+        { let alloc = wave_alloc; entry_params_new.push(push_param(&mut func, ty)) };
     }
     let q0 = at_u32(&entry_params_new, plan.iv_pos);
     let mut has_k = match plan.iv_kind {
@@ -2574,21 +2574,21 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
     let mut ob_params_new = scratch_vec::<u32>(n_op, wave_alloc);
     for p in 0..n_op {
         let ty = Ty(at_u16(view.tys, oh_params.start + p));
-        with alloc = wave_alloc { ob_params_new.push(push_param(&mut func, ty)) };
+        { let alloc = wave_alloc; ob_params_new.push(push_param(&mut func, ty)) };
     }
     let q_cur = at_u32(&ob_params_new, plan.iv_pos);
     let mut q_lanes = scratch_vec::<u32>(k_width, wave_alloc);
-    with alloc = wave_alloc { q_lanes.push(q_cur) };
+    { let alloc = wave_alloc; q_lanes.push(q_cur) };
     for lane in 1..k_width {
         match plan.iv_kind {
             OuterIvKind::Counted { ty, .. } => {
                 let off_c = push_iconst_full(&mut func, ty, u64::from(to_u32(lane)));
-                with alloc = wave_alloc { q_lanes.push(push_bin(&mut func, Op::Add, Flags::NONE, ty, q_cur, off_c)) };
+                { let alloc = wave_alloc; q_lanes.push(push_bin(&mut func, Op::Add, Flags::NONE, ty, q_cur, off_c)) };
             }
             OuterIvKind::Pointer { stride } => {
                 let off_bytes = u64::from(to_u32(lane)).saturating_mul(stride);
                 let off_c = push_iconst_full(&mut func, Ty::I64, off_bytes);
-                with alloc = wave_alloc { q_lanes.push(push_bin(&mut func, Op::PtrAdd, Flags::NONE, Ty::PTR, q_cur, off_c)) };
+                { let alloc = wave_alloc; q_lanes.push(push_bin(&mut func, Op::PtrAdd, Flags::NONE, Ty::PTR, q_cur, off_c)) };
             }
         }
     }
@@ -2597,7 +2597,7 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
     for lane in 0..k_width {
         let mut lm = scratch_filled(len, NONE, wave_alloc);
         set_at(&mut lm, to_idx(plan.iv_inst), at_u32(&q_lanes, lane));
-        with alloc = wave_alloc { lane_maps.push(lm) };
+        { let alloc = wave_alloc; lane_maps.push(lm) };
     }
 
     for (oi, &inst32) in plan.outer_body_insts.iter().enumerate() {
@@ -2659,17 +2659,17 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
                 Some(lm) => resolve_lane_val(orig_init, lm, &val_map),
                 None => EmitVal::New(0),
             };
-            with alloc = wave_alloc { inner_init_packed.push(v) };
+            { let alloc = wave_alloc; inner_init_packed.push(v) };
         } else {
             for lm in lane_maps.iter() {
-                with alloc = wave_alloc { inner_init_packed.push(resolve_lane_val(orig_init, lm, &val_map)) };
+                { let alloc = wave_alloc; inner_init_packed.push(resolve_lane_val(orig_init, lm, &val_map)) };
             }
         }
     }
     if matches!(plan.inner_shape, InnerShape::SingleBlock { .. }) && !plan.inner_is_uniform {
         let true_c = push_iconst_full(&mut func, Ty::I1, 1);
         for _ in 0..k_width {
-            with alloc = wave_alloc { inner_init_packed.push(EmitVal::New(true_c)) };
+            { let alloc = wave_alloc; inner_init_packed.push(EmitVal::New(true_c)) };
         }
         for &ev in plan.extra_latched.iter() {
             let ty = Ty(at_u16(view.tys, to_idx(ev)));
@@ -2677,7 +2677,7 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
                 return Err(SimplifyError::Refused { inst: to_idx(ev), what: "unsupported AMAC latched scalar type" });
             };
             for _ in 0..k_width {
-                with alloc = wave_alloc { inner_init_packed.push(EmitVal::New(dummy)) };
+                { let alloc = wave_alloc; inner_init_packed.push(EmitVal::New(dummy)) };
             }
         }
     }
@@ -2712,15 +2712,15 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
                     for lm in lane_maps.iter_mut() {
                         set_at(lm, p_inst, pv);
                     }
-                    with alloc = wave_alloc { per_lane.push(pv) };
+                    { let alloc = wave_alloc; per_lane.push(pv) };
                 } else {
                     for lm in lane_maps.iter_mut() {
                         let pv = push_param(&mut func, ty);
                         set_at(lm, p_inst, pv);
-                        with alloc = wave_alloc { per_lane.push(pv) };
+                        { let alloc = wave_alloc; per_lane.push(pv) };
                     }
                 }
-                with alloc = wave_alloc { inner_nu_params.push(per_lane) };
+                { let alloc = wave_alloc; inner_nu_params.push(per_lane) };
             }
 
             // Evaluate pure `inner_hdr` instructions (uniform once, non-uniform across `K` lanes).
@@ -2757,7 +2757,7 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
                     raw
                 };
                 for _ in 0..k_width {
-                    with alloc = wave_alloc { keep_lanes.push(k0) };
+                    { let alloc = wave_alloc; keep_lanes.push(k0) };
                 }
                 k0
             } else {
@@ -2768,7 +2768,7 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
                     } else {
                         raw
                     };
-                    with alloc = wave_alloc { keep_lanes.push(kv) };
+                    { let alloc = wave_alloc; keep_lanes.push(kv) };
                 }
                 let mut acc_any = keep_lanes.first().copied().unwrap_or(EmitVal::New(0));
                 for lane in 1..k_width {
@@ -2790,12 +2790,12 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
             let mut latch_exit_packed = scratch_vec::<EmitVal>(0, wave_alloc);
             for &ea in plan.inner_exit_args {
                 for lm in lane_maps.iter() {
-                    with alloc = wave_alloc { latch_exit_packed.push(resolve_lane_val(ea, lm, &val_map)) };
+                    { let alloc = wave_alloc; latch_exit_packed.push(resolve_lane_val(ea, lm, &val_map)) };
                 }
             }
             for &du in plan.inner_direct_uses.iter() {
                 for lm in lane_maps.iter() {
-                    with alloc = wave_alloc { latch_exit_packed.push(resolve_lane_val(du, lm, &val_map)) };
+                    { let alloc = wave_alloc; latch_exit_packed.push(resolve_lane_val(du, lm, &val_map)) };
                 }
             }
             push_br_emit(
@@ -2817,9 +2817,9 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
                 for _ in 0..n_ip {
                     let mut row = scratch_vec::<EmitVal>(k_width, wave_alloc);
                     for _ in 0..k_width {
-                        with alloc = wave_alloc { row.push(EmitVal::New(0)) };
+                        { let alloc = wave_alloc; row.push(EmitVal::New(0)) };
                     }
-                    with alloc = wave_alloc { branch_next.push(row) };
+                    { let alloc = wave_alloc; branch_next.push(row) };
                 }
             }
             prefetches_inserted += emit_lockstep_inner_waves(
@@ -2912,10 +2912,10 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
             for p in 0..n_ip {
                 let ty = Ty(at_u16(view.tys, ih_params.start + p));
                 if at_bool(&plan.inner_param_uniform, p) {
-                    with alloc = wave_alloc { back_packed.push(resolve_next(p, 0)) };
+                    { let alloc = wave_alloc; back_packed.push(resolve_next(p, 0)) };
                 } else if plan.inner_is_uniform {
                     for lane in 0..k_width {
-                        with alloc = wave_alloc { back_packed.push(resolve_next(p, lane)) };
+                        { let alloc = wave_alloc; back_packed.push(resolve_next(p, lane)) };
                     }
                 } else {
                     for lane in 0..k_width {
@@ -2930,7 +2930,7 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
                             EmitVal::New(cur_v),
                             &mut fixups,
                         );
-                        with alloc = wave_alloc { back_packed.push(EmitVal::New(selected)) };
+                        { let alloc = wave_alloc; back_packed.push(EmitVal::New(selected)) };
                     }
                 }
             }
@@ -2950,15 +2950,15 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
                     for lm in lane_maps.iter_mut() {
                         set_at(lm, p_inst, pv);
                     }
-                    with alloc = wave_alloc { per_lane.push(pv) };
+                    { let alloc = wave_alloc; per_lane.push(pv) };
                 } else {
                     for lm in lane_maps.iter_mut() {
                         let pv = push_param(&mut func, ty);
                         set_at(lm, p_inst, pv);
-                        with alloc = wave_alloc { per_lane.push(pv) };
+                        { let alloc = wave_alloc; per_lane.push(pv) };
                     }
                 }
-                with alloc = wave_alloc { inner_nu_params.push(per_lane) };
+                { let alloc = wave_alloc; inner_nu_params.push(per_lane) };
             }
 
             let mut active_params = scratch_vec::<u32>(k_width, wave_alloc);
@@ -2967,16 +2967,16 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
             if !plan.inner_is_uniform {
                 for _ in 0..k_width {
                     let ap = push_param(&mut func, Ty::I1);
-                    with alloc = wave_alloc { active_params.push(ap) };
-                    with alloc = wave_alloc { active_params_ev.push(EmitVal::New(ap)) };
+                    { let alloc = wave_alloc; active_params.push(ap) };
+                    { let alloc = wave_alloc; active_params_ev.push(EmitVal::New(ap)) };
                 }
                 for &ev in plan.extra_latched.iter() {
                     let ty = Ty(at_u16(view.tys, to_idx(ev)));
                     let mut per_lane = scratch_vec::<u32>(k_width, wave_alloc);
                     for _ in 0..k_width {
-                        with alloc = wave_alloc { per_lane.push(push_param(&mut func, ty)) };
+                        { let alloc = wave_alloc; per_lane.push(push_param(&mut func, ty)) };
                     }
-                    with alloc = wave_alloc { latched_params.push(per_lane) };
+                    { let alloc = wave_alloc; latched_params.push(per_lane) };
                 }
             }
 
@@ -3015,22 +3015,22 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
                             Some(lm) => resolve_lane_val(orig_next, lm, &val_map),
                             None => EmitVal::New(0),
                         };
-                        with alloc = wave_alloc { back_packed.push(nv) };
+                        { let alloc = wave_alloc; back_packed.push(nv) };
                     } else {
                         for lm in lane_maps.iter() {
-                            with alloc = wave_alloc { back_packed.push(resolve_lane_val(orig_next, lm, &val_map)) };
+                            { let alloc = wave_alloc; back_packed.push(resolve_lane_val(orig_next, lm, &val_map)) };
                         }
                     }
                 }
                 let mut latch_exit_packed = scratch_vec::<EmitVal>(0, wave_alloc);
                 for &ea in plan.inner_exit_args {
                     for lm in lane_maps.iter() {
-                        with alloc = wave_alloc { latch_exit_packed.push(resolve_lane_val(ea, lm, &val_map)) };
+                        { let alloc = wave_alloc; latch_exit_packed.push(resolve_lane_val(ea, lm, &val_map)) };
                     }
                 }
                 for &du in plan.inner_direct_uses.iter() {
                     for lm in lane_maps.iter() {
-                        with alloc = wave_alloc { latch_exit_packed.push(resolve_lane_val(du, lm, &val_map)) };
+                        { let alloc = wave_alloc; latch_exit_packed.push(resolve_lane_val(du, lm, &val_map)) };
                     }
                 }
                 push_br_emit(
@@ -3055,7 +3055,7 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
                             Some(lm) => resolve_lane_val(orig_next, lm, &val_map),
                             None => EmitVal::New(0),
                         };
-                        with alloc = wave_alloc { back_packed.push(nv) };
+                        { let alloc = wave_alloc; back_packed.push(nv) };
                     } else {
                         for lane in 0..k_width {
                             let nv = match lane_maps.get(lane) {
@@ -3072,11 +3072,11 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
                                 EmitVal::New(cur_v),
                                 &mut fixups,
                             );
-                            with alloc = wave_alloc { back_packed.push(EmitVal::New(g)) };
-                            with alloc = wave_alloc { per_lane.push(g) };
+                            { let alloc = wave_alloc; back_packed.push(EmitVal::New(g)) };
+                            { let alloc = wave_alloc; per_lane.push(g) };
                         }
                     }
-                    with alloc = wave_alloc { next_nu_vals.push(per_lane) };
+                    { let alloc = wave_alloc; next_nu_vals.push(per_lane) };
                 }
 
                 let mut next_active = scratch_vec::<u32>(k_width, wave_alloc);
@@ -3099,8 +3099,8 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
                         keep,
                         &mut fixups,
                     );
-                    with alloc = wave_alloc { next_active.push(na) };
-                    with alloc = wave_alloc { back_packed.push(EmitVal::New(na)) };
+                    { let alloc = wave_alloc; next_active.push(na) };
+                    { let alloc = wave_alloc; back_packed.push(EmitVal::New(na)) };
                 }
 
                 let mut next_latched = scratch_vec::<GuardedVec<'_, u32>>(plan.extra_latched.len(), wave_alloc);
@@ -3122,10 +3122,10 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
                             EmitVal::New(prev_ev),
                             &mut fixups,
                         );
-                        with alloc = wave_alloc { per_lane.push(lv) };
-                        with alloc = wave_alloc { back_packed.push(EmitVal::New(lv)) };
+                        { let alloc = wave_alloc; per_lane.push(lv) };
+                        { let alloc = wave_alloc; back_packed.push(EmitVal::New(lv)) };
                     }
-                    with alloc = wave_alloc { next_latched.push(per_lane) };
+                    { let alloc = wave_alloc; next_latched.push(per_lane) };
                 }
 
                 let mut any_active = at_u32(&next_active, 0);
@@ -3142,16 +3142,16 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
                     {
                         for lane in 0..k_width {
                             let value = next_nu_vals.get(p).map_or(0, |row| at_u32(row, lane));
-                            with alloc = wave_alloc { latch_exit_packed.push(EmitVal::New(value)) };
+                            { let alloc = wave_alloc; latch_exit_packed.push(EmitVal::New(value)) };
                         }
                     } else if let Some(ei) = plan.extra_latched.iter().position(|&value| value == v) {
                         for lane in 0..k_width {
                             let value = next_latched.get(ei).map_or(0, |row| at_u32(row, lane));
-                            with alloc = wave_alloc { latch_exit_packed.push(EmitVal::New(value)) };
+                            { let alloc = wave_alloc; latch_exit_packed.push(EmitVal::New(value)) };
                         }
                     } else {
                         for lm in lane_maps.iter() {
-                            with alloc = wave_alloc { latch_exit_packed.push(resolve_lane_val(v, lm, &val_map)) };
+                            { let alloc = wave_alloc; latch_exit_packed.push(resolve_lane_val(v, lm, &val_map)) };
                         }
                     }
                 };
@@ -3237,13 +3237,13 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
     for red in plan.outer_reductions.iter() {
         let mut contribs = scratch_vec::<EmitVal>(k_width, wave_alloc);
         for lm in lane_maps.iter() {
-            with alloc = wave_alloc { contribs.push(resolve_lane_val(red.contrib_val, lm, &val_map)) };
+            { let alloc = wave_alloc; contribs.push(resolve_lane_val(red.contrib_val, lm, &val_map)) };
         }
         let acc_cur = at_u32(&ob_params_new, red.param_pos);
         let acc_next =
             emit_assoc_tree_reduction(&mut func, red.op, red.ty, acc_cur, &contribs, &mut fixups, alloc);
         set_at(&mut next_outer_args, red.param_pos, acc_next);
-        with alloc = wave_alloc { red_next_vals.push(acc_next) };
+        { let alloc = wave_alloc; red_next_vals.push(acc_next) };
     }
 
     let (rem_opt, more_k) = match plan.iv_kind {
@@ -3318,11 +3318,11 @@ fn rewrite_amac_nest<A: Allocator + Copy>(
                 } else {
                     EmitVal::resolve(&val_map, ev)
                 };
-                with alloc = wave_alloc { mapped_exit_args.push(mapped) };
+                { let alloc = wave_alloc; mapped_exit_args.push(mapped) };
             }
             let mut next_outer_args_ev = scratch_vec::<EmitVal>(next_outer_args.len(), wave_alloc);
             for &a in next_outer_args.iter() {
-                with alloc = wave_alloc { next_outer_args_ev.push(EmitVal::New(a)) };
+                { let alloc = wave_alloc; next_outer_args_ev.push(EmitVal::New(a)) };
             }
             push_br_emit(
                 &mut func,
@@ -3461,7 +3461,7 @@ mod tests {
             // Intentional duplicate runs (e.g., i=3,4) and gaps.
             let i = must_ok(u64::try_from(i));
             let v = (i - u64::from(i % 3 == 2)) * 10 + 10;
-            with alloc = wave_alloc { table.push(v) };
+            { let alloc = wave_alloc; table.push(v) };
         }
         let max_v = table.last().copied().unwrap_or(0);
         let mut queries = scratch_vec::<u64>(q_max, wave_alloc);
@@ -3475,7 +3475,7 @@ mod tests {
                 5 => table.first().copied().unwrap_or(0), // first element
                 _ => table.last().copied().unwrap_or(0),  // last element
             };
-            with alloc = wave_alloc { queries.push(key) };
+            { let alloc = wave_alloc; queries.push(key) };
         }
         (table, queries)
     }

@@ -796,7 +796,7 @@ fn record_key_of(w: &World, b: &Bb, owner: ItemKey, root: ExprId, lits: &[(ExprI
         Err(err) => panic!("an instance key: {err:?}"),
     };
     let mut subst = Subst { args: &[], ground, scratch: Alloc::global() };
-    let reads = with alloc = Alloc::global() {
+    let reads = { let alloc = Alloc::global();
         let reads = match crate::object_reads(&view, &checked, &mut subst, &object_adts(w, lits)) {
             Ok(reads) => reads,
             Err(err) => panic!("the object reads: {err:?}"),

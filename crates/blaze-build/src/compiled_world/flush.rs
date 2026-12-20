@@ -31,7 +31,7 @@ impl<A: Allocator + Copy> ShardFlushQueue<A> {
             return Err(WorldFormatError::Invalid("zero flush queue capacity"));
         }
         let alloc = Erased::new(alloc);
-        let pending = with alloc = alloc.handle() { VecDeque::try_with_capacity(limit) }
+        let pending = { let alloc = alloc.handle(); VecDeque::try_with_capacity(limit) }
             .map_err(WorldFormatError::Allocation)?;
         Ok(Self { alloc, pending, limit })
     }
@@ -66,7 +66,7 @@ impl<'a, A: Allocator + Copy> InRamShardWorld<'a, A> {
     /// Each entry in `counts` is the number of local items in one crate.
     pub fn new_in(counts: &[u32], capacity: usize, alloc: A) -> WorldResult<Self> {
         let queue = ShardFlushQueue::new_in(capacity, alloc)?;
-        let dense = with alloc = queue.alloc.handle() { DenseShardWorld::new(counts) }?;
+        let dense = { let alloc = queue.alloc.handle(); DenseShardWorld::new(counts) }?;
         Ok(Self { dense, queue })
     }
 
@@ -75,7 +75,7 @@ impl<'a, A: Allocator + Copy> InRamShardWorld<'a, A> {
     }
 
     pub fn mount(&mut self, id: DenseShardId, expected: ContentId, bytes: &'a [u8]) -> WorldResult<()> {
-        with alloc = self.queue.alloc.handle() { self.dense.mount(id, expected, bytes) }
+        { let alloc = self.queue.alloc.handle(); self.dense.mount(id, expected, bytes) }
     }
 
     /// A full queue blocks only the final phase slot of a shard. On `Full` the slot
@@ -87,7 +87,7 @@ impl<'a, A: Allocator + Copy> InRamShardWorld<'a, A> {
         phase: ShardPhase,
         bytes: &'a [u8],
     ) -> Result<(), InsertError> {
-        with alloc = self.queue.alloc.handle() {
+        { let alloc = self.queue.alloc.handle();
             if let Some(id) = self.dense.insert(krate, item, phase, bytes, self.queue.is_full())? {
                 // The queue reserves its full limit before any slot can be sealed.
                 self.queue.pending.push_back(id);
@@ -119,7 +119,7 @@ impl<'a, A: Allocator + Copy> InRamShardWorld<'a, A> {
         };
         let scratch = self.queue.alloc.handle();
         let mut bytes = crate::guarded::scratch(blaze_own::cap::Vec::new(), scratch);
-        let digest = with alloc = scratch { self.dense.encode(id, &mut bytes) }
+        let digest = { let alloc = scratch; self.dense.encode(id, &mut bytes) }
             .map_err(|error| FlushError::Format(id, error))?;
         sink.write(id, digest, &bytes).map_err(|error| FlushError::Write(id, error))?;
         Ok(true)

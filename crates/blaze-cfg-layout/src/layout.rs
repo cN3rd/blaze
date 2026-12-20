@@ -204,7 +204,7 @@ pub struct BlockLayout<'a> {
 
 impl Drop for BlockLayout<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.order.clear_and_free();
             self.loop_depth.clear_and_free();
             self.is_loop_hdr.clear_and_free();
@@ -336,7 +336,7 @@ pub fn compute_block_layout_with_bpg2<'a>(
 pub fn compute_fast_block_layout<'a>(view: &View<'_>, alloc: Alloc<'a>) -> BlockLayout<'a> {
     let blocks = view.blocks();
     let mut layout = BlockLayout::new(alloc);
-    with alloc = alloc {
+    {
         layout.freq.edge_off.resize(blocks + 1, 0);
         if blocks == 0 {
             return layout;
@@ -396,7 +396,7 @@ pub fn compute_block_layout_with_pgo<'a>(
 ) -> BlockLayout<'a> {
     let blocks = view.blocks();
     let mut layout = BlockLayout::new(alloc);
-    with alloc = alloc {
+    {
         if blocks == 0 {
             layout.freq.edge_off.push(0);
             return layout;
@@ -519,7 +519,7 @@ struct BlockColumns<'id, C: Columns> {
 
 impl<'id, C: Columns + Copy> BlockColumns<'id, C> {
     fn from_elem_in(cx: &BrandedAlloc<'id, Alloc<'_>>, row: impl Into<C>, len: usize) -> Self {
-        let raw = with alloc = *cx.alloc() { Soa::from_elem(row.into(), len) };
+        let raw = { let alloc = *cx.alloc(); Soa::from_elem(row.into(), len) };
         Self { raw, _brand: cx.brand() }
     }
 

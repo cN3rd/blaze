@@ -365,7 +365,7 @@ struct HybridRegSet<'a> {
 
 impl Drop for HybridRegSet<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.vwords.clear_and_free();
             self.dirty_words.clear_and_free();
         }
@@ -378,7 +378,7 @@ impl<'a> HybridRegSet<'a> {
             alloc,
             gpr: 0,
             fp: 0,
-            vwords: with alloc = alloc { Vec::from_elem(0u64, num_vwords) },
+            vwords: { Vec::from_elem(0u64, num_vwords) },
             dirty_words: Vec::new(),
         }
     }
@@ -430,7 +430,7 @@ impl<'a> HybridRegSet<'a> {
         let w = to_idx(id >> 6);
         if let Some(slot) = self.vwords.get_mut(w) {
             if *slot == 0 {
-                with alloc = self.alloc { self.dirty_words.push(w); }
+                { let alloc = self.alloc; self.dirty_words.push(w); }
             }
             *slot |= 1u64 << (id & 63);
         }
@@ -604,8 +604,8 @@ fn analyze_loop_recurrences<'a>(
 ) -> LoopAnalysis<'a> {
     let n_ops = func.ops.len();
     let n_blocks = func.block_insts.len();
-    let mut is_recurrence = with alloc = alloc { scratch_vec(Vec::from_elem(false, n_ops)) };
-    let mut summary_ready = with alloc = alloc { scratch_vec(Vec::from_elem(false, n_blocks)) };
+    let mut is_recurrence = { scratch_vec(Vec::from_elem(false, n_ops)) };
+    let mut summary_ready = { scratch_vec(Vec::from_elem(false, n_blocks)) };
 
     if n_ops == 0 || n_blocks == 0 || func.block_order.is_empty() {
         return LoopAnalysis { is_recurrence, recurrences_boosted: 0, in_loop_block: summary_ready };
@@ -1038,7 +1038,7 @@ const _: () = assert!(core::mem::size_of::<SsaLiveness<'static>>() <= 160);
 
 impl Drop for SsaLiveness<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             self.gpr_mask.clear_and_free();
             self.fp_mask.clear_and_free();
             self.block_live_out_v.clear_and_free();
@@ -1059,8 +1059,8 @@ impl<'a> SsaLiveness<'a> {
         let num_vwords = ceil_usize(num_vregs, 64);
         let n_blocks = func.block_insts.len();
 
-        let mut gpr_mask = with alloc = alloc { scratch_vec(Vec::from_elem(0u64, num_vwords)) };
-        let mut fp_mask = with alloc = alloc { scratch_vec(Vec::from_elem(0u64, num_vwords)) };
+        let mut gpr_mask = { scratch_vec(Vec::from_elem(0u64, num_vwords)) };
+        let mut fp_mask = { scratch_vec(Vec::from_elem(0u64, num_vwords)) };
         for (vi, &cls) in func.vreg_class().iter().enumerate() {
             let w = vi >> 6;
             let bit = 1u64 << (vi & 63);
@@ -1076,8 +1076,8 @@ impl<'a> SsaLiveness<'a> {
             && total_vwords <= MAX_SSA_LIVENESS_WORDS
             && !func.block_order.is_empty()
         {
-            let mut up_v = with alloc = alloc { scratch_vec(Vec::from_elem(0u64, total_vwords)) };
-            let mut def_v = with alloc = alloc { scratch_vec(Vec::from_elem(0u64, total_vwords)) };
+            let mut up_v = { scratch_vec(Vec::from_elem(0u64, total_vwords)) };
+            let mut def_v = { scratch_vec(Vec::from_elem(0u64, total_vwords)) };
 
             for b in 0..n_blocks {
                 compute_block_use_def(
@@ -1100,8 +1100,8 @@ impl<'a> SsaLiveness<'a> {
                 );
             }
 
-            let mut live_in_v = with alloc = alloc { scratch_vec(Vec::from_elem(0u64, total_vwords)) };
-            let mut live_out_v = with alloc = alloc { scratch_vec(Vec::from_elem(0u64, total_vwords)) };
+            let mut live_in_v = { scratch_vec(Vec::from_elem(0u64, total_vwords)) };
+            let mut live_out_v = { scratch_vec(Vec::from_elem(0u64, total_vwords)) };
             live_in_v.as_mut_slice().copy_from_slice(up_v.as_slice());
 
             for _ in 0..MAX_LOOP_LIVENESS_ITERS {
@@ -1143,9 +1143,9 @@ impl<'a> SsaLiveness<'a> {
             guard_scratch(Vec::new(), alloc)
         };
 
-        let cur_live_v = with alloc = alloc { scratch_vec(Vec::from_elem(0u64, num_vwords)) };
-        let rem_uses = with alloc = alloc { scratch_vec(Vec::from_elem(0u16, num_vregs)) };
-        let vreg_live = with alloc = alloc { scratch_vec(Vec::from_elem(false, num_vregs)) };
+        let cur_live_v = { scratch_vec(Vec::from_elem(0u64, num_vwords)) };
+        let rem_uses = { scratch_vec(Vec::from_elem(0u16, num_vregs)) };
+        let vreg_live = { scratch_vec(Vec::from_elem(false, num_vregs)) };
         Some(Self {
             alloc,
             gpr_mask: gpr_mask.into_vec(),
@@ -2777,7 +2777,7 @@ pub fn schedule_mfunc<'a>(
         }
         if range.start < end {
             // Layout order can differ from storage order.
-            let mut occupied = with alloc = alloc { scratch_vec(Vec::from_elem(0u64, ceil_usize(n_ops, 64))) };
+            let mut occupied = { scratch_vec(Vec::from_elem(0u64, ceil_usize(n_ops, 64))) };
             for &blk in func.block_order.as_slice() {
                 for i in func.block_inst_range(blk) {
                     let Some(word) = occupied.as_mut_slice().get_mut(i >> 6) else { return stats };

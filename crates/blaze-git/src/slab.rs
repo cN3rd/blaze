@@ -100,7 +100,7 @@ pub struct EncodedSlabRecord {
 
 /// Writes the 16-byte `BGOB` v1 file header into `out`.
 pub fn write_slab_header(out: &mut Scratch<'_, u8>) -> Result<(), GitError> {
-    with alloc = out.alloc() {
+    { let alloc = out.alloc();
         out.try_extend_from_slice(&slab_header(1))
             .map_err(|why| GitError::allocation(GitFile::Slab, out.len(), why))
     }
@@ -131,7 +131,7 @@ pub fn encode_slab_record_with_oid(
             kind: ErrorKind::ChecksumMismatch,
         });
     }
-    with alloc = out.alloc() { encode_slab_record(oid, kind, body, compression, out) }
+    { let alloc = out.alloc(); encode_slab_record(oid, kind, body, compression, out) }
 }
 
 fn encode_slab_record(
@@ -302,7 +302,7 @@ impl<'a> SlabWriter<'a> {
                 kind: ErrorKind::BudgetExceeded,
             });
         }
-        let rec = with alloc = self.buf.alloc() {
+        let rec = { let alloc = self.buf.alloc();
             self.entries.try_reserve(1)
                 .map_err(|why| GitError::allocation(GitFile::SlabIndex, self.entries.len(), why))?;
             encode_slab_record(oid, kind, body, self.compression, &mut self.buf)?
@@ -398,7 +398,7 @@ impl<'b> SlabReader<'b> {
         let (codec, payload, _) = rec.decode(
             max_bytes, GitEnginePlant::SkipSlabCrcCheck, plant, alloc, |decoded| {
                 out.clear();
-                with alloc = alloc { out.extend_from_slice(decoded); }
+                { out.extend_from_slice(decoded); }
             },
         )?;
         Ok(SlabRecord { oid: rec.oid()?, kind: rec.kind, codec, payload })
@@ -415,7 +415,7 @@ impl<'b> SlabReader<'b> {
         out.clear();
         let rec = self.read_at(offset, max_bytes, alloc, out)?;
         if let SlabPayload::Borrowed(slice) = rec.payload {
-            with alloc = alloc { out.extend_from_slice(slice); }
+            { out.extend_from_slice(slice); }
         }
         Ok((rec.oid, rec.kind))
     }
@@ -713,7 +713,7 @@ pub fn encode_slab_index(
     entries: &[SlabIndexEntry],
     out: &mut Scratch<'_, u8>,
 ) -> Result<u32, GitError> {
-    with alloc = out.alloc() {
+    { let alloc = out.alloc();
         encode_slab_index_into(entries, out)
     }
 }
@@ -910,7 +910,7 @@ pub fn encode_reftable(
     refs: &[RefEntry<'_>],
     out: &mut Scratch<'_, u8>,
 ) -> Result<(), GitError> {
-    with alloc = out.alloc() {
+    { let alloc = out.alloc();
         encode_reftable_into(head, refs, out)
     }
 }
@@ -1380,7 +1380,7 @@ pub fn decode_reftable<'a>(
         BorrowedRefTarget::Symbolic(s) => RefTarget::Symbolic(Text::from_str_in(s, alloc)),
     });
     let mut refs = Scratch::new_in(alloc);
-    with alloc = alloc {
+    {
         refs.try_reserve(crate::index32(view.len())).map_err(|error| match error {
             AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. } => GitError {
                 file: GitFile::RefTable, at: 8, kind: ErrorKind::BudgetExceeded,
@@ -1413,7 +1413,7 @@ pub fn encode_commit_graph(
     commits: &[GraphCommitInput<'_>],
     out: &mut Scratch<'_, u8>,
 ) -> Result<u32, GitError> {
-    with alloc = out.alloc() {
+    { let alloc = out.alloc();
         encode_commit_graph_into(
             commits.len(),
             |index| commits.get(index).map(|commit| GraphCommit {
@@ -1642,7 +1642,7 @@ pub fn build_commit_graph_from_store<'a, S: ObjectStore<'a> + ?Sized>(
     store: &S,
     out: &mut Scratch<'a, u8>,
 ) -> Result<u32, GitError> {
-    with alloc = out.alloc() {
+    { let alloc = out.alloc();
         build_commit_graph_from_store_into(store, out)
     }
 }

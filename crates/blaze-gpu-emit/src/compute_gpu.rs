@@ -4487,7 +4487,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
             let input = graph.input(0, Shape::d2(1, u32::MAX), ScalarTy::F32, policy);
@@ -4523,7 +4523,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
             let a = graph.input(0, Shape::d2(32, 16), ScalarTy::F32, policy);
@@ -4569,7 +4569,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
             let input = graph.input(0, Shape::d2(3, 65), ScalarTy::F32, policy);
@@ -4621,7 +4621,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
             let input = graph.input(0, Shape::d1(3), ScalarTy::F32, policy);
@@ -4671,7 +4671,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             for (shape, supported) in [
                 (Shape::d2(32, 64), true),
                 (Shape::d2(64, 64), false),
@@ -4702,7 +4702,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let policy = NumericPolicy::FLASH_F32;
             let target = MslTarget::Msl41NeuralAccelerator;
             for seq_len in [65, 129] {
@@ -4746,7 +4746,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let policy = NumericPolicy::FLASH_F32;
             for head_dim in [1, 128, 4097] {
                 let mut graph = ComputeGraph::new();
@@ -4803,7 +4803,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
             let a = graph.input(0, Shape::d2(17, 19), ScalarTy::F32, policy);

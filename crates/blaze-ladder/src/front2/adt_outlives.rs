@@ -82,7 +82,7 @@ impl<'a> OutlivesBuf<'a> {
     /// `T_p: r`.
     pub fn param(&mut self, p: u32, r: Region) {
         if let Err(at) = self.params.binary_search(&(p, r)) {
-            with alloc = self.params.get().1 {
+            { let alloc = self.params.get().1;
                 self.params.insert_shift(at, (p, r));
             }
         }
@@ -94,7 +94,7 @@ impl<'a> OutlivesBuf<'a> {
             return;
         }
         if let Err(at) = self.regions.binary_search(&(long, short)) {
-            with alloc = self.regions.get().1 {
+            { let alloc = self.regions.get().1;
                 self.regions.insert_shift(at, (long, short));
             }
         }

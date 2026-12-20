@@ -213,7 +213,7 @@ impl Strings {
 /// The record of `crates` and `targets`, in `alloc`. Targets are keyed by triple and
 /// emitted in key order, independent of the order in which the cut requested them.
 pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>) -> Result<Vec<u8>, RecordRefused> {
-    let mut sorted = with alloc = alloc {
+    let mut sorted = {
         LinearGuard::new(Vec::try_from_slice(targets).map_err(RecordRefused::Alloc)?, move |v: Vec<TargetIn<'_>>| v.drop_with(alloc))
     };
     sorted.sort_unstable_by(|a, b| a.triple.cmp(b.triple));
@@ -230,7 +230,7 @@ pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>)
         u32_of(count)?;
         fixed = fixed.checked_add(count.checked_mul(size).ok_or(RecordRefused::TooLarge)?).ok_or(RecordRefused::TooLarge)?;
     }
-    with alloc = alloc {
+    {
         let mut strings = LinearGuard::new(Strings(Vec::new()), move |s: Strings| s.0.drop_with(alloc));
         let mut text = |s: &str| strings.text(s);
         let mut body = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));

@@ -66,7 +66,7 @@ fn bytes() -> Bytes {
 /// definition is a `ret` of its own in `__TEXT,__text`.
 pub fn macho(symbols: &[Sym<'_>]) -> Bytes {
     let mut out = bytes();
-    with alloc = Alloc::global() { write_macho(&mut out, symbols) }
+    { let alloc = Alloc::global(); write_macho(&mut out, symbols) }
     out
 }
 
@@ -164,7 +164,7 @@ fn write_macho(out: &mut Vec<u8>, symbols: &[Sym<'_>], alloc: Alloc<'_>) {
 /// A GNU `ar` archive (`!<arch>\n`, 60-byte headers, short names ending in `/`) of `members`.
 pub fn archive(members: &[(&str, &[u8])]) -> Bytes {
     let mut out = bytes();
-    with alloc = Alloc::global() { write_archive(&mut out, members) }
+    { let alloc = Alloc::global(); write_archive(&mut out, members) }
     out
 }
 

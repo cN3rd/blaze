@@ -691,7 +691,7 @@ pub(crate) const FAILURES_REFUSED: &str = "the command's table of failed tasks c
 impl<'h> Failures<'h> {
     /// An empty table on `heap`: nothing is taken until the first failure.
     pub fn new_in(heap: blaze_own::Alloc<'h>) -> Failures<'h> {
-        with alloc = heap {
+        { let alloc = heap;
             Failures { rows: crate::guarded::Scratch::new(), text: crate::guarded::Scratch::new(), heap }
         }
     }
@@ -707,7 +707,7 @@ impl<'h> Failures<'h> {
             Some(detail) => Some(self.text_of(detail.as_bytes())?),
             None => None,
         };
-        with alloc = self.heap {
+        { let alloc = self.heap;
             self.rows.try_reserve(1).map_err(|why| CliError::Text { what: match why {
                 blaze_own::AllocFailure::CapacityOverflow { .. } => "the failed tasks' rows exceed the address space",
                 blaze_own::AllocFailure::Refused { .. } => FAILURES_REFUSED,
@@ -724,7 +724,7 @@ impl<'h> Failures<'h> {
         let (Ok(from), Ok(to)) = (u32::try_from(at), u32::try_from(end)) else {
             return Err(CliError::Text { what: "the failed tasks' paths and words passed 4 GiB (work.rs `Failures`)" });
         };
-        with alloc = self.heap {
+        { let alloc = self.heap;
             self.text.try_extend_from_slice(bytes).map_err(|why| CliError::Text { what: match why {
                 blaze_own::AllocFailure::CapacityOverflow { .. } => "the failed tasks' words exceed the address space",
                 blaze_own::AllocFailure::Refused { .. } => FAILURES_REFUSED,

@@ -75,7 +75,7 @@ impl DropWith<Alloc<'_>> for FlowSafetyWitness {
             ..
         } = self;
         // Arm every column before the first deallocation, including on unwind.
-        with alloc = alloc {
+        {
             let _uninit_bits = guarded(uninit_bits);
             let _live_loans_at_point = guarded(live_loans_at_point);
             let _linear_live_at_point = guarded(linear_live_at_point);
@@ -1427,7 +1427,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
             let start = dfs.len();
             flow.for_each_succ(s, |q| {
                 if q.index() < num_points && !bit_get(&reachable_at_point, q.index()) {
-                    with alloc = alloc { dfs.push((q, false)); }
+                    { dfs.push((q, false)); }
                 }
             });
             dfs[start..].reverse();
@@ -2454,11 +2454,11 @@ mod tests {
 
         let flow = crate::must_ok(b.finish(), "well-formed cyclic flow");
         let (squared, closures) = crate::must_ok(
-            with alloc = alloc { super::build_candidate_witness_counted(&flow, &[], 4) },
+            { super::build_candidate_witness_counted(&flow, &[], 4) },
             "squaring witness",
         );
         assert!(closures > 0, "certificate subset closure must run");
-        let (reference, reference_closures) = crate::must_ok(with alloc = alloc {
+        let (reference, reference_closures) = crate::must_ok({
             super::build_candidate_witness_counted(&flow, &[], usize::MAX)
         }, "worklist witness");
         assert_eq!(reference_closures, 0);
@@ -2524,7 +2524,7 @@ mod tests {
         b.ret(S);
 
         let flow = crate::must_ok(b.finish(), "well-formed flow");
-        let (witness, proof) = crate::must_ok(with alloc = alloc { certify_flow(&flow) }, "safe flow must certify");
+        let (witness, proof) = crate::must_ok({ certify_flow(&flow) }, "safe flow must certify");
         assert!(proof.points_checked() > 0);
         assert!(proof.edges_checked() > 0);
         assert!(proof.loans_checked() > 0);
@@ -2566,7 +2566,7 @@ mod tests {
         b.ret(S);
 
         let flow = crate::must_ok(b.finish(), "well-formed flow");
-        let (mut witness, _proof) = crate::must_ok(with alloc = alloc { certify_flow(&flow) }, "valid flow certifies");
+        let (mut witness, _proof) = crate::must_ok({ certify_flow(&flow) }, "valid flow certifies");
         assert!(witness.is_loan_live(use_m, loan));
 
         // Plant bug: silently drop the live `&mut` loan at the branch target `use_m`.
@@ -2601,11 +2601,11 @@ mod tests {
         b.ret(S);
 
         let flow = crate::must_ok(b.finish(), "well-formed flow");
-        assert_eq!(with alloc = alloc { emit_safety_witness(&flow) }.err(), Some(EmitWitnessError::UnsafeFlow));
+        assert_eq!({ emit_safety_witness(&flow) }.err(), Some(EmitWitnessError::UnsafeFlow));
 
         // Craft a witness with valid edge invariants -> TCB catches LoanConflict at `bad_write`.
         let mut witness = crate::must_ok(
-            with alloc = alloc { build_candidate_witness(&flow, &[]) },
+            { build_candidate_witness(&flow, &[]) },
             "candidate builds",
         );
         let err = crate::must_err(verify_safety_witness(&flow, &witness), "write while borrowed fails");
@@ -2632,10 +2632,10 @@ mod tests {
         b.ret(S);
 
         let flow = crate::must_ok(b.finish(), "well-formed flow");
-        assert_eq!(with alloc = alloc { emit_safety_witness(&flow) }.err(), Some(EmitWitnessError::UnsafeFlow));
+        assert_eq!({ emit_safety_witness(&flow) }.err(), Some(EmitWitnessError::UnsafeFlow));
 
         let mut witness = crate::must_ok(
-            with alloc = alloc { build_candidate_witness(&flow, &[]) },
+            { build_candidate_witness(&flow, &[]) },
             "candidate builds",
         );
         let err = crate::must_err(verify_safety_witness(&flow, &witness), "use after move fails");
@@ -2672,12 +2672,12 @@ mod tests {
         let flow = crate::must_ok(b.finish(), "well-formed flow");
         let linear = [Local(1)];
         assert_eq!(
-            with alloc = alloc { emit_safety_witness_with_linear(&flow, &linear) }.err(),
+            { emit_safety_witness_with_linear(&flow, &linear) }.err(),
             Some(EmitWitnessError::UnsafeFlow)
         );
 
         let mut witness = crate::must_ok(
-            with alloc = alloc { build_candidate_witness(&flow, &linear) },
+            { build_candidate_witness(&flow, &linear) },
             "candidate builds",
         );
         let err = crate::must_err(
@@ -2714,7 +2714,7 @@ mod tests {
         b2.ret(S);
         let safe_flow = crate::must_ok(b2.finish(), "well-formed flow");
         let (_w, proof) = crate::must_ok(
-            with alloc = alloc { certify_flow_with_linear(&safe_flow, &linear) },
+            { certify_flow_with_linear(&safe_flow, &linear) },
             "consumed on all paths",
         );
         assert!(proof.points_checked() > 0);
@@ -2737,7 +2737,7 @@ mod tests {
             b.ret(S);
             let flow = crate::must_ok(b.finish(), "well-formed union field access");
             let record = crate::must_ok(crate::check(&flow, alloc), "bounded flow");
-            let certificate = with alloc = alloc { certify_flow(&flow) };
+            let certificate = { certify_flow(&flow) };
             if mark == PlaceMark::DropField && by_move {
                 assert!(record.proof.is_none());
                 assert_eq!(record.moves.len(), 1);
@@ -2778,9 +2778,9 @@ mod tests {
 
         let flow = crate::must_ok(b.finish(), "well-formed flow");
         let bad_borrow_stmt = flow.loan(loan).at.0;
-        assert_eq!(with alloc = alloc { emit_safety_witness(&flow) }.err(), Some(EmitWitnessError::UnsafeFlow));
+        assert_eq!({ emit_safety_witness(&flow) }.err(), Some(EmitWitnessError::UnsafeFlow));
 
-        let witness = crate::must_ok(with alloc = alloc { build_candidate_witness(&flow, &[]) }, "candidate builds");
+        let witness = crate::must_ok({ build_candidate_witness(&flow, &[]) }, "candidate builds");
         let err = crate::must_err(
             verify_safety_witness(&flow, &witness),
             "ConstantIndex move + Index borrow must be rejected by TCB",
@@ -2844,7 +2844,7 @@ mod tests {
 
         let flow = crate::must_ok(b.finish(), "well-formed flow");
         let (_witness, proof) = crate::must_ok(
-            with alloc = alloc { certify_flow(&flow) },
+            { certify_flow(&flow) },
             "Polonius case #3 certifies",
         );
         assert!(proof.points_checked() > 0);
@@ -2879,7 +2879,7 @@ mod tests {
 
         let flow = crate::must_ok(b.finish(), "well-formed flow");
         let (mut witness, _proof) = crate::must_ok(
-            with alloc = alloc { certify_flow(&flow) },
+            { certify_flow(&flow) },
             "valid bridge certifies",
         );
         assert!(witness.is_origin_loan(use_stmt, o1, loan));

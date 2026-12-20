@@ -2034,7 +2034,7 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
         let no_room = |error| FsError::new(FsOp::Entries, &self.base, FsKind::Stopped(
             scratch_oom(error, "bstd::fs::entries_many"),
         ));
-        with alloc = alloc {
+        {
             tags.try_reserve(cap).map_err(no_room)?;
             meta.try_reserve(cap).map_err(no_room)?;
         }
@@ -2052,7 +2052,7 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
         let mut next = 0usize;
         while next < dirs.len() && tags.len() < cap {
             let (tag, dir_name, path_owned) = submit_one(&self.io, &self.base, dirs[next]);
-            with alloc = alloc {
+            {
                 tags.push(tag);
                 meta.push((next, dir_name, path_owned));
             }
@@ -2089,7 +2089,7 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
             }
             if next < dirs.len() {
                 let (tag, dn, po) = submit_one(&self.io, &self.base, dirs[next]);
-                with alloc = alloc {
+                {
                     tags.push(tag);
                     meta.push((next, dn, po));
                 }
@@ -2207,7 +2207,7 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
             let Ok(sub) = Path::new(prefix) else {
                 return Err(FsError::new(op, name, FsKind::Confined(Confined::PrefixNotPath)));
             };
-            with alloc = alloc {
+            {
                 prefixes.try_reserve(1).map_err(|error| {
                     FsError::new(op, name, FsKind::Stopped(scratch_oom(error, "bstd::fs confined prefixes")))
                 })?;
@@ -2346,7 +2346,7 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
         let no_room = |error| FsError::new(FsOp::Read, &self.base, FsKind::Stopped(
             scratch_oom(error, "bstd::fs::read_all_many"),
         ));
-        with alloc = alloc {
+        {
             names.try_reserve(paths.len()).map_err(no_room)?;
         }
         for (i, path) in paths.iter().enumerate() {
@@ -2358,7 +2358,7 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
                             .try_reserve(len)
                             .map_err(|stopped| FsError::new(FsOp::Read, &name, FsKind::Stopped(stopped)))?;
                     }
-                    with alloc = alloc { names.push(name); }
+                    { names.push(name); }
                 }
                 Some(look) if look.kind == EntryKind::Gone => {
                     return Err(FsError::new(FsOp::Read, &name, FsKind::NotFound));
@@ -2376,7 +2376,7 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
         let cap = paths.len().min(WINDOW);
         let mut tags = LinearGuard::new(CapVec::<Tag>::new(), move |v| v.drop_with(alloc));
         let mut indices = LinearGuard::new(CapVec::<usize>::new(), move |v| v.drop_with(alloc));
-        with alloc = alloc {
+        {
             tags.try_reserve(cap).map_err(no_room)?;
             indices.try_reserve(cap).map_err(no_room)?;
         }
@@ -2387,7 +2387,7 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
             io.submit(|tag| Effect::ReadAll { file, tag })
         };
         while next < names.len() && tags.len() < cap {
-            with alloc = alloc {
+            {
                 tags.push(submit_one(&self.io, &names[next]));
                 indices.push(next);
             }
@@ -2424,7 +2424,7 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
                 }
             }
             if next < names.len() {
-                with alloc = alloc {
+                {
                     tags.push(submit_one(&self.io, &names[next]));
                     indices.push(next);
                 }

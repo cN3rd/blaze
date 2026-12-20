@@ -126,7 +126,7 @@ fn boxed_sim<const BLOCKS: usize, const UNSYNCED: usize>(alloc: Alloc<'_>)
 
 #[test]
 fn sort_key_roundtrip_and_total_order() {
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         let samples: &[ValueRef<'static>] = &[
             ValueRef::Null,
             ValueRef::Boolean(false),
@@ -239,7 +239,7 @@ fn sort_key_roundtrip_and_total_order() {
 
 #[test]
 fn btree_cow_insert_split_delete_coalesce_and_scan() {
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         let mut sim = boxed_sim::<256, 128>();
         let mut pager = must_ok(Pager::format(DriverRef(&mut *sim), TestHeap), "format pager");
         must_ok(pager.begin_tx(), "begin");
@@ -301,7 +301,7 @@ fn btree_cow_insert_split_delete_coalesce_and_scan() {
 
 #[test]
 fn internal_splits_and_root_collapse_preserve_the_untouched_leaf_across_reopen() {
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         let mut sim = boxed_sim::<64, 32>();
         let mut pager = must_ok(Pager::format(DriverRef(&mut *sim), TestHeap), "format");
         must_ok(pager.begin_tx(), "begin");
@@ -345,7 +345,7 @@ fn internal_splits_and_root_collapse_preserve_the_untouched_leaf_across_reopen()
 
 #[test]
 fn interior_leaf_split_and_failed_path_copy_require_atomic_publication() {
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         let mut sim = boxed_sim::<8, 16>();
         let mut pager = must_ok(Pager::format_with_cache(DriverRef(&mut *sim), 1, TestHeap), "format");
         must_ok(pager.begin_tx(), "begin");
@@ -402,7 +402,7 @@ fn packed_rows_reject_truncation_excess_counts_and_length_overflow() {
 
 #[test]
 fn checksummed_tree_rejects_self_edges_and_unbounded_cells() {
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         let mut sim = boxed_sim::<16, 16>();
         let mut pager = must_ok(Pager::format(DriverRef(&mut *sim), TestHeap), "format");
         for (kind, count) in [(2, 1), (1, u16::MAX), (1, 1)] {
@@ -435,7 +435,7 @@ fn checksummed_tree_rejects_self_edges_and_unbounded_cells() {
 
 #[test]
 fn valid_local_separators_cannot_extend_a_lookup_beyond_the_height_limit() {
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         let mut sim = boxed_sim::<80, 8>();
         let mut pager = must_ok(Pager::format(DriverRef(&mut *sim), TestHeap), "format");
         must_ok(pager.begin_tx(), "begin");
@@ -466,7 +466,7 @@ fn valid_local_separators_cannot_extend_a_lookup_beyond_the_height_limit() {
 
 #[test]
 fn full_sql_crud_joins_aggregates_returning_and_reopen() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         let mut sim = boxed_sim::<128, 64>();
 
         {
@@ -682,7 +682,7 @@ fn full_sql_crud_joins_aggregates_returning_and_reopen() {
 
 #[test]
 fn secondary_index_seek_causal_assertion() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         let mut sim = boxed_sim::<256, 64>();
 
         let mut db = must_ok(Database::create(DriverRef(&mut *sim), TestHeap), "create db");
@@ -784,7 +784,7 @@ fn secondary_index_seek_causal_assertion() {
 
 #[test]
 fn rollback_and_time_travel_sql_snapshots() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         let mut backing = boxed_sim::<256, 64>();
         // TimeTravelError implements Debug only in bstd's own tests.
         let error_kind = |err: bstd::storage::TimeTravelError| core::mem::discriminant(&err);
@@ -1004,7 +1004,7 @@ fn differential_oracle_randomized_sql_workload() {
     let depts = [Some("eng"), Some("sales"), None];
 
     check(Config::cases(32), |tape: &Tape| -> Result<(), Broken<OracleBroken>> {
-        with_shop_schema(|schema| with alloc = heap().alloc() {
+        with_shop_schema(|schema| { let alloc = heap().alloc();
             let mut sim = boxed_sim::<128, 64>();
             let mut ref_db = RefUsers::new();
 
@@ -1380,7 +1380,7 @@ fn v2_superblock_preserves_full_width_references_and_rejects_v1() {
 
 #[test]
 fn same_lba_replay_of_catalog_chain_bitmap_table_and_secondary_index_roots() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         for target in [
             ReplayTarget::Table,
             ReplayTarget::Index,
@@ -1428,7 +1428,7 @@ fn same_lba_replay_of_catalog_chain_bitmap_table_and_secondary_index_roots() {
 
 #[test]
 fn same_lba_child_replay_rejected_on_lookup_scan_and_path_copy() {
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         let mut sim = boxed_sim::<12, 16>();
         let mut pager = must_ok(Pager::format(DriverRef(&mut *sim), TestHeap), "format");
         must_ok(pager.begin_tx(), "begin");
@@ -1473,7 +1473,7 @@ fn same_lba_child_replay_rejected_on_lookup_scan_and_path_copy() {
 
 #[test]
 fn dirty_leaf_swap_removal_reuse_and_rollback_preserve_page_identity() {
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         let mut sim = boxed_sim::<8, 16>();
         let mut pager = must_ok(Pager::format(DriverRef(&mut *sim), TestHeap), "format");
         must_ok(pager.begin_tx(), "begin");
@@ -1540,7 +1540,7 @@ fn dirty_leaf_swap_removal_reuse_and_rollback_preserve_page_identity() {
 
 #[test]
 fn synced_but_unpublished_page_cannot_replace_same_generation_retry() {
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         let mut sim = boxed_sim::<12, 16>();
         let mut pager = must_ok(Pager::format(DriverRef(&mut *sim), TestHeap), "format");
         must_ok(pager.begin_tx(), "begin");
@@ -1570,7 +1570,7 @@ fn synced_but_unpublished_page_cannot_replace_same_generation_retry() {
 
 #[test]
 fn primary_conflict_probes_refuse_malformed_rows() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         let mut sim = boxed_sim::<64, 32>();
         let mut db = seeded_db(DriverRef(&mut *sim), schema);
         for sql in [
@@ -1595,7 +1595,7 @@ fn primary_conflict_probes_refuse_malformed_rows() {
 
 #[test]
 fn unique_scan_refuses_repeated_non_null_prefixes() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         let mut sim = boxed_sim::<64, 32>();
         let mut db = seeded_db(DriverRef(&mut *sim), schema);
         must_ok(db.query_sql(schema, INSERT_SECOND, &[]), "insert");
@@ -1616,7 +1616,7 @@ fn unique_scan_refuses_repeated_non_null_prefixes() {
 
 #[test]
 fn authenticated_index_cells_must_be_empty_and_reference_real_rows() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         let mut sim = boxed_sim::<64, 32>();
         let mut db = seeded_db(DriverRef(&mut *sim), schema);
         must_ok(db.create_index("unique_score", "users", "score", true), "index");
@@ -1658,7 +1658,7 @@ fn authenticated_index_cells_must_be_empty_and_reference_real_rows() {
 
 #[test]
 fn failed_raw_backfill_cannot_commit_unreachable_pages() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         let mut sim = boxed_sim::<64, 32>();
         let mut db = seeded_db(DriverRef(&mut *sim), schema);
         must_ok(db.query_sql(schema, INSERT_SECOND, &[]), "insert");
@@ -1682,7 +1682,7 @@ fn failed_raw_backfill_cannot_commit_unreachable_pages() {
 
 #[test]
 fn backfill_refuses_to_replace_a_live_index_root() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         let mut sim = boxed_sim::<64, 32>();
         let mut db = seeded_db(DriverRef(&mut *sim), schema);
         must_ok(db.create_index("scores", "users", "score", false), "index");
@@ -1699,7 +1699,7 @@ fn backfill_refuses_to_replace_a_live_index_root() {
 
 #[test]
 fn failed_mutations_cannot_publish_partial_rows_or_indexes() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         let mut sim = boxed_sim::<64, 32>();
         let mut db = seeded_db(DriverRef(&mut *sim), schema);
         let txg = db.txg();
@@ -1744,7 +1744,7 @@ fn failed_mutations_cannot_publish_partial_rows_or_indexes() {
 
 #[test]
 fn reopen_rejects_a_checksummed_superblock_with_the_wrong_schema() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         let mut sim = boxed_sim::<32, 16>();
         let db = seeded_db(DriverRef(&mut *sim), schema);
         let mut sb = db.pager.committed_superblock();
@@ -1761,7 +1761,7 @@ fn reopen_rejects_a_checksummed_superblock_with_the_wrong_schema() {
 
 #[test]
 fn open_or_create_preserves_data_after_zeroed_superblocks() {
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         let mut sim = boxed_sim::<32, 16>();
         let mut block = Block4K::ZERO;
         block.as_bytes_mut()[0] = 1;
@@ -1776,7 +1776,7 @@ fn open_or_create_preserves_data_after_zeroed_superblocks() {
 
 #[test]
 fn trim_failure_keeps_published_pages_and_catalog_through_next_commit_and_crash() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         for explicit in [false, true] {
             let mut sim = boxed_sim::<32, 16>();
             let mut db = seeded_db(DriverRef(&mut *sim), schema);
@@ -1862,7 +1862,7 @@ fn trim_failure_keeps_published_pages_and_catalog_through_next_commit_and_crash(
 
 #[test]
 fn snapshot_allocation_failure_leaves_idle_and_rollback_never_allocates() {
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         let mut sim = boxed_sim::<32, 16>();
         let fail = blaze_own::testing::FailAt::never(TestHeap);
         let mut db = must_ok(Database::create(DriverRef(&mut *sim), &fail), "format");
@@ -1886,7 +1886,7 @@ fn snapshot_allocation_failure_leaves_idle_and_rollback_never_allocates() {
 
 #[test]
 fn torn_alternate_slot_after_data_sync_recovers_previous_catalog_and_rows() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         let mut sim = boxed_sim::<32, 16>();
         let mut db = seeded_db(DriverRef(&mut *sim), schema);
         let generation = db.txg();
@@ -1922,7 +1922,7 @@ fn torn_alternate_slot_after_data_sync_recovers_previous_catalog_and_rows() {
 
 #[test]
 fn mutable_driver_access_requires_reopen_at_every_publication_phase() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         for steps in 0..=4 {
             let mut sim = boxed_sim::<32, 16>();
             let mut db = seeded_db(DriverRef(&mut *sim), schema);
@@ -1943,7 +1943,7 @@ fn mutable_driver_access_requires_reopen_at_every_publication_phase() {
 
 #[test]
 fn ambiguous_superblock_failure_requires_reopen() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         // The second sync leaves one pending superblock. Seeds 0 and 2 drop and persist it.
         for (fault, seed, published) in [
             (Fault::SuperblockWrite, 0, false),
@@ -2015,7 +2015,7 @@ fn ambiguous_superblock_failure_requires_reopen() {
 
 #[test]
 fn data_write_and_barrier_failures_leave_transaction_rollback_safe() {
-    with_shop_schema(|schema| with alloc = heap().alloc() {
+    with_shop_schema(|schema| { let alloc = heap().alloc();
         for fault in [Fault::DataWrite, Fault::Sync(1)] {
             let mut sim = boxed_sim::<32, 16>();
             let mut db = seeded_db(DriverRef(&mut *sim), schema);
@@ -2044,7 +2044,7 @@ fn data_write_and_barrier_failures_leave_transaction_rollback_safe() {
 #[test]
 fn crash_and_torn_write_recovery_dst_with_planted_control() {
     controls::<CrashBroken, PagerPlant>(Config::cases(48), |tape: &Tape, plant: PagerPlant| {
-        with_shop_schema(|schema| with alloc = heap().alloc() {
+        with_shop_schema(|schema| { let alloc = heap().alloc();
             let mut sim = boxed_sim::<96, 64>();
             let mut oracle_rows = cap::Vec::<(i64, i64)>::new();
             let mut next_oracle = cap::Vec::<(i64, i64)>::new();

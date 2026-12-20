@@ -31,7 +31,7 @@ fn expect_error(src: &str, opts: JsCompileOpts, message: &str, alloc: Alloc<'_>)
 fn refuse_each_worker_allocation_without_leaks() {
     let events = every_failure(&TestHeap, |failing| -> Result<(), JsEmitError> {
         let erased = Erased::new(failing);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             match compile_source_to_js(R2_CAS_WORKER_SRC, JsCompileOpts::CLOUDFLARE_WORKER) {
                 Ok(output) => {
                     let _output = scoped(output);
@@ -49,7 +49,7 @@ fn refuse_each_worker_allocation_without_leaks() {
 
 #[test]
 fn release_partial_output_on_limit_errors() {
-    run_leak_checked(|cx| with alloc = cx {
+    run_leak_checked(|cx| { let alloc = cx;
         let mut opts = JsCompileOpts::CLOUDFLARE_WORKER;
         opts.limits.max_nodes = 3;
         let err = expect_error(R2_CAS_WORKER_SRC, opts, "node limit");
@@ -216,7 +216,7 @@ pub fn fetch(req: Request) -> Response using (r2: R2Bucket, cache: EdgeCache, to
 
 #[test]
 fn compiles_cloudflare_r2_cas_registry_worker_end_to_end() {
-    run_leak_checked(|cx| with alloc = cx {
+    run_leak_checked(|cx| { let alloc = cx;
         let out = scoped(
             compile_source_to_js(R2_CAS_WORKER_SRC, JsCompileOpts::CLOUDFLARE_WORKER)
                 .expect("realistic R2 CAS worker compiles cleanly"),
@@ -315,7 +315,7 @@ pub fn describe(o: Outcome) -> String {
 }
 "#;
 
-    run_leak_checked(|cx| with alloc = cx {
+    run_leak_checked(|cx| { let alloc = cx;
         let out = scoped(
             compile_source_to_js(src, JsCompileOpts::ES2024_MODULE)
                 .expect("structural records, unions, enums, and ? compile cleanly"),
@@ -368,7 +368,7 @@ pub fn split_tag(s: &str) -> bool {
 }
 "#;
 
-    run_leak_checked(|cx| with alloc = cx {
+    run_leak_checked(|cx| { let alloc = cx;
         let out = scoped(
             compile_source_to_js(src, JsCompileOpts::ES2024_MODULE)
                 .expect("control flow, closures, methods, and escaping compile cleanly"),
@@ -399,7 +399,7 @@ pub fn exact() -> u64 { 9_007_199_254_740_992u64 }
 pub fn wide() -> u128 { 9_007_199_254_740_993u128 }
 pub fn fraction() -> f64 { 00_0.2_5f64 }
 "#;
-    run_leak_checked(|cx| with alloc = cx {
+    run_leak_checked(|cx| { let alloc = cx;
         let opts = JsCompileOpts::ES2024_MODULE;
         let out = scoped(compile_source_to_js(src, opts).expect("exact literals"));
         let js = out.js.as_str();
@@ -432,7 +432,7 @@ pub fn second() -> u32 { first() + leaf() }
 pub async fn leaf() -> u32 { 1 }
 pub fn sync() -> u32 { sync() }
 "#;
-    run_leak_checked(|cx| with alloc = cx {
+    run_leak_checked(|cx| { let alloc = cx;
         let out = scoped(compile_source_to_js(src, JsCompileOpts::ES2024_MODULE).expect("emit"));
         assert!(out.js.as_str().contains("async function first("));
         assert!(out.js.as_str().contains("async function second("));
@@ -461,7 +461,7 @@ pub fn fetch(req: Request) -> Response using (r2: R2Bucket) {
 }
 "#;
 
-    run_leak_checked(|cx| with alloc = cx {
+    run_leak_checked(|cx| { let alloc = cx;
         let out = scoped(
             compile_source_to_js(src, JsCompileOpts::CLOUDFLARE_WORKER)
                 .expect("transitive async + using env threading compiles"),
@@ -480,7 +480,7 @@ pub fn fetch(req: Request) -> Response using (r2: R2Bucket) {
 
 #[test]
 fn deterministic_double_emit_identical_bytes_and_digest() {
-    let (js1_len, dts1_len, d1) = run_leak_checked(|cx| with alloc = cx {
+    let (js1_len, dts1_len, d1) = run_leak_checked(|cx| { let alloc = cx;
         let out1 = scoped(
             compile_source_to_js(R2_CAS_WORKER_SRC, JsCompileOpts::CLOUDFLARE_WORKER)
                 .expect("first emit succeeds"),
@@ -492,7 +492,7 @@ fn deterministic_double_emit_identical_bytes_and_digest() {
         (out1.js.len(), out1.dts.len(), out1.digest)
     });
 
-    run_leak_checked(|cx| with alloc = cx {
+    run_leak_checked(|cx| { let alloc = cx;
         let out1 = scoped(
             compile_source_to_js(R2_CAS_WORKER_SRC, JsCompileOpts::CLOUDFLARE_WORKER)
                 .expect("first emit in shared run"),
@@ -513,7 +513,7 @@ fn deterministic_double_emit_identical_bytes_and_digest() {
 
 #[test]
 fn fail_closed_safety_gate_refuses_unsafe_raw_ptrs_asm_unions_and_extern() {
-    run_leak_checked(|cx| with alloc = cx {
+    run_leak_checked(|cx| { let alloc = cx;
         // 1. unsafe block
         let err = expect_error(
             "pub fn bad() -> u32 { unsafe { 42 } }",
@@ -636,7 +636,7 @@ pub fn fetch(req: Request) -> Response using (cache: EdgeCache) {
 }
 "#;
 
-    run_leak_checked(|cx| with alloc = cx {
+    run_leak_checked(|cx| { let alloc = cx;
         let out = scoped(
             compile_source_to_js(src, JsCompileOpts::CLOUDFLARE_WORKER)
                 .expect("literal match, while loop, and EdgeCache::get compile cleanly"),

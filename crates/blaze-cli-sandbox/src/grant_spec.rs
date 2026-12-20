@@ -507,11 +507,11 @@ impl<'a> GrantSpec<'a> {
         };
 
         if self.all {
-            let all = with alloc = alloc { String::try_from_str("1:all").map_err(|_| GrantSpecError::Alloc)? };
+            let all = { String::try_from_str("1:all").map_err(|_| GrantSpecError::Alloc)? };
             return Ok(guard(all, alloc));
         }
 
-        let tokens = with alloc = alloc {
+        let tokens = {
             let mut tokens = blaze_tool_rt::guarded::Scratch::new();
 
             // Filesystem tokens
@@ -922,7 +922,7 @@ impl<'a> GrantList<'a> {
                 limit,
             });
         }
-        let owned = with alloc = self.0.1 { String::try_from_str(value).map_err(|_| GrantSpecError::Alloc)? };
+        let owned = { let alloc = self.0.1; String::try_from_str(value).map_err(|_| GrantSpecError::Alloc)? };
         self.insert_new(owned)
     }
 
@@ -930,7 +930,7 @@ impl<'a> GrantList<'a> {
     // original key on duplicates and cannot release a linear replacement itself.
     fn insert_new(&mut self, #[blaze::consumes] owned: String) -> Result<(), GrantSpecError> {
         let alloc = self.0.1;
-        with alloc = alloc {
+        {
             if let Err(refused) = self.0.0.values.try_insert(owned) {
                 refused.value.drop_with(alloc);
                 return Err(GrantSpecError::Alloc);
@@ -1390,7 +1390,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
                             limit: MAX_STRING_BYTES,
                         });
                     }
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         out.0.try_push_str(tail).map_err(|_| GrantSpecError::Alloc)?;
                     }
                     self.pos += 1;
@@ -1404,7 +1404,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
                             limit: MAX_STRING_BYTES,
                         });
                     }
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         out.0.try_push_str(prefix).map_err(|_| GrantSpecError::Alloc)?;
                     }
                     self.pos += 1;
@@ -1415,7 +1415,7 @@ impl<'src, 'a> JsonParser<'src, 'a> {
                             limit: MAX_STRING_BYTES,
                         });
                     }
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         out.0.try_push(ch).map_err(|_| GrantSpecError::Alloc)?;
                     }
                     chunk_start = self.pos;
@@ -1717,7 +1717,7 @@ impl<'w, 'a> TryStringWriter<'w, 'a> {
 
 impl fmt::Write for TryStringWriter<'_, '_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        let pushed = with alloc = self.out.1 { self.out.0.try_push_str(s) };
+        let pushed = { let alloc = self.out.1; self.out.0.try_push_str(s) };
         if pushed.is_err() {
             self.oom = true;
             return Err(fmt::Error);
@@ -2214,7 +2214,7 @@ mod tests {
             alloc(),
             |path, a| {
                 assert_eq!(path, "policy.json");
-                let text = with alloc = a { String::from_str(r#"{"proc": ["git"]}"#) };
+                let text = { let alloc = a; String::from_str(r#"{"proc": ["git"]}"#) };
                 Ok::<_, &'static str>(guard(text, a))
             },
             |_| Err("stdin should not be read"),
@@ -2229,7 +2229,7 @@ mod tests {
             alloc(),
             |_, _| Err::<Guarded<'static, String>, &'static str>("file should not be read"),
             |a| {
-                let text = with alloc = a { String::from_str(r#"{"time": true}"#) };
+                let text = { let alloc = a; String::from_str(r#"{"time": true}"#) };
                 Ok(guard(text, a))
             },
         )?;

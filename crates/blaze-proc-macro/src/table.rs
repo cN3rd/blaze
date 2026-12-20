@@ -178,7 +178,7 @@ impl Table {
     /// Row `row`'s answer in the loose form ([`answer_pieces`]'s bytes): what a run's answer is
     /// compared with.
     fn loose_answer<'a>(&self, row: usize, alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, Corrupt> {
-        with alloc = alloc { loosen(&self.atoms()?, self.row(row).checked()?.answer) }
+        { loosen(&self.atoms()?, self.row(row).checked()?.answer) }
     }
 
     /// `whole`'s body as a table, or what in it is not one.
@@ -450,7 +450,7 @@ fn dense_produced<'a>(atoms: &Result<Atoms<'_>, Corrupt>, list: &[u8], answer: &
     let mut c = Cursor { bytes: answer };
     let (count, runs, rows) = dense_head(&mut c)?;
     let tokens = TokenStream::from_rows(atoms, rows, Ctx::root(edition), alloc).map_err(Corrupt::Atoms)?;
-    let mut out = with alloc = alloc { super::new_produced(tokens, reads) };
+    let mut out = { super::new_produced(tokens, reads) };
     read_runs(&mut c, count, runs, |len, tag, first, stride| {
         for at in 0..len {
             out.origins.push(run_origin(tag, first, stride, at)?);
@@ -492,7 +492,7 @@ fn loosen<'a>(atoms: &Atoms<'_>, answer: &[u8], alloc: Alloc<'a>) -> Result<Scra
     }
     read_runs(&mut c, count, runs, |len, tag, first, stride| {
         for at in 0..len {
-            with alloc = alloc { out.extend_from_slice(&origin_piece(run_origin(tag, first, stride, at)?)); }
+            { out.extend_from_slice(&origin_piece(run_origin(tag, first, stride, at)?)); }
         }
         Ok(())
     })?;
@@ -690,7 +690,7 @@ impl Verdicts {
     /// No list of `results`' table valued yet.
     pub fn of(results: &CrateResults) -> Verdicts {
         let mut lists = shared_guard(CapVec::new(), results.alloc);
-        with alloc = results.alloc.local() {
+        { let alloc = results.alloc.local();
             lists.0.extend_from_iter((0..results.table.lists).map(|_| AtomicU8::new(UNKNOWN)));
         }
         Verdicts { lists }
@@ -710,7 +710,7 @@ fn file_of<'a>(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows
     let old = old.map(|result| result.as_ref()).transpose()
         .map_err(|error| RecordError::Table { krate: *krate, what: (*error).clone() })?;
     let allocation = |cause| RecordError::NoRoom { base: *krate, cause };
-    let mut lists = with alloc = alloc {
+    let mut lists = {
         let mut lists = Scratch::new();
         lists.try_reserve_exact(rows.len()).map_err(allocation)?;
         for row in rows.iter() {
@@ -728,7 +728,7 @@ fn file_of<'a>(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows
     // byte written depends on the seed: the atoms are sorted. The interner's scratch is the
     // caller's (`CrateResults`' allocator).
     let mut builder = AtomsBuilder::new_in(alloc, 0);
-    let (mut remap, mut ids, mut made, mut parts) = with alloc = alloc {
+    let (mut remap, mut ids, mut made, mut parts) = {
         let mut remap = Scratch::new();
         remap.try_resize(old.map_or(0, Atoms::len), u32::MAX).map_err(allocation)?;
         let mut parts = Scratch::new();
@@ -737,7 +737,7 @@ fn file_of<'a>(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows
     };
     for (key, _, answer) in rows.iter() {
         let base: &[u8; 32] = (*key).try_into().map_err(|_| RecordError::Table { krate: *krate, what: Corrupt::Shape("row key length") })?;
-        with alloc = alloc {
+        {
             let part = match *answer {
                 Answer::Loose(bytes) => loose_part(bytes, &mut builder, &mut ids, &mut made),
                 Answer::Kept(bytes) => kept_part(bytes, old, &mut remap, &mut builder, &mut ids),
@@ -769,7 +769,7 @@ fn file_of<'a>(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows
     if crate::wire_len(bytes) > super::MAX_TABLE {
         return Err(overflow());
     }
-    with alloc = alloc {
+    {
         let mut out = Scratch::new();
         out.try_reserve_exact(bytes).map_err(allocation)?;
         out.extend_from_slice(&MAGIC.to_le_bytes());
@@ -901,7 +901,7 @@ pub fn open(store: &DirStore, krate: ContentId, alloc: SharedAlloc<'static>) -> 
         None => Table::empty(),
     };
     // Keep the first insertion to one allocation per encoded part.
-    let rows = with alloc = alloc.local() {
+    let rows = { let alloc = alloc.local();
         CapVec::try_with_capacity(1).map_err(|cause| RecordError::NoRoom { base: krate, cause })?
     };
     Ok(CrateResults {
@@ -1018,11 +1018,11 @@ impl CrateResults {
         let mut list = self.sized(base, list_len)?;
         let alloc = self.alloc.local();
         list_pieces(&produced.reads, |piece| {
-            with alloc = alloc { list.0.extend_from_slice(piece) }
+            { list.0.extend_from_slice(piece) }
         }).map_err(|read| RecordError::Unkeepable { base, read })?;
         let mut answer = self.sized(base, answer_len)?;
         answer_pieces(produced, |piece| {
-            with alloc = alloc { answer.0.extend_from_slice(piece) }
+            { answer.0.extend_from_slice(piece) }
         });
         self.insert_bytes(store, base, list, answer)
     }
@@ -1030,7 +1030,7 @@ impl CrateResults {
     /// An empty buffer with room for exactly `len` bytes of `base`'s row, in the results'
     /// allocator; refused by name when it refuses.
     fn sized(&self, base: ContentId, len: usize) -> Result<Bytes, RecordError> {
-        let bytes = with alloc = self.alloc.local() {
+        let bytes = { let alloc = self.alloc.local();
             CapVec::try_with_capacity(len).map_err(|cause| RecordError::NoRoom { base, cause })?
         };
         Ok(shared_guard(bytes, self.alloc))
@@ -1060,7 +1060,7 @@ impl CrateResults {
             return if row.answer.0.as_slice() == answer.0.as_slice() { Ok(()) } else { Err(RecordError::TwoAnswers { base }) };
         }
         let at = pending.rows.0.len();
-        with alloc = self.alloc.local() {
+        { let alloc = self.alloc.local();
             pending.rows.0.try_push(New { key: base, list, answer })
                 .map_err(|refused| RecordError::NoRoom { base, cause: refused.why })?;
         }
@@ -1081,19 +1081,19 @@ impl CrateResults {
         }
         let verdict = |list: usize, wanted: u8| verdicts.iter().any(|it| matches!(it.lists.0.get(list), Some(value) if value.load(Ordering::Relaxed) == wanted));
         let alloc = self.alloc.local();
-        let mut rows: Scratch<'_, (&[u8], &[u8], Answer<'_>)> = with alloc = alloc { Scratch::new() };
+        let mut rows: Scratch<'_, (&[u8], &[u8], Answer<'_>)> = { Scratch::new() };
         let count = self.table.rows.checked_add(pending.rows.0.len()).ok_or(RecordError::Table { krate: self.krate, what: Corrupt::Shape("row count") })?;
-        with alloc = alloc {
+        {
             rows.try_reserve_exact(count).map_err(|cause| RecordError::NoRoom { base: self.krate, cause })?;
         }
         for at in 0..self.table.rows {
             let row = self.table.row(at).checked().map_err(|what| RecordError::Table { krate: self.krate, what })?;
             if verdict(row.list, CURRENT) || !verdict(row.list, STALE) {
-                with alloc = alloc { rows.push((row.key, self.table.list(row.list), Answer::Kept(row.answer))); }
+                { rows.push((row.key, self.table.list(row.list), Answer::Kept(row.answer))); }
             }
         }
         for row in pending.rows.0.iter() {
-            with alloc = alloc { rows.push((&row.key.0, row.list.0.as_slice(), Answer::Loose(row.answer.0.as_slice()))); }
+            { rows.push((&row.key.0, row.list.0.as_slice(), Answer::Loose(row.answer.0.as_slice()))); }
         }
         file_of(&self.krate, Some(&self.table.atoms()), &mut rows, self.alloc.local()).map(Some)
     }

@@ -636,7 +636,7 @@ impl SliceOutputSink for SimSliceOutputSink<'_> {
         len: usize,
         emit: impl FnOnce(&Self::Writer<'_>) -> Result<R, ExportError>,
     ) -> Result<Result<R, ExportError>, Self::Error> {
-        let mut bytes = with alloc = self.alloc { crate::guarded::Scratch::new() };
+        let mut bytes = { let alloc = self.alloc; crate::guarded::Scratch::new() };
         let result = MemSliceSink::new(&mut bytes, self.alloc)
             .write_slices(len, |writer| emit(&SimSliceWriter(*writer)))
             .map_err(|_| OutputIoWorkerError::SliceRange)?;
@@ -943,7 +943,7 @@ fn encode_slots(
     heap: &'static blaze_own::Heap,
 ) -> Result<blaze_ladder::Covariant<'static, blaze_own::cap::Vec<u8>>, CliError> {
     let alloc = heap.alloc();
-    with alloc = alloc { slots.encode() }.map(|bytes| blaze_ladder::Covariant::new(bytes, alloc)).map_err(|why| {
+    ({ slots.encode() }).map(|bytes| blaze_ladder::Covariant::new(bytes, alloc)).map_err(|why| {
         box_err(
             ExportCliError::Decode {
                 symbol: [0; 32],
@@ -1397,7 +1397,7 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
         return Ok(IncrementalPatchAttempt::NeedFullLink { reason: DeltaSkipNote::FunctionSetChanged });
     }
 
-    let scan = with alloc = alloc { scan_delta_changed_functions(program_in.functions, &prev_slots) };
+    let scan = { scan_delta_changed_functions(program_in.functions, &prev_slots) };
     let changed = match scan {
         Ok(changed) => changed,
         Err(reason) => return Ok(IncrementalPatchAttempt::NeedFullLink { reason }),
@@ -1469,7 +1469,7 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
         reason: DeltaSkipNote::InPlaceRefused(reason),
     };
     let fixed = SlotDirectory::new(&prev_slots).and_then(|dir| {
-        let edits = with alloc = alloc {
+        let edits = {
             let mut edits = Scratch::with_capacity(changed_len);
             for &(symbol, record) in changed.as_slice() {
                 edits.push(PatchEdit::from_record(symbol, record));
@@ -1529,7 +1529,7 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
     };
 
     if simulated {
-        let mut image = with alloc = alloc {
+        let mut image = {
             let mut image = Scratch::with_capacity(mapped.bytes().len());
             image.extend_from_slice(mapped.bytes());
             image
@@ -1925,14 +1925,14 @@ pub(super) fn emit_bzov01_overlay_for_program(
     }
 
     let total_fns = program_in.functions.len();
-    let changed = with alloc = alloc {
+    let changed = {
         scan_delta_changed_functions(program_in.functions, &slots)
     }
     .map_err(|note| decode_err("BZOV01 dirty function scan", format_args!("{note}")))?;
 
     // Strict ABI-hash verification for every dirty function BEFORE activating any stubs or writing.
-    let mut overlay_entries = with alloc = alloc { Scratch::with_capacity(changed.len()) };
-    let mut need_activation = with alloc = alloc { Scratch::new() };
+    let mut overlay_entries = { Scratch::with_capacity(changed.len()) };
+    let mut need_activation = { Scratch::new() };
     for &(symbol, record) in changed.as_slice() {
         let slot = slots.slot_of(symbol).ok_or_else(|| {
             decode_err("BZOV01 symbol lookup", format_args!("function {symbol} absent from `{slots_path}`"))
@@ -1946,7 +1946,7 @@ pub(super) fn emit_bzov01_overlay_for_program(
                 ),
             ));
         }
-        with alloc = alloc {
+        {
             overlay_entries.push(blaze_export::OverlayEntryIn {
                 symbol,
                 expected_abi_hash: abi_hash,
@@ -2023,7 +2023,7 @@ pub(super) fn emit_bzov01_overlay_for_program(
             }
         };
         if cx.is_simulated() {
-            let mut image = with alloc = alloc {
+            let mut image = {
                 let mut image = Scratch::with_capacity(mapped.bytes().len());
                 image.extend_from_slice(mapped.bytes());
                 image
@@ -2105,7 +2105,7 @@ pub(super) fn emit_bzov01_overlay_for_program(
         slots = batch.updated_slots;
     }
 
-    let overlay_bytes = with alloc = alloc {
+    let overlay_bytes = {
         blaze_export::encode_overlay(platform, slots.binary_uuid(), slots.generation(), overlay_entries.as_slice())
     }
     .map_err(|err| decode_err("BZOV01 overlay encode", format_args!("{err}")))?;

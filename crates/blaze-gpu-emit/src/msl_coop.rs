@@ -648,7 +648,7 @@ mod tests {
 
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let msl = emit_msl41_coop_matmul_chain(&spec)?;
             let src = msl.as_str();
 
@@ -684,7 +684,7 @@ mod tests {
 
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let msl = emit_msl41_coop_matmul_chain(&spec)?;
             let src = msl.as_str();
 
@@ -729,7 +729,7 @@ mod tests {
 
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let expect_invalid = |spec: &MslCoopMatmulSpec<'_>| match emit_msl41_coop_matmul_chain(spec) {
                 Err(MslCoopError::InvalidSpec { .. }) => {}
                 Ok(msl) => {

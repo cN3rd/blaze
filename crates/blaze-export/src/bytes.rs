@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn rejects_invalid_padding_before_growing() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut bytes = Vec::new();
             bytes.push(1);
             for align in [0, 3] {

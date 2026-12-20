@@ -74,7 +74,7 @@ fn run_race<'p, 'l>(
     let mut store = BTreeMap::new_in(alloc);
     let mut events = test_vec::<SimEvent>();
     let schedule = |events: &mut TestVec<SimEvent>, event| {
-        with alloc = alloc { events.push(event); }
+        { events.push(event); }
     };
     let mut cancelled = test_vec();
     let mut now = 0u64;
@@ -94,7 +94,7 @@ fn run_race<'p, 'l>(
                 }
                 Effect::Reserve { .. } => unreachable!("reserve_from is u64::MAX in this test"),
                 Effect::Cancel { ask } => {
-                    with alloc = alloc { cancelled.push(ask); }
+                    { cancelled.push(ask); }
                     events.retain_mut(|ev| !matches!(ev.kind, SimEventKind::HttpReply { ask: a, .. } if a == ask));
                 }
                 Effect::PeerProbe { nonce, hashes } => {
@@ -354,7 +354,7 @@ fn sim_udp_multicast_have_has_drives_fetch_machine() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut answers = test_vec();
     blaze_core::run_until_idle(&mut sim, &mut effects, |done, _| {
-        with alloc = alloc { answers.push(done); }
+        { answers.push(done); }
     }).expect("bind");
     answers.sort_by_key(|c| c.tag);
     let Done::Bound { sock: peer_sock, .. } = answers[0].done else { panic!("peer bind") };

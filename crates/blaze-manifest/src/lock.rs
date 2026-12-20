@@ -251,7 +251,7 @@ impl<'a> Lock<'a> {
             packages.try_reserve_exact(count).map_err(allocation)?;
             let by_name = &mut index.by_name;
             let by_entry = &mut index.by_entry;
-            with alloc = alloc {
+            {
                 by_entry.try_reserve_exact(count).map_err(allocation)?;
                 by_name.try_reserve_exact(count).map_err(allocation)?;
             }
@@ -309,7 +309,7 @@ impl<'a> Lock<'a> {
                         spelling: text_in(spelling),
                         source_base_len: source_key(source_text).0.len(),
                     };
-                    with alloc = alloc {
+                    {
                         by_name.push(entry.id);
                         by_entry.push(entry);
                     }

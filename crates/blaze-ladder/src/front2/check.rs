@@ -806,7 +806,7 @@ pub(super) fn semantic_lints<'a>(
     let findings = if view.blaze_edition.is_some() && done.diags.is_empty() {
         // Replay already has projected IDs. Project both fresh columns together
         // so a ghost tuple containing &T cannot change capability diagnostics.
-        let projected = with alloc = alloc { tc::project_exec(view, done) };
+        let projected = { tc::project_exec(view, done) };
         let projected = projected?;
         let (body, checked) = match &projected {
             Some(exec) => (exec.body(), exec.checked()),
@@ -1219,7 +1219,7 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
         }
         if let Some(asked) = asked.as_deref_mut() {
             asked.questions.clear();
-            with alloc = asked.questions.get().1 { asked.questions.extend_from_slice(&needs.questions); }
+            { let alloc = asked.questions.get().1; asked.questions.extend_from_slice(&needs.questions); }
         }
         if fills.is_empty() && !all_gaps.is_empty() {
             if !r.store.inferring_output_stack.is_empty() {
@@ -1311,7 +1311,7 @@ fn check_default_declarations<'n, S: NamesSource<'n>>(
     let mut enqueue = |store: &Store<'_>, pending: &mut OwnedVec<'static, ItemKey>, item: ItemKey| {
         if let Some(head) = store.fns.get(&item) {
             if (item == owner || !head.has_body) && head.param_defaults.iter().any(|flag| *flag) {
-                with alloc = alloc {
+                {
                     if seen.insert(item) {
                         pending.push_in(item);
                     }
@@ -1432,7 +1432,7 @@ fn handle_check_error<'n, S: NamesSource<'n>>(
         Ok(false) => {}
         Err(why) => {
             if let (Some(asked), tc::CheckError::OpaqueHiddenUnknown { opaque, .. }) = (asked, &error) {
-                with alloc = asked.questions.get().1 { asked.questions.push(tc::Question::Opaque(*opaque)); }
+                { let alloc = asked.questions.get().1; asked.questions.push(tc::Question::Opaque(*opaque)); }
             }
             return Err(why);
         }

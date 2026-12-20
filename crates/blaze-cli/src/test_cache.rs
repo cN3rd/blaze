@@ -129,9 +129,9 @@ impl<'a> SuiteDigestContext<'a> {
         let Some(root) = engine_root.filter(|root| {
             standing_errors == 0 && root.owed_tasks.is_empty() && root.owed_cells.is_empty()
         }) else {
-            return SuiteDigestContext { settled_units: None, places_by_unit: with alloc = alloc { Scratch::new() } };
+            return SuiteDigestContext { settled_units: None, places_by_unit: { Scratch::new() } };
         };
-        with alloc = alloc {
+        {
             let mut unit_names = Scratch::with_capacity(root.units.len());
             unit_names.extend_from_slice(root.units.as_slice());
             unit_names.sort_unstable();
@@ -185,20 +185,20 @@ pub(crate) fn compute_unit_closure_digest(
     use blaze_world::crate_list::CrateGraph as _;
 
     let n = list.len();
-    let mut visited: Scratch<'_, bool> = with alloc = alloc { Scratch::with_capacity(n) };
-    with alloc = alloc { visited.resize(n, false); }
-    let mut stack: Scratch<'_, usize> = with alloc = alloc { Scratch::new() };
-    let mut closure: Scratch<'_, usize> = with alloc = alloc { Scratch::new() };
+    let mut visited: Scratch<'_, bool> = { Scratch::with_capacity(n) };
+    { visited.resize(n, false); }
+    let mut stack: Scratch<'_, usize> = { Scratch::new() };
+    let mut closure: Scratch<'_, usize> = { Scratch::new() };
     if let Some(slot) = visited.get_mut(unit_at) {
         *slot = true;
-        with alloc = alloc { stack.push(unit_at); }
+        { stack.push(unit_at); }
     }
     while let Some(at) = stack.pop() {
-        with alloc = alloc { closure.push(at); }
+        { closure.push(at); }
         for dep in list.deps(at) {
             if let Some(slot) = visited.get_mut(dep).filter(|seen| !**seen) {
                 *slot = true;
-                with alloc = alloc { stack.push(dep); }
+                { stack.push(dep); }
             }
         }
     }
@@ -232,8 +232,8 @@ pub(crate) fn compute_unit_closure_digest(
                 }
             }
 
-            let mut root_subjects: Scratch<'_, [u8; 32]> = with alloc = alloc { Scratch::new() };
-            let mut fstack: Scratch<'_, blaze_drive::Name> = with alloc = alloc { Scratch::new() };
+            let mut root_subjects: Scratch<'_, [u8; 32]> = { Scratch::new() };
+            let mut fstack: Scratch<'_, blaze_drive::Name> = { Scratch::new() };
             let mut seen_files: Set<[u8; 32], BuildKeyHasher, Alloc<'_>> =
                 Set::new(blaze_hash::SetOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None });
             let mut member_count = 0u64;
@@ -259,9 +259,9 @@ pub(crate) fn compute_unit_closure_digest(
                 suite_h.update(bodies);
                 if let Some(rel) = list.root(at).strip_prefix("/0/") {
                     let root_file = blaze_drive::Name::file(rel.as_bytes());
-                    with alloc = alloc { root_subjects.push(root_file.subject.0); }
+                    { root_subjects.push(root_file.subject.0); }
                     if seen_files.insert(root_file.subject.0) {
-                        with alloc = alloc { fstack.push(root_file); }
+                        { fstack.push(root_file); }
                     }
                 }
             }
@@ -279,18 +279,18 @@ pub(crate) fn compute_unit_closure_digest(
                             break;
                         }
                         if seen_files.insert(file_name.subject.0) {
-                            with alloc = alloc { fstack.push(file_name); }
+                            { fstack.push(file_name); }
                         }
                     }
                 }
             }
-            let mut files: Scratch<'_, blaze_drive::Name> = with alloc = alloc { Scratch::new() };
+            let mut files: Scratch<'_, blaze_drive::Name> = { Scratch::new() };
             while let Some(file) = fstack.pop() {
-                with alloc = alloc { files.push(file); }
+                { files.push(file); }
                 if let Some(children) = ids.children(file) {
                     for child in children {
                         if child.kind == blaze_drive::Kind::FileItems && seen_files.insert(child.subject.0) {
-                            with alloc = alloc { fstack.push(child); }
+                            { fstack.push(child); }
                         }
                     }
                 }
@@ -430,10 +430,10 @@ pub(crate) fn closed_crates_digest_of_list(
     alloc: Alloc<'_>,
 ) -> [u8; 32] {
     use blaze_world::crate_list::CrateGraph as _;
-    let mut closure: Scratch<'_, usize> = with alloc = alloc { Scratch::with_capacity(list.len()) };
+    let mut closure: Scratch<'_, usize> = { Scratch::with_capacity(list.len()) };
     for at in 0..list.len() {
         if crate_is_closed_in_ids(list, at, ids) {
-            with alloc = alloc { closure.push(at); }
+            { closure.push(at); }
         }
     }
     closure.sort_unstable_by_key(|&at| list.key(at).0);
@@ -696,26 +696,26 @@ impl VerifiedCache {
         if !self.dirty || (self.closed.is_empty() && self.workspace.is_empty()) {
             return Ok(());
         }
-        let mut closed_list: Scratch<'_, ([u8; 32], [u8; 32])> = with alloc = alloc { Scratch::new() };
+        let mut closed_list: Scratch<'_, ([u8; 32], [u8; 32])> = { Scratch::new() };
         for &pair in self.closed.iter() {
             if closed_list.len() >= MOST_VERIFIED_PERSISTED {
                 break;
             }
-            with alloc = alloc { closed_list.push(pair); }
+            { closed_list.push(pair); }
         }
-        let mut ws_list: Scratch<'_, ([u8; 32], [u8; 32])> = with alloc = alloc { Scratch::new() };
+        let mut ws_list: Scratch<'_, ([u8; 32], [u8; 32])> = { Scratch::new() };
         for &pair in self.workspace.iter() {
             if ws_list.len() >= MOST_VERIFIED_PERSISTED {
                 break;
             }
-            with alloc = alloc { ws_list.push(pair); }
+            { ws_list.push(pair); }
         }
         closed_list.sort_unstable();
         dedup_sorted(&mut closed_list);
         ws_list.sort_unstable();
         dedup_sorted(&mut ws_list);
-        let mut vbytes: Scratch<'_, u8> = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { encode_verified(cert, closed_crates_digest, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes); }
+        let mut vbytes: Scratch<'_, u8> = { Scratch::new() };
+        { encode_verified(cert, closed_crates_digest, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes); }
         let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
         let vptr_key = verified_ptr_key(id);
         lent.put(&vstate_key, Namespace::LOCAL, TestIndex::TAG, vbytes.as_slice()).map_err(CacheError::Store)?;
@@ -832,18 +832,18 @@ pub(crate) fn compute_changed_items<'a>(
     let prev = prev_ids.workspace_delta_rows(curr_ids, oracle, alloc)?;
     let curr = curr_ids.workspace_delta_rows(prev_ids, oracle, alloc)?;
 
-    let mut changed: Scratch<'a, ItemKey> = with alloc = alloc { Scratch::new() };
+    let mut changed: Scratch<'a, ItemKey> = { Scratch::new() };
     let (mut i, mut j) = (0usize, 0usize);
     while i < prev.len() && j < curr.len() {
         let p = prev[i];
         let c = curr[j];
         match p.item.0.cmp(&c.item.0) {
             core::cmp::Ordering::Less => {
-                with alloc = alloc { changed.push(p.item); }
+                { changed.push(p.item); }
                 i += 1;
             }
             core::cmp::Ordering::Greater => {
-                with alloc = alloc { changed.push(c.item); }
+                { changed.push(c.item); }
                 j += 1;
             }
             core::cmp::Ordering::Equal => {
@@ -867,7 +867,7 @@ pub(crate) fn compute_changed_items<'a>(
                     })
                 };
                 if !unchanged {
-                    with alloc = alloc { changed.push(c.item); }
+                    { changed.push(c.item); }
                 }
                 i += 1;
                 j += 1;
@@ -875,11 +875,11 @@ pub(crate) fn compute_changed_items<'a>(
         }
     }
     while i < prev.len() {
-        with alloc = alloc { changed.push(prev[i].item); }
+        { changed.push(prev[i].item); }
         i += 1;
     }
     while j < curr.len() {
-        with alloc = alloc { changed.push(curr[j].item); }
+        { changed.push(curr[j].item); }
         j += 1;
     }
     changed.sort_unstable_by_key(|item| item.0);
@@ -1011,28 +1011,28 @@ pub(crate) fn save_verified_by_id<D: Driver>(
 ) -> Result<(), DriveError> {
     let store_err = |e: LentError| DriveError::CacheStore { what: "writing binary stub verified cache", why: CacheError::Store(e) };
     let root_err = |e: RootError| DriveError::CacheStore { what: "pinning binary stub verified cache", why: CacheError::Root(e) };
-    let mut closed_list: Scratch<'_, ([u8; 32], [u8; 32])> = with alloc = alloc { Scratch::new() };
+    let mut closed_list: Scratch<'_, ([u8; 32], [u8; 32])> = { Scratch::new() };
     for pair in closed_pairs {
         if closed_list.len() >= MOST_VERIFIED_PERSISTED {
             break;
         }
         if cas_key_held(lent, &CasKey(ContentId(pair.0))).map_err(store_err)? && cas_key_held(lent, &CasKey(ContentId(pair.1))).map_err(store_err)? {
-            with alloc = alloc { closed_list.push(pair); }
+            { closed_list.push(pair); }
         }
     }
-    let mut ws_list: Scratch<'_, ([u8; 32], [u8; 32])> = with alloc = alloc { Scratch::new() };
+    let mut ws_list: Scratch<'_, ([u8; 32], [u8; 32])> = { Scratch::new() };
     for pair in workspace_pairs {
         if ws_list.len() >= MOST_VERIFIED_PERSISTED {
             break;
         }
         if cas_key_held(lent, &CasKey(ContentId(pair.0))).map_err(store_err)? && cas_key_held(lent, &CasKey(ContentId(pair.1))).map_err(store_err)? {
-            with alloc = alloc { ws_list.push(pair); }
+            { ws_list.push(pair); }
         }
     }
-    let mut extra_held: Scratch<'_, CasKey> = with alloc = alloc { Scratch::new() };
+    let mut extra_held: Scratch<'_, CasKey> = { Scratch::new() };
     for key in extra_code_keys {
         if cas_key_held(lent, &key).map_err(store_err)? {
-            with alloc = alloc { extra_held.push(key); }
+            { extra_held.push(key); }
         }
     }
     if closed_list.is_empty() && ws_list.is_empty() && extra_held.is_empty() {
@@ -1043,33 +1043,33 @@ pub(crate) fn save_verified_by_id<D: Driver>(
     ws_list.sort_unstable();
     dedup_sorted(&mut ws_list);
     let mut pinned: Scratch<'_, CasKey> =
-        with alloc = alloc { Scratch::with_capacity(2 + (closed_list.len() + ws_list.len()) * 2 + extra_held.len()) };
+        { Scratch::with_capacity(2 + (closed_list.len() + ws_list.len()) * 2 + extra_held.len()) };
     if !closed_list.is_empty() || !ws_list.is_empty() {
         let cert = *certificate.bytes();
-        let mut vbytes: Scratch<'_, u8> = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { encode_verified(cert, cert, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes); }
+        let mut vbytes: Scratch<'_, u8> = { Scratch::new() };
+        { encode_verified(cert, cert, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes); }
         let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
         let vptr_key = verified_ptr_key(id);
         lent.put(&vstate_key, Namespace::LOCAL, TestIndex::TAG, vbytes.as_slice()).map_err(store_err)?;
         lent.point(TestIndex::TAG, &vptr_key, &vstate_key).map_err(store_err)?;
-        with alloc = alloc { pinned.push(vptr_key); }
-        with alloc = alloc { pinned.push(vstate_key); }
+        { pinned.push(vptr_key); }
+        { pinned.push(vstate_key); }
     }
     let base_len = pinned.len();
     let mut code_pins: Scratch<'_, CasKey> =
-        with alloc = alloc { Scratch::with_capacity((closed_list.len() + ws_list.len()) * 2 + extra_held.len()) };
+        { Scratch::with_capacity((closed_list.len() + ws_list.len()) * 2 + extra_held.len()) };
     for &(ik, ck) in closed_list.iter().chain(ws_list.iter()) {
-        with alloc = alloc { code_pins.push(CasKey(ContentId(ik))); }
-        with alloc = alloc { code_pins.push(CasKey(ContentId(ck))); }
+        { code_pins.push(CasKey(ContentId(ik))); }
+        { code_pins.push(CasKey(ContentId(ck))); }
     }
-    with alloc = alloc { code_pins.extend_from_slice(extra_held.as_slice()); }
+    { code_pins.extend_from_slice(extra_held.as_slice()); }
     code_pins.sort_unstable();
     dedup_sorted(&mut code_pins);
     let cap = INDEX_KEYS_MOST.saturating_sub(base_len);
     if code_pins.len() > cap {
         code_pins.truncate(cap);
     }
-    with alloc = alloc { pinned.extend_from_slice(code_pins.as_slice()); }
+    { pinned.extend_from_slice(code_pins.as_slice()); }
     roots::keep_test_suite(lent, &id, pinned.as_slice()).map_err(root_err)?;
     Ok(())
 }
@@ -1155,7 +1155,7 @@ impl CheckoutHash {
 #[cfg_attr(not(test), allow(dead_code, reason = "diagnostic and cache-naming helper"))]
 pub(crate) fn suite_head_name<'a>(checkout: CheckoutHash, suite: ContentId, alloc: Alloc<'a>) -> Covariant<'a, String> {
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    with alloc = alloc {
+    {
         let mut out = Covariant::new(String::with_capacity(10 + 64 + 1 + 64), alloc);
         out.push_str("test.head.");
         for byte in checkout.0.0 {
@@ -1223,7 +1223,7 @@ const PASS_OUTPUT_HEADER: usize = 44;
 const PASS_OUTPUT_MAGIC: &[u8; 4] = b"BZTO";
 
 pub(crate) fn encode_pass_output<'a>(output: result::Captured<'_>, alloc: Alloc<'a>) -> Scratch<'a, u8> {
-    with alloc = alloc {
+    {
         let mut bytes = Scratch::with_capacity(PASS_OUTPUT_HEADER + output.tail.len());
         bytes.extend_from_slice(PASS_OUTPUT_MAGIC);
         bytes.extend_from_slice(&output.total.to_le_bytes());
@@ -1320,8 +1320,8 @@ pub(crate) fn digest_dir_listing(entries: Option<&[&str]>, alloc: Alloc<'_>) -> 
     let mut h = Hasher::new(READ_DIR_LISTING_DOMAIN);
     match entries {
         Some(names) => {
-            let mut sorted: Scratch<'_, &str> = with alloc = alloc { Scratch::with_capacity(names.len()) };
-            with alloc = alloc { sorted.extend_from_slice(names); }
+            let mut sorted: Scratch<'_, &str> = { Scratch::with_capacity(names.len()) };
+            { sorted.extend_from_slice(names); }
             sorted.sort_unstable();
             dedup_sorted(&mut sorted);
             h.update(&[1]);
@@ -1448,9 +1448,9 @@ impl ReadSource for FsEnvReadSource<'_> {
                 };
                 match entries {
                     Some(entries) => {
-                        let mut names: Scratch<'_, &str> = with alloc = self.alloc { Scratch::with_capacity(entries.len()) };
+                        let mut names: Scratch<'_, &str> = { let alloc = self.alloc; Scratch::with_capacity(entries.len()) };
                         for i in 0..entries.len() {
-                            with alloc = self.alloc { names.push(entries.name(i)); }
+                            { let alloc = self.alloc; names.push(entries.name(i)); }
                         }
                         Some(digest_dir_listing(Some(names.as_slice()), self.alloc))
                     }
@@ -1486,7 +1486,7 @@ pub(crate) enum PurityDetail<'a> {
 
 /// Formats a [`PurityDetail`] into an owned display string for `not kept` diagnostics.
 pub(crate) fn format_purity_detail(detail: PurityDetail<'_>, alloc: Alloc<'static>) -> Covariant<'static, String> {
-    with alloc = alloc {
+    {
         let mut out = Covariant::new(String::new(), alloc);
         match detail {
             PurityDetail::Symbol(name) => out.push_str(name),
@@ -2297,15 +2297,15 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
     ) -> Result<(TestCache<'a, 'm, D>, Scratch<'a, Head<'m>>, Scratch<'a, Postings<'m>>, Scratch<'a, Ask>), DriveError> {
         let store_err = |e: LentError| DriveError::CacheStore { what: "reading test suite cache", why: CacheError::Store(e) };
         let cert = *certificate.bytes();
-        let mut suites = with alloc = alloc { Scratch::with_capacity(suite_specs.len()) };
-        let mut heads = with alloc = alloc { Scratch::with_capacity(suite_specs.len()) };
-        let mut postings_list = with alloc = alloc { Scratch::with_capacity(suite_specs.len()) };
-        let mut moved = with alloc = alloc { Scratch::new() };
+        let mut suites = { Scratch::with_capacity(suite_specs.len()) };
+        let mut heads = { Scratch::with_capacity(suite_specs.len()) };
+        let mut postings_list = { Scratch::with_capacity(suite_specs.len()) };
+        let mut moved = { Scratch::new() };
         let mut rehashed_fns = 0usize;
 
         for spec in suite_specs {
             let Some(digests) = spec.digests else {
-                with alloc = alloc {
+                {
                     suites.push(None);
                     heads.push(Head::EMPTY);
                     postings_list.push(Postings::EMPTY);
@@ -2329,20 +2329,20 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 closed_crates_digest: digests.closed_crates_digest,
                 head: Head::EMPTY,
                 loaded_postings_key: None,
-                loaded_root_keys: with alloc = alloc { Scratch::new() },
-                fns: with alloc = alloc { Scratch::new() },
+                loaded_root_keys: { Scratch::new() },
+                fns: { Scratch::new() },
                 fn_index: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
-                reads: with alloc = alloc { Scratch::new() },
+                reads: { Scratch::new() },
                 read_index: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
-                result_keys: with alloc = alloc { Scratch::new() },
-                new_result_keys: with alloc = alloc { Scratch::new() },
+                result_keys: { Scratch::new() },
+                new_result_keys: { Scratch::new() },
                 new_head: None,
                 new_postings: None,
                 dirty: false,
                 loaded_verified_keys: None,
-                loaded_verified_code_keys: with alloc = alloc { Scratch::new() },
+                loaded_verified_code_keys: { Scratch::new() },
                 verified_to_save: None,
-                extra_code_keys: with alloc = alloc { Scratch::new() },
+                extra_code_keys: { Scratch::new() },
             };
             let mut postings = Postings::EMPTY;
 
@@ -2350,7 +2350,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 slot.head = loaded.head;
                 postings = loaded.postings;
                 slot.loaded_postings_key = Some(loaded.postings_key);
-                with alloc = alloc {
+                {
                     slot.loaded_root_keys.push(loaded.ptr_key);
                     slot.loaded_root_keys.push(loaded.state_key);
                     slot.loaded_root_keys.push(loaded.head_key);
@@ -2374,7 +2374,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                         now
                     });
                     if evaluated != Some(then) {
-                        with alloc = alloc { moved.push(Ask::Read(rname)); }
+                        { moved.push(Ask::Read(rname)); }
                     }
                 }
 
@@ -2396,8 +2396,8 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                     && workspace_crates_unchanged(loaded.workspace_crates.as_slice(), ids);
                 let mut csr_touched: Option<Scratch<'_, bool>> = None;
                 if let Some(changed) = opts.changed_items.filter(|_| ws_crates_ok).and_then(|items| items(loaded.cert)) {
-                    let mut touched: Scratch<'_, bool> = with alloc = alloc { Scratch::with_capacity(loaded.fns.len()) };
-                    with alloc = alloc { touched.resize(loaded.fns.len(), false); }
+                    let mut touched: Scratch<'_, bool> = { Scratch::with_capacity(loaded.fns.len()) };
+                    { touched.resize(loaded.fns.len(), false); }
                     #[cfg(test)]
                     let skip_csr = opts.plant == TestCachePlant::SkipChangedItemIndex;
                     #[cfg(not(test))]
@@ -2446,13 +2446,13 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                         .map(|k| k.0.0);
                         f.now_key = now;
                         if now != Some(f.old_key) {
-                            with alloc = alloc { moved.push(Ask::Fn(f.symbol)); }
+                            { moved.push(Ask::Fn(f.symbol)); }
                         }
                     }
                     slot.fn_index.insert(f.symbol.0, at);
                 }
             }
-            with alloc = alloc {
+            {
                 heads.push(slot.head);
                 suites.push(Some(slot));
                 postings_list.push(postings);
@@ -2469,9 +2469,9 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 cert,
                 tools_digest,
                 toolchain,
-                toolchain_code_keys: with alloc = alloc { Scratch::new() },
+                toolchain_code_keys: { Scratch::new() },
                 suites,
-                owners: with alloc = alloc { Scratch::new() },
+                owners: { Scratch::new() },
                 read_source: opts.reads,
                 rehashed_fns,
                 #[cfg(test)]
@@ -2498,7 +2498,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
     pub(crate) fn set_owners(&mut self, asked: &[blaze_run::plan::Asked<'_>], owners: &[SuiteId]) {
         self.owners.clear();
         for (one, &suite) in asked.iter().zip(owners.iter()) {
-            with alloc = self.alloc { self.owners.push((one.test, suite)); }
+            { let alloc = self.alloc; self.owners.push((one.test, suite)); }
         }
         self.owners.sort_unstable_by_key(|&(id, _)| id);
     }
@@ -2531,7 +2531,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
         let Some(VerifiedRead { ptr_key, state_key, loaded }) = read else { return Ok((0, 0)) };
         slot.loaded_verified_keys = Some((ptr_key, state_key));
         slot.loaded_verified_code_keys.clear();
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             slot.loaded_verified_code_keys.reserve((into_closed.len() + into_workspace.len()) * 2);
             for &(ik, ck) in into_closed.iter().chain(into_workspace.iter()) {
                 slot.loaded_verified_code_keys.push(CasKey(ContentId(ik)));
@@ -2552,10 +2552,10 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
         let Ok(idx) = usize::try_from(suite.0) else { return };
         let Some(Some(slot)) = self.suites.get_mut(idx) else { return };
         for key in reached {
-            with alloc = self.alloc { slot.extra_code_keys.push(key); }
+            { let alloc = self.alloc; slot.extra_code_keys.push(key); }
         }
         for key in toolchain_made {
-            with alloc = self.alloc { self.toolchain_code_keys.push(key); }
+            { let alloc = self.alloc; self.toolchain_code_keys.push(key); }
         }
     }
 
@@ -2570,19 +2570,19 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
     ) {
         let Ok(idx) = usize::try_from(suite.0) else { return };
         let Some(Some(slot)) = self.suites.get_mut(idx) else { return };
-        let mut closed = with alloc = self.alloc { Scratch::new() };
+        let mut closed = { let alloc = self.alloc; Scratch::new() };
         for pair in closed_pairs {
             if closed.len() >= MOST_VERIFIED_PERSISTED {
                 break;
             }
-            with alloc = self.alloc { closed.push(pair); }
+            { let alloc = self.alloc; closed.push(pair); }
         }
-        let mut workspace = with alloc = self.alloc { Scratch::new() };
+        let mut workspace = { let alloc = self.alloc; Scratch::new() };
         for pair in workspace_pairs {
             if workspace.len() >= MOST_VERIFIED_PERSISTED {
                 break;
             }
-            with alloc = self.alloc { workspace.push(pair); }
+            { let alloc = self.alloc; workspace.push(pair); }
         }
         if !closed.is_empty() || !workspace.is_empty() {
             slot.verified_to_save = Some((closed, workspace));
@@ -2601,14 +2601,14 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                     entry.old_key = e.code_key;
                     entry.tabled = e.tabled;
                     entry.name.clear();
-                    with alloc = self.alloc { entry.name.extend_from_slice(e.name.as_slice()); }
+                    { let alloc = self.alloc; entry.name.extend_from_slice(e.name.as_slice()); }
                 }
             } else {
-                let mut name = with alloc = self.alloc { Scratch::with_capacity(e.name.len()) };
-                with alloc = self.alloc { name.extend_from_slice(e.name.as_slice()); }
+                let mut name = { let alloc = self.alloc; Scratch::with_capacity(e.name.len()) };
+                { let alloc = self.alloc; name.extend_from_slice(e.name.as_slice()); }
                 let at = slot.fns.len();
                 slot.fn_index.insert(e.symbol.0, at);
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     slot.fns.push(FnEntry {
                         symbol: e.symbol,
                         old_key: e.code_key,
@@ -2641,10 +2641,10 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                     entry.now_digest = now_digest;
                 }
             } else {
-                let target = with alloc = self.alloc { Covariant::new(String::from_str(r.target.as_str()), self.alloc) };
+                let target = { let alloc = self.alloc; Covariant::new(String::from_str(r.target.as_str()), self.alloc) };
                 let at = slot.reads.len();
                 slot.read_index.insert(name.0, at);
-                with alloc = self.alloc {
+                { let alloc = self.alloc;
                     slot.reads.push(ReadEntry {
                         name,
                         kind: r.kind,
@@ -2671,8 +2671,8 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
         let Ok(idx) = usize::try_from(suite.0) else { return Ok(None) };
         let Some(Some(slot)) = self.suites.get(idx) else { return Ok(None) };
         let Some(row) = slot.head.row(test) else { return Ok(None) };
-        let mut fn_pairs: Scratch<'_, (FnName, [u8; 32])> = with alloc = self.alloc { Scratch::new() };
-        let mut read_pairs: Scratch<'_, (ReadName, ReadDigest)> = with alloc = self.alloc { Scratch::new() };
+        let mut fn_pairs: Scratch<'_, (FnName, [u8; 32])> = { let alloc = self.alloc; Scratch::new() };
+        let mut read_pairs: Scratch<'_, (ReadName, ReadDigest)> = { let alloc = self.alloc; Scratch::new() };
         for ask in slot.head.asks(row) {
             match ask {
                 Ask::Fn(name) => {
@@ -2682,7 +2682,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                     let Some(now) = slot.fns.get(at).and_then(|f| f.now_key) else {
                         return Ok(None);
                     };
-                    with alloc = self.alloc { fn_pairs.push((name, now)); }
+                    { let alloc = self.alloc; fn_pairs.push((name, now)); }
                 }
                 Ask::Read(name) => {
                     let Some(&at) = slot.read_index.get(&name.0) else {
@@ -2691,7 +2691,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                     let Some(digest) = slot.reads.get(at).and_then(|r| r.now_digest) else {
                         return Ok(None);
                     };
-                    with alloc = self.alloc { read_pairs.push((name, digest)); }
+                    { let alloc = self.alloc; read_pairs.push((name, digest)); }
                 }
             }
         }
@@ -2738,7 +2738,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             let root_id = checkout_suite_root_id(self.checkout, slot.id);
             let mut verified_keys = slot.loaded_verified_keys;
             let mut verified_changed = false;
-            let mut code_pins: Scratch<'_, CasKey> = with alloc = self.alloc { Scratch::new() };
+            let mut code_pins: Scratch<'_, CasKey> = { let alloc = self.alloc; Scratch::new() };
             if let Some((mut closed_pairs, mut ws_pairs)) = slot.verified_to_save.take()
                 .filter(|(closed, ws)| !closed.is_empty() || !ws.is_empty())
             {
@@ -2749,8 +2749,8 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                     dedup_sorted(&mut closed_pairs);
                     ws_pairs.sort_unstable();
                     dedup_sorted(&mut ws_pairs);
-                    let mut vbytes: Scratch<'_, u8> = with alloc = self.alloc { Scratch::new() };
-                    with alloc = self.alloc {
+                    let mut vbytes: Scratch<'_, u8> = { let alloc = self.alloc; Scratch::new() };
+                    { let alloc = self.alloc;
                         encode_verified(
                             slot.suite_cert,
                             slot.closed_crates_digest,
@@ -2765,7 +2765,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                     self.lent.point(TestIndex::TAG, &vptr_key, &vstate_key).map_err(store_err)?;
                     verified_keys = Some((vptr_key, vstate_key));
                     verified_changed = true;
-                    with alloc = self.alloc {
+                    { let alloc = self.alloc;
                         code_pins.reserve((closed_pairs.len() + ws_pairs.len()) * 2);
                         for &(ik, ck) in closed_pairs.iter().chain(ws_pairs.iter()) {
                             code_pins.push(CasKey(ContentId(ik)));
@@ -2774,19 +2774,19 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                     }
                 }
             } else if verified_keys.is_some() {
-                with alloc = self.alloc { code_pins.reserve(slot.loaded_verified_code_keys.len()); }
+                { let alloc = self.alloc; code_pins.reserve(slot.loaded_verified_code_keys.len()); }
                 for key in slot.loaded_verified_code_keys.iter() {
                     if cas_key_held(self.lent, key).map_err(store_err)? {
-                        with alloc = self.alloc { code_pins.push(*key); }
+                        { let alloc = self.alloc; code_pins.push(*key); }
                     }
                 }
             }
             let has_extra_code = !slot.extra_code_keys.is_empty();
             if has_extra_code {
-                with alloc = self.alloc { code_pins.reserve(slot.extra_code_keys.len()); }
+                { let alloc = self.alloc; code_pins.reserve(slot.extra_code_keys.len()); }
                 for key in slot.extra_code_keys.iter() {
                     if cas_key_held(self.lent, key).map_err(store_err)? {
-                        with alloc = self.alloc { code_pins.push(*key); }
+                        { let alloc = self.alloc; code_pins.push(*key); }
                     }
                 }
             }
@@ -2796,17 +2796,17 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             let append_code_pins = |pinned: &mut Vec<CasKey>, code_pins: &[CasKey]| {
                 let cap = INDEX_KEYS_MOST.saturating_sub(pinned.len());
                 let take = code_pins.len().min(cap);
-                with alloc = self.alloc { pinned.extend_from_slice(&code_pins[..take]); }
+                { let alloc = self.alloc; pinned.extend_from_slice(&code_pins[..take]); }
             };
 
             if !slot.dirty {
                 if verified_changed || has_extra_code {
                     let mut pinned: Scratch<'_, CasKey> =
-                        with alloc = self.alloc { Scratch::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len()) };
-                    with alloc = self.alloc { pinned.extend_from_slice(slot.loaded_root_keys.as_slice()); }
+                        { let alloc = self.alloc; Scratch::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len()) };
+                    { let alloc = self.alloc; pinned.extend_from_slice(slot.loaded_root_keys.as_slice()); }
                     if let Some((vptr_key, vstate_key)) = verified_keys {
-                        with alloc = self.alloc { pinned.push(vptr_key); }
-                        with alloc = self.alloc { pinned.push(vstate_key); }
+                        { let alloc = self.alloc; pinned.push(vptr_key); }
+                        { let alloc = self.alloc; pinned.push(vstate_key); }
                     }
                     append_code_pins(&mut pinned, code_pins.as_slice());
                     if !pinned.is_empty() {
@@ -2823,11 +2823,11 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 None => {
                     if verified_changed || has_extra_code {
                         let mut pinned: Scratch<'_, CasKey> =
-                            with alloc = self.alloc { Scratch::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len()) };
-                        with alloc = self.alloc { pinned.extend_from_slice(slot.loaded_root_keys.as_slice()); }
+                            { let alloc = self.alloc; Scratch::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len()) };
+                        { let alloc = self.alloc; pinned.extend_from_slice(slot.loaded_root_keys.as_slice()); }
                         if let Some((vptr_key, vstate_key)) = verified_keys {
-                            with alloc = self.alloc { pinned.push(vptr_key); }
-                            with alloc = self.alloc { pinned.push(vstate_key); }
+                            { let alloc = self.alloc; pinned.push(vptr_key); }
+                            { let alloc = self.alloc; pinned.push(vstate_key); }
                         }
                         append_code_pins(&mut pinned, code_pins.as_slice());
                         if !pinned.is_empty() {
@@ -2841,18 +2841,18 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             // Keep only `FnEntry` and `ReadEntry` rows still referenced by the new head, and
             // collect live head result keys (`Last::Passed` and `Last::Unsettled` stay pinned for
             // undo lookups).
-            let mut live_fns: Scratch<'_, FnName> = with alloc = self.alloc { Scratch::new() };
-            let mut live_reads: Scratch<'_, ReadName> = with alloc = self.alloc { Scratch::new() };
-            let mut head_results: Scratch<'_, CasKey> = with alloc = self.alloc { Scratch::new() };
+            let mut live_fns: Scratch<'_, FnName> = { let alloc = self.alloc; Scratch::new() };
+            let mut live_reads: Scratch<'_, ReadName> = { let alloc = self.alloc; Scratch::new() };
+            let mut head_results: Scratch<'_, CasKey> = { let alloc = self.alloc; Scratch::new() };
             if let Ok(head) = Head::open(head_bytes_slice) {
                 for row in head.rows() {
                     if let Last::Passed { address } | Last::Unsettled { address } = row.kept.last {
-                        with alloc = self.alloc { head_results.push(result_slot_key(address, Slot::Pass)); }
+                        { let alloc = self.alloc; head_results.push(result_slot_key(address, Slot::Pass)); }
                     }
                     for ask in head.asks(row) {
                         match ask {
-                            Ask::Fn(name) => with alloc = self.alloc { live_fns.push(name) },
-                            Ask::Read(name) => with alloc = self.alloc { live_reads.push(name) },
+                            Ask::Fn(name) => { let alloc = self.alloc; live_fns.push(name) },
+                            Ask::Read(name) => { let alloc = self.alloc; live_reads.push(name) },
                         }
                     }
                 }
@@ -2871,29 +2871,29 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 self.alloc,
             );
 
-            let mut kept_fns: Scratch<'_, usize> = with alloc = self.alloc { Scratch::new() };
+            let mut kept_fns: Scratch<'_, usize> = { let alloc = self.alloc; Scratch::new() };
             for (i, f) in slot.fns.iter().enumerate() {
                 if live_fns.binary_search(&f.symbol).is_ok() && f.now_key.is_some() {
-                    with alloc = self.alloc { kept_fns.push(i); }
+                    { let alloc = self.alloc; kept_fns.push(i); }
                 }
             }
             kept_fns.sort_unstable_by_key(|&i| slot.fns.get(i).map(|f| f.symbol));
 
-            let mut closed_crates: Scratch<'_, CrateFactRow> = with alloc = self.alloc { Scratch::new() };
-            let mut workspace_crates: Scratch<'_, CrateFactRow> = with alloc = self.alloc { Scratch::new() };
-            let mut kept_flags: Scratch<'_, (usize, u8)> = with alloc = self.alloc { Scratch::with_capacity(kept_fns.len()) };
-            let mut raw_csr_edges: Scratch<'_, (ItemKey, u32)> = with alloc = self.alloc { Scratch::new() };
+            let mut closed_crates: Scratch<'_, CrateFactRow> = { let alloc = self.alloc; Scratch::new() };
+            let mut workspace_crates: Scratch<'_, CrateFactRow> = { let alloc = self.alloc; Scratch::new() };
+            let mut kept_flags: Scratch<'_, (usize, u8)> = { let alloc = self.alloc; Scratch::with_capacity(kept_fns.len()) };
+            let mut raw_csr_edges: Scratch<'_, (ItemKey, u32)> = { let alloc = self.alloc; Scratch::new() };
             for (out_idx, &i) in kept_fns.iter().enumerate() {
                 let Some(f) = slot.fns.get(i) else { continue };
-                let closed = with alloc = self.alloc { classify_closed_entry(f.tabled, f.name.as_slice(), ids, &mut closed_crates) };
+                let closed = { let alloc = self.alloc; classify_closed_entry(f.tabled, f.name.as_slice(), ids, &mut closed_crates) };
                 let mut flags = u8::from(closed);
                 if !closed {
-                    with alloc = self.alloc { collect_workspace_crate_facts(f.tabled, f.name.as_slice(), ids, &mut workspace_crates); }
+                    { let alloc = self.alloc; collect_workspace_crate_facts(f.tabled, f.name.as_slice(), ids, &mut workspace_crates); }
                     if let Ok(fn_idx) = u32::try_from(out_idx) {
                         let edge_start = raw_csr_edges.len();
-                        with alloc = self.alloc { raw_csr_edges.push((f.tabled, fn_idx)); }
+                        { let alloc = self.alloc; raw_csr_edges.push((f.tabled, fn_idx)); }
                         let parsed = each_item(f.name.as_slice(), |item| {
-                            with alloc = self.alloc { raw_csr_edges.push((item, fn_idx)); }
+                            { let alloc = self.alloc; raw_csr_edges.push((item, fn_idx)); }
                         });
                         if parsed.is_ok() {
                             flags |= FN_FLAG_INDEXED_IN_CSR;
@@ -2902,7 +2902,7 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                         }
                     }
                 }
-                with alloc = self.alloc { kept_flags.push((i, flags)); }
+                { let alloc = self.alloc; kept_flags.push((i, flags)); }
             }
             closed_crates.sort_unstable();
             dedup_sorted(&mut closed_crates);
@@ -2910,17 +2910,17 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             dedup_sorted(&mut workspace_crates);
             let csr = build_item_to_fns_csr(raw_csr_edges, self.alloc);
 
-            let mut kept_reads: Scratch<'_, usize> = with alloc = self.alloc { Scratch::new() };
+            let mut kept_reads: Scratch<'_, usize> = { let alloc = self.alloc; Scratch::new() };
             for (i, r) in slot.reads.iter().enumerate() {
                 if live_reads.binary_search(&r.name).is_ok() {
-                    with alloc = self.alloc { kept_reads.push(i); }
+                    { let alloc = self.alloc; kept_reads.push(i); }
                 }
             }
             kept_reads.sort_unstable_by_key(|&i| slot.reads.get(i).map(|r| r.name));
 
             // Encode SuiteState v4 deterministically (sorted by `symbol`, `ReadName`, `ItemKey`, rule 25).
-            let mut state_bytes: Scratch<'_, u8> = with alloc = self.alloc { Scratch::new() };
-            with alloc = self.alloc {
+            let mut state_bytes: Scratch<'_, u8> = { let alloc = self.alloc; Scratch::new() };
+            { let alloc = self.alloc;
                 encode_suite_state(
                     self.cert,
                     slot.suite_cert,
@@ -2945,8 +2945,8 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
             self.lent.point(TestIndex::TAG, &ptr_key, &state_key).map_err(store_err)?;
 
             let mut pinned: Scratch<'_, CasKey> =
-                with alloc = self.alloc { Scratch::with_capacity(6 + live_results.len() + code_pins.len()) };
-            with alloc = self.alloc {
+                { let alloc = self.alloc; Scratch::with_capacity(6 + live_results.len() + code_pins.len()) };
+            { let alloc = self.alloc;
                 pinned.push(ptr_key);
                 pinned.push(state_key);
                 pinned.push(head_key);
@@ -2958,14 +2958,14 @@ impl<'a, 'm, D: Driver> TestCache<'a, 'm, D> {
                 if let Some(record) = record.filter(|r| r.tag == TestRun::TAG) {
                     if let Ok(Verdict::Pass(pass)) = result::open(record.bytes) {
                         if let Some(digest) = pass.output {
-                            with alloc = self.alloc { pinned.push(CasKey(ContentId(digest))); }
+                            { let alloc = self.alloc; pinned.push(CasKey(ContentId(digest))); }
                         }
                     }
                 }
             }
             if let Some((vptr_key, vstate_key)) = verified_keys {
-                with alloc = self.alloc { pinned.push(vptr_key); }
-                with alloc = self.alloc { pinned.push(vstate_key); }
+                { let alloc = self.alloc; pinned.push(vptr_key); }
+                { let alloc = self.alloc; pinned.push(vstate_key); }
             }
             append_code_pins(&mut pinned, code_pins.as_slice());
             roots::keep_test_suite(self.lent, &root_id, pinned.as_slice()).map_err(root_err)?;
@@ -3008,16 +3008,16 @@ impl<D: Driver> Answers for TestCache<'_, '_, D> {
         let Some(Some(slot)) = usize::try_from(suite.0).ok().and_then(|i| self.suites.get_mut(i)) else {
             return Ok((Address(ContentId::of(ADDRESS_DOMAIN, &test.0).0), AtAddress::EMPTY));
         };
-        let mut fn_pairs: Scratch<'_, (FnName, [u8; 32])> = with alloc = self.alloc { Scratch::with_capacity(entered.len()) };
+        let mut fn_pairs: Scratch<'_, (FnName, [u8; 32])> = { let alloc = self.alloc; Scratch::with_capacity(entered.len()) };
         for &name in entered {
             if let Some(key) = slot.fn_index.get(&name.0).and_then(|&at| slot.fns.get(at)).and_then(|f| f.now_key) {
-                with alloc = self.alloc { fn_pairs.push((name, key)); }
+                { let alloc = self.alloc; fn_pairs.push((name, key)); }
             }
         }
         fn_pairs.sort_unstable_by_key(|(name, _)| *name);
         dedup_sorted_by_key(&mut fn_pairs, |pair| pair.0);
 
-        let mut read_pairs: Scratch<'_, (ReadName, ReadDigest)> = with alloc = self.alloc { Scratch::with_capacity(reads.len()) };
+        let mut read_pairs: Scratch<'_, (ReadName, ReadDigest)> = { let alloc = self.alloc; Scratch::with_capacity(reads.len()) };
         for &rname in reads {
             let Some(&at) = slot.read_index.get(&rname.0) else {
                 return Err(RunError::Seam { call: "missing catalog entry for outside read", errno: 0, suite: Some(suite) });
@@ -3037,7 +3037,7 @@ impl<D: Driver> Answers for TestCache<'_, '_, D> {
                     }
                 },
             };
-            with alloc = self.alloc { read_pairs.push((rname, digest)); }
+            { let alloc = self.alloc; read_pairs.push((rname, digest)); }
         }
         read_pairs.sort_unstable_by_key(|(name, _)| *name);
         dedup_sorted_by_key(&mut read_pairs, |pair| pair.0);
@@ -3077,7 +3077,7 @@ impl<D: Driver> Filed for TestCache<'_, '_, D> {
         let key = result_slot_key(address, slot);
         let store_err = |e: LentError| DriveError::CacheStore { what: "writing test result record", why: CacheError::Store(e) };
         self.lent.put(&key, Namespace::LOCAL, TestRun::TAG, bytes).map_err(store_err)?;
-        with alloc = self.alloc { s.new_result_keys.push(key); }
+        { let alloc = self.alloc; s.new_result_keys.push(key); }
         s.dirty = true;
         Ok(())
     }
@@ -3091,8 +3091,8 @@ impl<D: Driver> Filed for TestCache<'_, '_, D> {
         let key = CasKey(ContentId::of(HEAD_KEY_DOMAIN, bytes));
         let store_err = |e: LentError| DriveError::CacheStore { what: "writing test head record", why: CacheError::Store(e) };
         self.lent.put(&key, Namespace::LOCAL, TestIndex::TAG, bytes).map_err(store_err)?;
-        let mut copy = with alloc = self.alloc { Scratch::with_capacity(bytes.len()) };
-        with alloc = self.alloc { copy.extend_from_slice(bytes); }
+        let mut copy = { let alloc = self.alloc; Scratch::with_capacity(bytes.len()) };
+        { let alloc = self.alloc; copy.extend_from_slice(bytes); }
         s.new_head = Some((key, copy));
         s.dirty = true;
         Ok(())
@@ -3172,7 +3172,7 @@ fn classify_closed_entry(
     let parsed = each_item(name, |item| {
         if all_closed {
             match check_item(item) {
-                Some(entry) => with alloc = alloc { crates_out.push(entry) },
+                Some(entry) => { crates_out.push(entry) },
                 None => all_closed = false,
             }
         }
@@ -3198,7 +3198,7 @@ fn collect_workspace_crate_facts(
             let Some(read) = ids.crate_fact(item) else { return };
             let b = item.0.to_be_bytes();
             let prefix = [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]];
-            with alloc = alloc { crates_out.push((prefix, read.fact, read.digest)); }
+            { crates_out.push((prefix, read.fact, read.digest)); }
         }
     };
     if !is_synthetic_item_key(tabled) {
@@ -3255,7 +3255,7 @@ fn workspace_crates_unchanged(workspace_crates: &[CrateFactRow], ids: &RunIds<'_
 fn build_item_to_fns_csr<'a>(mut edges: Scratch<'a, (ItemKey, u32)>, alloc: Alloc<'a>) -> ItemToFnsCsr<'a> {
     edges.sort_unstable();
     dedup_sorted(&mut edges);
-    with alloc = alloc {
+    {
         let mut item_keys: Scratch<'a, ItemKey> = Scratch::new();
         let mut offsets: Scratch<'a, u32> = Scratch::new();
         let mut fn_indices: Scratch<'a, u32> = Scratch::with_capacity(edges.len());
@@ -3293,17 +3293,17 @@ fn prune_result_keys<'a>(
     cap: usize,
     alloc: Alloc<'a>,
 ) -> Scratch<'a, CasKey> {
-    let mut head_sorted: Scratch<'_, CasKey> = with alloc = alloc { Scratch::with_capacity(head_results.len()) };
-    with alloc = alloc { head_sorted.extend_from_slice(head_results); }
+    let mut head_sorted: Scratch<'_, CasKey> = { Scratch::with_capacity(head_results.len()) };
+    { head_sorted.extend_from_slice(head_results); }
     head_sorted.sort_unstable();
     dedup_sorted(&mut head_sorted);
 
-    let mut new_sorted: Scratch<'_, CasKey> = with alloc = alloc { Scratch::with_capacity(newly_filed.len()) };
-    with alloc = alloc { new_sorted.extend_from_slice(newly_filed); }
+    let mut new_sorted: Scratch<'_, CasKey> = { Scratch::with_capacity(newly_filed.len()) };
+    { new_sorted.extend_from_slice(newly_filed); }
     new_sorted.sort_unstable();
     dedup_sorted(&mut new_sorted);
 
-    let mut history: Scratch<'_, CasKey> = with alloc = alloc { Scratch::new() };
+    let mut history: Scratch<'_, CasKey> = { Scratch::new() };
     let mut seen: Set<[u8; 32], BuildKeyHasher, Alloc<'a>> = Set::new(blaze_hash::SetOpts {
         hasher: BuildKeyHasher::default(),
         alloc,
@@ -3314,18 +3314,18 @@ fn prune_result_keys<'a>(
             && new_sorted.binary_search(&k).is_err()
             && seen.insert(k.0.0)
         {
-            with alloc = alloc { history.push(k); }
+            { history.push(k); }
         }
     }
     for &k in new_sorted.iter() {
         if head_sorted.binary_search(&k).is_err() && seen.insert(k.0.0) {
-            with alloc = alloc { history.push(k); }
+            { history.push(k); }
         }
     }
     let drop_n = history.len().saturating_sub(cap);
     let tail = history.get(drop_n..).unwrap_or(&[]);
 
-    with alloc = alloc {
+    {
         let mut out: Scratch<'a, CasKey> = Scratch::with_capacity(tail.len().saturating_add(head_sorted.len()));
         out.extend_from_slice(tail);
         out.extend_from_slice(head_sorted.as_slice());
@@ -3501,7 +3501,7 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
     if fn_count > bytes.len().checked_sub(at)? / fixed_fn {
         return None;
     }
-    let mut fns = with alloc = alloc { Scratch::with_capacity(fn_count) };
+    let mut fns = { Scratch::with_capacity(fn_count) };
     for _ in 0..fn_count {
         if bytes.len().checked_sub(at)? < fixed_fn {
             return None;
@@ -3519,10 +3519,10 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
         at = at.checked_add(fixed_fn)?;
         let end = at.checked_add(nlen)?;
         let name_slice = bytes.get(at..end)?;
-        let mut name = with alloc = alloc { Scratch::with_capacity(nlen) };
-        with alloc = alloc { name.extend_from_slice(name_slice); }
+        let mut name = { Scratch::with_capacity(nlen) };
+        { name.extend_from_slice(name_slice); }
         at = end;
-        with alloc = alloc {
+        {
             fns.push(FnEntry {
                 symbol,
                 old_key,
@@ -3542,34 +3542,34 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
     if bytes.len().checked_sub(at)? < fixed_tail {
         return None;
     }
-    let mut closed_crates = with alloc = alloc { Scratch::with_capacity(crate_count) };
+    let mut closed_crates = { Scratch::with_capacity(crate_count) };
     for _ in 0..crate_count {
         let prefix = read_8(bytes, at)?;
         let fact = read_32(bytes, at.checked_add(8)?)?;
         let digest = read_32(bytes, at.checked_add(40)?)?;
         at = at.checked_add(72)?;
-        with alloc = alloc { closed_crates.push((prefix, fact, digest)); }
+        { closed_crates.push((prefix, fact, digest)); }
     }
-    let mut workspace_crates = with alloc = alloc { Scratch::with_capacity(ws_crate_count) };
+    let mut workspace_crates = { Scratch::with_capacity(ws_crate_count) };
     for _ in 0..ws_crate_count {
         let prefix = read_8(bytes, at)?;
         let fact = read_32(bytes, at.checked_add(8)?)?;
         let digest = read_32(bytes, at.checked_add(40)?)?;
         at = at.checked_add(72)?;
-        with alloc = alloc { workspace_crates.push((prefix, fact, digest)); }
+        { workspace_crates.push((prefix, fact, digest)); }
     }
-    let mut result_keys = with alloc = alloc { Scratch::with_capacity(res_count) };
+    let mut result_keys = { Scratch::with_capacity(res_count) };
     for _ in 0..res_count {
         let k = CasKey(ContentId(read_32(bytes, at)?));
         at = at.checked_add(32)?;
-        with alloc = alloc { result_keys.push(k); }
+        { result_keys.push(k); }
     }
 
     let fixed_read = 32 + 4 + 4;
     if read_count > bytes.len().checked_sub(at)? / fixed_read {
         return None;
     }
-    let mut reads = with alloc = alloc { Scratch::with_capacity(read_count) };
+    let mut reads = { Scratch::with_capacity(read_count) };
     let mut prev_read: Option<ReadName> = None;
     for _ in 0..read_count {
         if bytes.len().checked_sub(at)? < fixed_read {
@@ -3596,9 +3596,9 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
         if kind.read_name(target_str) != name {
             return None;
         }
-        let target = with alloc = alloc { Covariant::new(String::from_str(target_str), alloc) };
+        let target = { Covariant::new(String::from_str(target_str), alloc) };
         at = end;
-        with alloc = alloc { reads.push(ReadEntry { name, kind, target, now_digest: None }); }
+        { reads.push(ReadEntry { name, kind, target, now_digest: None }); }
     }
 
     let csr_offsets_count = csr_item_count.checked_add(1)?;
@@ -3609,7 +3609,7 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
     if bytes.len().checked_sub(at)? != csr_bytes {
         return None;
     }
-    let mut item_keys = with alloc = alloc { Scratch::with_capacity(csr_item_count) };
+    let mut item_keys = { Scratch::with_capacity(csr_item_count) };
     let mut prev_item: Option<ItemKey> = None;
     for _ in 0..csr_item_count {
         let item = ItemKey(read_u128(bytes, at)?);
@@ -3618,9 +3618,9 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
         }
         prev_item = Some(item);
         at = at.checked_add(16)?;
-        with alloc = alloc { item_keys.push(item); }
+        { item_keys.push(item); }
     }
-    let mut offsets = with alloc = alloc { Scratch::with_capacity(csr_offsets_count) };
+    let mut offsets = { Scratch::with_capacity(csr_offsets_count) };
     let mut prev_off = 0u32;
     for idx in 0..csr_offsets_count {
         let off = read_u32(bytes, at)?;
@@ -3632,19 +3632,19 @@ fn decode_suite_state<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<DecodedSuite
         }
         prev_off = off;
         at = at.checked_add(4)?;
-        with alloc = alloc { offsets.push(off); }
+        { offsets.push(off); }
     }
     if usize::try_from(prev_off).ok()? != csr_edge_count {
         return None;
     }
-    let mut fn_indices = with alloc = alloc { Scratch::with_capacity(csr_edge_count) };
+    let mut fn_indices = { Scratch::with_capacity(csr_edge_count) };
     for _ in 0..csr_edge_count {
         let fn_idx = read_u32(bytes, at)?;
         if usize::try_from(fn_idx).ok()? >= fn_count {
             return None;
         }
         at = at.checked_add(4)?;
-        with alloc = alloc { fn_indices.push(fn_idx); }
+        { fn_indices.push(fn_idx); }
     }
 
     Some(DecodedSuiteState {
@@ -3939,17 +3939,17 @@ mod tests {
         };
 
         // 80 prior historical keys (0..80) + 20 newly filed keys (80..100) + 3 live head keys (200..203).
-        let mut prior: Scratch<'_, CasKey> = with alloc = alloc { Scratch::new() };
+        let mut prior: Scratch<'_, CasKey> = { Scratch::new() };
         for i in 0u16..80 {
-            with alloc = alloc { prior.push(mk_key(i)); }
+            { prior.push(mk_key(i)); }
         }
-        let mut newly_a: Scratch<'_, CasKey> = with alloc = alloc { Scratch::new() };
+        let mut newly_a: Scratch<'_, CasKey> = { Scratch::new() };
         for i in 80u16..100 {
-            with alloc = alloc { newly_a.push(mk_key(i)); }
+            { newly_a.push(mk_key(i)); }
         }
-        let mut newly_b: Scratch<'_, CasKey> = with alloc = alloc { Scratch::new() };
+        let mut newly_b: Scratch<'_, CasKey> = { Scratch::new() };
         for i in (80u16..100).rev() {
-            with alloc = alloc { newly_b.push(mk_key(i)); }
+            { newly_b.push(mk_key(i)); }
         }
         let head = [mk_key(202), mk_key(200), mk_key(201)];
 
@@ -3967,9 +3967,9 @@ mod tests {
             assert!(pruned_a.as_slice().contains(&h), "every head key must remain pinned");
         }
         // Even if Head has more than cap rows (e.g., 100 live tests), NONE of the head rows are pruned.
-        let mut big_head: Scratch<'_, CasKey> = with alloc = alloc { Scratch::new() };
+        let mut big_head: Scratch<'_, CasKey> = { Scratch::new() };
         for i in 500u16..600 {
-            with alloc = alloc { big_head.push(mk_key(i)); }
+            { big_head.push(mk_key(i)); }
         }
         let pruned_big = prune_result_keys(prior.as_slice(), &[], big_head.as_slice(), MOST_EXTRA_RESULT_KEYS, alloc);
         assert_eq!(pruned_big.len(), MOST_EXTRA_RESULT_KEYS + big_head.len());
@@ -3986,12 +3986,12 @@ mod tests {
         let tools = [0x22u8; 32];
         let head_key = CasKey(ContentId([0x33u8; 32]));
         let postings_key = CasKey(ContentId([0x44u8; 32]));
-        let mut name0 = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { name0.extend_from_slice(&[1, 2, 3, 4]); }
-        let mut name1 = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { name1.extend_from_slice(&[5, 6, 7, 8, 9]); }
-        let mut fns = with alloc = alloc { Scratch::new() };
-        with alloc = alloc {
+        let mut name0 = { Scratch::new() };
+        { name0.extend_from_slice(&[1, 2, 3, 4]); }
+        let mut name1 = { Scratch::new() };
+        { name1.extend_from_slice(&[5, 6, 7, 8, 9]); }
+        let mut fns = { Scratch::new() };
+        {
             fns.push(FnEntry {
                 symbol: FnName([0x55; 32]),
                 old_key: [0x66; 32],
@@ -4018,8 +4018,8 @@ mod tests {
 
         let r0_name = ReadKind::FileBytes.read_name("tests/fixtures/a.json");
         let r1_name = ReadKind::EnvVar.read_name("MY_FIXTURE");
-        let mut reads: Scratch<'_, ReadEntry<'_>> = with alloc = alloc { Scratch::new() };
-        with alloc = alloc {
+        let mut reads: Scratch<'_, ReadEntry<'_>> = { Scratch::new() };
+        {
             reads.push(ReadEntry {
                 name: r0_name,
                 kind: ReadKind::FileBytes,
@@ -4036,12 +4036,12 @@ mod tests {
         let mut kept_reads = [0usize, 1usize];
         kept_reads.sort_unstable_by_key(|&i| reads[i].name);
 
-        let mut edges = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { edges.push((ItemKey(0x5678), 1u32)); }
+        let mut edges = { Scratch::new() };
+        { edges.push((ItemKey(0x5678), 1u32)); }
         let csr = build_item_to_fns_csr(edges, alloc);
 
-        let mut bytes: Scratch<'_, u8> = with alloc = alloc { Scratch::new() };
-        with alloc = alloc {
+        let mut bytes: Scratch<'_, u8> = { Scratch::new() };
+        {
             encode_suite_state(
                 cert,
                 suite_cert,
@@ -4086,8 +4086,8 @@ mod tests {
         }
 
         // Planted control: v3 version byte must be rejected cleanly so old homes rebuild.
-        let mut v3 = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { v3.extend_from_slice(bytes.as_slice()); }
+        let mut v3 = { Scratch::new() };
+        { v3.extend_from_slice(bytes.as_slice()); }
         if let Some(ver) = v3.get_mut(4..8) {
             ver.copy_from_slice(&3u32.to_le_bytes());
         }
@@ -4104,7 +4104,7 @@ mod tests {
         use RelocKind::{Abs64, Branch26, GotPage21, GotPageOff12};
 
         let alloc = blaze_own::testing::heap().alloc();
-        let verify = |name: &str, code: &[u32], sites: &[(u32, RelocKind)], taken: bool, pure: bool| with alloc = alloc {
+        let verify = |name: &str, code: &[u32], sites: &[(u32, RelocKind)], taken: bool, pure: bool| {
             let mut rec = Emitted::new_in(alloc);
             let target = rec.outside(name);
             for inst in code {
@@ -4153,7 +4153,7 @@ mod tests {
         verify("sysconf", &[page, arm::BR_X16, bl], &[(8, Branch26)], false, false);
         // A branch into another import's BLR lets the incoming x16 jump
         // straight to sysconf, bypassing the selector assignment.
-        with alloc = alloc {
+        {
             let mut rec = Emitted::new_in(alloc);
             for inst in [0xb400_00a1, page, bl, 0x9000_0010, 0xf940_0210, arm::BLR_X16] {
                 rec.code.extend_from_slice(&inst.to_le_bytes());
@@ -4196,7 +4196,7 @@ mod tests {
         assert_eq!(check_record_purity(b"not a code record"), Err(NotKept::Untraced));
 
         let alloc = blaze_own::testing::heap().alloc();
-        let build_record = |code: &[u8], outside: Option<&str>| with alloc = alloc {
+        let build_record = |code: &[u8], outside: Option<&str>| {
             let mut rec = blaze_tier::record::Emitted::new_in(alloc);
             rec.code.extend_from_slice(code);
             if let Some(name) = outside {
@@ -4214,8 +4214,8 @@ mod tests {
         assert_eq!(check_record_purity(build_record(&pure_with_rodata, Some("open")).as_slice()), Err(NotKept::Foreign));
 
         // `mrs x11, tpidrro_el0` (macOS TLS) + `mrs x11, tpidr_el0` (Linux TLS) + `ret`
-        let mut tls_code = with alloc = alloc { Scratch::new() };
-        with alloc = alloc {
+        let mut tls_code = { Scratch::new() };
+        {
             tls_code.extend_from_slice(&0xD53B_D06Bu32.to_le_bytes());
             tls_code.extend_from_slice(&0xD53B_D04Bu32.to_le_bytes());
             tls_code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
@@ -4236,7 +4236,7 @@ mod tests {
         use blaze_tier::record::{Emitted, encoded, seal_x86_64};
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             // Pure x86-64 code containing an aligned 4-byte immediate equal to AArch64 `svc #0x80`
             // (`0xd400_1001`) must never trigger AArch64 instruction scanning.
             let mut pure_x86 = Emitted::new_in(alloc);
@@ -4288,14 +4288,14 @@ mod tests {
     fn check_record_purity_with_grant_allows_only_audited_std_symbols_and_names_foreign_offender() {
         let alloc = blaze_own::testing::heap().alloc();
         let ret = [0xc0, 0x03, 0x5f, 0xd6];
-        let build_record = |outside: &str| with alloc = alloc {
+        let build_record = |outside: &str| {
             let mut rec = blaze_tier::record::Emitted::new_in(alloc);
             rec.code.extend_from_slice(&ret);
             let _ = rec.outside(outside);
             let sealed = blaze_tier::record::seal(rec).expect("seal bzcode10 record");
             blaze_tier::record::encoded(&sealed, alloc)
         };
-        let build_weak_record = |outside: &str| with alloc = alloc {
+        let build_weak_record = |outside: &str| {
             let mut rec = blaze_tier::record::Emitted::new_in(alloc);
             rec.code.extend_from_slice(&ret);
             let _ = rec.weak_outside(outside);
@@ -4439,8 +4439,8 @@ mod tests {
         let closed_moved = [0xdd; 32];
         let closed_pairs = [([1u8; 32], [2u8; 32]), ([3u8; 32], [4u8; 32])];
         let ws_pairs = [([5u8; 32], [6u8; 32])];
-        let mut bytes = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { encode_verified(suite_a, closed_a, &closed_pairs, &ws_pairs, &mut bytes); }
+        let mut bytes = { Scratch::new() };
+        { encode_verified(suite_a, closed_a, &closed_pairs, &ws_pairs, &mut bytes); }
 
         // 1. Exact match: both closed and workspace verified pairs load.
         let mut loaded_closed = Set::new(blaze_hash::SetOpts { hasher: FixedState, alloc, capacity: None });
@@ -4476,8 +4476,8 @@ mod tests {
     #[test]
     fn decode_verified_refuses_previous_v1_layout() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut raw = with alloc = alloc { Scratch::new() };
-        with alloc = alloc {
+        let mut raw = { Scratch::new() };
+        {
             raw.extend_from_slice(&VERIFIED_MAGIC);
             raw.extend_from_slice(&1u32.to_le_bytes());
             raw.extend_from_slice(&[0xaa; 32]);
@@ -4571,8 +4571,8 @@ mod tests {
             other => panic!("a record that does not decode must be refused, not read as nothing verified: {:?}", other.map(|read| read.is_some())),
         }
 
-        let mut good = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { encode_verified(cert, cert, &[([1; 32], [2; 32])], &[], &mut good); }
+        let mut good = { Scratch::new() };
+        { encode_verified(cert, cert, &[([1; 32], [2; 32])], &[], &mut good); }
         let good_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, good.as_slice()));
         let _put = bstd::test::expect_ok(lent.put(&good_key, Namespace::LOCAL, TestIndex::TAG, good.as_slice()));
         let _pointed = bstd::test::expect_ok(lent.point(TestIndex::TAG, &verified_ptr_key(id), &good_key));
@@ -4589,7 +4589,7 @@ mod tests {
         assert_eq!(check_datum_purity(b"not a datum"), Err(NotKept::Untraced));
 
         let alloc = blaze_own::testing::heap().alloc();
-        let build_datum = |outside: Option<&str>| with alloc = alloc {
+        let build_datum = |outside: Option<&str>| {
             let mut d = blaze_code::datum::Datum::new_in(blaze_code::datum::Place::ReadOnly, 8, alloc);
             d.bytes.extend_from_slice(&[0u8; 8]);
             if let Some(name) = outside {
@@ -4613,7 +4613,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         // Pure `ret` (0xd65f03c0).
         let pure_code = 0xD65F_03C0u32.to_le_bytes();
-        let build_record = |name: &str, weak: bool| with alloc = alloc {
+        let build_record = |name: &str, weak: bool| {
             let mut rec = blaze_tier::record::Emitted::new_in(alloc);
             rec.code.extend_from_slice(&pure_code);
             if weak {
@@ -4624,7 +4624,7 @@ mod tests {
             let sealed = blaze_tier::record::seal(rec).expect("seal synthetic bzcode10 record");
             blaze_tier::record::encoded(&sealed, alloc)
         };
-        let build_datum = |name: &str, weak: bool| with alloc = alloc {
+        let build_datum = |name: &str, weak: bool| {
             let mut d = blaze_code::datum::Datum::new_in(blaze_code::datum::Place::ReadOnly, 8, alloc);
             d.bytes.extend_from_slice(&[0u8; 8]);
             let target = if weak { d.weak_outside(name) } else { d.outside(name) };
@@ -4688,8 +4688,8 @@ mod tests {
     #[test]
     fn decode_state_refuses_previous_v1_layout() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut raw = with alloc = alloc { Scratch::new() };
-        with alloc = alloc {
+        let mut raw = { Scratch::new() };
+        {
             raw.extend_from_slice(&STATE_MAGIC);
             raw.extend_from_slice(&1u32.to_le_bytes());
             raw.extend_from_slice(&0u32.to_le_bytes());
@@ -4700,8 +4700,8 @@ mod tests {
     #[test]
     fn decode_state_refuses_previous_v2_layout() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut raw = with alloc = alloc { Scratch::new() };
-        with alloc = alloc {
+        let mut raw = { Scratch::new() };
+        {
             raw.extend_from_slice(&STATE_MAGIC);
             raw.extend_from_slice(&2u32.to_le_bytes());
             // Full 152-byte v2 header with 0 fns, 0 results, 0 closed crates.
@@ -4720,8 +4720,8 @@ mod tests {
         let closed_digest1 = [0xb1; 32];
         let closed_digest2 = [0xb2; 32];
 
-        let mut encoded = with alloc = alloc { Scratch::new() };
-        with alloc = alloc { encode_verified(cert1, closed_digest1, &[closed_pair], &[ws_pair], &mut encoded); }
+        let mut encoded = { Scratch::new() };
+        { encode_verified(cert1, closed_digest1, &[closed_pair], &[ws_pair], &mut encoded); }
 
         // 1. Exact cert + closed_digest: loads BOTH closed and workspace pairs.
         let mut cache_same = VerifiedCache::new(alloc);
@@ -4787,15 +4787,15 @@ mod tests {
             let lent = open_proc(sim, 1);
 
             let mut codes = HomeCodeStore::new(&lent);
-            let mut ws_pairs: Scratch<'_, ([u8; 32], [u8; 32])> = with alloc = alloc { Scratch::new() };
-            let mut closed_pairs: Scratch<'_, ([u8; 32], [u8; 32])> = with alloc = alloc { Scratch::new() };
+            let mut ws_pairs: Scratch<'_, ([u8; 32], [u8; 32])> = { Scratch::new() };
+            let mut closed_pairs: Scratch<'_, ([u8; 32], [u8; 32])> = { Scratch::new() };
             for i in 0..6u32 {
                 let bytes = payload(i);
                 let ck = content_key(&bytes);
                 let ik = code_key("test ws prog key", i);
                 codes.put(CodeClass::Program, ck, &bytes).expect("put prog");
                 codes.point(CodeClass::Program, ik, ck).expect("point prog");
-                with alloc = alloc { ws_pairs.push((ik.0.0, ck.0.0)); }
+                { ws_pairs.push((ik.0.0, ck.0.0)); }
             }
             for i in 100..104u32 {
                 let bytes = payload(i);
@@ -4803,7 +4803,7 @@ mod tests {
                 let ik = code_key("test tc key", i);
                 codes.put(CodeClass::Toolchain, ck, &bytes).expect("put tc");
                 codes.point(CodeClass::Toolchain, ik, ck).expect("point tc");
-                with alloc = alloc { closed_pairs.push((ik.0.0, ck.0.0)); }
+                { closed_pairs.push((ik.0.0, ck.0.0)); }
             }
             // Also a standalone non-pointer special entry (`getter` / `ender` style).
             let special_bytes = payload(200);
@@ -4825,38 +4825,38 @@ mod tests {
                     closed_crates_digest: [0x66; 32],
                     head: Head::EMPTY,
                     loaded_postings_key: None,
-                    loaded_root_keys: with alloc = alloc { Scratch::new() },
-                    fns: with alloc = alloc { Scratch::new() },
+                    loaded_root_keys: { Scratch::new() },
+                    fns: { Scratch::new() },
                     fn_index: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
-                    reads: with alloc = alloc { Scratch::new() },
+                    reads: { Scratch::new() },
                     read_index: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
-                    result_keys: with alloc = alloc { Scratch::new() },
-                    new_result_keys: with alloc = alloc { Scratch::new() },
+                    result_keys: { Scratch::new() },
+                    new_result_keys: { Scratch::new() },
                     new_head: None,
                     new_postings: None,
                     dirty: false,
                     loaded_verified_keys: None,
-                    loaded_verified_code_keys: with alloc = alloc { Scratch::new() },
+                    loaded_verified_code_keys: { Scratch::new() },
                     verified_to_save: None,
-                    extra_code_keys: with alloc = alloc { Scratch::new() },
+                    extra_code_keys: { Scratch::new() },
                 };
                 // Also include a pre-swept/absent pair to prove `cas_key_held` skips it cleanly
                 // without triggering a holed-root refusal.
-                let mut closed_with_absent = with alloc = alloc { Scratch::new() };
-                with alloc = alloc { closed_with_absent.extend_from_slice(closed_pairs.as_slice()); }
-                with alloc = alloc { closed_with_absent.push(([0xde; 32], [0xad; 32])); }
+                let mut closed_with_absent = { Scratch::new() };
+                { closed_with_absent.extend_from_slice(closed_pairs.as_slice()); }
+                { closed_with_absent.push(([0xde; 32], [0xad; 32])); }
                 slot.verified_to_save = Some((closed_with_absent, ws_pairs));
-                let mut suites = with alloc = alloc { Scratch::new() };
-                with alloc = alloc { suites.push(Some(slot)); }
+                let mut suites = { Scratch::new() };
+                { suites.push(Some(slot)); }
                 let mut tc = TestCache {
                     lent: &lent,
                     checkout: CheckoutHash::DEFAULT,
                     cert: *cert.bytes(),
                     tools_digest: [0x77; 32],
                     toolchain: Some(blaze_toolchain::PINNED),
-                    toolchain_code_keys: with alloc = alloc { Scratch::new() },
+                    toolchain_code_keys: { Scratch::new() },
                     suites,
-                    owners: with alloc = alloc { Scratch::new() },
+                    owners: { Scratch::new() },
                     read_source: &EMPTY_READ_SOURCE,
                     rehashed_fns: 0,
                     plant: TestCachePlant::None,
@@ -4868,8 +4868,8 @@ mod tests {
             } else {
                 // Control (rule 23): pre-fix behavior that pinned ONLY `[vptr_key, vstate_key]`
                 // without pinning any code records.
-                let mut vbytes: Scratch<'_, u8> = with alloc = alloc { Scratch::new() };
-                with alloc = alloc { encode_verified([0x55; 32], [0x66; 32], closed_pairs.as_slice(), ws_pairs.as_slice(), &mut vbytes); }
+                let mut vbytes: Scratch<'_, u8> = { Scratch::new() };
+                { encode_verified([0x55; 32], [0x66; 32], closed_pairs.as_slice(), ws_pairs.as_slice(), &mut vbytes); }
                 let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
                 let vptr_key = verified_ptr_key(suite_id);
                 lent.put(&vstate_key, Namespace::LOCAL, TestIndex::TAG, vbytes.as_slice()).expect("put vstate");
@@ -5053,23 +5053,23 @@ mod tests {
                 closed_crates_digest: [0x22; 32],
                 head: Head::EMPTY,
                 loaded_postings_key: None,
-                loaded_root_keys: with alloc = alloc { Scratch::new() },
-                fns: with alloc = alloc { Scratch::new() },
+                loaded_root_keys: { Scratch::new() },
+                fns: { Scratch::new() },
                 fn_index: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
-                reads: with alloc = alloc { Scratch::new() },
+                reads: { Scratch::new() },
                 read_index: Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None }),
-                result_keys: with alloc = alloc { Scratch::new() },
-                new_result_keys: with alloc = alloc { Scratch::new() },
+                result_keys: { Scratch::new() },
+                new_result_keys: { Scratch::new() },
                 new_head: None,
                 new_postings: None,
                 dirty: false,
                 loaded_verified_keys: None,
-                loaded_verified_code_keys: with alloc = alloc { Scratch::new() },
+                loaded_verified_code_keys: { Scratch::new() },
                 verified_to_save: None,
-                extra_code_keys: with alloc = alloc { Scratch::new() },
+                extra_code_keys: { Scratch::new() },
             };
             slot.fn_index.insert(fn_sym.0, 0);
-            with alloc = alloc {
+            {
                 slot.fns.push(FnEntry {
                     symbol: fn_sym,
                     old_key: fn_key,
@@ -5080,17 +5080,17 @@ mod tests {
                     indexed_in_csr: false,
                 });
             }
-            let mut suites = with alloc = alloc { Scratch::new() };
-            with alloc = alloc { suites.push(Some(slot)); }
+            let mut suites = { Scratch::new() };
+            { suites.push(Some(slot)); }
             let mut cache = TestCache {
                 lent: &lent,
                 checkout,
                 cert: [0x11; 32],
                 tools_digest: [0x33; 32],
                 toolchain: None,
-                toolchain_code_keys: with alloc = alloc { Scratch::new() },
+                toolchain_code_keys: { Scratch::new() },
                 suites,
-                owners: with alloc = alloc { Scratch::new() },
+                owners: { Scratch::new() },
                 read_source: &EMPTY_READ_SOURCE,
                 rehashed_fns: 0,
                 plant: TestCachePlant::None,
@@ -5210,7 +5210,7 @@ mod tests {
             symbol,
             code_key,
             tabled: ItemKey(id),
-            name: with alloc = alloc { Scratch::new() },
+            name: { Scratch::new() },
         };
         cache1.record_entered(
             SuiteId(0),
@@ -5223,17 +5223,17 @@ mod tests {
         cache1.record_reads(
             SuiteId(0),
             &[
-                RecordedRead { kind: ReadKind::FileBytes, target: with alloc = alloc { Covariant::new(String::from_str("tests/data.json"), alloc) } },
-                RecordedRead { kind: ReadKind::EnvVar, target: with alloc = alloc { Covariant::new(String::from_str("FIXTURE_MODE"), alloc) } },
+                RecordedRead { kind: ReadKind::FileBytes, target: { Covariant::new(String::from_str("tests/data.json"), alloc) } },
+                RecordedRead { kind: ReadKind::EnvVar, target: { Covariant::new(String::from_str("FIXTURE_MODE"), alloc) } },
             ],
         );
-        let mut reader_digests = with alloc = alloc { Scratch::new() };
-        let (addr_reader_v1, _) = with alloc = alloc {
+        let mut reader_digests = { Scratch::new() };
+        let (addr_reader_v1, _) = {
             cache1.answer(SuiteId(0), test_reader, &[fn_reader], &[r_file, r_env], &mut reader_digests).expect("answer test_reader")
         };
         assert_eq!(reader_digests.len(), 2, "both read digests must be answered");
-        let mut pure_digests = with alloc = alloc { Scratch::new() };
-        let (addr_pure, _) = with alloc = alloc {
+        let mut pure_digests = { Scratch::new() };
+        let (addr_pure, _) = {
             cache1.answer(SuiteId(0), test_pure, &[fn_pure], &[], &mut pure_digests).expect("answer test_pure")
         };
         let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode(alloc) else { panic!("encode pass") };
@@ -5474,7 +5474,7 @@ mod tests {
             bump: blaze_own::Bump<'a>,
         ) -> ReadableRunIds<'a> {
             let file = Name::file(b"src/lib.rs");
-            let mut bodies = with alloc = alloc { Scratch::with_capacity(N_FNS) };
+            let mut bodies = { Scratch::with_capacity(N_FNS) };
             for i in 0..N_FNS {
                 let mut chk_bytes = [0x40u8; 32];
                 chk_bytes[0] = u8::try_from(i).unwrap_or(0);
@@ -5483,7 +5483,7 @@ mod tests {
                 if edited_idx == Some(i) {
                     text_bytes[1] = 0xFE;
                 }
-                with alloc = alloc {
+                {
                     bodies.push(WorkspaceBody {
                         item: item_of(i),
                         check: Name::new(Kind::BodyCheck, ContentId(chk_bytes)),
@@ -5547,9 +5547,9 @@ mod tests {
             alloc,
         )
         .expect("open_with csr1");
-        let mut asks_storage: Scratch<'_, [Ask; 1]> = with alloc = alloc { Scratch::with_capacity(N_FNS) };
-        let mut head_rows = with alloc = alloc { Scratch::with_capacity(N_FNS) };
-        let mut post_pairs = with alloc = alloc { Scratch::with_capacity(N_FNS) };
+        let mut asks_storage: Scratch<'_, [Ask; 1]> = { Scratch::with_capacity(N_FNS) };
+        let mut head_rows = { Scratch::with_capacity(N_FNS) };
+        let mut post_pairs = { Scratch::with_capacity(N_FNS) };
         let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode(alloc) else { panic!("pass") };
         for i in 0..N_FNS {
             let item = item_of(i);
@@ -5561,8 +5561,8 @@ mod tests {
             let Some(ck) = instance_key(CodeSymbol(sym.0), item, &iname, &ids1, &builder, &builder.producer, alloc).map(|k| k.0.0) else {
                 panic!("instance_key {i}");
             };
-            let mut name_vec = with alloc = alloc { Scratch::with_capacity(iname.len()) };
-            with alloc = alloc { name_vec.extend_from_slice(&iname); }
+            let mut name_vec = { Scratch::with_capacity(iname.len()) };
+            { name_vec.extend_from_slice(&iname); }
             cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: sym, code_key: ck, tabled: item, name: name_vec }]);
             let mut tid_b = [0u8; 32];
             tid_b[0] = 0xE0;
@@ -5570,8 +5570,8 @@ mod tests {
             let tid = TestId(tid_b);
             let addr = compute_address(tid, &[(sym, ck)], &[]);
             bstd::test::expect_ok(cache1.file(SuiteId(0), tid, addr, Slot::Pass, pass_bytes.as_slice()));
-            with alloc = alloc { asks_storage.push([Ask::Fn(sym)]); }
-            with alloc = alloc { post_pairs.push((Ask::Fn(sym), tid)); }
+            { asks_storage.push([Ask::Fn(sym)]); }
+            { post_pairs.push((Ask::Fn(sym), tid)); }
         }
         for i in 0..N_FNS {
             let mut tid_b = [0u8; 32];
@@ -5588,7 +5588,7 @@ mod tests {
                 panic!("ck2");
             };
             let addr = compute_address(tid, &[(sym, ck)], &[]);
-            with alloc = alloc { head_rows.push(HeadRow { test: tid, last: Last::Passed { address: addr }, micros: 1, asks: &asks_storage[i] }); }
+            { head_rows.push(HeadRow { test: tid, last: Last::Passed { address: addr }, micros: 1, asks: &asks_storage[i] }); }
         }
         let Ok(hbytes) = encode_head(head_rows.as_slice(), &[], alloc) else { panic!("head") };
         let Ok(pbytes) = encode_postings(post_pairs.as_slice(), alloc) else { panic!("postings") };
@@ -5749,7 +5749,7 @@ mod tests {
             bump: blaze_own::Bump<'a>,
         ) -> ReadableRunIds<'a> {
             let file = Name::file(b"src/lib.rs");
-            let mut bodies = with alloc = alloc { Scratch::with_capacity(N_FNS) };
+            let mut bodies = { Scratch::with_capacity(N_FNS) };
             for i in 0..N_FNS {
                 let mut chk_bytes = [0x45u8; 32];
                 chk_bytes[0] = u8::try_from(i).unwrap_or(0);
@@ -5758,7 +5758,7 @@ mod tests {
                 if edited_idx == Some(i) {
                     text_bytes[1] = 0xFD;
                 }
-                with alloc = alloc {
+                {
                     bodies.push(WorkspaceBody {
                         item: item_of(i),
                         check: Name::new(Kind::BodyCheck, ContentId(chk_bytes)),
@@ -5826,9 +5826,9 @@ mod tests {
             panic!("pass with output");
         };
         bstd::test::expect_ok(cache1.put_pass_output(blob.as_slice()));
-        let mut asks_storage: Scratch<'_, [Ask; 1]> = with alloc = alloc { Scratch::with_capacity(N_FNS) };
-        let mut head_rows = with alloc = alloc { Scratch::with_capacity(N_FNS) };
-        let mut post_pairs = with alloc = alloc { Scratch::with_capacity(N_FNS) };
+        let mut asks_storage: Scratch<'_, [Ask; 1]> = { Scratch::with_capacity(N_FNS) };
+        let mut head_rows = { Scratch::with_capacity(N_FNS) };
+        let mut post_pairs = { Scratch::with_capacity(N_FNS) };
         let mut addr9_v1 = Address([0u8; 32]);
         let mut sym9 = FnName([0u8; 32]);
         let mut tid9 = TestId([0u8; 32]);
@@ -5840,8 +5840,8 @@ mod tests {
             let sym = FnName(sym_b);
             let iname = inst_name(item);
             let Some(ck) = instance_key(CodeSymbol(sym.0), item, &iname, &ids1, &builder, &builder.producer, alloc).map(|k| k.0.0) else { panic!("ck") };
-            let mut name_vec = with alloc = alloc { Scratch::with_capacity(iname.len()) };
-            with alloc = alloc { name_vec.extend_from_slice(&iname); }
+            let mut name_vec = { Scratch::with_capacity(iname.len()) };
+            { name_vec.extend_from_slice(&iname); }
             cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: sym, code_key: ck, tabled: item, name: name_vec }]);
             let mut tid_b = [0u8; 32];
             tid_b[0] = 0xE1;
@@ -5855,9 +5855,9 @@ mod tests {
                 sym9 = sym;
                 tid9 = tid;
             }
-            with alloc = alloc { asks_storage.push([Ask::Fn(sym)]); }
-            with alloc = alloc { post_pairs.push((Ask::Fn(sym), tid)); }
-            with alloc = alloc { head_rows.push(HeadRow { test: tid, last: Last::Passed { address: addr }, micros: 1, asks: &[] }); }
+            { asks_storage.push([Ask::Fn(sym)]); }
+            { post_pairs.push((Ask::Fn(sym), tid)); }
+            { head_rows.push(HeadRow { test: tid, last: Last::Passed { address: addr }, micros: 1, asks: &[] }); }
         }
         for i in 0..N_FNS {
             head_rows[i].asks = &asks_storage[i];
@@ -5878,8 +5878,8 @@ mod tests {
         ).expect("open v2");
         assert_eq!(cache2.rehashed_fns(), 1);
         assert_eq!(moved2.as_slice(), &[Ask::Fn(sym9)]);
-        let mut digs2 = with alloc = alloc { Scratch::new() };
-        let (addr9_v2, at_v2) = with alloc = alloc {
+        let mut digs2 = { Scratch::new() };
+        let (addr9_v2, at_v2) = {
             cache2.answer(SuiteId(0), tid9, &[sym9], &[], &mut digs2).expect("answer v2")
         };
         assert_ne!(addr9_v2, addr9_v1, "edited item 9 must hash to a new Address");
@@ -5900,8 +5900,8 @@ mod tests {
         ).expect("open v3");
         assert_eq!(cache3.rehashed_fns(), 1);
         assert_eq!(moved3.as_slice(), &[Ask::Fn(sym9)]);
-        let mut digs3 = with alloc = alloc { Scratch::new() };
-        let (addr9_reverted, at_reverted) = with alloc = alloc {
+        let mut digs3 = { Scratch::new() };
+        let (addr9_reverted, at_reverted) = {
             cache3.answer(SuiteId(0), tid9, &[sym9], &[], &mut digs3).expect("answer revert")
         };
         assert_eq!(addr9_reverted, addr9_v1, "reverted item 9 must compute identical v1 Address");
@@ -5964,10 +5964,10 @@ mod tests {
             OpenOpts { checkout, changed_items: None, reads: &bin_v1, plant: TestCachePlant::None },
             alloc,
         ).expect("open bin v1");
-        cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC8; 32], tabled: ItemKey(1), name: with alloc = alloc { Scratch::new() } }]);
-        cache1.record_reads(SuiteId(0), &[RecordedRead { kind: ReadKind::WorkspaceBin, target: with alloc = alloc { Covariant::new(String::from_str("my_tool"), alloc) } }]);
-        let mut digs1 = with alloc = alloc { Scratch::new() };
-        let (addr_v1, _) = with alloc = alloc {
+        cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC8; 32], tabled: ItemKey(1), name: { Scratch::new() } }]);
+        cache1.record_reads(SuiteId(0), &[RecordedRead { kind: ReadKind::WorkspaceBin, target: { Covariant::new(String::from_str("my_tool"), alloc) } }]);
+        let mut digs1 = { Scratch::new() };
+        let (addr_v1, _) = {
             cache1.answer(SuiteId(0), tid, &[fn_sym], &[r_bin], &mut digs1).expect("answer v1")
         };
         let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode(alloc) else { panic!("pass") };
@@ -5988,8 +5988,8 @@ mod tests {
             alloc,
         ).expect("open bin v2");
         assert!(moved2.contains(&Ask::Read(r_bin)), "changed WorkspaceBin digest must appear in moved");
-        let mut digs2 = with alloc = alloc { Scratch::new() };
-        let (addr_v2, at_v2) = with alloc = alloc {
+        let mut digs2 = { Scratch::new() };
+        let (addr_v2, at_v2) = {
             cache2.answer(SuiteId(0), tid, &[fn_sym], &[r_bin], &mut digs2).expect("answer v2")
         };
         assert_ne!(addr_v2, addr_v1, "WorkspaceBin edit must change Address");
@@ -6008,8 +6008,8 @@ mod tests {
             alloc,
         ).expect("open bin v1 revert");
         assert!(moved3.contains(&Ask::Read(r_bin)));
-        let mut digs3 = with alloc = alloc { Scratch::new() };
-        let (addr_rev, at_rev) = with alloc = alloc {
+        let mut digs3 = { Scratch::new() };
+        let (addr_rev, at_rev) = {
             cache3.answer(SuiteId(0), tid, &[fn_sym], &[r_bin], &mut digs3).expect("answer rev")
         };
         assert_eq!(addr_rev, addr_v1);
@@ -6131,7 +6131,7 @@ mod tests {
             OpenOpts { checkout, changed_items: None, reads: &EMPTY_READ_SOURCE, plant: TestCachePlant::None },
             alloc,
         ).expect("open grants none");
-        cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC9; 32], tabled: ItemKey(1), name: with alloc = alloc { Scratch::new() } }]);
+        cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC9; 32], tabled: ItemKey(1), name: { Scratch::new() } }]);
         let addr_none = compute_address(tid_none, &[(fn_sym, [0xC9; 32])], &[]);
         let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode(alloc) else { panic!("pass") };
         bstd::test::expect_ok(cache1.file(SuiteId(0), tid_none, addr_none, Slot::Pass, pass_bytes.as_slice()));

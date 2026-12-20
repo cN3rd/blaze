@@ -401,7 +401,7 @@ impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<'a, K, N> {
         if len == u8::MAX {
             let mut overflow = self.overflow.borrow_mut();
             let set = overflow.get_or_insert_with(|| Covariant::new(Set::new(), alloc));
-            with alloc = set.get().1 { set.insert(key); }
+            { let alloc = set.get().1; set.insert(key); }
             if let Some(cell) = self.inline.get(slot & (N - 1)) {
                 cell.set(key);
             }
@@ -418,7 +418,7 @@ impl<'a, K: Copy + Eq + core::hash::Hash, const N: usize> SeenFilter<'a, K, N> {
         let mut overflow = self.overflow.borrow_mut();
         // clear() retains the allocation. Rehydrate on every transition, including reuse.
         let set = overflow.get_or_insert_with(|| Covariant::new(Set::new(), alloc));
-        with alloc = set.get().1 {
+        { let alloc = set.get().1;
             for cell in self.inline.iter() {
                 set.insert(cell.get());
             }
@@ -572,7 +572,7 @@ impl<'a> BindingSeenFilter<'a> {
             }
         }
         let prev_head = state.buckets.get().0.get(&hash).copied().unwrap_or(u32::MAX);
-        with alloc = state.names.get().1 {
+        { let alloc = state.names.get().1;
             state.names.extend_from_slice(name_bytes);
             state.entries.push(BindingSeenEntry {
                 hash,
@@ -854,7 +854,7 @@ impl<'a> Recorder<'a> {
     }
 
     fn new_with_cache(opts: RecorderOpts<'a>, binding_keys: BindingCache<'a>) -> Recorder<'a> {
-        let scratch = with alloc = opts.alloc {
+        let scratch = { let alloc = opts.alloc;
             Covariant::new(Box::new(BodyReadScratch::new(alloc)), alloc)
         };
         Self::from_scratch(opts, binding_keys, Scratch::Owned(scratch))
@@ -898,7 +898,7 @@ impl<'a> Recorder<'a> {
             return;
         }
         self.last_semantic_dep.set(prefix);
-        with alloc = self.alloc { self.semantic_deps.borrow_mut().insert(prefix); }
+        { let alloc = self.alloc; self.semantic_deps.borrow_mut().insert(prefix); }
     }
 
     /// Append this recorder's distinct foreign prefixes in unspecified order.
@@ -921,7 +921,7 @@ impl<'a> Recorder<'a> {
     #[inline]
     pub(super) fn filters(&self) -> &RecorderFilters<'a> {
         self.filters
-            .get_or_init(|| with alloc = self.alloc {
+            .get_or_init(|| { let alloc = self.alloc;
                 Covariant::new(blaze_own::cap::Box::new(RecorderFilters::new(alloc)), alloc)
             })
     }
@@ -934,7 +934,7 @@ impl<'a> Recorder<'a> {
         let mut rows = self.mod_blooms.borrow_mut();
         rows.clear();
         self.allocating.set(Some("the sorted module bloom list"));
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             rows.extend_from_iter(masks.iter().map(|(&module, &mask)| (module, mask)));
         }
         self.allocating.set(None);
@@ -1260,7 +1260,7 @@ impl Recorder<'_> {
 
     fn or_mod_bloom(&self, module: ItemKey, bits: u128) {
         self.allocating.set(Some("the per-module binding bloom table"));
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             *self.bloom_masks.borrow_mut().entry(module).or_insert(0) |= bits;
         }
         self.allocating.set(None);
@@ -1494,7 +1494,7 @@ impl Recorder<'_> {
         let fresh = scratch.seen.insert(key);
         if fresh {
             self.allocating.set(Some("the distinct read list"));
-            with alloc = reads.get().1 { reads.push(read); }
+            { let alloc = reads.get().1; reads.push(read); }
             self.note_coverage(read);
         }
         self.allocating.set(None);
@@ -1511,7 +1511,7 @@ impl Recorder<'_> {
         match cell {
             NameCell::Whole { krate, section: Section::Names } => {
                 self.allocating.set(Some("the whole sections read"));
-                with alloc = self.alloc { self.wholes.borrow_mut().insert(krate); }
+                { let alloc = self.alloc; self.wholes.borrow_mut().insert(krate); }
             }
             NameCell::Binding { .. } | NameCell::Module { .. } | NameCell::Textual { .. } => {
                 let wholes = self.wholes.borrow();
@@ -1966,7 +1966,7 @@ mod tests {
             bytes[30..32].copy_from_slice(&i.to_be_bytes());
             bytes[3] = i.wrapping_mul(37).to_le_bytes()[0];
             let read = TableRead::Names(NameCell::Module { module: ItemKey(ContentId(bytes)) });
-            with alloc = alloc {
+            {
                 pool.push(read);
                 oracle.push(read);
             }

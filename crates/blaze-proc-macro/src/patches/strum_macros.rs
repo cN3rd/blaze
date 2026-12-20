@@ -82,7 +82,7 @@ fn variant_names<'a>(
     alloc: blaze_own::Alloc<'a>,
     variant: &ParsedVariant<'_>, rule: RenameRule, container_case_insensitive: bool,
 ) -> Option<VariantNames<'a>> {
-    let mut serializations = with alloc = alloc { blaze_expand::GuardedVec::empty() };
+    let mut serializations = { blaze_expand::GuardedVec::empty() };
     let mut preferred = None;
     let mut ascii_case_insensitive = None;
     for attr in variant.attrs.iter().filter(|attr| attr.path == "strum") {
@@ -188,7 +188,7 @@ pub(crate) fn plan_strum<'a>(stream: &TokenStream<'a>, macro_name: &str) -> Resu
     } else {
         rule
     };
-    let mut names = with alloc = stream.allocator() { blaze_expand::GuardedVec::empty() };
+    let mut names = { let alloc = stream.allocator(); blaze_expand::GuardedVec::empty() };
     for variant in adt.variants.iter() {
         if variant.fields.iter().any(|field| field.attrs.iter().any(|attr| attr.path == "strum")) {
             return Err(Declined::Attribute);

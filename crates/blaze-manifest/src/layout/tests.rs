@@ -28,7 +28,7 @@ pub(super) fn answer_listing<'f>(layout: &mut Layout<'_>, files: &[(&'f str, &st
             None => (rest, false),
         };
         if !out.iter().any(|entry| entry.name == name) {
-            with alloc = alloc { out.push(Entry { name, is_dir }); }
+            { out.push(Entry { name, is_dir }); }
         }
     }
     layout.listing(dir, if out.is_empty() { None } else { Some(out.as_slice()) });

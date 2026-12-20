@@ -174,7 +174,7 @@ pub(crate) fn attribute_with<'a>(
     alloc: Alloc<'a>,
     plant: Plant,
 ) -> Result<(Profile<'a>, Summary), AttributeError> {
-    with alloc = alloc {
+    {
     let mut summary = Summary::default();
     let mut leaves = guard(cap::Vec::try_with_capacity(entries.len()).map_err(AttributeError::Alloc)?, alloc);
     let mut pairs = guard(cap::Vec::try_with_capacity(entries.len()).map_err(AttributeError::Alloc)?, alloc);
@@ -246,7 +246,7 @@ impl<'a> FirstCalls<'a> {
             return Ok(());
         }
         let (seen, alloc) = self.seen.get_mut();
-        with alloc = *alloc {
+        { let alloc = *alloc;
             // Reserve before inserting. Either failure must leave the symbol retryable.
             self.startup.order.try_reserve(1)?;
             if seen.try_insert(symbol, ()).map_err(|err| err.why)?.is_none() {

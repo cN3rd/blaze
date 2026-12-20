@@ -44,7 +44,7 @@ fn a_text_replays_from_its_record() {
         tape.reset(&[], Tail::Seeded(SplitMix64::new(seed)));
         let first: blaze_own::String<TestHeap> = AnyIn::any_in(&tape, "s", TestHeap);
         tape.finish(&mut record);
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             record.values_cap(&mut values);
         }
         tape.reset(&values, Tail::Calm);

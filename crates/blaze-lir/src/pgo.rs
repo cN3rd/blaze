@@ -145,7 +145,7 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<SharedAll
             };
             let body_entry = BodyWeight { body: mb.id, weight: body_w };
             let mut sites = LinearGuard::new(Vec::new(), move |v: Vec<SiteEntry>| {
-                with alloc = Alloc::from(alloc) { v.free() }
+                { let alloc = Alloc::from(alloc); v.free() }
             });
             for b in 0..summary.blocks {
                 let block = Block(b);
@@ -165,7 +165,7 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<SharedAll
                                 what: "PGO call site outside the instruction domain",
                             });
                         };
-                        with alloc = Alloc::from(alloc) {
+                        { let alloc = Alloc::from(alloc);
                             sites.push(SiteEntry { caller: mb.id, site_inst, weight: site_w })
                         }
                     }
@@ -182,7 +182,7 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<SharedAll
             })?;
         }
         let scratch = Alloc::from(alloc);
-        let buffer = (with alloc = scratch { Vec::try_with_capacity(total_sites) })
+        let buffer = ({ let alloc = scratch; Vec::try_with_capacity(total_sites) })
             .map_err(|cause| SimplifyError::allocation(0, "PGO sites", cause))?;
         let mut raw_sites = guard_vec(buffer, scratch);
         let mut raw_bodies = crate::scratch_vec(module.len(), scratch);

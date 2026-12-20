@@ -92,21 +92,21 @@ fn the_checked_in_file_is_the_spec_table_and_pending() {
     assert_eq!(platforms, Platform::ALL);
     for row in file.rows.iter() {
         assert_eq!((row.digest, row.size), (Pinned::Pending, Pinned::Pending), "{}", row.platform);
-        let programs = guard(with alloc = alloc { row.programs() }.expect("program storage"), alloc);
+        let programs = guard({ row.programs() }.expect("program storage"), alloc);
         assert_eq!(programs.as_slice(), spec_table(row.platform).as_slice(), "{}", row.platform);
         assert_eq!(row.answers.hostname, "localhost");
     }
     let mac = file.row(Platform::Aarch64AppleDarwin).expect("the Apple row");
-    let answers = guard(with alloc = alloc { answers_file(&mac.answers) }.expect("answers of their form"), alloc);
+    let answers = guard({ answers_file(&mac.answers) }.expect("answers of their form"), alloc);
     assert_eq!(
         answers.as_str(),
         "hostname=localhost\nuname.m=arm64\nuname.n=localhost\nuname.o=Darwin\nuname.p=arm\nuname.r=20.0.0\nuname.s=Darwin\nuname.v=Darwin Kernel Version 20.0.0\n"
     );
-    assert_eq!(guard(with alloc = alloc { mac.programs() }.expect("program storage"), alloc).len(), 62);
+    assert_eq!(guard({ mac.programs() }.expect("program storage"), alloc).len(), 62);
 
     let mut invalid = mac.answers;
     invalid.uname.v = "two\nlines";
-    let rejected = guard(with alloc = alloc { answers_file(&invalid) }, alloc);
+    let rejected = guard({ answers_file(&invalid) }, alloc);
     assert!(matches!(rejected.as_ref(), Err(crate::BadAnswer::Invalid { key: "uname.v", .. })));
 }
 
@@ -116,26 +116,26 @@ fn the_checked_in_file_is_the_spec_table_and_pending() {
 #[test]
 fn a_pending_set_is_the_named_refusal() {
     let alloc = alloc();
-    let apple = guard(with alloc = alloc { BaseSet::checked_in(Platform::Aarch64AppleDarwin) }, alloc);
+    let apple = guard({ BaseSet::checked_in(Platform::Aarch64AppleDarwin) }, alloc);
     let error = *apple.as_ref().expect_err("the set is not built");
     assert_eq!(error, BaseSetError::NotBuilt { platform: Platform::Aarch64AppleDarwin });
     assert_eq!(error.to_string(), "the base tool set for aarch64-apple-darwin is not built yet: pins/base-tools.json");
-    let linux = guard(with alloc = alloc { BaseSet::checked_in(Platform::Aarch64UnknownLinuxGnu) }, alloc);
+    let linux = guard({ BaseSet::checked_in(Platform::Aarch64UnknownLinuxGnu) }, alloc);
     let linux = linux.as_ref().expect_err("not built");
     assert_eq!(linux.to_string(), "the base tool set for aarch64-unknown-linux-gnu is not built yet: pins/base-tools.json");
 
     let pending = fake(&Fake { digest: "PENDING", size: "\"PENDING\"", ..FAKE_A });
     let file = PinsFile::parse(&pending, alloc).unwrap_or_else(|e| panic!("{e}"));
-    let refused = guard(with alloc = alloc { BaseSet::from_file(&file, Platform::Aarch64AppleDarwin) }, alloc);
+    let refused = guard({ BaseSet::from_file(&file, Platform::Aarch64AppleDarwin) }, alloc);
     assert_eq!(*refused, Err(BaseSetError::NotBuilt { platform: Platform::Aarch64AppleDarwin }));
     // The control: the same file pinned is a set.
     let pinned = fake(&FAKE_A);
     let file = PinsFile::parse(&pinned, alloc).unwrap_or_else(|e| panic!("{e}"));
     let set = apple_set(&file);
-    let folder = guard(with alloc = alloc { set.folder_name() }.expect("folder name"), alloc);
+    let folder = guard({ set.folder_name() }.expect("folder name"), alloc);
     assert_eq!(folder.as_str(), ["base-tools-", DIGEST_A].concat());
     // A platform the file has no row for.
-    let missing = guard(with alloc = alloc { BaseSet::from_file(&file, Platform::X86_64UnknownLinuxGnu) }, alloc);
+    let missing = guard({ BaseSet::from_file(&file, Platform::X86_64UnknownLinuxGnu) }, alloc);
     assert_eq!(*missing, Err(BaseSetError::NoRow { platform: Platform::X86_64UnknownLinuxGnu }));
 
     for half in [Fake { digest: "PENDING", ..FAKE_A }, Fake { size: "\"PENDING\"", ..FAKE_A }] {
@@ -186,9 +186,9 @@ fn a_program_not_in_the_set_says_command_not_found() {
     assert!(tools.program("/bin/sh", AT).is_err(), "a path is not a program of the set");
     let sh = tools.program("sh", AT).expect("sh is in the set");
     assert_eq!(sh.name(), "sh");
-    assert_eq!(guard(with alloc = alloc { sh.guest_path() }.expect("guest path"), alloc).as_str(), "/tools/bin/sh");
+    assert_eq!(guard({ sh.guest_path() }.expect("guest path"), alloc).as_str(), "/tools/bin/sh");
     let root = HostRoot::new("/w/shelf/base-tools-aa").expect("a host folder");
-    assert_eq!(guard(with alloc = alloc { sh.host_path(&root) }.expect("host path"), alloc).as_str(), "/w/shelf/base-tools-aa/bin/sh");
+    assert_eq!(guard({ sh.host_path(&root) }.expect("host path"), alloc).as_str(), "/w/shelf/base-tools-aa/bin/sh");
     assert!(tools.finish().id().is_some());
 }
 
@@ -200,7 +200,7 @@ fn a_program_not_in_the_set_says_command_not_found() {
 fn the_profile_grants_the_set_and_no_os_tool() {
     let alloc = alloc();
     let root = HostRoot::new("/w/shelf/base-tools-aa").expect("a host folder");
-    let lines = guard(with alloc = alloc { profile_lines(&root) }.expect("profile rules"), alloc);
+    let lines = guard({ profile_lines(&root) }.expect("profile rules"), alloc);
     assert_eq!(
         lines.as_str(),
         "(allow process-exec (subpath \"/w/shelf/base-tools-aa\"))\n(allow file-read* (subpath \"/w/shelf/base-tools-aa\"))\n(allow file-read-metadata (literal \"/w\"))\n(allow file-read-metadata (literal \"/w/shelf\"))\n"
@@ -264,11 +264,11 @@ fn modified_rows_cannot_supply_paths() {
     let mut file = PinsFile::parse(&text, alloc).expect("valid row");
     let row = &mut file.rows[0];
     row.archive = "../archive";
-    let rejected = guard(with alloc = alloc { BaseSet::from_row(row) }, alloc);
+    let rejected = guard({ BaseSet::from_row(row) }, alloc);
     assert!(matches!(rejected.as_ref(), Err(BaseSetError::Pins(error)) if error.why == PinsWhy::BadName));
     row.archive = FAKE_A.archive;
     row.groups[0].programs.push("../tool");
-    let rejected = guard(with alloc = alloc { BaseSet::from_row(row) }, alloc);
+    let rejected = guard({ BaseSet::from_row(row) }, alloc);
     assert!(matches!(rejected.as_ref(), Err(BaseSetError::Pins(error)) if error.why == PinsWhy::BadName));
 }
 
@@ -341,7 +341,7 @@ fn ran(set: &BaseSet<'_>, build: &'static str, program: &str) -> ToolsPart {
 /// The Apple row's set of `file`.
 fn apple_set<'t>(file: &PinsFile<'t, '_>) -> LinearGuard<BaseSet<'t>, impl FnOnce(BaseSet<'t>)> {
     let alloc = alloc();
-    let set = with alloc = alloc { BaseSet::from_file(file, Platform::Aarch64AppleDarwin) };
+    let set = { BaseSet::from_file(file, Platform::Aarch64AppleDarwin) };
     guard(set.unwrap_or_else(|e| panic!("{e}")), alloc)
 }
 

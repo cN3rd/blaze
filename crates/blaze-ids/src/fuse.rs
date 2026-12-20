@@ -105,7 +105,7 @@ impl<A: Allocator + Clone> Fuse8<A> {
         // alloc: a build's scratch, the keys sorted once per build
         let erased = Erased::new(&alloc);
         let cx = erased.handle();
-        let mut keys = LinearGuard::new(with alloc = cx { CapVec::from_slice(keys) }, |v| v.drop_with(cx));
+        let mut keys = LinearGuard::new({ let alloc = cx; CapVec::from_slice(keys) }, |v| v.drop_with(cx));
         keys.sort_unstable();
         keys.dedup();
         let (segment_length, mut segments) = match sizes(keys.len()) {
@@ -125,7 +125,7 @@ impl<A: Allocator + Clone> Fuse8<A> {
                 // alloc: the filter's fingerprints, once per seed tried
                 fingerprints: crate::boxed_table(idx(total_slots), alloc.clone(), || 0),
             };
-            let filled = with alloc = cx { filter.fill(keys.as_slice()) };
+            let filled = { let alloc = cx; filter.fill(keys.as_slice()) };
             if filled {
                 return filter;
             }

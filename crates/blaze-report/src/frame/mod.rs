@@ -411,7 +411,7 @@ pub fn render_witness_into<'a>(out: &mut impl Output<'a>, steps: &[WitnessStepRe
     }
 
     let room = index_of(caps.width() - 5);
-    with alloc = pen.out.scratch() {
+    { let alloc = pen.out.scratch();
         let mut line = Buffer::new(alloc);
         for (index, step) in steps.iter().enumerate() {
             line.clear();
@@ -481,7 +481,7 @@ pub(crate) fn render_planted(
     plant: Plant,
 ) -> Result<(), FrameError> {
     check(input)?;
-    with alloc = alloc {
+    {
         render_checked(out, input, caps, plant);
     }
     Ok(())

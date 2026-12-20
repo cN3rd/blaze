@@ -320,7 +320,7 @@ fn all_goals(tys: &mut TestTys) -> Result<Vec<Goal>, Broke> {
 
 fn zset_round_trip(before: &[ImplChange], edits: &[ImplChange]) -> Result<(), Broke> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut previous = guard(ZSet::new(), alloc);
         let mut current = guard(ZSet::new(), alloc);
         let mut delta = guard(ZSet::new(), alloc);
@@ -378,7 +378,7 @@ fn weighted_join_delta_equals_difference_of_cold_joins() {
             head: SelfHeadKey(goals[i].1),
             goal_digest: i.widen_to::<u128>(),
         });
-        with alloc = alloc {
+        {
             let mut impls = guard(ZSet::new(), alloc);
             let mut goals = guard(ZSet::new(), alloc);
             let mut impl_delta = guard(ZSet::new(), alloc);
@@ -643,7 +643,7 @@ fn bucket_digest_identifies_candidate_rows() -> Result<(), Broke> {
 fn term_words(tys: &TestTys, ty: Ty) -> Result<Guarded<'static, cap::Vec<u32>>, Broke> {
     let alloc = blaze_own::testing::heap().alloc();
     let mut words = guard(cap::Vec::new(), alloc);
-    with alloc = alloc { Canon::new_in(alloc).term_into(tys, &mut words.0, ty) }.map_err(harness)?;
+    ({ Canon::new_in(alloc).term_into(tys, &mut words.0, ty) }).map_err(harness)?;
     Ok(words)
 }
 
@@ -665,7 +665,7 @@ fn congruence_rollback_restores_existing_parent_classes() -> Result<(), Broke> {
     let new_parent_words = term_words(&tys, new_parent)?;
     let mut broken = term_words(&tys, new_parent)?;
     let mut table = guard(CongruenceTable::new(), alloc);
-    with alloc = alloc {
+    {
         broken.0.push(u32::MAX);
         let (left, _) = table.0.intern_canon_term(&left_words.0).map_err(harness)?;
         let (right, _) = table.0.intern_canon_term(&right_words.0).map_err(harness)?;

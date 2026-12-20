@@ -92,7 +92,7 @@ fn one<L: Fold<'static> + Sync>(last: L, text: u8, reader: bool, plant: Plant) -
 
 fn owed<L: LastAnswer>(form: &L) -> Result<StdVec<CellId>, Broke> {
     let cap = Alloc::from(alloc());
-    let cells = with alloc = cap { form.owed_cells() }.map_err(|error| Broke::Harness(format!("the owed cells: {error}")))?;
+    let cells = { let alloc = cap; form.owed_cells() }.map_err(|error| Broke::Harness(format!("the owed cells: {error}")))?;
     let cells = guard_column(cells, cap);
     let mut out: StdVec<CellId> = cells.iter().filter_map(|(cell, _)| form.cell_id(*cell)).collect();
     out.sort_unstable();
@@ -103,7 +103,7 @@ fn owed<L: LastAnswer>(form: &L) -> Result<StdVec<CellId>, Broke> {
 fn saws<L: LastAnswer>(form: &L, id: &CellId) -> Result<StdVec<bool>, Broke> {
     let Some(cell) = form.cell(id) else { return Ok(StdVec::new()) };
     let cap = Alloc::from(alloc());
-    let readers = with alloc = cap { form.readers(cell) }.map_err(|error| Broke::Harness(format!("the readers: {error}")))?;
+    let readers = { let alloc = cap; form.readers(cell) }.map_err(|error| Broke::Harness(format!("the readers: {error}")))?;
     let readers = guard_column(readers, cap);
     let mut out = StdVec::new();
     for reader in readers.iter() {

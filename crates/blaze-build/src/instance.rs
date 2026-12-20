@@ -125,7 +125,7 @@ struct Digests<'s> {
 
 impl Drop for Digests<'_> {
     fn drop(&mut self) {
-        with alloc = self.memo.slots.alloc {
+        { let alloc = self.memo.slots.alloc;
             self.open.clear_and_free();
             self.kids.clear_and_free();
             self.done.clear_and_free();
@@ -164,7 +164,7 @@ impl<'s> Digests<'s> {
                     return Err(BuildError::Malformed { what: "a child after its parent" });
                 }
                 match self.memo.get(child) {
-                    Some(d) => { with alloc = self.memo.slots.alloc { self.done.push(d); } }
+                    Some(d) => { { let alloc = self.memo.slots.alloc; self.done.push(d); } }
                     None => self.open_node(child, ground)?,
                 }
                 continue;
@@ -195,7 +195,7 @@ impl<'s> Digests<'s> {
             self.done.truncate(o.done_at);
             self.open.pop();
             if !self.open.is_empty() {
-                with alloc = self.memo.slots.alloc { self.done.push(d); }
+                { let alloc = self.memo.slots.alloc; self.done.push(d); }
             }
             last = d;
         }
@@ -207,7 +207,7 @@ impl<'s> Digests<'s> {
         let node = ground.node(t).map_err(BuildError::Erasure)?;
         node_head(node)?;
         let kids_at = self.kids.len();
-        with alloc = self.memo.slots.alloc {
+        { let alloc = self.memo.slots.alloc;
             each_child_cap(ground, node, &mut self.kids)?;
             let kids_len = self.kids.len() - kids_at;
             self.open.push(OpenNode { ty: t, node, kids_at, kids_len, done_at: self.done.len() });
@@ -311,7 +311,7 @@ pub fn instance_key_normalized_own(
     facts: &dyn LayoutFacts,
     scratch: Alloc<'_>,
 ) -> Result<InstanceKey, BuildError> {
-    with alloc = scratch {
+    { let alloc = scratch;
         let mut all = scratch_vec(CapVec::new(), scratch);
         all.extend_from_slice(ground.view().list(args).map_err(BuildError::Erasure)?);
         let given = all.len();
@@ -364,7 +364,7 @@ pub(crate) fn closure_method_instance(
     let signature = facts.types.list(sig).map_err(BuildError::Erasure)?;
     let (_, inputs) = signature.split_last()
         .ok_or(malformed("a closure signature without an output"))?;
-    with alloc = scratch {
+    { let alloc = scratch;
         let mut substitutions = scratch_vec(CapVec::new(), scratch);
         substitutions.extend_from_slice(ground.view().list(args)
             .map_err(BuildError::Erasure)?);
@@ -390,7 +390,7 @@ pub(crate) fn closure_method_instance(
 /// evaluator's fn pointers (blaze-consteval's `ClosureFnPointer`), so a record's fn word names
 /// the slot the run builds.
 pub fn closure_method_key_args(instance: Instance, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Result<List, BuildError> {
-    with alloc = scratch {
+    { let alloc = scratch;
         let mut own = scratch_vec(CapVec::new(), scratch);
         own.extend_from_slice(ground.view().list(instance.args).map_err(BuildError::Erasure)?);
         let of = own
@@ -437,7 +437,7 @@ pub fn reify_shim_of(instance: Instance, ground: PTys<'_>) -> Option<Instance> {
 /// `REIFY_SHIM_ITEM` as a `FnDef`. Never equal to `target`'s own list: it is one longer, and the
 /// count is hashed.
 pub fn reify_shim_key_args(target: Instance, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Result<List, BuildError> {
-    with alloc = scratch {
+    { let alloc = scratch;
         let mut all = scratch_vec(CapVec::new(), scratch);
         all.extend_from_slice(ground.view().list(target.args).map_err(BuildError::Erasure)?);
         all.push(ground.intern(PNode::FnDef(REIFY_SHIM_ITEM, List::EMPTY)).map_err(BuildError::Erasure)?);
@@ -477,7 +477,7 @@ pub fn vtable_shim_of(instance: Instance, ground: PTys<'_>) -> Option<Instance> 
 /// `VTABLE_SHIM_ITEM` as a `FnDef`, `target.item` as a `FnDef`, then `target.args`. Distinct
 /// from the owner's own list, any `FnShim`, any `ReifyShim`, and any closure method list.
 pub fn vtable_shim_key_args(target: Instance, ground: &mut PortableTys<'_>, scratch: Alloc<'_>) -> Result<List, BuildError> {
-    with alloc = scratch {
+    { let alloc = scratch;
         let mut all = scratch_vec(CapVec::new(), scratch);
         all.push(ground.intern(PNode::FnDef(VTABLE_SHIM_ITEM, List::EMPTY)).map_err(BuildError::Erasure)?);
         all.push(ground.intern(PNode::FnDef(target.item, List::EMPTY)).map_err(BuildError::Erasure)?);
@@ -734,7 +734,7 @@ fn walk_rpitit(
     scratch: Alloc<'_>,
     mut visit: impl FnMut(ItemKey, PTy, List),
 ) -> Result<(), &'static str> {
-    with alloc = scratch {
+    { let alloc = scratch;
         let mut work = scratch_vec(CapVec::new(), scratch);
         let mut arguments = scratch_vec(CapVec::new(), scratch);
         let mut seen = PtyMap::new_in(scratch);
@@ -811,7 +811,7 @@ pub fn rpitit_opaques(
 /// Both synthetic associated types and instance layout use this correspondence.
 pub fn rpitit_place(tv: PTys<'_>, tr: PTy, iv: PTys<'_>, imp: PTy, o: ItemKey, alloc: Alloc<'_>) -> Result<PTy, &'static str> {
     const PAST: &str = "its return type or its trait fn's names a type past the heads' type table";
-    with alloc = alloc {
+    {
         let mut work = scratch_vec(CapVec::new(), alloc);
         let mut a = scratch_vec(CapVec::new(), alloc);
         let mut b = scratch_vec(CapVec::new(), alloc);
@@ -975,7 +975,7 @@ const MAP_LINEAR_LIMIT: usize = 8;
 impl<V, A: Allocator> Drop for PtyMap<V, A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.slots.alloc);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             self.entries.clear_and_free();
         }
     }
@@ -1012,7 +1012,7 @@ impl<V, A: Allocator> PtyMap<V, A> {
         let index = self.entries.len();
         {
             let erased = Erased::new(&self.slots.alloc);
-            with alloc = erased.handle() { self.entries.push((key, value)); }
+            { let alloc = erased.handle(); self.entries.push((key, value)); }
         }
         self.slots.record_push(&self.entries, index, hash, |(k, _)| u64::from(k.0));
     }
@@ -1065,7 +1065,7 @@ pub(crate) struct IndexSlots<A: Allocator> {
 impl<A: Allocator> Drop for IndexSlots<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        with alloc = erased.handle() { self.slots.clear_and_free(); }
+        { let alloc = erased.handle(); self.slots.clear_and_free(); }
     }
 }
 
@@ -1093,7 +1093,7 @@ impl<A: Allocator> IndexSlots<A> {
         let capacity = len.checked_mul(2).and_then(usize::checked_next_power_of_two).ok_or(overflow)?;
         {
             let erased = Erased::new(&index.alloc);
-            with alloc = erased.handle() { index.slots.try_resize(capacity, 0)?; }
+            { let alloc = erased.handle(); index.slots.try_resize(capacity, 0)?; }
         }
         index.populate(items, hash_of);
         Ok(index)
@@ -1180,7 +1180,7 @@ impl<A: Allocator> IndexSlots<A> {
         self.slots.clear();
         {
             let erased = Erased::new(&self.alloc);
-            with alloc = erased.handle() { self.slots.resize(len, 0); }
+            { let alloc = erased.handle(); self.slots.resize(len, 0); }
         }
         self.populate(items, hash_of);
     }
@@ -1205,7 +1205,7 @@ pub(crate) struct SparseReach<'s> {
 
 impl Drop for SparseReach<'_> {
     fn drop(&mut self) {
-        with alloc = self.slots.alloc {
+        { let alloc = self.slots.alloc;
             self.stack.clear_and_free();
             self.children.clear_and_free();
         }
@@ -1233,12 +1233,12 @@ impl<'s> SparseReach<'s> {
         self.stack.clear();
         self.slots.clear();
         let root_node = from.node(root).map_err(BuildError::Erasure)?;
-        with alloc = self.slots.alloc { out.push(root.0); }
+        { let alloc = self.slots.alloc; out.push(root.0); }
         if skip_children(root_node) {
             return Ok(());
         }
         self.children.clear();
-        with alloc = self.slots.alloc { each_child_cap(from, root_node, &mut self.children)?; }
+        { let alloc = self.slots.alloc; each_child_cap(from, root_node, &mut self.children)?; }
         if self.children.is_empty() {
             return Ok(());
         }
@@ -1255,7 +1255,7 @@ impl<'s> SparseReach<'s> {
                 continue;
             }
             self.children.clear();
-            with alloc = self.slots.alloc { each_child_cap(from, node, &mut self.children)?; }
+            { let alloc = self.slots.alloc; each_child_cap(from, node, &mut self.children)?; }
             for i in 0..self.children.len() {
                 let child = *self.children.get(i).ok_or(BuildError::Malformed { what: past_err })?;
                 if child.0 >= cur {
@@ -1274,7 +1274,7 @@ impl<'s> SparseReach<'s> {
             return;
         }
         let index = out.len();
-        with alloc = self.slots.alloc {
+        { let alloc = self.slots.alloc;
             out.push(id);
             self.stack.push(id);
         }
@@ -1315,7 +1315,7 @@ fn map_tree(
     scratch: Alloc<'_>,
     settle: Settle<'_, '_>,
 ) -> Result<PTy, BuildError> {
-    with alloc = scratch {
+    { let alloc = scratch;
         let mut projections = false;
         // Collect ONLY the nodes of `from` reachable from `ty`, sorted ascending: every child has a
         // strictly smaller index than its parent, so mapping `reached` in order visits every child
@@ -1461,7 +1461,7 @@ pub(crate) fn each_child_cap(
     alloc: Alloc<'_>,
 ) -> Result<(), BuildError> {
     child_slices(from, node, |children| {
-        with alloc = alloc { out.extend_from_slice(children); }
+        { out.extend_from_slice(children); }
     })
 }
 
@@ -1645,13 +1645,13 @@ mod digest_tests {
     /// The control: the nodes a tree walk visits (the old `write_trees`, pre-order, no memo).
     fn tree_walk_visits(ground: PTys<'_>, top: PTy, scratch: Alloc<'_>) -> u64 {
         let mut left = scratch_vec(CapVec::new(), scratch);
-        with alloc = scratch { left.push(top); }
+        { let alloc = scratch; left.push(top); }
         let mut kids = scratch_vec(CapVec::new(), scratch);
         let mut visits = 0;
         while let Some(t) = left.pop() {
             visits += 1;
             kids.clear();
-            with alloc = scratch {
+            { let alloc = scratch;
                 let Ok(node) = ground.node(t) else { panic!("a ground type") };
                 if let Err(err) = each_child_cap(ground, node, &mut kids) {
                     panic!("its children: {err:?}");

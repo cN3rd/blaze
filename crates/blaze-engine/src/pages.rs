@@ -701,7 +701,7 @@ impl<'a> PageMetadata<'a> {
 
 impl Drop for PageMetadata<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc.local() {
+        { let alloc = self.alloc.local();
             self.rows.clear_and_free();
             self.files.clear_and_free();
         }
@@ -717,11 +717,11 @@ struct RecordIndex<'a> {
 
 impl<'a> RecordIndex<'a> {
     fn new_in(capacity: usize, alloc: SharedAlloc<'a>) -> Self {
-        Self { alloc, pages: with alloc = alloc.local() { CapVec::with_capacity(capacity) } }
+        Self { alloc, pages: { let alloc = alloc.local(); CapVec::with_capacity(capacity) } }
     }
 
     fn push(&mut self, key: Key, mut metadata: PageMetadata<'a>) {
-        with alloc = self.alloc.local() {
+        { let alloc = self.alloc.local();
             self.pages.reserve(1);
             let rows = blaze_own::brand::replace_linear(&mut metadata.rows, CapVec::new());
             self.pages.push((key, metadata.alloc, rows));
@@ -734,7 +734,7 @@ impl Drop for RecordIndex<'_> {
         while let Some((_, worker, rows)) = self.pages.pop() {
             rows.drop_with(worker.local());
         }
-        with alloc = self.alloc.local() { self.pages.clear_and_free() };
+        { let alloc = self.alloc.local(); self.pages.clear_and_free() };
     }
 }
 
@@ -903,7 +903,7 @@ struct PageBuf<'p, 'm, 'a> {
 impl Drop for PageBuf<'_, '_, '_> {
     fn drop(&mut self) {
         let local = self.alloc.local();
-        with alloc = local {
+        { let alloc = local;
             for section in &mut self.entries {
                 section.clear_and_free();
             }
@@ -924,7 +924,7 @@ impl<'p, 'm, 'a> PageBuf<'p, 'm, 'a> {
     /// Append a borrowed entry source into `section`.
     fn push_source(&mut self, section: usize, src: bep7::EntrySource<'p, 'm>) {
         let local = self.alloc.local();
-        with alloc = local {
+        { let alloc = local;
             if let Some(sec) = self.entries.get_mut(section) {
                 sec.push(src);
             }
@@ -933,7 +933,7 @@ impl<'p, 'm, 'a> PageBuf<'p, 'm, 'a> {
 
     /// Append a freshly merged reader list (sorted ascending by `CellId` across calls).
     fn push_merged_reader(&mut self, id: CellId, names: &'p [Name], blooms: Option<&'p [ModBloom]>) {
-        with alloc = self.alloc.local() { self.merged_readers.push((id, names, blooms)) };
+        { let alloc = self.alloc.local(); self.merged_readers.push((id, names, blooms)) };
     }
 
     /// The page in its `BEP7` form: its head, start table, sorted dictionaries, and sections.
@@ -1137,7 +1137,7 @@ impl WholePageJob<'_, '_, '_> {
                 kind: WholeBuiltKind::Page({
                     let local = Erased::new(scratch);
                     let out_alloc = alloc;
-                    with alloc = local.handle() { page.run_in_with_crc(out_alloc, crc_fn) }
+                    { let alloc = local.handle(); page.run_in_with_crc(out_alloc, crc_fn) }
                 }),
             },
         }
@@ -1253,7 +1253,7 @@ impl PageEncodeJob<'_, '_, '_> {
             let start = files_arena.len();
             let digest = append_file_plan(self.answer, file, names, self.index, &mut files_arena)?;
             let end = files_arena.len();
-            with alloc = out_alloc.local() { file_digests.push((file, digest)) };
+            { let alloc = out_alloc.local(); file_digests.push((file, digest)) };
             file_ranges.push((file, start, end));
         }
 
@@ -1514,7 +1514,7 @@ struct Partitioned<'a, T> {
 
 impl<T> Drop for Partitioned<'_, T> {
     fn drop(&mut self) {
-        with alloc = self.alloc.local() {
+        { let alloc = self.alloc.local();
             self.items.clear_and_free();
             self.offsets.clear_and_free();
         }
@@ -1543,7 +1543,7 @@ fn partition_by_page<'a, T: Copy>(
     alloc: SharedAlloc<'a>,
 ) -> Partitioned<'a, T> {
     let mut result = Partitioned::empty(alloc);
-    with alloc = alloc.local() { result.offsets.resize(count + 1, 0usize) };
+    { let alloc = alloc.local(); result.offsets.resize(count + 1, 0usize) };
     let counts = &mut result.offsets;
     let mut tagged = guarded_column(iter.size_hint().0, alloc.local());
     for (page, item) in iter {
@@ -1551,7 +1551,7 @@ fn partition_by_page<'a, T: Copy>(
         if let Some(slot) = counts.get_mut(p + 1) {
             *slot += 1;
         }
-        with alloc = alloc.local() { tagged.push((page, item)) };
+        { let alloc = alloc.local(); tagged.push((page, item)) };
     }
     let Some(&(_, init)) = tagged.first() else {
         return Partitioned::empty(alloc);
@@ -1562,10 +1562,10 @@ fn partition_by_page<'a, T: Copy>(
         *slot = sum;
     }
     let mut cursors = guard_column(
-        with alloc = alloc.local() { CapVec::from_slice(counts.get(..count).unwrap_or(&[])) },
+        { let alloc = alloc.local(); CapVec::from_slice(counts.get(..count).unwrap_or(&[])) },
         alloc.local(),
     );
-    with alloc = alloc.local() { result.items.resize(tagged.len(), init) };
+    { let alloc = alloc.local(); result.items.resize(tagged.len(), init) };
     let items = &mut result.items;
     for &(page, item) in tagged.iter() {
         let p = usize::try_from(page).unwrap_or(0);
@@ -1591,7 +1591,7 @@ where
     I: Iterator<Item = (u32, T)>,
 {
     let mut result = Partitioned::empty(alloc);
-    with alloc = alloc.local() { result.offsets.resize(count + 1, 0usize) };
+    { let alloc = alloc.local(); result.offsets.resize(count + 1, 0usize) };
     let counts = &mut result.offsets;
     let mut total = 0usize;
     let mut first: Option<T> = None;
@@ -1614,10 +1614,10 @@ where
         *slot = sum;
     }
     let mut cursors = guard_column(
-        with alloc = alloc.local() { CapVec::from_slice(counts.get(..count).unwrap_or(&[])) },
+        { let alloc = alloc.local(); CapVec::from_slice(counts.get(..count).unwrap_or(&[])) },
         alloc.local(),
     );
-    with alloc = alloc.local() { result.items.resize(total, init) };
+    { let alloc = alloc.local(); result.items.resize(total, init) };
     let items = &mut result.items;
     for (page, item) in make_iter() {
         let p = bep7::sat_usize(page);
@@ -1720,7 +1720,7 @@ fn split_weighted_ranges<'a, K: Copy>(
             Some(lo) => {
                 if cur_weight >= target && shards.len() + 1 < shard_count {
                     if let Some(hi) = cur_hi {
-                        with alloc = alloc.local() { shards.push((lo, hi)) };
+                        { let alloc = alloc.local(); shards.push((lo, hi)) };
                     }
                     cur_lo = Some(key);
                     cur_hi = Some(key);
@@ -1733,7 +1733,7 @@ fn split_weighted_ranges<'a, K: Copy>(
         }
     }
     if let (Some(lo), Some(hi)) = (cur_lo, cur_hi) {
-        with alloc = alloc.local() { shards.push((lo, hi)) };
+        { let alloc = alloc.local(); shards.push((lo, hi)) };
     }
     shards
 }
@@ -1792,7 +1792,7 @@ impl<'k, 'a> Collected<'k, 'a> {
     }
 
     fn append_extra(&mut self, from: &Self) {
-        with alloc = self.alloc.local() {
+        { let alloc = self.alloc.local();
             self.extra_names.extend_from_slice(&from.extra_names);
             self.extra_cells.extend_from_slice(&from.extra_cells);
         }
@@ -1801,7 +1801,7 @@ impl<'k, 'a> Collected<'k, 'a> {
 
 impl Drop for Collected<'_, '_> {
     fn drop(&mut self) {
-        with alloc = self.alloc.local() {
+        { let alloc = self.alloc.local();
             self.names.clear_and_free();
             self.cells.clear_and_free();
             self.extra_names.clear_and_free();
@@ -1881,22 +1881,22 @@ impl<'k, 'm> PartitionJob<'k, 'm> {
                     .saturating_add(answer.by_file.len())
                     .saturating_add(answer.owed_tasks.len());
                 let mut data = Collected::empty(alloc);
-                with alloc = alloc.local() { data.names.reserve_exact(est) };
+                { let alloc = alloc.local(); data.names.reserve_exact(est) };
                 merge_3_sorted(
                     answer.rows.keys(),
                     answer.by_file.keys(),
                     answer.owed_tasks.keys(),
-                    |n| with alloc = alloc.local() { data.names.push(n) },
+                    |n| { let alloc = alloc.local(); data.names.push(n) },
                 );
                 for plan in answer.owed_tasks.values() {
                     if !answer.by_file.contains_key(&plan.file) {
-                        with alloc = alloc.local() { data.extra_names.push(plan.file) };
+                        { let alloc = alloc.local(); data.extra_names.push(plan.file) };
                     }
                 }
                 for members in answer.by_file.values() {
                     for &m in members.iter() {
                         if !answer.rows.contains_key(&m) {
-                            with alloc = alloc.local() { data.extra_names.push(m) };
+                            { let alloc = alloc.local(); data.extra_names.push(m) };
                         }
                     }
                 }
@@ -1905,7 +1905,7 @@ impl<'k, 'm> PartitionJob<'k, 'm> {
             PartitionJobKind::CollectBaseCells => {
                 let est_cells = answer.cells.len().max(answer.readers.len()).saturating_add(answer.owed_cells.len());
                 let mut data = Collected::empty(alloc);
-                with alloc = alloc.local() {
+                { let alloc = alloc.local();
                     data.cells.reserve_exact(est_cells);
                     data.names.reserve_exact(answer.rows.len());
                 }
@@ -1915,10 +1915,10 @@ impl<'k, 'm> PartitionJob<'k, 'm> {
                     answer.owed_cells.keys(),
                     answer.readers.iter().map(|(id, _)| id),
                     |cid| {
-                        with alloc = alloc.local() { data.cells.push(cid) };
+                        { let alloc = alloc.local(); data.cells.push(cid) };
                         if last_owner != Some(&cid.of) {
                             last_owner = Some(&cid.of);
-                            with alloc = alloc.local() { data.names.push(&cid.of) };
+                            { let alloc = alloc.local(); data.names.push(&cid.of) };
                         }
                     },
                 );
@@ -1928,8 +1928,8 @@ impl<'k, 'm> PartitionJob<'k, 'm> {
                         && !answer.owed_cells.contains_key(&read)
                         && answer.readers.get(&read).is_none()
                     {
-                        with alloc = alloc.local() { data.extra_cells.push(read) };
-                        with alloc = alloc.local() { data.extra_names.push(read.of) };
+                        { let alloc = alloc.local(); data.extra_cells.push(read) };
+                        { let alloc = alloc.local(); data.extra_names.push(read.of) };
                     }
                 }
                 PartitionedSection::BaseCells(data)
@@ -1937,7 +1937,7 @@ impl<'k, 'm> PartitionJob<'k, 'm> {
             PartitionJobKind::ScanRowReads { range } => {
                 let mut data = Collected::empty(alloc);
                 let mut cell_cache = range.map(|_| {
-                    guard_column(with alloc = alloc.local() { CapVec::from_elem(None, CELL_CACHE_LEN) }, alloc.local())
+                    guard_column({ let alloc = alloc.local(); CapVec::from_elem(None, CELL_CACHE_LEN) }, alloc.local())
                 });
                 let mut last_file: Option<Name> = None;
                 let mut last_cell: Option<CellId> = None;
@@ -1946,7 +1946,7 @@ impl<'k, 'm> PartitionJob<'k, 'm> {
                     if last_file != Some(row.file) {
                         last_file = Some(row.file);
                         if !answer.by_file.contains_key(&row.file) {
-                            with alloc = alloc.local() { data.extra_names.push(row.file) };
+                            { let alloc = alloc.local(); data.extra_names.push(row.file) };
                         }
                     }
                     for &(cid, _) in row.reads.iter() {
@@ -1973,8 +1973,8 @@ impl<'k, 'm> PartitionJob<'k, 'm> {
                             last_cell = Some(cid);
                             continue;
                         }
-                        with alloc = alloc.local() { data.extra_cells.push(cid) };
-                        with alloc = alloc.local() { data.extra_names.push(cid.of) };
+                        { let alloc = alloc.local(); data.extra_cells.push(cid) };
+                        { let alloc = alloc.local(); data.extra_names.push(cid.of) };
                     }
                 };
                 match range {
@@ -1994,7 +1994,7 @@ impl<'k, 'm> PartitionJob<'k, 'm> {
             PartitionJobKind::ScanReaders { range } => {
                 let mut data = Collected::empty(alloc);
                 let mut name_cache = range.map(|_| {
-                    guard_column(with alloc = alloc.local() { CapVec::from_elem(None, NAME_CACHE_LEN) }, alloc.local())
+                    guard_column({ let alloc = alloc.local(); CapVec::from_elem(None, NAME_CACHE_LEN) }, alloc.local())
                 });
                 let mut last_name: Option<Name> = None;
                 let mut visit_readers = |readers: &[Name]| {
@@ -2016,7 +2016,7 @@ impl<'k, 'm> PartitionJob<'k, 'm> {
                             last_name = Some(r);
                             continue;
                         }
-                        with alloc = alloc.local() { data.extra_names.push(r) };
+                        { let alloc = alloc.local(); data.extra_names.push(r) };
                     }
                 };
                 match range {
@@ -2076,8 +2076,8 @@ fn verify_page_jobs(
         return Err(incomplete);
     }
     // Sparse page numbers and dense task chunk numbers are distinct namespaces.
-    let mut pages = guard_column(with alloc = alloc.local() { CapVec::from_elem(false, count) }, alloc.local());
-    let mut chunks = guard_column(with alloc = alloc.local() { CapVec::from_elem(false, chunk_count.unwrap_or(0)) }, alloc.local());
+    let mut pages = guard_column({ let alloc = alloc.local(); CapVec::from_elem(false, count) }, alloc.local());
+    let mut chunks = guard_column({ let alloc = alloc.local(); CapVec::from_elem(false, chunk_count.unwrap_or(0)) }, alloc.local());
     for job in jobs {
         let pending = match &job.kind {
             WholeJobKind::Page(p) => pages.get_mut(PagesError::wire_index(ROOT_PAGE, p.index)?),
@@ -2160,13 +2160,13 @@ fn intern_from_collected<'k, 'a>(
         extra_names.iter(),
         |&n| {
             if !old_had_tasks || tasks.table().id_of(n).is_none() {
-                with alloc = alloc.local() { names_to_intern.push(n) };
+                { let alloc = alloc.local(); names_to_intern.push(n) };
             }
         },
     );
     drop(names);
-    with alloc = cells.alloc.local() { cells.names.clear_and_free() };
-    with alloc = extras.alloc.local() { extras.extra_names.clear_and_free() };
+    { let alloc = cells.alloc.local(); cells.names.clear_and_free() };
+    { let alloc = extras.alloc.local(); extras.extra_names.clear_and_free() };
     tasks.intern_sorted_names(&names_to_intern)?;
     drop(names_to_intern);
 
@@ -2201,7 +2201,7 @@ fn intern_from_collected<'k, 'a>(
             if old_had_cells && tasks.table().cell_no_of_parts(of, cid.cell).is_some() {
                 return;
             }
-            with alloc = alloc.local() { cells_to_intern.push((of, cid.cell)) };
+            { let alloc = alloc.local(); cells_to_intern.push((of, cid.cell)) };
         },
     );
     if old_had_tasks {
@@ -2277,7 +2277,7 @@ fn estimate_whole_bits(
 // drops unconsumed jobs on early return and releases the backing allocation.
 fn job_buffer<J>(capacity: usize, alloc: SharedAlloc<'_>) -> LinearGuard<CapVec<J>, impl FnOnce(CapVec<J>)> {
     let local = alloc.local();
-    LinearGuard::new(with alloc = local { CapVec::with_capacity(capacity) }, move |v: CapVec<J>| v.drop_with(local))
+    LinearGuard::new({ let alloc = local; CapVec::with_capacity(capacity) }, move |v: CapVec<J>| v.drop_with(local))
 }
 
 /// Reorders weighted jobs so heaviest jobs are distributed evenly across binary-split subtrees
@@ -2292,20 +2292,20 @@ fn balance_weighted_jobs<J>(
     if n >= 16 {
         let mut ranked = job_buffer(n, alloc);
         while let Some((weight, job)) = weighted.pop() {
-            with alloc = alloc.local() { ranked.push((weight, weighted.len(), job)) };
+            { let alloc = alloc.local(); ranked.push((weight, weighted.len(), job)) };
         }
         // Pop heaviest first, with the lowest original index winning ties.
         ranked.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)));
         while let Some((_, _, job)) = ranked.pop() {
             let slot = bep7::sat_u64(weighted.len().reverse_bits());
-            with alloc = alloc.local() { weighted.push((slot, job)) };
+            { let alloc = alloc.local(); weighted.push((slot, job)) };
         }
         weighted.sort_unstable_by_key(|&(slot, _)| core::cmp::Reverse(slot));
     } else {
         weighted.reverse();
     }
     while let Some((_, job)) = weighted.pop() {
-        with alloc = alloc.local() { out.push(job) };
+        { let alloc = alloc.local(); out.push(job) };
     }
     out
 }
@@ -2438,17 +2438,17 @@ where
         (OWED_CELLS, !answer.owed_cells.is_empty(), bep7::sat_u64(answer.owed_cells.len()).saturating_mul(4)),
         (OWED_TASKS, !answer.owed_tasks.is_empty(), bep7::sat_u64(answer.owed_tasks.len()).saturating_mul(4)),
     ];
-    with alloc = alloc.local() { weighted_parts.push((
+    { let alloc = alloc.local(); weighted_parts.push((
         cells_w.saturating_add(readers_w).saturating_mul(12),
         PartitionJob { kept, kind: PartitionJobKind::CollectBaseCells },
     )) };
-    with alloc = alloc.local() { weighted_parts.push((
+    { let alloc = alloc.local(); weighted_parts.push((
         rows_w.saturating_mul(6),
         PartitionJob { kept, kind: PartitionJobKind::CollectBaseNames },
     )) };
     for (section, non_empty, w) in candidates {
         if non_empty {
-            with alloc = alloc.local() { weighted_parts.push((
+            { let alloc = alloc.local(); weighted_parts.push((
                 w.max(1),
                 PartitionJob { kept, kind: PartitionJobKind::Section { section, bits, count } },
             )) };
@@ -2457,7 +2457,7 @@ where
     if !answer.readers.is_empty() {
         let edges = answer.readers.edges();
         if edges < SCAN_PAR_MIN {
-            with alloc = alloc.local() { weighted_parts.push((
+            { let alloc = alloc.local(); weighted_parts.push((
                 bep7::sat_u64(edges).max(1),
                 PartitionJob { kept, kind: PartitionJobKind::ScanReaders { range: None } },
             )) };
@@ -2472,7 +2472,7 @@ where
                 alloc,
             );
             for &(lo, hi) in ranges.iter() {
-                with alloc = alloc.local() { weighted_parts.push((
+                { let alloc = alloc.local(); weighted_parts.push((
                     per_shard_w,
                     PartitionJob { kept, kind: PartitionJobKind::ScanReaders { range: Some((lo, hi)) } },
                 )) };
@@ -2481,7 +2481,7 @@ where
     }
     if !answer.rows.is_empty() {
         if total_row_reads < SCAN_PAR_MIN {
-            with alloc = alloc.local() { weighted_parts.push((
+            { let alloc = alloc.local(); weighted_parts.push((
                 bep7::sat_u64(total_row_reads).max(1),
                 PartitionJob { kept, kind: PartitionJobKind::ScanRowReads { range: None } },
             )) };
@@ -2496,7 +2496,7 @@ where
                 alloc,
             );
             for &(lo, hi) in ranges.iter() {
-                with alloc = alloc.local() { weighted_parts.push((
+                { let alloc = alloc.local(); weighted_parts.push((
                     per_shard_w,
                     PartitionJob { kept, kind: PartitionJobKind::ScanRowReads { range: Some((lo, hi)) } },
                 )) };
@@ -2724,7 +2724,7 @@ where
     ];
     for (section, non_empty) in candidates {
         if non_empty {
-            with alloc = alloc.local() { part_jobs.push(PartitionJob { kept, kind: PartitionJobKind::Section { section, bits, count } }) };
+            { let alloc = alloc.local(); part_jobs.push(PartitionJob { kept, kind: PartitionJobKind::Section { section, bits, count } }) };
         }
     }
     let mut built_parts = run_parts(&part_jobs);
@@ -2796,7 +2796,7 @@ where
 
     let mut row_blooms_by_reader = guarded_column(answer.reader_blooms.len(), alloc.local());
     for (&(cid, reader), &bloom) in answer.reader_blooms.iter() {
-        with alloc = alloc.local() { row_blooms_by_reader.push((reader, cid, bloom)) };
+        { let alloc = alloc.local(); row_blooms_by_reader.push((reader, cid, bloom)) };
     }
     row_blooms_by_reader.sort_unstable_by_key(|&(reader, cid, _)| (reader, cid));
 
@@ -2821,7 +2821,7 @@ where
                 chunk.count().saturating_mul(33).saturating_add(chunk.cell_count().saturating_mul(20)),
             )
             .max(1);
-            with alloc = alloc.local() { weighted_jobs.push((
+            { let alloc = alloc.local(); weighted_jobs.push((
                 weight,
                 WholePageJob {
                     batch,
@@ -2867,7 +2867,7 @@ where
                 .saturating_add(files.len().saturating_mul(64)),
         )
         .max(1);
-        with alloc = alloc.local() { weighted_jobs.push((
+        { let alloc = alloc.local(); weighted_jobs.push((
             weight,
             WholePageJob {
                 batch,
@@ -2902,9 +2902,9 @@ where
     let mut built_chunks = job_buffer(chunk_jobs_count, alloc);
     for one in built_all {
         match one.kind {
-            WholeBuiltKind::Page(p) => with alloc = alloc.local() { built.push(p?) },
+            WholeBuiltKind::Page(p) => { let alloc = alloc.local(); built.push(p?) },
             WholeBuiltKind::TaskChunk { chunk_idx, key, bytes, changed } => {
-                with alloc = alloc.local() { built_chunks.push((chunk_idx, key, bytes, changed)) };
+                { let alloc = alloc.local(); built_chunks.push((chunk_idx, key, bytes, changed)) };
             }
         }
     }
@@ -2923,7 +2923,7 @@ where
         while let Some((_, key, bytes, changed)) = built_chunks.pop() {
             task_chunks.push(key);
             if changed {
-                with alloc = alloc.local() { chunk_puts.push((key, bytes)) };
+                { let alloc = alloc.local(); chunk_puts.push((key, bytes)) };
             }
         }
     }
@@ -2964,9 +2964,9 @@ where
                 Some((shard_key, _)) => old_shard_key == shard_key,
                 None => old_shard_key == Key::default(),
             };
-            with alloc = alloc.local() { shard_unchanged.push(unchanged) };
+            { let alloc = alloc.local(); shard_unchanged.push(unchanged) };
             if unchanged || old_shard_key == Key::default() {
-                with alloc = alloc.local() { old_shards.push(None) };
+                { let alloc = alloc.local(); old_shards.push(None) };
             } else {
                 // Serial callers need no old shard. A supplied record, however,
                 // must authenticate before it can inform the delta proof.
@@ -2974,11 +2974,11 @@ where
                     Some(record) => {
                         let sealed = requested(Some(record), old_shard_key, ROOT_PAGE)?;
                         let shard = decode_radix_shard(sealed, shard_u32, bits, alloc)?;
-                        with alloc = alloc.local() { old_shards.push(Some(shard)) };
+                        { let alloc = alloc.local(); old_shards.push(Some(shard)) };
                     }
                     None => {
                         all_old_shards_known = false;
-                        with alloc = alloc.local() { old_shards.push(None) };
+                        { let alloc = alloc.local(); old_shards.push(None) };
                     }
                 }
             }
@@ -3522,7 +3522,7 @@ fn restore_pages<'a, 'g>(
     for ((&file, names), (&expected, &digest)) in answer.by_file.iter().zip(root.files.iter()) {
         flat.clear();
         let page = content_page_of(file, root.bits);
-        let actual = with alloc = alloc.local() { append_file_plan(answer, file, names, page, &mut flat)? };
+        let actual = { let alloc = alloc.local(); append_file_plan(answer, file, names, page, &mut flat)? };
         if file != expected || actual != digest {
             return Err(directory);
         }
@@ -3647,7 +3647,7 @@ mod codex_regression_tests {
             assert!(read(&bytes[..end]).is_err());
         }
         let mut bad = guarded_column(bytes.len() + 1, alloc.local());
-        with alloc = alloc.local() {
+        { let alloc = alloc.local();
             bad.extend_from_slice(bytes);
             bad.push(0);
         }
@@ -3661,7 +3661,7 @@ mod codex_regression_tests {
         bad[ROOT_HEAD + 4..ROOT_HEAD + 4 + ID].fill(0);
         assert!(matches!(read(&bad), Err(PagesError::Total { field: "task chunk key", .. })));
         bad.truncate(ROOT_HEAD);
-        with alloc = alloc.local() {
+        { let alloc = alloc.local();
             bad.extend_from_slice(&0u32.to_le_bytes());
             bad.extend_from_slice(&bytes[ROOT_HEAD + 4 + ID..]);
         }
@@ -3679,7 +3679,7 @@ mod codex_regression_tests {
     fn decode_root_rejects_unbounded_live_pages() {
         let alloc = blaze_own::testing::heap().shared();
         let local = alloc.local();
-        let make_flat = |bits: u8, live_pages: u32| with alloc = local {
+        let make_flat = |bits: u8, live_pages: u32| { let alloc = local;
             let mut flat = guarded_column(0, local);
             flat.extend_from_slice(ROOT_MAGIC);
             flat.extend_from_slice(&0u64.to_le_bytes()); // serial
@@ -4523,7 +4523,7 @@ mod codex_regression_tests {
                 defines.push((cell, out));
                 kept.answer.cells.insert(cid, (out, Gen(9)));
                 if c < 2 {
-                    with alloc = alloc.local() { hot_cells.push((cid, out)) };
+                    { let alloc = alloc.local(); hot_cells.push((cid, out)) };
                 }
             }
             kept.answer.by_file.entry(file).or_insert_with(|| Vec::new_in(alloc)).push(name);
@@ -4764,7 +4764,7 @@ mod codex_regression_tests {
         for i in 0..32u32 {
             let file = Name::new(Kind::FileItems, ContentId::of("nonmono file", &(i % 4).to_le_bytes()));
             let name = Name::new(Kind::BodyCheck, ContentId::of("nonmono task", &i.to_le_bytes()));
-            with alloc = alloc.local() { task_names.push(name) };
+            { let alloc = alloc.local(); task_names.push(name) };
             let src = ContentId::of("nonmono src", &i.to_le_bytes());
             let out = ContentId::of("nonmono out", &i.to_le_bytes());
             let cell = Cell(digest_prefix16(&ContentId::of("nonmono cell", &i.to_le_bytes())));
@@ -4957,13 +4957,13 @@ mod codex_regression_tests {
                 reader_pairs.push((hub_cid, name));
                 // Even readers watch bit 1, odd readers watch bit 2.
                 let bit = if i % 2 == 0 {
-                    with alloc = alloc.local() { expected_even_readers.push(name) };
+                    { let alloc = alloc.local(); expected_even_readers.push(name) };
                     1u128 << 1
                 } else {
                     1u128 << 2
                 };
                 kept.answer.reader_blooms.insert((hub_cid, name), crate::overlay::ModBloom(bit));
-                with alloc = alloc.local() { bloom_reader_names.push(name) };
+                { let alloc = alloc.local(); bloom_reader_names.push(name) };
             }
             kept.answer.cells.insert(cid, (out, Gen(7)));
             kept.answer.by_file.entry(file).or_insert_with(|| Vec::new_in(alloc)).push(name);
@@ -4987,7 +4987,7 @@ mod codex_regression_tests {
             );
             kept.records.insert(name, Key(out));
             if i % stride == 1 && queried_rows.len() < QUERIED {
-                with alloc = alloc.local() { queried_rows.push((name, cid, out)) };
+                { let alloc = alloc.local(); queried_rows.push((name, cid, out)) };
             }
         }
         assert_eq!(queried_rows.len(), QUERIED);
@@ -5123,7 +5123,7 @@ mod codex_regression_tests {
 
         let mut shard_locks = job_buffer(root.page_shards.len(), alloc);
         let mut page_locks = job_buffer(root.page_count(), alloc);
-        with alloc = alloc.local() {
+        { let alloc = alloc.local();
             shard_locks.extend_from_iter((0..root.page_shards.len()).map(|_| OnceLock::new()));
             page_locks.extend_from_iter((0..root.page_count()).map(|_| OnceLock::new()));
         }
@@ -5192,7 +5192,7 @@ mod codex_regression_tests {
         // 3. Batch `wake_with_mask_from_readers` over 32 readers opens the `READERS` page ONCE.
         let readers_before = counting.readers_asks.load(Ordering::Relaxed);
         let mut woken = guard_column(CapVec::new(), alloc.local());
-        with alloc = alloc.local() {
+        { let alloc = alloc.local();
             overlay.wake_with_mask_from_readers(
                 crate::CellDelta::masked(hub_cid, 1u128 << 1),
                 bloom_reader_names.as_slice(),

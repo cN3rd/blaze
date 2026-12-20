@@ -185,7 +185,7 @@ impl<'a> Fetch<'a> {
         let mut queue = LinearGuard::new(cap::VecDeque::new(), |v| v.drop_with(alloc));
         for it in wanted {
             if seen.try_insert(it.digest()).map_err(|err| err.why)? {
-                with alloc = alloc { queue.try_push_back(it).map_err(|err| err.why)?; }
+                { queue.try_push_back(it).map_err(|err| err.why)?; }
             }
         }
         Ok(Fetch { namespace, toolchain, alloc, wanted: LinearGuard::dismiss(queue), arriving: BTreeMap::new_in(alloc), pending: Pending::new(alloc), ready: cap::VecDeque::new(), handed: 0 })
@@ -219,7 +219,7 @@ impl<'a> Fetch<'a> {
         if arriving.bytes.is_some() && arriving.statement.is_some() {
             let (want, arriving) = self.arriving.remove(&digest).ok_or(Failure::Misused(Misuse::SegmentNotAsked { object }))?;
             let (bytes, statement) = arriving.bytes.zip(arriving.statement).ok_or(Failure::Misused(Misuse::SegmentNotAsked { object }))?;
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 self.ready.try_push_back(Fetched { namespace: self.namespace, segment: want, bytes, statement }).map_err(|err| err.why)?;
             }
         }
@@ -234,7 +234,7 @@ impl<'a> Fetch<'a> {
             let Some(want) = self.wanted.pop_front() else { break };
             bytes += want.size();
             if bytes > segment::SegmentLen::MOST {
-                with alloc = self.alloc { self.wanted.try_push_front(want).map_err(|err| err.why)?; }
+                { let alloc = self.alloc; self.wanted.try_push_front(want).map_err(|err| err.why)?; }
                 break;
             }
             let (object, st_object) = self.names(&want.digest())?;
@@ -469,7 +469,7 @@ impl<'b, 'a> Remote<'b, 'a> {
             Some(self.reconcile_bundle(&bundle, &bytes, known, &mut missing)?)
         } else {
             if known.is_some() {
-                with alloc = alloc { missing.try_extend_from_slice(&bundle.segments)?; }
+                { missing.try_extend_from_slice(&bundle.segments)?; }
             }
             None
         };
@@ -489,7 +489,7 @@ impl<'b, 'a> Remote<'b, 'a> {
             &mut fetch,
             &mut *self.bucket,
             &mut |fetched| {
-                with alloc = alloc { held.try_push_back(fetched).map_err(|err| err.why)?; }
+                { held.try_push_back(fetched).map_err(|err| err.why)?; }
                 Ok(())
             },
             alloc,
@@ -552,7 +552,7 @@ impl<'b, 'a> Remote<'b, 'a> {
             }
         }
         let mut keys = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        with alloc = alloc { keys.try_extend_from_iter(local.iter().copied())?; }
+        { keys.try_extend_from_iter(local.iter().copied())?; }
         let mut receiver = Reconciler::new(&keys, alloc).map_err(invalid)?;
         let (mut offset, mut at) = (0, 0);
         while at < symbol_limit(bundle.segments.len()) && !receiver.is_complete() {
@@ -587,7 +587,7 @@ impl<'b, 'a> Remote<'b, 'a> {
         if local != remote {
             return Err(mismatch().into());
         }
-        with alloc = alloc {
+        {
             wanted.try_extend_from_iter(bundle.segments.iter().filter(|it| remote_only.contains(&it.digest().0.0)).copied())?;
         }
         Ok(diff.metrics)
@@ -719,7 +719,7 @@ impl Source for Remote<'_, '_> {
         found.fill(None);
         let alloc = self.alloc;
         let mut requested = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        with alloc = alloc {
+        {
             requested.try_extend_from_iter(keys.iter().map(|it| it.key.0)).map_err(|why| store_error(&Failure::Allocation(why)))?;
         }
         let answer = self.find_entries(namespace, &requested).map_err(|it| store_error(&it))?;

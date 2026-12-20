@@ -151,7 +151,7 @@ impl Report {
         let rest = core::iter::from_fn(move || {
             let (report, mut causes) = current.take()?;
             if let Some(cause) = causes.next() {
-                with alloc = alloc {
+                {
                     parents.push((report, causes));
                 }
                 current = Some((cause, cause.causes.iter()));

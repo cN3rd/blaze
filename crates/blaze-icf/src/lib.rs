@@ -174,7 +174,7 @@ mod datum_tests {
     #[test]
     fn rejects_invalid_alignment_permutations_and_search_order() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let first = Item { id: 1, byte: 0, align: 1 };
             let second = Item { id: 2, ..first };
             let none: &[Symbol] = &[];
@@ -197,7 +197,7 @@ mod datum_tests {
     #[test]
     fn digest_collision_respects_exact_bytes_pins_and_target_rank() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let first = Item { id: 1, byte: 0, align: 4 };
             let items = [
                 Item { id: 4, align: 1 << 31, ..first },
@@ -394,7 +394,7 @@ fn equal_code_requires_matching_frame_pads_traps_and_position_slots() {
     use blaze_tier::record::{Emitted, encoded, read, seal};
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let make = |frame, kind, site, action: Action| {
             let mut record = Emitted::new_in(alloc);
             record.frame = frame;
@@ -438,7 +438,7 @@ fn record_admission_bounds_branch_fields_before_folding() {
     use blaze_tier::record::{Emitted, FormError, Reloc, seal};
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let kind = RelocKind::Branch26;
         let admit = |at| {
             let mut record = Emitted::new_in(alloc);
@@ -1353,7 +1353,7 @@ fn reversed_hash_jobs_choose_the_first_exact_match_even_on_collision() {
 #[test]
 fn equal_sized_splits_queue_one_child_per_new_class() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut classes = LinearGuard::new(CapVec::<ClassSpan>::with_capacity(3), move |v| v.drop_with(alloc));
         classes.push(ClassSpan { start: 0, len: 3 });
         let mut worklist = LinearGuard::new(CapVec::<u32>::with_capacity(3), move |v| v.drop_with(alloc));
@@ -1535,7 +1535,7 @@ fn copied_hash_cannot_replace_a_missing_position() {
 #[test]
 fn colliding_site_hashes_still_group_by_exact_positions() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut touches = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
         let mut signatures = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
         let mut scratch = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));

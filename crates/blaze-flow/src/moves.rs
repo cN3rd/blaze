@@ -1198,7 +1198,7 @@ pub(crate) fn inits_with_sparse<A: Allocator + Copy>(
     let erased = Erased::new(alloc);
     let cap = erased.handle();
     let mut block_rpo = LinearGuard::new(
-        with alloc = cap { Soa::from_elem((0u32, u32::MAX, 0u8), nb) },
+        { let alloc = cap; Soa::from_elem((0u32, u32::MAX, 0u8), nb) },
         move |s| s.drop_with(cap),
     );
     let (rpo_buf, rank, seen) = block_rpo.columns_mut();
@@ -1395,7 +1395,7 @@ pub(crate) fn inits_with_sparse<A: Allocator + Copy>(
         drop(touched);
         let w = alt.words();
         let mut cur = LinearGuard::new(
-            with alloc = cap { Soa::from_elem((0u64, 0u64), w) },
+            { let alloc = cap; Soa::from_elem((0u64, 0u64), w) },
             move |s| s.drop_with(cap),
         );
         let (cur_alt, cur_killed) = cur.columns_mut();

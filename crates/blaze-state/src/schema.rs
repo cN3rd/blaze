@@ -126,7 +126,7 @@ pub struct NestedType<A: Allocator> {
 impl<A: Allocator> NestedType<A> {
     pub fn new(ty: TypeDesc<A>, alloc: A) -> Result<Self, StateError> {
         let erased = Erased::new(&alloc);
-        let child = with alloc = erased.handle() { CapBox::try_new(ty) }
+        let child = { let alloc = erased.handle(); CapBox::try_new(ty) }
             .map_err(|r| StateError::Alloc(r.why))?;
         Ok(Self { child: Some(child), alloc })
     }
@@ -214,7 +214,7 @@ impl<A: Allocator + Clone> TypeDesc<A> {
         let storage = erased.handle();
         let mut out = scratch(storage);
         for field in fields {
-            with alloc = storage { out.push(field.clone_with_type(Self::Prim(PrimTy::Bool))) };
+            { let alloc = storage; out.push(field.clone_with_type(Self::Prim(PrimTy::Bool))) };
         }
         LinearGuard::dismiss(out)
     }
@@ -223,7 +223,7 @@ impl<A: Allocator + Clone> TypeDesc<A> {
         let alloc = s.alloc.clone();
         let erased = Erased::new(&alloc);
         let storage = erased.handle();
-        let name = with alloc = storage { CapString::from_str(s.name.as_str()) };
+        let name = { let alloc = storage; CapString::from_str(s.name.as_str()) };
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
         let fields = Self::clone_fields(s.fields.as_slice(), &alloc);
         SchemaDesc { name: LinearGuard::dismiss(name), version: s.version, fields, hash: s.hash, alloc }
@@ -235,7 +235,7 @@ impl<A: Allocator + Clone> TypeDesc<A> {
             let owner = b.alloc.clone();
             let erased = Erased::new(&owner);
             let child = match &b.child {
-                Some(_) => Some(with alloc = erased.handle() { CapBox::new(Self::Prim(PrimTy::Bool)) }),
+                Some(_) => Some({ let alloc = erased.handle(); CapBox::new(Self::Prim(PrimTy::Bool)) }),
                 None => None,
             };
             NestedType { child, alloc: owner }
@@ -281,9 +281,9 @@ impl<A: Allocator + Clone> TypeDesc<A> {
                     let variant_owner = v.alloc.clone();
                     let fields = Self::clone_fields(v.fields.as_slice(), &variant_owner);
                     let variant = v.clone_with_fields(fields, variant_owner);
-                    with alloc = storage { variants.push(variant) };
+                    { let alloc = storage; variants.push(variant) };
                 }
-                let name = with alloc = storage { CapString::from_str(e.name.as_str()) };
+                let name = { let alloc = storage; CapString::from_str(e.name.as_str()) };
                 *dst = Self::Enum(EnumDesc {
                     name,
                     variants: LinearGuard::dismiss(variants),
@@ -301,7 +301,7 @@ impl<A: Allocator + Clone> TypeDesc<A> {
                 let storage = erased.handle();
                 let mut copied = scratch(storage);
                 for c in components.as_slice() {
-                    with alloc = storage { copied.push(Self::clone_schema(c)) };
+                    { let alloc = storage; copied.push(Self::clone_schema(c)) };
                 }
                 let entries = LinearGuard::dismiss(copied);
                 *dst = Self::EcsWorld { components: ComponentSchemas { entries, alloc: owner } };
@@ -337,7 +337,7 @@ impl<A: Allocator + Clone> Clone for TypeDesc<A> {
         let mut out = Self::Prim(PrimTy::Bool);
         let erased = Erased::new(alloc);
         let storage = erased.handle();
-        with alloc = storage {
+        { let alloc = storage;
             let mut slots = scratch(storage);
             slots.push((self, &mut out));
             while let Some((src, dst)) = slots.pop() {
@@ -392,7 +392,7 @@ impl<A: Allocator> TypeDesc<A> {
         };
         let erased = Erased::new(alloc);
         let storage = erased.handle();
-        with alloc = storage {
+        { let alloc = storage;
             let mut pairs = scratch(storage);
             pairs.push((self, other, 0usize));
             while let Some((left, right, depth)) = pairs.pop() {
@@ -507,10 +507,10 @@ impl<A: Allocator> FieldDesc<A> {
         }
         let erased = Erased::new(&alloc);
         let storage = erased.handle();
-        let name = with alloc = storage { CapString::try_from_str(name) }?;
+        let name = { let alloc = storage; CapString::try_from_str(name) }?;
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
         let renamed_from = match renamed_from {
-            Some(old) => Some(with alloc = storage { CapString::try_from_str(old) }?),
+            Some(old) => Some({ let alloc = storage; CapString::try_from_str(old) }?),
             None => None,
         };
         Ok(Self { id, name: LinearGuard::dismiss(name), ty, default, renamed_from, alloc })
@@ -540,10 +540,10 @@ impl<A: Allocator + Clone> FieldDesc<A> {
         let owner = self.alloc.clone();
         let erased = Erased::new(&owner);
         let storage = erased.handle();
-        let name = with alloc = storage { CapString::from_str(self.name.as_str()) };
+        let name = { let alloc = storage; CapString::from_str(self.name.as_str()) };
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
         let renamed_from = match self.renamed_from() {
-            Some(old) => Some(with alloc = storage { CapString::from_str(old) }),
+            Some(old) => Some({ let alloc = storage; CapString::from_str(old) }),
             None => None,
         };
         Self { id: self.id, name: LinearGuard::dismiss(name), ty, default, renamed_from, alloc: owner }
@@ -610,7 +610,7 @@ impl<A: Allocator> EnumVariantDesc<A> {
         };
         let erased = Erased::new(&result.alloc);
         let storage = erased.handle();
-        with alloc = storage { result.name.try_push_str(name) }?;
+        ({ let alloc = storage; result.name.try_push_str(name) })?;
         for item in fields {
             push_scratch(storage, &mut result.fields, item)?;
         }
@@ -631,7 +631,7 @@ impl<A: Allocator + Clone> EnumVariantDesc<A> {
         let erased = Erased::new(&owner);
         let storage = erased.handle();
         let fields = LinearGuard::new(fields, move |v| v.drop_with(storage));
-        let name = with alloc = storage { CapString::from_str(self.name.as_str()) };
+        let name = { let alloc = storage; CapString::from_str(self.name.as_str()) };
         Self { name, discriminant: self.discriminant, fields: LinearGuard::dismiss(fields), alloc: owner }
     }
 }
@@ -640,7 +640,7 @@ impl<A: Allocator + Clone> Clone for EnumVariantDesc<A> {
     fn clone(&self) -> Self {
         let owner = self.alloc.clone();
         let erased = Erased::new(&owner);
-        let fields = with alloc = erased.handle() { self.fields.clone_in() };
+        let fields = { let alloc = erased.handle(); self.fields.clone_in() };
         self.clone_with_fields(fields, owner)
     }
 }
@@ -692,7 +692,7 @@ impl<A: Allocator> EnumDesc<A> {
         };
         let erased = Erased::new(&result.alloc);
         let storage = erased.handle();
-        with alloc = storage { result.name.try_push_str(name) }?;
+        ({ let alloc = storage; result.name.try_push_str(name) })?;
         for item in variants {
             push_scratch(storage, &mut result.variants, item)?;
         }
@@ -713,9 +713,9 @@ impl<A: Allocator + Clone> Clone for EnumDesc<A> {
         let owner = self.alloc.clone();
         let erased = Erased::new(&owner);
         let storage = erased.handle();
-        let name = with alloc = storage { CapString::from_str(self.name.as_str()) };
+        let name = { let alloc = storage; CapString::from_str(self.name.as_str()) };
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
-        let variants = with alloc = storage { self.variants.clone_in() };
+        let variants = { let alloc = storage; self.variants.clone_in() };
         Self { name: LinearGuard::dismiss(name), variants, alloc: owner }
     }
 }
@@ -771,9 +771,9 @@ impl<A: Allocator + Clone> Clone for SchemaDesc<A> {
         let owner = self.alloc.clone();
         let erased = Erased::new(&owner);
         let storage = erased.handle();
-        let name = with alloc = storage { CapString::from_str(self.name.as_str()) };
+        let name = { let alloc = storage; CapString::from_str(self.name.as_str()) };
         let name = LinearGuard::new(name, move |s| s.drop_with(storage));
-        let fields = with alloc = storage { self.fields.clone_in() };
+        let fields = { let alloc = storage; self.fields.clone_in() };
         Self { name: LinearGuard::dismiss(name), version: self.version, hash: self.hash, fields, alloc: owner }
     }
 }
@@ -887,7 +887,7 @@ impl<A: Allocator + Copy> SchemaDesc<A> {
             push_scratch(storage, &mut out, field)?;
         }
         let hash = compute_struct_schema_hash(name, version, out.as_slice(), alloc)?;
-        let name = with alloc = storage { CapString::try_from_str(name) }?;
+        let name = { let alloc = storage; CapString::try_from_str(name) }?;
         Ok(Self { name, version, fields: LinearGuard::dismiss(out), hash, alloc })
     }
 
@@ -941,7 +941,7 @@ impl<A: Allocator + Copy> SchemaDesc<A> {
         let erased = Erased::new(alloc);
         let storage = erased.handle();
         let mut out = scratch(storage);
-        with alloc = storage { out.try_reserve_exact(fields.len().min(64)) }?;
+        ({ let alloc = storage; out.try_reserve_exact(fields.len().min(64)) })?;
         for rf in fields {
             tick_walk(&mut steps)?;
             compute_type_hash(&rf.ty, &mut steps, alloc)?;
@@ -956,7 +956,7 @@ impl<A: Allocator + Copy> SchemaDesc<A> {
             push_scratch(storage, &mut out, field)?;
         }
         let hash = compute_struct_schema_hash(name, version, out.as_slice(), alloc)?;
-        let name = with alloc = storage { CapString::try_from_str(name) }?;
+        let name = { let alloc = storage; CapString::try_from_str(name) }?;
         Ok(Self { name, version, fields: LinearGuard::dismiss(out), hash, alloc })
     }
 }
@@ -1023,7 +1023,7 @@ fn validate_scope<'a, A: Allocator, K: Copy + Ord>(
     let erased = Erased::new(alloc);
     let storage = erased.handle();
     let mut keys = scratch(storage);
-    with alloc = storage { keys.try_reserve_exact(entries.len().min(64)) }?;
+    ({ let alloc = storage; keys.try_reserve_exact(entries.len().min(64)) })?;
     for (name, id) in entries {
         if name.is_empty() || name.contains('.') || matches!(name, "*" | "?") || name.ends_with("[*]") {
             return Err(StateError::migration_failed(name, "ambiguous schema path segment"));

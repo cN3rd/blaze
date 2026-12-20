@@ -136,8 +136,8 @@ fn canonical_prelude() -> Result<(), crate::fmt::FmtError> {
         Err(error) => panic!("simulation context failed: {error:?}"),
     };
     let Some(out) = io.out() else { panic!("simulation requires output") };
-    with out = &out {
-        with cx = &cx {
+    { let out = &out;
+        { let cx = &cx;
             assert_eq!(print("a", ()), Ok(()));
             assert_eq!(println("b", ()), Ok(()));
         }
@@ -147,7 +147,7 @@ fn canonical_prelude() -> Result<(), crate::fmt::FmtError> {
     let scratch = blaze_own::Inline::<256>::new();
     let erased = crate::cap::Erased::new(&scratch);
     let handle: Alloc<'_> = erased.provide();
-    with alloc = handle {
+    { let alloc = handle;
         const SPEC: FmtSpec<1> = FmtSpec::new("{}");
         assert_eq!(<(u8,)>::ARITY, 1);
         let mut text: String = format(SPEC, (7u8,))?;

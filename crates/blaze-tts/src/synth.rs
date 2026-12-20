@@ -854,7 +854,7 @@ impl AudioTrack {
 impl<'a> DropWith<Alloc<'a>> for AudioTrack {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        with alloc = alloc { self.free() }
+        { self.free() }
     }
 }
 

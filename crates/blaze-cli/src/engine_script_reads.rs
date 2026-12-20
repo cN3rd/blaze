@@ -655,7 +655,7 @@ fn listing(cx: &Cx, root: &Dir<ReadWrite>, path: &str, frame: &Frame) -> Result<
         },
     };
     let erased = blaze_own::Erased::new(frame);
-    let mut entries = with alloc = erased.handle() { Scratch::with_capacity(listed.len()) };
+    let mut entries = { let alloc = erased.handle(); Scratch::with_capacity(listed.len()) };
     let mut joined = blaze_own::String::new_in(frame);
     for i in 0..listed.len() {
         let name = listed.name(i);
@@ -674,7 +674,7 @@ fn listing(cx: &Cx, root: &Dir<ReadWrite>, path: &str, frame: &Frame) -> Result<
                 root.stat(cx, &Path::new(joined.as_str())?)?.map_or(false, |meta| meta.dir)
             }
         };
-        with alloc = erased.handle() { entries.push((name, is_dir)); }
+        { let alloc = erased.handle(); entries.push((name, is_dir)); }
     }
     Ok(script_sandbox::listing_answer(entries.iter().map(|(name, is_dir)| (name.as_bytes(), *is_dir))))
 }
@@ -1046,7 +1046,7 @@ fn read_coverage<'t, D: Driver, S: Sharing>(cx: &Cx, store: &mut CommandStore<'_
         return Ok(Err(malformed));
     }
     let place = git::Gen { journal, at };
-    let mut kept: Scratch<'t, (ContentId, git::StatusAnswer<'t>)> = with alloc = scratch { Scratch::with_capacity(count) };
+    let mut kept: Scratch<'t, (ContentId, git::StatusAnswer<'t>)> = { let alloc = scratch; Scratch::with_capacity(count) };
     for entry in bytes[COVERAGE_HEADER..].chunks_exact(COVERAGE_ENTRY) {
         let (Ok(question), Ok(digest), Ok(tree)) = (entry[..32].try_into(), entry[32..64].try_into(), entry[64..84].try_into()) else {
             return Ok(Err(malformed));
@@ -1061,14 +1061,14 @@ fn read_coverage<'t, D: Driver, S: Sharing>(cx: &Cx, store: &mut CommandStore<'_
         let Some(held) = store.get(cx, record)? else { return Ok(Err(NoCoverage::Missing { key: record })) };
         let Some(text) = status_text(held.bytes, digest) else { return Ok(Err(NoCoverage::AnswerDiffers { key: record })) };
         let answer = git::StatusAnswer {
-            text: with alloc = scratch { GuardedString::from_str(text) },
+            text: { let alloc = scratch; GuardedString::from_str(text) },
             untracked: flags & UNTRACKED != 0,
             all: flags & ALL != 0,
             text_auto: flags & TEXT_AUTO != 0,
             tree,
             place,
         };
-        with alloc = scratch { kept.push((question, answer)); }
+        { let alloc = scratch; kept.push((question, answer)); }
     }
     Ok(Ok(kept))
 }
@@ -1122,7 +1122,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         self.journal = journal.checkout_place().map(|now| {
             let mut ignored = None;
             let covered = journal.checkout_changes(frame).filter(|changes| changes.now == now).map(|changes| {
-                let changed = with alloc = scratch {
+                let changed = { let alloc = scratch;
                     let mut changed = guard(ChangedPaths { paths: Vec::with_capacity(changes.changed.len()) }, scratch);
                     for path in changes.changed.iter() {
                         changed.0.paths.push(String::from_str(path));
@@ -1157,7 +1157,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
     pub(crate) fn keep<D: Driver, S: Sharing>(&mut self, cx: &Cx, store: &mut CommandStore<'_, '_, D, S>, answer_root: &str, rows: &Rows<'_>, frame: &Frame) -> Result<(), CliError> {
         let erased = blaze_own::Erased::new(frame);
         let alloc = erased.handle();
-        let mut asked = with alloc = alloc { Scratch::new() };
+        let mut asked = { Scratch::new() };
         for leaf in rows.of(LeafKind::ScriptGit) {
             let path = rows.path(leaf);
             // A discovery row (no newline) asks no status.
@@ -1177,7 +1177,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             }
             let work = script_sandbox::status_scope(&self.tree, folder, self.scratch);
             let key = self.status(work, untracked, all)?;
-            with alloc = alloc { asked.push(key); }
+            { asked.push(key); }
         }
         asked.sort_unstable();
         asked.dedup();
@@ -1186,11 +1186,11 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             return Ok(());
         };
         let now = journal.now;
-        let mut placed = with alloc = alloc { Scratch::new() };
+        let mut placed = { Scratch::new() };
         for key in asked.iter() {
             if let Some((digest, StatusCell::Placed(answer))) = self.status.get(key) {
                 if answer.place == now {
-                    with alloc = alloc { placed.push((*key, *digest, answer)); }
+                    { placed.push((*key, *digest, answer)); }
                 }
             }
         }
@@ -1203,7 +1203,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             self.counts.kept = Err(NotKept::TooMany { questions: u32::try_from(placed.len()).unwrap_or(u32::MAX) });
             return Ok(());
         }
-        let (mut coverage, mut keys) = with alloc = alloc {
+        let (mut coverage, mut keys) = {
             let mut coverage = Scratch::with_capacity(COVERAGE_HEADER + placed.len() * COVERAGE_ENTRY);
             coverage.extend_from_slice(COVERAGE_MAGIC);
             coverage.extend_from_slice(&now.journal);
@@ -1211,22 +1211,22 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             coverage.extend_from_slice(&u32::try_from(placed.len()).unwrap_or(u32::MAX).to_le_bytes());
             (coverage, Scratch::with_capacity(placed.len()))
         };
-        let mut bytes = with alloc = self.scratch { Scratch::new() };
+        let mut bytes = { let alloc = self.scratch; Scratch::new() };
         for (key, digest, answer) in placed.iter() {
             let flags = (if answer.untracked { UNTRACKED } else { 0 }) | (if answer.all { ALL } else { 0 }) | (if answer.text_auto { TEXT_AUTO } else { 0 });
-            with alloc = alloc {
+            {
                 coverage.extend_from_slice(&key.0);
                 coverage.extend_from_slice(&digest.0);
                 coverage.extend_from_slice(&answer.tree.0);
                 coverage.push(flags);
             }
-            with alloc = self.scratch {
+            { let alloc = self.scratch;
                 bytes.clear();
                 status_answer(GuardedString::from_str(answer.text.as_str())).digest_bytes(&mut bytes);
             }
             let record = status_answer_key(*digest);
             store.put(cx, record, &bytes)?;
-            with alloc = alloc { keys.push(record); }
+            { keys.push(record); }
         }
         let key = Key(ContentId::of(COVERAGE_DOMAIN, &coverage));
         store.put(cx, key, &coverage)?;
@@ -1252,9 +1252,9 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         };
         let answered = match &self.journal {
             Some(journal) => {
-                let mut paths = with alloc = alloc { crate::guarded::Scratch::new() };
+                let mut paths = { crate::guarded::Scratch::new() };
                 let covered = journal.covered.as_ref().map(|(since, changed)| {
-                    with alloc = alloc {
+                    {
                         paths.extend_from_iter(changed.0.paths.iter().map(|path| path.as_str()));
                     }
                     *since
@@ -1495,7 +1495,7 @@ fn git_now(cx: &Cx, root: &Dir<ReadWrite>, asked: &str, frame: &Frame) -> Result
     let erased = blaze_own::Erased::new(frame);
     let alloc = erased.handle();
     let mut files = DirGit { cx, root, frame, fault: None };
-    let answered = with alloc = alloc { git::answer(question, folder, git::Vcs::Served, &mut files) };
+    let answered = { git::answer(question, folder, git::Vcs::Served, &mut files) };
     // A fault of the file system is the command's error, never an absent file (rule 3).
     if let Some(fault) = files.fault {
         return Err(fault);

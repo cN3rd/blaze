@@ -78,7 +78,7 @@ enum At<'t> {
 /// a call written inside a comment or a string is not listed. One pass, no recursion.
 pub fn data_includes<'t, 'f>(text: &'t str, frame: &'f Frame) -> Result<Scratch<'f, DataInclude<'t>>, &'static str> {
     u32::try_from(text.len()).map_err(|_| "include source exceeds 32-bit offsets")?;
-    let mut found = with alloc = frame.arena().alloc() { Scratch::new() };
+    let mut found = { let alloc = frame.arena().alloc(); Scratch::new() };
     let mut at = At::Idle;
     let mut end = 0u32;
     for token in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
@@ -99,7 +99,7 @@ pub fn data_includes<'t, 'f>(text: &'t str, frame: &'f Frame) -> Result<Scratch<
             }
             (At::Literal { place, close, literal }, TokenKind::Comma) => At::Comma { place, close, literal },
             (At::Literal { place, close, literal } | At::Comma { place, close, literal }, closing) if closing == close => {
-                with alloc = frame.arena().alloc() {
+                { let alloc = frame.arena().alloc();
                     found.try_push(DataInclude { literal, place }).map_err(|_| "cannot allocate the literal data include list")?;
                 }
                 At::Idle

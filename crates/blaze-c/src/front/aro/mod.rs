@@ -165,6 +165,6 @@ impl<'a> DropWith<Alloc<'a>> for AroFrontEnd {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        with alloc = cx { self.free() }
+        { let alloc = cx; self.free() }
     }
 }

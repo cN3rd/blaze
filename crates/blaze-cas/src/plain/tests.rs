@@ -773,7 +773,7 @@ fn disk_manifest(log: &[u8], mut slot: Slot) -> Option<format::Manifest> {
 
     let torn = |why: &StoreError| matches!(why, StoreError::Manifest { .. } | StoreError::Row { .. } | StoreError::Format { .. });
     let owner = Erased::new(Global);
-    with alloc = owner.handle() {
+    { let alloc = owner.handle();
         let mut pending = cap::SmallVec::<format::ManifestDelta>::new();
         let mut checkpoint = None;
         loop {
@@ -1814,7 +1814,7 @@ fn delta_commits_keep_retired_snapshot_files_until_a_fresh_scan() {
     settle(&mut sim, &mut writer);
     assert!(!must_some(writer[0].store.take_sliced(), "slice completed").aborted);
     let owner = Erased::new(&root);
-    with alloc = owner.handle() {
+    { let alloc = owner.handle();
         let mut files = cap::Vec::new();
         for row in &writer[0].store.manifest_for_test().retired {
             if !row.log {
@@ -2341,7 +2341,7 @@ fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
     let count = blaze_int::idx(tape.int_in(0..=60u32, "records"));
     let namespace = writes()[blaze_int::idx(tape.int_in(0..=2u32, "namespace"))];
     let owner = Erased::new(Global);
-    with alloc = owner.handle() {
+    { let alloc = owner.handle();
         let mut given = must_ok(cap::SmallVec::try_with_capacity(count), "allocate record inputs");
         for _ in 0..count {
             // Keys from a small range, so duplicates happen; each record its own tag and payload.
@@ -2696,7 +2696,7 @@ impl TierWorld {
     /// The merge `tiers` plans over the rows.
     fn plan(&self, tiers: Tiers) -> super::core::TierMerge<Global> {
         let owner = Erased::new(Global);
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             let mut view = cap::Vec::new();
             let rows = self.rows.iter().map(|it| TierRow { len: it.len, mergeable: true });
             must_ok(view.try_extend_from_iter(rows), "allocate tier rows");
@@ -3677,7 +3677,7 @@ impl Builder {
 
     fn sign(&self, body: &[u8; Statement::BODY]) -> [u8; 64] {
         let owner = Erased::new(Global);
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             let mut bytes = must_ok(cap::Vec::try_from_slice(self.secret.as_bytes()), "copy signing secret");
             must_ok(bytes.try_extend_from_slice(body), "append statement");
             let mut out = [0u8; 64];
@@ -3820,7 +3820,7 @@ fn a_fetched_segment_is_verified_before_it_is_used() {
     let why = must_err(other.fetch_missing(&mut source, &builder, org(), &keys), "a namespace the store does not read");
     assert!(matches!(why, StoreError::Other { .. }), "{why}");
     let owner = Erased::new(&root);
-    with alloc = owner.handle() {
+    { let alloc = owner.handle();
         let mut found = must_ok(cap::Vec::<Option<Located>>::try_from_elem(None, keys.len()), "allocate lookup results");
         must_ok(source.find(Namespace::LOCAL, &keys, &mut found), "find local records");
         assert!(found.iter().all(Option::is_none), "a public segment answered for another namespace");
@@ -4208,7 +4208,7 @@ fn lanes(seed: u64, workers: u32, rounds: u32, cut_at: Option<Cut>, plant: Plant
     store.writer().cut(cut_at);
     let mut promised: BTreeSet<u32> = BTreeSet::new();
     let owner = Erased::new(&root);
-    with alloc = owner.handle() {
+    { let alloc = owner.handle();
         let mut ids = cap::Vec::<LaneId>::new();
         must_ok(ids.try_extend_from_iter((0..workers).map(|_| must_ok(store.lane(), "under the cap"))), "allocate worker lanes");
         let mut put = cap::Vec::<u32>::new();
@@ -4366,7 +4366,7 @@ fn two_builders_on_other_lanes_write_equal_segments() {
 /// A run of `n` test keys, sorted.
 fn run_of(n: u32) -> Vec<u8> {
     let owner = Erased::new(Global);
-    with alloc = owner.handle() {
+    { let alloc = owner.handle();
         let mut entries = cap::CompactVec::new();
         let rows = (0..n).map(|k| Entry { key: key(k).0, tag: TAG, at: HEADER_BYTES, len: 0, crc: 0 });
         must_ok(entries.try_extend_from_iter(rows), "allocate index entries");
@@ -4457,7 +4457,7 @@ fn find_many_equals_find_by_for_every_key() {
         let take = tape.int_in(0..=200u32, "keys");
         let root = test_root();
         let owner = Erased::new(&root);
-        with alloc = owner.handle() {
+        { let alloc = owner.handle();
             let mut keys = cap::SmallVec::new();
             for _ in 0..take {
                 let k = tape.int_in(0..=n + 50, "key");
@@ -4528,7 +4528,7 @@ fn a_batch_touches_the_index_pages_its_keys_live_on() {
     let n = 1_000_000u32;
     let run = run_of(n);
     let owner = Erased::new(Global);
-    with alloc = owner.handle() {
+    { let alloc = owner.handle();
         let mut keys = cap::SmallVec::new();
         let mut checked = 0;
         for batch in [1u32, 64, 4096] {
@@ -4573,7 +4573,7 @@ fn a_lookup_finds_every_key_of_an_uneven_run() {
             }
         }
         let owner = Erased::new(Global);
-        let run = with alloc = owner.handle() {
+        let run = { let alloc = owner.handle();
             let mut entries = cap::SmallVec::new();
             let rows = keys.iter().map(|k| Entry { key: ContentId(*k), tag: TAG, at: HEADER_BYTES, len: 0, crc: 0 });
             must_ok(entries.try_extend_from_iter(rows), "allocate uneven index entries");
@@ -4647,7 +4647,7 @@ fn a_startup_image_round_trips_and_reads_in_place_order() {
         assert!(matches!(w[0].store.take_committed(), Some(Ok(_))));
     }
     let owner = Erased::new(&root);
-    with alloc = owner.handle() {
+    { let alloc = owner.handle();
         let mut placed = cap::CompactVec::new();
         let rows = (0u32..).zip(order).map(|(slot, n)| Placement { slot, code: key(n).0 });
         must_ok(placed.try_extend_from_iter(rows), "allocate startup placements");

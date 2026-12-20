@@ -46,8 +46,8 @@ where
         return own;
     }
     let alloc = bump.alloc();
-    let mut calls = with alloc = alloc { crate::guarded::Scratch::new() };
-    with alloc = alloc {
+    let mut calls = { crate::guarded::Scratch::new() };
+    {
         calls.extend_from_iter(c.expansions.iter().filter(|(_, e)| e.refused().is_some()).map(|(call, _)| *call));
     }
     calls.sort_unstable();

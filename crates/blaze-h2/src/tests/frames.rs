@@ -25,7 +25,7 @@ fn the_frame_header_is_section_4_1() {
     assert_eq!(h, Header { len: 0x010203, kind: FrameKind::Continuation, flags: flags::END_HEADERS, stream: StreamId(0x7fff_ffff) });
     let h = frame::parse_header(&[0, 0, 0, 0xfe, 0, 0, 0, 0, 3]);
     assert_eq!(h.kind, FrameKind::Unknown(0xfe));
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut out = cap::Vec::new();
         ok(frame::write_header(&mut out, 0x010203, FrameKind::Continuation, flags::END_HEADERS, StreamId(0x7fff_ffff)), "frame write header");
         assert_eq!(bytes(out.as_slice()), hex("010203 09 04 7fffffff"));
@@ -35,7 +35,7 @@ fn the_frame_header_is_section_4_1() {
 /// Every frame we write, from its section's layout.
 #[test]
 fn frames_are_written_as_section_6_lays_them_out() {
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut out = cap::Vec::new();
         ok(frame::write_rst(&mut out, StreamId(1), crate::ErrorCode::CANCEL), "frame write rst");
         ok(frame::write_window_update(&mut out, StreamId(0), 0x3f_0001), "frame write window update");
@@ -64,7 +64,7 @@ fn frames_are_written_as_section_6_lays_them_out() {
 #[test]
 fn a_long_block_is_split_into_continuations() {
     let block: Vec<u8> = (0..40u8).collect();
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut out = cap::Vec::new();
         ok(frame::write_headers(&mut out, StreamId(1), &block, true, 16), "frame write headers");
         let want = cat(&[
@@ -118,7 +118,7 @@ fn frame_sizes_are_checked_before_output() {
     assert_eq!(frame::framed_len(40, 16), Ok(40 + 3 * frame::HEADER_LEN));
     assert!(frame::framed_len(usize::MAX, 1).is_err());
     assert!(frame::framed_len(usize::MAX, usize::MAX).is_err());
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut out = cap::Vec::new();
         ok(frame::write_header(&mut out, 0xff_ffff, FrameKind::Data, 0, StreamId(1)), "frame write header");
         for len in [0x100_0000, u32::MAX] {
@@ -135,7 +135,7 @@ fn frame_sizes_are_checked_before_output() {
 
 #[test]
 fn stream_frame_writers_reject_zero_after_masking() {
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut out = cap::Vec::new();
         let priority = Priority { exclusive: false, depends_on: StreamId::ZERO, weight: 15 };
         for id in [StreamId::ZERO, StreamId(0x8000_0000)] {
@@ -151,7 +151,7 @@ fn stream_frame_writers_reject_zero_after_masking() {
 
 #[test]
 fn window_update_rejects_unrepresentable_credit_before_writing() {
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut out = cap::Vec::new();
         for increment in [0, 0x8000_0000, 0x8000_0001, u32::MAX] {
             assert!(frame::write_window_update(&mut out, StreamId::ZERO, increment).is_err());

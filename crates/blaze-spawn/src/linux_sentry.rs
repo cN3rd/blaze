@@ -545,7 +545,7 @@ impl<'a> LinuxSentry<'a> {
             return Err(LinuxSentryError::VfsError(ENOTDIR));
         }
         let (random, next_counter) = self.next_random_16().map_err(LinuxSentryError::VfsError)?;
-        let probe = with alloc = self.alloc {
+        let probe = { let alloc = self.alloc;
             crate::elf64::load_elf64(elf_bytes, crate::elf64::DEFAULT_PIE_BASE, LINUX_PAGE_SIZE)
         }
         .map_err(LinuxSentryError::Elf)?;
@@ -572,7 +572,7 @@ impl<'a> LinuxSentry<'a> {
         };
 
         drop(probe);
-        let image = with alloc = self.alloc {
+        let image = { let alloc = self.alloc;
             build_process_image(
                 elf_bytes,
                 interp_bytes,
@@ -601,7 +601,7 @@ impl<'a> LinuxSentry<'a> {
         let mut argv_owned = GuardedVec::with_capacity_in(argv.len(), self.alloc)
             .map_err(allocation_errno).map_err(LinuxSentryError::VfsError)?;
         for &a in argv {
-            let arg = with alloc = self.alloc { GuardedString::try_from_str(a) }
+            let arg = { let alloc = self.alloc; GuardedString::try_from_str(a) }
                 .map_err(allocation_errno).map_err(LinuxSentryError::VfsError)?;
             argv_owned.push(arg);
         }
@@ -804,7 +804,7 @@ impl<'a> LinuxSentry<'a> {
         match *input {
             TrapInput::El1Exception { regs, esr_el1, far_el1 } => {
                 match decode_esr_el1(esr_el1, far_el1) {
-                    GuestTrapCause::Syscall { .. } => with alloc = self.alloc { self.handle_syscall(&regs) },
+                    GuestTrapCause::Syscall { .. } => { let alloc = self.alloc; self.handle_syscall(&regs) },
                     GuestTrapCause::DataAbort { far, is_write, .. } => {
                         self.handle_abort(&regs, far, is_write, false)
                     }
@@ -886,7 +886,7 @@ impl<'a> LinuxSentry<'a> {
                 self.handle_abort(&regs, far, is_write, false)
             }
             TrapInput::InstructionAbort { regs, far } => self.handle_abort(&regs, far, false, true),
-            TrapInput::Syscall { regs } => with alloc = self.alloc { self.handle_syscall(&regs) },
+            TrapInput::Syscall { regs } => { let alloc = self.alloc; self.handle_syscall(&regs) },
         }
     }
 
@@ -2556,7 +2556,7 @@ impl<'a> LinuxSentry<'a> {
         peek: bool,
         alloc: Alloc<'_>,
     ) -> u64 {
-        self.transfer_iov(pid, iov_va, iovcnt, explicit_off, |s, base, len, off, total| with alloc = alloc {
+        self.transfer_iov(pid, iov_va, iovcnt, explicit_off, |s, base, len, off, total| {
             // A peek spans the entire message, including all preceding vectors.
             let offset = if peek {
                 let Ok(n) = usize::try_from(total) else {
@@ -2579,7 +2579,7 @@ impl<'a> LinuxSentry<'a> {
         explicit_off: Option<i64>,
         alloc: Alloc<'_>,
     ) -> u64 {
-        self.transfer_iov(pid, iov_va, iovcnt, explicit_off, |s, base, len, off, _| with alloc = alloc {
+        self.transfer_iov(pid, iov_va, iovcnt, explicit_off, |s, base, len, off, _| {
             s.sys_write(pid, fd, base, len, off)
         })
     }
@@ -6400,7 +6400,7 @@ impl<'a> LinuxSentry<'a> {
                         t.state = ThreadState::Runnable;
                         let pid = t.pid;
                         let effect = if self.lookup_task_desc_id(to_tid, low_i32(regs.x0())) == Some(desc_id) {
-                            with alloc = self.alloc { self.dispatch_syscall(to_tid, pid, &regs) }
+                            { let alloc = self.alloc; self.dispatch_syscall(to_tid, pid, &regs) }
                         } else {
                             self.resume_with_x0(to_tid, neg_errno(EBADF))
                         };

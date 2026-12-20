@@ -55,14 +55,14 @@ pub(crate) fn guarded_column<T: Copy>(
     capacity: usize,
     alloc: Alloc<'_>,
 ) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>)> {
-    guard_column(with alloc = alloc { Vec::with_capacity(capacity) }, alloc)
+    guard_column({ Vec::with_capacity(capacity) }, alloc)
 }
 
 pub(crate) fn try_guarded_column<T: Copy>(
     capacity: usize,
     alloc: Alloc<'_>,
 ) -> Result<LinearGuard<Vec<T>, impl FnOnce(Vec<T>)>, blaze_own::AllocFailure> {
-    Ok(guard_column(with alloc = alloc { Vec::try_with_capacity(capacity) }?, alloc))
+    Ok(guard_column({ Vec::try_with_capacity(capacity) }?, alloc))
 }
 
 pub(crate) fn collect_column<T: Copy>(

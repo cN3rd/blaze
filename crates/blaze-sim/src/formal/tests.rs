@@ -117,7 +117,7 @@ fn dpor_five_independent_threads_explore_one_trace() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let model = IndependentThreadsModel { threads: 5 };
         let Ok(outcome) = explore(&model, DporConfig::new()) else {
             panic!("DPOR exploration must succeed");
@@ -216,7 +216,7 @@ fn the_oracle_catches_dpor_planted_lost_update_in_minimal_traces() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
 
         // Clean atomic RMW counter: safe across both Mazurkiewicz orders (T0->T1 and T1->T0).
         let clean = CounterModel { planted_lost_update: false };
@@ -315,7 +315,7 @@ fn dpor_readers_commute_without_factorial_blowup() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let model = ReadersWriterModel { readers: 3 };
         let Ok(out) = explore(&model, DporConfig::new()) else {
             panic!("readers-writer DPOR must succeed");
@@ -451,7 +451,7 @@ fn dpor_dst_agrees_with_exhaustive_search() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        let dpor_hit = with alloc = alloc {
+        let dpor_hit = {
             let Ok(out) = explore(&prog, DporConfig::new()) else {
                 panic!("DPOR must not error on valid model");
             };
@@ -513,7 +513,7 @@ fn linearizability_concurrent_register_passes_and_proof_audits() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         // T0 invokes Write(10) and overlaps with T1's Read() -> 10, then T2 invokes Write(20)
         // (pending / never returns) while T1 reads 20!
         let history = [
@@ -556,7 +556,7 @@ fn the_oracle_catches_linearizability_planted_stale_read() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let history = [
             // Unrelated valid preamble Read() -> 0 that minimization should prune.
             HistoryEvent::Invoke { op_id: OpId(1), thread: ThreadId(0), arg: RegArg::Read },
@@ -658,7 +658,7 @@ fn linearizability_fifo_queue_passes_and_catches_planted_fifo_inversion() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
 
         // Concurrent Enq(1) and Enq(2) overlap -> Deq() returning 2 then 1 IS linearizable
         // (linearization order: Enq(2), Enq(1), Deq(2), Deq(1)).
@@ -764,7 +764,7 @@ fn linearizability_dst_concurrent_fifo_and_planted_lifo_bug() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        let outcome_ok = with alloc = alloc {
+        let outcome_ok = {
             let mut history = LinearGuard::new(
                 CompactVec::new(),
                 move |v: CompactVec<HistoryEvent<QueueArg, QueueRet>>| v.drop_with(alloc),
@@ -969,7 +969,7 @@ fn buchi_fair_scheduler_holds_and_catches_planted_starvation_lasso() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let Ok(neg_prop) = BuchiAutomaton::negate_always_eventually_response(PROP_REQ, PROP_ACK) else {
             panic!("negation Büchi automaton must build");
         };
@@ -1091,7 +1091,7 @@ fn buchi_generalized_weak_fairness_distinguishes_unfair_vs_real_livelock() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let Ok(neg_unfair) = BuchiAutomaton::negate_always_eventually_response(PROP_REQ, PROP_ACK) else {
             panic!("unfair negation automaton must build");
         };
@@ -1207,7 +1207,7 @@ fn buchi_dst_trace_lasso_semantics() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        let actual_violated = with alloc = alloc {
+        let actual_violated = {
             let Ok(neg) = BuchiAutomaton::negate_always_eventually_response(PROP_REQ, PROP_ACK) else {
                 panic!("automaton must build");
             };
@@ -1238,7 +1238,7 @@ fn quorum_majority_grid_and_byzantine_verify() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
 
         // Majority n = 5 (r = w = 3): min overlap = 1.
         let Ok(maj5) = QuorumSystem::majority(5, 64) else {
@@ -1305,7 +1305,7 @@ fn the_oracle_catches_quorum_planted_split_brain_and_byzantine_violations() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
 
         // Planted split-brain bug: n = 4, r = 2, w = 2 -> disjoint write quorums!
         let Ok(split) = QuorumSystem::read_write_threshold(4, 2, 2, 64) else {
@@ -1358,7 +1358,7 @@ fn flp_partition_enforces_async_safety_and_explicit_liveness_escape() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let Ok(maj) = QuorumSystem::majority(5, 64) else {
             panic!("majority(5) must build");
         };
@@ -1472,7 +1472,7 @@ fn quorum_dst_threshold_intersection_iff_theorem() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        let (actual_strict, actual_byz) = with alloc = alloc {
+        let (actual_strict, actual_byz) = {
             let Ok(sys) = QuorumSystem::read_write_threshold(n, r, w, 256) else {
                 panic!("threshold quorum system must build");
             };

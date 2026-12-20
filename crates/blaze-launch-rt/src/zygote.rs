@@ -469,7 +469,7 @@ fn poll_sources_skip_closed_streams_and_drop_remaining_descriptors_on_error() {
 #[test]
 fn grace_decision_retires_a_pipe_even_without_eof() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut pool = Pool::new(2, alloc).unwrap();
         let mut effects = guard(cap::Vec::<Effect>::new(), alloc);
         let mut pipes = guard(cap::Vec::<Pipes>::new(), alloc);
@@ -578,7 +578,7 @@ pub fn run<'s, S: Suite>(
     // fork_one independently rechecks after user callbacks.
     Gate::new().check(threads()?).map_err(DriverError::Fork)?;
     no_frameworks()?;
-    with alloc = alloc {
+    {
     let mut pool = Pool::new(width, alloc).map_err(DriverError::Pool)?;
     for one in asked {
         pool.ask(one.row, one.test, one.budget).map_err(DriverError::Pool)?;
@@ -921,7 +921,7 @@ fn setup_failed(row: u32, step: &Step<'_>, errno: i32) -> ! {
 }
 
 fn child_main<'a>(suite: &dyn Suite, row: u32, child: &mut Child<'_, 'a>, report: c_int, output: c_int, alloc: Alloc<'a>) -> ! {
-    with alloc = alloc {
+    {
     // Never unwind into the copied zygote stack. The child takes over its
     // inherited descriptors and publishes pointers into env_keep. Drop
     // this guard before env_keep or any copied descriptor owner can run.
@@ -997,7 +997,7 @@ fn end(ending: Ending<'_>) -> ! {
 
 fn write_report(running: &mut Running<'_, '_, '_>, ending: Ending<'_>) -> i32 {
     // exit_now skips destructors, so finish the scratch scope before either exit.
-    let report = with alloc = running.alloc {
+    let report = { let alloc = running.alloc;
         let mut entered = guard(cap::Vec::new(), running.alloc);
         running.suite.entered(&mut entered.get_mut().0);
         running.child.report(ending, entered.as_mut_slice(), running.alloc)
@@ -1131,7 +1131,7 @@ fn close_above_three(alloc: Alloc<'_>) -> Option<i32> {
     }
     #[cfg(target_os = "macos")]
     {
-        with alloc = alloc {
+        {
         let pid = thread::getpid();
         // proc_fd_list_capacity already includes slack and fits the
         // signed byte count accepted by proc_list_fds.
@@ -1188,7 +1188,7 @@ fn environment<'a>(
     alloc: Alloc<'a>,
     keep: &mut Option<Environment<'a>>,
 ) -> Option<i32> {
-    with alloc = alloc {
+    {
     // TMPDIR adds one line and the C pointer table has a trailing null.
     let Some(slots) = vars.len().checked_add(2) else {
         return Some(i32::from(Errno::Overflow.raw()));
@@ -1236,7 +1236,7 @@ fn environment<'a>(
 fn sandbox(profile: &str, temp: &[u8], alloc: Alloc<'_>) -> Option<i32> {
     #[cfg(target_os = "macos")]
     {
-        with alloc = alloc {
+        {
         let _ = temp;
         let Some(text) = c_text(profile) else {
             return Some(i32::from(Errno::Overflow.raw()));

@@ -41,7 +41,7 @@ pub fn color_stack<'a>(
         return Ok(None);
     }
     let alias = AliasAnalysis::analyze(&view, alloc);
-    let mut ids = guard_vec(with alloc = alloc { Vec::from_elem(NONE, view.slots.len()) }, alloc);
+    let mut ids = guard_vec({ Vec::from_elem(NONE, view.slots.len()) }, alloc);
     let mut selected = 0usize;
     for inst in 0..view.len() {
         if view.op(inst) != Op::SlotLive {
@@ -67,10 +67,10 @@ pub fn color_stack<'a>(
 
     let words = crate::arith::ceil_div_usize(selected, WIDTH);
     let bit = |id: usize| 1u64 << (id % WIDTH);
-    let mut conflicts = guard_vec(with alloc = alloc { Vec::from_elem(0u64, selected * words) }, alloc);
+    let mut conflicts = guard_vec({ Vec::from_elem(0u64, selected * words) }, alloc);
     let mut rejected = [0u64; MAX_WORDS];
     let mut incoming = guard_vec(
-        with alloc = alloc { Vec::from_elem(Scopes::default(), view.blocks() * words) },
+        { Vec::from_elem(Scopes::default(), view.blocks() * words) },
         alloc,
     );
     let entry = incoming.get_mut(..words).ok_or_else(invalid)?;
@@ -80,8 +80,8 @@ pub fn color_stack<'a>(
     entry.last_mut().ok_or_else(invalid)?.closed >>= words * WIDTH - selected;
     let mut scratch = [Scopes::default(); MAX_WORDS];
     let state = scratch.get_mut(..words).ok_or_else(invalid)?;
-    let mut work = guard_vec(with alloc = alloc { Vec::with_capacity(view.blocks()) }, alloc);
-    with alloc = alloc { work.push(0u32); }
+    let mut work = guard_vec({ Vec::with_capacity(view.blocks()) }, alloc);
+    { work.push(0u32); }
     while let Some(block) = work.pop() {
         let start = to_idx(block).checked_mul(words).ok_or_else(invalid)?;
         state.copy_from_slice(incoming.get(start..).and_then(|tail| tail.get(..words)).ok_or_else(invalid)?);
@@ -170,7 +170,7 @@ pub fn color_stack<'a>(
                 changed |= *dst != old;
             }
             if changed {
-                with alloc = alloc { work.push(succ); }
+                { work.push(succ); }
             }
         });
         if !complete { return Err(invalid()); }
@@ -181,11 +181,11 @@ pub fn color_stack<'a>(
     // across a padding boundary.
     // Verified slot alignments are exponents in 0..32.
     let mut colors = guard_vec(
-        with alloc = alloc { Vec::from_elem(0u64, to_idx(u32::BITS) * words) },
+        { Vec::from_elem(0u64, to_idx(u32::BITS) * words) },
         alloc,
     );
-    let mut color_of = guard_vec(with alloc = alloc { Vec::from_elem(NONE, selected) }, alloc);
-    let mut owner = guard_vec(with alloc = alloc { Vec::from_elem(0usize, selected) }, alloc);
+    let mut color_of = guard_vec({ Vec::from_elem(NONE, selected) }, alloc);
+    let mut owner = guard_vec({ Vec::from_elem(0usize, selected) }, alloc);
     let mut merged = false;
     for (slot, &id) in ids.iter().enumerate() {
         if id == NONE {
@@ -243,7 +243,7 @@ pub fn color_stack<'a>(
     // reference rows and control flow, including unreachable blocks.
     let mut out = view.to_func_in(alloc);
     out.slots.clear();
-    let mut remap = guard_vec(with alloc = alloc { Vec::from_elem(NONE, view.slots.len()) }, alloc);
+    let mut remap = guard_vec({ Vec::from_elem(NONE, view.slots.len()) }, alloc);
     for (slot, &row) in view.slots.iter().enumerate() {
         let id = *ids.get(slot).ok_or_else(invalid)?;
         if id != NONE {

@@ -11,7 +11,7 @@ use crate::{CliSpec, FlagSpec, SpecSource, SubcommandSpec, literal_name};
 
 /// Parse Fish `complete -c <cmd> -s <short> -l <long> -d '<desc>'` text in `alloc`.
 pub fn parse_fish_completions_in<'a>(cmd: &str, src: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
-    with alloc = alloc { parse_fish(cmd, src) }
+    { parse_fish(cmd, src) }
 }
 
 fn parse_fish<'a>(cmd: &str, src: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
@@ -113,7 +113,7 @@ fn parse_fish<'a>(cmd: &str, src: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
 
 /// Parse formatted `man` page text (stripping overstrikes) for flags into `alloc`.
 pub fn parse_man_output_in<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
-    with alloc = alloc { parse_man(cmd, raw) }
+    { parse_man(cmd, raw) }
 }
 
 fn parse_man<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
@@ -209,7 +209,7 @@ fn parse_man<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
 /// dash separator (` - `, ` -- `, ` – `, ` — `, ` ‐ `, ` − `) if present, and truncates cleanly
 /// to at most 220 UTF-8 bytes on a char boundary.
 pub fn parse_man_summary_in(src: &str, alloc: Alloc<'_>) -> Option<String> {
-    with alloc = alloc {
+    {
         let clean = strip_ansi_and_overstrike_in(src);
         let mut joined = String::new();
         let summary = summary_text(clean.as_str(), &mut joined)
@@ -500,7 +500,7 @@ complete -c fd -n __fish_use_subcommand -a 'show|more'
         absent.drop_with(alloc);
 
         // Long UTF-8 summary truncates cleanly to <= 220 bytes on a char boundary
-        let s4 = with alloc = alloc {
+        let s4 = {
             let mut long_page = String::from_str("NAME\n     tool - ");
             for _ in 0..80 {
                 long_page.push_str("\u{00e9}abc"); // 5 bytes each -> 400 bytes

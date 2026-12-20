@@ -3859,7 +3859,7 @@ mod tests {
         use super::{GpuLang, String, emit_case_open};
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut out = String::new();
             for (lang, ty, bits, label) in [
                 (GpuLang::Wgsl, ScalarTy::I32, 0xffff_ffff, "case -1i: {\n"),
@@ -3883,7 +3883,7 @@ mod tests {
         use super::{GpuLang, String, emit_simple_stmt};
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut m = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
             let f = (AirGpuTy::F32, Uniformity::Uniform, EffectMask::PURE);
             let root = m.create_region(RegionKind::FuncRoot, &[f, f, f]);
@@ -3909,7 +3909,7 @@ mod tests {
         use super::{GpuLang, MonoidOp, NodeId, String, ValId, emit_monoid_expr};
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut out = String::new();
             for (lang, prefix, input, cmp, op) in [
                 (GpuLang::Wgsl, "bitcast<f32>", None, "v1 < f_cur2", MonoidOp::Min),
@@ -3932,7 +3932,7 @@ mod tests {
         use super::{BarrierScope, GpuLang, String, ValId, emit_simple_stmt};
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let m = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
             let mut out = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
             for scope in [BarrierScope::Workgroup, BarrierScope::Subgroup] {
@@ -3957,7 +3957,7 @@ mod tests {
         use super::{GpuLang, String, ValId, emit_simple_stmt};
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let m = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
             let mut out = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
             for (bits, metal, wgsl) in [
@@ -3998,7 +3998,7 @@ mod tests {
     fn signed_shifts_preserve_arithmetic_right_shift_and_bound_metal_counts() -> Result<(), LowerGpuError> {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
             let mut m = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
             let spec = (AirGpuTy::I32, Uniformity::Uniform, EffectMask::PURE);
             let root = m.create_region(RegionKind::FuncRoot, &[spec, spec]);
@@ -4198,7 +4198,7 @@ mod tests {
     fn air_chained_matmul_lowers_to_msl41_direct_coop_tensor_without_threadgroup_spills() -> Result<(), &'static str> {
         let alloc_raw = Counting::new(TestHeap);
         let erased = Erased::new(&alloc_raw);
-        with alloc = erased.handle() {
+        { let alloc = erased.handle();
 
             // 1. Matmul -> ReLU -> Matmul chained AIR pipeline.
             let m_relu = LinearGuard::new(build_chained_tile_matmul(false), |v| v.drop_with(alloc));

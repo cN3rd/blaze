@@ -34,7 +34,7 @@ fn conditional_partial_move_flags_the_moved_field() {
     let mut body = BodyBuf::new();
     let pair = body.bind("pair");
     let cond = body.bind("cond");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         body.params.0.extend_from_slice(&[pair, cond]);
     }
     let pair = body.local(pair);

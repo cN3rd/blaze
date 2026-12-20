@@ -370,7 +370,7 @@ impl Format {
                         discarded += 1;
                         tail |= c != b'0';
                     } else if !(d.is_zero() && c == b'0') {
-                        with alloc = alloc {
+                        {
                             d.mul_add_small(10, u32::from(c - b'0'))?;
                         }
                         digits += 1;
@@ -421,7 +421,7 @@ impl Format {
         if total <= QUAD_UNDER {
             return Ok(0);
         }
-        let (q, k, sticky) = with alloc = alloc { quotient(&mut d, e10) }?;
+        let (q, k, sticky) = { quotient(&mut d, e10) }?;
         // `|k|` is under 16,600 + 117 after the clamps above.
         let e = i32::try_from(-k).map_err(LitError::from)?;
         Ok(round_pack(self, false, q, e, sticky || tail))

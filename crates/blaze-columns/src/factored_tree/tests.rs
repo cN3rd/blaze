@@ -17,11 +17,11 @@ type Tree = FactoredTree<Expr, ExprColumns, 2>;
 type Cursor<'a> = FactoredCursor<'a, Expr, ExprColumns, 2>;
 
 fn boxed(value: Expr) -> Box<Expr> {
-    with alloc = heap().alloc() { Box::new(value) }
+    { let alloc = heap().alloc(); Box::new(value) }
 }
 
 fn release_child(#[blaze::consumes] child: Box<Expr>, cx: Alloc<'_>) {
-    let expr = with alloc = cx { child.into_inner() };
+    let expr = { let alloc = cx; child.into_inner() };
     expr.drop_with(cx);
 }
 
@@ -43,7 +43,7 @@ fn guarded<T: for<'a> DropWith<Alloc<'a>>>(#[blaze::consumes] value: T) -> Linea
 }
 
 fn encoded(expr: &Expr) -> LinearGuard<Tree, fn(Tree)> {
-    guarded(with alloc = heap().alloc() { Tree::from_reflected(expr) }.unwrap())
+    guarded({ let alloc = heap().alloc(); Tree::from_reflected(expr) }.unwrap())
 }
 
 impl PartialEq for Expr {
@@ -195,8 +195,8 @@ fn check_expr(expr: &Expr) {
     assert!(check_skips(expr, &tree));
     assert_eq!(column_fold(&tree), boxed_fold(expr));
     let mut expected = guarded(Vec::new());
-    visit(expr, &mut |_, _| {}, &mut |value| with alloc = heap().alloc() { expected.push(transform(value)) });
-    let mut output = guarded(with alloc = heap().alloc() { Vec::from_elem(0, expected.len()) });
+    visit(expr, &mut |_, _| {}, &mut |value| { let alloc = heap().alloc(); expected.push(transform(value)) });
+    let mut output = guarded({ let alloc = heap().alloc(); Vec::from_elem(0, expected.len()) });
     tree.map_leaves(output.as_mut_slice(), transform);
     assert_eq!(output.as_slice(), expected.as_slice());
 }
@@ -207,7 +207,7 @@ fn factored_construction_and_append_release_partial_buffers() {
     let events = blaze_own::testing::every_failure(&heap().alloc(), |allocator| -> Result<(), TreeError> {
         let erased = blaze_own::Erased::new(allocator);
         let cx = erased.handle();
-        let tree = with alloc = cx {
+        let tree = { let alloc = cx;
             Tree::from_reflected(&value)?.encode_reflected(&value)?
         };
         tree.drop_with(cx);
@@ -221,7 +221,7 @@ fn factored_counts_reject_overflow_before_appending() {
     let mut shape = Shape { children: u32::MAX, scalars: [u32::MAX, 0] };
     assert_eq!(shape.add_child(), Err(TreeError::Children));
     let mut tree = encoded(&Expr::Lit(1));
-    let result = with alloc = heap().alloc() { tree.push_scalar(&mut shape, 2i64) };
+    let result = { let alloc = heap().alloc(); tree.push_scalar(&mut shape, 2i64) };
     assert_eq!(result, Err(TreeError::Scalars { slot: 0 }));
     assert_eq!(tree.values::<i64>(), &[1]);
     assert_eq!(tree.positions, [1, 0]);
@@ -290,10 +290,10 @@ fn factored_wide_skips_across_appended_roots() {
 
     let end = tree.positions;
     let branches = tree.skips.len();
-    let mut tree = guarded(with alloc = heap().alloc() {
+    let mut tree = guarded({ let alloc = heap().alloc();
         LinearGuard::dismiss(tree).encode_reflected(&value)
     }.unwrap());
-    with alloc = heap().alloc() { tree.shrink_to_fit() }.unwrap();
+    ({ let alloc = heap().alloc(); tree.shrink_to_fit() }).unwrap();
     assert_eq!(tree.heap_bytes(), tree.payload_bytes());
     let mut cursor = tree.cursor();
     cursor.skip_subtree();
@@ -354,7 +354,7 @@ fn factored_reflected_boolean_tree() {
     let no = Predicate::Const(false);
     let not = Predicate::Not(RecursiveChild(&no));
     let and = Predicate::And { left: RecursiveChild(&yes), enabled: false, right: RecursiveChild(&not) };
-    let tree = guarded(with alloc = heap().alloc() {
+    let tree = guarded({ let alloc = heap().alloc();
         FactoredTree::<_, Flags, 1>::from_reflected(&and)
     }.unwrap());
     assert_eq!(tree.tags(), &[2, 0, 1, 0]);
@@ -408,9 +408,9 @@ fn factored_tree_bench_vs_boxed() {
     let payload_bytes = tree.payload_bytes();
     assert_eq!(boxed_fold(&root), column_fold(&tree));
 
-    let mut output = guarded(with alloc = heap().alloc() { Vec::from_elem(0, tree.values::<i64>().len()) });
-    let mut boxed_output = guarded(with alloc = heap().alloc() { Vec::with_capacity(output.len()) });
-    visit(&root, &mut |_, _| {}, &mut |value| with alloc = heap().alloc() { boxed_output.push(transform(value)) });
+    let mut output = guarded({ let alloc = heap().alloc(); Vec::from_elem(0, tree.values::<i64>().len()) });
+    let mut boxed_output = guarded({ let alloc = heap().alloc(); Vec::with_capacity(output.len()) });
+    visit(&root, &mut |_, _| {}, &mut |value| { let alloc = heap().alloc(); boxed_output.push(transform(value)) });
     tree.map_leaves(output.as_mut_slice(), transform);
     assert_eq!(output.as_slice(), boxed_output.as_slice());
 

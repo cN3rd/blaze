@@ -148,7 +148,7 @@ impl<'a> Received<'a> {
             }
             let mut bytes = guard(cap::Vec::new(), self.alloc);
             let capacity = usize::try_from(total).map_err(|_| refused(SentRefused::NoRoom { total }))?;
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 bytes.get_mut().0.try_reserve_exact(capacity).map_err(|_| refused(SentRefused::NoRoom { total }))?;
             }
             self.counted += total;
@@ -166,7 +166,7 @@ impl<'a> Received<'a> {
             return Err(refused(SentRefused::OutOfOrder { at, want }));
         }
         // Within the capacity reserved: `at + part.len() <= total`, so no reallocation.
-        with alloc = self.alloc { open.bytes.get_mut().0.extend_from_slice(part); }
+        { let alloc = self.alloc; open.bytes.get_mut().0.extend_from_slice(part); }
         if let Some(whole) = self.open.take_if(|open| crate::wide(open.bytes.get().0.len()) == open.total) {
             let got = blaze_blake3::hash(whole.bytes.get().0.as_slice());
             if got != record.0 {
@@ -193,7 +193,7 @@ impl<'a> Received<'a> {
             false => {
                 self.files.set(true);
                 let (bytes, alloc) = scratch.get_mut();
-                with alloc = *alloc { source.read_into(record, bytes) }
+                { let alloc = *alloc; source.read_into(record, bytes) }
             }
         }
     }

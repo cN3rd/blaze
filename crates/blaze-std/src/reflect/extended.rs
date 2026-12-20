@@ -424,7 +424,7 @@ mod tests {
         use crate::test::expect_ok;
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut arena = ComptimeTypeArena::new();
             let f32_ty = expect_ok(arena.prim(PrimType::F32));
             let u64_ty = expect_ok(arena.prim(PrimType::U64));

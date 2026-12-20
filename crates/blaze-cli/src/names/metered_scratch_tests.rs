@@ -93,14 +93,14 @@ fn run<'o>(mode: CallScratch, text: &str, out: Alloc<'o>) -> Ran<'o> {
     let bytes = metered.finish(Label::of(format_args!("fixture")));
     let krate = names.krate(0);
     let record = blaze_scope::names_record::encode(blaze_own::Arena::of(bump), krate).unwrap_or_else(|e| panic!("the names record: {e:?}"));
-    let record = with alloc = out { guard(Vec::from_slice(&record[..]), out) };
-    let mut made = with alloc = g {
+    let record = { let alloc = out; guard(Vec::from_slice(&record[..]), out) };
+    let mut made = { let alloc = g;
         let mut made = Scratch::with_capacity(krate.expansions.len());
         made.extend_from_iter(krate.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, m.text, m.origins.ok()))));
         made
     };
     made.sort_unstable_by_key(|(call, _, _)| *call);
-    let texts = with alloc = out {
+    let texts = { let alloc = out;
         let mut texts = Scratch::new();
         for (call, text, origins) in made.iter() {
             texts.extend_from_slice(&call.0.0);
@@ -124,7 +124,7 @@ fn the_metered_call_scratch_resets_after_each_call() -> Result<(), core::num::Tr
     let frame = Frame::new(Tag::Nameres).unwrap_or_else(|e| panic!("the test's frame: {e:?}"));
     let erased = Erased::new(&frame);
     let out = erased.handle();
-    let text = with alloc = out {
+    let text = { let alloc = out;
         let mut text = guard(String::new(), out);
         text.0.push_str(
         "#![no_core]

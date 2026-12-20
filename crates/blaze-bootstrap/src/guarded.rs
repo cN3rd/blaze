@@ -17,7 +17,7 @@ const _: () = assert!(core::mem::size_of::<Buffer<'static, u8>>() <= 4 * core::m
 impl<T> Drop for Buffer<'_, T> {
     #[inline]
     fn drop(&mut self) {
-        with alloc = self.1 { self.0.clear_and_free(); }
+        { let alloc = self.1; self.0.clear_and_free(); }
     }
 }
 
@@ -32,7 +32,7 @@ impl<'a, T> Buffer<'a, T> {
     where
         T: Clone,
     {
-        let value = with alloc = alloc { Vec::<T>::from_slice(items) };
+        let value = { Vec::<T>::from_slice(items) };
         Self(value, alloc)
     }
 
@@ -41,13 +41,13 @@ impl<'a, T> Buffer<'a, T> {
     where
         T: Clone,
     {
-        let items = with alloc = alloc { Vec::<T>::from_elem(value, n) };
+        let items = { Vec::<T>::from_elem(value, n) };
         Self(items, alloc)
     }
 
     #[inline]
     pub(crate) fn reserve(&mut self, additional: usize) {
-        with alloc = self.1 { self.0.reserve(additional) }
+        { let alloc = self.1; self.0.reserve(additional) }
     }
 
     pub(crate) fn resize_with(&mut self, len: usize, mut make: impl FnMut() -> T) {
@@ -80,13 +80,13 @@ impl<'a, T> Buffer<'a, T> {
 
     #[inline]
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        let vec = with alloc = alloc { Vec::<T>::with_capacity(capacity) };
+        let vec = { Vec::<T>::with_capacity(capacity) };
         Self(vec, alloc)
     }
 
     #[inline]
     pub(crate) fn try_with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        let vec = with alloc = alloc { Vec::<T>::try_with_capacity(capacity) }?;
+        let vec = { Vec::<T>::try_with_capacity(capacity) }?;
         Ok(Self(vec, alloc))
     }
 
@@ -122,7 +122,7 @@ impl<'a, T> Buffer<'a, T> {
 
     #[inline]
     pub fn push(&mut self, value: T) {
-        with alloc = self.1 { self.0.push(value) }
+        { let alloc = self.1; self.0.push(value) }
     }
 
     #[inline]
@@ -130,7 +130,7 @@ impl<'a, T> Buffer<'a, T> {
     where
         T: Clone,
     {
-        with alloc = self.1 { self.0.extend_from_slice(values) }
+        { let alloc = self.1; self.0.extend_from_slice(values) }
     }
 
     #[inline]
@@ -138,7 +138,7 @@ impl<'a, T> Buffer<'a, T> {
     where
         T: Clone,
     {
-        with alloc = self.1 { self.0.resize(len, value) }
+        { let alloc = self.1; self.0.resize(len, value) }
     }
 
     #[inline]
@@ -185,7 +185,7 @@ impl<T: Eq> Eq for Buffer<'_, T> {}
 impl<T> Extend<T> for Buffer<'_, T> {
     #[inline]
     fn extend<I: IntoIterator<Item = T>>(&mut self, items: I) {
-        with alloc = self.1 { self.0.extend_from_iter(items) }
+        { let alloc = self.1; self.0.extend_from_iter(items) }
     }
 }
 
@@ -219,7 +219,7 @@ impl<'a> Text<'a> {
 
     #[inline]
     pub(crate) fn from_str_in(s: &str, alloc: Alloc<'a>) -> Self {
-        let text = with alloc = alloc { String::from_str(s) };
+        let text = { String::from_str(s) };
         Self(text, alloc)
     }
 
@@ -230,12 +230,12 @@ impl<'a> Text<'a> {
 
     #[inline]
     pub(crate) fn push(&mut self, ch: char) {
-        with alloc = self.1 { self.0.push(ch) }
+        { let alloc = self.1; self.0.push(ch) }
     }
 
     #[inline]
     pub(crate) fn push_str(&mut self, s: &str) {
-        with alloc = self.1 { self.0.push_str(s) }
+        { let alloc = self.1; self.0.push_str(s) }
     }
 }
 

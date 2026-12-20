@@ -201,7 +201,7 @@ fn reflected_arguments<'a>(
     let mut result = Ok(());
     code_hash::visit_arguments(args, ground, alloc, |item| {
         if result.is_ok() {
-            result = with alloc = alloc { owners.try_push(item) };
+            result = { owners.try_push(item) };
         }
     }).map_err(|error| unsupported(error.what()))?;
     result?;
@@ -587,7 +587,7 @@ fn explicit_discriminant<'a, W: ConstWorld>(
         if rec.key != key {
             return Err(malformed("a discriminant record for another instance"));
         }
-        with alloc = alloc { reads.try_push(key.0)?; }
+        { reads.try_push(key.0)?; }
     }
     // LayoutFacts supplies an evaluated value. Truncating it here would
     // silently turn an out-of-range discriminant into another variant's tag.
@@ -697,7 +697,7 @@ impl<'a> Settle<'a> {
                                 work: core::mem::replace(work, Work::new_in(alloc)),
                                 limits, steps, result_align,
                             };
-                            let slot = with alloc = alloc { cap::Box::try_new(prefix) };
+                            let slot = { cap::Box::try_new(prefix) };
                             slot.map_err(|err| ConstError { constant: item, at: None, refusal: scratch_failure(err.why) })?
                         }
                     };
@@ -740,7 +740,7 @@ impl<'a> Settle<'a> {
             return Err(ConstError { constant: need.item, at: None, refusal: Refusal::CallDepth { limit: self.depth } });
         }
         if let Some(parent) = self.current {
-            with alloc = self.alloc {
+            { let alloc = self.alloc;
                 self.ancestors.try_push(parent).map_err(|error| ConstError {
                     constant: need.item, at: None, refusal: scratch_failure(error.why),
                 })?;
@@ -1394,7 +1394,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     fn const_vtable(&mut self, concrete: PTy, object: PTy) -> R<'a, ConstVtable> {
         let (principal, args, predicates) = self.vtable_predicate(object)?;
         let mut args_buf = scratch_vec::<PTy>(self.alloc);
-        with alloc = self.alloc { args_buf.try_extend_from_slice(type_list(self.ground.view(), args).ok_or(malformed("a trait object's arguments past the ground table"))?)?; }
+        { let alloc = self.alloc; args_buf.try_extend_from_slice(type_list(self.ground.view(), args).ok_or(malformed("a trait object's arguments past the ground table"))?)?; }
         let shape = self.world.code_id(principal);
         let table = vtable_key(concrete, principal, &args_buf, shape, self.ground, self.alloc)
             .map_err(key_failure)?;
@@ -1425,9 +1425,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     return Err(malformed("an invalid vtable predicate"));
                 };
                 shape.update(&args.len.to_le_bytes());
-                with alloc = self.alloc { types.try_extend_from_slice(type_list(view, args).ok_or(malformed("a predicate's arguments past the ground table"))?)?; }
+                { let alloc = self.alloc; types.try_extend_from_slice(type_list(view, args).ok_or(malformed("a predicate's arguments past the ground table"))?)?; }
                 if let Some(term) = term {
-                    with alloc = self.alloc { types.try_push(term)?; }
+                    { let alloc = self.alloc; types.try_push(term)?; }
                 }
             }
             let types = self.ground.intern_list(&types).map_err(ground_failure)?;
@@ -1464,7 +1464,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let temps = u32::from_usize(self.work.temps.len()).ok_or(malformed("temporary base overflow"))?;
         let allocs = u32::from_usize(self.work.mem.alloc_count()).ok_or(malformed("allocation base overflow"))?;
         let slots = locals.checked_add(c.slots).ok_or(malformed("local count overflow"))?;
-        with alloc = self.work.mem.storage() {
+        { let alloc = self.work.mem.storage();
             if self.work.regs.len() < need {
                 self.work.regs.try_resize(need, Out::Zst)?;
             }
@@ -1819,7 +1819,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                             a.mutable = false;
                             a.promoted = true;
                             self.work.promoted_sites.try_reserve(1)?;
-                            with alloc = self.work.mem.storage() { self.work.order.try_insert(id)?; }
+                            { let alloc = self.work.mem.storage(); self.work.order.try_insert(id)?; }
                             self.escape_relocs(0)?;
                             self.work.promoted_sites.insert(site, id);
                         }
@@ -2060,7 +2060,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 } else {
                     let mut vals = scratch_vec::<(Val, PTy)>(self.alloc);
                     for &(r, t) in arg_slice {
-                        with alloc = self.alloc { vals.try_push((self.val(b, r)?, t))?; }
+                        { let alloc = self.alloc; vals.try_push((self.val(b, r)?, t))?; }
                     }
                     self.intrinsic(codes, i, call.args, call.ret, &vals)?
                 };
@@ -2205,7 +2205,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             let arg_regs = code_rows(&caller.regs_of, regs)?;
             let mut param_tys = scratch_vec::<PTy>(self.alloc);
             for &(_, t) in arg_regs {
-                with alloc = self.alloc { param_tys.try_push(t)?; }
+                { let alloc = self.alloc; param_tys.try_push(t)?; }
             }
             let before = self.steps;
             let ci = self.code(codes, item, args, &param_tys)?;
@@ -2387,7 +2387,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let visits = self.work.mem.relocs(id)?.len();
         self.charge_steps(host_count(visits))?;
         let work = &mut *self.work;
-        with alloc = work.mem.storage() {
+        { let alloc = work.mem.storage();
             for &(_, target) in work.mem.relocs(id)? {
                 if target.0 >= floor {
                     work.order.try_insert(target)?;
@@ -2448,7 +2448,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             Out::Zst | Out::Int(_) | Out::Int128(_) => {}
         }
 
-        with alloc = mem.storage() {
+        { let alloc = mem.storage();
             for i in f.allocs..end {
                 let id = AllocId(i);
                 if mem.is_escaped(id) {
@@ -2472,7 +2472,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             }
         }
         if let Some(id) = aggregate {
-            with alloc = work.mem.storage() { work.temps.try_push(id)?; }
+            { let alloc = work.mem.storage(); work.temps.try_push(id)?; }
         }
         Ok(())
     }
@@ -2482,9 +2482,9 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
     }
 
     fn temp_region(&mut self, size: u64, align: u8) -> R<'a, Pointer> {
-        with alloc = self.work.mem.storage() { self.work.temps.try_reserve(1)?; }
+        { let alloc = self.work.mem.storage(); self.work.temps.try_reserve(1)?; }
         let id = self.grow_memory(|mem| mem.allocate(size, align, true, Origin::Data))?;
-        with alloc = self.work.mem.storage() { self.work.temps.try_push(id)?; }
+        { let alloc = self.work.mem.storage(); self.work.temps.try_push(id)?; }
         Ok(Pointer { alloc: id, offset: 0 })
     }
 
@@ -2990,7 +2990,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 }
                 (true, None) | (false, None | Some(_)) => self.grow_memory(|mem| mem.allocate(size, a.align, false, Origin::Data))?,
             };
-            with alloc = self.alloc { ids.try_push(id)?; }
+            { let alloc = self.alloc; ids.try_push(id)?; }
         }
         let mut relocs = scratch_vec::<(u64, AllocId)>(self.alloc);
         for ((a, &id), mask) in rec.allocs.iter().zip(ids.iter()).zip(record.init_masks.iter()) {
@@ -3014,7 +3014,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         self.vtable_ptr(named)?.alloc
                     }
                 };
-                with alloc = self.alloc { relocs.try_push((u64::from(r.offset), target))?; }
+                { let alloc = self.alloc; relocs.try_push((u64::from(r.offset), target))?; }
             }
             self.work.mem.fill_masked(id, &a.bytes, &relocs, mask)?;
         }
@@ -3967,24 +3967,24 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 };
                 self.charge_steps(u64::from(predicates.len))?;
                 let mut bounds = scratch_vec(self.alloc);
-                with alloc = self.alloc { bounds.try_extend_from_slice(type_list(self.ground.view(), predicates).ok_or(malformed("a trait object's predicates past the ground table"))?)?; }
+                { let alloc = self.alloc; bounds.try_extend_from_slice(type_list(self.ground.view(), predicates).ok_or(malformed("a trait object's predicates past the ground table"))?)?; }
                 for &bound in bounds.iter() {
                     let node = self.node(bound)?;
                     if let PNode::ExProj { trait_, name, args, term } = node {
                         self.charge_steps(u64::from(args.len) + 1)?;
                         let mut full = scratch_vec(self.alloc);
-                        with alloc = self.alloc { full.try_push(concrete)?; }
-                        with alloc = self.alloc { full.try_extend_from_slice(type_list(self.ground.view(), args).ok_or(malformed("a projection's arguments past the ground table"))?)?; }
+                        { let alloc = self.alloc; full.try_push(concrete)?; }
+                        { let alloc = self.alloc; full.try_extend_from_slice(type_list(self.ground.view(), args).ok_or(malformed("a projection's arguments past the ground table"))?)?; }
                         // Ground the alias through the same fixed-point normalizer
                         // as a field type. One solver step may leave nested aliases.
                         let len = u32::from_usize(full.len()).ok_or(malformed("too many projection arguments"))?;
                         let mut nodes = scratch_vec(self.alloc);
                         let mut params = scratch_vec(self.alloc);
                         for i in 0..len {
-                            with alloc = self.alloc { nodes.try_push(PNode::Param(i))?; }
-                            with alloc = self.alloc { params.try_push(PTy(i))?; }
+                            { let alloc = self.alloc; nodes.try_push(PNode::Param(i))?; }
+                            { let alloc = self.alloc; params.try_push(PTy(i))?; }
                         }
-                        with alloc = self.alloc { nodes.try_push(PNode::Alias { trait_, name, args: List { start: 0, len } })?; }
+                        { let alloc = self.alloc; nodes.try_push(PNode::Alias { trait_, name, args: List { start: 0, len } })?; }
                         let alias = PTys::flat(&nodes, &params);
                         let ty = blaze_build::ground(alias, PTy(len), &full, self.ground, self.alloc, self.world).map_err(failed)?;
                         if ty != term {
@@ -4437,7 +4437,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         }
         let size_bytes = self.size_align(root)?.0;
         let alloc = self.alloc;
-        with alloc = alloc {
+        {
             // Interning a grounded type can move the list storage.
             let substitutions = cap::Vec::try_from_slice(type_list(self.ground.view(), args)
                 .ok_or(malformed("invalid function code hash substitutions"))?)?;
@@ -4489,11 +4489,11 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         if let Some(signature) = code {
             reserve(signature.params.len())?;
             reserve(signature.captures.len())?;
-            with alloc = self.alloc { work.try_extend_from_slice(signature.params)?; }
-            with alloc = self.alloc { work.try_extend_from_slice(signature.captures)?; }
-            with alloc = self.alloc { work.try_push(signature.output)?; }
+            { let alloc = self.alloc; work.try_extend_from_slice(signature.params)?; }
+            { let alloc = self.alloc; work.try_extend_from_slice(signature.captures)?; }
+            { let alloc = self.alloc; work.try_push(signature.output)?; }
         } else {
-            with alloc = self.alloc { work.try_push(root)?; }
+            { let alloc = self.alloc; work.try_push(root)?; }
         }
         reserve(1)?;
         while let Some(ty) = work.pop() {
@@ -4507,20 +4507,20 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             match node {
                 PNode::Ref(_, elem) if code.is_some() => {
                     reserve(1)?;
-                    with alloc = self.alloc { work.try_push(elem)?; }
+                    { let alloc = self.alloc; work.try_push(elem)?; }
                 }
                 PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) => {
                     reserve(host_index(l.len))?;
-                    with alloc = self.alloc { work.try_extend_from_slice(type_list(self.ground.view(), l).ok_or(malformed("schema fields past the ground table"))?)?; }
+                    { let alloc = self.alloc; work.try_extend_from_slice(type_list(self.ground.view(), l).ok_or(malformed("schema fields past the ground table"))?)?; }
                 }
                 PNode::Array(elem, _) | PNode::Slice(elem) | PNode::Pat(elem, _) | PNode::ConstValue { ty: elem, .. } => {
                     reserve(1)?;
-                    with alloc = self.alloc { work.try_push(elem)?; }
+                    { let alloc = self.alloc; work.try_push(elem)?; }
                 }
                 PNode::Adt(adt_key, args_list) => {
                     self.read_add(self.world.code_id(adt_key))?;
                     reserve(host_index(args_list.len))?;
-                    with alloc = self.alloc { work.try_extend_from_slice(type_list(self.ground.view(), args_list).ok_or(malformed("schema arguments past the ground table"))?)?; }
+                    { let alloc = self.alloc; work.try_extend_from_slice(type_list(self.ground.view(), args_list).ok_or(malformed("schema arguments past the ground table"))?)?; }
                     let world = self.world;
                     let adt = world.adt(adt_key)
                         .ok_or(Stop::Refused(Refusal::Missing { what: "ADT definition", item: adt_key }))?;
@@ -4536,7 +4536,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     if kind == AdtKind::Enum && variant_count > 0 {
                         let mut discr_reads = scratch_vec(self.alloc);
                         discriminants_planted(self.world, self.target, adt_key, variant_count, |d| {
-                            with alloc = self.alloc { discrs.try_push(d)?; }
+                            { let alloc = self.alloc; discrs.try_push(d)?; }
                             Ok(())
                         }, &mut discr_reads, self.alloc, self.plant)?;
                         for id in discr_reads.iter().copied() {
@@ -4560,17 +4560,17 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                             } else {
                                 Some(location?)
                             };
-                            with alloc = self.alloc { fields.try_push(FieldSchemaInfo { name: f_name, offset, ty: f_ty })?; }
-                            with alloc = self.alloc { work.try_push(f_ty)?; }
+                            { let alloc = self.alloc; fields.try_push(FieldSchemaInfo { name: f_name, offset, ty: f_ty })?; }
+                            { let alloc = self.alloc; work.try_push(f_ty)?; }
                         }
                         let discriminant = if kind == AdtKind::Enum { discrs.get(host_index(v)).copied() } else { None };
-                        with alloc = self.alloc { variants.try_push(ResolvedSchemaVariant {
+                        { let alloc = self.alloc; variants.try_push(ResolvedSchemaVariant {
                             info: VariantSchemaInfo { name: header.name, ctor: header.ctor, discriminant, field_count: f_len },
                             fields_start,
                             fields_len: fields.len() - fields_start,
                         })?; }
                     }
-                    with alloc = self.alloc { adts.try_push(ResolvedSchemaAdt {
+                    { let alloc = self.alloc; adts.try_push(ResolvedSchemaAdt {
                         adt: adt_key,
                         args: args_list,
                         info: AdtSchemaInfo { kind, repr, variant_count },
@@ -4849,7 +4849,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         self.charge_steps(u64::from(sig.len))?;
         let mut tys = scratch_vec::<PTy>(self.alloc);
         let list = type_list(self.ground.view(), sig).ok_or(malformed("a fn pointer's types past the ground table"))?;
-        with alloc = self.alloc { tys.try_extend_from_slice(list)?; }
+        { let alloc = self.alloc; tys.try_extend_from_slice(list)?; }
         let (&output, inputs) = tys.split_last().ok_or(malformed("a fn pointer with no output type"))?;
         // `inputs: &'static [TypeId]`: one immutable allocation of the ids, each two
         // little-endian words as `write_type_id` lays them.
@@ -5103,7 +5103,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         };
         let root = p.alloc;
         // First discovery assigns the record index, including back edges to the root.
-        with alloc = self.work.mem.storage() { self.work.order.try_insert(root)?; }
+        { let alloc = self.work.mem.storage(); self.work.order.try_insert(root)?; }
         // blaze-build's data form holds core's `Vec` in the caller's allocator.
         let mut allocs = alloc::vec::Vec::new_in(self.alloc);
         let mut init_masks = Vec::new_in(self.alloc);
@@ -5143,7 +5143,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         if !t.live {
                             return Err(Stop::Refused(Refusal::Dangling));
                         }
-                        let (at, _) = with alloc = self.work.mem.storage() { self.work.order.try_insert_full(target)? };
+                        let (at, _) = { let alloc = self.work.mem.storage(); self.work.order.try_insert_full(target)? };
                         DataTarget::Local(u32::from_usize(at).ok_or(unsupported("constant allocation index past u32"))?)
                     }
                 };
@@ -5193,14 +5193,14 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
         let mut written = scratch_vec::<bool>(self.alloc);
         let mut typed = scratch_vec::<bool>(self.alloc);
         let root_mut = self.interior_mut(t)?;
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             written.try_resize(n, false)?;
             typed.try_resize(n, false)?;
         }
         *written.first_mut().ok_or(malformed("missing root write flag"))? = root_mut;
         *typed.first_mut().ok_or(malformed("missing root type flag"))? = true;
         let mut todo = scratch_vec::<(u32, u64, PTy)>(self.alloc);
-        with alloc = self.alloc { todo.try_push((0, 0, t))?; }
+        { let alloc = self.alloc; todo.try_push((0, 0, t))?; }
         let mut remaining = MOST_PARTS - 1;
         let too_many = || unsupported("a static whose value has more than 2^20 parts holding pointers to walk");
         // Charge before queueing, including empty variants which enqueue no fields.
@@ -5257,7 +5257,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                                     reserve(1)?;
                                     // addend + k * es <= slot.offset by construction.
                                     let start = addend + k * es;
-                                    with alloc = self.alloc { todo.try_push((j, start, e))?; }
+                                    { let alloc = self.alloc; todo.try_push((j, start, e))?; }
                                     let next = slots.partition_point(|r| u64::from(r.offset) - start < es);
                                     slots = slots.get(next..).ok_or(malformed("invalid slice relocation step"))?;
                                 }
@@ -5282,7 +5282,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                             }
                             *writable |= self.interior_mut(p)?;
                             reserve(1)?;
-                            with alloc = self.alloc { todo.try_push((j, addend, p))?; }
+                            { let alloc = self.alloc; todo.try_push((j, addend, p))?; }
                         }
                     }
                 }
@@ -5291,7 +5291,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     reserve(host_index(l.len))?;
                     for f in 0..l.len {
                         let (off, ft) = (self.field_offset(ty, 0, f)?, self.field_ty(ty, 0, f)?);
-                        with alloc = self.alloc { todo.try_push((i, project(off)?, ft))?; }
+                        { let alloc = self.alloc; todo.try_push((i, project(off)?, ft))?; }
                     }
                 }
                 PNode::Union(l) => {
@@ -5309,7 +5309,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     reserve(live.len())?;
                     for v in live {
                         let (off, ft) = (self.field_offset(ty, v, 0)?, self.field_ty(ty, v, 0)?);
-                        with alloc = self.alloc { todo.try_push((i, project(off)?, ft))?; }
+                        { let alloc = self.alloc; todo.try_push((i, project(off)?, ft))?; }
                     }
                 }
                 PNode::Array(e, _) => {
@@ -5319,7 +5319,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         reserve(usize::try_from(count).map_err(|_| too_many())?)?;
                         // k * es < end - base by the quotient above.
                         for k in 0..count {
-                            with alloc = self.alloc { todo.try_push((i, base + k * es, e))?; }
+                            { let alloc = self.alloc; todo.try_push((i, base + k * es, e))?; }
                         }
                     }
                 }
@@ -5343,13 +5343,13 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                         reserve(host_index(field_count))?;
                         for f in 0..field_count {
                             let (off, ft) = (self.field_offset(ty, v, f)?, self.field_ty(ty, v, f)?);
-                            with alloc = self.alloc { todo.try_push((i, project(off)?, ft))?; }
+                            { let alloc = self.alloc; todo.try_push((i, project(off)?, ft))?; }
                         }
                     }
                 }
                 PNode::Pat(e, _) => {
                     reserve(1)?;
-                    with alloc = self.alloc { todo.try_push((i, base, e))?; }
+                    { let alloc = self.alloc; todo.try_push((i, base, e))?; }
                 }
                 // A closure's environment, a coroutine: the pointers they hold are typed by
                 // nothing here, so what they point to is written in place (below).
@@ -5392,7 +5392,7 @@ fn collect_name(
     let mut written = Ok(());
     let found = visit(&mut |s| {
         if written.is_ok() {
-            written = with alloc = alloc { out.try_extend_from_slice(s.as_bytes()) };
+            written = { out.try_extend_from_slice(s.as_bytes()) };
         }
     });
     written.map(|()| found)
@@ -5412,7 +5412,7 @@ fn push_decimal_u32(out: &mut cap::Vec<u8>, alloc: Alloc<'_>, mut n: u32) -> Res
         }
     }
     for &digit in digits.iter().take(len).rev() {
-        with alloc = alloc { out.try_push(digit).map_err(|e| e.why)?; }
+        { out.try_push(digit).map_err(|e| e.why)?; }
     }
     Ok(())
 }
@@ -5774,7 +5774,7 @@ mod validity {
                         if pending.len() >= remaining {
                             return Err(unsupported("more than 2^20 parts in a writable range check"));
                         }
-                        with alloc = self.alloc { pending.try_push((ft, relative, false))?; }
+                        { let alloc = self.alloc; pending.try_push((ft, relative, false))?; }
                     } else {
                         next = Some((ft, relative, known));
                         break;
@@ -5806,7 +5806,7 @@ mod validity {
                     if let Some(key) = key {
                         reads.clear();
                         discriminants_planted(m.world, m.target, key, count, |d| {
-                            with alloc = alloc { discrs.try_push(d)?; }
+                            { discrs.try_push(d)?; }
                             Ok(())
                         }, &mut reads, m.alloc, m.plant)?;
                         for &id in reads.iter() {
@@ -5814,7 +5814,7 @@ mod validity {
                         }
                     } else {
                         // A structural union's direct discriminants are its variant indices.
-                        with alloc = alloc { discrs.try_extend_from_iter((0..count).map(i128::from))?; }
+                        { discrs.try_extend_from_iter((0..count).map(i128::from))?; }
                     }
                     previous = Some(ty);
                 }
@@ -6013,7 +6013,7 @@ mod validity {
                     let visit = (pl, target, shared);
                     seen.try_reserve(1)?;
                     seen.insert(visit);
-                    with alloc = self.alloc { todo.try_push(visit)?; }
+                    { let alloc = self.alloc; todo.try_push(visit)?; }
                     next += 1;
                 }
             }
@@ -6093,7 +6093,7 @@ mod validity {
                                             if let Some(Scalar::Ptr(p)) = referent.meta() {
                                                 self.work.mem.mark_escaped(p.alloc);
                                             }
-                                            with alloc = self.work.mem.storage() {
+                                            { let alloc = self.work.mem.storage();
                                                 self.work.deferred.try_insert((referent, target, mutbl == Mutbl::Not))?;
                                             }
                                             if self.work.deferred.len() > MOST_PARTS {
@@ -6109,7 +6109,7 @@ mod validity {
                             seen.try_reserve(1)?;
                             if seen.insert(visit) {
                                 charge(self, 1)?;
-                                with alloc = self.alloc { todo.try_push(visit)?; }
+                                { let alloc = self.alloc; todo.try_push(visit)?; }
                             }
                         }
                         continue;
@@ -6130,7 +6130,7 @@ mod validity {
                         charge(self, 1)?;
                         let mut data = pl;
                         data.drop_meta();
-                        with alloc = self.alloc { todo.try_push((data, concrete, shared))?; }
+                        { let alloc = self.alloc; todo.try_push((data, concrete, shared))?; }
                         continue;
                     }
                     PNode::Array(elem, _) | PNode::Slice(elem) => {
@@ -6151,7 +6151,7 @@ mod validity {
                         let count = if stride == 0 { 1 } else { len };
                         charge(self, count)?;
                         for k in (0..count).rev() {
-                            with alloc = self.alloc { todo.try_push((self.place_offset(pl, k * stride, None)?, elem, shared))?; }
+                            { let alloc = self.alloc; todo.try_push((self.place_offset(pl, k * stride, None)?, elem, shared))?; }
                         }
                         continue;
                     }
@@ -6228,7 +6228,7 @@ mod validity {
                         };
                         self.validate_range(pl, base, layout::ValidRange { start: Some(start), end: Some(end) })?;
                         charge(self, 1)?;
-                        with alloc = self.alloc { todo.try_push((pl, base, shared))?; }
+                        { let alloc = self.alloc; todo.try_push((pl, base, shared))?; }
                         continue;
                     }
                     PNode::Closure { .. } => {
@@ -6250,7 +6250,7 @@ mod validity {
                 for f in (0..fields).rev() {
                     let ft = self.field_ty(ty, variant, f)?;
                     let off = self.field_offset(ty, variant, f)?;
-                    with alloc = self.alloc { todo.try_push((self.field_place(pl, off, f + 1 == fields)?, ft, shared))?; }
+                    { let alloc = self.alloc; todo.try_push((self.field_place(pl, off, f + 1 == fields)?, ft, shared))?; }
                 }
             }
             Ok(())

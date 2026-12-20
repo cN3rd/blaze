@@ -42,7 +42,7 @@ fn give(hot: &mut GuardedVec<'_, SlotId>, tier: &mut tier::Tier<'_, '_>, effects
 fn heated(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let heap = blaze_own::testing::heap().alloc();
     BrandedAlloc::scope(heap, |alloc| {
-        let mut heat = with alloc = heap { Heat::new(SLOTS, HeatConfig { bound: 40 }).map_err(harness)? };
+        let mut heat = { let alloc = heap; Heat::new(SLOTS, HeatConfig { bound: 40 }).map_err(harness)? };
         heat.plant = plant;
         let mut tier = LinearGuard::new(
             tier::Tier::new(SLOTS, 2, Snapshot(0), alloc).map_err(harness)?,
@@ -212,7 +212,7 @@ fn reloaded(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             Callee { instance: first[1].instance, code: first[1].code },
             Callee { instance: first[2].instance, code: first[2].code },
         ];
-        let optimized = with alloc = heap { InlinesAll.optimize(job.instance, &callees) };
+        let optimized = { let alloc = heap; InlinesAll.optimize(job.instance, &callees) };
         let ended = match optimized {
             Ok(Made::Done(optimized)) => tier::Ended::Record(optimized),
             Ok(Made::Need(_)) => return Err(Broke::Harness("InlinesAll lacks nothing".into())),

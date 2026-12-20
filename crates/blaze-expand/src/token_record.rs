@@ -124,7 +124,7 @@ impl DropWith<Alloc<'_>> for SourceColumns {
 impl<'a> SourceIndexes<'a> {
     /// The sources of `call` of `def`: what [`crate::expand`] read the expansion's tokens from.
     pub fn of(def: &MacroDefinition<'_>, call: &Call<'_>, alloc: Alloc<'a>) -> SourceIndexes<'a> {
-        with alloc = alloc {
+        {
             let mut columns = guard(SourceColumns {
                 input: Vec::new(),
                 attr_args: Vec::new(),
@@ -235,7 +235,7 @@ pub fn token_record<'b>(
     origins: &[TokenOrigin],
     maps: &OriginMaps<'_>,
 ) -> Result<&'b [u8], TokenRecordError> {
-    with alloc = arena.alloc() {
+    { let alloc = arena.alloc();
         token_record_in(arena, stream, origins, maps)
     }
 }
@@ -372,7 +372,7 @@ pub(crate) fn verify_projection(
     if !nodes.eq(expected) {
         return Err(RecordError::Invalid { column: RecordColumn::Contexts, at: 0, what: "different token record contexts" });
     }
-    let groups = with alloc = alloc { record_groups(stream, &parser) };
+    let groups = { record_groups(stream, &parser) };
     let groups = groups.map_err(invalid_projection)?;
     if !record.groups().eq(groups.0.iter().copied()) {
         return Err(RecordError::Invalid { column: RecordColumn::Tokens, at: 0, what: "different invisible groups" });
@@ -393,7 +393,7 @@ pub(crate) fn verify_projection(
         let stored = record.origin(k);
         let mut observe = |at: u32, word: u32| {
             // Group by the low three source bits of TokenOrigin::to_word.
-            with alloc = alloc { observed.0.push((source.to_word() & 7, at, word)); }
+            { observed.0.push((source.to_word() & 7, at, word)); }
             at < u32::MAX && word <= at
         };
         let agrees = match maps {

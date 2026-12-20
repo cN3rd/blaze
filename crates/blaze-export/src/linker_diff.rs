@@ -330,7 +330,7 @@ pub fn parse_binary(bytes: &[u8], alloc: Alloc<'_>) -> Result<BinaryImage, DiffE
             build_id_present: false,
         },
     }, move |image| image.drop_with(alloc));
-    with alloc = alloc {
+    {
         match format {
             BinaryFormat::MachO64 => macho::parse(bytes, &mut image)?,
             BinaryFormat::Elf64 => elf::parse(bytes, &mut image)?,
@@ -361,7 +361,7 @@ pub fn diff_images(
     alloc: Alloc<'_>,
 ) -> DiffReport {
     let mut items = Vec::new();
-    with alloc = alloc {
+    {
         if left.format != right.format {
             items.push(DiffItem::FormatMismatch);
         }
@@ -745,7 +745,7 @@ mod tests {
         input.symbol_names = &names;
         let release_bytes: fn(Vec<u8>) = release;
         let mut bytes = LinearGuard::new(Vec::new(), release_bytes);
-        with alloc = blaze_own::testing::heap().alloc() {
+        { let alloc = blaze_own::testing::heap().alloc();
             crate::export::export_with_plant(&input, platform, &mut bytes, plant)?;
         }
         Ok(bytes)
@@ -829,7 +829,7 @@ mod tests {
     fn elf_diff_images_pinpoints_text_in_load_segment() -> TestResult {
         let alloc = blaze_own::testing::heap().alloc();
         let clean = fixture(Platform::LinuxArm64)?;
-        let copy = with alloc = alloc { clean.clone_in() };
+        let copy = { clean.clone_in() };
         let mut changed = LinearGuard::new(copy, move |v| v.drop_with(alloc));
         let left = LinearGuard::new(parse_binary(&clean, alloc)?, move |image| image.drop_with(alloc));
         let right = LinearGuard::new(parse_binary(&changed, alloc)?, move |image| image.drop_with(alloc));

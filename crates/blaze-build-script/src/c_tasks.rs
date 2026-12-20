@@ -392,7 +392,7 @@ const NOT_AN_OBJECT: &[&str] = &["-E", "-S", "-M", "-MM", "-?", "--version", "-d
 /// Reads the recorded spawn `text` (argv joined by NUL), the record's `request`-th, which saw
 /// the `OUT_DIR` state `state`.
 pub fn read<'a, 'b>(request: u32, state: u32, text: &'b str, roots: &GuestRoots<'_>, alloc: Alloc<'a>) -> Result<Request<'a, 'b>, RequestError> {
-    let argv = with alloc = alloc {
+    let argv = {
         let mut argv = Scratch::new();
         argv.extend_from_iter(text.split('\0'));
         argv
@@ -404,7 +404,7 @@ pub fn read<'a, 'b>(request: u32, state: u32, text: &'b str, roots: &GuestRoots<
         "cc" | "clang" | "gcc" => compile(request, state, Driver::Clang, &argv, roots, alloc),
         "c++" | "clang++" | "g++" => compile(request, state, Driver::ClangXx, &argv, roots, alloc),
         "ar" | "llvm-ar" if matches!(argv.get(1).copied(), Some("--version" | "--help" | "-V")) => Ok(Request::Probe { request }),
-        "ar" | "llvm-ar" => with alloc = alloc { append(request, &argv, roots) },
+        "ar" | "llvm-ar" => { append(request, &argv, roots) },
         _ if is_tree(program) => Ok(Request::Tree { request }),
         _ => Ok(Request::Probe { request }),
     }
@@ -767,7 +767,7 @@ pub enum PlanError<'b> {
 /// declarations ask for the same way.
 pub fn script_demand<'a, 'b>(outputs: &OutputsRef<'b>, alloc: Alloc<'a>) -> GuardedVec<'a, GuardedString<'a>> {
     let mut demand = GuardedVec::new_in(alloc);
-    with alloc = alloc {
+    {
         link_demand(outputs, &mut outputs.link_libs(), |file| {
             demand.push(GuardedString::from_str_in(file, alloc));
         });
@@ -854,7 +854,7 @@ pub fn plan<'a, 'b>(outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, demand: &[
         Err(_) => Err(PlanError::TooMany { requests: n }),
     };
     // A refused compile is an error for both demanded objects and assumptions.
-    with alloc = alloc {
+    {
         let mut compiles = Scratch::new();
         let mut appends = Scratch::new();
         let mut trees: GuardedVec<'a, u32> = GuardedVec::new();
@@ -1514,7 +1514,7 @@ pub fn look<'a, 'b>(
     let compiler = compiler_key(toolchain, NoPlant);
     let pre = compile_key(unit, source_digest(package, unit.source, today)?, compiler);
     let mut vacancy = Vacancy { compiler, pre, key: pre, depth: 0, destination: Destination::Root };
-    with alloc = alloc {
+    {
         let mut held = Scratch::new();
         loop {
             let key = vacancy.key;
@@ -1557,7 +1557,7 @@ pub fn admit<'a, 'b, 'r>(
     store: &mut dyn CStore,
     alloc: Alloc<'a>,
 ) -> Result<(), TaskError<'a, 'b>> {
-    with alloc = alloc {
+    {
         let refused = |words: &str| TaskError::Refused { package, source: unit.source, words: GuardedString::from_str_in(words, alloc) };
         let source = source_digest(package, unit.source, today)?;
         if pre != free_slot.pre || compile_key(unit, source, free_slot.compiler) != pre {
@@ -1657,7 +1657,7 @@ pub fn archive<'a, 'b>(
     store: &mut dyn CStore,
     alloc: Alloc<'_>,
 ) -> Result<(Made<'b>, bool), TaskError<'a, 'b>> {
-    with alloc = alloc {
+    {
         let mut members = Scratch::with_capacity(plan.members.len());
         for unit in plan.members.iter() {
             let Ok(unit) = usize::try_from(*unit) else {
@@ -1870,7 +1870,7 @@ pub fn run_crate<'a, 'b, C: CCompiler>(
             });
         }
     }
-    with alloc = alloc {
+    {
         let Ok(planned) = usize::try_from(plan.planned) else {
             return Err(TaskError::Store { package, what: "an archive plan exceeding the address space" });
         };
@@ -1919,7 +1919,7 @@ pub fn built<'a>(outputs: &OutputsRef<'_>, made: &[Made<'_>], tree: &[crate::out
     let mut owned = outputs.owned_without_requests(alloc);
     // Merge all replacements once, then append in name order. Repeated retain and
     // insertion into the middle of the output would copy the whole tree per file.
-    with alloc = alloc {
+    {
         let previous = core::mem::replace(&mut owned.stored, GuardedVec::new_in(alloc));
         let mut stored = Scratch::new();
         for file in tree {

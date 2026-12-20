@@ -510,7 +510,7 @@ pub const NOT_A_REPOSITORY: &str = "fatal: not a git repository (or any of the p
 /// relative form names the same folder from the script's folder and holds nothing of the
 /// machine (rule 25), so it is the answer in every folder.
 pub fn relative_to<'a>(folder: &str, target: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
-    with alloc = alloc { relative_path(folder, target) }
+    { relative_path(folder, target) }
 }
 
 fn relative_path<'a>(folder: &str, target: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
@@ -552,7 +552,7 @@ pub const MOST_SHELL_COMMAND: usize = 4096;
 /// The paths of `.git/index`'s entries (`bytes`), in the index's order: what `status` stats,
 /// one each. Read as `status` reads them, refusals included.
 pub fn index_paths<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<GuardedVec<'a, GuardedString<'a>>, Refused> {
-    let mut index = with alloc = alloc { crate::git_objects::parse_index(bytes) }?;
+    let mut index = { crate::git_objects::parse_index(bytes) }?;
     let mut paths = GuardedVec::with_capacity_in(index.entries.len(), alloc);
     while let Some(entry) = index.entries.pop() {
         paths.push(entry.path);
@@ -569,7 +569,7 @@ pub fn index_paths<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<GuardedVec<'a, 
 /// read. `None` for anything else (or a command over [`MOST_SHELL_COMMAND`] bytes), which the
 /// sandbox refuses as the shell it is.
 pub fn shell_git<'a>(command: &str, alloc: Alloc<'a>) -> Option<GuardedVec<'a, GuardedString<'a>>> {
-    with alloc = alloc { shell_words(command) }
+    { shell_words(command) }
 }
 
 fn shell_words<'a>(command: &str, alloc: Alloc<'a>) -> Option<GuardedVec<'a, GuardedString<'a>>> {
@@ -829,7 +829,7 @@ pub(crate) fn flush_literal(out: &mut CapString, run: &mut Scratch<'_, u8>, allo
 /// `question`, asked in `folder` (from the served tree's root), answered from `vcs`: a
 /// fetched source's commit, or the served tree's `.git` through `files`.
 pub fn answer<'a>(question: Question, folder: &str, vcs: Vcs, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<Answer<'a>, Refused> {
-    let ok = |text: &str| with alloc = alloc {
+    let ok = |text: &str| {
         let mut stdout = GuardedString::from_str(text);
         if !text.is_empty() {
             stdout.push('\n');
@@ -913,7 +913,7 @@ pub fn answer<'a>(question: Question, folder: &str, vcs: Vcs, files: &mut impl G
         Question::Log(Ok(format)) => {
             let commit = head_commit(&repo, files)?;
             let mut store = crate::git_objects::Store::open(&repo.common.0, files)?;
-            return crate::git_objects::read_commit(&mut store, &commit, files, |parsed| with alloc = alloc {
+            return crate::git_objects::read_commit(&mut store, &commit, files, |parsed| {
                 let mut stdout = guard(CapString::new(), alloc);
                 let mut run = Scratch::new();
                 for piece in format.pieces() {
@@ -1097,9 +1097,9 @@ pub fn status_after<'a, F: GitFiles>(
     alloc: Alloc<'a>,
     plant: impl blaze_own::planted::Planted<StatusPlant>,
 ) -> Result<After<'a>, Refused> {
-    let repo = with alloc = alloc { find(folder, files) }?;
+    let repo = { find(folder, files) }?;
     let work = repo.work.0.as_str();
-    let mut rebased = with alloc = alloc { Scratch::new() };
+    let mut rebased = { Scratch::new() };
     let mut proof = None;
     if let Some(covered) = covered {
         for path in covered.changed() {
@@ -1115,15 +1115,15 @@ pub fn status_after<'a, F: GitFiles>(
             } else {
                 None
             };
-            with alloc = alloc { rebased.extend_from_iter(rel) }
+            { rebased.extend_from_iter(rel) }
         }
         // The ignored folder (if any) is rebased with the paths: a proof made anew here would
         // drop it, and the walk under blaze's own folder would run every command.
         proof = Some(covered.rebased(work, &rebased));
     }
     // HEAD's tree is read only for a whole computation (git_objects.rs `status_after`).
-    let tree = |files: &mut F, alloc: Alloc<'a>| with alloc = alloc { head_tree(&repo, files) };
-    with alloc = alloc {
+    let tree = |files: &mut F, alloc: Alloc<'a>| { head_tree(&repo, files) };
+    {
         crate::git_objects::status_after(previous, proof.as_ref(), untracked, all, &repo.gitdir.0, &repo.common.0, work, tree, now, files, plant)
     }
 }

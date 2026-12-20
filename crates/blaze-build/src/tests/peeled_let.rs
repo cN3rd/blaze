@@ -100,7 +100,7 @@ fn struct_init_s(b: &mut BodyBuf, a_val: u128, b_val: u128) -> ExprId {
     let a = u32_lit(b, a_val);
     let bv = u32_lit(b, b_val);
     let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture index") };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: a });
         b.field_inits.0.push(FieldInit { name: Name::of("b"), expr: bv });
     }
@@ -109,7 +109,7 @@ fn struct_init_s(b: &mut BodyBuf, a_val: u128, b_val: u128) -> ExprId {
 
 fn struct_pat_s(b: &mut BodyBuf, a_pat: PatId, b_pat: PatId) -> PatId {
     let Ok(fstart) = u32::try_from(b.field_pats.0.len()) else { panic!("fixture index") };
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         b.field_pats.0.push(FieldPat { name: Name::of("a"), pat: a_pat });
         b.field_pats.0.push(FieldPat { name: Name::of("b"), pat: b_pat });
     }
@@ -161,7 +161,7 @@ fn let_ref_bind_over_reference_param_local_double_ref_and_explicit_ref_pat() {
     let mut hb = BodyBuf::new();
     hb.edition = Edition::E2021;
     let self_ref = plain(&mut hb, "self_ref");
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         hb.params.0.push(self_ref);
     }
     let ha = ref_bind(&mut hb, "a", Mutbl::Not);

@@ -54,7 +54,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, src: Dir<ReadOnl
     let text = core::str::from_utf8(held.as_slice())?;
     // The entry hands the heap down: everything below takes `alloc`.
     let alloc = heap.alloc();
-    let zir = match with alloc = alloc { lower_file(text.as_bytes(), Edition::Edition2024, detect_blaze_extensions(text)) } {
+    let zir = match { lower_file(text.as_bytes(), Edition::Edition2024, detect_blaze_extensions(text)) } {
         Ok(zir) => LinearGuard::new(zir, move |zir| zir.drop_with(alloc)),
         Err(error) => return Err(Error::new(format_in!(cx.frame(), "lint_speed: {path}: {error:?}").as_str())),
     };
@@ -65,7 +65,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, src: Dir<ReadOnl
     };
     let file = Scope::file(TestBits::NONE, false, false);
     let mut found = Findings::new_in(alloc);
-    let mut scopes = LinearGuard::new(Vec::new(), move |scopes: Vec<Scope>| with alloc = alloc { scopes.free() });
+    let mut scopes = LinearGuard::new(Vec::new(), move |scopes: Vec<Scope>| { scopes.free() });
 
     // Bounded: `times` turns.
     let start = clock.now();

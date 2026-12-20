@@ -168,7 +168,7 @@ pub(crate) fn module_text_with_blocks<'a>(
     alloc: Alloc<'a>,
 ) -> GuardedString<'a> {
     let written = written_blocks(nested, alloc);
-    let mut out = with alloc = alloc {
+    let mut out = {
         crate::expanded_blocks::render(text, nested, &written, crate::expanded_blocks::Outer::Module, copied, synthetic_blocks)
     };
     if !nested.head_calls.is_empty() {
@@ -200,14 +200,14 @@ mod tests {
 
     fn made(text: &str) -> GuardedString<'static> {
         let alloc = blaze_own::testing::heap().alloc();
-        let nested = with alloc = alloc { scan(text) };
+        let nested = { scan(text) };
         module_text_with_blocks(text, &nested, &mut |_| {}, &mut GuardedVec::new_in(alloc), alloc)
     }
 
     #[test]
     fn mismatched_scan_ranges_never_copy_partial_characters() {
         let alloc = blaze_own::testing::heap().alloc();
-        let nested = with alloc = alloc { scan("fn f() { struct S; m!(); }") };
+        let nested = { scan("fn f() { struct S; m!(); }") };
         let mut copies = 0;
         let _text = super::module_text("éééééééééééééé", &nested, &mut |_| copies += 1, alloc);
         assert_eq!(copies, 0);
@@ -277,7 +277,7 @@ mod tests {
         let alloc = heap.alloc();
         let krate = blaze_id::CrateItemKey(blaze_id::ContentId::of("a test crate", b"a_block_with_a_type_is_a_module"));
         let body = crate::task::root_key(krate);
-        let nested = with alloc = alloc { scan(text) };
+        let nested = { scan(text) };
         let keys = super::block_modules(krate, body, &nested, alloc);
         let fragment = crate::task::key_of(krate, body, "blocks", "", 0);
         let outer = crate::task::key_of(krate, fragment, "mod", "__blaze_block_0", 0);

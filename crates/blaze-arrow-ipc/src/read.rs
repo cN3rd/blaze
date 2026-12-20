@@ -122,7 +122,7 @@ fn read_schema<A: Allocator + Clone>(schema: Tab<'_>, alloc: &A) -> Result<Schem
         leaves: cap::Vec::new(),
     };
     let storage = Erased::new(&layout.storage);
-    with alloc = storage.handle() { layout.leaves.try_reserve_exact(tables.len().min(256))?; }
+    { let alloc = storage.handle(); layout.leaves.try_reserve_exact(tables.len().min(256))?; }
     for at in 0..tables.len() {
         let field = tables.nth(at)?;
         let name = Name::Owned(String::try_from_str_in(field.bounded_string(0, &mut remaining)?.unwrap_or(""), alloc.clone())?);
@@ -161,7 +161,7 @@ fn read_schema<A: Allocator + Clone>(schema: Tab<'_>, alloc: &A) -> Result<Schem
             layout.dicts.try_reserve(1)?;
             layout.dicts.entry(id).or_insert((at, None));
         }
-        with alloc = storage.handle() { layout.leaves.try_push(leaf).map_err(|r| r.why)?; }
+        { let alloc = storage.handle(); layout.leaves.try_push(leaf).map_err(|r| r.why)?; }
     }
     let pairs = schema.tables(2)?;
     let mut metadata = Vec::try_with_capacity_in(pairs.len().min(256), alloc.clone())?;
@@ -733,7 +733,7 @@ pub fn read_file<A: Allocator + Clone>(bytes: &[u8], alloc: A) -> Result<Read<A>
             if offset < 8 || offset % 8 != 0 || end > start {
                 return Err(bad);
             }
-            with alloc = erased.handle() {
+            { let alloc = erased.handle();
                 blocks_in_order.try_push((offset, end, body_len, want)).map_err(|r| r.why)?;
                 ranges.try_push((offset, end)).map_err(|r| r.why)?;
             }
@@ -743,7 +743,7 @@ pub fn read_file<A: Allocator + Clone>(bytes: &[u8], alloc: A) -> Result<Read<A>
     // Stable passes from low to high bytes take at most one pass per offset byte.
     if ranges.windows(2).any(|pair| matches!(pair, [a, b] if a.0 > b.0)) {
         let mut scratch = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with_fn(storage, drop));
-        with alloc = erased.handle() { scratch.try_extend_from_slice(ranges.as_slice())?; }
+        { let alloc = erased.handle(); scratch.try_extend_from_slice(ranges.as_slice())?; }
         let mut upper = start;
         for byte in 0..core::mem::size_of::<usize>() {
             let digit = |offset: usize| offset.to_le_bytes().get(byte).copied().map(usize::from).ok_or(bad);

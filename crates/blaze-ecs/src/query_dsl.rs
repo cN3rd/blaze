@@ -4513,7 +4513,7 @@ fn eval_bind_pair_step(
             }));
         }
         let out_v_start = next_vars.len();
-        with alloc = alloc {
+        {
             next_vars.try_extend_from_slice(frame_v)?;
             next_trav.try_extend_from_slice(frame_t)?;
         }
@@ -4673,7 +4673,7 @@ mod tests {
     #[test]
     fn parse_flecs_42_full_query_grammar() -> Result<(), EcsQueryError> {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let dsl = "[in] Position, [inout] Velocity, [out] Transform, [none] Active, \
                        !Disabled, ?Health, Position(up(ChildOf)), Transform(cascade(ChildOf)), \
                        Color(self|up(IsA)), (ChildOf, $parent), (Likes, Bob), (Eats, *), (IsA, _), \
@@ -4721,7 +4721,7 @@ mod tests {
     #[test]
     fn synthesize_row_struct_and_deterministic_cache_hit() -> Result<(), EcsQueryError> {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let schema = query_guard(demo_schema()?, alloc);
             let mut arena = query_guard(ComptimeTypeArena::new(), alloc);
 
@@ -4794,7 +4794,7 @@ mod tests {
     #[test]
     fn compile_time_aliasing_unknown_unbound_and_invalid_cascade_refused() -> Result<(), EcsQueryError> {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let schema = query_guard(demo_schema()?, alloc);
             let mut arena = query_guard(ComptimeTypeArena::new(), alloc);
 
@@ -4869,7 +4869,7 @@ mod tests {
     #[test]
     fn cost_ordered_planner_places_narrow_exclusions_and_joins_before_broad_scans() -> Result<(), EcsQueryError> {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let schema = query_guard(demo_schema()?, alloc);
             // Intentionally written in worst order: optional -> wildcard -> components -> var-read -> pair -> not.
             let ast = query_guard(parse_ecs_query(
@@ -4907,7 +4907,7 @@ mod tests {
     #[test]
     fn live_world_exec_dsl_query_end_to_end_physics_and_parent_bindings() -> Result<(), EcsQueryError> {
         let a = test_alloc();
-        with alloc = a {
+        { let alloc = a;
             let mut world = query_guard(World::new()?, a);
             let pos_cid = world.register_copy::<Position>()?;
             let _ = world.register_copy::<Velocity>()?;
@@ -5010,7 +5010,7 @@ mod tests {
     #[test]
     fn live_world_cascade_and_up_traversal_and_var_subject_execution() -> Result<(), EcsQueryError> {
         let a = test_alloc();
-        with alloc = a {
+        { let alloc = a;
             let mut world = query_guard(World::new()?, a);
             let _ = world.register_copy::<Transform>()?;
             let _ = world.register_copy::<Position>()?;
@@ -5078,7 +5078,7 @@ mod tests {
     #[test]
     fn live_world_or_and_read_only_access_enforcement() -> Result<(), EcsQueryError> {
         let a = test_alloc();
-        with alloc = a {
+        { let alloc = a;
             let mut world = query_guard(World::new()?, a);
             let pos_cid = world.register_copy::<Position>()?;
             let _ = world.register_copy::<Velocity>()?;
@@ -5133,7 +5133,7 @@ mod tests {
     #[test]
     fn live_world_mixed_tier_chained_join_and_negated_traversal() -> Result<(), EcsQueryError> {
         let a = test_alloc();
-        with alloc = a {
+        { let alloc = a;
             let mut world = query_guard(World::new()?, a);
             let _ = world.register_copy::<Position>()?;
             let _ = world.register_copy::<Color>()?;
@@ -5183,7 +5183,7 @@ mod tests {
     #[test]
     fn live_world_cardinality_reordering_and_bound_var_negation() -> Result<(), EcsQueryError> {
         let a = test_alloc();
-        with alloc = a {
+        { let alloc = a;
             let mut world = query_guard(World::new()?, a);
             let _ = world.register_copy::<Position>()?;
             let _ = world.register_copy::<Velocity>()?;
@@ -5235,7 +5235,7 @@ mod tests {
     #[test]
     fn live_world_cached_dsl_query_changed_and_group_by() -> Result<(), EcsQueryError> {
         let a = test_alloc();
-        with alloc = a {
+        { let alloc = a;
             let mut world = query_guard(World::new()?, a);
             let _ = world.register_copy::<Position>()?;
             let faction = world.spawn_named("Faction")?;

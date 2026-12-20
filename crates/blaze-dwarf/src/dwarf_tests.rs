@@ -84,7 +84,7 @@ fn line_program_round_trips_both_instruction_sizes() {
             DebugLineSequence { start: second_start, end: second_start + 4, rows: &second_rows },
         ];
         let program = DebugLineProgram { directories: &DIRS, files: &FILES, sequences: &sequences };
-        let bytes = with alloc = alloc { must_ok(encode_debug_line(&program, min_inst_len)) };
+        let bytes = { must_ok(encode_debug_line(&program, min_inst_len)) };
         let bytes = LinearGuard::new(bytes, move |v| v.drop_with(alloc));
         assert_eq!(bytes[10], min_inst_len);
         let start_of_code = program_offset(&bytes);
@@ -122,7 +122,7 @@ fn the_oracle_catches_corrupted_line_delta() -> Result<(), core::num::TryFromInt
     let rows = [row(START, 17)];
     let sequences = [DebugLineSequence { start: START, end: START + 4, rows: &rows }];
     let program = DebugLineProgram { directories: &DIRS, files: &FILES, sequences: &sequences };
-    let bytes = with alloc = alloc { must_ok(encode_debug_line(&program, 4)) };
+    let bytes = { must_ok(encode_debug_line(&program, 4)) };
     let mut bytes = LinearGuard::new(bytes, move |v| v.drop_with(alloc));
     let delta_opcode = program_offset(&bytes) + 11;
     assert_eq!(&bytes[delta_opcode..delta_opcode + 2], &[3, 16]);
@@ -147,7 +147,7 @@ fn decoder_handles_extended_and_operation_index_state() {
     let bump = frame.arena().bump();
     let alloc = bump.alloc();
     let mut bytes = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-    with alloc = alloc {
+    {
         let encoder = must_ok(Encoder::new(&DIRS, &FILES[..1], 4, &mut bytes));
         let bytes = &mut *encoder.bytes;
         bytes[11] = 2; // Two operations per instruction.
@@ -182,7 +182,7 @@ fn empty_debug_info_has_no_section_payload() {
     let frame = must_ok(Frame::new(Tag::Other));
     let bump = frame.arena().bump();
     let program = DebugLineProgram { directories: &[], files: &[], sequences: &[] };
-    let bytes = with alloc = bump.alloc() { must_ok(encode_debug_line(&program, 4)) };
+    let bytes = { let alloc = bump.alloc(); must_ok(encode_debug_line(&program, 4)) };
     assert!(bytes.is_empty());
     bytes.drop_with(bump.alloc());
     assert!(must_ok(decode_debug_line(&[], bump)).lookup_address(0).is_none());
@@ -195,7 +195,7 @@ fn address_advance_can_span_the_full_operation_range() {
     let rows = [row(0, 1), row(1 << 63, 2)];
     let sequences = [DebugLineSequence { start: 0, end: u64::MAX, rows: &rows }];
     let program = DebugLineProgram { directories: &DIRS, files: &FILES, sequences: &sequences };
-    let bytes = with alloc = bump.alloc() { must_ok(encode_debug_line(&program, 1)) };
+    let bytes = { let alloc = bump.alloc(); must_ok(encode_debug_line(&program, 1)) };
     let bytes = LinearGuard::new(bytes, move |v| v.drop_with(bump.alloc()));
     let table = must_ok(decode_debug_line(&bytes, bump));
     assert_eq!(must_some(table.lookup_address((1 << 63) - 1)).line, 1);
@@ -218,14 +218,14 @@ fn folded_functions_use_the_canonical_lines_for_shared_addresses() {
         DebugFunctionLines { symbol: canonical, rows: &[row(0, 200)] },
     ];
     let info = DebugLineInfo { directories: &DIRS, files: &FILES, functions: &functions };
-    let bytes = with alloc = bump.alloc() { must_ok(encode_placed(&info, placed.into_iter(), 4, START)) };
+    let bytes = { let alloc = bump.alloc(); must_ok(encode_placed(&info, placed.into_iter(), 4, START)) };
     let bytes = LinearGuard::new(bytes, move |v| v.drop_with(bump.alloc()));
     let table = must_ok(decode_debug_line(&bytes, bump));
     assert_eq!(must_some(table.lookup_address(START + 32)).line, 200);
     assert!(table.lookup_address(START + 40).is_none());
 
     let alias_only = DebugLineInfo { functions: &functions[..1], ..info };
-    let bytes = with alloc = bump.alloc() { must_ok(encode_placed(&alias_only, placed.into_iter(), 4, START)) };
+    let bytes = { let alloc = bump.alloc(); must_ok(encode_placed(&alias_only, placed.into_iter(), 4, START)) };
     let bytes = LinearGuard::new(bytes, move |v| v.drop_with(bump.alloc()));
     let table = must_ok(decode_debug_line(&bytes, bump));
     assert_eq!(must_some(table.lookup_address(START + 32)).line, 100);
@@ -233,7 +233,7 @@ fn folded_functions_use_the_canonical_lines_for_shared_addresses() {
 
     let [alias, canonical] = placed;
     let mismatched = [FunctionRange { len: 12, ..alias }, canonical];
-    let result = with alloc = bump.alloc() { encode_placed(&alias_only, mismatched.into_iter(), 4, START) };
+    let result = { let alloc = bump.alloc(); encode_placed(&alias_only, mismatched.into_iter(), 4, START) };
     assert_eq!(result.map(|v| v.drop_with(bump.alloc())), Err(DwarfError::Invalid("inconsistent DWARF folded function range")));
 }
 
@@ -253,7 +253,7 @@ fn last_special_opcode_and_full_line_deltas_round_trip() {
     let rows = [row(17, 0), row(34, 0), row(35, u32::MAX), row(36, 0)];
     let sequences = [DebugLineSequence { start: 0, end: 37, rows: &rows }];
     let program = DebugLineProgram { directories: &DIRS, files: &FILES, sequences: &sequences };
-    let bytes = with alloc = bump.alloc() { must_ok(encode_debug_line(&program, 1)) };
+    let bytes = { let alloc = bump.alloc(); must_ok(encode_debug_line(&program, 1)) };
     let bytes = LinearGuard::new(bytes, move |v| v.drop_with(bump.alloc()));
     // 17 operations with line delta -1 fit exactly. Delta 0 needs const_add_pc and copy.
     let first = program_offset(&bytes) + 11;
@@ -284,7 +284,7 @@ fn rejects_ambiguous_placements_and_overflowing_ranges() {
         ([canonical, alias], u64::MAX, "DWARF function address overflow"),
         ([canonical, alias], u64::MAX - 4, "DWARF function end overflow"),
     ] {
-        let result = with alloc = alloc { encode_placed(&info, placed.into_iter(), 1, base) };
+        let result = { encode_placed(&info, placed.into_iter(), 1, base) };
         assert_eq!(result.map(|v| v.drop_with(alloc)), Err(DwarfError::Invalid(why)));
     }
 }

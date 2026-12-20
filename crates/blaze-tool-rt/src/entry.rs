@@ -132,7 +132,7 @@ pub fn parse<'a, 'b, E>(
 ) -> Result<bstd::cli::ParseOutcome<'a, blaze_own::Alloc<'b>>, CliError<E>> {
     // Direct invocation replaces the executable with a subcommand after skipping "blaze".
     validate_words(args.each().skip(1), MAX_ARGV_BYTES + 32).map_err(CliError::Usage)?;
-    let argv = with alloc = alloc {
+    let argv = {
         let mut argv = Scratch::with_capacity(args.len().saturating_sub(1));
         argv.extend_from_iter(args.each().skip(1));
         argv
@@ -231,7 +231,7 @@ fn run<E: fmt::Debug + fmt::Display>(
     let args = io.need_args()?;
     validate_args(&args).map_err(CliError::<E>::Usage)?;
     let erased = blaze_own::Erased::new(cx.frame());
-    let raw = with alloc = erased.handle() {
+    let raw = { let alloc = erased.handle();
         let mut raw = Scratch::with_capacity(args.len());
         raw.extend_from_iter(args.each());
         raw

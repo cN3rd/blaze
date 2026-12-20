@@ -79,7 +79,7 @@ pub fn add(base: usize, mapping: usize, offset: u64, len: u64, name: &str) -> Re
         // A backtrace sees only the first launcher's image.
         return Ok(());
     }
-    with alloc = table.bodies.alloc() {
+    { let alloc = table.bodies.alloc();
         table.bodies.get_mut().try_push((offset, len, name.into())).map_err(|err| SymbolsError::Allocation(err.why))?;
     }
     table.len = table.len.max(end);
@@ -188,7 +188,7 @@ impl core::error::Error for SymbolsError {}
 /// A memfd that holds the symbol file, left open for the life of the process.
 fn kept(bodies: &SharedBuffer<(u64, u64, Box<str>)>) -> Result<i32, SymbolsError> {
     let alloc = bodies.alloc();
-    let image = with alloc = alloc { crate::guarded::guard(file(bodies.as_slice())?, alloc) };
+    let image = { crate::guarded::guard(file(bodies.as_slice())?, alloc) };
     let bytes = image.as_slice();
     let file = memfd_create(blaze_sys::Path::new(c"blaze-launch-symbols"), MemfdFlags::CLOSE_ON_EXEC)
         .map_err(|errno| SymbolsError::Create { errno })?;
@@ -308,7 +308,7 @@ mod tests {
     fn the_symbol_file_names_each_body_at_its_offset() {
         let bodies = [(0x40u64, 0x20u64, Box::<str>::from("app::first")), (0x80, 0x10, "app::second".into())];
         let alloc = blaze_own::testing::heap().alloc();
-        let image = with alloc = alloc { crate::guarded::guard(file(&bodies).expect("symbol file"), alloc) };
+        let image = { crate::guarded::guard(file(&bodies).expect("symbol file"), alloc) };
         let bytes = image.as_slice();
         assert_eq!(&bytes[..4], b"\x7fELF");
         let sections = usize::from_ne_bytes(word(bytes, 40).to_ne_bytes());

@@ -20,7 +20,7 @@ pub fn transport_args(args: Args, alloc: blaze_own::SharedAlloc<'static>) -> (Ar
         return (args, true);
     }
     if args.get(1) == Some("status") {
-        let words = with alloc = alloc.local() {
+        let words = { let alloc = alloc.local();
             let mut words = guarded::Scratch::new();
             words.push("blaze");
             words.push("daemon");
@@ -32,7 +32,7 @@ pub fn transport_args(args: Args, alloc: blaze_own::SharedAlloc<'static>) -> (Ar
     if !args.each().skip(1).take_while(|word| *word != "--").any(|word| word == "--no-daemon") {
         return (args, false);
     }
-    let words = with alloc = alloc.local() {
+    let words = { let alloc = alloc.local();
         let mut words = guarded::Scratch::with_capacity(args.len());
         let mut guest = false;
         for (index, word) in args.each().enumerate() {
@@ -67,7 +67,7 @@ pub fn extract_manifest_path(args: &Args) -> Result<Option<&str>, &'static str> 
 /// separator so `units::lay` and `Graph::new` prune unreachable workspace proc-macros and
 /// external crate fetches. Returns empty when `--workspace` / `--all` is present.
 pub fn extract_packages<'a, 'f>(args: &'a Args, frame: &'f Frame) -> guarded::Scratch<'f, &'a str> {
-    with alloc = frame.arena().alloc() {
+    { let alloc = frame.arena().alloc();
         let mut out = guarded::Scratch::new();
         let mut iter = args.each().skip(2).take_while(|a| *a != "--");
         while let Some(arg) = iter.next() {

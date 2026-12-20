@@ -211,7 +211,7 @@ impl<'r, 'a> ReadCx<'r, 'a> {
     }
 
     fn record_dep(&mut self, id: NodeId, epoch: u64) {
-        with alloc = self.alloc {
+        { let alloc = self.alloc;
             if let Err(r) = self.recorded.try_push((id, epoch)) {
                 self.error = Some(EcsError::Alloc(r.why));
             }

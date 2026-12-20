@@ -200,7 +200,7 @@ pub fn plan_with_registries<'l, 'a, 'id>(
     }
     // Version strings belong to the plan even when the registry storage is separate.
     let plan_alloc = alloc;
-    with alloc = *reg_alloc.alloc() {
+    { let alloc = *reg_alloc.alloc();
         let mut unit_registries = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(*reg_alloc.alloc()));
         for (at, package) in lock.packages.iter().enumerate() {
             let entry = VerifiedLockEntry::read(at, package, &registries, plan_alloc)?;

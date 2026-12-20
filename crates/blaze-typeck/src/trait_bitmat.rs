@@ -233,7 +233,7 @@ impl TraitBitMatrix {
         let mut heads = crate::scratch_vec(alloc);
         for &node in selves {
             if let Some(shape) = head(node) {
-                with alloc = alloc { heads.try_push(shape) }.map_err(|r| table_alloc(r.why))?;
+                ({ heads.try_push(shape) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         heads.sort_unstable();
@@ -253,7 +253,7 @@ impl TraitBitMatrix {
                 let builtin = builtins.contains(&Some(key));
                 let rank = if builtin { 0 } else { priority(&def) };
                 let bucket = definitions.get_mut(rank).ok_or(crate::CheckError::Limit(crate::Limit::Table))?;
-                with alloc = alloc { bucket.try_push((key, !builtin && ordinary(&def))) }.map_err(|r| table_alloc(r.why))?;
+                ({ bucket.try_push((key, !builtin && ordinary(&def))) }).map_err(|r| table_alloc(r.why))?;
             }
         }
         let mut slots = LinearGuard::new(Map::<ItemKey, usize>::new(), |v| v.drop_with(alloc));
@@ -274,14 +274,14 @@ impl TraitBitMatrix {
             if !eligible {
                 *blanket_or_wildcard_mask.get_mut(word).ok_or(crate::CheckError::Limit(crate::Limit::Table))? |= flag;
             }
-            let _previous = with alloc = alloc { slots.try_insert(key, slot) }.map_err(|r| table_alloc(r.why))?;
-            with alloc = alloc { columns.try_push(Column { key, eligible }) }.map_err(|r| table_alloc(r.why))?;
+            let _previous = { slots.try_insert(key, slot) }.map_err(|r| table_alloc(r.why))?;
+            ({ columns.try_push(Column { key, eligible }) }).map_err(|r| table_alloc(r.why))?;
         }
         let mut rows = crate::scratch_vec(alloc);
         let mut bases = crate::scratch_vec(alloc);
         let mut impls = crate::scratch_vec(alloc);
         for &shape in heads.iter() {
-            with alloc = alloc { bases.try_push(crate::table_index(impls.len())?) }.map_err(|r| table_alloc(r.why))?;
+            ({ bases.try_push(crate::table_index(impls.len())?) }).map_err(|r| table_alloc(r.why))?;
             let mut masks = Masks::default();
             for (slot, column) in columns.iter().enumerate() {
                 if !column.eligible {
@@ -292,10 +292,10 @@ impl TraitBitMatrix {
                     if impls.len() >= idx(u32::MAX) {
                         return Err(crate::CheckError::Limit(crate::Limit::Table).into());
                     }
-                    with alloc = alloc { impls.try_push(imp) }.map_err(|r| table_alloc(r.why))?;
+                    ({ impls.try_push(imp) }).map_err(|r| table_alloc(r.why))?;
                 }
             }
-            with alloc = alloc { rows.try_push(masks) }.map_err(|r| table_alloc(r.why))?;
+            ({ rows.try_push(masks) }).map_err(|r| table_alloc(r.why))?;
         }
         if let Some(q) = reads.first_hole() {
             return Err(ResolveError::Missing(q));

@@ -75,7 +75,7 @@ fn no_crate_reads_a_lock_by_text() -> std::io::Result<()> {
     let banned = banned();
     let alloc = blaze_own::testing::heap().alloc();
     let mut found = LinearGuard::new(Vec::new(), |hits: Vec<(String, usize)>| hits.drop_with(alloc));
-    with alloc = alloc {
+    {
         let (files, saw_reader) = sources(&crates, &banned, &mut found)?;
         assert!(files > 1000, "the scan saw the workspace's crates: {files} files under {}", crates.display());
         assert!(saw_reader, "the scan saw the module key's reader");

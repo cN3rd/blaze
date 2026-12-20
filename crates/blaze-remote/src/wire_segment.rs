@@ -330,7 +330,7 @@ impl<A: Allocator + Copy> WireSegmentEncoder<A> {
         mut emit: impl FnMut(&[u8]) -> Result<(), AllocFailure>,
     ) -> Result<(), WireSegmentError> {
         let erased = Erased::new(*self.scratch.allocator());
-        with alloc = erased.handle() { self.encode_columns(raw_blps, &mut emit) }
+        { let alloc = erased.handle(); self.encode_columns(raw_blps, &mut emit) }
     }
 
     fn encode_columns(
@@ -841,7 +841,7 @@ pub fn decode_wire_segment<A: Allocator + Copy>(
     let Columns {
         namespace, temperature, count_u32, count, raw_len, claimed, index_at,
         keys_slice, tags_buf, lens_buf, record_stream, stream_slices, decoded_streams, stream_count,
-    } = with alloc = cx { decode_columns(wire, max_raw_len, backing) }?;
+    } = { let alloc = cx; decode_columns(wire, max_raw_len, backing) }?;
     let record_stream = LinearGuard::new(record_stream, |v| v.drop_with(cx));
     let stream_slices = LinearGuard::new(stream_slices, |v| v.drop_with(cx));
     let decoded_streams = LinearGuard::new(decoded_streams, |v| v.drop_with(cx));
@@ -854,14 +854,14 @@ pub fn decode_wire_segment<A: Allocator + Copy>(
     out.try_extend_from_slice(&header(namespace))?;
 
     let mut index_buf = LinearGuard::new(
-        with alloc = cx { CapVec::<u8>::try_with_capacity(count.saturating_mul(ENTRY)) }?,
+        { let alloc = cx; CapVec::<u8>::try_with_capacity(count.saturating_mul(ENTRY)) }?,
         |v| v.drop_with(cx),
     );
     let mut stream_pos = LinearGuard::new(
-        with alloc = cx { CapVec::<usize>::try_with_capacity(stream_count) }?,
+        { let alloc = cx; CapVec::<usize>::try_with_capacity(stream_count) }?,
         |v| v.drop_with(cx),
     );
-    with alloc = cx { stream_pos.resize(stream_count, 0) };
+    { let alloc = cx; stream_pos.resize(stream_count, 0) };
 
     for i in 0..count {
         let key_off = i.saturating_mul(32);
@@ -909,7 +909,7 @@ pub fn decode_wire_segment<A: Allocator + Copy>(
         }
 
         let entry = Entry { key, tag, at: payload_at, len: len_u32, crc: record_crc(&key, tag, payload) };
-        with alloc = cx { index_buf.try_extend_from_slice(&entry.encode_array()) }?;
+        ({ let alloc = cx; index_buf.try_extend_from_slice(&entry.encode_array()) })?;
     }
 
     out.try_extend_from_slice(index_buf.as_slice())?;
@@ -1003,7 +1003,7 @@ pub fn decode_wire_segment_verified<'w, A: Allocator + Copy>(
     let Columns {
         namespace, temperature, count_u32, count, raw_len, claimed, index_at,
         keys_slice, tags_buf, lens_buf, record_stream, stream_slices, decoded_streams, stream_count,
-    } = with alloc = cx { decode_columns(wire, max_raw_len, backing) }?;
+    } = { let alloc = cx; decode_columns(wire, max_raw_len, backing) }?;
     let record_stream = LinearGuard::new(record_stream, |v| v.drop_with(cx));
     let stream_slices = LinearGuard::new(stream_slices, |v| v.drop_with(cx));
     let decoded_streams = LinearGuard::new(decoded_streams, |v| v.drop_with(cx));
@@ -1019,18 +1019,18 @@ pub fn decode_wire_segment_verified<'w, A: Allocator + Copy>(
     absorb(&header(namespace));
 
     let mut index_buf = LinearGuard::new(
-        with alloc = cx { CapVec::<u8>::try_with_capacity(count.saturating_mul(ENTRY)) }?,
+        { let alloc = cx; CapVec::<u8>::try_with_capacity(count.saturating_mul(ENTRY)) }?,
         |v| v.drop_with(cx),
     );
     let mut records = LinearGuard::new(
-        with alloc = cx { CapVec::<VerifiedRecord>::try_with_capacity(count) }?,
+        { let alloc = cx; CapVec::<VerifiedRecord>::try_with_capacity(count) }?,
         |v| v.drop_with(cx),
     );
     let mut stream_pos = LinearGuard::new(
-        with alloc = cx { CapVec::<usize>::try_with_capacity(stream_count) }?,
+        { let alloc = cx; CapVec::<usize>::try_with_capacity(stream_count) }?,
         |v| v.drop_with(cx),
     );
-    with alloc = cx { stream_pos.resize(stream_count, 0) };
+    { let alloc = cx; stream_pos.resize(stream_count, 0) };
 
     let mut payload_at = crate::wide(HEADER);
     let align_usize = usize::try_from(ALIGN).unwrap_or(16);
@@ -1082,8 +1082,8 @@ pub fn decode_wire_segment_verified<'w, A: Allocator + Copy>(
         }
 
         let entry = Entry { key, tag, at: entry_at, len: len_u32, crc: record_crc(&key, tag, payload) };
-        with alloc = cx { index_buf.try_extend_from_slice(&entry.encode_array()) }?;
-        with alloc = cx { records.try_push(VerifiedRecord { key, tag, loc }) }.map_err(|r| r.why)?;
+        ({ let alloc = cx; index_buf.try_extend_from_slice(&entry.encode_array()) })?;
+        ({ let alloc = cx; records.try_push(VerifiedRecord { key, tag, loc }) }).map_err(|r| r.why)?;
     }
 
     if payload_at != index_at {
@@ -1131,7 +1131,7 @@ pub(crate) mod tests {
         alloc: Alloc<'a>,
     ) -> LinearGuard<CapVec<u8>, impl FnOnce(CapVec<u8>) + use<'a>> {
         let mut refs = LinearGuard::new(
-            with alloc = alloc { CapVec::with_capacity(records.len()) },
+            { CapVec::with_capacity(records.len()) },
             |v| v.drop_with(alloc),
         );
         for (i, &(tag, payload)) in records.iter().enumerate() {
@@ -1139,11 +1139,11 @@ pub(crate) mod tests {
             seed[0..8].copy_from_slice(&crate::wide(i).to_le_bytes());
             seed[8..10].copy_from_slice(&tag.0.to_le_bytes());
             let key = ContentId::of("wire segment test key", &seed);
-            with alloc = alloc { refs.push((RecordRef { key, tag }, payload)); }
+            { refs.push((RecordRef { key, tag }, payload)); }
         }
         let mut raw = std::vec::Vec::new_in(alloc);
         seal_segment(Namespace::PUBLIC, refs.as_slice(), &mut raw).expect("seal segment");
-        LinearGuard::new(with alloc = alloc { CapVec::from_slice(&raw) }, move |v| v.drop_with(alloc))
+        LinearGuard::new({ CapVec::from_slice(&raw) }, move |v| v.drop_with(alloc))
     }
 
     #[test]

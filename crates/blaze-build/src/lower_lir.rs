@@ -1249,7 +1249,7 @@ fn blocks_after_elision(
                 } else {
                     DropBlock::Separate
                 };
-                with alloc = alloc { pending.push(idx(target)); }
+                { pending.push(idx(target)); }
             } else {
                 *mark = DropBlock::Separate;
             }
@@ -1757,7 +1757,7 @@ pub fn lower_lowering_to_b_with_allocator<A: Allocator + Copy>(
     scratch_alloc: Alloc<'_>,
 ) -> Result<VerifiedStageB<A>, StageBError> {
     let mut slot_names = scratch(Vec::new(), scratch_alloc);
-    let PreparedStageB { builder, coroutine, mut stats } = with alloc = scratch_alloc {
+    let PreparedStageB { builder, coroutine, mut stats } = { let alloc = scratch_alloc;
         emit_stage_a(
             body,
             hints,
@@ -2133,7 +2133,7 @@ pub fn lower_lowering_to_sink_in<'a, O, S: LirSink<Alloc<'a>, Out = O> + Sink<Al
     }) {
         return Err(StageBError::CoroutineLayout);
     }
-    let PreparedStageB { builder, stats, .. } = with alloc = alloc {
+    let PreparedStageB { builder, stats, .. } = {
         emit_stage_a(body, hints, cx, opts, Builder::with_sink(opts.ptr_bits, alloc, sink), None)
     }?;
     Ok((builder.finish_sink().map_err(StageBError::Build)?, stats))
@@ -2148,7 +2148,7 @@ pub fn lower_do_machine_to_lir_with_allocator<A: Allocator + Copy>(
     output: A,
     scratch: Alloc<'_>,
 ) -> Result<(VerifiedFunc<A>, MachineShape), StageBError> {
-    with alloc = scratch {
+    { let alloc = scratch;
         let PreparedStageB { builder, coroutine, .. } = emit_stage_a(
             body,
             hints,
@@ -2289,7 +2289,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
         let slot = self.builder.slot(size, align, SlotKind::Temp);
         if self.plan.is_some() {
             self.builder.slot_live(slot);
-            with alloc = self.scratch_alloc {
+            { let alloc = self.scratch_alloc;
                 self.stmt_temps.push(slot);
             }
         }
@@ -5757,7 +5757,7 @@ mod tests {
 
     fn drop_case(tape: &Tape, plant: impl Planted<DropPlant>) -> Result<(), Broken<DropOracle>> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut tys = PortableTys::new();
             let unit = tys.push(PortableTy::Unit);
             let field_tys = [
@@ -5866,7 +5866,7 @@ mod tests {
     #[test]
     fn only_proven_or_consumed_drops_emit_no_instructions_even_with_cleanup() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             for (bump, layout, consumed, elided, shared) in [
                 (true, NeedsDrop::No, false, true, false),
                 (true, NeedsDrop::No, false, true, true),
@@ -6045,7 +6045,7 @@ mod tests {
     #[test]
     fn wide_pointer_comparisons_use_data_and_metadata() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             for op in [BinOp::Eq, BinOp::Ne, BinOp::Lt, BinOp::Le, BinOp::Gt, BinOp::Ge] {
                 let mut types = PortableTys::new();
                 let boolean = types.push(PortableTy::Bool);
@@ -6206,7 +6206,7 @@ mod tests {
         }
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             // Feed nonzero values even into unused x7. Each field gets a distinct increment
             // so a reversed pair on entry and a reversed pair at the call cannot cancel out.
             let input: [Val; 12] = core::array::from_fn(|i| Val::Int(Cast::<usize, u128>::widen(i) + 1));
@@ -6303,7 +6303,7 @@ mod tests {
     #[test]
     fn tail_call_lowers_to_direct_or_indirect_terminator() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             for indirect in [false, true] {
                 let mut types = PortableTys::new();
                 let int = types.push(PortableTy::I32);
@@ -6356,7 +6356,7 @@ mod tests {
     #[test]
     fn address_taken_bool_uses_byte_memory_operations() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let boolean = types.push(PortableTy::Bool);
             let raw = types.push(PortableTy::RawConst(boolean));
@@ -6409,7 +6409,7 @@ mod tests {
     #[test]
     fn reborrow_subslice_preserves_data_and_adjusted_length() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let byte = types.push(PortableTy::U8);
             let word = types.push(PortableTy::Usize);
@@ -6472,7 +6472,7 @@ mod tests {
 
     fn niche_case(tape: &Tape, plant: impl Planted<DispatchPlant>) -> Result<(), Broken<DispatchOracle>> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let Ok(variant) = u32::try_from(tape.below(3, "constructed variant")) else { panic!("bounded choice") };
             let payload = tape.range(2..256, "niche-valid payload");
             let mut types = PortableTys::new();
@@ -6600,7 +6600,7 @@ mod tests {
 
     fn witness_case(tape: &Tape, plant: impl Planted<DispatchPlant>) -> Result<(), Broken<DispatchOracle>> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let value = tape.below(1024, "witness result");
             let Ok(method) = u32::try_from(tape.below(2, "witness method slot")) else { panic!("bounded choice") };
             let slot = 32 + 8 * method;
@@ -6696,7 +6696,7 @@ mod tests {
 
     fn closure_case(tape: &Tape, plant: impl Planted<DispatchPlant>) -> Result<(), Broken<DispatchOracle>> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let Ok(index) = usize::try_from(tape.below(3, "closure kind")) else { panic!("bounded choice") };
             let kind = [ClosureKind::Fn, ClosureKind::FnMut, ClosureKind::FnOnce][index];
             let lhs = tape.range(16..256, "first capture");
@@ -6769,7 +6769,7 @@ mod tests {
 
     fn coroutine_case(tape: &Tape, plant: impl Planted<DispatchPlant>) -> Result<(), Broken<DispatchOracle>> {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32);
             let ptr = types.push(PortableTy::RawConst(int));
@@ -6884,7 +6884,7 @@ mod tests {
         }
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let word = types.push(PortableTy::U32);
             let wide = types.push(PortableTy::Adt { item: ItemId(0), args: EMPTY });
@@ -7010,7 +7010,7 @@ mod tests {
         use blaze_lir::interp::{EvalMem, EvalOutcome, NoCallees, eval};
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let u4 = types.push(PortableTy::BitInt { signed: false, bits: 4 });
             let u6 = types.push(PortableTy::BitInt { signed: false, bits: 6 });
@@ -7151,7 +7151,7 @@ mod tests {
         use blaze_lir::interp::{EvalMem, EvalOutcome, NoCallees, SimVal, eval};
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             for signed in [false, true] {
                 let mut types = PortableTys::new();
                 let float = types.push(PortableTy::F32);
@@ -7188,7 +7188,7 @@ mod tests {
         use blaze_lir::interp::{EvalMem, EvalOutcome, NoCallees, SimVal, eval};
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             // Part A: fn widen_i5(x: u32) -> i32 { ((x as i5) + 1i5) as i32 }
             // Tests narrowing to i5, signed i5 wrap (15 + 1 == -16), and exact sign-extension to i32.
             let mut types = PortableTys::new();
@@ -7281,7 +7281,7 @@ mod tests {
     #[test]
     fn unaligned_bitfield_ref_is_refused_in_stage_b() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let u4 = types.push(PortableTy::BitInt { signed: false, bits: 4 });
             let u6 = types.push(PortableTy::BitInt { signed: false, bits: 6 });
@@ -7392,7 +7392,7 @@ mod tests {
         }
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let u8_ty = types.push(PortableTy::U8);
             let u64_ty = types.push(PortableTy::U64);
@@ -7539,7 +7539,7 @@ mod tests {
     #[test]
     fn literal_union_stage_b_layout_is_one_byte_with_niche() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             // `"GET" | "POST" | "DELETE"` -> exact 1-byte `u8` tag + 253 niche states -> `Option` is 1 byte.
             let methods = LinearGuard::new(
                 match UnionStageBLayout::for_literal_union(AirTy(0), 3) {
@@ -7630,7 +7630,7 @@ mod tests {
         use blaze_typeck::typed_body::ref_kind;
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             for expected in [Op::Store, Op::Return, Op::Expose] {
                 let mut types = PortableTys::new();
                 let ty = if expected == Op::Store {
@@ -7689,7 +7689,7 @@ mod tests {
     #[test]
     fn decode_stage_b_liveness_work() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32);
             let mut body = AirBodyBuilder::new(types);
@@ -7754,7 +7754,7 @@ mod tests {
     #[test]
     fn backward_liveness_omits_dead_locals_from_non_entry_block_params() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32);
             let boolean = types.push(PortableTy::Bool);
@@ -7939,7 +7939,7 @@ mod tests {
         }
 
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32);
             let word = types.push(PortableTy::Usize);
@@ -8061,7 +8061,7 @@ mod tests {
     #[test]
     fn compute_block_liveness_keeps_call_dest_live_on_unwind_edge() {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32);
             let mut body = AirBodyBuilder::new(types);

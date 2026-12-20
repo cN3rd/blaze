@@ -136,7 +136,7 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
     if inherited == 0 && !(i + 2..open).chain(where_at..body).any(|j| v.path_ident(j) == Some("Copy")) {
         return;
     }
-    with alloc = sink.alloc {
+    { let alloc = sink.alloc;
         let mut params = Params::new();
         while inherited != 0 {
             let bit = crate::index(inherited.trailing_zeros());

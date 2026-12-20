@@ -132,7 +132,7 @@ fn execute_rpc_via_sibling_blaze<'a>(
     if encoded.len() > 1024 * 1024 {
         return rpc_err_response("rpc_input_limit", "blaze rpc input exceeds 1 MiB", alloc);
     }
-    let located = with alloc = alloc { locate_sibling_blaze(host, env) };
+    let located = { locate_sibling_blaze(host, env) };
     let exe = match located {
         Ok(path) => path,
         Err(msg) => return rpc_err_response("sibling_blaze_unavailable", msg.as_str(), alloc),
@@ -192,7 +192,7 @@ fn run_over_reader(
         guarded::format_scratch(raw_alloc, format_args!(".blaze/mcp-sessions/s-{session_id}"));
 
     let mut owns_workspace = false;
-    let outcome: Result<Status, CliError> = BrandedAlloc::scope(raw_alloc, |brand_alloc| with alloc = raw_alloc {
+    let outcome: Result<Status, CliError> = BrandedAlloc::scope(raw_alloc, |brand_alloc| { let alloc = raw_alloc;
         let mut core = McpCore::new();
         let session = blaze_own::cap::String::from_str(session_rel.0.as_str());
         let mut repl = LinearGuard::new(
@@ -352,7 +352,7 @@ fn run(cx: &Cx, io: Io, heap: bstd::mem::Heap) -> Result<Status, Error> {
 
     let frame = cx.frame();
     let erased = blaze_own::Erased::new(frame);
-    let raw = with alloc = erased.handle() {
+    let raw = { let alloc = erased.handle();
         let mut raw = guarded::Scratch::with_capacity(args.len().min(64));
         raw.extend_from_iter(args.each());
         raw
@@ -438,7 +438,7 @@ mod tests {
     fn bounded_lines_distinguish_crlf_overflow_and_missing_delimiter() -> Result<(), &'static str> {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        let (cx, input) = with alloc = alloc {
+        let (cx, input) = {
             let mut bytes = guarded::Scratch::new();
             bytes.resize(MAX_MESSAGE_BYTES, b' ');
             bytes.extend_from_slice(b"\r\n");
@@ -450,7 +450,7 @@ mod tests {
         let mut buf = [0; 257];
         let mut reader = BufReader::try_new(BufReaderOpts { inner: ToolInput(&input), buf: &mut buf })
             .map_err(|_| "empty input buffer")?;
-        with alloc = alloc {
+        {
             let mut line = guarded::Scratch::new();
             for expected in [
                 Frame::Complete, Frame::Oversized, Frame::Complete, Frame::UnsupportedHeader,
@@ -470,7 +470,7 @@ mod tests {
     fn oversized_header_padding_and_unterminated_records_are_bounded() -> Result<(), &'static str> {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        let (cx, input) = with alloc = alloc {
+        let (cx, input) = {
             let mut bytes = guarded::Scratch::new();
             bytes.resize(MAX_MESSAGE_BYTES, b' ');
             bytes.extend_from_slice(b"Content-Length: 2\r\n");
@@ -482,7 +482,7 @@ mod tests {
         let mut buf = [0; 8192];
         let mut reader = BufReader::try_new(BufReaderOpts { inner: ToolInput(&input), buf: &mut buf })
             .map_err(|_| "empty input buffer")?;
-        with alloc = alloc {
+        {
             let mut line = guarded::Scratch::new();
             let Ok(frame) = read_bounded_line(&cx, &mut reader, &mut line) else {
                 return Err("could not read padded header");
@@ -515,7 +515,7 @@ mod tests {
     fn notification_method_with_id_requires_a_reply() {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
-        with alloc = alloc {
+        {
             let mut core = McpCore::new();
             let notification = br#"{"jsonrpc":"2.0","method":"initialize"}"#;
             let silent = core.step(notification);
@@ -550,7 +550,7 @@ mod tests {
         let mut buf = [0; 257];
         let mut cursor = BufReader::try_new(BufReaderOpts { inner: ToolInput(&input), buf: &mut buf })
             .map_err(|_| "empty input buffer")?;
-        with alloc = alloc {
+        {
             let mut line = guarded::Scratch::new();
             let mut replies = guarded::Scratch::new();
             let mut core = McpCore::new();

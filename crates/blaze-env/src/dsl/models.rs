@@ -151,7 +151,7 @@ impl<'a> RepoEnv<'a> {
 
     /// Appends a package specification.
     pub fn with_pkg(mut self, arena: Arena<'a>, pkg: PkgSpec<'a>) -> Result<RepoEnv<'a>, EnvError> {
-        with alloc = arena.alloc() { self.packages.append_package(pkg) }?;
+        ({ let alloc = arena.alloc(); self.packages.append_package(pkg) })?;
         Ok(self)
     }
 
@@ -162,7 +162,7 @@ impl<'a> RepoEnv<'a> {
         key: &'a str,
         value: &'a str,
     ) -> Result<RepoEnv<'a>, EnvError> {
-        with alloc = arena.alloc() { self.vars.upsert(EnvVar { key, value }) }?;
+        ({ let alloc = arena.alloc(); self.vars.upsert(EnvVar { key, value }) })?;
         Ok(self)
     }
 
@@ -172,7 +172,7 @@ impl<'a> RepoEnv<'a> {
         arena: Arena<'a>,
         rule: BuildRule<'a>,
     ) -> Result<RepoEnv<'a>, EnvError> {
-        with alloc = arena.alloc() { self.rules.append(rule) }?;
+        ({ let alloc = arena.alloc(); self.rules.append(rule) })?;
         Ok(self)
     }
 
@@ -258,7 +258,7 @@ impl<'a> HomeSpec<'a> {
 
     /// Adds a user package (attested `BZBT01` + `.blzcap` profile).
     pub fn with_pkg(mut self, arena: Arena<'a>, pkg: PkgSpec<'a>) -> Result<HomeSpec<'a>, EnvError> {
-        with alloc = arena.alloc() { self.packages.append_package(pkg) }?;
+        ({ let alloc = arena.alloc(); self.packages.append_package(pkg) })?;
         Ok(self)
     }
 
@@ -277,7 +277,7 @@ impl<'a> HomeSpec<'a> {
                 return Ok(self);
             }
         }
-        with alloc = arena.alloc() { self.dotfiles.append(dot) }?;
+        ({ let alloc = arena.alloc(); self.dotfiles.append(dot) })?;
         Ok(self)
     }
 
@@ -288,14 +288,14 @@ impl<'a> HomeSpec<'a> {
         key: &'a str,
         value: &'a str,
     ) -> Result<HomeSpec<'a>, EnvError> {
-        with alloc = arena.alloc() { self.vars.upsert(EnvVar { key, value }) }?;
+        ({ let alloc = arena.alloc(); self.vars.upsert(EnvVar { key, value }) })?;
         Ok(self)
     }
 
     /// Enables built-in `direnv` shell hook integration for `shell`.
     pub fn with_shell(mut self, arena: Arena<'a>, shell: ShellKind) -> Result<HomeSpec<'a>, EnvError> {
         if !self.shells.as_slice().contains(&shell) {
-            with alloc = arena.alloc() { self.shells.append(shell) }?;
+            ({ let alloc = arena.alloc(); self.shells.append(shell) })?;
         }
         Ok(self)
     }
@@ -313,7 +313,7 @@ impl<'a> HomeSpec<'a> {
                 return Ok(self);
             }
         }
-        with alloc = arena.alloc() { self.services.append(service) }?;
+        ({ let alloc = arena.alloc(); self.services.append(service) })?;
         Ok(self)
     }
 
@@ -437,7 +437,7 @@ impl<'a> SystemSpec<'a> {
 
     /// Adds a system-wide attested package.
     pub fn with_pkg(mut self, arena: Arena<'a>, pkg: PkgSpec<'a>) -> Result<SystemSpec<'a>, EnvError> {
-        with alloc = arena.alloc() { self.packages.append_package(pkg) }?;
+        ({ let alloc = arena.alloc(); self.packages.append_package(pkg) })?;
         Ok(self)
     }
 
@@ -454,7 +454,7 @@ impl<'a> SystemSpec<'a> {
                 return Ok(self);
             }
         }
-        with alloc = arena.alloc() { self.services.append(service) }?;
+        ({ let alloc = arena.alloc(); self.services.append(service) })?;
         Ok(self)
     }
 
@@ -470,7 +470,7 @@ impl<'a> SystemSpec<'a> {
                 return Ok(self);
             }
         }
-        with alloc = arena.alloc() { self.darwin_defaults.append(entry) }?;
+        ({ let alloc = arena.alloc(); self.darwin_defaults.append(entry) })?;
         Ok(self)
     }
 
@@ -486,7 +486,7 @@ impl<'a> SystemSpec<'a> {
                 return Ok(self);
             }
         }
-        with alloc = arena.alloc() { self.linux_sysctls.append(entry) }?;
+        ({ let alloc = arena.alloc(); self.linux_sysctls.append(entry) })?;
         Ok(self)
     }
 
@@ -497,7 +497,7 @@ impl<'a> SystemSpec<'a> {
         entry: FirewallPortSpec,
     ) -> Result<SystemSpec<'a>, EnvError> {
         if !self.firewall_ports.as_slice().contains(&entry) {
-            with alloc = arena.alloc() { self.firewall_ports.append(entry) }?;
+            ({ let alloc = arena.alloc(); self.firewall_ports.append(entry) })?;
         }
         Ok(self)
     }

@@ -170,7 +170,7 @@ pub fn eval_dual<A: Allocator + Copy>(
 ) -> Result<Dual, AlgebraError> {
     let n = g.root_len(root)?;
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         let mut cache = filled_table::<Option<Dual>>(n, None)?;
         let get_d = |cache: &[Option<Dual>], e: ExprId| -> Dual {
             cache
@@ -326,7 +326,7 @@ pub fn diff_with_plant<A: Allocator + Copy>(
     plant: AlgebraPlant,
 ) -> Result<ExprId, AlgebraError> {
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         forward(g, root, plant, |g, v| g.lit(if v == wrt { 1.0 } else { 0.0 }))
     }
 }
@@ -887,7 +887,7 @@ pub fn jvp<A: Allocator + Copy>(
         seeds.insert(var, seed);
     }
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         forward(g, root, AlgebraPlant::None, |g, v| {
             seeds.get(&v).copied().unwrap_or_else(|| g.lit(0.0))
         })
@@ -950,7 +950,7 @@ pub fn taylor<A: Allocator + Copy>(
     // Horner form uses dx/k at each level instead of materializing k!
     // (infinite from 171 onward) and dx^k separately.
     let storage = Erased::new(g.alloc());
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         let mut lower = cap::Vec::new();
         for k in 1..=order {
             charge(g.root_len(deriv)?)?;

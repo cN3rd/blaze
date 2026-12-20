@@ -102,7 +102,7 @@ pub(super) fn ask<L: LastAnswer>(form: &L, names: &[Name], cells: &[CellId], fil
         let found = form.cell(cell);
         asked.digests.push((*cell, found.map_or(CellDigest::ABSENT, |c| form.digest(c))));
         let mut readers: List<Name> = match found {
-            Some(c) => crate::guarded::guard(with alloc = alloc { form.readers(c).expect("the readers read") }, alloc).0.iter().map(|task| named(*task)).collect(),
+            Some(c) => crate::guarded::guard({ form.readers(c).expect("the readers read") }, alloc).0.iter().map(|task| named(*task)).collect(),
             None => List::new(),
         };
         readers.sort();
@@ -110,17 +110,17 @@ pub(super) fn ask<L: LastAnswer>(form: &L, names: &[Name], cells: &[CellId], fil
     }
     for file in files {
         let mut tasks: List<Name> = match form.task(file) {
-            Some(t) => crate::guarded::guard(with alloc = alloc { form.file_tasks(t).expect("a file's tasks read") }, alloc).0.iter().map(|task| named(*task)).collect(),
+            Some(t) => crate::guarded::guard({ form.file_tasks(t).expect("a file's tasks read") }, alloc).0.iter().map(|task| named(*task)).collect(),
             None => List::new(),
         };
         tasks.sort();
         asked.file_tasks.push((*file, tasks));
     }
-    asked.owed = crate::guarded::guard(with alloc = alloc { form.owed().expect("the owed tasks read") }, alloc).0.iter().copied().collect();
+    asked.owed = crate::guarded::guard({ form.owed().expect("the owed tasks read") }, alloc).0.iter().copied().collect();
     asked.owed.sort_by_key(|planned| planned.name);
-    asked.owed_cells = crate::guarded::guard(with alloc = alloc { form.owed_cells().expect("the owed cells read") }, alloc).0.iter().map(|(cell, _)| id_of(*cell)).collect();
+    asked.owed_cells = crate::guarded::guard({ form.owed_cells().expect("the owed cells read") }, alloc).0.iter().map(|(cell, _)| id_of(*cell)).collect();
     asked.owed_cells.sort();
-    asked.with_findings = crate::guarded::guard(with alloc = alloc { form.with_findings().expect("the rows with findings read") }, alloc).0.iter().map(|(task, n)| (named(*task), *n)).collect();
+    asked.with_findings = crate::guarded::guard({ form.with_findings().expect("the rows with findings read") }, alloc).0.iter().map(|(task, n)| (named(*task), *n)).collect();
     asked.with_findings.sort();
     asked.certificate = (form.certificate(tree), form.certificate(other));
     asked

@@ -495,7 +495,7 @@ impl<'a> Pool<'a> {
         if !self.pending.insert(row) {
             return Err(PoolError::TwoAsked { row });
         }
-        with alloc = self.alloc { self.queue.0.push_back(Queued { row, test, budget }); }
+        { let alloc = self.alloc; self.queue.0.push_back(Queued { row, test, budget }); }
         Ok(())
     }
 
@@ -763,7 +763,7 @@ impl<'a> Pool<'a> {
         finished.total = live.capture.total;
         finished.digest = live.capture.hasher.finalize();
         finished.tail.extend_from_slice(live.capture.tail.as_slice());
-        with alloc = alloc { self.done.0.push_back(finished); }
+        { self.done.0.push_back(finished); }
     }
 }
 

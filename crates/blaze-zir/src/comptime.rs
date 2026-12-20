@@ -881,7 +881,7 @@ mod tests {
             impl<F: Fn() -> u8> Trait<fn() -> u8> for W<F> where F: Copy {}
             impl Trait for W<fn() -> u8> {}
         "#;
-        with alloc = alloc {
+        {
             let file = guard(lower_file(src, Edition::Edition2024, Extensions::NONE).map_err(|_| "lower impls")?, alloc);
             let view = file.view();
             assert_eq!(extract_impl_receiver_name(view, ItemIdx(0)), Some("W<F>"));
@@ -909,7 +909,7 @@ mod tests {
             }
             impl Other { fn outside() {} }
         "#;
-        with alloc = alloc {
+        {
             let file = guard(lower_file(src, Edition::Edition2024, ext).map_err(|_| "lower impls")?, alloc);
             let view = file.view();
             let blocks = guard(extract_comptime_for_blocks(view, ItemIdx(0)), alloc);
@@ -984,7 +984,7 @@ mod tests {
                 }
             }
         "#;
-        with alloc = alloc {
+        {
             let file = guard(
                 lower_file(src, Edition::Edition2024, Extensions::ALL_BLAZE).map_err(|_| "lower source")?,
                 alloc,
@@ -1036,7 +1036,7 @@ mod tests {
     fn impl_slab_verification_is_shared_across_templates() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
         let ext = parser::BlazeEdition::Blaze2026_11.default_extensions();
-        with alloc = alloc {
+        {
             let mut arena = guard(ComptimeTypeArena::new(), alloc);
             let ty = arena.prim(PrimType::U64).map_err(|_| "intern primitive")?;
             let source = arena.register_source_struct(
@@ -1090,7 +1090,7 @@ mod tests {
     fn synthetic_signatures_preserve_modifiers_and_commit_to_the_receiver() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
         let ext = parser::BlazeEdition::Blaze2026_11.default_extensions();
-        with alloc = alloc {
+        {
             let mut arena = guard(ComptimeTypeArena::new(), alloc);
             let ty = arena.prim(PrimType::U64).map_err(|_| "intern primitive")?;
             let source = arena.register_source_struct(
@@ -1164,7 +1164,7 @@ mod tests {
     fn synthesized_struct_slab_passes_validate_with_zero_tokens() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
         let ext = parser::BlazeEdition::Blaze2026_11.default_extensions();
-        with alloc = alloc {
+        {
             let mut arena = guard(ComptimeTypeArena::new(), alloc);
             let u64_ty = arena.prim(PrimType::U64).map_err(|_| "intern u64")?;
             let f32_ty = arena.prim(PrimType::F32).map_err(|_| "intern f32")?;
@@ -1237,7 +1237,7 @@ mod tests {
             }
         "#;
 
-        with alloc = alloc {
+        {
             let file = guard(lower_file(src, Edition::Edition2024, ext).map_err(|_| "lower comptime file")?, alloc);
             let view = file.view();
 

@@ -1449,7 +1449,7 @@ mod tests {
 
         // 2. Match exhaustiveness: `^1.0.0` + `<1.0.0` -> missing witness `Semver(2, 0, 0)`!
         let univ = RefinedDomainTy::new(BuiltinDomainKind::Semver, "*");
-        let result = with alloc = alloc {
+        let result = {
             PatternDomainCheck::check_match_arms(&univ, &["^1.0.0", "<1.0.0"], ext)
         };
         let Ok(r_missing) = result else { panic!("expected legal patterns") };
@@ -1462,7 +1462,7 @@ mod tests {
         assert!(r_missing.dead_arms.is_empty());
 
         // 3. Adding `>=2.0.0` -> 100% exhaustive with NO `_`!
-        let result = with alloc = alloc {
+        let result = {
             PatternDomainCheck::check_match_arms(
                 &univ,
                 &["^1.0.0", "<1.0.0", ">=2.0.0"],
@@ -1476,7 +1476,7 @@ mod tests {
         assert!(r_ok.dead_arms.is_empty());
 
         // 4. Putting `>=1.0.0` before `^1.2.0` -> flags arm 1 as shadowed/dead!
-        let result = with alloc = alloc {
+        let result = {
             PatternDomainCheck::check_match_arms(&univ, &[">=1.0.0", "^1.2.0"], ext)
         };
         let Ok(r_dead) = result else { panic!("expected legal patterns") };
@@ -1501,7 +1501,7 @@ mod tests {
 
         // 1. IPv4 CIDR: `0.0.0.0/1` + `128.0.0.0/1` -> 100% exhaustive with NO `_`!
         let all_ip = RefinedDomainTy::new(BuiltinDomainKind::Ipv4Cidr, "0.0.0.0/0");
-        let result = with alloc = alloc {
+        let result = {
             PatternDomainCheck::check_match_arms(
                 &all_ip,
                 &["0.0.0.0/1", "128.0.0.0/1"],
@@ -1515,7 +1515,7 @@ mod tests {
         assert!(full_ip.dead_arms.is_empty());
 
         // 2. Omitting `128.0.0.0/1` -> exact missing witness `128.0.0.0`!
-        let result = with alloc = alloc {
+        let result = {
             PatternDomainCheck::check_match_arms(&all_ip, &["0.0.0.0/1"], ext)
         };
         let Ok(miss_ip) = result else { panic!("expected legal patterns") };
@@ -1524,7 +1524,7 @@ mod tests {
         assert_eq!(miss_ip.missing_witness, Some(DomainWitness::Ipv4(Ipv4Addr::new(128, 0, 0, 0))));
 
         // 3. Planted-bug control: `SkipExhaustiveWitnessCheck` falsely claims exhaustive, caught!
-        let result = with alloc = alloc {
+        let result = {
             PatternDomainCheck::check_match_arms_planted(
                 &all_ip,
                 &["0.0.0.0/1"],
@@ -1541,7 +1541,7 @@ mod tests {
 
         // 4. IntIntervalDomain: `..0` + `0..=100` + `101..` -> exhaustive!
         let all_i = RefinedDomainTy::new(BuiltinDomainKind::IntInterval, "*");
-        let result = with alloc = alloc {
+        let result = {
             PatternDomainCheck::check_match_arms(
                 &all_i,
                 &["..0", "0..=100", "101.."],
@@ -1558,7 +1558,7 @@ mod tests {
     fn overlapping_arms_bridge_disjoint_ranges_before_shadowing() {
         let alloc = blaze_own::testing::heap().alloc();
         let universe = RefinedDomainTy::new(BuiltinDomainKind::IntInterval, "0..=20");
-        let result = with alloc = alloc {
+        let result = {
             PatternDomainCheck::check_match_arms(
                 &universe,
                 &["0..=3 | 9..=12", "2..=10", "1..=11", "16..=20"],
@@ -1624,7 +1624,7 @@ mod tests {
             PatternDomainCheck::check_generic_subtype::<u8, HttpClassDomain>("4xx", "4xx|5xx", ext),
             Ok(true)
         );
-        let result = with alloc = alloc {
+        let result = {
             PatternDomainCheck::check_generic_match::<u8, HttpClassDomain>(
                 "*",
                 &["1xx", "2xx", "3xx", "4xx"],
@@ -1636,7 +1636,7 @@ mod tests {
         assert!(!miss.exhaustive);
         assert_eq!(miss.missing_witness, Some(5));
 
-        let result = with alloc = alloc {
+        let result = {
             PatternDomainCheck::check_generic_match::<u8, HttpClassDomain>(
                 "*",
                 &["1xx", "2xx", "3xx", "4xx|5xx", "5xx"],
@@ -1664,7 +1664,7 @@ mod tests {
             impl Law for WrongClaim { proof fn assoc(x: bool) ensures(x != x) {} }
             impl Law for SameClaim { proof fn assoc(x: bool) ensures(x == x) {} }
         "#;
-        with alloc = alloc {
+        {
             let file = success(lower_file(src, Edition::Edition2024, blaze_ext()));
             let file = crate::zir::Guarded::new(file, alloc);
             let view = file.view();
@@ -1720,7 +1720,7 @@ mod tests {
             }
         "#;
 
-        with alloc = alloc {
+        {
             let file = success(lower_file(src, Edition::Edition2024, ext));
             let file = crate::zir::Guarded::new(file, alloc);
             let view = file.view();

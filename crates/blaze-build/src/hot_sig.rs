@@ -556,7 +556,7 @@ pub fn fn_sig_hash_typed(
         });
     }
 
-    let mut using_sorted = with alloc = alloc {
+    let mut using_sorted = {
         scratch(Vec::try_from_slice(desc.using_params).map_err(HotSigError::Alloc)?, alloc)
     };
     using_sorted.as_mut_slice().sort_unstable_by(|a, b| {
@@ -629,7 +629,7 @@ pub fn hash_abi_type<F: SchemaFacts>(
     root: PTy,
     alloc: Alloc<'_>,
 ) -> Result<[u8; 32], HotSigError> {
-    with alloc = alloc {
+    {
         hash_abi_type_inner(facts, tys, root)
     }
 }
@@ -761,13 +761,13 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
     layout_of: &dyn Fn(PTy) -> Result<(u64, u64, ParamAbiClass), HotSigError>,
     alloc: Alloc<'_>,
 ) -> Result<FnSigHash, HotSigError> {
-    let mut typed_params = with alloc = alloc {
+    let mut typed_params = {
         scratch(Vec::try_with_capacity(params.len()).map_err(HotSigError::Alloc)?, alloc)
     };
     for &p in params {
         let type_hash = hash_abi_type(facts, tys, p, alloc)?;
         let (size, align, pass) = layout_of(p)?;
-        with alloc = alloc {
+        {
             typed_params
                 .try_push(TypedParamAbi { type_hash, size, align, pass })
                 .map_err(|err| HotSigError::Alloc(err.why))?;
@@ -778,13 +778,13 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
     let (ret_size, ret_align, ret_pass) = layout_of(ret)?;
     let typed_ret = TypedParamAbi { type_hash: ret_hash, size: ret_size, align: ret_align, pass: ret_pass };
 
-    let mut typed_using = with alloc = alloc {
+    let mut typed_using = {
         scratch(Vec::try_with_capacity(using_params.len()).map_err(HotSigError::Alloc)?, alloc)
     };
     for &(u_ty, mutability, non_escaping) in using_params {
         let type_hash = hash_abi_type(facts, tys, u_ty, alloc)?;
         let (size, align, pass) = layout_of(u_ty)?;
-        with alloc = alloc {
+        {
             typed_using
                 .try_push(UsingParamAbi { type_hash, mutability, non_escaping, size, align, pass })
                 .map_err(|err| HotSigError::Alloc(err.why))?;

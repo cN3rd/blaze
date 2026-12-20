@@ -391,7 +391,7 @@ impl<A: Allocator + Copy> ExprGraph<A> {
             return id;
         }
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() { self.nodes.push(normalized); }
+        { let alloc = storage.handle(); self.nodes.push(normalized); }
         self.intern_map.insert(normalized, id);
         id
     }
@@ -668,7 +668,7 @@ impl<A: Allocator + Copy> ExprGraph<A> {
     pub fn eval(&self, root: ExprId, env: &[f64]) -> Result<f64, AlgebraError> {
         let n = self.root_len(root)?;
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let mut cache = filled_table(n, None::<f64>)?;
             let get_v = |cache: &[Option<f64>], e: ExprId| -> f64 {
                 cache.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(f64::NAN)
@@ -784,7 +784,7 @@ impl<A: Allocator + Copy> ExprGraph<A> {
         self.node(replacement)?;
         let n = self.root_len(root)?;
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let mut cache = filled_table(n, None::<ExprId>)?;
             let get_s = |cache: &[Option<ExprId>], e: ExprId| -> ExprId {
                 cache.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(e)
@@ -927,7 +927,7 @@ impl<A: Allocator + Copy> ExprGraph<A> {
     pub fn contains_var(&self, root: ExprId, var: VarId) -> bool {
         let Ok(n) = self.root_len(root) else { return false };
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let mut seen = cap::Vec::new();
             seen.reserve_exact(n.min(INITIAL_CAPACITY));
             for _ in 0..n {

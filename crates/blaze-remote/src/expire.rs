@@ -56,7 +56,7 @@ pub enum ExpireError {
 /// The prefixes of toolchains to delete, sorted.
 pub fn toolchains<'a>(namespace: Namespace, current: &Toolchain, seen: &[Seen], now_s: u64, policy: Policy, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<ObjectName>, impl FnOnce(cap::Vec<ObjectName>) + use<'a>>, ExpireError> {
     let mut by_use = LinearGuard::new(cap::Vec::<&Seen>::new(), |v| v.drop_with(alloc));
-    with alloc = alloc {
+    {
         by_use.try_extend_from_iter(seen.iter()).map_err(ExpireError::Allocation)?;
     }
     // A stale observation cannot expire a prefix also seen with a newer push.
@@ -71,7 +71,7 @@ pub fn toolchains<'a>(namespace: Namespace, current: &Toolchain, seen: &[Seen], 
             continue;
         }
         let prefix = name::toolchain_prefix(namespace, &it.toolchain).map_err(ExpireError::Name)?;
-        with alloc = alloc {
+        {
             out.try_push(prefix).map_err(|err| ExpireError::Allocation(err.why))?;
         }
     }
@@ -83,7 +83,7 @@ pub fn toolchains<'a>(namespace: Namespace, current: &Toolchain, seen: &[Seen], 
 /// older than the root by more than the grace.
 pub fn generations<'a>(root: &Root<'_>, listed: &[u64], policy: Policy, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<u64>, impl FnOnce(cap::Vec<u64>) + use<'a>>, AllocFailure> {
     let mut out = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
-    with alloc = alloc {
+    {
         out.try_extend_from_iter(listed.iter().copied().filter(|g| {
             !root.runs.iter().any(|run| run.generation == *g) && root.generation.saturating_sub(*g) > policy.grace
         }))?;

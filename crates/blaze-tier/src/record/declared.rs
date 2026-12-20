@@ -182,7 +182,7 @@ pub fn declare(e: &mut Emitted<'_>, by: &dyn Declares) -> Result<(), FormError> 
             return Err(FormError::DeclaredSpace { symbol: target.symbol, space: target.space, kind: d.kind });
         }
         let (at, len) = text_range(e.text.len(), d.name.len())?;
-        with alloc = e.alloc {
+        { let alloc = e.alloc;
             e.text.extend_from_slice(d.name);
             e.declared.push(DeclaredRow { symbol: target.symbol, kind: d.kind, item: d.item, at, len });
         }

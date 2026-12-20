@@ -593,7 +593,7 @@ mod tests {
                 (FpAbiTarget::Aapcs64 { apple: true }, 0),
                 (FpAbiTarget::SysVAmd64, 7),
             ] {
-                let plan = with alloc = heap { plan_soft_fp_function(&f.view(), target, false) };
+                let plan = { let alloc = heap; plan_soft_fp_function(&f.view(), target, false) };
                 let plan = LinearGuard::new(plan, |p| p.drop_with(heap));
                 let Some(layout) = plan.signature.as_ref() else { panic!("missing carry layout") };
                 assert_eq!(layout.params.as_slice(), &[AbiLocation::Gpr(arg)]);
@@ -620,7 +620,7 @@ mod tests {
             (FpAbiTarget::SysVAmd64, [7, 6], 8),
         ] {
             let heap = alloc();
-            let Some(sig) = (with alloc = heap { classify_fp_sig(target, &types, &[Ty::F128]) })
+            let Some(sig) = ({ let alloc = heap; classify_fp_sig(target, &types, &[Ty::F128]) })
                 else { panic!("expected a mixed scalar signature") };
             let mut sig = LinearGuard::new(sig, |sig| sig.drop_with(heap));
             assert_eq!(sig.params[0], AbiLocation::Gpr(gprs[0]));
@@ -673,7 +673,7 @@ mod tests {
         let round_trip = b.convert(Op::Fptrunc, Flags::NONE, Ty::F16, single);
         b.ret(&[round_trip]);
         let func = crate::must_ok(b.finish_checked());
-        let plan = with alloc = alloc { plan_soft_fp_function(&func.view(), FpAbiTarget::SysVAmd64, false) };
+        let plan = { plan_soft_fp_function(&func.view(), FpAbiTarget::SysVAmd64, false) };
         let plan = LinearGuard::new(plan, |plan| plan.drop_with(alloc));
         assert_eq!(plan.required_symbols.as_slice(), &["__extendhfsf2", "__truncsfhf2"]);
         for bits in [0x3c00, 0x0001, 0x03ff, 0, 0x8000, 0x7c00, 0xfc00, 0x7e01] {
@@ -727,7 +727,7 @@ mod tests {
                 else { panic!("quad arithmetic needs a helper"); };
             assert_eq!(helper.symbol(), symbol);
             let heap = alloc();
-            let Some(sig) = (with alloc = heap { helper.classify(FpAbiTarget::SysVAmd64) })
+            let Some(sig) = ({ let alloc = heap; helper.classify(FpAbiTarget::SysVAmd64) })
                 else { panic!("expected a quad helper signature") };
             let sig = LinearGuard::new(sig, |sig| sig.drop_with(heap));
             assert_eq!(sig.params.as_slice(), &[

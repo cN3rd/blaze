@@ -449,7 +449,7 @@ impl<A: Allocator + Copy> ZstdEncoder<A> {
             write_block_header(&mut write, true, 0, 0)?;
         } else {
             let storage = Erased::new(self.block.alloc);
-            let dict_len = with alloc = storage.handle() {
+            let dict_len = { let alloc = storage.handle();
                 if let Some((db, ft, dt)) = dict {
                     if self.dict_work.as_slice().get(..db.len()) != Some(db) {
                         self.dict_work.clear();

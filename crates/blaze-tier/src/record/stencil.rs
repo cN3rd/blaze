@@ -424,7 +424,7 @@ mod tests {
         span_hi: u32,
         alloc: Alloc<'a>,
     ) -> crate::record::RecordBytes<'a> {
-        with alloc = alloc {
+        {
             let mut e = Emitted::new_in(alloc);
             for &w in insts {
                 e.code.extend_from_slice(&w.to_le_bytes());
@@ -450,7 +450,7 @@ mod tests {
         let code = [ADRP_X16, LDR_X16, BLR_X16, BL, MOV_W0_1, RET];
         let record = build_record_calling(&code, "outside", "helper", 10, alloc);
         let view = must_ok(read(record.as_slice()));
-        let (stencil, params) = with alloc = alloc { must_ok(extract_stencil(view)) };
+        let (stencil, params) = { must_ok(extract_stencil(view)) };
         drop(record);
         assert_eq!(params.get().targets[0].name.as_deref(), Some("outside"));
         drop(params);
@@ -464,7 +464,7 @@ mod tests {
         let code = [ADRP_X16, LDR_X16, BLR_X16, BL, RET];
         let bytes = build_record_calling(&code, "same", "same", 1, alloc);
         let view = must_ok(read(bytes.as_slice()));
-        let (_stencil, params) = with alloc = alloc { must_ok(extract_stencil(view)) };
+        let (_stencil, params) = { must_ok(extract_stencil(view)) };
         assert_eq!(params.get().targets[0].name.as_deref(), Some("same"));
         assert!(params.get().targets[1].name.is_none());
     }
@@ -472,7 +472,7 @@ mod tests {
     #[test]
     fn first_unrepresentable_target_does_not_alias_last_local_slot() {
         let alloc = blaze_own::testing::heap().alloc();
-        let digest = |reuse_last: bool| with alloc = alloc {
+        let digest = |reuse_last: bool| {
             let mut e = Emitted::new_in(alloc);
             let limit = u32::from(LOCAL_OWN_RELRO);
             for i in 0..=limit {
@@ -509,7 +509,7 @@ mod tests {
         let counting = blaze_own::testing::Counting::new(blaze_own::testing::heap().alloc());
         let erased = blaze_own::Erased::new(&counting);
         let alloc = erased.handle();
-        with alloc = alloc {
+        {
             let mut e = Emitted::new_in(alloc);
             for i in 0..1026u32 {
                 let mut symbol = [0u8; 32];
@@ -544,15 +544,15 @@ mod tests {
         let view_b = must_ok(read(rec_b.as_slice()));
         let view_diff = must_ok(read(rec_diff.as_slice()));
 
-        let digest_a = with alloc = alloc { stencil_digest(view_a) };
-        let digest_b = with alloc = alloc { stencil_digest(view_b) };
-        let digest_diff = with alloc = alloc { stencil_digest(view_diff) };
+        let digest_a = { stencil_digest(view_a) };
+        let digest_b = { stencil_digest(view_b) };
+        let digest_diff = { stencil_digest(view_diff) };
 
         assert_eq!(digest_a, digest_b, "identical code with distinct callees must share StencilDigest");
         assert_ne!(digest_a, digest_diff, "different machine code must produce distinct StencilDigest");
 
-        let (stencil_a, params_a) = with alloc = alloc { must_ok(extract_stencil(view_a)) };
-        let (stencil_b, params_b) = with alloc = alloc { must_ok(extract_stencil(view_b)) };
+        let (stencil_a, params_a) = { must_ok(extract_stencil(view_a)) };
+        let (stencil_b, params_b) = { must_ok(extract_stencil(view_b)) };
 
         assert_eq!(stencil_a.get(), stencil_b.get(), "extracted FunctionStencils must be byte-for-byte identical");
         assert_eq!(stencil_a.get().digest(), digest_a, "FunctionStencil::digest must match stencil_digest");
@@ -599,7 +599,7 @@ mod tests {
 
         // Unresolved `PositionPart::Code` slot mutates `.text` bytes per instantiation -> rejected.
         let mut e = Emitted::new_in(alloc);
-        with alloc = alloc {
+        {
             e.code.extend_from_slice(&RET.to_le_bytes());
             e.code.extend_from_slice(&[0u8; 4]);
             e.position_slots.push(PositionRow {

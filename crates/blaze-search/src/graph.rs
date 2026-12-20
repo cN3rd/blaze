@@ -95,7 +95,7 @@ impl<A: Allocator + Clone> EntityGraph<A> {
         }
         self.authority_doc_count = None;
         let storage = Erased::new(&self.alloc);
-        with alloc = storage.handle() { self.edges.push(edge); }
+        { let alloc = storage.handle(); self.edges.push(edge); }
     }
 
     /// Links every distinct pair in `docs` with bidirectional [`EdgeKind::CoChange`] edges.
@@ -108,7 +108,7 @@ impl<A: Allocator + Clone> EntityGraph<A> {
         }
         let capped = docs.get(..docs.len().min(self.max_cochange_group)).unwrap_or(&[]);
         let storage = Erased::new(&self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let mut peers_in_group = cap::Vec::from_slice(capped);
             peers_in_group.as_mut_slice().sort_unstable();
             peers_in_group.dedup();
@@ -148,7 +148,7 @@ impl<A: Allocator + Clone> EntityGraph<A> {
 
     pub(crate) fn refresh_authority(&mut self, count: usize, damping: f32, iters: usize, eps: f32) {
         let storage = Erased::new(&self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let ranks = self.compute_pagerank(count, damping, iters, eps);
             replace_linear(&mut self.authority, ranks).drop_with(storage.handle());
         }

@@ -543,7 +543,7 @@ mod tests {
         use blaze_own::{DropWith, testing::heap};
         let alloc = heap().alloc();
         let mut bytes = cap::Vec::<u8>::new();
-        let encoded = with alloc = alloc { stamp.encode(&mut bytes) };
+        let encoded = { stamp.encode(&mut bytes) };
         let wire = <[u8; Stamp::BYTES]>::try_from(bytes.as_slice());
         bytes.drop_with(alloc);
         crate::ok(encoded);

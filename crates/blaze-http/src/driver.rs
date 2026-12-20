@@ -288,7 +288,7 @@ impl<'a> Loop<'a> {
     }
 
     fn report(&mut self, result: Told<'a>) {
-        let pushed = with alloc = self.alloc.local() { self.told.try_push_back(result) };
+        let pushed = { let alloc = self.alloc.local(); self.told.try_push_back(result) };
         if let Err(refused) = pushed {
             self.failure = Some(IoError(std::format!("HTTP driver result queue: {}", refused.why)));
         }
@@ -345,7 +345,7 @@ impl<'a> Loop<'a> {
             self.start_request(id, request, until);
             return;
         }
-        let pushed = with alloc = self.alloc.local() { self.queued.try_push_back((id, request, until)) };
+        let pushed = { let alloc = self.alloc.local(); self.queued.try_push_back((id, request, until)) };
         if let Err(refused) = pushed {
             self.failure = Some(IoError(std::format!("HTTP driver request queue: {}", refused.why)));
             return;
@@ -390,7 +390,7 @@ impl<'a> Loop<'a> {
                     return;
                 }
             } else {
-                let pushed = with alloc = self.alloc.local() { self.queued.try_push_back(entry) };
+                let pushed = { let alloc = self.alloc.local(); self.queued.try_push_back(entry) };
                 if let Err(refused) = pushed {
                     self.failure = Some(IoError(std::format!("HTTP driver restoring request: {}", refused.why)));
                     return;
@@ -448,7 +448,7 @@ impl<'a> Loop<'a> {
         self.running.retain(|id, until| {
             let over = failure.is_none() && until.is_some_and(|at| at <= now);
             if over {
-                let pushed = with alloc = grant { told.try_push_back(Told::TimedOut(*id)) };
+                let pushed = { let alloc = grant; told.try_push_back(Told::TimedOut(*id)) };
                 if let Err(refused) = pushed {
                     *failure = Some(IoError(std::format!("HTTP driver reporting timeout: {}", refused.why)));
                     return true;

@@ -287,7 +287,7 @@ fn parse_expansions_v2_rows<'a, 'b>(
     bytes: &'a [u8],
     alloc: Alloc<'b>,
 ) -> Option<crate::guarded::Scratch<'b, V2CallRow<'a>>> {
-    with alloc = alloc {
+    {
         validate_expansions_v2(bytes).ok()?;
         let count = usize::try_from(u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]])).ok()?;
         let mut rows = crate::guarded::Scratch::with_capacity(count);
@@ -335,13 +335,13 @@ fn encode_expansions_v2_to_stage_names(
     let calls = parse_expansions_v2_rows(v2_bytes, alloc)?;
     let call_count = u32::try_from(calls.len()).ok()?;
 
-    let mut by_key = with alloc = alloc { crate::guarded::Scratch::with_capacity(calls.len()) };
-    with alloc = alloc { by_key.extend_from_iter(calls.iter().enumerate().map(|(i, c)| (c.dedup_key, i))); }
+    let mut by_key = { crate::guarded::Scratch::with_capacity(calls.len()) };
+    { by_key.extend_from_iter(calls.iter().enumerate().map(|(i, c)| (c.dedup_key, i))); }
     by_key.sort_unstable();
 
-    let mut unique = with alloc = alloc { crate::guarded::Scratch::new() };
-    let mut call_to_unique = with alloc = alloc { crate::guarded::Scratch::new() };
-    with alloc = alloc { call_to_unique.resize(calls.len(), 0); }
+    let mut unique = { crate::guarded::Scratch::new() };
+    let mut call_to_unique = { crate::guarded::Scratch::new() };
+    { call_to_unique.resize(calls.len(), 0); }
     let mut last: Option<(ContentId, usize, u32)> = None;
     for &(dedup_key, i) in by_key.iter() {
         let ci = calls.get(i)?;
@@ -356,7 +356,7 @@ fn encode_expansions_v2_to_stage_names(
             continue;
         }
         let uid = u32::try_from(unique.len()).ok()?;
-        with alloc = alloc { unique.push((ci.text, ci.column)); }
+        { unique.push((ci.text, ci.column)); }
         if let Some(slot) = call_to_unique.get_mut(i) {
             *slot = uid;
         }
@@ -390,7 +390,7 @@ fn encode_expansions_v2_to_stage_names(
         let chunk_size = (n_rec / par_workers + usize::from(n_rec % par_workers != 0)).max(32);
         let scope = cx.scope();
         scope.narrow_workers(workers, bstd::task::Class::Foreground);
-        let jobs = with alloc = alloc {
+        let jobs = {
             let chunks = unique.as_slice().chunks(chunk_size);
             let mut jobs = crate::guarded::Scratch::with_capacity(chunks.len());
             for chunk in chunks {
@@ -416,19 +416,19 @@ fn encode_expansions_v2_to_stage_names(
         flat = compress_one_chunk(unique.as_slice())?;
     }
 
-    let stored_keys = with alloc = alloc {
+    let stored_keys = {
         let mut keys = crate::guarded::Scratch::with_capacity(n_rec);
         keys.extend_from_iter(flat.iter().map(|(key, _)| *key));
         keys
     };
     let rec_count = u32::try_from(n_rec).ok()?;
-    let mut order = with alloc = alloc {
+    let mut order = {
         let mut order = crate::guarded::Scratch::with_capacity(n_rec);
         order.extend_from_iter(0..n_rec);
         order
     };
     order.sort_unstable_by_key(|&u| stored_keys.get(u).copied().unwrap_or_default());
-    let mut rank = with alloc = alloc {
+    let mut rank = {
         let mut rank = crate::guarded::Scratch::with_capacity(n_rec);
         rank.resize(n_rec, 0u32);
         rank
@@ -633,7 +633,7 @@ fn decode_stage_names_expansions_to_v2(
     let erased = Erased::new(&frame);
     let bump = erased.bump();
     let alloc = bump.alloc();
-    let encoded = with alloc = alloc {
+    let encoded = {
         let mut exp_map = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
         let mut orig_map = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
         for i in 0..dir.len() {
@@ -666,7 +666,7 @@ fn encode_sysroot_meta<'a>(
     handed_deps: &[(CrateItemKey, ContentId)],
     alloc: Alloc<'a>,
 ) -> Result<crate::guarded::Scratch<'a, u8>, &'static str> {
-    with alloc = alloc {
+    {
         let count = u32::try_from(handed_deps.len()).map_err(|_| "sysroot dependency count exceeds u32")?;
         let len = handed_deps.len().checked_mul(SYSROOT_META_ROW).and_then(|n| n.checked_add(SYSROOT_META_HEADER))
             .filter(|&n| isize::try_from(n).is_ok()).ok_or("sysroot metadata exceeds address space")?;
@@ -1912,9 +1912,9 @@ impl Par for SysrootPar<'_> {
         let scope = self.cx.scope();
         scope.narrow_workers(self.workers, bstd::task::Class::Foreground);
         let helpers = par_workers.saturating_sub(1).min(n.saturating_sub(1));
-        let mut jobs = with alloc = alloc { crate::guarded::Scratch::with_capacity(helpers) };
+        let mut jobs = { crate::guarded::Scratch::with_capacity(helpers) };
         for _ in 0..helpers {
-            with alloc = alloc { jobs.push(scope.may_overlap(
+            { jobs.push(scope.may_overlap(
                 "native sysroot: outline module file",
                 64 << 10,
                 move |_| {
@@ -2083,7 +2083,7 @@ fn resolve_one_sysroot_crate<'tc>(
     let read_bump = parallel_bump.unwrap_or(bump);
 
     // Local dependency order matches `Stage::Names` (`engine_names.rs` + `sysroot_given(true, ...)`).
-    let mut local_globals = with alloc = alloc {
+    let mut local_globals = {
         crate::guarded::Scratch::with_capacity(tc.deps.len() + 4)
     };
     let mut positions = blaze_own::BTreeMap::new_in(bump);
@@ -2093,7 +2093,7 @@ fn resolve_one_sysroot_crate<'tc>(
         }
         let p = local_globals.len();
         let _previous = positions.insert(g, p);
-        with alloc = alloc { local_globals.push(g); }
+        { local_globals.push(g); }
         p
     };
     let mut own_deps: OwnVec<(&str, usize), Bump<'_>> = OwnVec::with_capacity_in(tc.deps.len(), bump);
@@ -2160,7 +2160,7 @@ fn resolve_one_sysroot_crate<'tc>(
             proc_macro: resolve_slot(3),
             bstd: resolve_slot(4),
         };
-        let mut verified_deps = with alloc = alloc {
+        let mut verified_deps = {
             crate::guarded::Scratch::with_capacity(local_globals.len())
         };
         let mut handed_vec: std::vec::Vec<(CrateItemKey, ContentId)> =
@@ -2182,7 +2182,7 @@ fn resolve_one_sysroot_crate<'tc>(
                     dependency.name
                 )
             })?;
-            with alloc = alloc { verified_deps.push(proof); }
+            { verified_deps.push(proof); }
             handed_vec.push((*dep_key, ContentId::of(EXPORTS_DOMAIN, dep_exports.bytes())));
         }
         let local_input = CrateInput {
@@ -2232,7 +2232,7 @@ fn resolve_one_sysroot_crate<'tc>(
                     };
                     if !positions.contains_key(&g) {
                         let _previous = positions.insert(g, local_globals.len());
-                        with alloc = alloc { local_globals.push(g); }
+                        { local_globals.push(g); }
                     }
                 }
             }
@@ -2259,7 +2259,7 @@ fn resolve_one_sysroot_crate<'tc>(
         .map_err(|e| std::format!("link table encode for host sysroot `{}`: {e:?}", tc.name))?;
     let links = Mapping::copy(links_buf.as_slice());
 
-    let exp_v2 = with alloc = alloc {
+    let exp_v2 = {
         let mut e_map = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
         let mut o_map = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
         for (call, e) in done.names.expansions.iter() {
@@ -2537,9 +2537,9 @@ fn resolve_missing_sysroot_crates<'tc>(
         let scope = cx.scope();
         let helpers = dag_workers.saturating_sub(1);
         let alloc = shared.local();
-        let mut handles = with alloc = alloc { crate::guarded::Scratch::with_capacity(helpers) };
+        let mut handles = { crate::guarded::Scratch::with_capacity(helpers) };
         for _ in 0..helpers {
-            with alloc = alloc { handles.push(scope.may_overlap(
+            { handles.push(scope.may_overlap(
                 "native sysroot: resolve worker",
                 2 << 20,
                 |worker_cx: &Cx| -> Result<(), core::convert::Infallible> {
@@ -2839,7 +2839,7 @@ mod tests {
 
         let k1 = LibKey(ContentId([0x11; 32]));
         let k2 = LibKey(ContentId([0x22; 32]));
-        let v2 = with alloc = alloc {
+        let v2 = {
             let mut exps = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
             let mut origs = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
             exps.0.insert(k1, "pub fn alpha() -> u32 { 1 }");
@@ -3011,7 +3011,7 @@ mod tests {
         let names = super::names_record::encode(erased.arena(), fixture.names).expect("names");
         let items = super::items_record::encode_for(fixture.names, false, alloc).expect("items");
         let k1 = LibKey(ContentId([0x33; 32]));
-        let v2 = with alloc = alloc {
+        let v2 = {
             let mut exps = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
             let mut origs = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
             exps.0.insert(k1, "pub const CORE_VAL: u32 = 7;");

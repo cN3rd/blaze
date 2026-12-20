@@ -143,7 +143,7 @@ fn wire_protocol_canonical_round_trip() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let d1 = make_digest(1);
         let d2 = make_digest(2);
         let policy = make_digest(99);
@@ -356,7 +356,7 @@ fn wire_protocol_rejects_truncation_trailing_oversized_and_corrupt_frames() -> R
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let chunk = BlobChunk::from_bytes(Vec::from_slice(b"integrity-checked-blob"));
         let frame = WireFrame::BlobChunk(chunk);
         let encoded = match frame.encode() {
@@ -574,7 +574,7 @@ fn scheduler_lpt_ordering_and_tie_break_determinism() -> Result<(), ProtocolErro
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let mut verifier = LinearGuard::new(KeyedBlake3Verifier::new(), |v| v.drop_with(alloc));
         let key_id = make_key_id(PeerId(1));
         let key = make_worker_key(PeerId(1));
@@ -702,7 +702,7 @@ fn scheduler_deadline_and_all_peers_failed_no_silent_fallback() -> Result<(), Pr
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let verifier = LinearGuard::new(KeyedBlake3Verifier::new(), |v| v.drop_with(alloc));
 
         // Case A: Stalled peer past deadline_ms triggers typed DeadlineExceeded.
@@ -820,7 +820,7 @@ fn scheduler_blob_deduplication_across_waves() -> Result<(), ProtocolError> {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let mut verifier = LinearGuard::new(KeyedBlake3Verifier::new(), |v| v.drop_with(alloc));
         let peer = PeerId(1);
         let key_id = make_key_id(peer);
@@ -1420,7 +1420,7 @@ fn run_cluster_dst(
     allow_faults: bool,
 ) -> Result<(), OracleBroken> {
     let alloc = heap().alloc();
-    with alloc = alloc {
+    {
         // Guard every top-level allocation across early returns from the simulation.
         let mut coordinator_cas = LinearGuard::new(ByteCas::new(), |c: ByteCas| c.drop_with(alloc));
         let mut blob_digests =
@@ -1937,7 +1937,7 @@ fn network_sequence_exhaustion_preserves_queue() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let mut queue = LinearGuard::new(Vec::<ScheduledEvent>::new(), |v| v.drop_with_alloc_elems(alloc));
         let mut seq = u64::MAX;
         let msg = NetMessage::ToWorker { peer_id: PeerId(1), wire_bytes: Vec::from_slice(&[1]) };
@@ -1976,7 +1976,7 @@ fn wire_rejects_duplicate_blob_lists_and_transports_empty_replies() -> Result<()
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         for tag in [1u8, 2] {
             let mut bytes = LinearGuard::new(Vec::from_slice(&WIRE_MAGIC), |v| v.drop_with(alloc));
             bytes.push(tag);
@@ -2044,7 +2044,7 @@ fn wire_rejects_empty_and_duplicate_task_requests_atomically() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let spec = make_task_spec(TaskKind::Heads, 1, make_digest(1), make_digest(2));
         let mut out = LinearGuard::new(Vec::from_slice(&[42u8]), |v| v.drop_with(alloc));
         for duplicate in [false, true] {
@@ -2069,7 +2069,7 @@ fn signed_duplicate_task_results_are_rejected() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let peer = PeerId(9);
         let key_id = make_key_id(peer);
         let key = make_worker_key(peer);
@@ -2125,7 +2125,7 @@ fn tick_delivers_committed_dispatches_once_after_allocation_failure() {
         let erased = Erased::new(&failing);
         let alloc = erased.handle();
         let mut clean = false;
-        with alloc = alloc {
+        {
             let mut cluster = LinearGuard::new(ComputeCluster::new(ClusterConfig::DEFAULT), |v| {
                 v.drop_with(alloc);
             });
@@ -2186,7 +2186,7 @@ fn deadline_precedes_disconnect_without_tick() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let cfg = ClusterConfig { deadline_ms: 10, ..ClusterConfig::DEFAULT };
         let mut cluster = LinearGuard::new(ComputeCluster::new(cfg), |v| v.drop_with(alloc));
         let verifier = LinearGuard::new(KeyedBlake3Verifier::new(), |v| v.drop_with(alloc));
@@ -2222,7 +2222,7 @@ fn duplicate_blob_request_quarantines_peer_across_rejoin() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    with alloc = alloc {
+    {
         let mut cluster = LinearGuard::new(ComputeCluster::new(ClusterConfig::DEFAULT), |v| {
             v.drop_with(alloc);
         });

@@ -166,7 +166,7 @@ impl RecordBytes<'_> {
 
 impl Drop for RecordBytes<'_> {
     fn drop(&mut self) {
-        with alloc = self.alloc { self.bytes.clear_and_free() }
+        { let alloc = self.alloc; self.bytes.clear_and_free() }
     }
 }
 
@@ -177,7 +177,7 @@ impl<'a> WriterIn for RecordIn<'a> {
     type Buffer = RecordBytes<'a>;
 
     fn buffer(self, capacity: usize) -> Self::Buffer {
-        with alloc = self.0 {
+        { let alloc = self.0;
             RecordBytes { bytes: Vec::with_capacity(capacity), alloc: self.0 }
         }
     }
@@ -195,15 +195,15 @@ impl<'a> WriteBuffer for RecordBytes<'a> {
     }
 
     fn reserve(&mut self, additional: usize) {
-        with alloc = self.alloc { self.bytes.reserve(additional) }
+        { let alloc = self.alloc; self.bytes.reserve(additional) }
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        with alloc = self.alloc { self.bytes.extend_from_slice(bytes) }
+        { let alloc = self.alloc; self.bytes.extend_from_slice(bytes) }
     }
 
     fn resize(&mut self, len: usize, fill: u8) {
-        with alloc = self.alloc { self.bytes.resize(len, fill) }
+        { let alloc = self.alloc; self.bytes.resize(len, fill) }
     }
 
     fn as_mut_slice(&mut self) -> &mut [u8] {

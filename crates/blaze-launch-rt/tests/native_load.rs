@@ -210,9 +210,9 @@ fn image(alloc: Alloc<'_>) -> Image<'static> {
 /// folder of this test's own under the system's temporary folder.
 fn filed(test: &str) -> std::path::PathBuf {
     let a = alloc();
-    let img = with alloc = a { LinearGuard::new(image(), |v| v.drop_with(a)) };
+    let img = { let alloc = a; LinearGuard::new(image(), |v| v.drop_with(a)) };
     let mut file = LinearGuard::new(CapVec::new(), |v| v.drop_with(a));
-    with alloc = a { write(&img, IDENT, &mut file) }.expect("the writer accepts the image");
+    ({ let alloc = a; write(&img, IDENT, &mut file) }).expect("the writer accepts the image");
     let folder = std::env::temp_dir().join(format!("blaze-native-load-{}-{test}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{}: {e}", folder.display()));
     let mut path = [0u8; PATH_MOST];
@@ -406,7 +406,7 @@ fn glibc_nonshared_stubs_in_guest_so_bind_to_guest_dso_handle_without_launcher_f
         (b"atexit", Resolution::Nonshared { stub: NonsharedStub::Atexit }),
         (b"pthread_atfork", Resolution::Nonshared { stub: NonsharedStub::PthreadAtfork }),
     ];
-    let plan = with alloc = a {
+    let plan = { let alloc = a;
         LinearGuard::new(Plan {
             objects: CapVec::new(),
             names: CapVec::from_slice(&names),
@@ -419,7 +419,7 @@ fn glibc_nonshared_stubs_in_guest_so_bind_to_guest_dso_handle_without_launcher_f
     let laid = lay(&plan, &[], Layout::LINUX_ARM64, a).expect("blaze-native layout::lay with nonshared stubs");
     let laid = LinearGuard::new(laid, |v| v.drop_with(a));
     let mut file = LinearGuard::new(CapVec::new(), |v| v.drop_with(a));
-    with alloc = a { write(&laid, GUEST_IDENT, &mut file) }.expect("native_so::write");
+    ({ let alloc = a; write(&laid, GUEST_IDENT, &mut file) }).expect("native_so::write");
 
     let guest_folder = std::env::temp_dir().join(format!("blaze-native-load-{}-guest-nonshared", std::process::id()));
     std::fs::create_dir_all(&guest_folder).expect("create guest folder");

@@ -185,7 +185,7 @@ impl LoopbackPair {
     }
 
     fn new() -> Self {
-        with alloc = alloc().local() {
+        { let alloc = alloc().local();
             let (cert, key, pin) = make_test_identity(7);
             Self::new_with_ticket(None, [0xaa; 32], &cert, &key, pin)
         }
@@ -439,10 +439,10 @@ fn debug_redacts_new_token_buffers_and_ticket_nonces() {
     struct Output<'a>(&'a mut Vec<u8>);
     impl Write for Output<'_> {
         fn write_str(&mut self, s: &str) -> fmt::Result {
-            with alloc = alloc().local() { self.0.try_extend_from_slice(s.as_bytes()).map_err(|_| fmt::Error) }
+            { let alloc = alloc().local(); self.0.try_extend_from_slice(s.as_bytes()).map_err(|_| fmt::Error) }
         }
     }
-    with alloc = alloc().local() {
+    { let alloc = alloc().local();
         let mut out = Vec::new();
         let (frame, _) = must_ok(crate::wire::decode_frame(&[7, 3, 11, 22, 33], self::alloc()), "decode frame");
         must_ok(write!(Output(&mut out), "{frame:?}"), "format frame");
@@ -492,7 +492,7 @@ fn version_negotiation_requires_an_initial_and_no_v1_echo() {
         else { panic!("expected Initial") };
         (dcid, scid)
     };
-    with alloc = alloc().local() {
+    { let alloc = alloc().local();
         let mut vn = Vec::from_slice(&[0x80, 0, 0, 0, 0]);
         for cid in [local, original] {
             vn.push(must_ok(u8::try_from(cid.len()), "value fits byte"));
@@ -631,7 +631,7 @@ fn loopback_handshake_streams_datagrams_and_close() {
     let accepted = must_some(sc.streams().accept(Dir::Bi), "server accepts stream");
     assert_eq!(accepted, sid);
 
-    with alloc = alloc().local() {
+    { let alloc = alloc().local();
         let mut received = Vec::new();
         let mut got_fin = false;
         {
@@ -683,7 +683,7 @@ fn loopback_handshake_streams_datagrams_and_close() {
 
 #[test]
 fn zero_rtt_ticket_acceptance_and_fresh_server_refusal() {
-    with alloc = alloc().local() {
+    { let alloc = alloc().local();
         let (cert, key, pin) = make_test_identity(11);
         let ticket_key = [0xbb; 32];
 
@@ -787,7 +787,7 @@ fn loss_recovery_delivers_stream_under_packet_drops() {
 
     let sc = must_some(pair.server_conn.as_mut(), "server accepted");
     let accepted = must_some(sc.streams().accept(Dir::Uni), "server accepted uni stream");
-    with alloc = alloc().local() {
+    { let alloc = alloc().local();
         let mut got = Vec::new();
         let mut fin = false;
         {
@@ -845,7 +845,7 @@ fn retry_rfc9001_appendix_a4() {
 
     let odcid = 0x8394_c8f0_3e51_5708u64.to_be_bytes();
     let source = 0xf067_a550_2a42_62b5u64.to_be_bytes();
-    with alloc = alloc().local() {
+    { let alloc = alloc().local();
         let packet = retry_packet(&odcid, &[], &source, b"token");
         assert_eq!(packet.as_slice(), &[
             0xff, 0, 0, 0, 1, 0, 8, 0xf0, 0x67, 0xa5, 0x50, 0x2a, 0x42, 0x62, 0xb5,
@@ -877,7 +877,7 @@ fn only_first_authenticated_retry_rekeys_and_replays_client_hello() {
 
     let mut pair = LoopbackPair::new();
     let mut packet = Buffer::new(alloc());
-    with alloc = alloc().local() {
+    { let alloc = alloc().local();
         let mut hello = Vec::new();
         let mut next_pn = 0;
         let mut ids = None;
@@ -969,7 +969,7 @@ fn authenticated_server_initial_precludes_retry_even_with_matching_scid() {
         &keys.local, &mut packet,
     ), Ok(()));
     pair.deliver_to_client(packet.as_slice());
-    with alloc = alloc().local() {
+    { let alloc = alloc().local();
         let retry = retry_packet(original.as_bytes(), local.as_bytes(), server.as_bytes(), b"late");
         pair.deliver_to_client(&retry);
     }

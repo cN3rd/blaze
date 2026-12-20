@@ -87,7 +87,7 @@ fn walk_visits_every_token_once() {
         assert!(out.list.iter().any(|finding| finding.template.rule() == rule), "missing {}", rule.name());
     }
 
-    let file = with alloc = alloc {
+    let file = {
         crate::engine::run_file_imports(text, FILE, &mut scratch, &mut out)
     };
     let Ok(file) = file else { panic!("file import lint failed") };
@@ -398,7 +398,7 @@ fn ambient_heap_keys_separate_import_and_function_items() {
                 key = Some(done.scope.key());
             }
         }) else { panic!("lint ZIR failed") };
-        with alloc = alloc { scopes.free(); }
+        { scopes.free(); }
         assert_eq!(out.list.len(), expected, "{text}");
         let Some(key) = key else { panic!("missing function unit") };
         key
@@ -731,7 +731,7 @@ fn variant_count_reads_the_file_and_keys_the_unit() {
         let mut scratch = Vec::new();
         let mut by_unit = Rows::new();
         let linted = units.lint_all_zir(&rules, zir.view(), FILE, alloc, &mut out, &mut scratch, |done| by_unit.push(done.findings.len()));
-        with alloc = alloc { scratch.free(); }
+        { scratch.free(); }
         assert!(linted.is_ok(), "{linted:?}");
         let variants = match Variants::gather(text, alloc) {
             Ok(variants) => variants,
@@ -1281,7 +1281,7 @@ fn edition_module_diagnostics_pin_ranges_kinds_and_advice() {
         assert_eq!(finding.range.of(text), range);
         let rendered = message(&rules, text, &out, finding);
         assert!(rendered.contains(hint), "{rendered}");
-        with alloc = alloc {
+        {
             assert_partitioned_findings(text, FILE, template, &[(template, finding.range.start, finding.range.end)]);
         }
         assert!(found(&rules, control, FILE).is_empty(), "{control}");
@@ -2727,7 +2727,7 @@ fn scanned(patterns: &[TokenPattern], syms: &[u8], alloc: Alloc<'_>) -> Vec<(u16
 fn match_case(tape: &Tape, plant: MatchPlant) -> Result<(), Broke> {
     let syms = tape.vec(0..=48, "symbols", |t| t.int_in(0u8..=4, "symbol"));
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let want = scanned(&TEST_PATTERNS, &syms);
         let got = matched(&TEST_DFA, &TEST_PATTERNS, &syms, plant);
         let result = if want.as_slice() != got.as_slice() {
@@ -2767,7 +2767,7 @@ fn rule_trie_equals_a_scan_per_sequence() {
             (pattern, cut, t.coin("other"))
         });
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
         let mut syms = Vec::new();
         for (row, cut, other) in pieces {
             let pattern = PATTERNS[row].as_slice();
@@ -2852,14 +2852,14 @@ fn apply_refuses_overlaps() {
         second
     }));
     let point = Span::new(3, 3);
-    assert_eq!(apply(text, &[(point, "x"), (point, "y")], alloc).map(|s| with alloc = alloc { s.free() }), Err(FixError::Overlap {
+    assert_eq!(apply(text, &[(point, "x"), (point, "y")], alloc).map(|s| { s.free() }), Err(FixError::Overlap {
         first: point,
         second: point
     }));
-    assert_eq!(apply(text, &[(Span::new(4, 9), "x")], alloc).map(|s| with alloc = alloc { s.free() }), Err(FixError::OutOfRange {
+    assert_eq!(apply(text, &[(Span::new(4, 9), "x")], alloc).map(|s| { s.free() }), Err(FixError::OutOfRange {
         range: Span::new(4, 9)
     }));
-    assert_eq!(apply("é", &[(Span::new(1, 2), "x")], alloc).map(|s| with alloc = alloc { s.free() }), Err(FixError::NotCharBoundary { at: 1 }));
+    assert_eq!(apply("é", &[(Span::new(1, 2), "x")], alloc).map(|s| { s.free() }), Err(FixError::NotCharBoundary { at: 1 }));
     let made = apply(text, &[(Span::new(3, 3), "-"), (Span::new(0, 1), "A"), (Span::new(5, 6), "")], alloc);
     let Ok(made) = made else { panic!("failed to apply edits") };
     let made = copy_fixed_text(made, alloc);
@@ -2920,7 +2920,7 @@ fn whole(text: &str, scope: Scope, alloc: Alloc<'_>) -> Vec<Abs> {
 }
 
 pub(super) fn parsed_zir<'a>(text: &str, alloc: Alloc<'a>) -> LinearGuard<ZirFile, impl FnOnce(ZirFile) + 'a> {
-    let zir = with alloc = alloc {
+    let zir = {
         lower_file(text.as_bytes(), Edition::Edition2024, detect_blaze_extensions(text))
     };
     let Ok(zir) = zir else { panic!("failed to lower ZIR fixture") };
@@ -2944,7 +2944,7 @@ fn zir_rejects_an_identifier_ending_inside_a_code_point() {
     let mut out = Findings::new_in(alloc);
     let mut scratch = Vec::new();
     let result = units.lint_all_zir(&rules, view, FILE, alloc, &mut out, &mut scratch, |_| {});
-    with alloc = alloc { scratch.free(); }
+    { scratch.free(); }
     assert_eq!(result, Err(crate::LintError::BadZirUnit { unit: 1 }));
 }
 
@@ -2992,7 +2992,7 @@ fn zir_tokens_match_text_lint_around_item_holes() {
     let mut actual = Findings::new_in(alloc);
     let text_run = units.lint_all(&rules, text, FILE, alloc, &mut expected, &mut scratch, |_| {});
     let zir_run = units.lint_all_zir(&rules, view, FILE, alloc, &mut actual, &mut scratch, |_| {});
-    with alloc = alloc { scratch.free(); }
+    { scratch.free(); }
     let Ok(_) = text_run else { panic!("lint fixture failed") };
     let Ok(_) = zir_run else { panic!("lint fixture failed") };
     assert!(expected.list.iter().any(|finding| finding.template == Template::UndoneTodo));
@@ -3250,7 +3250,7 @@ fn significant(text: &str, alloc: Alloc<'_>) -> (Vec<(u32, u32)>, bool) {
 
 #[test]
 fn fix_oracle_rejects_malformed_literals_and_trivia() {
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         for text in ["/*", "\"", "b\"", "c\"", "b'", "r#\"x\"", "br\"", "cr\"", "0x", "1e+"] {
             let (tokens, bad) = significant(text);
             tokens.free();
@@ -3276,7 +3276,7 @@ fn check_file(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resul
     };
     let all = LinearGuard::new(shift(whole(text, scope)), move |rows| rows.drop_with(alloc));
     let parts = LinearGuard::new(shift(split(text, scope, true)), move |rows| rows.drop_with(alloc));
-    let cut = LinearGuard::new(boundaries(text), move |cut| with alloc = alloc { cut.free() });
+    let cut = LinearGuard::new(boundaries(text), move |cut| { cut.free() });
     for (template, start, end) in all.iter() {
         if !cut.contains(start) || !cut.contains(end) {
             return Err(blaze_sim::broke!(oracle: format_args!(
@@ -3442,7 +3442,7 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
 #[test]
 fn fix_oracle_catches_a_recurring_non_rename_after_an_earlier_deletion() {
     let text = "fn f(mut x: u32, mut y: u32) -> u32 { x + y }";
-    with alloc = blaze_own::testing::heap().alloc() {
+    { let alloc = blaze_own::testing::heap().alloc();
         assert!(check_fixes(text, FILE, Plant::None).is_ok());
         assert!(check_fixes(text, FILE, Plant::FixRecurs).is_err());
     }
@@ -3450,7 +3450,7 @@ fn fix_oracle_catches_a_recurring_non_rename_after_an_earlier_deletion() {
 
 fn run_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let text = gen_file(tape);
         let scope = Scope::file(TestBits::NONE, tape.coin("bin root"), false);
         let result = check_file(&text, scope, plant);
@@ -3545,7 +3545,7 @@ fn local_scan_helper_and_ufcs_survive_item_holes() {
         (template, start, start + crate::low_u32(call.len()))
     });
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         assert_partitioned_findings(text, FILE, template, &expected);
     }
 }
@@ -3598,7 +3598,7 @@ fn symbol_context_survives_item_holes_and_stops_at_branch_boundaries() {
     ] {
         let method = "strip_prefix";
         let Some(start) = text.rfind(method).map(crate::low_u32) else { panic!("missing fixture item") };
-        with alloc = alloc {
+        {
             assert_partitioned_findings(text, FILE, template, &[(template, start, start + crate::low_u32(method.len()))]);
         }
     }
@@ -3646,7 +3646,7 @@ fn inherited_rule_exemptions_stop_at_item_boundaries() {
              fn g() { transmute::<_, &'static T>(x); }", "transmute"),
     ] {
         let Some(start) = text.rfind(method).map(crate::low_u32) else { panic!("missing fixture item") };
-        with alloc = alloc {
+        {
             assert_partitioned_findings(text, FILE, template, &[(template, start, start + crate::low_u32(method.len()))]);
         }
     }
@@ -3723,7 +3723,7 @@ fn impl_copy_bounds_survive_method_holes_and_stop_at_nested_functions() {
     ] {
         let Some(start) = text.find("transmute").map(crate::low_u32) else { panic!("missing fixture item") };
         let hit = (template, start, start + crate::low_u32("transmute".len()));
-        with alloc = alloc {
+        {
             assert_partitioned_findings(text, FILE, template, expected.then_some(hit).as_slice());
         }
     }
@@ -3752,7 +3752,7 @@ fn digest_context_is_local_and_survives_item_holes() {
             true,
         ),
     ] {
-        with alloc = alloc {
+        {
             let Some(start) = text.find("flatten").map(crate::low_u32) else { panic!("missing fixture item") };
             let hit = (Template::LossyIoInDigest, start, start + 7);
             assert_partitioned_findings(text, FILE, hit.0, expected.then_some(hit).as_slice());
@@ -3769,7 +3769,7 @@ const HATCH_AFTER_CHILD: &str = "impl S {\n    fn hatch(&self) -> u8 {\n        
 
 fn run_own_case(tape: &Tape, plant: OwnPlant) -> Result<(), Broke> {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let mut text = LinearGuard::new(gen_file(tape), move |text| text.drop_with(alloc));
         if tape.coin("a finding after a child") {
             put_lines(&mut text, "", HATCH_AFTER_CHILD);
@@ -3808,7 +3808,7 @@ fn control_own_range_unshifted() {
 fn units_plan_matches_zir_item_parents() {
     blaze_sim::check(Config::cases(200), |tape| {
         let alloc = blaze_own::testing::heap().alloc();
-        with alloc = alloc {
+        {
         let text = LinearGuard::new(gen_file(tape), move |text| text.drop_with(alloc));
         let zir = parsed_zir(&text, alloc);
         let view = zir.view();
@@ -3984,7 +3984,7 @@ fn profile_guided_linting_and_advisor() {
         FnSpan::for_symbol(Span::new(hot_start, struct_start), "hot_fn"),
     ];
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
     let hints = PgoHints::from_sites(&[
             HotSite::for_symbol("hot_fn", 90_000, 90_000),
             HotSite::for_symbol("cold_fn", 10, 100),
@@ -4060,7 +4060,7 @@ fn dup_and_health_scanner() {
     );
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
     let fps = fingerprint_file(0, src, 12, alloc);
     assert_eq!(fps.len(), 3);
     assert_eq!((fps[0].token_count, fps[1].token_count, fps[2].token_count), (46, 46, 32));
@@ -4110,7 +4110,7 @@ fn reference_patterns_match_across_files_at_the_driver_threshold() {
 #[test]
 fn scanners_handle_truncated_tokens_and_bodies() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         for src in ["", ".", "::", "fn", "fn f(", "fn f();", "fn f() { x.", "fn f() { x::", "fn f() { fn"] {
             assert!(fingerprint_file(0, src, 0, alloc).is_empty());
             let findings = analyze_health(src, HealthLimits::DEFAULT);
@@ -4271,7 +4271,7 @@ fn near_clones_use_both_minima_and_emit_each_pair_once() {
 #[test]
 fn health_distinguishes_closures_pointers_and_logical_or() {
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let src = concat!(
             "const CALLBACK: fn() = || { if ready() { work(); } };",
             "fn closures() { let f = || 1; run(|| 2, || 3); let a = [|| 4]; let g = { || 5 }; let r = &&a; }",
@@ -4511,7 +4511,7 @@ fn mut_ref_deprecated_with_autofix() {
     // Re-linting the fixed output produces zero findings!
     out.clear();
     assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    with alloc = alloc { fixed.free(); }
+    { fixed.free(); }
     assert!(out.list.is_empty(), "fixed code must have zero mut-ref findings");
 
     // Deprecation message mentions `&uniq`.
@@ -4556,7 +4556,7 @@ fn clone_handle_autofixes_only_capability_handles() {
     // Re-linting the fixed code produces zero CloneHandle findings!
     out.clear();
     assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    with alloc = alloc { fixed.free(); }
+    { fixed.free(); }
     assert!(out.list.is_empty(), "fixed code must have zero clone findings");
 }
 
@@ -4593,7 +4593,7 @@ fn magic_slice_len_detects_and_autofixes() {
     // Re-linting fixed output produces zero findings!
     out.clear();
     assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    with alloc = alloc { fixed.free(); }
+    { fixed.free(); }
     assert!(out.list.is_empty(), "fixed code must have zero magic-slice-len findings");
 
     // 2. Cursor prefix (`at..at + 2 == Some(b"//")`), `&sect[..7] == b"__text\0"`, and `.is_some_and`.
@@ -4671,7 +4671,7 @@ fn bool_as_int_detects_and_autofixes() {
     );
     out.clear();
     assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    with alloc = alloc { fixed.free(); }
+    { fixed.free(); }
     assert!(out.list.is_empty());
 
     none(rule, &[
@@ -4707,7 +4707,7 @@ fn manual_slice_idioms_detects_and_autofixes() {
     );
     out.clear();
     assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    with alloc = alloc { fixed.free(); }
+    { fixed.free(); }
     assert!(out.list.is_empty());
 
     // 2. Index loop `for i in 0..xs.len() { let _ = xs[i]; }`.
@@ -4769,7 +4769,7 @@ fn mut_for_uniq_borrow_autofixes_non_rebound_let_mut_and_keeps_rebindings() {
     assert_eq!(out.list[0].template, Template::MutForUniqBorrow);
     let Ok(fixed) = apply_all(src, &out, alloc) else { panic!("autofix failed") };
     assert_eq!(fixed.as_str(), "fn demo() -> i32 { let n = 41; bump(&uniq n); n }");
-    with alloc = alloc { fixed.free(); }
+    { fixed.free(); }
 
     // Actual local rebinding (`n = ..`, `n += ..`) keeps `let mut`.
     none(rule, &[
@@ -4988,7 +4988,7 @@ struct Columns {
 #[test]
 fn jit_telemetry_driven_perf_lints_rank_soa_and_hot_paths() {
     let alloc = blaze_own::testing::heap().alloc();
-    let hints = with alloc = alloc {
+    let hints = {
         PgoHints::from_sites(&[
             HotSite::for_symbol("sim::step_particles", 900_000, 120_000), // Critical (12%)
             HotSite::for_symbol("rpc::decode_frame", 200_000, 25_000),    // Hot (2.5%)
@@ -5046,7 +5046,7 @@ fn jit_telemetry_driven_perf_lints_rank_soa_and_hot_paths() {
         ),
     ];
 
-    let adv = with alloc = alloc { suggest_from_jit(&obs, &hints, Heat::Hot) };
+    let adv = { suggest_from_jit(&obs, &hints, Heat::Hot) };
     assert_eq!(adv.len(), 6, "expected exactly 6 hot JIT findings, got {:?}", adv.as_slice());
     // Critical findings come strictly before Hot findings.
     assert_eq!(adv[0].heat, Heat::Critical);
@@ -5062,7 +5062,7 @@ fn jit_telemetry_driven_perf_lints_rank_soa_and_hot_paths() {
     assert!(adv.iter().any(|a| a.kind == AdviceKind::ShrinkAsyncFrame && a.waste_pct == 75));
     assert!(adv.iter().any(|a| a.kind == AdviceKind::SpecializeHotDivisor));
     assert!(adv.iter().any(|a| a.kind == AdviceKind::PrefetchHotGather));
-    with alloc = alloc {
+    {
         adv.free();
         hints.free();
     }
@@ -6122,7 +6122,7 @@ fn edition_fixes_compose_across_signatures_and_calls() {
     assert!(remaining.contains(&(Rule::GlobImport.name(), "bstd::prelude::*")));
     assert!(remaining.contains(&(Rule::ReversedSyntaxSugar.name(), "f\"ok\"")));
     assert!(remaining.contains(&(Rule::UncheckedIntArith.name(), "len + 1")));
-    with alloc = alloc { fixed.free(); }
+    { fixed.free(); }
 }
 
 #[test]
@@ -6568,7 +6568,7 @@ fn generic_effect_row_fix_preserves_arithmetic_diagnostics() {
     let Ok(fixed) = apply_all(text, &out, alloc) else { panic!("overlapping fixes") };
     assert_eq!(fixed.as_str(), expected);
     assert_eq!(found(&rules, fixed.as_str(), unit.scope), [(Rule::UncheckedIntArith.name(), "len + 1"); 2]);
-    with alloc = alloc { fixed.free(); }
+    { fixed.free(); }
 }
 
 #[test]
@@ -6616,7 +6616,7 @@ fn safety_findings_and_suppressions_survive_item_partitioning() {
         let Ok(_) = lint(&RuleSet::only(&[template.rule()]), &unit, alloc, &mut out) else { panic!("lint fixture failed") };
         assert_eq!(out.list.len(), 1, "{child}");
         let range = out.list[0].range;
-        with alloc = alloc {
+        {
             assert_partitioned_findings(&text, scope, template, &[(template, range.start, range.end)]);
             let Some(name) = template.rule().lint() else { panic!("unregistered rule") };
             let suppressed = fixture_text(format_args!(r#"#[expect(blaze::{name}, reason = "generated")] {text}"#));

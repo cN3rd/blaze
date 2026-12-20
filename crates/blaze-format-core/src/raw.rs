@@ -333,12 +333,12 @@ mod tests {
         let inline = blaze_own::Inline::<1>::new();
         let erased = blaze_own::Erased::new(&inline);
         for len in [usize::MAX >> 1, usize::MAX] {
-            let result = with alloc = erased.handle() { try_block_storage(len) };
+            let result = { let alloc = erased.handle(); try_block_storage(len) };
             match result {
                 Err(AllocFailure::CapacityOverflow { .. }) => {}
                 Err(other) => panic!("expected layout overflow, got {other:?}"),
                 Ok(slots) => {
-                    with alloc = erased.handle() { slots.free() };
+                    { let alloc = erased.handle(); slots.free() };
                     panic!("oversized layout accepted");
                 }
             }

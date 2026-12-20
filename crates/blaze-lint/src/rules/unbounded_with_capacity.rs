@@ -330,7 +330,7 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
         if let Some(last) = nested_item_end(v, at).or_else(|| macro_input_end(v, at)) {
             at = last + 1;
         } else if matches!(v.path_ident(at), Some("with_capacity" | "reserve" | "reserve_exact")) {
-            with alloc = sink.alloc {
+            { let alloc = sink.alloc;
                 scan(v, sink, body, end);
             }
             return;

@@ -281,7 +281,7 @@ impl Expansion<'_> {
     ) -> Result<RecordBytes<'b>, TokenRecordError> {
         let tokens = self.token_record(arena, maps)?;
         let alloc = arena.alloc();
-        let c = with alloc = alloc {
+        let c = {
             Columns { columns: self.write_columns() }
         };
         Ok(finish_expansion(&c, tokens, alloc))
@@ -368,7 +368,7 @@ impl<'a> TokenStream<'a> {
     /// body and parameters are stored as, each by its [`TokenStream::record_id`]. Equal streams
     /// give equal bytes.
     pub fn write_record<'b>(&self, alloc: Alloc<'b>) -> RecordBytes<'b> {
-        with alloc = alloc {
+        {
             let mut c = Columns::new();
             write_stream(&mut c, self);
             finish_columns(&c, STREAM_SCHEMA, alloc)
@@ -932,7 +932,7 @@ fn read_tokens<'a>(
     r: &mut Reader<'_>,
     alloc: Alloc<'a>,
 ) -> Result<TokenStream<'a>, RecordError> {
-    with alloc = alloc {
+    {
         read_tokens_in(r)
     }
 }

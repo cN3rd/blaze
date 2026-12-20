@@ -479,7 +479,7 @@ fn synthesize_schedule_adapts_across_profiles_and_goals() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc: Alloc<'_> = erased.handle();
-    with alloc = alloc {
+    {
         let top_k = synthesize_top_k_schedules(energy_problem, &discrete_gpu, 4)
             .expect("top-k energy schedules");
         let top_k = LinearGuard::new(top_k, |v| v.drop_with(alloc));
@@ -562,7 +562,7 @@ fn standard_cpu_probe_calibrates_and_synthesizes_schedule() {
     let erased = Erased::new(&counting);
     let alloc: Alloc<'_> = erased.handle();
 
-    with alloc = alloc {
+    {
         const L1_BYTES: u64 = 128 * KIB;
         let mut measurements = LinearGuard::new(
             blaze_own::cap::Vec::with_capacity(plan.len()),

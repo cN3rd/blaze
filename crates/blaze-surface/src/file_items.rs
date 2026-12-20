@@ -977,7 +977,7 @@ impl FileItems<'_> {
     /// where they are said to be, a range runs backwards or past its entry, a name is not in
     /// the text, or a message is not one.
     pub fn write<'a>(&self, alloc: Alloc<'a>) -> Result<RecordBytes<'a>, BuildError> {
-        with alloc = alloc {
+        {
             self.write_record()
         }
     }

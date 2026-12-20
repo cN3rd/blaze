@@ -344,7 +344,7 @@ impl SpawnSetting {
         if !self.hvbox_allowed || self.tools.is_empty() || self.tools.len() > MAX_TOOLS {
             return None;
         }
-        let mut tools = with alloc = alloc {
+        let mut tools = {
             let mut tools = Scratch::with_capacity(self.tools.len());
             tools.extend_from_iter(self.tools.iter());
             tools
@@ -677,7 +677,7 @@ impl ScriptSandbox {
             Ok(answer) => answer,
             Err(why) => return Err(self.refuse(Refusal::Spawn(refused(why.to_string())))),
         };
-        let subject = with alloc = alloc { facts::subject(fact) };
+        let subject = { facts::subject(fact) };
         let digest = reply_digest(answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes());
         self.record(subject.as_str().to_owned(), Some(digest));
         self.deliver(program, spawned.modes, answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes())
@@ -711,7 +711,7 @@ impl ScriptSandbox {
         // clean subdirectories strictly under `out_dir` are hermetic probe working directories
         // (rule 21).
         if let Some(cwd_override) = spawned.cwd {
-            let cwd = with alloc = alloc { classify_probe_cwd(cwd_override, mount.as_str(), out_dir) };
+            let cwd = { classify_probe_cwd(cwd_override, mount.as_str(), out_dir) };
             let bad_reason = match cwd {
                 ProbeCwd::MountOrOutDir => None,
                 ProbeCwd::OutSubdir(rel) => match self.out.get(rel.0.as_str()) {
@@ -788,7 +788,7 @@ impl ScriptSandbox {
                         Ok(resolved) => resolved,
                         Err(why) => return Err(self.refuse(Refusal::Spawn(refused(why.as_str().to_owned())))),
                     };
-                    let subject = with alloc = alloc { facts::cc_probe_subject(&resolved.answerer_id, &clang, &c_probes.sdk_digest, &resolved.key) };
+                    let subject = { facts::cc_probe_subject(&resolved.answerer_id, &clang, &c_probes.sdk_digest, &resolved.key) };
                     self.record(subject.as_str().to_owned(), Some(resolved.canonical_digest));
                     let answer = resolved.answered;
                     self.deliver(program, spawned.modes, answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes())
@@ -844,8 +844,8 @@ impl ScriptSandbox {
         }
         let out_dir = script.out_dir();
         let digest = tree_digest(tree).map_err(|why| self.refuse(why))?;
-        let built = with alloc = alloc {
-            let text = |value: &str| with alloc = alloc { cap::String::from_str(value) };
+        let built = {
+            let text = |value: &str| { cap::String::from_str(value) };
 
             let program_tool = Tool { name: text(&tool.name), digest: tool.digest, guest_path: text(&tool.guest_path) };
             let mut tools = cap::Vec::new();
@@ -898,7 +898,7 @@ impl ScriptSandbox {
             }
         };
         let key = request.0.key(alloc);
-        let answered = with alloc = alloc {
+        let answered = {
             executor.answer(&request.0, &SpawnFiles { tree, seen: script.root.seen(), sandbox: &*self, out_dir })
         };
         let held = match answered {
@@ -933,7 +933,7 @@ impl ScriptSandbox {
             // A member's tree is mutable between commands, so reproduce the request's whole
             // read grant with checkout cells.
             if matches!(script.root.seen(), SeenRoot::Package | SeenRoot::Git { .. })
-                || (with alloc = alloc { self.record_executor_tree(tree) })
+                || ({ self.record_executor_tree(tree) })
             {
                 self.record(subject(SPAWN_GRANT), Some(grant));
             }

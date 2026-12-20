@@ -392,10 +392,10 @@ impl<'a> StageBProgram<'a> {
     ) -> Result<Option<Self>, E> {
         facts.stage_b_air_complete = false;
         // Borrow the root name directly. Only discovered declarations need owned storage.
-        let mut work: Scratch<'_, Instance> = with alloc = alloc { Scratch::new() };
+        let mut work: Scratch<'_, Instance> = { Scratch::new() };
         let mut indices: ByHash<[u8; 32], usize, _> = ByHash::new_in(alloc);
         indices.insert(root.symbol.0, 0);
-        let mut program = Self { functions: with alloc = alloc { Scratch::new() } };
+        let mut program = Self { functions: { Scratch::new() } };
         facts.functions = 1;
         while program.functions.len() < facts.functions {
             let (item, name) = match program.functions.len().checked_sub(1) {
@@ -459,7 +459,7 @@ impl<'a> StageBProgram<'a> {
                         // Later references use indices, so only the first takes the name.
                         let Some((key, bytes)) = declared.get_mut(decl) else { return Ok(None) };
                         let name = core::mem::replace(bytes, blaze_own::Vec::new_in(shared));
-                        with alloc = alloc { work.push((*key, name)); }
+                        { work.push((*key, name)); }
                         indices.insert(symbol.0, index);
                         index
                     }
@@ -467,7 +467,7 @@ impl<'a> StageBProgram<'a> {
                 reference.place = u32::try_from(index)
                     .map_err(|_| FastRunError::FunctionIndexOverflow)?;
             }
-            with alloc = alloc { program.functions.push(body.func); }
+            { program.functions.push(body.func); }
         }
         facts.stage_b_air_complete = program.closed();
         Ok(facts.stage_b_air_complete.then_some(program))
@@ -801,9 +801,9 @@ pub fn patch_dirty_code_records<'a>(
     }
 
     // Reject duplicate symbols BEFORE filtering unchanged records so duplicates cannot hide.
-    let mut seen_symbols = with alloc = alloc { Scratch::with_capacity(records.len()) };
+    let mut seen_symbols = { Scratch::with_capacity(records.len()) };
     for &(symbol, _) in records {
-        with alloc = alloc { seen_symbols.push(symbol); }
+        { seen_symbols.push(symbol); }
     }
     seen_symbols.sort_unstable();
     if let Some(dup) = seen_symbols.windows(2).find(|w| w[0] == w[1]) {
@@ -814,7 +814,7 @@ pub fn patch_dirty_code_records<'a>(
     drop(seen_symbols);
 
     let has_meta = slots.has_full_meta();
-    let mut edits = with alloc = alloc { Scratch::with_capacity(records.len()) };
+    let mut edits = { Scratch::with_capacity(records.len()) };
     for &(symbol, record) in records {
         let Ok(slot_idx) = slots.slots().binary_search_by_key(&symbol, |s| s.symbol) else {
             return Ok(DirtySlotPatchOutcome::RequiresFullLink {
@@ -835,7 +835,7 @@ pub fn patch_dirty_code_records<'a>(
                 },
             });
         }
-        with alloc = alloc { edits.push(PatchEdit { symbol, record, abi_hash }); }
+        { edits.push(PatchEdit { symbol, record, abi_hash }); }
     }
 
     // Always validate baseline image length and Mach-O/ELF UUID even when `edits` is empty.
@@ -865,7 +865,7 @@ pub fn patch_dirty_code_records<'a>(
                 patched_slots,
                 bytes_written,
                 skipped_clonefile: true,
-                updated_slots: with alloc = alloc { Covariant::new(CapBox::new(batch.updated_slots), alloc) },
+                updated_slots: { Covariant::new(CapBox::new(batch.updated_slots), alloc) },
             })
         }
         IncrementalPatchResult::RequiresFullLink(reason) => {
@@ -1190,7 +1190,7 @@ mod tests {
         let main_sym = Symbol::of_name("fast_run_patch_main");
         let helper_sym = Symbol::of_name("fast_run_patch_helper");
 
-        let make_a64_leaf_record = |imm: u16| with alloc = alloc {
+        let make_a64_leaf_record = |imm: u16| {
             // `mov w0, #imm; ret` (8 bytes of AArch64 machine code, zero external relocs).
             let mut emitted = TierEmitted::new_in(alloc);
             let mov_w0 = 0x5280_0000u32 | (u32::from(imm) << 5);
@@ -1229,12 +1229,12 @@ mod tests {
             producer: None,
         };
 
-        let mut image = with alloc = alloc { blaze_tool_rt::guarded::Scratch::new() };
-        let (_, maybe_slots) = with alloc = alloc {
+        let mut image = { blaze_tool_rt::guarded::Scratch::new() };
+        let (_, maybe_slots) = {
             export_records_with_slots(&prog, Platform::MacosArm64, &mut image)
         }.unwrap_or_else(|err| panic!("baseline Mach-O export with BLZSLT01 slots: {err:?}"));
         let Some(baseline_slots) = maybe_slots else { panic!("expected a baseline SlotTable") };
-        let encoded_slots = with alloc = alloc { baseline_slots.encode() }.unwrap_or_else(|err| panic!("encode BLZSLT01: {err:?}"));
+        let encoded_slots = { baseline_slots.encode() }.unwrap_or_else(|err| panic!("encode BLZSLT01: {err:?}"));
         let encoded_slots = blaze_ladder::Covariant::new(encoded_slots, alloc);
         let decoded_slots = SlotTable::decode(encoded_slots.as_slice(), alloc).unwrap_or_else(|err| panic!("decode BLZSLT01: {err:?}"));
 

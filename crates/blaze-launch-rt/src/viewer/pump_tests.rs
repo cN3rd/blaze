@@ -94,7 +94,7 @@ fn a_viewer_arms_the_timer_and_is_sent_the_snapshots() {
     assert!(pump.ticking());
     assert_eq!(pump.next_deadline(), Some(MS * 3), "armed at once: the first drain is now");
     let asked = pump.take_actions();
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut texts = crate::guarded::guard(Vec::new(), alloc);
         for action in asked.as_slice().iter() {
             if let Action::SendText { to: ConnId(1), text } = action {
@@ -300,7 +300,7 @@ fn a_ring_that_does_not_attach_is_retried_then_reported() {
 /// and a run is not ended; nothing sent to viewers while there are none; no deadline before
 /// the clock.
 fn history(tape: &Tape) {
-    with alloc = alloc() {
+    { let alloc = alloc();
         let mut pump: Pump<'_, Queue> = Pump::new(config(), Duration::ZERO, alloc);
         let mut now = Duration::ZERO;
         let mut next_conn = 0u64;

@@ -253,7 +253,7 @@ impl<'a> Snippet<'a> {
     #[inline]
     fn push(&mut self, op: MOp, flags: MInstFlags, vdef: u32, vuse: u32, note: u32) {
         let alloc = self.insts.allocator();
-        with alloc = alloc { self.insts.0.push(RevInst { op, flags, vdef, vuse, note }); }
+        { self.insts.0.push(RevInst { op, flags, vdef, vuse, note }); }
     }
 
     #[inline]
@@ -919,7 +919,7 @@ pub(super) fn lower_parallel_copy_locs(
     let alloc = work.slots.allocator();
     let empty = CopySlot { writer: NONE_U32, readers: 0 };
     if work.slots.len() < 64 {
-        with alloc = alloc { work.slots.0.resize(64, empty); }
+        { work.slots.0.resize(64, empty); }
     }
     for (i, &(dst, _)) in pending.as_slice().iter().enumerate() {
         let d = work.index(dst);
@@ -927,7 +927,7 @@ pub(super) fn lower_parallel_copy_locs(
             return Err(MRaError::InvalidParallelCopy { inst });
         }
         if d >= work.slots.len() {
-            with alloc = alloc { work.slots.0.resize(d + 1, empty); }
+            { work.slots.0.resize(d + 1, empty); }
         }
         let slot = work.slots.as_mut_slice().get_mut(d).ok_or(invalid)?;
         if slot.writer != NONE_U32 {
@@ -954,7 +954,7 @@ pub(super) fn lower_parallel_copy_locs(
     for &(dst, _) in pending.as_slice().iter() {
         let slot = work.slots.as_slice().get(work.index(dst)).ok_or(invalid)?;
         if slot.writer != NONE_U32 && slot.readers == 0 {
-            with alloc = alloc { work.ready.0.push(slot.writer); }
+            { work.ready.0.push(slot.writer); }
         }
     }
 
@@ -991,7 +991,7 @@ pub(super) fn lower_parallel_copy_locs(
             if slot.readers == 0 {
                 scratch &= !scratch_bit(consumed);
                 if slot.writer != NONE_U32 {
-                    with alloc = alloc { work.ready.0.push(slot.writer); }
+                    { work.ready.0.push(slot.writer); }
                 }
             }
         }
@@ -1028,7 +1028,7 @@ pub fn allocate_mfunc_fast_with_traffic<'a>(
     opts: MRaOpts<'_>,
     alloc: Alloc<'a>,
 ) -> Result<(MRaOut, TpdeRaStats), MRaError> {
-    with alloc = alloc { allocate_fast(func, opts, None) }
+    { allocate_fast(func, opts, None) }
 }
 
 pub fn allocate_mfunc_tpde_forward<'a>(
@@ -1037,7 +1037,7 @@ pub fn allocate_mfunc_tpde_forward<'a>(
     free_on_last_use: bool,
     alloc: Alloc<'a>,
 ) -> Result<(MRaOut, TpdeRaStats), MRaError> {
-    with alloc = alloc { allocate_fast(func, opts, Some(free_on_last_use)) }
+    { allocate_fast(func, opts, Some(free_on_last_use)) }
 }
 
 fn allocate_fast<'a>(
@@ -1440,12 +1440,12 @@ fn allocate_fast<'a>(
 
     let est_out = func.ops.len().saturating_add(to_idx(spills.count).saturating_mul(2));
     let output_alloc = func.allocator();
-    let mut out_ops = with alloc = output_alloc { scratch_vec(cap::Vec::with_capacity(est_out)) };
-    let mut out_flags = with alloc = output_alloc { scratch_vec(cap::Vec::with_capacity(est_out)) };
-    let mut out_vflag_def = with alloc = output_alloc { scratch_vec(cap::Vec::with_capacity(est_out)) };
-    let mut out_vflag_use = with alloc = output_alloc { scratch_vec(cap::Vec::with_capacity(est_out)) };
-    let mut out_note_idx = with alloc = output_alloc { scratch_vec(cap::Vec::with_capacity(est_out)) };
-    let mut new_block_insts = with alloc = output_alloc { scratch_vec(cap::Vec::from_elem((0, 0), n_blocks)) };
+    let mut out_ops = { let alloc = output_alloc; scratch_vec(cap::Vec::with_capacity(est_out)) };
+    let mut out_flags = { let alloc = output_alloc; scratch_vec(cap::Vec::with_capacity(est_out)) };
+    let mut out_vflag_def = { let alloc = output_alloc; scratch_vec(cap::Vec::with_capacity(est_out)) };
+    let mut out_vflag_use = { let alloc = output_alloc; scratch_vec(cap::Vec::with_capacity(est_out)) };
+    let mut out_note_idx = { let alloc = output_alloc; scratch_vec(cap::Vec::with_capacity(est_out)) };
+    let mut new_block_insts = { let alloc = output_alloc; scratch_vec(cap::Vec::from_elem((0, 0), n_blocks)) };
 
     let mut rev_block = scratch_vec(cap::Vec::with_capacity(func.ops.len().min(64)));
     let mut copy_workspace = CopyWorkspace::new(opts.spill_base_off, alloc);
@@ -2053,7 +2053,7 @@ fn allocate_fast<'a>(
         for i in 0..len {
             let ri = *rev_block.as_slice().get(if forward.is_some() { i } else { len - i - 1 }).ok_or(MRaError::FunctionTooLarge)?;
             writes.record(&ri.op);
-            with alloc = output_alloc {
+            { let alloc = output_alloc;
                 out_ops.0.push(ri.op);
                 out_flags.0.push(ri.flags);
                 out_vflag_def.0.push(ri.vdef);
@@ -2081,7 +2081,7 @@ fn allocate_fast<'a>(
 
     writes.check_sp_base(func, opts, &spills, alloc)?;
     // The guards take ownership of the displaced buffers and free them on exit.
-    with alloc = output_alloc {
+    { let alloc = output_alloc;
         blaze_own::swap_linear(&mut func.ops, &mut out_ops.0);
         blaze_own::swap_linear(&mut func.flags, &mut out_flags.0);
         blaze_own::swap_linear(&mut func.vflag_def, &mut out_vflag_def.0);
@@ -2152,7 +2152,7 @@ impl ForwardBlock<'_, '_, '_> {
             let bank = usize::from(matches!(self.size(v)?, MemSize::Q128));
             let free = self.free_slots.get_mut(bank).ok_or(MRaError::FunctionTooLarge)?;
             let alloc = free.allocator();
-            with alloc = alloc { free.0.push(off); }
+            { free.0.push(off); }
             slice_set(self.regs.vreg_spill_off, vi, NONE_U32);
             self.stats.recycled_spill_slots = self.stats.recycled_spill_slots.saturating_add(1);
         }
@@ -2319,7 +2319,7 @@ impl ForwardBlock<'_, '_, '_> {
                     continue;
                 }
                 let alloc = pending.allocator();
-                with alloc = alloc { pending.0.push((destination, source)); }
+                { pending.0.push((destination, source)); }
             }
             let protected = live_before | live_after | out.protected;
             lower_parallel_copy_locs(inst, pending, copy_workspace, protected, |d, s, live| {
@@ -2547,7 +2547,7 @@ mod tests {
             let mut state: [usize; 7] = core::array::from_fn(|i| i);
             let mut expected = state;
             for &(d, s) in moves {
-                with alloc = alloc { pending.0.push((reg(d), reg(s))); }
+                { pending.0.push((reg(d), reg(s))); }
                 expected[usize::from(d)] = usize::from(s);
             }
             let mut count = 0;
@@ -2606,7 +2606,7 @@ mod tests {
             (a, b, v(2), v(0)),
             (v(0), v(1), v(2), v(0)),
         ] {
-            let mut pending = with alloc = alloc {
+            let mut pending = {
                 guard_scratch(Vec::from_slice(&[(x, y), (y, x), (dst, src)]), alloc)
             };
             let mut saves = 0;

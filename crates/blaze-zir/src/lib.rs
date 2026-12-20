@@ -942,7 +942,7 @@ fn deferred_bodies_select_only_their_own_rendered_holes() -> Result<(), &'static
     use crate::scratch::guard;
 
     let alloc = blaze_own::testing::heap().alloc();
-    with alloc = alloc {
+    {
         let text = "fn a(){0u32} fn b(){} fn c(){0u32}";
         let places = [
             (0, 2, 0), (3, 4, 1), (4, 5, 2), (5, 6, 3), (6, 7, 4), (7, 11, 5), (11, 12, 6),

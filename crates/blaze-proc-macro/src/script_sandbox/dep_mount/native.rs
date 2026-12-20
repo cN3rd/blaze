@@ -128,11 +128,11 @@ pub fn lay_with_area<'a>(
     let work = work.trim_end_matches('/');
     crate::include_reads::validate(rel).map_err(|error| LayError::Files { folder: rel.to_owned(), why: error.to_string() })?;
     let root = format!("{work}/{rel}");
-    let resolved = with alloc = alloc { resolve(Sight::Native { root: &root }, producers, deps) }?;
+    let resolved = { resolve(Sight::Native { root: &root }, producers, deps) }?;
 
     // Each folder once, sorted: (where the native run sees it, where the wasm sight does, its
     // inline files, its stored files). Two pairs under one tree share it.
-    let mut places = with alloc = alloc { Scratch::with_capacity(resolved.serve.len().min(4096)) };
+    let mut places = { Scratch::with_capacity(resolved.serve.len().min(4096)) };
     for &(mount, producer) in resolved.serve.iter() {
         let links = match mount {
             DepMount::Out { links, .. } | DepMount::Tree { links } => links,
@@ -170,7 +170,7 @@ pub fn lay_with_area<'a>(
         Sight::Native { root: &root }.seen_at(mount, &mut native);
         let mut shown = GuardedString::new_in(alloc);
         Sight::Wasm.seen_at(mount, &mut shown);
-        with alloc = alloc { places.push((native, shown, files, stored)) };
+        { places.push((native, shown, files, stored)) };
     }
     places.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
     places.reverse();

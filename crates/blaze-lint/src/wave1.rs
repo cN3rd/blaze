@@ -455,7 +455,7 @@ impl<'o, 'a> Stream<'o, 'a> {
                 if start < parent && parent.checked_add(1) == Some(i) && end < toks.len() {
                     self.pending_function = None;
                     if let Some(outer) = self.function.take() {
-                        with alloc = stack.allocator() {
+                        { let alloc = stack.allocator();
                             stack.columns_mut().try_push(outer)?;
                         }
                     }

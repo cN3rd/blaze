@@ -279,7 +279,7 @@ fn ask(fresh: &Names<'static>, read: &RecordItems<'static, Loaded>, all: &[&'sta
             let src = n.tables.impls.iter().find(|s| s.key == row.key).ok_or_else(|| differs(format!("`{c}`: impl row {i} names {:?}, no impl of the solve", row.key)))?;
             let what = format!("`{c}` `{}`", src.header);
             same(src.module, row.module, &format!("{what}: module"))?;
-            let h = with alloc = g { blaze_zir::impl_header(src.header, n.edition) }.map_err(|e| Broke::Harness(format!("{what}: {e}")))?;
+            let h = { let alloc = g; blaze_zir::impl_header(src.header, n.edition) }.map_err(|e| Broke::Harness(format!("{what}: {e}")))?;
             same(h.flags, row.flags, &format!("{what}: flags"))?;
             same(h.trait_.is_some(), row.has_trait, &format!("{what}: has a trait"))?;
             same(false, row.header_unread, &format!("{what}: header unread"))?;

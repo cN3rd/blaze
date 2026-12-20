@@ -178,7 +178,7 @@ pub fn build_bgit_image_from_store<'a, S: RepoStore<'a> + ?Sized>(
     compression: SlabCompression,
     alloc: Alloc<'a>,
 ) -> Result<InfectedImage<'a>, GitError> {
-    with alloc = alloc {
+    {
         build_bgit_image(store, compression)
     }
 }
@@ -256,7 +256,7 @@ pub fn disinfect_from_store<'a, S: RepoStore<'a> + ?Sized>(
     pack_opts: PackWriteOpts,
     alloc: Alloc<'a>,
 ) -> Result<DisinfectedGit<'a>, GitError> {
-    with alloc = alloc {
+    {
         export_git_files(store, pack_opts)
     }
 }

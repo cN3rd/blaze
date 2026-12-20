@@ -111,7 +111,7 @@ pub(super) fn candidates<A: Allocator + Copy>(
     let erased = Erased::new(alloc);
     let cap = erased.handle();
     let mut origin_state = LinearGuard::new(
-        with alloc = cap { Soa::from_elem((usize::MAX, 0u64, u32::MAX, 0u8), count) },
+        { let alloc = cap; Soa::from_elem((usize::MAX, 0u64, u32::MAX, 0u8), count) },
         move |s| s.drop_with(cap),
     );
     let (seen, visit_epoch, dead_at, origin_flags) = origin_state.columns_mut();

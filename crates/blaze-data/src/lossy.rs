@@ -109,7 +109,7 @@ impl<T, A: Allocator> Decoded<T, A> {
         let mut path = String::new_in(alloc.clone());
         let output = &alloc;
         let storage = Erased::new(output);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let mut stack = cap::Vec::<(&Map<A>, usize, usize)>::new();
             stack.push((&self.unknown, 0, 0));
             while let Some((map, idx, saved_len)) = stack.as_mut_slice().last_mut() {
@@ -366,7 +366,7 @@ impl<'f, 'v, 'p, A: Allocator + Clone> LossyFields<'f, 'v, 'p, A> {
         let mut state = self.state.into_inner();
         let storage = Erased::new(output);
         let mut unknown = Map::new_in(output.clone());
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let mut pending = cap::Vec::new();
 
             for (key, val) in self.map.iter() {
@@ -452,7 +452,7 @@ pub fn merge_unknown_into_planted<A: Allocator + Clone>(
     }
     let output = &alloc;
     let storage = Erased::new(output);
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         let mut stack = cap::Vec::<(&mut Map<A>, &Map<A>)>::new();
         stack.push((map, unknown));
         // append_disjoint drains this buffer, so every level can reuse its capacity.

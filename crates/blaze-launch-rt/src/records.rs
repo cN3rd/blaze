@@ -481,9 +481,9 @@ impl Records for Loaded {
         for def in defs {
             let record = Loaded::held(held, &def.record)?;
             let alloc = scratch.alloc();
-            let bounds = with alloc = alloc { Loaded::bounds(&record, def.refs, place, statics, externs)? };
+            let bounds = { Loaded::bounds(&record, def.refs, place, statics, externs)? };
             let bounds = bounds.as_slice();
-            let addresses = with alloc = alloc { Loaded::data_of(&record, bounds, data, placed, scratch)? };
+            let addresses = { Loaded::data_of(&record, bounds, data, placed, scratch)? };
             // The decoder bounds fixups by the supplied bytes. An all-zero
             // static has none and its mapping or TLS copy is already zeroed.
             if !record.bytes.is_empty() {
@@ -553,9 +553,9 @@ impl Records for Loaded {
             ));
         }
         let alloc = scratch.alloc();
-        let bounds = with alloc = alloc { Loaded::bounds(&record, bind.refs, at, statics, externs)? };
+        let bounds = { Loaded::bounds(&record, bind.refs, at, statics, externs)? };
         let bounds = bounds.as_slice();
-        let addresses = with alloc = alloc { Loaded::data_of(&record, bounds, data, placed, scratch)? };
+        let addresses = { Loaded::data_of(&record, bounds, data, placed, scratch)? };
         let addresses = addresses.as_slice();
         place::place(&record, &pool, at.at, bounds, addresses, into)
             .map_err(|why| format!("`{}`: {why}", record.name))?;
@@ -649,7 +649,7 @@ impl Records for Loaded {
             return Err(format!("the image's data was given {base:#x}, which is not the mapping's first byte"));
         }
         // alloc (each list below): once a process, for the length of this call
-        let mut outside = with alloc = alloc {
+        let mut outside = {
             guard(cap::Vec::try_with_capacity(image.outside.len())
                 .map_err(|why| format!("image outside symbols: {why}"))?, alloc)
         };
@@ -664,13 +664,13 @@ impl Records for Loaded {
                     ));
                 }
             };
-            with alloc = alloc { outside.get_mut().0.push(address); }
+            { outside.get_mut().0.push(address); }
         }
         #[cfg(not(target_arch = "aarch64"))]
         if !image.tls.is_empty() {
             return Err("the image has thread-local statics, and the launcher has none on this instruction set yet".to_owned()); // alloc: an error
         }
-        let (mut vars, mut args) = with alloc = alloc {
+        let (mut vars, mut args) = {
             let vars = guard(cap::Vec::<*const tls::Var>::try_with_capacity(image.tls.len())
                 .map_err(|why| format!("image TLS descriptors: {why}"))?, alloc);
             let args = guard(cap::Vec::try_with_capacity(image.tls.len())
@@ -696,7 +696,7 @@ impl Records for Loaded {
             // as the process runs.
             let var = Box::into_raw(Box::new(tls::Var { index: *thread_locals, size, align, init, init_len }));
             *thread_locals += 1;
-            with alloc = alloc {
+            {
                 vars.get_mut().0.push(var.cast_const());
                 args.get_mut().0.push(wide(var.expose_provenance()));
             }

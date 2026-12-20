@@ -132,7 +132,7 @@ impl<'a> Nests<'a> {
 /// Fills `program.nests` from its arms' locations. A definition with an error has none: no
 /// call of it is matched.
 pub(crate) fn nest(program: &mut Program<'_>) {
-    with alloc = program.nests.tables.1 {
+    { let alloc = program.nests.tables.1;
         if nest_in(program).is_none() {
             program.error = Some(super::DefError::Message("invalid macro repetition table"));
         }
@@ -386,7 +386,7 @@ impl Values for Flat<'_> {
 pub(crate) fn same<A: Values>(
     a: &A, b: &Flat<'_>, binders: u32, frame: &Frame, view: &View<'_, '_>,
 ) -> bool {
-    with alloc = Alloc::of(frame) {
+    { let alloc = Alloc::of(frame);
         same_in(a, b, binders, view)
     }
 }
@@ -655,7 +655,7 @@ pub(crate) fn match_<'f>(
     view: &mut View<'_, 'f>,
     m: &mut Guarded<'f, Linear<'_>>,
 ) -> Result<Outcome, Refused> {
-    with alloc = m.1 {
+    { let alloc = m.1;
         match_in(engine, arm_idx, view, &mut m.0)
     }
 }

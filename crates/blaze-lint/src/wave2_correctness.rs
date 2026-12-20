@@ -356,7 +356,7 @@ impl<'a> State<'a> {
     ) -> Result<(), LintError> {
         let spelling = v.at(name);
         let key = (parent, blaze_hash::fnv1a_64(spelling.as_bytes()));
-        let facts = with alloc = self.types.allocator() {
+        let facts = { let alloc = self.types.allocator();
             self.types.columns_mut().try_entry(key)?.or_insert(TypeFacts { name: v.span(name, name), seen: 0 })
         };
         if facts.name.of(v.text) != spelling {
@@ -500,7 +500,7 @@ fn type_fact_and_finding_growth_report_refusal() {
     let v = Tokens { text: "T", toks: &toks, links: &[NO_MATCH_POS] };
     let range = v.span(0, 0);
     let Some(mut state) = State::new(TYPE_PAIRS, storage.handle()) else { panic!("type checks disabled") };
-    with alloc = storage.handle() {
+    { let alloc = storage.handle();
         let mut out = Vec::new();
         let fact = state.record(v, 0, 0, ORD, range, &mut out);
         let finding = emit(&mut out, Check::DeriveOrd, range);

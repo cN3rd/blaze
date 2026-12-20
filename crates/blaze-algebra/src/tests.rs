@@ -112,7 +112,7 @@ fn power_and_reciprocal_pruning_preserve_both_zero_signs() {
         let branch = g.select(reciprocal, x, one);
         let pruned = test_value(prune_branches(&mut g, branch, &bounds));
         let iv = test_value(eval_interval(&g, power, &bounds));
-        with alloc = heap() {
+        { let alloc = heap();
             let all = test_value(crate::eval_intervals(&g, power, &bounds));
             assert_eq!(all.get(crate::u32_to_usize(power.0)), Some(&Some(iv)));
         }
@@ -375,7 +375,7 @@ fn blaze_sim_property_random_exprs_match_dual_oracle_and_egraph_preserves_value(
 
         let df = oracle_value("diff", diff(&mut g, root, vx))?;
         let simp = oracle_value("simplify", simplify(&mut g, df))?;
-        with alloc = heap() {
+        { let alloc = heap();
             let rev = oracle_value("grad_reverse", grad_reverse(&mut g, root, &[vx, vy]))?;
 
             let dual_x = oracle_value("dual x", eval_dual(&g, root, &env, vx))?;
@@ -517,7 +517,7 @@ fn grad_hessian_taylor_and_rust_ssa_emitter() {
     let sin_x = x.sin().id();
     let mut g = s.into_graph();
 
-    with alloc = heap() {
+    { let alloc = heap();
         let gr = test_value(grad(&mut g, f_id, &[vx, vy]));
         let h = test_value(hessian(&mut g, f_id, &[vx, vy]));
         assert_eq!(gr.len(), 2);
@@ -554,7 +554,7 @@ fn reverse_mode_symbolic_grad_jacobian_and_multi_output_ssa_with_planted_bug_con
     let (f_id, g_id) = (f.id(), g_fn.id());
     let mut graph = s.into_graph();
 
-    with alloc = heap() {
+    { let alloc = heap();
         let rev = test_value(grad_reverse(&mut graph, f_id, &[vx, vy]));
         let jac = test_value(jacobian(&mut graph, &[f_id, g_id], &[vx, vy]));
         assert_eq!(jac.len(), 4);
@@ -750,7 +750,7 @@ fn select_relu_max_min_clamp_forward_reverse_and_comptime_match_dual_oracle() {
     // on points across multiple branches!
     let df_dx = test_value(diff(&mut g, fid, vx));
     let df_dy = test_value(diff(&mut g, fid, vy));
-    with alloc = heap() {
+    { let alloc = heap();
         let rev = test_value(grad_reverse(&mut g, fid, &[vx, vy]));
         let simp_f = test_value(simplify(&mut g, fid));
         let simp_dx = test_value(simplify(&mut g, df_dx));
@@ -843,7 +843,7 @@ fn symbolic_linear_system_and_exact_newton_raphson_solver() {
     let (_, u) = g.var("u");
     let (_, v) = g.var("v");
 
-    with alloc = heap() {
+    { let alloc = heap();
         let Some(sol) = test_value(solve_linear_system(&mut g, &[a, b, c, d], &[u, v], 2)) else {
             panic!("non-singular");
         };
@@ -971,7 +971,7 @@ fn jvp_hvp_and_active_vars_sparsity_match_full_hessian_oracle() {
     let dir = [dx.id(), dy.id(), dz.id()];
     let mut g = s.into_graph();
 
-    with alloc = heap() {
+    { let alloc = heap();
         let active = test_value(active_vars(&g, f, 3));
         assert_eq!(active.as_slice(), &[true, true, false]);
 
@@ -1063,7 +1063,7 @@ fn declarative_rules_table_drives_egraph_and_exports_lean4_obligations() {
     let (_, y) = s.var("y");
     let e = (x.exp() * y.exp() + x.ln() + y.ln()).id();
     let mut g = s.into_graph();
-    with alloc = heap() {
+    { let alloc = heap();
         let rules = test_value(standard_rewrite_rules(RewriteMode::FastMath));
         let (simp, stats) = test_value(simplify_with_rules(&mut g, e, SimplifyOpts::default(), rules.as_slice()));
         assert!(stats.cost_after < stats.cost_before);
@@ -1109,7 +1109,7 @@ fn quotient_derivatives_avoid_squaring_extreme_divisors() {
     let quotient = g.div(x, y);
     let dx = test_value(diff(&mut g, quotient, vx));
     let dy = test_value(diff(&mut g, quotient, vy));
-    with alloc = heap() {
+    { let alloc = heap();
         let reverse = test_value(grad_reverse(&mut g, quotient, &[vx, vy]));
         let env = [f64::from_bits(1), 1e-310];
         let expected = -(env[0] / env[1]) / env[1];
@@ -1135,7 +1135,7 @@ fn linear_solver_prefers_a_known_well_scaled_pivot() {
     let one = g.lit(1.0);
     let zero = g.lit(0.0);
     for first in [tiny, parameter] {
-        with alloc = heap() {
+        { let alloc = heap();
             let Some(result) = test_value(solve_linear_system(&mut g, &[first, one, one, zero], &[one, one], 2)) else {
                 panic!("invertible even when the first entry is zero");
             };

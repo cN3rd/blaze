@@ -399,7 +399,7 @@ fn set_up<'e, 'w>(
                 sha256,
                 |_| Some(sha256),
             )
-            .map_err(|err| CTaskWhy::Setup { words: crate::work::held_str((with alloc = alloc { err.format_message() }).as_str(), scratch) })?;
+            .map_err(|err| CTaskWhy::Setup { words: crate::work::held_str(({ err.format_message() }).as_str(), scratch) })?;
             let setting = blaze_proc_macro::native_setting::command_native_setting_for_pinned(
                 home,
                 &verified,
@@ -463,7 +463,7 @@ fn set_up<'e, 'w>(
                 sha256,
                 |_| Some(sha256),
             )
-            .map_err(|err| CTaskWhy::Setup { words: crate::work::held_str((with alloc = alloc { err.format_message() }).as_str(), scratch) })?;
+            .map_err(|err| CTaskWhy::Setup { words: crate::work::held_str(({ err.format_message() }).as_str(), scratch) })?;
             let setting = blaze_proc_macro::native_setting::command_native_setting_for_pinned(
                 home,
                 &verified,
@@ -476,7 +476,7 @@ fn set_up<'e, 'w>(
         }
     };
     let mut clang = Covariant::new(String::new(), alloc);
-    with alloc = alloc {
+    {
         clang.push_str(setting.shelf.as_str());
         clang.push_str("/bin/clang");
     }
@@ -486,7 +486,7 @@ fn set_up<'e, 'w>(
         words: kept_parts(scratch, &[clang.as_str(), ": its real path is not UTF-8"]),
     })?;
     clang.clear();
-    with alloc = alloc { clang.push_str(real); }
+    { clang.push_str(real); }
     let compiler = blaze_hex::decode_lower_array::<32>(setting.shelf.as_str().rsplit('/').next().unwrap_or("").as_bytes())
         .ok()
         .ok_or_else(|| CTaskWhy::Setup {
@@ -506,7 +506,7 @@ fn set_up<'e, 'w>(
     let real = real.to_str().ok_or_else(|| CTaskWhy::Setup {
         words: kept_parts(scratch, &[area, ": its real path is not UTF-8"]),
     })?;
-    let area = with alloc = alloc { Covariant::new(String::from_str(real), alloc) };
+    let area = { Covariant::new(String::from_str(real), alloc) };
     let mut digest = Hasher::new("blaze-cli c tasks sdk root 1");
     digest.update(sdk_key.as_bytes());
     let sysroot = setting.sysroot;
@@ -639,7 +639,7 @@ impl CStore for OnCStore<'_, '_, '_> {
 
     fn put(&mut self, key: ContentId, bytes: &[u8]) -> Result<(), StoreFailed> {
         if let Some(entries) = &mut self.pending {
-            with alloc = entries.1 {
+            { let alloc = entries.1;
                 if let Some(existing) = entries.0.get_mut(&key) {
                     existing.clear();
                     existing.extend_from_slice(bytes);
@@ -751,7 +751,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
         Place::Fetched { source, files } => PkgSource::Fetched { source, files },
         Place::Checkout | Place::CheckoutDep => {
             let (host_dir, rel_dir) = resolve_checkout_pkg_dir(c.checkout_root, list, r, scratch)?;
-            let walk = with alloc = alloc { walk_checkout_pkg(host_dir, CheckoutLimits::DEFAULT, scratch)? };
+            let walk = { walk_checkout_pkg(host_dir, CheckoutLimits::DEFAULT, scratch)? };
             PkgSource::Checkout { host_dir, rel_dir, walk }
         }
         Place::Toolchain => return Err(CTaskWhy::NotPinned { why: "a toolchain crate with C requests" }),
@@ -766,7 +766,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
         }
     };
     let demand = c_tasks::script_demand(&outputs, alloc);
-    let demand_text = with alloc = alloc {
+    let demand_text = {
         let mut text = crate::guarded::Scratch::with_capacity(demand.len());
         text.extend_from_iter(demand.iter().map(|d| d.as_str()));
         text
@@ -800,7 +800,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
     // `/deps/zstd`), found and keyed before anything is laid: a hit lays nothing.
     let named = c_tasks::dep_roots(&outputs, &roots, alloc);
     let mut graph_links = None;
-    let deps = with alloc = alloc {
+    let deps = {
         let mut out_dirs = ProducerIndex::new(producers);
         let mut deps = crate::guarded::Scratch::with_capacity(named.len());
         for guest in named.iter().copied() {
@@ -808,7 +808,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
         }
         deps
     };
-    let mut dep_keys = with alloc = alloc {
+    let mut dep_keys = {
         let mut keys = crate::guarded::Scratch::with_capacity(deps.len());
         keys.extend_from_iter(deps.iter().map(|dep| (dep.guest, dep.digest)));
         keys
@@ -845,7 +845,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
             (host, walk.digest.0)
         }
     };
-    let mut sources = with alloc = alloc {
+    let mut sources = {
         let mut sources = Scratch::with_capacity(1 + deps.len());
         sources.push(Laid { guest: package_guest, host: package_dir, digest: package_digest, name: "the package" });
         sources
@@ -867,7 +867,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
                 (host, "a `links` dependency's package")
             }
         };
-        with alloc = alloc { sources.push(Laid { guest: dep.guest, host, digest: dep.digest, name }); }
+        { sources.push(Laid { guest: dep.guest, host, digest: dep.digest, name }); }
     }
     let setup = c.setup.as_ref().ok_or(CTaskWhy::Setup { words: "C task setup missing" })?;
     let setup_shelf = setup.setting.shelf.as_str();
@@ -894,7 +894,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
         digest: setup.sdk_digest,
         name: "the Linux host GCC C++ runtime",
     });
-    let sdk_rpaths = with alloc = alloc {
+    let sdk_rpaths = {
         let mut paths = crate::guarded::Scratch::with_capacity(setup.setting.sdk_rpaths.len());
         paths.extend_from_iter(setup.setting.sdk_rpaths.iter().map(|host| Laid {
             guest: GUEST_SDK_RPATH,
@@ -904,7 +904,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
         }));
         paths
     };
-    let sdk_extra_reads = with alloc = alloc {
+    let sdk_extra_reads = {
         let mut reads = crate::guarded::Scratch::with_capacity(setup.setting.sdk_extra_reads.len());
         reads.extend_from_iter(setup.setting.sdk_extra_reads.iter().map(|path| path.as_str()));
         reads
@@ -978,7 +978,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
     })?;
     let built = c_tasks::built(&outputs, &run.made, &run.tree, alloc).map_err(|e| CTaskWhy::Built { words: kept(scratch, format_args!("its archives as stored files: {e:?}")) })?;
     // The built record: the magic, then a `Script` payload (how it ran, the outputs).
-    let (encoded, body) = with alloc = alloc {
+    let (encoded, body) = {
         let mut encoded = Scratch::new();
         built.encode(&mut encoded);
         let mut body = Scratch::with_capacity(1 + encoded.len());
@@ -1105,7 +1105,7 @@ impl<'a, 'p> ProducerIndex<'a, 'p> {
 fn dep_out<'p>(index: &mut ProducerIndex<'_, 'p>, guest: &str) -> Result<(ScriptIn<'p>, [u8; 32]), DepOut> {
     let out_dir_of = |script: &ScriptIn<'p>| crate::scripts::payload_parts(script.payload).and_then(|(_, record)| OutputsRef::open(record).ok());
     if !index.by_out.0.contains_key(guest) {
-        with alloc = index.by_out.1 {
+        { let alloc = index.by_out.1;
             for &(at, script) in index.scripts.by_ref() {
                 let Some(opened) = out_dir_of(&script) else { continue };
                 let out = opened.out_dir();
@@ -1118,7 +1118,7 @@ fn dep_out<'p>(index: &mut ProducerIndex<'_, 'p>, guest: &str) -> Result<(Script
     }
     let r = *index.by_out.0.get(guest).ok_or(DepOut::NoProducer)?;
     if !index.by_crate.0.contains_key(&r) {
-        with alloc = index.by_crate.1 {
+        { let alloc = index.by_crate.1;
             for &(at, built) in index.done.by_ref() {
                 index.by_crate.0.entry(at).or_insert(built);
                 if at == r {
@@ -1166,7 +1166,7 @@ fn dep_tree<'d, 's, 'a>(
     if graph_links.is_none() {
         let decoded = blaze_unit_graph::record::decode(graph, alloc).map_err(|why| lay(format_args!("the unit graph, for `{guest}`: {why:?}")))?;
         let mut rows: GraphLinks<'a, 's> = guard(Map::new(), alloc);
-        with alloc = alloc {
+        {
             // Preserve the first match even for repeated units.
             let mut packages = guard(Map::with_capacity(list.len()), alloc);
             for at in 0..list.len() {
@@ -1197,7 +1197,7 @@ fn dep_tree<'d, 's, 'a>(
         Place::Fetched { files, .. } => Ok(DepTree { guest, digest: package_digest(list, at, files).0, source: DepSource::FetchedTree { r: at, files } }),
         Place::Checkout | Place::CheckoutDep => {
             let (host_dir, rel_dir) = resolve_checkout_pkg_dir(checkout_root, list, at, scratch)?;
-            let walk = with alloc = alloc { walk_checkout_pkg(host_dir, CheckoutLimits::DEFAULT, scratch)? };
+            let walk = { walk_checkout_pkg(host_dir, CheckoutLimits::DEFAULT, scratch)? };
             let laid_guest = if rel_dir.is_empty() { guest } else { kept(scratch, format_args!("{guest}/{rel_dir}")) };
             let digest = walk.digest.0;
             Ok(DepTree { guest: laid_guest, digest, source: DepSource::CheckoutTree { host_dir, walk } })
@@ -1715,7 +1715,7 @@ fn lay_checkout_snapshot<'s>(work: &str, pkg_dir: &str, walk: &CheckoutWalk<'_>,
             Err(error) => return Err(lay(format_args!("{part_str}: {error}"))),
         }
         std::fs::create_dir_all(part_str).map_err(|e| lay(format_args!("{part_str}: {e}")))?;
-        let populated = with alloc = alloc { populate_checkout_part(pkg_dir, part_str, walk, scratch) };
+        let populated = { populate_checkout_part(pkg_dir, part_str, walk, scratch) };
         if let Err(err) = populated {
             let _ = std::fs::remove_dir_all(part_str);
             return Err(err);
@@ -1787,7 +1787,7 @@ mod dep_out_tests {
         let done = [(4usize, built), (4usize, deferred)];
         let producers = Producers { scripts: &scripts, done: &done, graph: &[] };
         let alloc = blaze_own::testing::heap().alloc();
-        let mut index = with alloc = alloc { ProducerIndex::new(&producers) };
+        let mut index = { ProducerIndex::new(&producers) };
         let (laid, digest) = dep_out(&mut index, OUT).expect("the producer is found");
         assert_eq!(index.scripts.len(), 1);
         assert_eq!(index.done.len(), 1);
@@ -1796,16 +1796,16 @@ mod dep_out_tests {
         assert!(opened.all_files().any(|(name, _)| name == "include/zstd_config.h"), "the tree's header is not laid");
 
         let again = [(4usize, script(3, payload(&[("include/zstd.h", b"zstd"), ("include/zstd_config.h", b"#define ZSTD_MT 1")])))];
-        let mut rebuilt = with alloc = alloc { ProducerIndex::new(&Producers { scripts: &scripts, done: &again, graph: &[] }) };
+        let mut rebuilt = { ProducerIndex::new(&Producers { scripts: &scripts, done: &again, graph: &[] }) };
         let equal = dep_out(&mut rebuilt, OUT).expect("found").1;
         assert_eq!(equal, digest, "a producer rebuilt to equal files moved its reader's key");
         let moved = [(4usize, script(5, payload(&[("include/zstd.h", b"zstd"), ("include/zstd_config.h", b"#define ZSTD_MT 0")])))];
-        let mut changed = with alloc = alloc { ProducerIndex::new(&Producers { scripts: &scripts, done: &moved, graph: &[] }) };
+        let mut changed = { ProducerIndex::new(&Producers { scripts: &scripts, done: &moved, graph: &[] }) };
         let other = dep_out(&mut changed, OUT).expect("found").1;
         assert_ne!(other, digest, "a changed generated header did not move its reader's key");
 
         let early = Producers { scripts: &scripts, done: &[], graph: &[] };
-        let mut waiting = with alloc = alloc { ProducerIndex::new(&early) };
+        let mut waiting = { ProducerIndex::new(&early) };
         assert_eq!(dep_out(&mut waiting, OUT).map(|(_, d)| d), Err(DepOut::NotYet { r: 4 }), "a producer whose C has not run was laid");
         assert_eq!(dep_out(&mut index, "/target/debug/build/lz4-sys-9/out").map(|(_, d)| d), Err(DepOut::NoProducer));
         assert_eq!(index.scripts.len(), 0);
@@ -1954,8 +1954,8 @@ mod checkout_tests {
         let scratch = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("scratch frame");
         let alloc = blaze_own::testing::heap().alloc();
 
-        let walk_a = with alloc = alloc { walk_checkout_pkg(tree_a.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("walk tree_a") };
-        let walk_b = with alloc = alloc { walk_checkout_pkg(tree_b.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("walk tree_b") };
+        let walk_a = { walk_checkout_pkg(tree_a.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("walk tree_a") };
+        let walk_b = { walk_checkout_pkg(tree_b.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("walk tree_b") };
 
         assert_eq!(walk_a.digest, walk_b.digest, "equal trees must hash to the same digest regardless of target/.git noise");
         let paths_a: std::vec::Vec<&str> = walk_a.files.iter().map(|s| s.as_str()).collect();
@@ -1963,12 +1963,12 @@ mod checkout_tests {
 
         // Editing one file must move the digest.
         tree_b.write("src/helpers.c", b"int helper(void) { return 43; }\n");
-        let walk_edited = with alloc = alloc { walk_checkout_pkg(tree_b.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("walk edited tree_b") };
+        let walk_edited = { walk_checkout_pkg(tree_b.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("walk edited tree_b") };
         assert_ne!(walk_edited.digest, walk_a.digest, "editing a source file must change the digest");
 
         // Adding a new file must move the digest.
         tree_a.write("include/extra.h", b"#define EXTRA 1\n");
-        let walk_added = with alloc = alloc { walk_checkout_pkg(tree_a.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("walk tree_a with extra file") };
+        let walk_added = { walk_checkout_pkg(tree_a.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("walk tree_a with extra file") };
         assert_ne!(walk_added.digest, walk_a.digest, "adding a file must change the digest");
     }
 
@@ -1984,7 +1984,7 @@ mod checkout_tests {
         let scratch = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("scratch frame");
         let alloc = blaze_own::testing::heap().alloc();
 
-        let walk = with alloc = alloc { walk_checkout_pkg(src.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("walk src") };
+        let walk = { walk_checkout_pkg(src.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("walk src") };
         let hex_bytes = crate::fetch::key_hex(&walk.digest);
         let hex = core::str::from_utf8(&hex_bytes).expect("hex utf8");
 
@@ -2061,7 +2061,7 @@ mod checkout_tests {
             let pkg_escape = TempDir::new("symlink-escape");
             pkg_escape.write("Cargo.toml", b"[package]\n");
             symlink(outside.path().join("secret.txt"), pkg_escape.path().join("escape.h")).expect("create escaping symlink");
-            let err = with alloc = alloc {
+            let err = {
                 walk_checkout_pkg(pkg_escape.path_str(), CheckoutLimits::DEFAULT, &scratch)
                     .err()
                     .expect("escaping symlink must be refused")
@@ -2072,14 +2072,14 @@ mod checkout_tests {
             let pkg_broken = TempDir::new("symlink-broken");
             pkg_broken.write("Cargo.toml", b"[package]\n");
             symlink(pkg_broken.path().join("does-not-exist.h"), pkg_broken.path().join("broken.h")).expect("create broken symlink");
-            let broken = with alloc = alloc { walk_checkout_pkg(pkg_broken.path_str(), CheckoutLimits::DEFAULT, &scratch) };
+            let broken = { walk_checkout_pkg(pkg_broken.path_str(), CheckoutLimits::DEFAULT, &scratch) };
             assert!(broken.is_err(), "broken symlink must be refused");
 
             // 3. Symlink directory cycle must be refused.
             let pkg_cycle = TempDir::new("symlink-cycle");
             pkg_cycle.write("sub/file.c", b"int x;\n");
             symlink(pkg_cycle.path(), pkg_cycle.path().join("sub/loop")).expect("create directory cycle symlink");
-            let err = with alloc = alloc {
+            let err = {
                 walk_checkout_pkg(pkg_cycle.path_str(), CheckoutLimits::DEFAULT, &scratch)
                     .err()
                     .expect("symlink directory cycle must be refused")
@@ -2091,7 +2091,7 @@ mod checkout_tests {
             pkg_ok.write("include/real.h", b"#define OK 1\n");
             std::fs::create_dir_all(pkg_ok.path().join("src")).expect("create src dir");
             symlink("../include/real.h", pkg_ok.path().join("src/alias.h")).expect("create internal symlink");
-            let walk = with alloc = alloc {
+            let walk = {
                 walk_checkout_pkg(pkg_ok.path_str(), CheckoutLimits::DEFAULT, &scratch).expect("internal symlink accepted")
             };
             let work = TempDir::new("symlink-internal-work");
@@ -2110,7 +2110,7 @@ mod checkout_tests {
         let scratch = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("scratch frame");
         let alloc = blaze_own::testing::heap().alloc();
 
-        let walk = |limits| with alloc = alloc { walk_checkout_pkg(tree.path_str(), limits, &scratch) };
+        let walk = |limits| { walk_checkout_pkg(tree.path_str(), limits, &scratch) };
 
         // Exceeds max_files.
         let tight_files = CheckoutLimits { max_files: 2, ..CheckoutLimits::DEFAULT };
@@ -2228,8 +2228,8 @@ mod checkout_tests {
             let mut on = OnCStore::new(&mut spy, &cx, Some(cache()), true, alloc);
             on.put(k1, b"obj-v1").expect("buffered put k1");
             on.put(k2, b"archive-v1").expect("buffered put k2");
-            let mut got = with alloc = alloc { Scratch::new() };
-            assert!(with alloc = alloc { on.get(k1, &mut got) }.expect("buffered get k1"), "buffered put must be readable during run");
+            let mut got = { Scratch::new() };
+            assert!({ on.get(k1, &mut got) }.expect("buffered get k1"), "buffered put must be readable during run");
             assert_eq!(got.as_slice(), b"obj-v1");
             // Simulate `pin.verify_unchanged` refusing commit.
             on.discard();
@@ -2254,10 +2254,10 @@ mod checkout_tests {
 
         let mut peer = SpyStore { puts: std::vec::Vec::new() };
         let mut on = OnCStore::new(&mut peer, &cx, Some(cache()), false, alloc);
-        let mut got = with alloc = alloc { Scratch::new() };
-        assert!(with alloc = alloc { on.get(k1, &mut got) }.expect("peer cache read"));
+        let mut got = { Scratch::new() };
+        assert!({ on.get(k1, &mut got) }.expect("peer cache read"));
         assert_eq!(got.as_slice(), b"obj-v2");
-        assert!(with alloc = alloc { on.get(k2, &mut got) }.expect("peer cache read"));
+        assert!({ on.get(k2, &mut got) }.expect("peer cache read"));
         assert_eq!(got.as_slice(), b"archive-v1");
     }
 }

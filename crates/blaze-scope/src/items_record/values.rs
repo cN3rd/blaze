@@ -230,12 +230,12 @@ mod tests {
         out.resize(8 + 4 * (F_VALUES_AT + 1), 0);
         out[..4].copy_from_slice(b"head");
         let before: std::vec::Vec<u8> = out.iter().copied().collect();
-        with alloc = alloc { append(&mut out, &[], 0) }.unwrap_or_else(|e| panic!("append of no rows: {e:?}"));
+        ({ append(&mut out, &[], 0) }).unwrap_or_else(|e| panic!("append of no rows: {e:?}"));
         assert_eq!(out.as_slice(), before.as_slice(), "no rows, no byte");
 
         let rows = [ValueRow { item: ItemKey(blaze_id::ContentId([1; 32])), attr: "link_name", value: Ok("sym"), reads: &[] }];
         let text_bytes = text_len(&rows).expect("measure one row");
-        with alloc = alloc { append(&mut out, &rows, text_bytes) }.unwrap_or_else(|e| panic!("append of one row: {e:?}"));
+        ({ append(&mut out, &rows, text_bytes) }).unwrap_or_else(|e| panic!("append of one row: {e:?}"));
         assert!(out.len() > before.len(), "twin: one row writes the section");
         assert_eq!(le32(&out, 8 + 4 * F_VALUES_COUNT), 1);
         assert_ne!(le32(&out, 8 + 4 * F_VALUES_AT), 0);
@@ -266,7 +266,7 @@ mod tests {
         out.resize(base_len, 0);
         let ptr_before = out.as_ptr();
         let cap_before = out.capacity();
-        with alloc = alloc { append(&mut out, &rows, text_bytes) }.expect("append long values");
+        ({ append(&mut out, &rows, text_bytes) }).expect("append long values");
         assert_eq!(out.as_ptr(), ptr_before, "out must not reallocate when pre-sized with encoded_len_bound");
         assert_eq!(out.capacity(), cap_before, "out capacity must stay unchanged");
         assert!(out.len() <= base_len + bound, "encoded bytes must fit within encoded_len_bound");
