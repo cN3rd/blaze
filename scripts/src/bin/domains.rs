@@ -49,8 +49,6 @@
 //!   one cache is written down with its remover ([`env_problems`]).
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
 
 use std::{
     collections::BTreeMap,

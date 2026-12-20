@@ -18,8 +18,6 @@
 //! tables, blaze-vfs's journal) changed their magic with none, and nothing said so.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
 
 /// What the usage error prints.
 const DOC: &str = r#"layouts: a persisted layout's constant does not change without a test of its previous layout (rule persisted-state-round-trips).

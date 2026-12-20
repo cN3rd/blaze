@@ -10,8 +10,6 @@
 //! with its words, where the Python raised `CalledProcessError` (a traceback, exit status 1).
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
 
 /// What the usage error prints: harness/v2/invariants.py's docstring, with this script's commands.
 const DOC: &str = r#"invariants: blaze's invariants, refinements and reference models as a list people and tools

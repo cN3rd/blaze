@@ -60,8 +60,6 @@
 //! Python's; a key given twice is refused, where Python kept the last.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
-#![register_tool(blaze)]
 
 use std::{
     collections::{BTreeMap, BTreeSet},
