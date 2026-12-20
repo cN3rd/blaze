@@ -27,7 +27,7 @@ use crate::{
     int::Int,
     Cx, Plant,
     io::Io,
-    net::{Addr, Datagrams, HostPort, Net, NetKind},
+    net::{Datagrams, HostPort, Net, NetKind},
 };
 
 /// The limited socket's address, its one peer's, the peer it may not reach, and the third

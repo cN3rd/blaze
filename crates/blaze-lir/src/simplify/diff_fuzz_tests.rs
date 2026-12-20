@@ -24,7 +24,7 @@ use super::{
 };
 use crate::tests::{must_ok, must_ok_msg};
 use crate::{
-    Block, BlockKind, Builder, Flags, FloatCond, Full, IntCond, Op, Ty, Value, VerifyError, View,
+    BlockKind, Builder, Flags, FloatCond, Full, IntCond, Op, Ty, Value, VerifyError, View,
     body::{Bodies, BodyId, Target},
     builder::{MemAttrs, Param, Variadic},
     eval::{self, EvalError, Outcome, Val, agree},

@@ -9,7 +9,7 @@
 //! `io::Error::from_raw_os_error` reaches one).
 
 use super::{
-    Alloc, BinOp, BodyBuf, Expr, ItemKey, MAIN, Name, PNode, PortableTys, TestWorld, U32,
+    Alloc, BinOp, BodyBuf, Expr, MAIN, Name, PNode, PortableTys, TestWorld, U32,
     build, build_instance, fixture_ok, function_constant, one,
 };
 

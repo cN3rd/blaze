@@ -23,7 +23,6 @@
 use std::vec::Vec;
 
 use super::check_body;
-use crate::diag::DiagCode;
 use crate::fixture::{Bb, Fx};
 use crate::ids::{ItemKey, LangItem};
 use crate::infer::InferPlant;

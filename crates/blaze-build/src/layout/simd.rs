@@ -25,7 +25,6 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::Alloc;
 use blaze_typeck::{Adt, AdtKind, FloatTy, PNode, PTy};
 
 use super::simd_rule::{MAX_ALIGN, vector_shape};

@@ -40,7 +40,6 @@ use std::vec::Vec;
 use std::{println, vec};
 
 use blaze_expand::AttrLiteralError;
-use blaze_own::Alloc;
 
 use super::entry::{Texts, input};
 use crate::crate_scope::{Ready, resolve_by_records};

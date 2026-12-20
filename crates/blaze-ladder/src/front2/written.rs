@@ -32,7 +32,7 @@ use blaze_id::ItemKey as LibKey;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
 use blaze_own::{Alloc, cap::Vec as CapVec};
 use blaze_surface::Range;
-use blaze_typeck::{List, Name, PNode, PTy, PortableTys};
+use blaze_typeck::{Name, PNode, PTy, PortableTys};
 
 use crate::guarded::guard;
 

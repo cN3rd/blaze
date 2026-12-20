@@ -4,7 +4,7 @@
 
 use blaze_mem::{Frame, Tag};
 use crate::guarded::GuardedVec;
-use blaze_own::{Alloc, Erased};
+use blaze_own::Erased;
 
 use super::items_record::{one_file, solve_one};
 use crate::items_record::{ItemsRecord, ItemsRecordError, encode};

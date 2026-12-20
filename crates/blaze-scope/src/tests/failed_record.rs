@@ -12,7 +12,6 @@
 
 use std::format;
 
-use blaze_own::Alloc;
 
 use super::entry::{Texts, input};
 use crate::graph::Sysroot;

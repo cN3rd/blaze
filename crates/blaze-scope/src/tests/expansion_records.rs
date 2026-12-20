@@ -21,7 +21,6 @@ use std::string::String;
 use std::vec::Vec;
 
 use blaze_id::{ContentId, ItemKey};
-use blaze_own::Alloc;
 
 use super::entry::{Texts, input};
 use crate::expansion_origins::OriginsView;
