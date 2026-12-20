@@ -98,6 +98,11 @@ impl<'a> RenderBuffer<'a> {
         self.push_str(ch.encode_utf8(&mut [0; 4]));
     }
 
+    /// Bytes written so far; 0 once a write has failed (no partial text is readable).
+    pub(crate) fn len(&self) -> usize {
+        self.state.as_ref().map_or(0, |(text, _)| text.len())
+    }
+
     pub fn as_str(&self) -> Result<&str, AllocFailure> {
         match &self.state {
             Ok((text, _)) => Ok(text.as_str()),

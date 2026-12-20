@@ -8,7 +8,7 @@
 use blaze_own::cap::Vec;
 use blaze_own::text::format_into;
 use blaze_own::{Alloc, AllocFailure, DropWith, replace_linear};
-use std::safety::RelPath;
+use bstd::safety::RelPath;
 
 use crate::RenderBuffer;
 use crate::schema::{RefEntry, Served};

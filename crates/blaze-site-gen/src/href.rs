@@ -2,7 +2,7 @@
 
 #![expect(blaze::std_use, reason = "Url is a pure validator from Blaze's std::safety")]
 
-use std::safety::Url;
+use bstd::safety::Url;
 
 pub(crate) fn safe_href(href: &str) -> &str {
     match Url::parse(href) {
