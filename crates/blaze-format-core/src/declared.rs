@@ -310,7 +310,7 @@ unsafe impl<S: 'static, L: FieldList<S>> Layout<S> for Fields<L> {
     const PLAIN: bool = L::PLAIN;
     const SHALLOW_PLAIN: bool = L::SHALLOW_PLAIN;
     const COLUMNS: bool = L::COLUMNS;
-    const VERDICT: Verdict = if let TypeKind::Struct = Type::of::<S>().kind {
+    const VERDICT: Verdict = if let TypeKind::Struct = TypeKind::of::<S>() {
         if TypeId::of::<S>().fields(0) != L::LEN {
             Verdict::FieldCount
         } else if !L::TYPES {
@@ -384,7 +384,7 @@ unsafe impl<S: FromByte> Layout<S> for ByteEnum {
     const PLAIN: bool = false;
     const SHALLOW_PLAIN: bool = false;
     const COLUMNS: bool = false;
-    const VERDICT: Verdict = if let TypeKind::Enum = Type::of::<S>().kind {
+    const VERDICT: Verdict = if let TypeKind::Enum = TypeKind::of::<S>() {
         if size_of::<S>() == 1 && Fieldless::<S>::FIELDLESS {
             Verdict::Sound
         } else {
