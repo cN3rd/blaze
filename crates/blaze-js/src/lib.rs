@@ -51,7 +51,7 @@ fn push_owned<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] value: T,
     alloc: Alloc<'a>,
 ) -> Result<(), JsEmitError> {
-    if let Err(refused) = dst.try_push(value) {
+    if let Err(refused) = dst.try_push(value, alloc) {
         refused.value.drop_with(alloc);
         return Err(JsEmitError::Allocation(refused.why));
     }
@@ -84,7 +84,7 @@ impl<'s, 'a> TextSink<'s, 'a> {
 impl Put for TextSink<'_, '_> {
     fn put_str(&mut self, text: &str) {
         if self.status.is_ok() {
-            self.status = { let alloc = self.alloc; self.text.try_push_str(text) };
+            self.status = { let alloc = self.alloc; self.text.try_push_str(text, alloc) };
         }
     }
 }
@@ -328,12 +328,12 @@ pub fn compile_source_to_js(
     // The parser can build long chains iteratively, but lowering uses the native stack.
     let mut limits = opts.limits;
     limits.max_depth = limits.max_depth.min(JsCompileLimits::DEFAULT.max_depth);
-    let cst = scoped(cst::Cst::parse(source, limits)?);
+    let cst = scoped(cst::Cst::parse(source, limits, alloc)?, alloc);
     let safe = safety::verify_safe_for_js(&cst)?;
-    let mut module = scoped(analysis::ModuleInfo::analyze(&safe, limits)?);
+    let mut module = scoped(analysis::ModuleInfo::analyze(&safe, limits, alloc)?, alloc);
 
-    let js = scoped(emit_js::emit_js(&cst, &module, limits, alloc)?);
-    let dts = scoped(emit_dts::emit_dts(&cst, &module, limits, alloc)?);
+    let js = scoped(emit_js::emit_js(&cst, &module, limits, alloc)?, alloc);
+    let dts = scoped(emit_dts::emit_dts(&cst, &module, limits, alloc)?, alloc);
     cst.check_reads()?;
 
     let digest = compute_output_digest(js.as_str(), dts.as_str());

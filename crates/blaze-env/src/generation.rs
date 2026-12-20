@@ -169,7 +169,7 @@ fn sorted_rows<'a, T: Copy + Ord>(
     rows: &[T],
     alloc: Alloc<'a>,
 ) -> Result<ArenaGuard<'a, T>, EnvError> {
-    let mut sorted = ArenaGuard::try_from_slice(rows)?;
+    let mut sorted = ArenaGuard::try_from_slice(rows, alloc)?;
     sorted.as_mut_slice().sort_unstable();
     Ok(sorted)
 }
@@ -189,13 +189,14 @@ fn diff_dotfiles<'a>(
                 rel_path: dot.rel_path,
                 content_blake3: dot.content_blake3,
                 mode: dot.mode,
-            })?;
+            },
+            alloc)?;
         }
     }
     for &old in prev {
         let kept = after.as_slice().binary_search_by_key(&old.rel_path, |dot| dot.rel_path).is_ok();
         if !kept {
-            out.append(DotfileChange::Remove { rel_path: old.rel_path })?;
+            out.append(DotfileChange::Remove { rel_path: old.rel_path }, alloc)?;
         }
     }
     Ok(())
@@ -218,10 +219,10 @@ fn diff_services<'a>(
         match prior {
             Some(previous) if *previous == svc => {}
             Some(previous) if previous.auto_start => {
-                out.append(ServiceChange::Reload { name: svc.name, exec_path: svc.exec_path })?;
+                out.append(ServiceChange::Reload { name: svc.name, exec_path: svc.exec_path }, alloc)?;
             }
             Some(_) | None => {
-                out.append(ServiceChange::Start { name: svc.name, exec_path: svc.exec_path })?;
+                out.append(ServiceChange::Start { name: svc.name, exec_path: svc.exec_path }, alloc)?;
             }
         }
     }
@@ -230,7 +231,7 @@ fn diff_services<'a>(
         let kept = new.binary_search_by_key(&old.name, |s| s.name)
             .map_or(false, |i| new.get(i).map_or(false, |svc| svc.auto_start));
         if !kept {
-            out.append(ServiceChange::Stop { name: old.name })?;
+            out.append(ServiceChange::Stop { name: old.name }, alloc)?;
         }
     }
     Ok(())
@@ -241,7 +242,7 @@ fn layer_packages<'a>(
     rows: &[PkgSpec<'a>],
     alloc: Alloc<'a>,
 ) -> Result<ArenaGuard<'a, PkgSpec<'a>>, EnvError> {
-    let mut packages = ArenaGuard::try_from_slice(rows)?;
+    let mut packages = ArenaGuard::try_from_slice(rows, alloc)?;
     packages.as_mut_slice().sort_unstable_by_key(|pkg| (pkg.name, pkg.target));
     if packages.as_slice().windows(2).any(|pair| {
         matches!(pair, [a, b] if a.name == b.name && a.target == b.target)
@@ -311,7 +312,7 @@ pub fn diff_system_specs<'a>(
             let shared = system.binary_search_by_key(&(pkg.name, pkg.target), |p| (p.name, p.target))
                 .map_or(false, |i| system.get(i) == Some(&pkg));
             if !shared {
-                ({ let alloc = arena.alloc(); packages.append(pkg) })?;
+                ({ let alloc = arena.alloc(); packages.append(pkg, alloc) })?;
             }
         }
         vars = arena.try_put_slice(home.vars.as_slice())?;
@@ -366,7 +367,8 @@ pub fn diff_system_specs<'a>(
                     domain: entry.domain,
                     key: entry.key,
                     value: entry.value,
-                })
+                },
+                alloc)
             })?;
         }
     }
@@ -375,7 +377,7 @@ pub fn diff_system_specs<'a>(
             .binary_search_by_key(&(old.domain, old.key), |e| (e.domain, e.key)).is_ok();
         if !kept {
             ({ let alloc = arena.alloc();
-                plan.darwin_defaults.append(DefaultChange::Delete { domain: old.domain, key: old.key })
+                plan.darwin_defaults.append(DefaultChange::Delete { domain: old.domain, key: old.key }, alloc)
             })?;
         }
     }
@@ -395,7 +397,7 @@ pub fn diff_system_specs<'a>(
         let same = old_sysctls.as_slice().binary_search(&entry).is_ok();
         if !same {
             ({ let alloc = arena.alloc();
-                plan.linux_sysctls.append(SysctlChange::Set { key: entry.key, value: entry.value })
+                plan.linux_sysctls.append(SysctlChange::Set { key: entry.key, value: entry.value }, alloc)
             })?;
         }
     }
@@ -407,14 +409,14 @@ pub fn diff_system_specs<'a>(
     for &entry in next.firewall_ports.as_slice() {
         if old_fw.as_slice().binary_search(&entry).is_err() {
             ({ let alloc = arena.alloc();
-                plan.firewall.append(FirewallChange::Allow(entry))
+                plan.firewall.append(FirewallChange::Allow(entry), alloc)
             })?;
         }
     }
     for &old in prev_fw {
         if new_fw.as_slice().binary_search(&old).is_err() {
             ({ let alloc = arena.alloc();
-                plan.firewall.append(FirewallChange::Revoke(old))
+                plan.firewall.append(FirewallChange::Revoke(old), alloc)
             })?;
         }
     }
@@ -571,7 +573,7 @@ impl<'a> GenerationLedger<'a> {
         {
             return Err(EnvError::GenerationUnverified { id: rec.gen_id });
         }
-        { let alloc = arena.alloc(); self.records.append(rec) }
+        { let alloc = arena.alloc(); self.records.append(rec, alloc) }
     }
 
     /// Instant O(1) rollback: flips `self.current` back to `target` (or `current.parent_gen`

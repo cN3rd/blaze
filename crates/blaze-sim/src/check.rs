@@ -1131,7 +1131,7 @@ fn report_not_a_function(
     again: &Ended,
 ) -> String {
     let alloc = crate::root_alloc();
-    let tape_text = { text::tape_text(tape) };
+    let tape_text = { text::tape_text(tape, alloc) };
     let tape = tape_text.as_str();
     let found = match seed {
         Some(seed) => format!(" {}", as_found(seed)),
@@ -1170,7 +1170,7 @@ fn report_failed(failed: &Failed, place: &str, at: &Location<'_>) -> String {
     {
         failed.least.values_cap(&mut values, alloc);
     }
-    let tape_text = { text::tape_text(&values) };
+    let tape_text = { text::tape_text(&values, alloc) };
     let tape = tape_text.as_str();
     let mut out = failed_what(failed, place);
     failed_tape(&mut out, failed, tape);

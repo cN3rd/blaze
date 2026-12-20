@@ -21,7 +21,7 @@ fn expect_error(src: &str, opts: JsCompileOpts, message: &str, alloc: Alloc<'_>)
     match compile_source_to_js(src, opts, alloc) {
         Err(err) => err,
         Ok(output) => {
-            let _output = scoped(output);
+            let _output = scoped(output, alloc);
             panic!("{message}");
         }
     }
@@ -34,7 +34,7 @@ fn refuse_each_worker_allocation_without_leaks() {
         { let alloc = erased.handle();
             match compile_source_to_js(R2_CAS_WORKER_SRC, JsCompileOpts::CLOUDFLARE_WORKER, alloc) {
                 Ok(output) => {
-                    let _output = scoped(output);
+                    let _output = scoped(output, alloc);
                     Ok(())
                 }
                 Err(err) => {
@@ -220,6 +220,7 @@ fn compiles_cloudflare_r2_cas_registry_worker_end_to_end() {
         let out = scoped(
             compile_source_to_js(R2_CAS_WORKER_SRC, JsCompileOpts::CLOUDFLARE_WORKER, alloc)
                 .expect("realistic R2 CAS worker compiles cleanly"),
+                alloc,
         );
 
         assert!(out.is_async_worker);
@@ -319,6 +320,7 @@ pub fn describe(o: Outcome) -> String {
         let out = scoped(
             compile_source_to_js(src, JsCompileOpts::ES2024_MODULE, alloc)
                 .expect("structural records, unions, enums, and ? compile cleanly"),
+                alloc,
         );
 
         let js = out.js.as_str();
@@ -372,6 +374,7 @@ pub fn split_tag(s: &str) -> bool {
         let out = scoped(
             compile_source_to_js(src, JsCompileOpts::ES2024_MODULE, alloc)
                 .expect("control flow, closures, methods, and escaping compile cleanly"),
+                alloc,
         );
 
         let js = out.js.as_str();
@@ -401,7 +404,7 @@ pub fn fraction() -> f64 { 00_0.2_5f64 }
 "#;
     run_leak_checked(|cx| { let alloc = cx;
         let opts = JsCompileOpts::ES2024_MODULE;
-        let out = scoped(compile_source_to_js(src, opts, alloc).expect("exact literals"));
+        let out = scoped(compile_source_to_js(src, opts, alloc).expect("exact literals"), alloc);
         let js = out.js.as_str();
         assert!(js.contains("return 0xff32;"));
         assert!(js.contains("return 12;"));
@@ -435,7 +438,7 @@ pub async fn leaf() -> u32 { 1 }
 pub fn sync() -> u32 { sync() }
 "#;
     run_leak_checked(|cx| { let alloc = cx;
-        let out = scoped(compile_source_to_js(src, JsCompileOpts::ES2024_MODULE, alloc).expect("emit"));
+        let out = scoped(compile_source_to_js(src, JsCompileOpts::ES2024_MODULE, alloc).expect("emit"), alloc);
         assert!(out.js.as_str().contains("async function first("));
         assert!(out.js.as_str().contains("async function second("));
         assert!(!out.js.as_str().contains("async function sync("));
@@ -467,6 +470,7 @@ pub fn fetch(req: Request) -> Response using (r2: R2Bucket) {
         let out = scoped(
             compile_source_to_js(src, JsCompileOpts::CLOUDFLARE_WORKER, alloc)
                 .expect("transitive async + using env threading compiles"),
+                alloc,
         );
 
         let js = out.js.as_str();
@@ -486,8 +490,9 @@ fn deterministic_double_emit_identical_bytes_and_digest() {
         let out1 = scoped(
             compile_source_to_js(R2_CAS_WORKER_SRC, JsCompileOpts::CLOUDFLARE_WORKER, alloc)
                 .expect("first emit succeeds"),
+                alloc,
         );
-        let mut hex = scoped(String::new());
+        let mut hex = scoped(String::new(), alloc);
         TextSink::write(&mut hex, cx, |sink| { let _ = sink.show(&out1.digest); }).expect("render");
         assert_eq!(hex.len(), 64);
         assert!(hex.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -498,10 +503,12 @@ fn deterministic_double_emit_identical_bytes_and_digest() {
         let out1 = scoped(
             compile_source_to_js(R2_CAS_WORKER_SRC, JsCompileOpts::CLOUDFLARE_WORKER, alloc)
                 .expect("first emit in shared run"),
+                alloc,
         );
         let out2 = scoped(
             compile_source_to_js(R2_CAS_WORKER_SRC, JsCompileOpts::CLOUDFLARE_WORKER, alloc)
                 .expect("second emit in shared run"),
+                alloc,
         );
 
         assert_eq!(out1.js.as_str(), out2.js.as_str());
@@ -612,7 +619,7 @@ fn fail_closed_safety_gate_refuses_unsafe_raw_ptrs_asm_unions_and_extern() {
         assert!(matches!(err, JsEmitError::SourceTooLarge { .. }));
 
         // 9. Show formatting works without core::fmt.
-        let mut msg = scoped(String::new());
+        let mut msg = scoped(String::new(), alloc);
         TextSink::write(&mut msg, cx, |sink| { let _ = sink.show(&err); }).expect("render");
         assert!(msg.as_str().contains("source length"));
     });
@@ -652,6 +659,7 @@ pub fn fetch(req: Request) -> Response using (cache: EdgeCache) {
         let out = scoped(
             compile_source_to_js(src, JsCompileOpts::CLOUDFLARE_WORKER, alloc)
                 .expect("literal match, while loop, and EdgeCache::get compile cleanly"),
+                alloc,
         );
         let js = out.js.as_str();
         assert_clean_es2024_structure(js);

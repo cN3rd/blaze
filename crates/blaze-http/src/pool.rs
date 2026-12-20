@@ -74,7 +74,7 @@ impl<'a> Pool<'a> {
             return Ok(());
         }
         let additional = connections.min(self.most).saturating_sub(self.idle.len());
-        { let alloc = self.alloc.local(); self.idle.try_reserve(additional) }
+        { let alloc = self.alloc.local(); self.idle.try_reserve(additional, alloc) }
     }
 
     /// Keeps `conn`, idle from `now`: the connection that goes for it (the one idle longest,
@@ -88,7 +88,7 @@ impl<'a> Pool<'a> {
         } else {
             None
         };
-        { let alloc = self.alloc.local(); self.idle.push_back(Idle { origin, conn, since: now }) };
+        { let alloc = self.alloc.local(); self.idle.push_back(Idle { origin, conn, since: now }, alloc) };
         gone
     }
 

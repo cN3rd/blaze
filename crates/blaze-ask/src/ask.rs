@@ -187,8 +187,8 @@ impl<A: Allocator> Drop for Board<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         { let alloc = erased.handle();
-            self.slots.clear_and_free();
-            self.tops.clear_and_free();
+            self.slots.clear_and_free(alloc);
+            self.tops.clear_and_free(alloc);
         }
     }
 }
@@ -224,10 +224,10 @@ impl<A: Allocator + Clone> Board<A> {
                 sealed: AtomicU64::new(0),
                 parent: AtomicU64::new(0),
             });
-            if board.slots.try_extend_from_iter(rows).is_err() {
+            if board.slots.try_extend_from_iter(rows, alloc).is_err() {
                 return Err(memory);
             }
-            if board.tops.try_extend_from_iter((0..tasks).map(|_| AtomicU64::new(0))).is_err() {
+            if board.tops.try_extend_from_iter((0..tasks).map(|_| AtomicU64::new(0)), alloc).is_err() {
                 return Err(memory);
             }
         }

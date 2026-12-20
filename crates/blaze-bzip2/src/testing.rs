@@ -117,7 +117,7 @@ fn scratch<'a, T>(
     storage: Alloc<'a>,
 ) -> Result<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a>, AllocFailure> {
     { let alloc = storage;
-        Ok(LinearGuard::new(cap::Vec::<T>::try_with_capacity(capacity)?, move |v| v.drop_with(storage)))
+        Ok(LinearGuard::new(cap::Vec::<T>::try_with_capacity(capacity, alloc)?, move |v| v.drop_with(storage)))
     }
 }
 
@@ -180,7 +180,7 @@ fn encode_blocks<A: Allocator>(bits: &mut Bits<'_, A>, data: &[u8], opts: Encode
             block.clear();
             crc = Crc32Msb::new();
         }
-        block.try_extend_from_slice(chunk)?;
+        block.try_extend_from_slice(chunk, alloc)?;
         last_was_run = run >= 4;
         for _ in 0..taken {
             crc.byte(byte);
@@ -205,11 +205,11 @@ fn bwt(s: &[u8], last: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<u32, Alloc
     let mut rows = scratch::<u32>(n, alloc)?;
     let mut rank = scratch::<u32>(n, alloc)?;
     for (i, &byte) in (0u32..).zip(s.iter()) {
-        rows.try_extend_from_slice(&[i])?;
-        rank.try_extend_from_slice(&[u32::from(byte)])?;
+        rows.try_extend_from_slice(&[i], alloc)?;
+        rank.try_extend_from_slice(&[u32::from(byte)], alloc)?;
     }
     let mut next = scratch(n, alloc)?;
-    next.try_resize(n, 0u32)?;
+    next.try_resize(n, 0u32, alloc)?;
     let overflow = capacity("bzip2 rotation", n);
     let mut k = 1usize;
     // Bounded: k doubles until it covers the block, at most 21 rounds.
@@ -248,7 +248,7 @@ fn bwt(s: &[u8], last: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<u32, Alloc
         }
         let Ok(index) = usize::try_from(row) else { return Err(overflow) };
         let before = (index + n - 1) % n;
-        last.try_extend_from_slice(&[*s.get(before).ok_or(overflow)?])?;
+        last.try_extend_from_slice(&[*s.get(before).ok_or(overflow)?], alloc)?;
     }
     Ok(orig)
 }
@@ -373,7 +373,7 @@ fn write_block<A: Allocator>(
         // Bijective base 2, least digit first: RUNA is 1, RUNB is 2.
         while *zeros > 0 {
             *zeros -= 1;
-            symbols.try_extend_from_slice(&[u16::from(*zeros & 1 == 1)])?;
+            symbols.try_extend_from_slice(&[u16::from(*zeros & 1 == 1)], alloc)?;
             *zeros >>= 1;
         }
         Ok(())
@@ -388,16 +388,16 @@ fn write_block<A: Allocator>(
         runs(&mut zeros, &mut symbols)?;
         mtf.get_mut(..=pos).ok_or(alphabet_overflow)?.rotate_right(1);
         let Ok(symbol) = u16::try_from(pos + 1) else { return Err(alphabet_overflow) };
-        symbols.try_extend_from_slice(&[symbol])?;
+        symbols.try_extend_from_slice(&[symbol], alloc)?;
     }
     runs(&mut zeros, &mut symbols)?;
     if fault == Fault::RunPastBlock {
         // 20 RUNB symbols: a run of 2 * (2^20 - 1) bytes, past any block.
         for _ in 0..20 {
-            symbols.try_extend_from_slice(&[1])?;
+            symbols.try_extend_from_slice(&[1], alloc)?;
         }
     }
-    symbols.try_extend_from_slice(&[end])?;
+    symbols.try_extend_from_slice(&[end], alloc)?;
 
     // Selectors, one per group of 50, drawn from the seed; the tables from their groups' counts.
     let table_count = opts.tables.clamp(2, 6);
@@ -419,7 +419,7 @@ fn write_block<A: Allocator>(
             };
             table
         };
-        selectors.try_extend_from_slice(&[table])?;
+        selectors.try_extend_from_slice(&[table], alloc)?;
         let counts = freq.get_mut(usize::from(table)).ok_or(table_overflow)?;
         for &s in piece {
             *counts.get_mut(usize::from(s)).ok_or(alphabet_overflow)? += 1;

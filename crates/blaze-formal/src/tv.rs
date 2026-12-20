@@ -334,11 +334,11 @@ impl SymPool {
         if let Some(&id) = self.ids.get(&node) {
             return Ok(id);
         }
-        self.nodes.try_push(node).map_err(|_| TvRejection::AllocFailure)?;
+        self.nodes.try_push(node, alloc).map_err(|_| TvRejection::AllocFailure)?;
         // One-based IDs leave zero for unassigned SSA slots and absent guards.
         let end = u32::try_from(self.nodes.len()).map_err(|_| TvRejection::DepthExceeded)?;
         let id = SymId(NonZeroU32::new(end).ok_or(TvRejection::DepthExceeded)?);
-        if self.ids.try_insert(node, id).map_err(|_| TvRejection::AllocFailure)?.is_some() {
+        if self.ids.try_insert(node, id, alloc).map_err(|_| TvRejection::AllocFailure)?.is_some() {
             return Err(TvRejection::InvalidIr);
         }
         Ok(id)
@@ -349,7 +349,7 @@ impl SymPool {
         v: i64,
         alloc: Alloc<'_>,
     ) -> Result<SymId, TvRejection> {
-        self.intern(SymNode::Const(v))
+        self.intern(SymNode::Const(v), alloc)
     }
 
     fn as_const(&self, id: SymId) -> Option<i64> {
@@ -446,11 +446,11 @@ impl SymPool {
                     t.base
                 } else {
                     let c_id = self.mk_const(t.coeff, alloc)?;
-                    self.intern(SymNode::Mul(c_id, t.base))?
+                    self.intern(SymNode::Mul(c_id, t.base), alloc)?
                 };
                 acc = Some(match acc {
                     None => scaled,
-                    Some(prev) => self.intern(SymNode::Add(prev, scaled))?,
+                    Some(prev) => self.intern(SymNode::Add(prev, scaled), alloc)?,
                 });
             }
             i += 1;
@@ -460,7 +460,7 @@ impl SymPool {
             (Some(expr), 0) => Ok(expr),
             (Some(expr), c) => {
                 let c_id = self.mk_const(c, alloc)?;
-                self.intern(SymNode::Add(expr, c_id))
+                self.intern(SymNode::Add(expr, c_id), alloc)
             }
         }
     }
@@ -534,7 +534,7 @@ impl SymPool {
             return self.mk_linear(&[LinearTerm { base: a, coeff: c }], alloc);
         }
         let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
-        self.intern(SymNode::Mul(lo, hi))
+        self.intern(SymNode::Mul(lo, hi), alloc)
     }
 
     fn mk_shl(
@@ -550,7 +550,7 @@ impl SymPool {
             let f_id = self.mk_const(factor, alloc)?;
             return self.mk_mul(a, f_id, alloc);
         }
-        self.intern(SymNode::Shl(a, b))
+        self.intern(SymNode::Shl(a, b), alloc)
     }
 
     fn mk_ashr(
@@ -565,7 +565,7 @@ impl SymPool {
         if self.as_const(b) == Some(0) {
             return Ok(a);
         }
-        self.intern(SymNode::AShr(a, b))
+        self.intern(SymNode::AShr(a, b), alloc)
     }
 
     fn mk_sdiv(
@@ -582,7 +582,7 @@ impl SymPool {
                 return self.mk_const(q, alloc);
             }
         }
-        self.intern(SymNode::SDiv(a, b))
+        self.intern(SymNode::SDiv(a, b), alloc)
     }
 
     fn mk_bitand(
@@ -607,7 +607,7 @@ impl SymPool {
             return Ok(a);
         }
         let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
-        self.intern(SymNode::BitAnd(lo, hi))
+        self.intern(SymNode::BitAnd(lo, hi), alloc)
     }
 
     fn mk_bitor(
@@ -632,7 +632,7 @@ impl SymPool {
             return Ok(a);
         }
         let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
-        self.intern(SymNode::BitOr(lo, hi))
+        self.intern(SymNode::BitOr(lo, hi), alloc)
     }
 
     fn mk_bitxor(
@@ -654,7 +654,7 @@ impl SymPool {
             return Ok(a);
         }
         let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
-        self.intern(SymNode::BitXor(lo, hi))
+        self.intern(SymNode::BitXor(lo, hi), alloc)
     }
 
     fn mk_cmplt(
@@ -669,7 +669,7 @@ impl SymPool {
         if let (Some(x), Some(y)) = (self.as_const(a), self.as_const(b)) {
             return self.mk_const(if x < y { 1 } else { 0 }, alloc);
         }
-        self.intern(SymNode::CmpLt(a, b))
+        self.intern(SymNode::CmpLt(a, b), alloc)
     }
 
     fn mk_cmpeq(
@@ -685,7 +685,7 @@ impl SymPool {
             return self.mk_const(if x == y { 1 } else { 0 }, alloc);
         }
         let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
-        self.intern(SymNode::CmpEq(lo, hi))
+        self.intern(SymNode::CmpEq(lo, hi), alloc)
     }
 
     fn simplify_under_guard(
@@ -714,14 +714,14 @@ impl SymPool {
             let branch = if nonzero { then_val } else { else_val };
             return self.simplify_under_guard(guard, branch, depth + 1, alloc);
         }
-        let yes = self.intern(SymNode::Guard { parent: guard, cond, nonzero: true })?;
-        let no = self.intern(SymNode::Guard { parent: guard, cond, nonzero: false })?;
+        let yes = self.intern(SymNode::Guard { parent: guard, cond, nonzero: true }, alloc)?;
+        let no = self.intern(SymNode::Guard { parent: guard, cond, nonzero: false }, alloc)?;
         let st = self.simplify_under_guard(Some(yes), then_val, depth + 1, alloc)?;
         let se = self.simplify_under_guard(Some(no), else_val, depth + 1, alloc)?;
         if st == se {
             return Ok(st);
         }
-        self.intern(SymNode::Select { cond, then_val: st, else_val: se })
+        self.intern(SymNode::Select { cond, then_val: st, else_val: se }, alloc)
     }
 
     fn mk_select(
@@ -743,14 +743,14 @@ impl SymPool {
             let branch = if nonzero { then_val } else { else_val };
             return self.simplify_under_guard(guard, branch, 0, alloc);
         }
-        let yes = self.intern(SymNode::Guard { parent: guard, cond, nonzero: true })?;
-        let no = self.intern(SymNode::Guard { parent: guard, cond, nonzero: false })?;
+        let yes = self.intern(SymNode::Guard { parent: guard, cond, nonzero: true }, alloc)?;
+        let no = self.intern(SymNode::Guard { parent: guard, cond, nonzero: false }, alloc)?;
         let st = self.simplify_under_guard(Some(yes), then_val, 0, alloc)?;
         let se = self.simplify_under_guard(Some(no), else_val, 0, alloc)?;
         if st == se {
             return Ok(st);
         }
-        self.intern(SymNode::Select { cond, then_val: st, else_val: se })
+        self.intern(SymNode::Select { cond, then_val: st, else_val: se }, alloc)
     }
 }
 
@@ -767,7 +767,7 @@ fn add_linear_term(
         }
     }
     terms
-        .try_push(LinearTerm { base, coeff })
+        .try_push(LinearTerm { base, coeff }, alloc)
         .map_err(|_| TvRejection::AllocFailure)
 }
 
@@ -776,7 +776,7 @@ fn push_ub(
     item: GuardedUb,
     alloc: Alloc<'_>,
 ) -> Result<(), TvRejection> {
-    ubs.try_push(item).map_err(|_| TvRejection::AllocFailure)
+    ubs.try_push(item, alloc).map_err(|_| TvRejection::AllocFailure)
 }
 
 /// Symbolically evaluates a [`FuncIr`] into its canonical return [`SymId`] and set of
@@ -846,10 +846,12 @@ fn lower_cfg(
             } else {
                 let yes = pool.intern(SymNode::Guard {
                     parent: active_guard, cond: cond_sym, nonzero: true,
-                })?;
+                },
+                alloc)?;
                 let no = pool.intern(SymNode::Guard {
                     parent: active_guard, cond: cond_sym, nonzero: false,
-                })?;
+                },
+                alloc)?;
                 let then_ret = lower_cfg(ir, then_bb, depth + 1, Some(yes), env, pool, ubs, alloc)?;
                 let else_ret = lower_cfg(ir, else_bb, depth + 1, Some(no), env, pool, ubs, alloc)?;
                 pool.mk_select(active_guard, cond_sym, then_ret, else_ret, alloc)
@@ -883,13 +885,13 @@ fn eval_sym_op(
             if idx >= param_count {
                 return Err(TvRejection::InvalidIr);
             }
-            pool.intern(SymNode::Param(idx))
+            pool.intern(SymNode::Param(idx), alloc)
         }
         IrOp::Const(v) => pool.mk_const(v, alloc),
         IrOp::Add(a, b) => {
             let sa = lookup_val(env, a)?;
             let sb = lookup_val(env, b)?;
-            pool.mk_add(sa, sb)
+            pool.mk_add(sa, sb, alloc)
         }
         IrOp::AddNsw(a, b) => {
             let sa = lookup_val(env, a)?;
@@ -906,12 +908,12 @@ fn eval_sym_op(
                     alloc,
                 )?;
             }
-            pool.mk_add(sa, sb)
+            pool.mk_add(sa, sb, alloc)
         }
         IrOp::Sub(a, b) => {
             let sa = lookup_val(env, a)?;
             let sb = lookup_val(env, b)?;
-            pool.mk_sub(sa, sb)
+            pool.mk_sub(sa, sb, alloc)
         }
         IrOp::SubNsw(a, b) => {
             let sa = lookup_val(env, a)?;
@@ -927,7 +929,7 @@ fn eval_sym_op(
                     alloc,
                 )?;
             }
-            pool.mk_sub(sa, sb)
+            pool.mk_sub(sa, sb, alloc)
         }
         IrOp::Mul(a, b) => {
             let sa = lookup_val(env, a)?;

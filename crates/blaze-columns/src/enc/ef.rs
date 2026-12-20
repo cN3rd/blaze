@@ -376,7 +376,7 @@ pub fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>, alloc: A
     let count = len32(n, "a sorted id list")?;
     let upper_len = len32(upper_bits, "a sorted id list's upper bits")?;
     // Use only offsets from the checked layout, relative to this column.
-    let bytes = out.zeros(layout.total)?;
+    let bytes = out.zeros(layout.total, alloc)?;
     bytes.get_mut(..2).ok_or(corrupt(SHORT, 0))?.copy_from_slice(&[KIND_SORTED_IDS, w]);
     patch32(bytes, 2, count)?;
     bytes.get_mut(6..14).ok_or(corrupt(SHORT, 6))?.copy_from_slice(&universe.to_le_bytes());

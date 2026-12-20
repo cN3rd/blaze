@@ -166,7 +166,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
         // Only source offsets are bounded by the document's u32 byte limit.
         let span = Span { start: narrow(at), end: narrow(end) };
         let (key, header) = assignment.unwrap_or((0..0, NONE));
-        let result = { let alloc = owner; splices.try_push(Splice { seq, text, key, span, header }) };
+        let result = { let alloc = owner; splices.try_push(Splice { seq, text, key, span, header }, alloc) };
         if let Err(refused) = result {
             refused.value.text.drop_with(owner);
             return Err(EditError { at, what: EditWhat::Alloc(refused.why) });
@@ -216,15 +216,15 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
                     let at = crate::doc::widen(crate::doc::low(table.payload()));
                     let source = self.doc.text();
                     if at == source.len() && !source.is_empty() && !source.ends_with('\n') {
-                        text.push('\n');
+                        text.push('\n', alloc);
                     }
                     let start = text.len();
                     key_to(key, &mut TextSink(&mut text, scratch));
                     let written_key = start..text.len();
-                    text.push_str(" = ");
+                    text.push_str(" = ", alloc);
                     inline(value, &mut TextSink(&mut text, scratch), &[], self.alloc.clone())
                         .map_err(|error| EditError { at, what: EditWhat::Value(error) })?;
-                    text.push('\n');
+                    text.push('\n', alloc);
                     let header = if table.id == 0 { NONE } else { narrow(span.start) };
                     Self::splice(&mut self.splices, scratch, at, at, LinearGuard::dismiss(text), Some((written_key, header)))?;
                 }
@@ -250,16 +250,16 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
                         }
                         at => (widen(at), widen(at), ", ", ""),
                     };
-                    text.push_str(lead);
+                    text.push_str(lead, alloc);
                     let start = text.len();
                     key_to(key, &mut TextSink(&mut text, scratch));
                     let written_key = start..text.len();
-                    text.push_str(" = ");
+                    text.push_str(" = ", alloc);
                     inline(value, &mut TextSink(&mut text, scratch), &[], self.alloc.clone())
                         .map_err(|error| EditError { at, what: EditWhat::Value(error) })?;
-                    text.push_str(tail);
+                    text.push_str(tail, alloc);
                     if last == 0 && !bare {
-                        text.push_str(self.doc.text().get(at..end).ok_or_else(invalid)?);
+                        text.push_str(self.doc.text().get(at..end).ok_or_else(invalid)?, alloc);
                     }
                     Self::splice(&mut self.splices, scratch, at, end, LinearGuard::dismiss(text), Some((written_key, NONE)))?;
                 }
@@ -302,18 +302,18 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
                 let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
                 let close = span.end.checked_sub(1).ok_or_else(invalid)?;
                 if source.get(span.start + 1..close).ok_or_else(invalid)?.trim().is_empty() {
-                    text.push('[');
-                    text.push_str(item.as_str());
-                    text.push(']');
+                    text.push('[', alloc);
+                    text.push_str(item.as_str(), alloc);
+                    text.push(']', alloc);
                     Self::splice(&mut self.splices, scratch, span.start, span.end, LinearGuard::dismiss(text), None)?;
                 } else {
                     let mut before_close = close;
                     while before_close > span.start + 1 && bytes.get(before_close - 1).copied().is_some_and(blank) {
                         before_close -= 1;
                     }
-                    text.push_str(item.as_str());
-                    text.push('\n');
-                    text.push_str(source.get(before_close..span.end).ok_or_else(invalid)?);
+                    text.push_str(item.as_str(), alloc);
+                    text.push('\n', alloc);
+                    text.push_str(source.get(before_close..span.end).ok_or_else(invalid)?, alloc);
                     Self::splice(&mut self.splices, scratch, before_close, span.end, LinearGuard::dismiss(text), None)?;
                 }
                 return Ok(());
@@ -326,13 +326,13 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
             let multi = line_start > span.start && indent.bytes().all(blank);
             let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
             if index < len {
-                text.push_str(item.as_str());
+                text.push_str(item.as_str(), alloc);
                 match multi {
                     true => {
-                        text.push_str(",\n");
-                        text.push_str(indent);
+                        text.push_str(",\n", alloc);
+                        text.push_str(indent, alloc);
                     }
-                    false => text.push_str(", "),
+                    false => text.push_str(", ", alloc),
                 }
                 Self::splice(&mut self.splices, scratch, model, model, LinearGuard::dismiss(text), None)?;
                 return Ok(());
@@ -342,25 +342,25 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
                 Some(comma) => {
                     match multi {
                         true => {
-                            text.push('\n');
-                            text.push_str(indent);
+                            text.push('\n', alloc);
+                            text.push_str(indent, alloc);
                         }
-                        false => text.push(' '),
+                        false => text.push(' ', alloc),
                     }
-                    text.push_str(item.as_str());
-                    text.push(',');
+                    text.push_str(item.as_str(), alloc);
+                    text.push(',', alloc);
                     Self::splice(&mut self.splices, scratch, comma + 1, comma + 1, LinearGuard::dismiss(text), None)?;
                 }
                 None => {
-                    text.push(',');
+                    text.push(',', alloc);
                     match multi {
                         true => {
-                            text.push('\n');
-                            text.push_str(indent);
+                            text.push('\n', alloc);
+                            text.push_str(indent, alloc);
                         }
-                        false => text.push(' '),
+                        false => text.push(' ', alloc),
                     }
-                    text.push_str(item.as_str());
+                    text.push_str(item.as_str(), alloc);
                     Self::splice(&mut self.splices, scratch, end, end, LinearGuard::dismiss(text), None)?;
                 }
             }
@@ -423,7 +423,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
                 // TOML 1.1 also allows comments before the separator.
                 let gap = self.doc.text().get(end..comma).ok_or_else(invalid)?;
                 if gap.contains('#') {
-                    text.push_str(gap);
+                    text.push_str(gap, alloc);
                 }
                 // The comma after it, and the blanks up to what follows.
                 let mut until = comma + 1;
@@ -437,7 +437,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
                 // stood between the two (a comment, a newline) stays, less the entry's indent.
                 let comma = comma_after(bytes.get(..start).ok_or_else(invalid)?, before).ok_or_else(invalid)?;
                 let kept = self.doc.text().get(comma + 1..start).ok_or_else(invalid)?.trim_end_matches([' ', '\t']);
-                text.push_str(kept);
+                text.push_str(kept, alloc);
                 Self::splice(&mut self.splices, scratch, comma, end, LinearGuard::dismiss(text), None)?;
             } else {
                 // The only one: `{}` in the table's place, unless a comment stands in it too.
@@ -448,13 +448,13 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
                     && source.get(end..close).ok_or_else(invalid)?.trim().is_empty();
                 match alone {
                     true => {
-                        text.push_str("{}");
+                        text.push_str("{}", alloc);
                         Self::splice(&mut self.splices, scratch, span.start, span.end, LinearGuard::dismiss(text), None)?;
                     }
                     false => {
                         // Keep the comment but claim the close so an insertion at `end`
                         // cannot add a comma after the removed entry.
-                        text.push_str(source.get(end..span.end).ok_or_else(invalid)?);
+                        text.push_str(source.get(end..span.end).ok_or_else(invalid)?, alloc);
                         Self::splice(&mut self.splices, scratch, start, span.end, LinearGuard::dismiss(text), None)?;
                     }
                 }
@@ -483,14 +483,14 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
                 match origin {
                     Origin::Header if kind == Kind::Table => {
                         let start = line_start(bytes, span.start).ok_or_else(invalid)?;
-                        ranges.try_push((start, widen(low(*row.payload))))
+                        ranges.try_push((start, widen(low(*row.payload))), alloc)
                             .map_err(|err| EditError { at: start, what: EditWhat::Alloc(err.why) })?;
                     }
                     // A key/value starts its line (TOML puts each on its own line), after blanks;
                     // its key's first part is where the line's text starts.
                     Origin::Value | Origin::Inline => {
                         let start = line_start(bytes, row.key_span.range().start).ok_or_else(invalid)?;
-                        ranges.try_push((start, line_end(bytes, span.end)))
+                        ranges.try_push((start, line_end(bytes, span.end)), alloc)
                             .map_err(|err| EditError { at: start, what: EditWhat::Alloc(err.why) })?;
                     }
                     Origin::Header | Origin::Implicit | Origin::Dotted => {}
@@ -506,7 +506,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
                 loop {
                     if at == top {
                         // Acquire space for the whole removal before publishing its first splice.
-                        self.splices.try_reserve(ranges.len()).map_err(|error| EditError {
+                        self.splices.try_reserve(ranges.len(), alloc).map_err(|error| EditError {
                             at: item.span().start,
                             what: EditWhat::Alloc(error),
                         })?;
@@ -545,7 +545,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
             // Sort references so Edit retains every linear text for teardown.
             let mut ordered = LinearGuard::new(Vec::<&Splice>::new(), |v| v.drop_with(scratch));
             for splice in self.splices.as_slice() {
-                ordered.try_push(splice).map_err(|err| EditError {
+                ordered.try_push(splice, alloc).map_err(|err| EditError {
                     at: widen(splice.span.start),
                     what: EditWhat::Alloc(err.why),
                 })?;
@@ -568,7 +568,7 @@ impl<'d, 't, 'id, B: Allocator + Clone> Edit<'d, 't, 'id, B> {
                     }
                     let key = splice.text.as_str().get(splice.key.clone())
                         .ok_or(EditError { at, what: EditWhat::Overlap { at: done } })?;
-                    keys.try_push((at, key))
+                    keys.try_push((at, key), alloc)
                         .map_err(|err| EditError { at, what: EditWhat::Alloc(err.why) })?;
                 }
                 done = span.end;

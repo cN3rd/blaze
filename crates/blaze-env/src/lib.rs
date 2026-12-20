@@ -155,7 +155,7 @@ impl<'a, T: Copy> ArenaGuard<'a, T> {
 
     #[cfg(any(feature = "commands", test))]
     fn try_from_slice(items: &[T], alloc: Alloc<'a>) -> Result<Self, EnvError> {
-        let rows = CompactVec::try_from_slice(items)?;
+        let rows = CompactVec::try_from_slice(items, alloc)?;
         Ok(Self { rows, lifetime: PhantomData })
     }
 
@@ -177,7 +177,7 @@ impl<'a, T: Copy> ArenaGuard<'a, T> {
     }
 
     fn append(&mut self, value: T, alloc: Alloc<'a>) -> Result<(), EnvError> {
-        self.rows.try_push(value).map_err(|refused| EnvError::from(refused.why))
+        self.rows.try_push(value, alloc).map_err(|refused| EnvError::from(refused.why))
     }
 }
 

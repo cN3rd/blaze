@@ -462,7 +462,7 @@ fn a_prefix_value_above_most_is_lowered_and_counted() {
     assert_eq!(owned.as_slice(), expected, "trailing zeros are cut");
     let mut values = crate::tests::scratch_values();
     { let alloc = blaze_own::testing::heap().alloc();
-        values.push(9);
+        values.push(9, alloc);
         record.values_cap(&mut values, alloc);
     }
     assert_eq!(values.as_slice(), expected, "trailing zeros are cut");

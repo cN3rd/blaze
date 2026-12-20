@@ -300,7 +300,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
             match self.peek() {
                 None => return Ok(()),
                 Some(b'#' | b'\n' | b'\r') => self.end_of_line()?,
-                Some(b'[') => table = self.header(branded)?,
+                Some(b'[') => table = self.header(branded, alloc)?,
                 Some(_) => {
                     self.keyval(table, branded, alloc)?;
                     self.end_of_line()?;
@@ -324,7 +324,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
             self.at += 1;
         }
         self.spaces();
-        let key = self.key()?;
+        let key = self.key(alloc)?;
         self.spaces();
         let close = match array {
             true => self.peek() == Some(b']') && self.peek_at(1) == Some(b']'),
@@ -373,8 +373,8 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
     fn simple_key(&mut self, alloc: Alloc<'_>) -> Result<Part, Error> {
         let start = self.at;
         let text = match self.peek() {
-            Some(b'"') => self.basic(false)?,
-            Some(b'\'') => self.literal(false)?,
+            Some(b'"') => self.basic(false, alloc)?,
+            Some(b'\'') => self.literal(false, alloc)?,
             Some(b) if bare(b) => {
                 while self.peek().is_some_and(bare) {
                     self.at += 1;
@@ -389,13 +389,13 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
     /// `key = value` into `table`.
     fn keyval<A: Allocator>(&mut self, table: u32, branded: &BrandedAlloc<'id, A>, alloc: Alloc<'_>) -> Result<(), Error> {
         let (parent, last) = self.keyval_head(table, branded, alloc)?;
-        self.value(parent, last, branded).map(|_| ())
+        self.value(parent, last, branded, alloc).map(|_| ())
     }
 
     /// `key =` of a key/value into `table`, up to its value: the table the value goes in (the
     /// last dotted one) and the key's last part, checked new there.
     fn keyval_head<A: Allocator>(&mut self, table: u32, branded: &BrandedAlloc<'id, A>, alloc: Alloc<'_>) -> Result<(u32, Part), Error> {
-        let key = self.key()?;
+        let key = self.key(alloc)?;
         self.spaces();
         if self.peek() != Some(b'=') {
             return Err(self.unexpected(self.at, Expected::Equals));
@@ -442,7 +442,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
     fn descend_header<A: Allocator>(&mut self, parent: u32, part: Part, branded: &BrandedAlloc<'id, A>, alloc: Alloc<'_>) -> Result<u32, Error> {
         let at = widen(part.span.start);
         match self.found(parent, part)? {
-            None => self.add(Kind::Table, Origin::Implicit, parent, part, part.span, 0, branded),
+            None => self.add(Kind::Table, Origin::Implicit, parent, part, part.span, 0, branded, alloc),
             Some((id, Existing::Table(Origin::Inline) | Existing::ArrayValue)) => {
                 Err(self.err(at, What::Closed { first: self.first(id)? }))
             }
@@ -456,7 +456,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
     fn descend_dotted<A: Allocator>(&mut self, parent: u32, part: Part, branded: &BrandedAlloc<'id, A>, alloc: Alloc<'_>) -> Result<u32, Error> {
         let at = widen(part.span.start);
         match self.found(parent, part)? {
-            None => self.add(Kind::Table, Origin::Dotted, parent, part, part.span, 0, branded),
+            None => self.add(Kind::Table, Origin::Dotted, parent, part, part.span, 0, branded, alloc),
             Some((id, Existing::Table(Origin::Dotted))) => Ok(id),
             Some((id, Existing::Table(Origin::Implicit))) => {
                 let bound = self.node_bound();
@@ -475,7 +475,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
     fn define_table<A: Allocator>(&mut self, parent: u32, part: Part, span: Span, branded: &BrandedAlloc<'id, A>, alloc: Alloc<'_>) -> Result<u32, Error> {
         let at = widen(part.span.start);
         match self.found(parent, part)? {
-            None => self.add(Kind::Table, Origin::Header, parent, part, span, 0, branded),
+            None => self.add(Kind::Table, Origin::Header, parent, part, span, 0, branded, alloc),
             Some((id, Existing::Table(Origin::Implicit))) => {
                 let bound = self.node_bound();
                 *self.doc.nodes.origins_mut().get_mut(widen(id)).ok_or(bound)? = Origin::Header;
@@ -493,7 +493,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
     /// A new element of the array of tables `[[a.b]]` names.
     fn array_table<A: Allocator>(&mut self, parent: u32, part: Part, span: Span, branded: &BrandedAlloc<'id, A>, alloc: Alloc<'_>) -> Result<u32, Error> {
         let array = match self.found(parent, part)? {
-            None => self.add(Kind::Array, Origin::Header, parent, part, span, 0, branded)?,
+            None => self.add(Kind::Array, Origin::Header, parent, part, span, 0, branded, alloc)?,
             Some((id, Existing::ArrayOfTables)) => id,
             Some((id, Existing::Table(Origin::Implicit | Origin::Header | Origin::Dotted | Origin::Inline | Origin::Value)
                 | Existing::ArrayValue | Existing::Scalar)) => {
@@ -502,7 +502,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
             }
         };
         let element = Part { text: Text::EMPTY, span: part.span };
-        self.add(Kind::Table, Origin::Header, array, element, span, 0, branded)
+        self.add(Kind::Table, Origin::Header, array, element, span, 0, branded, alloc)
     }
 
     fn require_node_room(&self, at: usize) -> Result<(), Error> {
@@ -550,7 +550,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
         let count = nodes.child_counts_mut().get_mut(parent).ok_or(bound)?;
         *count = count.checked_add(1).ok_or(bound)?;
         if keyed {
-            self.doc.index.try_push(id)
+            self.doc.index.try_push(id, alloc)
                 .map_err(|refused| Error { at: widen(span.start), what: What::Memory(refused.why) })?;
             self.doc.sort_new_run().ok_or(bound)?;
         }
@@ -561,7 +561,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
     /// inline tables nest without recursion: the innermost open one is `open`, and the node
     /// tree's parent links are the stack, so no depth the limits accept overflows this stack.
     fn value<A: Allocator>(&mut self, parent: u32, key: Part, branded: &BrandedAlloc<'id, A>, alloc: Alloc<'_>) -> Result<u32, Error> {
-        let top = match self.begin(parent, key, 0, branded)? {
+        let top = match self.begin(parent, key, 0, branded, alloc)? {
             Began::Done(id) => return Ok(id),
             Began::Opened(id) => id,
         };
@@ -612,11 +612,11 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
             let began = match array {
                 true => {
                     let here = Span { start: narrow(self.at), end: narrow(self.at) };
-                    self.begin(open, Part { text: Text::EMPTY, span: here }, depth, branded)?
+                    self.begin(open, Part { text: Text::EMPTY, span: here }, depth, branded, alloc)?
                 }
                 false => {
                     let (parent, last) = self.keyval_head(open, branded, alloc)?;
-                    self.begin(parent, last, depth, branded)?
+                    self.begin(parent, last, depth, branded, alloc)?
                 }
             };
             match began {
@@ -653,12 +653,12 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
         let (kind, payload) = match self.peek() {
             Some(b'"') => {
                 let multi = self.doc.text.as_bytes().get(start..).is_some_and(|tail| tail.starts_with(b"\"\"\""));
-                let text = self.basic(multi)?;
+                let text = self.basic(multi, alloc)?;
                 (Kind::String, pack(text.at, text.len))
             }
             Some(b'\'') => {
                 let multi = self.doc.text.as_bytes().get(start..).is_some_and(|tail| tail.starts_with(b"'''"));
-                let text = self.literal(multi)?;
+                let text = self.literal(multi, alloc)?;
                 (Kind::String, pack(text.at, text.len))
             }
             Some(b't') => (Kind::Bool, self.word("true", 1)?),
@@ -672,7 +672,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
                     _ => (Kind::Table, Origin::Inline),
                 };
                 let at = narrow(start);
-                let id = self.add(kind, origin, parent, key, Span { start: at, end: at }, 0, branded)?;
+                let id = self.add(kind, origin, parent, key, Span { start: at, end: at }, 0, branded, alloc)?;
                 self.at += 1;
                 return Ok(Began::Opened(id));
             }
@@ -681,7 +681,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
             Some(_) | None => return Err(self.unexpected(start, Expected::Value)),
         };
         let span = Span { start: narrow(start), end: narrow(self.at) };
-        self.add(kind, Origin::Value, parent, key, span, payload, branded).map(Began::Done)
+        self.add(kind, Origin::Value, parent, key, span, payload, branded, alloc).map(Began::Done)
     }
 
     fn word(&mut self, word: &'static str, payload: u64) -> Result<u64, Error> {
@@ -700,13 +700,13 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
     fn arena_str(&mut self, piece: core::ops::Range<usize>, alloc: Alloc<'_>) -> Result<(), Error> {
         let at = self.at;
         let text = self.doc.text.get(piece).ok_or_else(|| self.unexpected(at, Expected::Quote))?;
-        self.doc.arena.try_push_str(text).map_err(|why| Error { at, what: What::Memory(why) })
+        self.doc.arena.try_push_str(text, alloc).map_err(|why| Error { at, what: What::Memory(why) })
     }
 
     /// `ch` appended to the arena, as [`Parser::arena_str`].
     fn arena_char(&mut self, ch: char, alloc: Alloc<'_>) -> Result<(), Error> {
         let at = self.at;
-        self.doc.arena.try_push(ch).map_err(|why| Error { at, what: What::Memory(why) })
+        self.doc.arena.try_push(ch, alloc).map_err(|why| Error { at, what: What::Memory(why) })
     }
 
     /// A basic string (`"..."`, or `"""..."""` when `multi`) decoded into the arena.
@@ -740,7 +740,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
                 }
                 Some(b'\\') => {
                     self.arena_str(run..self.at, alloc)?;
-                    self.escape(multi)?;
+                    self.escape(multi, alloc)?;
                     run = self.at;
                 }
                 Some(b'\n') if multi => self.at += 1,
@@ -990,7 +990,7 @@ impl<'t, 'id, P: Planted<TomlPlant>> Parser<'t, '_, 'id, P> {
         let Ok(index) = u64::try_from(self.doc.datetimes.len()) else {
             return Err(self.err(at, What::TooManyNodes { most: self.most_nodes }));
         };
-        self.doc.datetimes.try_push(dt).map_err(|refused| Error { at, what: What::Memory(refused.why) })?;
+        self.doc.datetimes.try_push(dt, alloc).map_err(|refused| Error { at, what: What::Memory(refused.why) })?;
         Ok(index)
     }
 

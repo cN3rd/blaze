@@ -82,7 +82,7 @@ impl Item<'_, '_, '_> {
                         };
                         let mut children = item.children();
                         if let Some(first) = children.next() {
-                            stack.push((item, children, container));
+                            stack.push((item, children, container), alloc);
                             item = first;
                             continue;
                         }
@@ -107,7 +107,7 @@ impl Item<'_, '_, '_> {
                 };
                 loop {
                     let Some((parent, mut children, mut container)) = stack.pop() else {
-                        stack.free();
+                        stack.free(alloc);
                         return value;
                     };
                     match &mut container {
@@ -117,7 +117,7 @@ impl Item<'_, '_, '_> {
                         }
                     }
                     if let Some(next) = children.next() {
-                        stack.push((parent, children, container));
+                        stack.push((parent, children, container), alloc);
                         item = next;
                         break;
                     }

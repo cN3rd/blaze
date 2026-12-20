@@ -72,7 +72,7 @@ impl<T> Flight<T> {
     #[blaze::nonblocking(trusted = "Vec::push uses usize RawParts for the in-memory queue and the test root for growth")]
     pub fn ask_at(&mut self, due: Nanos, answer: T) {
         { let alloc = crate::root_alloc();
-            self.waiting.push((due, answer));
+            self.waiting.push((due, answer), alloc);
         }
     }
 

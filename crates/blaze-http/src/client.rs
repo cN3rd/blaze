@@ -859,7 +859,7 @@ impl<'a> Client<'a> {
         }
         // Keep one terminal event slot per live request, including this one.
         let needed = self.exchanges.len().saturating_add(1);
-        let reserved = { let alloc = alloc.local(); self.events.try_reserve(needed) };
+        let reserved = { let alloc = alloc.local(); self.events.try_reserve(needed, alloc) };
         if let Err(why) = reserved {
             let kind = Kind::Io {
                 step: Step::Connect, host: String::new_in(alloc), port: 0, why: IoWhy::Alloc(why),
@@ -870,7 +870,7 @@ impl<'a> Client<'a> {
             let why = blaze_h1::Why::HeadOver { most: ANSWER.most_head };
             let kind = Kind::Header(HeaderRefused::Written(blaze_h1::Error { at: 0, why }));
             let error = Error { url: unparsed(request.url), kind };
-            { let alloc = alloc.local(); self.events.push_back(Event::Failed { request: id, error }) };
+            { let alloc = alloc.local(); self.events.push_back(Event::Failed { request: id, error }, alloc) };
             return Ok(());
         }
         let url = match Url::parse(&request.url) {
@@ -884,7 +884,7 @@ impl<'a> Client<'a> {
                     unparsed(request.url)
                 };
                 let error = Error { url, kind };
-                { let alloc = alloc.local(); self.events.push_back(Event::Failed { request: id, error }) };
+                { let alloc = alloc.local(); self.events.push_back(Event::Failed { request: id, error }, alloc) };
                 return Ok(());
             }
         };
@@ -903,7 +903,7 @@ impl<'a> Client<'a> {
         };
         if let Some(kind) = refused {
             let error = Error { url: request.url, kind };
-            { let alloc = alloc.local(); self.events.push_back(Event::Failed { request: id, error }) };
+            { let alloc = alloc.local(); self.events.push_back(Event::Failed { request: id, error }, alloc) };
             return Ok(());
         }
         let exchange = Exchange {
@@ -976,7 +976,7 @@ impl<'a> Client<'a> {
                 let needed = self.conns.len().saturating_add(1);
                 let Some(it) = self.conns.get_mut(&conn) else { return };
                 let Some(tunnel) = it.tunnel.as_mut() else { return };
-                let reserved = { let alloc = alloc.local(); self.io.try_reserve(needed) };
+                let reserved = { let alloc = alloc.local(); self.io.try_reserve(needed, alloc) };
                 if let Err(why) = reserved {
                     return self.conn_failed(conn, Step::Proxy, IoWhy::Alloc(why));
                 }
@@ -994,7 +994,7 @@ impl<'a> Client<'a> {
                         return self.conn_failed(conn, Step::Proxy, why);
                     }
                 };
-                { let alloc = self.config.alloc.local(); self.io.push_back(Io::Connect { conn, host, port: proxy.port }) };
+                { let alloc = self.config.alloc.local(); self.io.push_back(Io::Connect { conn, host, port: proxy.port }, alloc) };
             }
             Completion::ResolveFailed { conn, why } => {
                 let Some(it) = self.conns.get_mut(&conn) else { return };
@@ -1081,23 +1081,23 @@ impl<'a> Client<'a> {
             // caller's, names as given (the client's in lower case, as hyper wrote them).
             let mut headers = cap::Vec::new();
             // At most three generated headers in addition to those from the caller.
-            if let Err(failure) = headers.try_reserve(exchange.request.headers.len().saturating_add(3)) {
+            if let Err(failure) = headers.try_reserve(exchange.request.headers.len().saturating_add(3), alloc) {
                 let error = blaze_h1::Error { at: 0, why: blaze_h1::Why::Alloc(failure) };
                 return self.fail(id, Kind::Header(HeaderRefused::Written(error)));
             }
             if let Some(credentials) = proxy_authorization.as_deref() {
-                headers.push(("proxy-authorization", credentials));
+                headers.push(("proxy-authorization", credentials), alloc);
             }
-            headers.push(("user-agent", self.config.user_agent));
+            headers.push(("user-agent", self.config.user_agent), alloc);
             if exchange.request.gzip {
-                headers.push(("accept-encoding", "gzip"));
+                headers.push(("accept-encoding", "gzip"), alloc);
             }
             for (name, value) in exchange.request.headers.iter() {
                 // Only a forward proxy can receive caller-supplied proxy credentials.
                 if !name.as_str().eq_ignore_ascii_case("proxy-authorization")
                     || (forward.is_some() && proxy_authorization.is_none())
                 {
-                    headers.push((name.as_str(), value.as_str()));
+                    headers.push((name.as_str(), value.as_str()), alloc);
                 }
             }
             let head = blaze_h1::Request {
@@ -1145,7 +1145,7 @@ impl<'a> Client<'a> {
                 }
                 // Reserve a close for every connection plus the initial resolve or connect.
                 let connections = self.conns.len().saturating_add(1);
-                let reserved = { let alloc = alloc.local(); self.io.try_reserve(connections.saturating_add(1)) };
+                let reserved = { let alloc = alloc.local(); self.io.try_reserve(connections.saturating_add(1), alloc) };
                 if let Err(failure) = reserved.and_then(|()| self.pool.try_reserve(connections)) {
                     let why = IoWhy::Alloc(failure);
                     return self.fail(id, Kind::Io { step: Step::Connect, host: origin.host, port: origin.port, why });
@@ -1211,7 +1211,7 @@ impl<'a> Client<'a> {
                     self.conns.try_insert(conn, made).map(|_| io).map_err(|refused| refused.why)
                 });
                 match started {
-                    Ok(io) => { let alloc = self.config.alloc.local(); self.io.push_back(io) },
+                    Ok(io) => { let alloc = self.config.alloc.local(); self.io.push_back(io, alloc) },
                     Err(failure) => {
                         let why = IoWhy::Alloc(failure);
                         return self.fail(id, Kind::Io { step: Step::Connect, host: origin.host, port: origin.port, why });
@@ -1260,7 +1260,7 @@ impl<'a> Client<'a> {
             return self.conn_failed(id, Step::Send, why);
         }
         // A pump adds at most one send and one receive. Preserve all close slots.
-        let reserved = { let alloc = alloc.local(); self.io.try_reserve(needed) };
+        let reserved = { let alloc = alloc.local(); self.io.try_reserve(needed, alloc) };
         if let Err(why) = reserved {
             return self.conn_failed(id, Step::Send, IoWhy::Alloc(why));
         }
@@ -1277,7 +1277,7 @@ impl<'a> Client<'a> {
             };
             if !bytes.is_empty() {
                 conn.sending = true;
-                { let alloc = self.config.alloc.local(); self.io.push_back(Io::Send { conn: id, bytes }) };
+                { let alloc = self.config.alloc.local(); self.io.push_back(Io::Send { conn: id, bytes }, alloc) };
             }
         }
         let wants = match &conn.work {
@@ -1288,7 +1288,7 @@ impl<'a> Client<'a> {
         };
         if wants && !conn.receiving && !conn.eof {
             conn.receiving = true;
-            { let alloc = self.config.alloc.local(); self.io.push_back(Io::Recv { conn: id }) };
+            { let alloc = self.config.alloc.local(); self.io.push_back(Io::Recv { conn: id }, alloc) };
         }
     }
 
@@ -1414,7 +1414,7 @@ impl<'a> Client<'a> {
                         return;
                     }
                     let needed = self.exchanges.len().saturating_add(1);
-                    let reserved = { let alloc = alloc.local(); self.events.try_reserve(needed) };
+                    let reserved = { let alloc = alloc.local(); self.events.try_reserve(needed, alloc) };
                     if let Err(why) = reserved {
                         return self.conn_failed(id, Step::Head, IoWhy::Alloc(why));
                     }
@@ -1433,7 +1433,7 @@ impl<'a> Client<'a> {
                         exchange.deadline = None;
                         return;
                     }
-                    let reserved = { let alloc = alloc.local(); self.events.try_reserve(needed) };
+                    let reserved = { let alloc = alloc.local(); self.events.try_reserve(needed, alloc) };
                     if let Err(why) = reserved {
                         return self.conn_failed(id, Step::Body, IoWhy::Alloc(why));
                     }
@@ -1451,7 +1451,7 @@ impl<'a> Client<'a> {
                     if fed.consumed > 0 {
                         exchange.deadline = Some(self.now.saturating_add(self.config.timeout));
                     }
-                    let delivered = { let alloc = alloc.local(); deliver(exchange, data, &mut self.events, request) };
+                    let delivered = { let alloc = alloc.local(); deliver(exchange, data, &mut self.events, request, alloc) };
                     if let Err(kind) = delivered {
                         return self.fail(request, kind);
                     }
@@ -1571,7 +1571,7 @@ impl<'a> Client<'a> {
             Ok(url) => url,
             Err(why) => return self.conn_failed(conn, Step::Head, IoWhy::Alloc(why)),
         };
-        { let alloc = self.config.alloc.local(); self.events.push_back(Event::Head { request, url, status, headers }) };
+        { let alloc = self.config.alloc.local(); self.events.push_back(Event::Head { request, url, status, headers }, alloc) };
     }
 
     /// `request`'s body ended whole on `conn`: verify its gzip trailer, then `Done`, and `conn`
@@ -1582,7 +1582,7 @@ impl<'a> Client<'a> {
             return self.fail(request, kind);
         }
         self.exchanges.remove(&request);
-        { let alloc = self.config.alloc.local(); self.events.push_back(Event::Done { request }) };
+        { let alloc = self.config.alloc.local(); self.events.push_back(Event::Done { request }, alloc) };
         if keep { self.idle(conn) } else { self.close(conn) }
     }
 
@@ -1612,7 +1612,7 @@ impl<'a> Client<'a> {
     fn close(&mut self, id: ConnId) {
         if self.conns.remove(&id).is_some() {
             self.pool.remove(id);
-            { let alloc = self.config.alloc.local(); self.io.push_back(Io::Close { conn: id }) };
+            { let alloc = self.config.alloc.local(); self.io.push_back(Io::Close { conn: id }, alloc) };
         }
     }
 
@@ -1620,7 +1620,7 @@ impl<'a> Client<'a> {
     fn expire_idle(&mut self) {
         while let Some(conn) = self.pool.pop_expired(self.now) {
             if self.conns.remove(&conn).is_some() {
-                { let alloc = self.config.alloc.local(); self.io.push_back(Io::Close { conn }) };
+                { let alloc = self.config.alloc.local(); self.io.push_back(Io::Close { conn }, alloc) };
             }
         }
     }
@@ -1656,7 +1656,7 @@ impl<'a> Client<'a> {
         let Some(exchange) = self.exchanges.remove(&request) else { return };
         self.drop_conn_of(request, exchange.conn);
         let error = Error { url: exchange.request.url, kind };
-        { let alloc = self.config.alloc.local(); self.events.push_back(Event::Failed { request, error }) };
+        { let alloc = self.config.alloc.local(); self.events.push_back(Event::Failed { request, error }, alloc) };
     }
 
     /// Closes `conn` if `request` is asking on it.
@@ -1703,7 +1703,7 @@ fn deliver<'a>(
     if exchange.unconsumed >= WINDOW {
         exchange.deadline = None;
     }
-    events.push_back(Event::Body { request, bytes });
+    events.push_back(Event::Body { request, bytes }, alloc);
     Ok(())
 }
 

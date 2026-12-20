@@ -128,14 +128,14 @@ impl Table {
     /// The table built from `sample` (strings, of which at most [`SAMPLE`] bytes are read).
     pub fn build(sample: &[&[u8]], alloc: Alloc<'_>) -> Result<Table, EncError> {
         let mut table = Table::empty();
-        let mut single = super::scratch::<u32>(CODES)?;
-        let mut pairs = super::scratch::<u32>(CODES * CODES)?;
-        let mut candidates = super::scratch::<(u64, u8, u64)>(0)?;
+        let mut single = super::scratch::<u32>(CODES, alloc)?;
+        let mut pairs = super::scratch::<u32>(CODES * CODES, alloc)?;
+        let mut candidates = super::scratch::<(u64, u8, u64)>(0, alloc)?;
         for _ in 0..ROUNDS {
             single.clear();
-            single.resize(CODES, 0);
+            single.resize(CODES, 0, alloc);
             pairs.clear();
-            pairs.resize(CODES * CODES, 0);
+            pairs.resize(CODES * CODES, 0, alloc);
             let mut read = 0usize;
             for s in sample {
                 if read >= SAMPLE {
@@ -173,8 +173,8 @@ impl Table {
             for (code, &count) in single.iter().enumerate() {
                 if count > 0 {
                     let (bytes, len) = symbol(code)?;
-                    candidates.try_reserve(1)?;
-                    candidates.push((bytes, len, u64::from(count) * u64::from(len)));
+                    candidates.try_reserve(1, alloc)?;
+                    candidates.push((bytes, len, u64::from(count) * u64::from(len)), alloc);
                 }
             }
             for (a, (&frequency, row)) in single.iter().zip(pairs.chunks_exact(CODES)).enumerate() {
@@ -192,8 +192,8 @@ impl Table {
                     let (bb, bl) = symbol(b)?;
                     let len = (al + bl).min(8);
                     let bytes = (ab | (bb << (8 * u32::from(al)))) & bits::mask(8 * len);
-                    candidates.try_reserve(1)?;
-                    candidates.push((bytes, len, u64::from(count) * u64::from(len)));
+                    candidates.try_reserve(1, alloc)?;
+                    candidates.push((bytes, len, u64::from(count) * u64::from(len)), alloc);
                 }
             }
             // One candidate a symbol, its gains summed.
@@ -226,18 +226,18 @@ impl Table {
             what: "an escaped FSST string",
             len: s.len(),
         })?;
-        out.try_reserve(worst)?;
+        out.try_reserve(worst, alloc)?;
         let mut at = 0;
         while let Some(&byte) = s.get(at) {
             match self.longest(s, at) {
                 Some((code, len)) => {
-                    out.push(code);
+                    out.push(code, alloc);
                     at += len;
                 }
                 None => {
-                    out.push(ESCAPE);
+                    out.push(ESCAPE, alloc);
                     if !plant::on(Plant::EscapeDropsByte) {
-                        out.push(byte);
+                        out.push(byte, alloc);
                     }
                     at += 1;
                 }

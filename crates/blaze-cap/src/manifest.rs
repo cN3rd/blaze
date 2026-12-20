@@ -245,7 +245,7 @@ struct Scratch<'a, T>(Vec<T>, Alloc<'a>);
 
 impl<T> Drop for Scratch<'_, T> {
     fn drop(&mut self) {
-        { let alloc = self.1; self.0.clear_and_free(); }
+        { let alloc = self.1; self.0.clear_and_free(alloc); }
     }
 }
 
@@ -253,7 +253,7 @@ fn encode_bytes(policy: &CapabilityPolicy<'_>, alloc: Alloc<'_>) -> Result<Vec<u
 {
     validate_export_rules(policy)?;
     let mut out = Scratch(Vec::new(), alloc);
-    write_manifest(policy, &mut out.0)?;
+    write_manifest(policy, &mut out.0, alloc)?;
     Ok(blaze_own::replace_linear(&mut out.0, Vec::new()))
 }
 
@@ -280,7 +280,7 @@ fn write_manifest(policy: &CapabilityPolicy<'_>, out: &mut Vec<u8>, alloc: Alloc
         if out.len().saturating_add(bytes.len()) > MAX_MANIFEST_BYTES {
             return Err(ManifestError::TooLarge);
         }
-        out.try_extend_from_slice(bytes)?;
+        out.try_extend_from_slice(bytes, alloc)?;
         Ok(())
     };
     emit(&BLZCAP_MAGIC)?;
@@ -319,7 +319,7 @@ fn write_manifest(policy: &CapabilityPolicy<'_>, out: &mut Vec<u8>, alloc: Alloc
         return Err(ManifestError::TooLarge);
     }
     let digest = blaze_blake3::hash(out.as_slice());
-    out.try_extend_from_slice(&digest)?;
+    out.try_extend_from_slice(&digest, alloc)?;
     Ok(())
 }
 
@@ -461,7 +461,7 @@ fn write_section<T: Copy + Ord>(
     if slice.len() > MAX_RULES_PER_SECTION {
         return Err(ManifestError::TooManyRules);
     }
-    let mut section = Scratch(Vec::try_from_slice(slice)?, alloc);
+    let mut section = Scratch(Vec::try_from_slice(slice, alloc)?, alloc);
     section.0.sort_unstable();
     section.0.dedup();
     let count = section.0.len();

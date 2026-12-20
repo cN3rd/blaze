@@ -265,11 +265,12 @@ fn verify_branded<'id>(
             move |set: BTreeSet<AbstractCube>| set.drop_with(alloc),
         );
         let init_cube = abstract_cube(&init_oct, preds.as_slice()).map_err(CegarError::Domain)?;
-        seen.try_insert(init_cube)
+        seen.try_insert(init_cube, alloc)
             .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
         nodes
             .try_push(
                 BfsNode { cube: init_cube, parent: None, via_transition: 0 },
+                alloc,
             )
             .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
 
@@ -341,13 +342,14 @@ fn verify_branded<'id>(
                             .ok_or(CegarError::Domain(FormalError::SizeOverflow))?;
                         let tr_id = u16::try_from(t_idx)
                             .map_err(|_| CegarError::Domain(FormalError::SizeOverflow))?;
-                        seen.try_insert(next_cube)
+                        seen.try_insert(next_cube, alloc)
                             .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
                         nodes.try_push(BfsNode {
                             cube: next_cube,
                             parent: Some(parent_id),
                             via_transition: tr_id,
-                        }).map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
+                        },
+                        alloc).map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
                     }
                 }
             }
@@ -384,7 +386,7 @@ fn verify_branded<'id>(
             match node.parent {
                 Some(p) => {
                     trace
-                        .try_push(node.via_transition)
+                        .try_push(node.via_transition, alloc)
                         .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
                     walk = usize::try_from(p.get() - 1)
                         .map_err(|_| CegarError::Domain(FormalError::SizeOverflow))?;
@@ -734,7 +736,7 @@ fn add_unique_pred(
         return Err(CegarError::PredicateLimitExceeded);
     }
     preds
-        .try_push(cand)
+        .try_push(cand, alloc)
         .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
     Ok(true)
 }

@@ -531,7 +531,7 @@ fn intersect_pairs<'id, T: Copy + Ord, A: Allocator>(
         for b in right.iter() {
             if let Some(rule) = intersect(a, b) {
                 let fresh = { let alloc = erased.handle();
-                    seen.try_insert(rule).map_err(|r| CapError::Alloc(r.why))?
+                    seen.try_insert(rule, alloc).map_err(|r| CapError::Alloc(r.why))?
                 };
                 if fresh {
                     out.try_extend_from_slice(alloc, &[rule])?;
@@ -630,7 +630,7 @@ impl<'id> CrateCapabilityTable<'id> {
             let erased = Erased::new(alloc.alloc());
             // No push can grow the table once a policy has been handed over.
             { let alloc = erased.handle();
-                next.entries.try_reserve(self.entries.len())?;
+                next.entries.try_reserve(self.entries.len(), alloc)?;
             }
             for entry in self.entries.as_slice() {
                 let policy = next.root_policy.attenuate(&entry.policy, alloc)?;
@@ -639,7 +639,8 @@ impl<'id> CrateCapabilityTable<'id> {
                         crate_id: entry.crate_id,
                         crate_name: entry.crate_name,
                         policy,
-                    });
+                    },
+                    alloc);
                 }
             }
             let old = replace_linear(self, next.into_inner());
@@ -657,12 +658,13 @@ impl<'id> CrateCapabilityTable<'id> {
         }
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
-            self.entries.try_reserve(1)?;
+            self.entries.try_reserve(1, alloc)?;
             self.entries.push(CratePolicyEntry {
                 crate_id,
                 crate_name: name,
                 policy: attenuated.into_inner(),
-            });
+            },
+            alloc);
         }
         Ok(())
     }

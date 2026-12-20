@@ -548,13 +548,13 @@ impl<'id> Octagon<'id> {
         let (dim, cells) = dbm_len(var_count)?;
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let mut matrix = { let alloc = handle; alloc_vec(cells) }?;
+        let mut matrix = { let alloc = handle; alloc_vec(cells, alloc) }?;
         let mut r = 0usize;
         while r < dim {
             let mut c = 0usize;
             while c < dim {
                 let entry = if r == c { 0 } else { INF };
-                let pushed = { let alloc = handle; matrix.try_push(entry) };
+                let pushed = { let alloc = handle; matrix.try_push(entry, alloc) };
                 if pushed.is_err() {
                     matrix.drop_with(handle);
                     return Err(FormalError::AllocFailure);
@@ -1221,7 +1221,7 @@ impl<'id> Octagon<'id> {
         let (_, cells) = dbm_len(self.var_count)?;
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let mut matrix = { let alloc = handle; alloc_vec(cells) }?;
+        let mut matrix = { let alloc = handle; alloc_vec(cells, alloc) }?;
         let a_slice = self.matrix.as_slice();
         let b_slice = other.matrix.as_slice();
         let mut i = 0usize;
@@ -1234,7 +1234,7 @@ impl<'id> Octagon<'id> {
                 Some(&v) => v,
                 None => INF,
             };
-            let pushed = { let alloc = handle; matrix.try_push(a.max(b)) };
+            let pushed = { let alloc = handle; matrix.try_push(a.max(b), alloc) };
             if pushed.is_err() {
                 matrix.drop_with(handle);
                 return Err(FormalError::AllocFailure);
@@ -1282,7 +1282,7 @@ impl<'id> Octagon<'id> {
         let (_, cells) = dbm_len(self.var_count)?;
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let mut matrix = { let alloc = handle; alloc_vec(cells) }?;
+        let mut matrix = { let alloc = handle; alloc_vec(cells, alloc) }?;
         let a_slice = self.matrix.as_slice();
         let b_slice = other.matrix.as_slice();
         let mut i = 0usize;
@@ -1295,7 +1295,7 @@ impl<'id> Octagon<'id> {
                 Some(&v) => v,
                 None => INF,
             };
-            let pushed = { let alloc = handle; matrix.try_push(a.min(b)) };
+            let pushed = { let alloc = handle; matrix.try_push(a.min(b), alloc) };
             if pushed.is_err() {
                 matrix.drop_with(handle);
                 return Err(FormalError::AllocFailure);
@@ -1351,7 +1351,7 @@ impl<'id> Octagon<'id> {
         let (dim, cells) = dbm_len(self.var_count)?;
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let mut matrix = { let alloc = handle; alloc_vec(cells) }?;
+        let mut matrix = { let alloc = handle; alloc_vec(cells, alloc) }?;
         let mut r = 0usize;
         while r < dim {
             let mut c = 0usize;
@@ -1372,7 +1372,7 @@ impl<'id> Octagon<'id> {
                     }
                     chosen
                 };
-                let pushed = { let alloc = handle; matrix.try_push(out_b) };
+                let pushed = { let alloc = handle; matrix.try_push(out_b, alloc) };
                 if pushed.is_err() {
                     matrix.drop_with(handle);
                     return Err(FormalError::AllocFailure);
@@ -1413,7 +1413,7 @@ impl<'id> Octagon<'id> {
         let (_, cells) = dbm_len(self.var_count)?;
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let mut matrix = { let alloc = handle; alloc_vec(cells) }?;
+        let mut matrix = { let alloc = handle; alloc_vec(cells, alloc) }?;
         let a_slice = self.matrix.as_slice();
         let b_slice = next.matrix.as_slice();
         let mut i = 0usize;
@@ -1427,7 +1427,7 @@ impl<'id> Octagon<'id> {
                 None => INF,
             };
             let chosen = if a == INF { b } else { a.max(b) };
-            let pushed = { let alloc = handle; matrix.try_push(chosen) };
+            let pushed = { let alloc = handle; matrix.try_push(chosen, alloc) };
             if pushed.is_err() {
                 matrix.drop_with(handle);
                 return Err(FormalError::AllocFailure);
@@ -1494,7 +1494,7 @@ impl<'id> Octagon<'id> {
         }
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let mut matrix = { let alloc = handle; alloc_vec(cells) }?;
+        let mut matrix = { let alloc = handle; alloc_vec(cells, alloc) }?;
         let mut r = 0usize;
         while r < dim {
             let mut c = 0usize;
@@ -1517,7 +1517,7 @@ impl<'id> Octagon<'id> {
                     Some(d) => d,
                     None => INF,
                 };
-                let pushed = { let alloc = handle; matrix.try_push(entry) };
+                let pushed = { let alloc = handle; matrix.try_push(entry, alloc) };
                 if pushed.is_err() {
                     matrix.drop_with(handle);
                     return Err(FormalError::AllocFailure);
@@ -1564,7 +1564,7 @@ impl<'id> Octagon<'id> {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         let mut out = LinearGuard::new(
-            { let alloc = handle; alloc_vec(n) }?,
+            { let alloc = handle; alloc_vec(n, alloc) }?,
             move |v: CompactVec<i64>| v.drop_with(handle),
         );
         // Principal submatrices of a tightly closed integer DBM are exact
@@ -1584,7 +1584,7 @@ impl<'id> Octagon<'id> {
                 return Err(FormalError::SizeOverflow);
             }
             let chosen = i64::try_from(0i128.clamp(lo, hi)).map_err(|_| FormalError::SizeOverflow)?;
-            ({ let alloc = handle; out.try_push(chosen) })
+            ({ let alloc = handle; out.try_push(chosen, alloc) })
                 .map_err(|_| FormalError::AllocFailure)?;
         }
         if !self.contains_point(out.as_slice()) {

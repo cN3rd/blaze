@@ -189,10 +189,10 @@ pub fn plan_env_update<'a>(
             store_rel_path: new_blaze.store_rel_path,
         },
     };
-    ({ let alloc = arena.alloc(); actions.append(pin_action) })?;
+    ({ let alloc = arena.alloc(); actions.append(pin_action, alloc) })?;
 
     // 2. Match every declared package in `manifest` to a Rule-74 `VerifiedArtifact` proof.
-    let mut candidates = { let alloc = arena.alloc(); ArenaGuard::try_from_slice(verified_pkgs) }?;
+    let mut candidates = { let alloc = arena.alloc(); ArenaGuard::try_from_slice(verified_pkgs, alloc) }?;
     candidates.as_mut_slice().sort_unstable_by(|a, b| {
         (a.locked.name, a.locked.target).cmp(&(b.locked.name, b.locked.target))
     });
@@ -213,7 +213,7 @@ pub fn plan_env_update<'a>(
         let locked = candidates.as_slice().get(index).ok_or(EnvError::InvalidLedger {
             what: "verified package index out of range",
         })?.as_locked();
-        ({ let alloc = arena.alloc(); next_pkgs.append(locked) })?;
+        ({ let alloc = arena.alloc(); next_pkgs.append(locked, alloc) })?;
 
         let prev_entry = current_lock.and_then(|c| {
             let rows = c.lock().packages.as_slice();
@@ -239,12 +239,12 @@ pub fn plan_env_update<'a>(
             },
         };
         { let alloc = arena.alloc();
-            actions.append(action)?;
+            actions.append(action, alloc)?;
         }
     }
 
     // 3. Bind the sealed rows to the exact manifest before using the sorted index.
-    let vars = { let alloc = arena.alloc(); ArenaGuard::try_from_slice(manifest.vars.as_slice()) }?;
+    let vars = { let alloc = arena.alloc(); ArenaGuard::try_from_slice(manifest.vars.as_slice(), alloc) }?;
 
     let next_lock = VerifiedEnvLock::seal(
         EnvLock {
@@ -264,7 +264,7 @@ pub fn plan_env_update<'a>(
         for old in prev.lock().packages.as_slice() {
             if rows.binary_search_by(|p| (p.name, p.target).cmp(&(old.name, old.target))).is_err() {
                 { let alloc = arena.alloc();
-                    actions.append(UpdateAction::Remove { name: old.name, old_version: old.exact_version })?;
+                    actions.append(UpdateAction::Remove { name: old.name, old_version: old.exact_version }, alloc)?;
                 }
             }
         }

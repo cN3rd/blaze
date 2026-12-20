@@ -178,9 +178,9 @@ impl<A: Allocator> RecordIn<A> {
     pub(crate) fn values_cap(&self, out: &mut CapVec<u64>, alloc: Alloc<'_>) {
         out.clear();
         let choices = self.significant_choices();
-        out.reserve(choices.len());
+        out.reserve(choices.len(), alloc);
         for choice in choices {
-            out.push(choice.value);
+            out.push(choice.value, alloc);
         }
     }
 
@@ -322,9 +322,9 @@ impl State {
         self.span_epoch = self.span_epoch.wrapping_add(1);
         self.prefix.clear();
         { let alloc = crate::root_alloc();
-            self.prefix.reserve(prefix.len().min(4096));
+            self.prefix.reserve(prefix.len().min(4096), alloc);
             for &value in prefix.iter().rev() {
-                self.prefix.push(value);
+                self.prefix.push(value, alloc);
             }
         }
         self.tail = tail;
@@ -577,7 +577,7 @@ impl Tape {
             };
             if recording == Recording::Kept {
                 { let alloc = crate::root_alloc();
-                    state.choices.push(Choice { value, most, label });
+                    state.choices.push(Choice { value, most, label }, alloc);
                 }
             }
             #[cfg(feature = "edge-first")]
@@ -761,8 +761,8 @@ impl Tape {
             let index = state.spans.len();
             let depth = state.open.len();
             { let alloc = crate::root_alloc();
-                state.open.push(index);
-                state.spans.push(Span { label, start, end: start });
+                state.open.push(index, alloc);
+                state.spans.push(Span { label, start, end: start }, alloc);
             }
             (state.span_epoch, depth, index)
         });
@@ -954,7 +954,7 @@ impl Tape {
         self.with(NOTE, |state| {
             let at = state.drawn();
             { let alloc = crate::root_alloc();
-                state.notes.push(Note { at, text: rendered });
+                state.notes.push(Note { at, text: rendered }, alloc);
             }
         });
     }
@@ -967,7 +967,7 @@ impl Tape {
         self.with(what, |state| {
             if !state.reached.contains(&what) {
                 { let alloc = crate::root_alloc();
-                    state.reached.push(what);
+                    state.reached.push(what, alloc);
                 }
             }
         });

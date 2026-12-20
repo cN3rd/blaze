@@ -109,7 +109,7 @@ pub fn encode_to<T: crate::Native + Into<u64>>(
     }
     let layout = Layout::new(n, universe)?;
     let width = layout.width;
-    let bytes = out.zeros(layout.end)?;
+    let bytes = out.zeros(layout.end, alloc)?;
     bytes.get_mut(..6).ok_or_else(|| corrupt("missing magic", 0))?.copy_from_slice(MAGIC);
     *bytes.get_mut(6).ok_or_else(|| corrupt("missing low width", 6))? = width;
     patch32(bytes, 8, count)?;
@@ -369,9 +369,9 @@ pub fn decode(
     alloc: Alloc<'_>,
 ) -> Result<usize, EliasFanoError> {
     let view = EliasFanoView::from_bytes(bytes)?;
-    out.try_reserve(view.len()).map_err(EncError::Alloc)?;
+    out.try_reserve(view.len(), alloc).map_err(EncError::Alloc)?;
     for value in view.values() {
-        out.push(value);
+        out.push(value, alloc);
     }
     Ok(view.len())
 }

@@ -1402,7 +1402,7 @@ impl<'id, T: Copy> PolicyRules<'id, T> {
             return Err(CapError::RuleLimitExceeded);
         }
         let erased = Erased::new(alloc.alloc());
-        { let alloc = erased.handle(); self.rules.try_extend_from_slice(rules)?; }
+        { let alloc = erased.handle(); self.rules.try_extend_from_slice(rules, alloc)?; }
         Ok(())
     }
 }

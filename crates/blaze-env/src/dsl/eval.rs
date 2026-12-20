@@ -126,7 +126,7 @@ impl<'a> PureBlazeEval<'a> {
                             deterministic: true,
                         },
                     };
-                    ({ let alloc = arena.alloc(); env.rules.append(rule) })?;
+                    ({ let alloc = arena.alloc(); env.rules.append(rule, alloc) })?;
                 }
                 _ => {
                     return Err(EnvError::PureEvalSyntax {
@@ -192,7 +192,7 @@ impl<'a> PureBlazeEval<'a> {
                 }
                 self.expect_kind(TokenKind::OpenBrace, "expected conditional block")?;
                 let scope = EvalScope { bindings: self.bindings.len(), builder, skip_else: cond };
-                ({ let alloc = arena.alloc(); scopes.append(scope) })?;
+                ({ let alloc = arena.alloc(); scopes.append(scope, alloc) })?;
                 continue;
             }
             let returning = tok.text == "return";

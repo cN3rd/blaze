@@ -96,8 +96,8 @@ impl<'src> Cst<'src> {
             .with(Extensions::RECORDS);
         let tokens = input.tokens().with_extensions(exts);
 
-        let mut nodes = scoped(Vec::new());
-        let mut stack = scoped(Vec::new());
+        let mut nodes = scoped(Vec::new(), alloc);
+        let mut stack = scoped(Vec::new(), alloc);
         let mut sink = FlatCstSink {
             alloc,
             nodes: &mut nodes,
@@ -331,7 +331,8 @@ impl FlatCstSink<'_, '_> {
             last_child: None,
             next_sibling: None,
             is_token,
-        }) {
+        },
+        alloc) {
             self.first_error = Some(JsEmitError::Allocation(refused.why));
             return None;
         }
@@ -359,8 +360,8 @@ impl TreeSink for FlatCstSink<'_, '_> {
             return;
         }
         { let alloc = self.alloc;
-            if let Some(id) = self.alloc_node(kind, u32::MAX, 0, false) {
-                if let Err(refused) = self.stack.try_push(id) {
+            if let Some(id) = self.alloc_node(kind, u32::MAX, 0, false, alloc) {
+                if let Err(refused) = self.stack.try_push(id, alloc) {
                     self.first_error = Some(JsEmitError::Allocation(refused.why));
                 }
             }
@@ -408,7 +409,7 @@ impl TreeSink for FlatCstSink<'_, '_> {
         let end_usize = offset.saturating_add(len).min(self.source_len);
         let start = u32::try_from(offset).unwrap_or(u32::MAX);
         let end = u32::try_from(end_usize).unwrap_or(u32::MAX);
-        let attached = { let alloc = self.alloc; self.alloc_node(kind, start, end, true) };
+        let attached = { let alloc = self.alloc; self.alloc_node(kind, start, end, true, alloc) };
         if attached.is_some() {
             self.extend_parent(start, end);
         }

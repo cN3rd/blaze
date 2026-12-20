@@ -27,7 +27,7 @@ impl<A: Allocator> Drop for GateSet<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         { let alloc = erased.handle();
-            self.needs.clear_and_free();
+            self.needs.clear_and_free(alloc);
         }
     }
 }
@@ -63,7 +63,7 @@ impl<A: Allocator> GateSet<A> {
         let erased = Erased::new(&set.alloc);
         { let alloc = erased.handle();
             for n in needs {
-                set.needs.push(n);
+                set.needs.push(n, alloc);
             }
         }
         set.needs.sort_unstable();

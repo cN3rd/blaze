@@ -119,7 +119,7 @@ fn dpor_five_independent_threads_explore_one_trace() {
     let alloc = erased.handle();
     {
         let model = IndependentThreadsModel { threads: 5 };
-        let Ok(outcome) = explore(&model, DporConfig::new()) else {
+        let Ok(outcome) = explore(&model, DporConfig::new(), alloc) else {
             panic!("DPOR exploration must succeed");
         };
         let stats = outcome.stats();
@@ -220,7 +220,7 @@ fn the_oracle_catches_dpor_planted_lost_update_in_minimal_traces() {
 
         // Clean atomic RMW counter: safe across both Mazurkiewicz orders (T0->T1 and T1->T0).
         let clean = CounterModel { planted_lost_update: false };
-        let Ok(clean_out) = explore(&clean, DporConfig::new()) else {
+        let Ok(clean_out) = explore(&clean, DporConfig::new(), alloc) else {
             panic!("clean atomic model must run");
         };
         let clean_stats = clean_out.stats();
@@ -231,7 +231,7 @@ fn the_oracle_catches_dpor_planted_lost_update_in_minimal_traces() {
 
         // Planted non-atomic lost update: caught immediately on trace 2!
         let buggy = CounterModel { planted_lost_update: true };
-        let Ok(bug_out) = explore(&buggy, DporConfig::new()) else {
+        let Ok(bug_out) = explore(&buggy, DporConfig::new(), alloc) else {
             panic!("planted model must run");
         };
         let (lost_update, trace_len, replay_ok, bug_traces) = match &bug_out {
@@ -317,7 +317,7 @@ fn dpor_readers_commute_without_factorial_blowup() {
     let alloc = erased.handle();
     {
         let model = ReadersWriterModel { readers: 3 };
-        let Ok(out) = explore(&model, DporConfig::new()) else {
+        let Ok(out) = explore(&model, DporConfig::new(), alloc) else {
             panic!("readers-writer DPOR must succeed");
         };
         let stats = out.stats();
@@ -452,7 +452,7 @@ fn dpor_dst_agrees_with_exhaustive_search() {
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
         let dpor_hit = {
-            let Ok(out) = explore(&prog, DporConfig::new()) else {
+            let Ok(out) = explore(&prog, DporConfig::new(), alloc) else {
                 panic!("DPOR must not error on valid model");
             };
             let hit = matches!(&out, DporOutcome::Violation { .. });
@@ -806,6 +806,7 @@ fn linearizability_dst_concurrent_fifo_and_planted_lifo_bug() {
                                 thread: ThreadId(op_threads[chosen]),
                                 arg: op_args[chosen],
                             },
+                            alloc,
                         );
                     }
                     1 => {
@@ -846,6 +847,7 @@ fn linearizability_dst_concurrent_fifo_and_planted_lifo_bug() {
                         completed += 1;
                         history.push(
                             HistoryEvent::Return { op_id, result: results[chosen] },
+                            alloc,
                         );
                     }
                     3..=u8::MAX => {}
@@ -948,6 +950,7 @@ impl TransitionSystem for RoundRobinScheduler {
             // Planted starvation/livelock: scheduler spins on actor 1 forever, never acking actor 0!
             out.try_push(
                 SchedState { turn: 1, req_pending: true, acked: false },
+                alloc,
             )
             .map_err(|_| BuchiError::AllocFailure)?;
             return Ok(());
@@ -964,7 +967,7 @@ impl TransitionSystem for RoundRobinScheduler {
         } else {
             SchedState { turn: 0, req_pending: state.req_pending, acked: false }
         };
-        out.try_push(next).map_err(|_| BuchiError::AllocFailure)
+        out.try_push(next, alloc).map_err(|_| BuchiError::AllocFailure)
     }
 }
 
@@ -1075,6 +1078,7 @@ impl TransitionSystem for NondetFairScheduler {
         // Branch 1: schedule actor 1 (never services actor 0's request).
         out.try_push(
             FairSchedState { ran: 1, pending: state.pending, acked: false },
+            alloc,
         )
         .map_err(|_| BuchiError::AllocFailure)?;
 
@@ -1086,7 +1090,7 @@ impl TransitionSystem for NondetFairScheduler {
         } else {
             FairSchedState { ran: 0, pending: true, acked: false }
         };
-        out.try_push(s0)
+        out.try_push(s0, alloc)
             .map_err(|_| BuchiError::AllocFailure)?;
         Ok(())
     }

@@ -95,9 +95,9 @@ fn join_store_bin<'a>(
     let mut out = LinearGuard::new(String::new(), String::drop_in_bump);
     let base = blaze_home.trim_end_matches('/');
     { let alloc = arena.alloc();
-        out.try_push_str(base)?;
-        out.try_push('/')?;
-        out.try_push_str(store_rel_path.trim_start_matches('/'))?;
+        out.try_push_str(base, alloc)?;
+        out.try_push('/', alloc)?;
+        out.try_push_str(store_rel_path.trim_start_matches('/'), alloc)?;
     }
     arena.try_put_str(out.as_str()).map_err(EnvError::from)
 }
@@ -150,7 +150,7 @@ pub fn compute_shell_delta<'a>(
         let lock = verified.lock();
         for pkg in core::iter::once(&lock.blaze_pin).chain(lock.packages.as_slice().iter()) {
             let index = paths.len();
-            ({ let alloc = arena.alloc(); paths.append((pkg.store_rel_path, index)) })?;
+            ({ let alloc = arena.alloc(); paths.append((pkg.store_rel_path, index), alloc) })?;
         }
     }
     paths.as_mut_slice().sort_unstable();
@@ -158,7 +158,7 @@ pub fn compute_shell_delta<'a>(
     let mut previous = None;
     for &(path, index) in paths.as_slice() {
         if previous != Some(path) {
-            ({ let alloc = arena.alloc(); ordered.append((index, path)) })?;
+            ({ let alloc = arena.alloc(); ordered.append((index, path), alloc) })?;
             previous = Some(path);
         }
     }
@@ -166,7 +166,7 @@ pub fn compute_shell_delta<'a>(
     let mut desired_paths = ArenaGuard::new();
     for &(_, path) in ordered.as_slice() {
         let bin = join_store_bin(opts.blaze_home, path, arena)?;
-        ({ let alloc = arena.alloc(); desired_paths.append(bin) })?;
+        ({ let alloc = arena.alloc(); desired_paths.append(bin, alloc) })?;
     }
     let mut path_remove = ArenaGuard::new();
     for &old in opts.prev_state.applied_path_entries.as_slice() {
@@ -176,17 +176,17 @@ pub fn compute_shell_delta<'a>(
         let retained = old.strip_prefix(base).and_then(|suffix| suffix.strip_prefix('/'))
             .is_some_and(|path| paths.as_slice().binary_search_by_key(&path, |p| p.0).is_ok());
         if !retained {
-            ({ let alloc = arena.alloc(); path_remove.append(old) })?;
+            ({ let alloc = arena.alloc(); path_remove.append(old, alloc) })?;
         }
     }
 
     // Verified locks have sorted unique keys. Overlay repo values once.
     let repo = opts.active_repo_lock.map(|v| v.lock().vars.as_slice()).unwrap_or(&[]);
-    let mut desired_vars = { let alloc = arena.alloc(); ArenaGuard::try_from_slice(repo) }?;
+    let mut desired_vars = { let alloc = arena.alloc(); ArenaGuard::try_from_slice(repo, alloc) }?;
     if let Some(global) = opts.global_lock {
         for &var in global.lock().vars.as_slice() {
             if repo.binary_search_by_key(&var.key, |v| v.key).is_err() {
-                ({ let alloc = arena.alloc(); desired_vars.append(var) })?;
+                ({ let alloc = arena.alloc(); desired_vars.append(var, alloc) })?;
             }
         }
     }
@@ -195,7 +195,7 @@ pub fn compute_shell_delta<'a>(
     // Validate the prior snapshot before using it for binary searches. A duplicate
     // key could otherwise suppress an export depending on which row was found.
     let mut prior = { let alloc = arena.alloc();
-        ArenaGuard::try_from_slice(opts.prev_state.applied_vars.as_slice())
+        ArenaGuard::try_from_slice(opts.prev_state.applied_vars.as_slice(), alloc)
     }?;
     prior.as_mut_slice().sort_unstable_by_key(|v| v.key);
     let mut unsets: ArenaGuard<'a, &'a str> = ArenaGuard::new();
@@ -207,7 +207,7 @@ pub fn compute_shell_delta<'a>(
         }
         previous_key = Some(var.key);
         if desired_vars.as_slice().binary_search_by_key(&var.key, |v| v.key).is_err() {
-            ({ let alloc = arena.alloc(); unsets.append(var.key) })?;
+            ({ let alloc = arena.alloc(); unsets.append(var.key, alloc) })?;
         }
     }
 
@@ -219,7 +219,7 @@ pub fn compute_shell_delta<'a>(
             Err(_) => None,
         };
         if prev_val != Some(var.value) {
-            ({ let alloc = arena.alloc(); exports.append(var) })?;
+            ({ let alloc = arena.alloc(); exports.append(var, alloc) })?;
         }
     }
 

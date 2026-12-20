@@ -222,7 +222,7 @@ impl<'a> ArrayTheory<'a> {
         }
 
         { let alloc = self.alloc;
-            base.reads.get_mut().push((query_idx, fresh_val));
+            base.reads.get_mut().push((query_idx, fresh_val), alloc);
         }
         fresh_val
     }

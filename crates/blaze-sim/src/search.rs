@@ -680,7 +680,7 @@ impl Search {
     fn expect_trace(&mut self, record: &Record) {
         self.expected.clear();
         { let alloc = crate::root_alloc();
-            self.expected.extend_from_slice(&record.choices);
+            self.expected.extend_from_slice(&record.choices, alloc);
         }
     }
 
@@ -712,7 +712,7 @@ impl Search {
     #[blaze::nonblocking(trusted = "Appending a static path uses usize RawParts and the test root for growth")]
     fn push_reached(&mut self, point: &'static str) {
         { let alloc = crate::root_alloc();
-            self.reached.push(point);
+            self.reached.push(point, alloc);
         }
     }
 

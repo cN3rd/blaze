@@ -17,7 +17,7 @@ impl<'a> ArenaGuard<'a, EnvVar<'a>> {
                 return Ok(());
             }
         }
-        self.append(var)
+        self.append(var, alloc)
     }
 }
 
@@ -37,7 +37,7 @@ impl<'a> ArenaGuard<'a, PkgSpec<'a>> {
         if !pkg.bin.is_empty() && !crate::lock::is_safe_relative_path(pkg.bin) {
             return Err(EnvError::MalformedWireLine { line: 0, what: "invalid package binary path" });
         }
-        self.append(pkg)
+        self.append(pkg, alloc)
     }
 
     fn sort_packages(&mut self) {
@@ -162,7 +162,7 @@ impl<'a> RepoEnv<'a> {
         key: &'a str,
         value: &'a str,
     ) -> Result<RepoEnv<'a>, EnvError> {
-        ({ let alloc = arena.alloc(); self.vars.upsert(EnvVar { key, value }) })?;
+        ({ let alloc = arena.alloc(); self.vars.upsert(EnvVar { key, value }, alloc) })?;
         Ok(self)
     }
 
@@ -172,7 +172,7 @@ impl<'a> RepoEnv<'a> {
         arena: Arena<'a>,
         rule: BuildRule<'a>,
     ) -> Result<RepoEnv<'a>, EnvError> {
-        ({ let alloc = arena.alloc(); self.rules.append(rule) })?;
+        ({ let alloc = arena.alloc(); self.rules.append(rule, alloc) })?;
         Ok(self)
     }
 
@@ -277,7 +277,7 @@ impl<'a> HomeSpec<'a> {
                 return Ok(self);
             }
         }
-        ({ let alloc = arena.alloc(); self.dotfiles.append(dot) })?;
+        ({ let alloc = arena.alloc(); self.dotfiles.append(dot, alloc) })?;
         Ok(self)
     }
 
@@ -288,14 +288,14 @@ impl<'a> HomeSpec<'a> {
         key: &'a str,
         value: &'a str,
     ) -> Result<HomeSpec<'a>, EnvError> {
-        ({ let alloc = arena.alloc(); self.vars.upsert(EnvVar { key, value }) })?;
+        ({ let alloc = arena.alloc(); self.vars.upsert(EnvVar { key, value }, alloc) })?;
         Ok(self)
     }
 
     /// Enables built-in `direnv` shell hook integration for `shell`.
     pub fn with_shell(mut self, arena: Arena<'a>, shell: ShellKind) -> Result<HomeSpec<'a>, EnvError> {
         if !self.shells.as_slice().contains(&shell) {
-            ({ let alloc = arena.alloc(); self.shells.append(shell) })?;
+            ({ let alloc = arena.alloc(); self.shells.append(shell, alloc) })?;
         }
         Ok(self)
     }
@@ -313,7 +313,7 @@ impl<'a> HomeSpec<'a> {
                 return Ok(self);
             }
         }
-        ({ let alloc = arena.alloc(); self.services.append(service) })?;
+        ({ let alloc = arena.alloc(); self.services.append(service, alloc) })?;
         Ok(self)
     }
 
@@ -454,7 +454,7 @@ impl<'a> SystemSpec<'a> {
                 return Ok(self);
             }
         }
-        ({ let alloc = arena.alloc(); self.services.append(service) })?;
+        ({ let alloc = arena.alloc(); self.services.append(service, alloc) })?;
         Ok(self)
     }
 
@@ -470,7 +470,7 @@ impl<'a> SystemSpec<'a> {
                 return Ok(self);
             }
         }
-        ({ let alloc = arena.alloc(); self.darwin_defaults.append(entry) })?;
+        ({ let alloc = arena.alloc(); self.darwin_defaults.append(entry, alloc) })?;
         Ok(self)
     }
 
@@ -486,7 +486,7 @@ impl<'a> SystemSpec<'a> {
                 return Ok(self);
             }
         }
-        ({ let alloc = arena.alloc(); self.linux_sysctls.append(entry) })?;
+        ({ let alloc = arena.alloc(); self.linux_sysctls.append(entry, alloc) })?;
         Ok(self)
     }
 
@@ -497,7 +497,7 @@ impl<'a> SystemSpec<'a> {
         entry: FirewallPortSpec,
     ) -> Result<SystemSpec<'a>, EnvError> {
         if !self.firewall_ports.as_slice().contains(&entry) {
-            ({ let alloc = arena.alloc(); self.firewall_ports.append(entry) })?;
+            ({ let alloc = arena.alloc(); self.firewall_ports.append(entry, alloc) })?;
         }
         Ok(self)
     }

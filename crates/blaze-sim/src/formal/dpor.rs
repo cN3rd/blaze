@@ -336,7 +336,7 @@ fn alloc_wut_node(
         return Ok(None);
     }
     nodes
-        .try_push(WutNode { event, first_child: NO_NODE, next_sibling: NO_NODE })
+        .try_push(WutNode { event, first_child: NO_NODE, next_sibling: NO_NODE }, alloc)
         .map_err(|_| DporError::AllocFailure)?;
     Ok(Some(idx))
 }
@@ -421,7 +421,7 @@ fn wut_has_covering_leaf(
 
     cover_stack.clear();
     cover_stack
-        .try_push(CoverStep { next_child: root_first, matched_idx: None })
+        .try_push(CoverStep { next_child: root_first, matched_idx: None }, alloc)
         .map_err(|_| DporError::AllocFailure)?;
 
     let mut covered = false;
@@ -453,6 +453,7 @@ fn wut_has_covering_leaf(
                         next_child: ch_node.first_child,
                         matched_idx: matched,
                     },
+                    alloc,
                 )
                 .map_err(|_| DporError::AllocFailure)?;
         }
@@ -482,7 +483,7 @@ fn insert_into_wut<M: ConcurrentModel>(
         return Ok(true);
     }
     ws.used
-        .try_resize(v_len, 0)
+        .try_resize(v_len, 0, alloc)
         .map_err(|_| DporError::AllocFailure)?;
     ws.used.as_mut_slice().fill(0);
 
@@ -586,7 +587,7 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
     let words_per_row = n / 64 + usize::from(n & 63 != 0);
     let total_words = n.checked_mul(words_per_row).ok_or(DporError::AllocFailure)?;
     ws.hb_bits
-        .try_resize(total_words, 0)
+        .try_resize(total_words, 0, alloc)
         .map_err(|_| DporError::AllocFailure)?;
     ws.hb_bits.as_mut_slice().fill(0);
 
@@ -635,7 +636,7 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
                         if !hb_get(ws.hb_bits.as_slice(), words_per_row, m, i)? {
                             let em = *ws.trace.as_slice().get(m).ok_or(DporError::AllocFailure)?;
                             ws.race_v
-                                .try_push(em)
+                                .try_push(em, alloc)
                                 .map_err(|_| DporError::AllocFailure)?;
                         }
                         m += 1;
@@ -666,7 +667,7 @@ fn detect_races_and_schedule<M: ConcurrentModel>(
                     };
                     stats.races_detected = stats.races_detected.saturating_add(1);
                     ws.race_v
-                        .try_push(Event::new(ej.thread, access))
+                        .try_push(Event::new(ej.thread, access), alloc)
                         .map_err(|_| DporError::AllocFailure)?;
 
                     if !insert_into_wut(model, thread_count, i, max_wut_nodes, ws, alloc)? {
@@ -716,6 +717,7 @@ pub fn explore<M: ConcurrentModel>(
                 entered: false,
                 active_child: NO_NODE,
             },
+            alloc,
         )
         .map_err(|_| DporError::AllocFailure)?;
 
@@ -894,7 +896,7 @@ pub fn explore<M: ConcurrentModel>(
 
         frame.active_child = next_child;
         ws.trace
-            .try_push(live_event)
+            .try_push(live_event, alloc)
             .map_err(|_| DporError::AllocFailure)?;
         if ws.trace.len() > stats.max_depth_reached {
             stats.max_depth_reached = ws.trace.len();
@@ -909,6 +911,7 @@ pub fn explore<M: ConcurrentModel>(
                     entered: false,
                     active_child: NO_NODE,
                 },
+                alloc,
             )
             .map_err(|_| DporError::AllocFailure)?;
     }
@@ -960,7 +963,7 @@ mod tests {
         let alloc = erased.handle();
         {
             for initially_taken in [true, false] {
-                let out = match explore(&Claim { initially_taken }, DporConfig::new()) {
+                let out = match explore(&Claim { initially_taken }, DporConfig::new(), alloc) {
                     Ok(out) => out,
                     Err(_) => panic!("one-shot claim exploration failed"),
                 };
@@ -1021,7 +1024,7 @@ mod tests {
         let alloc = erased.handle();
         {
             for enabler in [1, 2] {
-                let out = match explore(&GatedWrite { enabler }, DporConfig::new()) {
+                let out = match explore(&GatedWrite { enabler }, DporConfig::new(), alloc) {
                     Ok(out) => out,
                     Err(_) => panic!("scheduled a disabled waiter"),
                 };

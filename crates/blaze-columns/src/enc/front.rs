@@ -106,7 +106,7 @@ fn lcp(a: &[u8], b: &[u8]) -> usize {
 fn put_varint(out: &mut Vec<u8>, v: u32, alloc: Alloc<'_>) -> Result<(), EncError> {
     let (bytes, n) = blaze_leb128::encode_u64(u64::from(v));
     let encoded = bytes.get(..n).ok_or(EncError::Corrupt { what: "invalid encoded length", at: out.len() })?;
-    out.put(encoded)
+    out.put(encoded, alloc)
 }
 
 /// The LEB128 length at `*at`, before `end`: minimal, at most 5 bytes, a `u32`; else the
@@ -157,14 +157,14 @@ pub fn encode_front(strs: &[&[u8]], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Resu
     }
     let buckets = super::groups(n, BUCKET);
     let start = out.len();
-    out.put(&[KIND_FRONT])?;
-    out.put(&count.to_le_bytes())?;
-    out.put(&len32(longest, "a front-coded string")?.to_le_bytes())?;
+    out.put(&[KIND_FRONT], alloc)?;
+    out.put(&count.to_le_bytes(), alloc)?;
+    out.put(&len32(longest, "a front-coded string")?.to_le_bytes(), alloc)?;
     let data_len_at = out.len();
-    out.put(&[0; 4])?;
+    out.put(&[0; 4], alloc)?;
     let starts_at = out.len();
     for _ in 0..buckets {
-        out.put(&[0; 4])?;
+        out.put(&[0; 4], alloc)?;
     }
     let data_at = out.len();
     let mut previous: &[u8] = &[];
@@ -173,13 +173,13 @@ pub fn encode_front(strs: &[&[u8]], out: &mut Vec<u8>, alloc: Alloc<'_>) -> Resu
         if i % BUCKET == 0 {
             let at = len32(out.len() - data_at, "a front-coded column's buckets")?;
             patch32(out, starts_at + 4 * (i / BUCKET), at)?;
-            put_varint(out, len32(s.len(), "a front-coded string")?)?;
-            out.put(s)?;
+            put_varint(out, len32(s.len(), "a front-coded string")?, alloc)?;
+            out.put(s, alloc)?;
         } else {
             let shared = lcp(previous, s);
-            put_varint(out, len32(shared, "a shared prefix")?)?;
-            put_varint(out, len32(s.len() - shared, "a front-coded string")?)?;
-            out.put(s.get(shared..).ok_or(EncError::Corrupt { what: "invalid prefix", at: i })?)?;
+            put_varint(out, len32(shared, "a shared prefix")?, alloc)?;
+            put_varint(out, len32(s.len() - shared, "a front-coded string")?, alloc)?;
+            out.put(s.get(shared..).ok_or(EncError::Corrupt { what: "invalid prefix", at: i })?, alloc)?;
         }
         previous = s;
     }
