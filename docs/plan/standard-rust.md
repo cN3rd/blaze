@@ -52,7 +52,7 @@ elaboration, linear checks, `using` inference). Under rustc it is manual memory 
 | 0.5 | Subsystem audit: what the CLI does not need, proposed for deletion | proposal: [standard-rust-audit.md](standard-rust-audit.md) |
 | 1 | Cargo/rustc build path: syntax lowered by codemods; documented; rules updated | done |
 | 2 | Allocator model: measure allocations per warm edit and peak memory per request; pilot; write an ADR | decided: [allocator-model.md](design/allocator-model.md); pilot on `blaze-enc-x64` landed |
-| 3 | Replace in-house crates with ecosystem crates, leaf-first (table below) | |
+| 3 | Replace in-house crates with ecosystem crates, leaf-first (table below) | in progress: memchr, bitflags |
 | 4 | `#[blaze::..]` attributes, case by case (table below); then drop `register_tool` | |
 | 5 | Allocator migration per the ADR, by codemod: drop `alloc` parameters, `cap::Vec` → `Vec`, `LinearGuard`/`DropWith` → `Drop` | |
 | 6 | Remaining nightly gates → stable (`portable_simd` → `core::arch`/`wide`, reflection → derives, `default_field_values` → `Default`, `#[thread_local]` → `thread_local!`, `core_float_math` → `libm`, …); switch the toolchain to stable | |
@@ -78,6 +78,32 @@ elaboration, linear checks, `using` inference). Under rustc it is manual memory 
 
 Each swap keeps the in-house tests that still apply as differential tests, because edge cases
 differ.
+
+Two rules decide a swap:
+
+- **Blaze must compile the replacement.** Most of these crates sit beneath bstd, so the toolchain
+  shelf carries the replacement and Blaze's own front end builds it for every bstd user. The
+  shelf takes registry crates (`toolchain_cut` with `"fetch": true`); Blaze's front end does not
+  yet take every crate.
+- **The replacement must cover what Blaze uses.** Where the in-house crate adds a panic-free or
+  const-evaluable form that its callers rely on, the swap waits for a reason to change them.
+
+`blaze check` with a Cargo-built blaze, one crate at a time:
+
+| Crate | Blaze checks it | Swap |
+|---|---|---|
+| `memchr` 2 | yes | done: `bstd::search` and callers; `blaze-memchr` keeps only the lexer scanners (newlines, JSON), which `memchr` lacks. `memchr` is about 2× faster on 64 KiB |
+| `bitflags` 2 | yes | done: `bstd::bitflags`; `blaze-bitflags` deleted |
+| `hex` 0.4 | yes | kept: callers use const decoding (`decode_array` in consts), the `Hex` `Display` wrapper (243 uses) and fixed-array encoding |
+| `text-size` 1 | yes | kept: 23 callers use the panic-free `checked_new`, `checked_at`, `checked_slice` |
+| `semver` 1 | yes | after phase 5: `Version<A>` is allocator-parameterised and stored in fetch and manifest records |
+| `base64` 0.22, `leb128` 0.2, `phf` 0.13, `globset` 0.4, `unicode-ident` 1, `unicode-width` 0.2 | yes | next |
+| `sha2` 0.10 / 0.11, `sha1` 0.11 | no: `generic-array`'s build script hits a `const impl Index for [T; N]` inference gap; 0.11 fails name resolution (`call_outside`) | waits for the front end |
+| `url` 2 | no: `icu_normalizer`, `idna_adapter` fail name resolution | waits for the front end |
+| `rand_chacha` 0.9 | no: `ppv-lite86` fails name resolution | waits for the front end |
+
+The failures are Blaze front-end gaps on real crates.io code. They are worth fixing for their
+own sake, since Blaze is meant to compile any crate.
 
 ### Phase 4: attributes
 
