@@ -1,0 +1,49 @@
+# rustc: build the workspace with stock Cargo and rustc, the outside checker for blaze.
+#
+# blaze.yaml checks blaze with blaze. This job compiles every target (libraries, binaries,
+# tests, examples) with stock rustc, which catches what blaze's own front end accepts but Rust
+# does not. Clippy and the library tests report only until their baselines are clean.
+name: rustc
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: rustc-${{ github.event_name == 'push' && github.ref || format('{0}-{1}', github.event_name, github.event_name == 'pull_request' && github.ref || github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+env:
+  # The nightly this workspace is verified against (rustc 1.102.0-nightly, 2026-12-17).
+  TOOLCHAIN: nightly-2026-12-18
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  rustc:
+    name: rustc
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$TOOLCHAIN" --profile minimal --component clippy
+          rustup override set "$TOOLCHAIN"
+          rustc -vV
+      - name: check every target
+        run: cargo check --workspace --all-targets --locked --keep-going
+      - name: clippy (report only)
+        continue-on-error: true
+        run: cargo clippy --workspace --all-targets --locked --keep-going
+      - name: library tests (report only)
+        continue-on-error: true
+        run: cargo test --workspace --lib --locked --no-fail-fast
