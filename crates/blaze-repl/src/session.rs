@@ -984,7 +984,7 @@ fn defines_type(kind: ItemKind, src: &str) -> bool {
 
 // Share one name index across an entire stale-slot scan. Reverse insertion
 // preserves the first definition when two kinds have the same name.
-fn type_definitions(items: &[ItemEntry], alloc: Alloc<'_>) -> BTreeMap<&str, &ItemEntry> {
+fn type_definitions<'a>(items: &'a [ItemEntry], alloc: Alloc<'_>) -> BTreeMap<&'a str, &'a ItemEntry> {
     let mut definitions = BTreeMap::new();
     for item in items.iter().rev() {
         if defines_type(item.key.kind, item.src.as_str()) {
