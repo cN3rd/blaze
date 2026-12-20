@@ -51,7 +51,8 @@ pub(super) fn check_at(
                 range: view.span(first, at),
                 arg: Some(Arg::Int(0)),
                 plan: Plan::None,
-            })?;
+            },
+            alloc)?;
         } else if !matches!(tok.k, K::Ident | K::Raw | K::P(b':')) {
             return Ok(());
         }

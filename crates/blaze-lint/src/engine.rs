@@ -573,7 +573,7 @@ pub(crate) fn run_with_wave1<'a>(
     wave1: &mut crate::wave1::Stream<'_, '_>,
     alloc: Alloc<'_>,
 ) -> Result<PassDone, LintError> {
-    run(rules, unit, scratch, out, wave1, None)
+    run(rules, unit, scratch, out, wave1, None, alloc)
 }
 
 pub(crate) fn run_with_zir<'a>(
@@ -584,7 +584,7 @@ pub(crate) fn run_with_zir<'a>(
     tokens: ZirTokens<'_>,
     alloc: Alloc<'_>,
 ) -> Result<PassDone, LintError> {
-    run(rules, unit, scratch, out, &mut crate::wave1::Stream::disabled(), Some(tokens))
+    run(rules, unit, scratch, out, &mut crate::wave1::Stream::disabled(), Some(tokens), alloc)
 }
 
 fn run<'a>(
@@ -610,13 +610,13 @@ fn run<'a>(
     count(bytes.checked_add(unit.holes.len()).ok_or(LintError::TooMany)?)?;
     let need_toks = bytes / 5 + 8;
     if scratch.toks.capacity() < need_toks {
-        scratch.toks.try_reserve(need_toks)?;
+        scratch.toks.try_reserve(need_toks, alloc)?;
     }
     if scratch.match_pos.capacity() < need_toks {
-        scratch.match_pos.try_reserve(need_toks)?;
+        scratch.match_pos.try_reserve(need_toks, alloc)?;
     }
     if scratch.children.capacity() < unit.holes.len() {
-        scratch.children.try_reserve(unit.holes.len())?;
+        scratch.children.try_reserve(unit.holes.len(), alloc)?;
     }
     let mut pass = Pass {
         refused: None,
@@ -686,15 +686,15 @@ fn run<'a>(
         crate::rules::edition_unit(rules, &view, pass.cands, pass.fix_buf, alloc)?;
     }
     match wave1.active.waves() {
-        (false, false) => pass.walk::<false, false>(false, wave1),
-        (true, false) => pass.walk::<true, false>(false, wave1),
-        (false, true) => pass.walk::<false, true>(false, wave1),
-        (true, true) => pass.walk::<true, true>(false, wave1),
+        (false, false) => pass.walk::<false, false>(false, wave1, alloc),
+        (true, false) => pass.walk::<true, false>(false, wave1, alloc),
+        (false, true) => pass.walk::<false, true>(false, wave1, alloc),
+        (true, true) => pass.walk::<true, true>(false, wave1, alloc),
     }?;
     crate::large_result::record_cost(rules, unit.scope, &mut pass.cost);
     let test_at_end = pass.test_at(low_u32(unit.text.len().saturating_sub(1)));
     let from = count(out.list.len())?;
-    { let alloc = out.allocator(); pass.emit(out.columns_mut())?; }
+    { let alloc = out.allocator(); pass.emit(out.columns_mut(), alloc)?; }
     let to = count(out.list.len())?;
     // Holes are tokens of the walk too, but not of the lex: the item's own tokens alone.
     let tokens = count(pass.toks.len().saturating_sub(unit.holes.len()))?;
@@ -777,9 +777,9 @@ pub(crate) fn run_file_imports<'a>(
         cap_types: scope.cap_types,
     };
     pass.lex(&[], None, alloc)?;
-    pass.walk::<false, false>(true, &mut crate::wave1::Stream::disabled())?;
+    pass.walk::<false, false>(true, &mut crate::wave1::Stream::disabled(), alloc)?;
     let from = count(out.list.len())?;
-    { let alloc = out.allocator(); pass.emit(out.columns_mut())?; }
+    { let alloc = out.allocator(); pass.emit(out.columns_mut(), alloc)?; }
     let to = count(out.list.len())?;
     let tokens = count(pass.toks.len())?;
     Ok(PassDone {
@@ -983,8 +983,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 return Err(LintError::BadHole { index, hole: *hole });
             }
             self.read_run(at, start, &mut st, tokens.as_mut(), alloc)?;
-            self.toks.try_push(Tok::new(hole.start, hole.end, K::Hole, NO_WORD, 0))?;
-            self.match_pos.try_push(NO_MATCH_POS)?;
+            self.toks.try_push(Tok::new(hole.start, hole.end, K::Hole, NO_WORD, 0), alloc)?;
+            self.match_pos.try_push(NO_MATCH_POS, alloc)?;
             st.prev_dot = 0;
             st.prev_colon = 0;
             st.prev_decl_intro = false;
@@ -1007,7 +1007,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 local_allows: &[],
                 scope: self.scope,
             };
-            crate::rules::scope_track::index(&view, self.local_allows)?;
+            crate::rules::scope_track::index(&view, self.local_allows, alloc)?;
         }
         Ok(())
     }
@@ -1333,7 +1333,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         header: if resume { st.header } else { LoopHeader::None },
                         prefix_matches: if resume { st.prefix_matches } else { 0 },
                         loop_group_depth: st.loop_group_depth,
-                    })?;
+                    },
+                    alloc)?;
                     st.in_loop_body |= st.header == LoopHeader::While;
                     st.header = LoopHeader::None;
                     st.prefix_matches = 0;
@@ -1419,11 +1420,11 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
         // Record O(1) delimiter match positions (`(` `[` `{` <-> `)` `]` `}`).
         let tok_idx = self.toks.len();
-        self.toks.try_push(Tok::new(start, end, k, word, flags))?;
-        self.match_pos.try_push(NO_MATCH_POS)?;
+        self.toks.try_push(Tok::new(start, end, k, word, flags), alloc)?;
+        self.match_pos.try_push(NO_MATCH_POS, alloc)?;
         match k {
             K::P(b'(' | b'[' | b'{') => {
-                self.delim_stack.try_push(low_u32(tok_idx))?;
+                self.delim_stack.try_push(low_u32(tok_idx), alloc)?;
             }
             K::P(close_ch @ (b')' | b']' | b'}')) => {
                 let want_open = match close_ch {
@@ -1479,7 +1480,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
     }
 
     fn line_comment(&mut self, start: u32, end: u32, alloc: Alloc<'_>) -> Result<(), LintError> {
-        self.line_comments.try_push(Span::new(start, end))?;
+        self.line_comments.try_push(Span::new(start, end), alloc)?;
         if self.rules.runs(Rule::Allocs) {
             self.cost.add(Rule::Allocs);
             self.alloc_comment(start, end);
@@ -1669,7 +1670,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         if flavor.meets(TestBits::ATTR) {
             region.attr_end = region.attr_end.max(span.end);
         }
-        if let Err(blaze_own::Refused { why, .. }) = self.regions.try_push(region) {
+        if let Err(blaze_own::Refused { why, .. }) = self.regions.try_push(region, alloc) {
             self.refused.get_or_insert(why);
         }
     }
@@ -1720,11 +1721,11 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             && self.rules.runs_any(RuleSet::BLAZE_EDITION_ONLY_MASK);
         // Item declarations can shadow uses that precede them in the same scope.
         let wrappers = if run_edition && self.rules.runs(Rule::LegacyContainerWrapper) {
-            crate::rules::WrapperLocals::collect(&self.token_view())?
+            crate::rules::WrapperLocals::collect(&self.token_view(), alloc)?
         } else {
             crate::rules::WrapperLocals::new()
         };
-        let mut module_stream = crate::large_result::Stream::new(self.saw, (run_module_stream && n != 0).then_some(self.rules));
+        let mut module_stream = crate::large_result::Stream::new(self.saw, (run_module_stream && n != 0).then_some(self.rules), alloc);
         let read_symbols = self.rules.runs(Rule::UncheckedSymbolUnderscoreStrip);
         // A const argument before an impl body can itself contain another impl.
         let mut pending_impls = Vec::new();
@@ -1740,7 +1741,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         };
         let mutations = if (self.saw & SAW_MUT) != 0 && self.rules.runs(Rule::UnusedMut) {
             let mut refused = self.refused;
-            let mutations = crate::autofix::Mutations::new(&self.token_view(), &mut refused);
+            let mutations = crate::autofix::Mutations::new(&self.token_view(), &mut refused, alloc);
             self.refused = refused;
             Some(mutations)
         } else {
@@ -1792,6 +1793,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 if let Err(error) = wave1.token::<WAVE1, WAVE2>(
                     self.text, self.toks, self.match_pos, i, self.in_use, function_end,
                     self.frames.last().map_or(usize::MAX, |frame| crate::index(frame.open_tok)),
+                    alloc,
                 ) {
                     break Err(error);
                 }
@@ -1828,7 +1830,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             }
             while self.cands.len() > before {
                 if let Some(cand) = self.cands.pop() {
-                    if let Err(error) = deferred.try_push(cand) {
+                    if let Err(error) = deferred.try_push(cand, alloc) {
                         break 'walk Err(error.into());
                     }
                 }
@@ -1884,7 +1886,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     map_errors.observe_macro_scope(&view, i, close.unwrap_or(usize::MAX), alloc);
                 }
                 if map_errors.active() {
-                    map_errors.observe(&view, i, t);
+                    map_errors.observe(&view, i, t, alloc);
                 }
                 if let Some(error) = map_errors.refusal() {
                     break Err(error);
@@ -1907,14 +1909,14 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     if let Some(body) = end.filter(|&j| view.punct(j, b'{')) {
                         let mask = crate::rules::unchecked_slice_copy_cast::impl_copy_params(&view, i, body, alloc);
                         if mask != 0 {
-                            if let Err(error) = pending_impls.try_push((body, mask)) {
+                            if let Err(error) = pending_impls.try_push((body, mask), alloc) {
                                 break Err(error.into());
                             }
                         }
                     }
                 }
                 if run_module_stream {
-                    if let Err(error) = module_stream.token(self.rules, &view, self.cands, i, self.in_use) {
+                    if let Err(error) = module_stream.token(self.rules, &view, self.cands, i, self.in_use, alloc) {
                         break Err(error);
                     }
                 }
@@ -1929,7 +1931,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 }
                 if (map_call || run_edition) && i >= module_stream.quoted_until() {
                     if map_call {
-                        map_errors.check(&view, i, self.rules, self.test_at(t.start));
+                        map_errors.check(&view, i, self.rules, self.test_at(t.start), alloc);
                         if let Some(error) = map_errors.refusal() {
                             break Err(error);
                         }
@@ -2075,7 +2077,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 }
                 K::P(b'#') => {
                     if run_attr {
-                        self.attribute(i, t);
+                        self.attribute(i, t, alloc);
                     } else if !t.in_attr() && self.rules.runs(Rule::UnprovenUnsafe) {
                         self.unsafe_proven_attr(i);
                     }
@@ -2203,31 +2205,31 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             }
         }
         if let Some(index) = mutations {
-            index.free();
+            index.free(alloc);
         }
-        wrappers.free();
-        pending_impls.free();
-        mut_borrows.active.free();
-        mut_borrows.names.free();
-        handles.fields.free();
-        handles.owners.free();
+        wrappers.free(alloc);
+        pending_impls.free(alloc);
+        mut_borrows.active.free(alloc);
+        mut_borrows.names.free(alloc);
+        handles.fields.free(alloc);
+        handles.owners.free(alloc);
         if let Some(uses) = handles.index_uses {
-            uses.free();
+            uses.free(alloc);
         }
-        handles.locals.free();
-        mut_borrows.pending.free();
+        handles.locals.free(alloc);
+        mut_borrows.pending.free(alloc);
         if walk_result.is_ok() && self.refused.is_none() {
             self.finish_io_refs(io_refs, alloc);
             self.finish_imports(imports, alloc);
             self.finish_parallel_vecs(vec_runs, alloc);
         } else {
-            io_refs.free();
-            imports.free();
+            io_refs.free(alloc);
+            imports.free(alloc);
         }
-        linear_methods.finish();
+        linear_methods.finish(alloc);
         while self.cands.len() > before {
             if let Some(cand) = self.cands.pop() {
-                if let Err(blaze_own::Refused { why, .. }) = deferred.try_push(cand) {
+                if let Err(blaze_own::Refused { why, .. }) = deferred.try_push(cand, alloc) {
                     self.refused.get_or_insert(why);
                     break;
                 }
@@ -2237,11 +2239,11 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             let rank = DEFERRED_RANK[cand.template.rule().index()];
             (rank, cand.range.start, cand.range.end, cand.template.id())
         });
-        let append_result = self.cands.try_extend_from_slice(&deferred);
-        deferred.free();
-        let capture_result = map_errors.finish(self.cands);
-        store_bindings.free();
-        let stream_result = module_stream.finish(self.cands);
+        let append_result = self.cands.try_extend_from_slice(&deferred, alloc);
+        deferred.free(alloc);
+        let capture_result = map_errors.finish(self.cands, alloc);
+        store_bindings.free(alloc);
+        let stream_result = module_stream.finish(self.cands, alloc);
         walk_result?;
         if let Some(why) = self.refused {
             return Err(LintError::Refused(why));
@@ -2338,7 +2340,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         saved_digest_context: self.scope.has_digest_context,
                         saved_impl_copy_params: self.scope.impl_copy_params,
                         in_sig: true,
-                    }) {
+                    },
+                    alloc) {
                         self.refused.get_or_insert(why);
                     }
                     return;
@@ -2356,7 +2359,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 in_const = self.is_word(self.back(at, 1), "const");
                 self.sig = None;
                 if sig.item != u32::MAX {
-                    if let Err(blaze_own::Refused { why, .. }) = self.bodies.try_push(sig.item) {
+                    if let Err(blaze_own::Refused { why, .. }) = self.bodies.try_push(sig.item, alloc) {
                         self.refused.get_or_insert(why);
                         return;
                     }
@@ -2386,7 +2389,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             saved_digest_context: self.scope.has_digest_context,
             saved_impl_copy_params: self.scope.impl_copy_params,
             in_sig: false,
-        }) {
+        },
+        alloc) {
             self.refused.get_or_insert(why);
             return;
         }
@@ -2543,7 +2547,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             impl_copy_params: self.scope.impl_copy_params,
             context,
         };
-        if let Err(blaze_own::Refused { why, .. }) = self.children.try_push(scope) {
+        if let Err(blaze_own::Refused { why, .. }) = self.children.try_push(scope, alloc) {
             self.refused.get_or_insert(why);
         }
     }
@@ -3266,7 +3270,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             return;
         }
         { let alloc = self.alloc;
-            if let Err(blaze_own::Refused { why, .. }) = self.cands.try_push(cand) {
+            if let Err(blaze_own::Refused { why, .. }) = self.cands.try_push(cand, alloc) {
                 self.refused.get_or_insert(why);
             }
         }
@@ -3312,11 +3316,11 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         }
         if inner {
             let end = self.enclosing_brace_end().map_or(low_u32(self.text.len()), |at| self.toks[at].end);
-            self.push_region(Span::new(t.start, end), flavor);
+            self.push_region(Span::new(t.start, end), flavor, alloc);
             return;
         }
         let region_end = self.item_end(close + 1);
-        self.push_region(Span::new(t.start, region_end), flavor);
+        self.push_region(Span::new(t.start, region_end), flavor, alloc);
     }
 
     fn test_attribute(&self, head: usize, close: usize, inner: bool) -> Option<TestBits> {
@@ -3442,7 +3446,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     let Some(name) = self.word(self.tok(k)) else { continue };
                     if let Some(ty) = self.handle_type(k) {
                         if !index.fields.contains_key(name) {
-                            if let Err(blaze_own::Refused { why, .. }) = index.fields.try_insert(name, ty) {
+                            if let Err(blaze_own::Refused { why, .. }) = index.fields.try_insert(name, ty, alloc) {
                                 self.refused.get_or_insert(why);
                                 return None;
                             }
@@ -3459,7 +3463,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             let ty = self.handle_type(k).or_else(|| self.handle_value(k));
             if let Some(ty) = ty {
                 if !index.locals.get(name).is_some_and(|&(decl, _)| decl >= from) {
-                    if let Err(blaze_own::Refused { why, .. }) = index.locals.try_insert(name, (k, ty)) {
+                    if let Err(blaze_own::Refused { why, .. }) = index.locals.try_insert(name, (k, ty), alloc) {
                         self.refused.get_or_insert(why);
                         return None;
                     }
@@ -3603,7 +3607,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     recursive: false,
                     marked,
                     has_contract,
-                }) {
+                },
+                alloc) {
                     self.refused.get_or_insert(why);
                     return;
                 }
@@ -4188,7 +4193,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         let Some(first) = self.toks.iter().position(|t| t.k == K::P(b'<')) else { return Ok(()) };
         for (i, tok) in self.toks.iter().enumerate().skip(first) {
             match tok.k {
-                K::P(b'<') => self.delim_stack.try_push(low_u32(i))?,
+                K::P(b'<') => self.delim_stack.try_push(low_u32(i), alloc)?,
                 K::P(b'>') if !self.after_pipe(i + 1) && !self.arrow(i)
                     && !self.token_view().pair(i - 1, b'=', b'>') =>
                 {
@@ -4199,7 +4204,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         }
                     }
                 }
-                K::P(b'(' | b'[' | b'{') => self.delim_stack.try_push(NO_MATCH_POS)?,
+                K::P(b'(' | b'[' | b'{') => self.delim_stack.try_push(NO_MATCH_POS, alloc)?,
                 // A generic default uses a single '='. The first '=' of
                 // '==' or '=>' invalidates pending angles at this depth.
                 K::P(b'=') if !self.token_view().pair(i, b'=', b'=') && !self.token_view().pair(i, b'=', b'>') => {}
@@ -5984,7 +5989,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             Some(_) => return,
             None => owner,
         };
-        if let Err(blaze_own::Refused { why, .. }) = handles.owners.try_insert(key, agreed) {
+        if let Err(blaze_own::Refused { why, .. }) = handles.owners.try_insert(key, agreed, alloc) {
             self.refused.get_or_insert(why);
         }
     }
@@ -6117,7 +6122,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         if let Some(binding) = state.active.pop() {
                             let name = self.str_of(binding.name);
                             if let Some(previous) = binding.previous {
-                                let _shadow = state.names.try_insert(name, previous)?;
+                                let _shadow = state.names.try_insert(name, previous, alloc)?;
                             } else {
                                 // No shadowed binding to restore. Only absence matters.
                                 let _removed = state.names.remove(name);
@@ -6132,8 +6137,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 while state.pending.last().is_some_and(|b| b.depth == state.delimiter_depth) {
                     if let Some(mut binding) = state.pending.pop() {
                         binding.depth = state.brace_depth;
-                        binding.previous = state.names.try_insert(self.str_of(binding.name), state.active.len())?;
-                        state.active.try_push(binding)?;
+                        binding.previous = state.names.try_insert(self.str_of(binding.name), state.active.len(), alloc)?;
+                        state.active.try_push(binding, alloc)?;
                     }
                 }
             }
@@ -6155,7 +6160,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         rebound: false,
                         shadowed: !is_mut,
                         previous: None,
-                    })?;
+                    },
+                    alloc)?;
                 }
             }
             K::Ident if !state.active.is_empty() => {
@@ -6916,7 +6922,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 if a.word() == W_FOR {
                     if let (Some(idx), Some(xs)) = (self.tok(j + 1), self.tok(j + 6)) {
                         if let Some(&at) = nearest.get(&(self.str_of(xs), self.str_of(idx))) {
-                            if let Err(blaze_own::Refused { why, .. }) = uses.try_insert(j, at) {
+                            if let Err(blaze_own::Refused { why, .. }) = uses.try_insert(j, at, alloc) {
                                 self.refused.get_or_insert(why);
                                 break;
                             }
@@ -6927,14 +6933,14 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     && self.tok(j + 3).is_some_and(|t| t.k == K::P(b']'))
                 {
                     if let Some(b) = self.tok(j + 2).filter(|t| t.k == K::Ident) {
-                        if let Err(blaze_own::Refused { why, .. }) = nearest.try_insert((self.str_of(a), self.str_of(b)), j) {
+                        if let Err(blaze_own::Refused { why, .. }) = nearest.try_insert((self.str_of(a), self.str_of(b)), j, alloc) {
                             self.refused.get_or_insert(why);
                             break;
                         }
                     }
                 }
             }
-            nearest.free();
+            nearest.free(alloc);
             *index_uses = Some(uses);
         }
         if index_uses.as_ref().and_then(|uses| uses.get(&i)).is_some_and(|&at| at + 3 < rb_idx) {
@@ -7092,7 +7098,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             }
             let args_from = count(out.args.len())?;
             if let Some(arg) = c.arg {
-                out.args.try_push(arg)?;
+                out.args.try_push(arg, alloc)?;
             }
             let args = Run { from: args_from, to: count(out.args.len())? };
             let fixes_from = count(out.fixes.len())?;
@@ -7141,10 +7147,10 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             }
             if !matches!(c.plan, Plan::None) {
                 let edits = Run { from: edits_from, to: count(out.edits.len())? };
-                out.fixes.try_push(Fix { edits })?;
+                out.fixes.try_push(Fix { edits }, alloc)?;
             }
             let fixes = Run { from: fixes_from, to: count(out.fixes.len())? };
-            out.list.try_push(Finding { template: c.template, range: c.range, args, fixes })?;
+            out.list.try_push(Finding { template: c.template, range: c.range, args, fixes }, alloc)?;
         }
         Ok(())
     }

@@ -13,18 +13,18 @@ fn test_alloc() -> Alloc<'static> {
 }
 
 fn keys(start: u32, count: u32, salt: u32, alloc: Alloc<'_>) -> cap::Vec<Digest> {
-    let mut keys = cap::Vec::with_capacity(blaze_int::idx(count));
+    let mut keys = cap::Vec::with_capacity(blaze_int::idx(count), alloc);
     for i in start..start + count {
         let word = (u64::from(salt) << 32) | u64::from(i);
         let digest = ContentId::of("blaze rateless IBLT test digest", &word.to_le_bytes()).0;
-        keys.push(digest);
+        keys.push(digest, alloc);
     }
     keys
 }
 
 fn same_keys(got: &[Digest], want: &[Digest]) {
     { let alloc = test_alloc();
-        let mut sorted = cap::Vec::from_slice(want);
+        let mut sorted = cap::Vec::from_slice(want, alloc);
         sorted.sort_unstable();
         assert_eq!(got, sorted.as_slice());
     }
@@ -48,7 +48,7 @@ fn exchange(
             symbols.clear();
             bytes.clear();
             for _ in 0..n {
-                symbols.push(must_ok(sender.next_symbol(), "encode symbol"));
+                symbols.push(must_ok(sender.next_symbol(), "encode symbol"), alloc);
             }
             must_ok(encode_batch(&symbols, &mut bytes), "encode batch");
             let batch = must_ok(Batch::decode(&bytes, n), "decode batch");
@@ -72,10 +72,10 @@ fn iblt_exact_difference_and_symbol_overhead() {
             let overlap = 1000;
             let local_only = delta / 2;
             let remote_only = delta - local_only;
-            let mut local = keys(0, overlap + local_only, 0);
-            let mut remote = keys(0, overlap, 0);
-            let remote_tail = keys(overlap + local_only, remote_only, 0);
-            remote.extend_from_slice(&remote_tail);
+            let mut local = keys(0, overlap + local_only, 0, alloc);
+            let mut remote = keys(0, overlap, 0, alloc);
+            let remote_tail = keys(overlap + local_only, remote_only, 0, alloc);
+            remote.extend_from_slice(&remote_tail, alloc);
             local.reverse();
             let result = exchange(&local, &remote, blaze_int::idx(delta), || 1);
             same_keys(&result.local_only, &local[..blaze_int::idx(local_only)]);
@@ -97,8 +97,8 @@ fn iblt_exact_difference_and_symbol_overhead() {
 #[test]
 fn iblt_disjoint_and_both_one_sided_differences() {
     { let alloc = test_alloc();
-        let local = keys(0, 64, 1);
-        let remote = keys(64, 64, 1);
+        let local = keys(0, 64, 1, alloc);
+        let remote = keys(64, 64, 1, alloc);
         for (a, b) in [(local.as_slice(), remote.as_slice()), (&[], remote.as_slice()), (local.as_slice(), &[])] {
             let diff = exchange(a, b, a.len() + b.len(), || 9);
             same_keys(&diff.local_only, a);
@@ -130,24 +130,24 @@ fn iblt_set_difference_ignores_input_order_and_duplicates() {
         for local_mask in 0u32..16 {
             for remote_mask in 0u32..16 {
                 // Each local key is deliberately inserted twice.
-                let mut local = cap::Vec::with_capacity(2 * universe.len());
-                let mut remote = cap::Vec::with_capacity(universe.len());
-                let mut local_only = cap::Vec::with_capacity(universe.len());
-                let mut remote_only = cap::Vec::with_capacity(universe.len());
+                let mut local = cap::Vec::with_capacity(2 * universe.len(), alloc);
+                let mut remote = cap::Vec::with_capacity(universe.len(), alloc);
+                let mut local_only = cap::Vec::with_capacity(universe.len(), alloc);
+                let mut remote_only = cap::Vec::with_capacity(universe.len(), alloc);
                 for (index, key) in universe.iter().copied().enumerate() {
                     let bit = 1 << index;
                     let in_local = local_mask & bit != 0;
                     let in_remote = remote_mask & bit != 0;
                     if in_local {
-                        local.push(key);
-                        local.push(key);
+                        local.push(key, alloc);
+                        local.push(key, alloc);
                     }
                     if in_remote {
-                        remote.push(key);
+                        remote.push(key, alloc);
                     }
                     match (in_local, in_remote) {
-                        (true, false) => local_only.push(key),
-                        (false, true) => remote_only.push(key),
+                        (true, false) => local_only.push(key, alloc),
+                        (false, true) => remote_only.push(key, alloc),
                         (true, true) | (false, false) => {}
                     }
                 }
@@ -164,7 +164,7 @@ fn iblt_set_difference_ignores_input_order_and_duplicates() {
 #[test]
 fn iblt_corrupt_symbol_and_truncated_stream_are_refused() {
     { let alloc = test_alloc();
-        let remote = keys(0, 1, 2);
+        let remote = keys(0, 1, 2, alloc);
         let mut sender = must_ok(Encoder::new(&remote, test_alloc()), "create encoder");
         let first = must_ok(sender.next_symbol(), "encode first symbol");
         for flip in 0..3 {
@@ -189,7 +189,7 @@ fn iblt_corrupt_symbol_and_truncated_stream_are_refused() {
         assert_eq!(receiver.push(CodedSymbol { hash_sum: 1, ..CodedSymbol::default() }), Err(Error::Corrupt));
         assert_eq!(must_err(receiver.finish(), "reject invalid stream"), Error::Corrupt);
 
-        let many = keys(1, 10, 2);
+        let many = keys(1, 10, 2, alloc);
         let mut sender = must_ok(Encoder::new(&many, test_alloc()), "create encoder");
         let first = must_ok(sender.next_symbol(), "encode first symbol");
         let mut receiver = must_ok(Reconciler::new(&[], test_alloc()), "create reconciler");
@@ -240,10 +240,10 @@ fn iblt_simulated_overlap_chunking_and_faults() {
         let deleted = tape.int_in(0..=64u32, "local-only digests");
         let added = tape.int_in(0..=64u32, "remote-only digests");
         { let alloc = test_alloc();
-            let local = keys(0, overlap + deleted, salt);
-            let mut remote = keys(0, overlap, salt);
-            let remote_tail = keys(overlap + deleted, added, salt);
-            remote.extend_from_slice(&remote_tail);
+            let local = keys(0, overlap + deleted, salt, alloc);
+            let mut remote = keys(0, overlap, salt, alloc);
+            let remote_tail = keys(overlap + deleted, added, salt, alloc);
+            remote.extend_from_slice(&remote_tail, alloc);
             let diff = exchange(&local, &remote, blaze_int::idx(added + deleted), || tape.int_in(1..=16usize, "stream batch size"));
             same_keys(&diff.local_only, &local[blaze_int::idx(overlap)..]);
             same_keys(&diff.remote_only, &remote_tail);

@@ -72,7 +72,7 @@ impl SynthDeps {
                 SynthKind::Enum => arena.get_synthesized_enum(SynthesizedEnumKey(dep.key.0)).map(|e| e.ty),
             };
             let Some(ty) = ty else { return Ok(false) };
-            if body_digest::compute(host, arena, body_digest::Root::ResultSchema(ty))? != Some(dep.schema_digest) {
+            if body_digest::compute(host, arena, body_digest::Root::ResultSchema(ty), alloc)? != Some(dep.schema_digest) {
                 return Ok(false);
             }
         }
@@ -333,7 +333,7 @@ mod body_digest {
         let mut types = LinearGuard::new(BTreeSet::new(), move |s: BTreeSet<ComptimeType>| s.drop_with(alloc));
         let hash = match &root {
             Root::Body(function, ..) => {
-                let _first = seen.try_insert(*function).map_err(|_| Error::Alloc)?;
+                let _first = seen.try_insert(*function, alloc).map_err(|_| Error::Alloc)?;
                 let mut hash = Hasher::new("blaze-air transitive comptime type body and schemas 2");
                 hash.update(&function.0);
                 hash
@@ -394,7 +394,7 @@ mod body_digest {
                     self.hash.update(&[0]);
                 }
             }
-            self.expr(body, 0)
+            self.expr(body, 0, alloc)
         }
 
         // Handles are local to this walk. Encode only canonical keys and declaration-order
@@ -406,7 +406,7 @@ mod body_digest {
             self.charge(1)?;
             let arena = self.arena;
             let key = arena.key_of(ty).ok_or(Stop::Incomplete)?;
-            let first = self.types.try_insert(ty).map_err(|_| Stop::Alloc)?;
+            let first = self.types.try_insert(ty, alloc).map_err(|_| Stop::Alloc)?;
             self.hash.update(&key.0).update(&[u8::from(first)]);
             if !first {
                 return Ok(());
@@ -535,7 +535,7 @@ mod body_digest {
                 Expr::Transform { kind, inner } => {
                     self.hash.update(&[3]);
                     self.transform(kind)?;
-                    self.expr(*inner, next)?;
+                    self.expr(*inner, next, alloc)?;
                 }
                 Expr::BuildStruct { repr, fields } => {
                     self.hash.update(&[4]);
@@ -544,7 +544,7 @@ mod body_digest {
                     for &(name, field, vis) in fields {
                         self.text(name);
                         self.text(vis.as_str());
-                        self.expr(field, next)?;
+                        self.expr(field, next, alloc)?;
                     }
                 }
                 Expr::BuildEnum { repr, variants } => {
@@ -559,7 +559,7 @@ mod body_digest {
                         }
                         self.number(payload.len());
                         for &field in payload {
-                            self.expr(field, next)?;
+                            self.expr(field, next, alloc)?;
                         }
                     }
                 }
@@ -567,25 +567,25 @@ mod body_digest {
                     self.hash.update(&[6]).update(&function.0);
                     self.number(args.len());
                     for &arg in args {
-                        self.expr(arg, next)?;
+                        self.expr(arg, next, alloc)?;
                     }
-                    let first = self.seen.try_insert(function).map_err(|_| Stop::Alloc)?;
+                    let first = self.seen.try_insert(function, alloc).map_err(|_| Stop::Alloc)?;
                     self.hash.update(&[u8::from(first)]);
                     if first {
                         let host = self.host;
                         let body = host.comptime_type_expr(function).ok_or(Stop::Incomplete)?;
-                        self.expr(body, next)?;
+                        self.expr(body, next, alloc)?;
                     }
                 }
                 Expr::If { cond, then_branch, else_branch } => {
                     self.hash.update(&[7]);
-                    self.expr(*cond, next)?;
-                    self.expr(*then_branch, next)?;
-                    self.expr(*else_branch, next)?;
+                    self.expr(*cond, next, alloc)?;
+                    self.expr(*then_branch, next, alloc)?;
+                    self.expr(*else_branch, next, alloc)?;
                 }
-                Expr::Eq(a, b) => self.binary(8, a, b, next)?,
-                Expr::Add(a, b) => self.binary(9, a, b, next)?,
-                Expr::Sub(a, b) => self.binary(10, a, b, next)?,
+                Expr::Eq(a, b) => self.binary(8, a, b, next, alloc)?,
+                Expr::Add(a, b) => self.binary(9, a, b, next, alloc)?,
+                Expr::Sub(a, b) => self.binary(10, a, b, next, alloc)?,
             }
             Ok(())
         }
@@ -593,8 +593,8 @@ mod body_digest {
         fn binary(&mut self, tag: u8, a: &Expr<'_>, b: &Expr<'_>, depth: usize, alloc: Alloc<'_>) -> Result<(), Stop>
 {
             self.hash.update(&[tag]);
-            self.expr(*a, depth)?;
-            self.expr(*b, depth)
+            self.expr(*a, depth, alloc)?;
+            self.expr(*b, depth, alloc)
         }
     }
 }
@@ -616,7 +616,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
         use body_digest::Root;
         if let Some(deps) = &mut self.synth_deps {
             if let Some(key) = self.arena.key_of(ty)
-                && let Some(schema_digest) = body_digest::compute(self.host, self.arena, Root::ResultSchema(ty))?
+                && let Some(schema_digest) = body_digest::compute(self.host, self.arena, Root::ResultSchema(ty), alloc)?
                 && deps.insert(SynthDep { kind, key, schema_digest }).is_some()
             {
                 return Ok(());
@@ -645,7 +645,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
         let host: &'h H = self.host;
         let body = host.comptime_type_expr(function).ok_or(Error::UnknownFunction(function))?;
         use body_digest::Root;
-        let digest = body_digest::compute(host, self.arena, Root::Body(function, body, args))?;
+        let digest = body_digest::compute(host, self.arena, Root::Body(function, body, args), alloc)?;
         if let Some(cached) = self.completed.get(&key).copied()
             .or_else(|| self.host.lookup_comptime_type_record(key))
             .filter(|entry| {
@@ -653,9 +653,9 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                     && self.arena.key_of(entry.ty) == Some(entry.result_key)
                     && entry.fuel_cost > 0 && entry.depth_cost > 0
             })
-            && body_digest::compute(host, self.arena, Root::ResultSchema(cached.ty))?
+            && body_digest::compute(host, self.arena, Root::ResultSchema(cached.ty), alloc)?
                 == Some(cached.result_schema_digest)
-            && cached.synth_deps.matches(host, self.arena)?
+            && cached.synth_deps.matches(host, self.arena, alloc)?
         {
             let remaining_depth = self.limits.max_depth.saturating_sub(depth);
             match (cached.fuel_cost <= self.limits.fuel, cached.depth_cost <= remaining_depth) {
@@ -671,7 +671,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                 (false, false) => {}
             }
         }
-        self.active.try_push(key).map_err(|_| Error::Alloc)?;
+        self.active.try_push(key, alloc).map_err(|_| Error::Alloc)?;
         let initial_fuel = self.limits.fuel;
         // Measure this subtree independently of earlier, possibly deeper siblings.
         let parent_peak = core::mem::replace(&mut self.peak_depth, depth);
@@ -685,13 +685,13 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
         let value = result?;
         if let (Value::Type(ty), Some(body_digest), Some(synth_deps)) = (value, digest, child_deps) {
             if let Some(result_key) = self.arena.key_of(ty)
-                && let Some(result_schema_digest) = body_digest::compute(host, self.arena, Root::ResultSchema(ty))?
+                && let Some(result_schema_digest) = body_digest::compute(host, self.arena, Root::ResultSchema(ty), alloc)?
             {
                 let entry = CachedComptimeType {
                     invocation: key, ty, result_key, result_schema_digest, synth_deps, body_digest,
                     fuel_cost: initial_fuel - self.limits.fuel, depth_cost,
                 };
-                let _previous = self.completed.try_insert(key, entry).map_err(|_| Error::Alloc)?;
+                let _previous = self.completed.try_insert(key, entry, alloc).map_err(|_| Error::Alloc)?;
             }
         }
         Ok((value, body.arg_index()))
@@ -751,9 +751,9 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                 let mut values = LinearGuard::new(Vec::new(), move |v: Vec<Value<'h>>| v.drop_with(alloc));
                 for &input in inputs {
                     let value = self.expr(instance, args, input, next, alloc)?;
-                    values.try_push(value).map_err(|_| Error::Alloc)?;
+                    values.try_push(value, alloc).map_err(|_| Error::Alloc)?;
                 }
-                let (value, _) = self.call(function, values.as_slice(), next)?;
+                let (value, _) = self.call(function, values.as_slice(), next, alloc)?;
                 Ok(value)
             }
             Expr::BuildStruct { repr, fields } => {
@@ -765,7 +765,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                 let mut rows = LinearGuard::new(Vec::new(), move |v: Vec<FieldDesc<'h>>| v.drop_with(alloc));
                 for &(name, field, vis) in fields {
                     let ty = self.expr(instance, args, field, next, alloc)?.ty(field.arg_index())?;
-                    rows.try_push(FieldDesc::new(name, ty, vis)).map_err(|_| Error::Alloc)?;
+                    rows.try_push(FieldDesc::new(name, ty, vis), alloc).map_err(|_| Error::Alloc)?;
                 }
                 let desc = StructDesc::with_repr(rows.as_slice(), repr);
                 let ty = self.arena.struct_from(instance, &[], desc, alloc)?;
@@ -792,7 +792,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                     if tag > repr.max_discriminant() {
                         return Err(invalid);
                     }
-                    rows.try_push(EnumVariantDesc::unit(name, tag)).map_err(|_| Error::Alloc)?;
+                    rows.try_push(EnumVariantDesc::unit(name, tag), alloc).map_err(|_| Error::Alloc)?;
                     implicit = i128::from(tag) + 1;
                 }
                 let desc = EnumDesc::with_repr("ComptimeEnum", repr, rows.as_slice());
@@ -851,7 +851,8 @@ pub fn eval_comptime_type_fn<'a>(
         Value::Bool(b) => Ok(Value::Bool(b)),
         Value::Str(text) => args.iter().copied().find(|arg| *arg == Value::Str(text))
             .ok_or(Error::TypeMismatch { expected: "caller-backed string", arg_index: None }),
-    })
+    },
+    alloc)
 }
 
 /// In type position no scalar can escape, even a string equal to a caller argument.
@@ -860,7 +861,7 @@ pub fn eval_comptime_type_only(
     args: &[ComptimeArgVal<'_>], limits: ComptimeEvalLimits,
     alloc: Alloc<'_>,
 ) -> Result<ComptimeType, ComptimeEvalError> {
-    evaluate(host, arena, function, args, limits, |value, index| value.ty(index))
+    evaluate(host, arena, function, args, limits, |value, index| value.ty(index), alloc)
 }
 
 // Finish under the body borrow. The output cannot borrow a host literal.
@@ -879,7 +880,7 @@ fn evaluate<R>(
         host: &*host, arena, active: &mut active, completed: &mut completed, limits, peak_depth: 0,
         synth_deps: Some(SynthDeps::default()),
     };
-    let (value, index) = eval.call(function, args, 0)?;
+    let (value, index) = eval.call(function, args, 0, alloc)?;
     let result = finish(value, index)?;
     for (&key, &entry) in completed.iter() {
         host.record_comptime_type(key, entry);
@@ -1024,7 +1025,7 @@ mod tests {
             let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
             let inner_key = TypeKey::of_named("app::Inner");
             let outer_key = TypeKey::of_named("app::Outer");
-            let inner = arena.named(inner_key, "Inner")?;
+            let inner = arena.named(inner_key, "Inner", alloc)?;
             let outer = arena.register_source_struct(
                 "Outer", outer_key, StructRepr::C, &[FieldDesc::pub_field("child", inner)],
                 alloc,

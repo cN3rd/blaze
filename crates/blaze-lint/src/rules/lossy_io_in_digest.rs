@@ -77,7 +77,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
         return;
     }
     { let alloc = sink.alloc;
-        scan(v, sink, body, end);
+        scan(v, sink, body, end, alloc);
     }
 }
 
@@ -110,15 +110,15 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
             // A binding becomes visible only after its initializer. Roll back shadows
             // on block exit, so every lookup costs one probe instead of a prefix walk.
             if v.punct(at, b'{') {
-                let Some(()) = sink.record(blocks.try_push(at)) else { break };
+                let Some(()) = sink.record(blocks.try_push(at, alloc)) else { break };
             }
             if pending.last().is_some_and(|&(start, _, _)| start == at) {
                 if let Some((_, name, update)) = pending.pop() {
                     match update {
                         Update::Bind(source) => {
-                            let Some(previous) = sink.record(locals.try_insert(name, source)) else { break };
+                            let Some(previous) = sink.record(locals.try_insert(name, source, alloc)) else { break };
                             let block = blocks.last().copied().unwrap_or(body);
-                            let Some(()) = sink.record(undo.try_push((block, name, previous))) else { break };
+                            let Some(()) = sink.record(undo.try_push((block, name, previous), alloc)) else { break };
                         }
                         Update::Assign(source) => {
                             // Assignment changes the visible binding, even if it
@@ -135,7 +135,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
                     while undo.last().is_some_and(|&(scope, _, _)| scope == block) {
                         let Some((_, name, previous)) = undo.pop() else { break };
                         if let Some(source) = previous {
-                            let Some(_shadow) = sink.record(locals.try_insert(name, source)) else { break 'scan };
+                            let Some(_shadow) = sink.record(locals.try_insert(name, source, alloc)) else { break 'scan };
                         } else {
                             locals.remove(name);
                         }
@@ -148,13 +148,13 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
                     if let Some(eq) = skip_let_type_to_eq(v, id + 1) {
                         if let Some(semi) = find_stmt_semi(v, eq + 1, end) {
                             let source = receiver(v, &locals, eq + 1, semi, true);
-                            let Some(()) = sink.record(pending.try_push((semi, name, Update::Bind(source)))) else { break };
+                            let Some(()) = sink.record(pending.try_push((semi, name, Update::Bind(source)), alloc)) else { break };
                         }
                     }
                 }
             } else if v.is_ident(at, "for") && v.is_ident(at + 2, "in") {
                 if let (Some(name), Some(open)) = (v.path_ident(at + 1), find_loop_body_open(v, at + 3)) {
-                    let Some(()) = sink.record(pending.try_push((open, name, Update::Bind(Source::Other)))) else { break };
+                    let Some(()) = sink.record(pending.try_push((open, name, Update::Bind(Source::Other)), alloc)) else { break };
                 }
             } else if v.punct(at + 1, b'=') && !v.pair(at + 1, b'=', b'=') && !v.pair(at + 1, b'=', b'>')
                 && matches!(v.str_at(at - 1), "{" | "}" | ";")
@@ -166,7 +166,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
                         let close = blocks.last().and_then(|&open| v.closing(open)).unwrap_or(end);
                         let stop = find_stmt_semi(v, at + 2, close).unwrap_or(close);
                         let source = receiver(v, &locals, at + 2, stop, true);
-                        let Some(()) = sink.record(pending.try_push((stop, name, Update::Assign(source)))) else { break };
+                        let Some(()) = sink.record(pending.try_push((stop, name, Update::Assign(source)), alloc)) else { break };
                     }
                 }
             }
@@ -210,10 +210,10 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
         }
         at += 1;
     }
-    blocks.free();
-    undo.free();
-    pending.free();
-    locals.free();
+    blocks.free(alloc);
+    undo.free(alloc);
+    pending.free(alloc);
+    locals.free(alloc);
 }
 
 fn report(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, from: usize, to: usize, kind: u8) {

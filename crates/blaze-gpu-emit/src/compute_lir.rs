@@ -1479,7 +1479,7 @@ fn emit_looplet_iter<A: Allocator + Copy>(
             node_count: ctx.node_count,
         },
     );
-    stack.push(EmitWork::Visit { id: root, dst_ptr: root_dst, depth: 0 });
+    stack.push(EmitWork::Visit { id: root, dst_ptr: root_dst, depth: 0 }, alloc);
 
     while let Some(step) = stack.pop() {
         match step {
@@ -1610,15 +1610,16 @@ fn emit_looplet_iter<A: Allocator + Copy>(
                             last_coord: node.hi - 1,
                             tail_bits,
                             dst_ptr,
-                        });
+                        },
+                        alloc);
                         if node.hi > node.lo.saturating_add(1) {
-                            stack.push(EmitWork::Visit { id: body, dst_ptr, depth: depth + 1 });
+                            stack.push(EmitWork::Visit { id: body, dst_ptr, depth: depth + 1 }, alloc);
                         }
                     }
 
                     LoopletKind::Sequence { first, second, .. } => {
-                        stack.push(EmitWork::Visit { id: second, dst_ptr, depth: depth + 1 });
-                        stack.push(EmitWork::Visit { id: first, dst_ptr, depth: depth + 1 });
+                        stack.push(EmitWork::Visit { id: second, dst_ptr, depth: depth + 1 }, alloc);
+                        stack.push(EmitWork::Visit { id: first, dst_ptr, depth: depth + 1 }, alloc);
                     }
 
                     LoopletKind::Switch { cond_slot, threshold, then_branch, else_branch } => {
@@ -1635,10 +1636,10 @@ fn emit_looplet_iter<A: Allocator + Copy>(
                         b.br(Flags::NONE, pred, (then_blk, &[]), (else_blk, &[]));
                         b.begin(then_blk);
 
-                        stack.push(EmitWork::FinishSwitch { merge_blk });
-                        stack.push(EmitWork::Visit { id: else_branch, dst_ptr, depth: depth + 1 });
-                        stack.push(EmitWork::SwitchToElse { else_blk, merge_blk });
-                        stack.push(EmitWork::Visit { id: then_branch, dst_ptr, depth: depth + 1 });
+                        stack.push(EmitWork::FinishSwitch { merge_blk }, alloc);
+                        stack.push(EmitWork::Visit { id: else_branch, dst_ptr, depth: depth + 1 }, alloc);
+                        stack.push(EmitWork::SwitchToElse { else_blk, merge_blk }, alloc);
+                        stack.push(EmitWork::Visit { id: then_branch, dst_ptr, depth: depth + 1 }, alloc);
                     }
 
                     LoopletKind::Stepper { idx_slot, val_slot, pos, nnz, .. } => {
@@ -1699,15 +1700,17 @@ fn emit_looplet_iter<A: Allocator + Copy>(
                             lhs_tmp,
                             rhs_tmp,
                             dst_ptr,
-                        });
+                        },
+                        alloc);
                         if let Some(r) = rhs {
                             stack.push(EmitWork::Visit {
                                 id: r,
                                 dst_ptr: rhs_tmp,
                                 depth: depth + 1,
-                            });
+                            },
+                            alloc);
                         }
-                        stack.push(EmitWork::Visit { id: lhs, dst_ptr: lhs_tmp, depth: depth + 1 });
+                        stack.push(EmitWork::Visit { id: lhs, dst_ptr: lhs_tmp, depth: depth + 1 }, alloc);
                     }
                 }
             }

@@ -570,8 +570,8 @@ impl Bpg2Profile {
         {
             // Packed rows can fit the input slice while their aligned tables
             // exceed isize::MAX or the allocation budget.
-            profile.branches.try_reserve_exact(branches).map_err(Bpg2Error::Allocation)?;
-            profile.values.try_reserve_exact(values).map_err(Bpg2Error::Allocation)?;
+            profile.branches.try_reserve_exact(branches, alloc).map_err(Bpg2Error::Allocation)?;
+            profile.values.try_reserve_exact(values, alloc).map_err(Bpg2Error::Allocation)?;
         }
         Ok(profile)
     }
@@ -590,8 +590,8 @@ impl Bpg2Profile {
             return Self::empty();
         };
         {
-            profile.branches.extend_from_slice(raw_branches);
-            profile.values.extend_from_slice(raw_values);
+            profile.branches.extend_from_slice(raw_branches, alloc);
+            profile.values.extend_from_slice(raw_values, alloc);
         }
         profile.coalesce();
         LinearGuard::dismiss(profile)
@@ -681,10 +681,11 @@ impl Bpg2Profile {
                         taken,
                         not_taken,
                         mispredicts,
-                    });
+                    },
+                    alloc);
                 }
             }
-            merged.branches.extend_from_slice(fresh.branches.as_slice());
+            merged.branches.extend_from_slice(fresh.branches.as_slice(), alloc);
 
             for e in self.values.iter() {
                 let hits: u64 = decay(e.hits);
@@ -696,10 +697,11 @@ impl Bpg2Profile {
                         hot_value: e.hot_value,
                         hits,
                         total,
-                    });
+                    },
+                    alloc);
                 }
             }
-            merged.values.extend_from_slice(fresh.values.as_slice());
+            merged.values.extend_from_slice(fresh.values.as_slice(), alloc);
         }
         merged.coalesce();
         LinearGuard::dismiss(merged)
@@ -806,7 +808,8 @@ impl Bpg2Profile {
                     taken,
                     not_taken,
                     mispredicts,
-                });
+                },
+                alloc);
             }
 
             for row in 0..n_val {
@@ -827,7 +830,8 @@ impl Bpg2Profile {
                     hot_value,
                     hits,
                     total,
-                });
+                },
+                alloc);
             }
         }
         Ok(LinearGuard::dismiss(profile))
@@ -975,8 +979,8 @@ mod tests {
         // Bypass new_in's sort and coalescing to exercise key checks after digest validation.
         let mut raw = Bpg2Profile::guarded(2, 2, alloc).map_err(|_| "profile allocation failed")?;
         {
-            raw.branches.extend_from_slice(&[branch, branch]);
-            raw.values.extend_from_slice(&[value, ValueProfileEntry { hot_value: 1, ..value }]);
+            raw.branches.extend_from_slice(&[branch, branch], alloc);
+            raw.values.extend_from_slice(&[value, ValueProfileEntry { hot_value: 1, ..value }], alloc);
         }
         let bytes = raw.encode_bytes(alloc);
         assert_eq!(decode_error(&bytes, alloc)?, Bpg2Error::NonCanonicalBranch(1));

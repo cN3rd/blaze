@@ -47,9 +47,9 @@ type Entries = Vec<(Vec<u8>, Vec<u8>)>;
 fn move_suffix<T>(from: &mut Vec<T>, at: usize, to: &mut Vec<T>, alloc: Alloc<'_>) -> Result<(), DbError> {
     let len = from.len().checked_sub(at).ok_or(DbError::IntegerOverflow)?;
     let start = to.len();
-    to.try_reserve_exact(len)?;
+    to.try_reserve_exact(len, alloc)?;
     while from.len() > at {
-        to.push(from.pop().ok_or(DbError::IntegerOverflow)?);
+        to.push(from.pop().ok_or(DbError::IntegerOverflow)?, alloc);
     }
     to.as_mut_slice().get_mut(start..).ok_or(DbError::IntegerOverflow)?.reverse();
     Ok(())
@@ -192,10 +192,10 @@ const _: () = assert!(core::mem::size_of::<DeleteStep>() == 32);
 impl<'a> LeafNode<'a> {
     fn insert(&mut self, pos: usize, key: &[u8], value: &[u8]) -> Result<(), DbError> {
         { let alloc = self.alloc;
-            self.entries.try_reserve(1)?;
-            let key = LinearGuard::new(Vec::try_from_slice(key)?, |k: Vec<u8>| k.drop_with(self.alloc));
-            let value = Vec::try_from_slice(value)?;
-            self.entries.insert_shift(pos, (LinearGuard::dismiss(key), value));
+            self.entries.try_reserve(1, alloc)?;
+            let key = LinearGuard::new(Vec::try_from_slice(key, alloc)?, |k: Vec<u8>| k.drop_with(self.alloc));
+            let value = Vec::try_from_slice(value, alloc)?;
+            self.entries.insert_shift(pos, (LinearGuard::dismiss(key), value), alloc);
         }
         Ok(())
     }
@@ -218,8 +218,8 @@ impl<'a> LeafNode<'a> {
 impl<'a> InternalNode<'a> {
     fn new(count: usize, alloc: Alloc<'a>) -> Result<Self, DbError> {
         let mut node = Self { alloc, keys: Vec::new(), children: Vec::new() };
-        node.keys.try_reserve_exact(count)?;
-        node.children.try_reserve_exact(count + 1)?;
+        node.keys.try_reserve_exact(count, alloc)?;
+        node.children.try_reserve_exact(count + 1, alloc)?;
         Ok(node)
     }
 
@@ -234,13 +234,13 @@ impl<'a> InternalNode<'a> {
     ) -> Result<(), DbError> {
         let sep_key = LinearGuard::new(sep_key, |k: Vec<u8>| k.drop_with(alloc));
         let added = if middle.is_some() { 2 } else { 1 };
-        self.keys.try_reserve(added)?;
-        self.children.try_reserve(added)?;
-        self.keys.insert_shift(index, LinearGuard::dismiss(sep_key));
-        self.children.insert_shift(index + 1, right);
+        self.keys.try_reserve(added, alloc)?;
+        self.children.try_reserve(added, alloc)?;
+        self.keys.insert_shift(index, LinearGuard::dismiss(sep_key), alloc);
+        self.children.insert_shift(index + 1, right, alloc);
         if let Some(mid) = middle {
-            self.keys.insert_shift(index, Vec::try_from_slice(key)?);
-            self.children.insert_shift(index + 1, mid);
+            self.keys.insert_shift(index, Vec::try_from_slice(key, alloc)?, alloc);
+            self.children.insert_shift(index + 1, mid, alloc);
         }
         Ok(())
     }
@@ -367,8 +367,8 @@ fn insert_active<D: BlockDriver, A: Allocator + Copy>(
             if walk.leaf_depth.get().map(usize::from) == Some(MAX_HEIGHT) {
                 return Err(DbError::CorruptPage { page: root_pba.pba, reason: "excessive B+Tree depth" });
             }
-            let mut root = InternalNode::new(if middle.is_some() { 2 } else { 1 })?;
-            root.children.push(left_pba);
+            let mut root = InternalNode::new(if middle.is_some() { 2 } else { 1 }, alloc)?;
+            root.children.push(left_pba, alloc);
             root.insert_split(0, key, middle, LinearGuard::dismiss(sep_key), right_pba, alloc)?;
             let new_root = write_internal_node(pager, &root)?;
             Ok(InsertOutcome { root_pba: new_root, replaced })
@@ -393,7 +393,7 @@ fn insert_recursive<D: BlockDriver, A: Allocator + Copy>(
             {
                 Ok(pos) => {
                     if let Some((_, existing_val)) = leaf.entries.get_mut(pos) {
-                        replace_linear(existing_val, Vec::try_from_slice(value)?).drop_with(alloc);
+                        replace_linear(existing_val, Vec::try_from_slice(value, alloc)?).drop_with(alloc);
                     }
                     (pos, true)
                 }
@@ -466,7 +466,7 @@ fn insert_recursive<D: BlockDriver, A: Allocator + Copy>(
                     // Split internal node: promote middle separator key up to parent.
                     let mid = internal.split_index();
                     let right_len = internal.keys.len().checked_sub(mid + 1).ok_or(DbError::IntegerOverflow)?;
-                    let mut right_internal = InternalNode::new(right_len)?;
+                    let mut right_internal = InternalNode::new(right_len, alloc)?;
                     move_suffix(&mut internal.keys, mid + 1, &mut right_internal.keys, alloc)?;
                     move_suffix(&mut internal.children, mid + 1, &mut right_internal.children, alloc)?;
                     let promoted_key = internal.keys.pop().ok_or(DbError::CorruptPage {
@@ -677,10 +677,10 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                 if left_bytes + 4 + rk.len() + rv.len() > NODE_BODY_LEN || new_sep.len() > available {
                     return Ok(());
                 }
-                left.entries.try_reserve(1)?;
-                replace_linear(sep, Vec::try_from_slice(new_sep.as_slice())?).drop_with(alloc);
+                left.entries.try_reserve(1, alloc)?;
+                replace_linear(sep, Vec::try_from_slice(new_sep.as_slice(), alloc)?).drop_with(alloc);
                 let borrowed = right.entries.remove_shift(0);
-                left.entries.push(borrowed);
+                left.entries.push(borrowed, alloc);
             } else if right_bytes < UNDERFLOW_BYTES && left.entries.len() > 1 {
                 let Some((lk, lv)) = left.entries.last() else {
                     return Ok(());
@@ -688,13 +688,13 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                 if right_bytes + 4 + lk.len() + lv.len() > NODE_BODY_LEN || lk.len() > available {
                     return Ok(());
                 }
-                right.entries.try_reserve(1)?;
-                replace_linear(sep, Vec::try_from_slice(lk.as_slice())?).drop_with(alloc);
+                right.entries.try_reserve(1, alloc)?;
+                replace_linear(sep, Vec::try_from_slice(lk.as_slice(), alloc)?).drop_with(alloc);
                 let borrowed = left.entries.pop().ok_or(DbError::CorruptPage {
                     page: left_pba.pba,
                     reason: "missing left sibling entry",
                 })?;
-                right.entries.insert_shift(0, borrowed);
+                right.entries.insert_shift(0, borrowed, alloc);
             } else {
                 return Ok(());
             }
@@ -719,8 +719,8 @@ fn rebalance_child<D: BlockDriver, A: Allocator + Copy>(
                 .saturating_add(right.encoded_body_len().saturating_sub(PageRef::LEN))
                 .saturating_add(sep_cost);
             if combined <= NODE_BODY_LEN {
-                left.keys.try_reserve(right.keys.len() + 1)?;
-                left.keys.push(internal.keys.remove_shift(left_idx));
+                left.keys.try_reserve(right.keys.len() + 1, alloc)?;
+                left.keys.push(internal.keys.remove_shift(left_idx), alloc);
                 move_suffix(&mut right.keys, 0, &mut left.keys, alloc)?;
                 move_suffix(&mut right.children, 0, &mut left.children, alloc)?;
                 pager.retire_page(left_pba.pba)?;
@@ -841,8 +841,8 @@ fn scan_range_recursive<D: BlockDriver, A: Allocator + Copy>(
                     break;
                 }
                 // Move decoded buffers into the guarded scan only after reserving.
-                out.try_reserve(1)?;
-                out.push(replace_linear(entry, (Vec::new(), Vec::new())));
+                out.try_reserve(1, alloc)?;
+                out.push(replace_linear(entry, (Vec::new(), Vec::new())), alloc);
             }
             Ok(())
         }
@@ -903,7 +903,7 @@ fn collect_pages_recursive<D: BlockDriver, A: Allocator + Copy>(
     mut path: Path<'_>,
     alloc: Alloc<'_>,
 ) -> Result<(), DbError> {
-    out.try_push(node_pba.pba)?;
+    out.try_push(node_pba.pba, alloc)?;
     if let VerifiedPage::Internal(VerifiedInteriorPage(internal)) = read_node(pager, node_pba, &mut path, alloc)? {
         for (index, &child) in internal.children.as_slice().iter().enumerate() {
             let child_path = path.child(internal.keys.as_slice(), index);
@@ -1171,7 +1171,7 @@ fn read_node<'a, D: BlockDriver, A: Allocator + Copy>(
                 return Err(DbError::CorruptPage { page: expected_pba, reason: "excess leaf entries" });
             }
             let mut previous: Option<&[u8]> = None;
-            let mut leaf = LeafNode { alloc, entries: Vec::try_with_capacity(entry_count)? };
+            let mut leaf = LeafNode { alloc, entries: Vec::try_with_capacity(entry_count, alloc)? };
             for _ in 0..entry_count {
                 if cursor + 4 > body_end {
                     return Err(DbError::CorruptPage {
@@ -1249,8 +1249,8 @@ fn read_node<'a, D: BlockDriver, A: Allocator + Copy>(
             };
             require_child(leftmost)?;
             cursor += PageRef::LEN;
-            let mut node = InternalNode::new(entry_count)?;
-            node.children.push(leftmost);
+            let mut node = InternalNode::new(entry_count, alloc)?;
+            node.children.push(leftmost, alloc);
             for _ in 0..entry_count {
                 if cursor + SEPARATOR_HEADER_LEN > body_end {
                     return Err(DbError::CorruptPage {
@@ -1294,8 +1294,8 @@ fn read_node<'a, D: BlockDriver, A: Allocator + Copy>(
                 if node.children.iter().any(|child| child.pba == child_pba.pba) {
                     return Err(DbError::CorruptPage { page: expected_pba, reason: "duplicate internal child" });
                 }
-                node.keys.push(Vec::try_from_slice(k_slice)?);
-                node.children.push(child_pba);
+                node.keys.push(Vec::try_from_slice(k_slice, alloc)?, alloc);
+                node.children.push(child_pba, alloc);
                 cursor = k_end;
             }
             finish(cursor)?;
@@ -1354,10 +1354,10 @@ mod tests {
                 must_ok(insert(&mut pager, PageRef::EMPTY, key, b"right"), "insert key").root_pba;
             let erased = Erased::new(TestHeap);
             let root = { let alloc = erased.handle();
-                let mut node = must_ok(InternalNode::new(1), "create internal node");
-                node.children.push(left);
-                node.children.push(right);
-                node.keys.push(must_ok(Vec::try_from_slice(b"b"), "copy separator"));
+                let mut node = must_ok(InternalNode::new(1, alloc), "create internal node");
+                node.children.push(left, alloc);
+                node.children.push(right, alloc);
+                node.keys.push(must_ok(Vec::try_from_slice(b"b", alloc), "copy separator"), alloc);
                 must_ok(write_internal_node(&mut pager, &node), "write internal node")
             };
             let hidden = if key == b"a" { right } else { left };
@@ -1377,13 +1377,13 @@ mod tests {
         let right = must_ok(insert(&mut pager, PageRef::EMPTY, b"b", b"y"), "insert key").root_pba;
         let erased = Erased::new(TestHeap);
         let (root, extra) = { let alloc = erased.handle();
-            let mut child = must_ok(InternalNode::new(0), "create internal node");
-            child.children.push(right);
+            let mut child = must_ok(InternalNode::new(0, alloc), "create internal node");
+            child.children.push(right, alloc);
             let extra = must_ok(write_internal_node(&mut pager, &child), "write internal node");
-            let mut node = must_ok(InternalNode::new(1), "create internal node");
-            node.children.push(left);
-            node.children.push(extra);
-            node.keys.push(must_ok(Vec::try_from_slice(b"b"), "copy separator"));
+            let mut node = must_ok(InternalNode::new(1, alloc), "create internal node");
+            node.children.push(left, alloc);
+            node.children.push(extra, alloc);
+            node.keys.push(must_ok(Vec::try_from_slice(b"b", alloc), "copy separator"), alloc);
             (must_ok(write_internal_node(&mut pager, &node), "write internal node"), extra)
         };
         let expected = DbError::CorruptPage { page: extra.pba, reason: "unequal B+Tree leaf depths" };
@@ -1410,7 +1410,7 @@ mod tests {
                 let page = pages.as_slice()[sibling];
                 must_ok(pager.retire_page(page), "retire page");
                 let expected = DbError::CorruptPage { page, reason: "free or unstaged page" };
-                assert!(matches!(get(&mut pager, root, key), Err(err) if err == expected));
+                assert!(matches!(get(&mut pager, root, key, alloc), Err(err) if err == expected));
                 assert_eq!(insert(&mut pager, root, key, b"new").err(), Some(expected));
             }
             must_ok(pager.rollback_tx(), "roll back transaction");
@@ -1448,7 +1448,7 @@ mod tests {
             must_ok(pager.write_page(root, block), "write page");
             let expected = DbError::CorruptPage { page: pba, reason };
             { let alloc = heap().alloc();
-                assert!(matches!(get(&mut pager, root, b"a"), Err(err) if err == expected));
+                assert!(matches!(get(&mut pager, root, b"a", alloc), Err(err) if err == expected));
             }
             assert_eq!(read_verified_page(&mut pager, root), Err(expected));
         }

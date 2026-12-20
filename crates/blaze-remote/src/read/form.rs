@@ -528,7 +528,7 @@ pub fn encode_summary<'a>(
         None
     } else {
         let mut words = LinearGuard::new(cap::Vec::<u64>::new(), |v| v.drop_with(alloc));
-        { words.try_extend_from_iter(keys.iter().map(filter_word))?; }
+        { words.try_extend_from_iter(keys.iter().map(filter_word), alloc)?; }
         Some(Fuse8::of_in(words.as_slice(), alloc))
     };
     let Ok(filter_len) = u32::try_from(filter.as_ref().map_or(0, |filter| filter.encoded_len())) else {
@@ -616,7 +616,7 @@ impl<'a> Summary<'a> {
                 return Err(bad("its pages' first keys are not ascending", fences_at + crate::wide(page * FENCE)));
             }
         }
-        let fences = { cap::Vec::try_from_slice(fences).map_err(Refused::Allocation)? };
+        let fences = { cap::Vec::try_from_slice(fences, alloc).map_err(Refused::Allocation)? };
         Ok(Summary { filter, fences, alloc })
     }
 
@@ -761,7 +761,7 @@ pub fn decode_prefix<'a>(bytes: &[u8], most: u64, namespace: Namespace, check: &
         return Err(Refused::Malformed { object, what: "not the length its head and rows say", at: got });
     }
     let mut summaries = LinearGuard::new(
-        { cap::Vec::<Summary<'a>>::try_with_capacity(rows.len()).map_err(Refused::Allocation)? },
+        { cap::Vec::<Summary<'a>>::try_with_capacity(rows.len(), alloc).map_err(Refused::Allocation)? },
         |v| v.drop_with(alloc),
     );
     for row in rows.iter() {
@@ -769,7 +769,7 @@ pub fn decode_prefix<'a>(bytes: &[u8], most: u64, namespace: Namespace, check: &
         let Ok(len) = usize::try_from(row.summary_len) else { return Err(cut) };
         let end = at.checked_add(len).ok_or(cut)?;
         let summary = Summary::decode(bytes.get(at..end).ok_or(cut)?, row, alloc)?;
-        { summaries.push(summary); }
+        { summaries.push(summary, alloc); }
         at = end;
     }
     Ok(Prefixed { head, rows, summaries: LinearGuard::dismiss(summaries), alloc })

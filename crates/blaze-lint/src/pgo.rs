@@ -94,7 +94,7 @@ impl PgoHints {
     /// Builds a sorted, deduplicated [`PgoHints`] table from raw observations.
     /// Duplicate `symbol_hash` entries keep the larger `(share_ppm, weight)`.
     pub fn from_sites(raw: &[HotSite], alloc: Alloc<'_>) -> PgoHints {
-        let mut sites = Vec::from_slice(raw);
+        let mut sites = Vec::from_slice(raw, alloc);
         sites.sort_unstable_by(|a, b| {
             a.symbol_hash
                 .cmp(&b.symbol_hash)
@@ -118,7 +118,7 @@ impl PgoHints {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         let Self { sites, .. } = self;
-        sites.free();
+        sites.free(alloc);
     }
 
     #[inline]
@@ -264,13 +264,13 @@ fn function_runs(spans: &[FnSpan], alloc: Alloc<'_>) -> Vec<FnSpan> {
     if spans.iter().all(|sp| sp.range.start < sp.range.end)
         && spans.windows(2).all(|pair| pair[0].range.end <= pair[1].range.start)
     {
-        return Vec::from_slice(spans);
+        return Vec::from_slice(spans, alloc);
     }
     let mut edges = Vec::new();
     for (idx, sp) in spans.iter().enumerate() {
         if sp.range.start < sp.range.end {
-            edges.push((sp.range.start, idx));
-            edges.push((sp.range.end, idx));
+            edges.push((sp.range.start, idx), alloc);
+            edges.push((sp.range.end, idx), alloc);
         }
     }
     edges.sort_unstable();
@@ -280,20 +280,20 @@ fn function_runs(spans: &[FnSpan], alloc: Alloc<'_>) -> Vec<FnSpan> {
     for &(pos, idx) in edges.iter() {
         if start < pos {
             if let Some(&(_, winner)) = active.first() {
-                runs.push(FnSpan { range: Span::new(start, pos), symbol_hash: spans[winner].symbol_hash });
+                runs.push(FnSpan { range: Span::new(start, pos), symbol_hash: spans[winner].symbol_hash }, alloc);
             }
             start = pos;
         }
         let range = spans[idx].range;
         let key = (range.len(), idx);
         if pos == range.start {
-            active.insert(key);
+            active.insert(key, alloc);
         } else {
-            active.remove(&key);
+            active.remove(&key, alloc);
         }
     }
-    active.free();
-    edges.free();
+    active.free(alloc);
+    edges.free(alloc);
     runs
 }
 
@@ -314,7 +314,7 @@ pub fn rank_findings(
     policy: PgoPolicy,
     alloc: Alloc<'_>,
 ) -> Vec<RankedFinding> {
-    let mut out = Vec::with_capacity(findings.list.len());
+    let mut out = Vec::with_capacity(findings.list.len(), alloc);
     let runs = function_runs(fn_spans, alloc);
     for (idx, f) in findings.list.iter().enumerate() {
         let rule = f.rule();
@@ -348,9 +348,10 @@ pub fn rank_findings(
             heat,
             share_ppm,
             level,
-        });
+        },
+        alloc);
     }
-    runs.free();
+    runs.free(alloc);
     out.sort_unstable_by(|a, b| {
         b.level
             .cmp(&a.level)
@@ -586,7 +587,8 @@ pub fn suggest_from_jit(
                 impact_score,
                 waste_pct,
                 est_speedup_x10,
-            });
+            },
+            alloc);
         }
     }
     out.sort_unstable_by(|a, b| {
@@ -677,7 +679,7 @@ pub fn suggest_from_pgo(
             TokenKind::OpenBrace => {
                 brace_depth += 1;
                 if pending_loop {
-                    loop_depths.push(brace_depth);
+                    loop_depths.push(brace_depth, alloc);
                     pending_loop = false;
                 }
                 if saw_struct_kw {
@@ -742,7 +744,8 @@ pub fn suggest_from_pgo(
                                     range: Span::new(word_start, end),
                                     heat,
                                     share_ppm,
-                                });
+                                },
+                                alloc);
                             } else if matches!(w1, "new" | "with_capacity" | "new_in" | "with_capacity_in")
                                 && prev2_word == Some("Vec")
                                 && prev2_punct == b':'
@@ -753,7 +756,8 @@ pub fn suggest_from_pgo(
                                     range: Span::new(word_start, end),
                                     heat,
                                     share_ppm,
-                                });
+                                },
+                                alloc);
                             } else if (w1 == "binary_search"
                                 || w1 == "binary_search_by"
                                 || w1 == "binary_search_by_key")
@@ -764,7 +768,8 @@ pub fn suggest_from_pgo(
                                     range: Span::new(word_start, end),
                                     heat,
                                     share_ppm,
-                                });
+                                },
+                                alloc);
                             }
                         }
                     }
@@ -799,7 +804,8 @@ pub fn suggest_from_pgo(
                         range: Span::new(start, end),
                         heat: file_max_heat,
                         share_ppm: file_max_ppm,
-                    });
+                    },
+                    alloc);
                 } else if prev1_punct != b'<' {
                     prev_was_cache_padded = false;
                 }
@@ -826,8 +832,8 @@ pub fn suggest_from_pgo(
         }
     }
 
-    runs.free();
-    loop_depths.free();
+    runs.free(alloc);
+    loop_depths.free(alloc);
     out.sort_unstable_by(|a, b| {
         b.heat
             .cmp(&a.heat)
@@ -862,7 +868,7 @@ mod tests {
             ] {
                 assert_eq!(enclosing_fn(&runs, pos).map(|sp| sp.symbol_hash), expected);
             }
-            runs.free();
+            runs.free(alloc);
         }
     }
 
@@ -877,8 +883,8 @@ mod tests {
             assert_eq!(advice.len(), 1);
             assert_eq!(advice.first().map(|a| a.kind), Some(super::AdviceKind::UseGenMapForHotClear));
             assert_eq!(advice.first().map(|a| crate::index(a.range.start)), src.rfind("clear"));
-            advice.free();
-            hints.free();
+            advice.free(alloc);
+            hints.free(alloc);
         }
         Ok(())
     }
@@ -894,8 +900,8 @@ mod tests {
             assert_eq!(advice.len(), 2);
             assert_eq!(advice[0].range.of(src), "binary_search/*é1234567890*/(");
             assert_eq!(advice[1].range.of(src), "r#new (");
-            advice.free();
-            hints.free();
+            advice.free(alloc);
+            hints.free(alloc);
         }
         Ok(())
     }

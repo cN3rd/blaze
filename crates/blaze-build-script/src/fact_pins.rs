@@ -252,7 +252,7 @@ fn clang_version_text<'a>(
     clang_dir: &str,
     alloc: Alloc<'a>,
 ) -> GuardedString<'a> {
-    let mut text = GuardedString::new();
+    let mut text = GuardedString::new(alloc);
     for part in [
         "clang version ", version, " (", repository, " ", revision, ")\nTarget: ", target, release,
         "\nThread model: posix\nInstalledDir: ", clang_dir, "\n",

@@ -145,13 +145,13 @@ fn source_prefix(text: &str, limit: u32) -> &str {
 fn lex(text: &str, alloc: Alloc<'_>) -> Vec<Tok> {
     let text = source_prefix(text, u32::MAX);
     // A large comment may produce no tokens at all.
-    let mut toks = Vec::with_capacity((text.len() / 5 + 8).min(64 * 1024));
+    let mut toks = Vec::with_capacity((text.len() / 5 + 8).min(64 * 1024), alloc);
     let mut pos = 0;
     for t in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
         let start = pos;
         pos += t.len;
         if !matches!(t.kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {
-            toks.push(Tok { kind: t.kind, start, end: pos });
+            toks.push(Tok { kind: t.kind, start, end: pos }, alloc);
         }
     }
     toks
@@ -248,7 +248,7 @@ fn seed_params<'a>(params: &[Tok], text: &'a str, locals: &mut Vec<Binding<'a>>,
             let name = params[i - 1];
             let word = name.spelling(text);
             if name.ident() && value_name(word) {
-                locals.push(Binding { word, depth: 0, pending: None });
+                locals.push(Binding { word, depth: 0, pending: None }, alloc);
             }
             in_type = true;
         } else if tok.opens_group() || tok.kind == TokenKind::Lt {
@@ -293,7 +293,7 @@ fn local_id<'a>(
         let block = keyword == "for" || matches!(toks[before - 1].spelling(text), "if" | "while");
         let pending = Some(if block { TokenKind::OpenBrace } else { TokenKind::Semi });
         let id = locals.len();
-        locals.push(Binding { word, depth, pending });
+        locals.push(Binding { word, depth, pending }, alloc);
         return Some(id);
     }
     // Both field labels and path qualifiers keep their spelling.
@@ -331,7 +331,7 @@ fn fingerprint_file_into(
     out: &mut Vec<FnFingerprint>,
     alloc: Alloc<'_>,
 ) {
-    let toks = lex(text);
+    let toks = lex(text, alloc);
     let mut locals = Vec::new();
     // Keep every active shadow by id. Lookup and block exit stay logarithmic
     // even in a generated function with thousands of distinct locals.
@@ -367,10 +367,10 @@ fn fingerprint_file_into(
         let body_tokens = crate::low_u32(close.saturating_sub(open + 1));
         if body_tokens >= min_tokens {
             locals.clear();
-            active.clear();
+            active.clear(alloc);
             seed_params(&toks[params], text, &mut locals, alloc);
             for (id, binding) in locals.iter().enumerate() {
-                let _previous = active.insert((binding.word, id), ());
+                let _previous = active.insert((binding.word, id), (), alloc);
             }
             norm_ids.clear();
             let mut hasher = blaze_blake3::Hasher::new_derive_key("blaze-lint dup alpha 2");
@@ -384,7 +384,7 @@ fn fingerprint_file_into(
                     if let Some(last) = locals.last_mut() {
                         if last.depth == depth && last.pending == Some(tok.kind) {
                             last.pending = None;
-                            let _previous = active.insert((last.word, id), ());
+                            let _previous = active.insert((last.word, id), (), alloc);
                             if tok.kind == TokenKind::OpenBrace {
                                 last.depth += 1;
                             }
@@ -396,7 +396,7 @@ fn fingerprint_file_into(
                 } else if tok.closes_group() && depth > 0 {
                     while locals.last().is_some_and(|b| b.depth == depth) {
                         if let Some(binding) = locals.pop() {
-                            let _removed = active.remove(&(binding.word, locals.len()));
+                            let _removed = active.remove(&(binding.word, locals.len()), alloc);
                         }
                     }
                     depth -= 1;
@@ -405,7 +405,7 @@ fn fingerprint_file_into(
                     if let Some(id) = local_id(&toks, text, j, depth, &mut locals, &active, alloc) {
                         let id = crate::low_u32(id);
                         hasher.update(&[0]).update(&id.to_le_bytes());
-                        norm_ids.push(mix64(0xCAFE_BABE ^ u64::from(id)));
+                        norm_ids.push(mix64(0xCAFE_BABE ^ u64::from(id)), alloc);
                         continue;
                     }
                 }
@@ -417,7 +417,7 @@ fn fingerprint_file_into(
                 for &byte in bytes {
                     code = code.wrapping_mul(0x0100_0000_01B3) ^ u64::from(byte);
                 }
-                norm_ids.push(mix64(code));
+                norm_ids.push(mix64(code), alloc);
             }
             let full = hasher.finalize();
             let mut exact_hash = [0u8; 16];
@@ -459,15 +459,16 @@ fn fingerprint_file_into(
                 exact_hash,
                 minhash,
                 shingle_count,
-            });
+            },
+            alloc);
         }
         i = close + 1;
     }
 
-    norm_ids.free();
-    active.free();
-    locals.free();
-    toks.free();
+    norm_ids.free(alloc);
+    active.free(alloc);
+    locals.free(alloc);
+    toks.free(alloc);
 }
 
 /// Finds exact alpha-equivalent clones and near-duplicate functions (`>= 87.5%` MinHash overlap)
@@ -476,7 +477,7 @@ pub fn find_duplicates<'a>(fingerprints: &[FnFingerprint], alloc: Alloc<'a>) -> 
     {
         // scripts/dups returns this buffer directly to its caller.
         let mut out = LintOutput::keep(Vec::new(), alloc);
-        find_duplicates_into(fingerprints, |finding| out.columns_mut().push(finding), alloc);
+        find_duplicates_into(fingerprints, |finding| out.columns_mut().push(finding, alloc), alloc);
         out.columns_mut().sort_unstable_by(|a, b| {
             b.wasted_tokens
                 .cmp(&a.wasted_tokens)
@@ -498,9 +499,9 @@ fn find_duplicates_into(fingerprints: &[FnFingerprint], mut emit: impl FnMut(Dup
 
     let site = |fp: &FnFingerprint| (fp.file_id, fp.range);
     // 1. The earliest site represents each exact group in the near-clone index.
-    let mut by_hash = Vec::<usize>::with_capacity(fingerprints.len());
+    let mut by_hash = Vec::<usize>::with_capacity(fingerprints.len(), alloc);
     for idx in 0..fingerprints.len() {
-        by_hash.push(idx);
+        by_hash.push(idx, alloc);
     }
     by_hash.sort_unstable_by(|&a, &b| {
         fingerprints[a]
@@ -517,7 +518,7 @@ fn find_duplicates_into(fingerprints: &[FnFingerprint], mut emit: impl FnMut(Dup
         let fp = &fingerprints[head];
         if fp.shingle_count == 8 && fp.minhash.windows(2).all(|w| w.first() < w.last()) {
             for hash in fp.minhash {
-                by_sig.push((hash, head));
+                by_sig.push((hash, head), alloc);
             }
         }
         let mut j = i + 1;
@@ -536,7 +537,7 @@ fn find_duplicates_into(fingerprints: &[FnFingerprint], mut emit: impl FnMut(Dup
         }
         i = j;
     }
-    by_hash.free();
+    by_hash.free(alloc);
 
     // 2. Stop each bucket scan as soon as the size ratio exceeds 5:4.
     let subset = |omit: u64, idx: usize| {
@@ -573,7 +574,7 @@ fn find_duplicates_into(fingerprints: &[FnFingerprint], mut emit: impl FnMut(Dup
             }
         }
     }
-    by_sig.free();
+    by_sig.free(alloc);
 }
 
 // At expression start, && borrows twice and || opens a closure.
@@ -602,7 +603,7 @@ struct HealthBlock {
 pub fn analyze_health(text: &str, limits: HealthLimits, alloc: Alloc<'_>) -> Vec<HealthFinding> {
     let mut out = Vec::new();
 
-    let toks = lex(text);
+    let toks = lex(text, alloc);
 
     // One branch prefix counter and a stack of subtree maxima let nested
     // functions contribute to their parents without rescanning their bodies.
@@ -619,7 +620,7 @@ pub fn analyze_health(text: &str, limits: HealthLimits, alloc: Alloc<'_>) -> Vec
         }
         let follows_if = in_if;
         if tok.opens_group() {
-            conditions.push(in_if);
+            conditions.push(in_if, alloc);
             in_if = false;
         } else if tok.closes_group() {
             in_if = conditions.pop().unwrap_or(false);
@@ -634,7 +635,7 @@ pub fn analyze_health(text: &str, limits: HealthLimits, alloc: Alloc<'_>) -> Vec
             } else {
                 None
             };
-            blocks.push(HealthBlock { function, open: i, nesting: 0, branches_before: branches });
+            blocks.push(HealthBlock { function, open: i, nesting: 0, branches_before: branches }, alloc);
         } else if tok.kind == TokenKind::CloseBrace {
             let Some(block) = blocks.pop() else { continue };
             let nesting = block.nesting;
@@ -650,7 +651,8 @@ pub fn analyze_health(text: &str, limits: HealthLimits, alloc: Alloc<'_>) -> Vec
                         range: fn_span,
                         metric: nesting,
                         limit: limits.max_nesting,
-                    });
+                    },
+                    alloc);
                 }
                 if branches >= limits.max_branches || body_tokens >= limits.max_fn_tokens {
                     let metric = if branches >= limits.max_branches { branches } else { body_tokens };
@@ -660,7 +662,8 @@ pub fn analyze_health(text: &str, limits: HealthLimits, alloc: Alloc<'_>) -> Vec
                         range: fn_span,
                         metric,
                         limit,
-                    });
+                    },
+                    alloc);
                 }
             }
         }
@@ -682,15 +685,16 @@ pub fn analyze_health(text: &str, limits: HealthLimits, alloc: Alloc<'_>) -> Vec
                         range: Span::new(tok.start, end.end),
                         metric: 1,
                         limit: 0,
-                    });
+                    },
+                    alloc);
                 }
             }
         }
     }
-    conditions.free();
-    blocks.free();
+    conditions.free(alloc);
+    blocks.free(alloc);
 
-    toks.free();
+    toks.free(alloc);
     out.sort_unstable_by(|a, b| a.range.start.cmp(&b.range.start).then_with(|| a.kind.cmp(&b.kind)));
     out
 }
@@ -715,7 +719,7 @@ fn span_limit_keeps_complete_functions_and_health_findings() {
         assert_eq!(health.len(), 1);
         assert_eq!(health[0].kind, HealthKind::RedundantBoolIf);
         assert_eq!(health[0].range.of(src), "{ true } else { false }");
-        health.free();
+        health.free(alloc);
     }
 }
 
@@ -729,7 +733,7 @@ fn braced_using_is_not_the_function_body() {
         let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT }, alloc);
         assert_eq!(health.len(), 1);
         assert_eq!(health.first().map(|f| f.metric), Some(1));
-        health.free();
+        health.free(alloc);
     }
 }
 
@@ -749,7 +753,7 @@ fn signature_comparisons_leave_the_function_body_visible() {
             assert_eq!(fps.first().map(|fp| fp.range.of(src)), Some(src));
             let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT }, alloc);
             assert_eq!(health.first().map(|f| f.metric), Some(1));
-            health.free();
+            health.free(alloc);
         }
     }
 }
@@ -760,11 +764,11 @@ fn deep_functions_and_truncated_headers_have_bounded_walks() {
     {
         let mut src = blaze_own::cap::String::new();
         for _ in 0..2048 {
-            src.push_str("fn f() {");
+            src.push_str("fn f() {", alloc);
         }
-        src.push_str("if x { true } else { false }");
+        src.push_str("if x { true } else { false }", alloc);
         for _ in 0..2048 {
-            src.push_str("}");
+            src.push_str("}", alloc);
         }
         let health = analyze_health(src.as_str(), HealthLimits {
             max_nesting: 1, max_fn_tokens: u32::MAX, ..HealthLimits::DEFAULT
@@ -772,23 +776,23 @@ fn deep_functions_and_truncated_headers_have_bounded_walks() {
         alloc);
         assert_eq!(health.iter().filter(|h| h.kind == HealthKind::DeepNesting).count(), 2048);
         assert_eq!(health.iter().filter(|h| h.kind == HealthKind::RedundantBoolIf).count(), 1);
-        health.free();
+        health.free(alloc);
         src.truncate(0);
-        src.push_str("fn f() { let ");
+        src.push_str("fn f() { let ", alloc);
         for _ in 0..2048 {
-            src.push_str("ref mut ");
+            src.push_str("ref mut ", alloc);
         }
-        src.push_str("x = value; use_it(x); }");
+        src.push_str("x = value; use_it(x); }", alloc);
         assert_eq!(fingerprint_file(0, src.as_str(), 1, alloc).len(), 1);
         src.truncate(0);
         for _ in 0..2048 {
-            src.push_str("fn f<");
+            src.push_str("fn f<", alloc);
         }
         assert!(fingerprint_file(0, src.as_str(), 1, alloc).is_empty());
         let health = analyze_health(src.as_str(), HealthLimits::DEFAULT, alloc);
         assert!(health.is_empty());
-        health.free();
-        src.free();
+        health.free(alloc);
+        src.free(alloc);
     }
 }
 
@@ -803,9 +807,10 @@ fn shared_minima_alone_do_not_make_near_clones() {
                 file_id: id, range: Span::new(0, 80), name_span: Span::new(3, 4),
                 token_count: 40, exact_hash: u128::from(id).to_le_bytes(),
                 minhash: [1, 2, h, h + 1, h + 2, h + 3, h + 4, h + 5], shingle_count: 8,
-            });
+            },
+            alloc);
         }
         assert!(find_duplicates(&fps, alloc).is_empty());
-        fps.free();
+        fps.free(alloc);
     }
 }

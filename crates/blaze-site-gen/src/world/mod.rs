@@ -77,9 +77,9 @@ pub(crate) fn add_block<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Entity, EcsError>
 {
-    let e = w.spawn()?;
-    w.set_parent(e, parent)?;
-    w.set(e, block)?;
+    let e = w.spawn(alloc)?;
+    w.set_parent(e, parent, alloc)?;
+    w.set(e, block, alloc)?;
     Ok(e)
 }
 
@@ -103,7 +103,7 @@ pub(crate) fn cite_keys<'a>(
             }
         }
         let target = found.ok_or(SiteGenError::MissingEntity { path: "refs.<key>" })?;
-        w.relate::<Cites>(block_entity, target)?;
+        w.relate::<Cites>(block_entity, target, alloc)?;
     }
     Ok(())
 }
@@ -116,32 +116,32 @@ pub fn build_site_world<'a>(alloc: Alloc<'a>) -> Result<SiteWorld<'a>, SiteGenEr
         world.drop_with(alloc);
     }
     let release_fn: fn((World<'a>, Alloc<'a>)) = release_world;
-    let mut guarded = LinearGuard::new((World::new()?, alloc), release_fn);
+    let mut guarded = LinearGuard::new((World::new(alloc)?, alloc), release_fn);
     let w = &mut guarded.0;
 
     // Register copyable components so `Page` / `Rfc` prefab instantiation copies them cleanly.
-    let _ = w.register_copy::<PageTag>()?;
-    let _ = w.register_copy::<RfcTag>()?;
-    let _ = w.register_copy::<StatusKind>()?;
-    let _ = w.register_copy::<Served>()?;
-    let _ = w.register_copy::<Brand>()?;
-    let _ = w.register_copy::<PageRoute>()?;
-    let _ = w.register_copy::<Title>()?;
-    let _ = w.register_copy::<TabTitle>()?;
-    let _ = w.register_copy::<Description>()?;
-    let _ = w.register_copy::<crate::schema::RfcNumber>()?;
-    let _ = w.register_copy::<NavItem>()?;
-    let _ = w.register_copy::<NavLink>()?;
-    let _ = w.register_copy::<NavGroup>()?;
-    let _ = w.register_copy::<Icon>()?;
-    let _ = w.register_copy::<Block>()?;
-    let _ = w.register_copy::<RefEntry>()?;
+    let _ = w.register_copy::<PageTag>(alloc)?;
+    let _ = w.register_copy::<RfcTag>(alloc)?;
+    let _ = w.register_copy::<StatusKind>(alloc)?;
+    let _ = w.register_copy::<Served>(alloc)?;
+    let _ = w.register_copy::<Brand>(alloc)?;
+    let _ = w.register_copy::<PageRoute>(alloc)?;
+    let _ = w.register_copy::<Title>(alloc)?;
+    let _ = w.register_copy::<TabTitle>(alloc)?;
+    let _ = w.register_copy::<Description>(alloc)?;
+    let _ = w.register_copy::<crate::schema::RfcNumber>(alloc)?;
+    let _ = w.register_copy::<NavItem>(alloc)?;
+    let _ = w.register_copy::<NavLink>(alloc)?;
+    let _ = w.register_copy::<NavGroup>(alloc)?;
+    let _ = w.register_copy::<Icon>(alloc)?;
+    let _ = w.register_copy::<Block>(alloc)?;
+    let _ = w.register_copy::<RefEntry>(alloc)?;
 
     // Status target entities
     let status_draft = w.spawn_named("status.Draft", alloc)?;
-    w.set(status_draft, StatusKind { label: "Draft", css_class: "status-draft" })?;
+    w.set(status_draft, StatusKind { label: "Draft", css_class: "status-draft" }, alloc)?;
     let status_open = w.spawn_named("status.Open", alloc)?;
-    w.set(status_open, StatusKind { label: "Open", css_class: "status-open" })?;
+    w.set(status_open, StatusKind { label: "Open", css_class: "status-open" }, alloc)?;
 
     // Prefabs: `Page` and `Rfc : Page` (mirrors `schema.flecs` lines 166-171)
     let page_prefab = w.spawn_prefab("Page", alloc)?;
@@ -152,11 +152,11 @@ pub fn build_site_world<'a>(alloc: Alloc<'a>) -> Result<SiteWorld<'a>, SiteGenEr
     w.add_pair(rfc_prefab, is_a, page_prefab, alloc)?;
     w.set_copy(rfc_prefab, PageTag, alloc)?;
     w.set_copy(rfc_prefab, RfcTag, alloc)?;
-    w.relate::<Status>(rfc_prefab, status_draft)?;
+    w.relate::<Status>(rfc_prefab, status_draft, alloc)?;
 
     // Root entities: `site`, `nav`, `refs`, `film`
     let site_root = w.spawn_named("site", alloc)?;
-    w.set(site_root, Served { origin: "https://ix.dev", base: "/blaze" })?;
+    w.set(site_root, Served { origin: "https://ix.dev", base: "/blaze" }, alloc)?;
     w.set(
         site_root,
         Brand {
@@ -165,15 +165,16 @@ pub fn build_site_world<'a>(alloc: Alloc<'a>) -> Result<SiteWorld<'a>, SiteGenEr
             width: 56,
             height: 16,
         },
+        alloc,
     )?;
 
     let nav_root = w.spawn_named("nav", alloc)?;
     let nav_reference = w.spawn_named("nav.reference", alloc)?;
-    w.set_parent(nav_reference, nav_root)?;
-    w.set(nav_reference, NavGroup { title: "Reference", order: 0 })?;
-    w.set(nav_reference, Icon { name: "books" })?;
+    w.set_parent(nav_reference, nav_root, alloc)?;
+    w.set(nav_reference, NavGroup { title: "Reference", order: 0 }, alloc)?;
+    w.set(nav_reference, Icon { name: "books" }, alloc)?;
     let nav_github = w.spawn_named("nav.reference.github", alloc)?;
-    w.set_parent(nav_github, nav_reference)?;
+    w.set_parent(nav_github, nav_reference, alloc)?;
     w.set(
         nav_github,
         NavLink {
@@ -181,8 +182,9 @@ pub fn build_site_world<'a>(alloc: Alloc<'a>) -> Result<SiteWorld<'a>, SiteGenEr
             href: "https://github.com/indexable-inc/blaze",
             order: 9,
         },
+        alloc,
     )?;
-    w.set(nav_github, Icon { name: "github" })?;
+    w.set(nav_github, Icon { name: "github" }, alloc)?;
 
     let refs_root = refs_film::populate_refs(w, alloc)?;
     let film_root = refs_film::populate_film(w, alloc)?;
@@ -190,15 +192,16 @@ pub fn build_site_world<'a>(alloc: Alloc<'a>) -> Result<SiteWorld<'a>, SiteGenEr
     // Page: `/` (`site.index`)
     let page_index = w.instantiate(page_prefab, alloc)?;
     w.set_name(page_index, "site.index", alloc)?;
-    w.set_parent(page_index, site_root)?;
-    w.set(page_index, PageRoute { url: "/", file: "index.html" })?;
-    w.set(page_index, Title { text: "blaze" })?;
-    w.set(page_index, TabTitle { text: "blaze: Rust that compiles in milliseconds" })?;
+    w.set_parent(page_index, site_root, alloc)?;
+    w.set(page_index, PageRoute { url: "/", file: "index.html" }, alloc)?;
+    w.set(page_index, Title { text: "blaze" }, alloc)?;
+    w.set(page_index, TabTitle { text: "blaze: Rust that compiles in milliseconds" }, alloc)?;
     w.set(
         page_index,
         Description {
             text: "A new Rust compiler. Your Cargo projects build unchanged, and an edit rebuilds in milliseconds. Opt in to new language features, formal verification, and Rust on the GPU.",
         },
+        alloc,
     )?;
 
     // Page: `/install` (`site.install`)
@@ -210,23 +213,25 @@ pub fn build_site_world<'a>(alloc: Alloc<'a>) -> Result<SiteWorld<'a>, SiteGenEr
     // Page: `/rfcs` (`site.rfcs`)
     let page_rfcs = w.instantiate(page_prefab, alloc)?;
     w.set_name(page_rfcs, "site.rfcs", alloc)?;
-    w.set_parent(page_rfcs, site_root)?;
-    w.set(page_rfcs, PageRoute { url: "/rfcs", file: "rfcs.html" })?;
-    w.set(page_rfcs, Title { text: "RFCs" })?;
-    w.set(page_rfcs, NavItem { label: "RFCs", order: 4 })?;
-    w.set(page_rfcs, Icon { name: "files" })?;
-    w.relate::<InGroup>(page_rfcs, nav_reference)?;
-    w.set(page_rfcs, Description { text: "Designs for what blaze adds to Rust." })?;
+    w.set_parent(page_rfcs, site_root, alloc)?;
+    w.set(page_rfcs, PageRoute { url: "/rfcs", file: "rfcs.html" }, alloc)?;
+    w.set(page_rfcs, Title { text: "RFCs" }, alloc)?;
+    w.set(page_rfcs, NavItem { label: "RFCs", order: 4 }, alloc)?;
+    w.set(page_rfcs, Icon { name: "files" }, alloc)?;
+    w.relate::<InGroup>(page_rfcs, nav_reference, alloc)?;
+    w.set(page_rfcs, Description { text: "Designs for what blaze adds to Rust." }, alloc)?;
     add_block(
         w,
         page_rfcs,
         Block::Lede("Designs for what blaze adds to Rust. Read the [charter](/charter) first: it says what every RFC has to keep."),
+        alloc,
     )?;
-    add_block(w, page_rfcs, Block::RfcIndex)?;
+    add_block(w, page_rfcs, Block::RfcIndex, alloc)?;
     add_block(
         w,
         page_rfcs,
         Block::Dim("Each RFC is defined declaratively in `blaze-ecs` inside [crates/blaze-site-gen](https://github.com/indexable-inc/blaze/tree/main/crates/blaze-site-gen). To propose one, open a pull request."),
+        alloc,
     )?;
 
     // RFC pages (`site.rfcs.*`)
@@ -244,11 +249,11 @@ pub fn build_site_world<'a>(alloc: Alloc<'a>) -> Result<SiteWorld<'a>, SiteGenEr
     // Page: `/404` (`site.404`)
     let page_404 = w.instantiate(page_prefab, alloc)?;
     w.set_name(page_404, "site.404", alloc)?;
-    w.set_parent(page_404, site_root)?;
-    w.set(page_404, PageRoute { url: "/404", file: "404.html" })?;
-    w.set(page_404, Title { text: "Not found" })?;
-    w.set(page_404, Description { text: "Page not found." })?;
-    add_block(w, page_404, Block::Paragraph("Nothing here. [Back to blaze](/)."))?;
+    w.set_parent(page_404, site_root, alloc)?;
+    w.set(page_404, PageRoute { url: "/404", file: "404.html" }, alloc)?;
+    w.set(page_404, Title { text: "Not found" }, alloc)?;
+    w.set(page_404, Description { text: "Page not found." }, alloc)?;
+    add_block(w, page_404, Block::Paragraph("Nothing here. [Back to blaze](/)."), alloc)?;
 
     let (world, _alloc) = LinearGuard::dismiss(guarded);
     Ok(SiteWorld {
@@ -283,63 +288,69 @@ fn build_install_page<'a>(
 {
     let page = w.instantiate(page_prefab, alloc)?;
     w.set_name(page, "site.install", alloc)?;
-    w.set_parent(page, site_root)?;
-    w.set(page, PageRoute { url: "/install", file: "install.html" })?;
-    w.set(page, Title { text: "Install" })?;
-    w.set(page, NavItem { label: "Install", order: 1 })?;
-    w.set(page, Icon { name: "download" })?;
-    w.relate::<InGroup>(page, nav_reference)?;
+    w.set_parent(page, site_root, alloc)?;
+    w.set(page, PageRoute { url: "/install", file: "install.html" }, alloc)?;
+    w.set(page, Title { text: "Install" }, alloc)?;
+    w.set(page, NavItem { label: "Install", order: 1 }, alloc)?;
+    w.set(page, Icon { name: "download" }, alloc)?;
+    w.relate::<InGroup>(page, nav_reference, alloc)?;
     w.set(
         page,
         Description {
             text: "Install blaze with one line on macOS on Apple silicon, Linux, or Windows (experimental), or with Nix.",
         },
+        alloc,
     )?;
 
     add_block(
         w,
         page,
         Block::Lede("One line, on macOS on Apple silicon, Linux, or Windows (experimental), with or without Rust installed:"),
+        alloc,
     )?;
 
-    let picker = add_block(w, page, Block::Picker { label: "Platform" })?;
-    let unix = add_block(w, picker, Block::Pick { label: "macOS / Linux", picked: true })?;
-    add_block(w, unix, Block::Command("curl -fsSL https://ix.dev/blaze | sh"))?;
-    let win = add_block(w, picker, Block::Pick { label: "Windows (experimental)", picked: false })?;
-    add_block(w, win, Block::Command("irm https://ix.dev/blaze/install.ps1 | iex"))?;
+    let picker = add_block(w, page, Block::Picker { label: "Platform" }, alloc)?;
+    let unix = add_block(w, picker, Block::Pick { label: "macOS / Linux", picked: true }, alloc)?;
+    add_block(w, unix, Block::Command("curl -fsSL https://ix.dev/blaze | sh"), alloc)?;
+    let win = add_block(w, picker, Block::Pick { label: "Windows (experimental)", picked: false }, alloc)?;
+    add_block(w, win, Block::Command("irm https://ix.dev/blaze/install.ps1 | iex"), alloc)?;
 
     add_block(
         w,
         page,
         Block::Paragraph("Then, in a project of yours, `blaze run`. Change a function and run it again: the `Finished` line now says `[blaze]` (blaze's engine), which means blaze built it, not cargo."),
+        alloc,
     )?;
-    add_block(w, page, Block::Code { lang: CodeLang::Bash, text: "blaze run" })?;
+    add_block(w, page, Block::Code { lang: CodeLang::Bash, text: "blaze run" }, alloc)?;
 
-    let needs = add_block(w, page, Block::Section { id: "needs", title: "What you need" })?;
-    let list = add_block(w, needs, Block::Ul)?;
-    add_block(w, list, Block::Li("**macOS on Apple silicon, Linux on x86-64 or ARM64, or Windows on x86-64 or ARM64 (experimental).** Intel Macs are not supported. Track Windows support in [#1389](https://github.com/indexable-inc/blaze/issues/1389)."))?;
-    add_block(w, list, Block::Li("**On Linux, glibc 2.34 or newer:** RHEL 9, Debian 12, Ubuntu 22.04 and anything newer. Alpine and other musl systems are not supported; the installer says so."))?;
-    add_block(w, list, Block::Li("**A C compiler for linking:** `gcc` or `cc` on Linux, Apple's command line tools on macOS (`xcode-select --install`), or Visual Studio Build Tools (MSVC) on Windows for native C/C++ crates."))?;
-    add_block(w, list, Block::Li("**User namespaces or Landlock.** Build scripts and proc macros run in a sandbox. In a container whose seccomp profile refuses both, run it with `--security-opt seccomp=unconfined`, or set `BLAZE_SANDBOX=off` to run them unsandboxed, as cargo does. The error says so."))?;
+    let needs = add_block(w, page, Block::Section { id: "needs", title: "What you need" }, alloc)?;
+    let list = add_block(w, needs, Block::Ul, alloc)?;
+    add_block(w, list, Block::Li("**macOS on Apple silicon, Linux on x86-64 or ARM64, or Windows on x86-64 or ARM64 (experimental).** Intel Macs are not supported. Track Windows support in [#1389](https://github.com/indexable-inc/blaze/issues/1389)."), alloc)?;
+    add_block(w, list, Block::Li("**On Linux, glibc 2.34 or newer:** RHEL 9, Debian 12, Ubuntu 22.04 and anything newer. Alpine and other musl systems are not supported; the installer says so."), alloc)?;
+    add_block(w, list, Block::Li("**A C compiler for linking:** `gcc` or `cc` on Linux, Apple's command line tools on macOS (`xcode-select --install`), or Visual Studio Build Tools (MSVC) on Windows for native C/C++ crates."), alloc)?;
+    add_block(w, list, Block::Li("**User namespaces or Landlock.** Build scripts and proc macros run in a sandbox. In a container whose seccomp profile refuses both, run it with `--security-opt seccomp=unconfined`, or set `BLAZE_SANDBOX=off` to run them unsandboxed, as cargo does. The error says so."), alloc)?;
     add_block(
         w,
         needs,
         Block::Paragraph("You do not need Rust or rustup. blaze is its own toolchain: it downloads its pinned nightly once into `~/.blaze` (rustc, cargo, the standard library and its source, about 100 to 130 MB), or uses rustup's copy of that nightly when it has one. It builds your project with that nightly whatever its `rust-toolchain.toml` says, so stable code and `#![feature(...)]` code both build ([why](https://github.com/indexable-inc/blaze/blob/main/docs/toolchain.md))."),
+        alloc,
     )?;
 
-    let installer = add_block(w, page, Block::Section { id: "installer", title: "What the installer does" })?;
+    let installer = add_block(w, page, Block::Section { id: "installer", title: "What the installer does" }, alloc)?;
     add_block(
         w,
         installer,
         Block::Paragraph("It downloads the build for your machine from the [releases](https://github.com/indexable-inc/blaze/releases), checks it against the published checksums, puts `blaze` and the programs it runs in `~/.blaze/bin` (or `%USERPROFILE%\\.blaze\\bin` on Windows) and adds it to your `PATH`, and prepares blaze's toolchain. It asks nothing. Run it again to upgrade."),
+        alloc,
     )?;
     add_block(
         w,
         installer,
         Block::Paragraph("Releases are dated, `0.YYYYMMDD.N`. A canary is published whenever main has changed and main's build of it passes; a canary whose commit then passes main's unit tests on every platform and the heavy tests (building and testing bun, servo, cargo, zed and others, and beating cargo on them) becomes the stable release, which the installer installs. On macOS / Linux, end the line with `| sh -s -- --channel canary` for the newest canary, or `| sh -s -- --version 0.YYYYMMDD.N` for a given release (`--help` says what else it takes). On Windows PowerShell, pass `-Channel canary` or `-Version 0.YYYYMMDD.N` to `install.ps1`."),
+        alloc,
     )?;
 
-    let nix = add_block(w, page, Block::Section { id: "nix", title: "With Nix" })?;
+    let nix = add_block(w, page, Block::Section { id: "nix", title: "With Nix" }, alloc)?;
     add_block(
         w,
         nix,
@@ -347,18 +358,21 @@ fn build_install_page<'a>(
             lang: CodeLang::Bash,
             text: "nix profile install github:indexable-inc/blaze\nnix run github:indexable-inc/blaze -- build   # try it without installing",
         },
+        alloc,
     )?;
     add_block(
         w,
         nix,
         Block::Dim("Nix compiles blaze from source; there is no binary cache yet. In a flake, take `blaze.packages.${system}.blaze` from the input `github:indexable-inc/blaze`."),
+        alloc,
     )?;
 
-    let from_src = add_block(w, page, Block::Section { id: "from_source", title: "Building blaze itself" })?;
+    let from_src = add_block(w, page, Block::Section { id: "from_source", title: "Building blaze itself" }, alloc)?;
     add_block(
         w,
         from_src,
         Block::Paragraph("Every way to build blaze itself: [contributing](https://github.com/indexable-inc/blaze/blob/main/docs/contributing.md)."),
+        alloc,
     )?;
 
     Ok(page)
@@ -374,17 +388,18 @@ fn build_charter_page<'a>(
 {
     let page = w.instantiate(page_prefab, alloc)?;
     w.set_name(page, "site.charter", alloc)?;
-    w.set_parent(page, site_root)?;
-    w.set(page, PageRoute { url: "/charter", file: "charter.html" })?;
-    w.set(page, Title { text: "Charter" })?;
-    w.set(page, NavItem { label: "Charter", order: 3 })?;
-    w.set(page, Icon { name: "scroll" })?;
-    w.relate::<InGroup>(page, nav_reference)?;
+    w.set_parent(page, site_root, alloc)?;
+    w.set(page, PageRoute { url: "/charter", file: "charter.html" }, alloc)?;
+    w.set(page, Title { text: "Charter" }, alloc)?;
+    w.set(page, NavItem { label: "Charter", order: 3 }, alloc)?;
+    w.set(page, Icon { name: "scroll" }, alloc)?;
+    w.relate::<InGroup>(page, nav_reference, alloc)?;
     w.set(
         page,
         Description {
             text: "The blaze engineering charter: open source, drop-in Standard Rust compatibility, incremental speed, sandboxed deterministic builds, explicit effects, and stewardship.",
         },
+        alloc,
     )?;
 
     let sections: [(&str, &str, &str); 6] = [
@@ -421,8 +436,8 @@ fn build_charter_page<'a>(
     ];
 
     for (id, title, body) in sections {
-        let sec = add_block(w, page, Block::Section { id, title })?;
-        add_block(w, sec, Block::Paragraph(body))?;
+        let sec = add_block(w, page, Block::Section { id, title }, alloc)?;
+        add_block(w, sec, Block::Paragraph(body), alloc)?;
     }
 
     Ok(page)

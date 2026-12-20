@@ -1506,8 +1506,8 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
             if self.plant == LentPlant::PointerFirst && records.iter().any(|it| it.tag == ReservedTag::Pointer.tag()) {
                 // The planted bug: the pointers laid apart, for a commit before their targets'.
                 let mut first = CapVec::new();
-                first.try_reserve_exact(records.len()).map_err(allocation)?;
-                first.extend_from_iter(records.iter().filter(|it| it.tag == ReservedTag::Pointer.tag()).copied());
+                first.try_reserve_exact(records.len(), alloc).map_err(allocation)?;
+                first.extend_from_iter(records.iter().filter(|it| it.tag == ReservedTag::Pointer.tag()).copied(), alloc);
                 records.retain_mut(|it| it.tag != ReservedTag::Pointer.tag());
                 store.commit_records_par(&[], &first, par).map_err(stopped("committing the pointers first (planted)"))?;
             }

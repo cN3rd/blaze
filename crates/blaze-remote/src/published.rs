@@ -203,10 +203,10 @@ mod lay {
         let mut kept = LinearGuard::new(cap::Vec::<(&Candidate<'_>, Publishable)>::new(), |v| v.drop_with(alloc));
         let mut left_out = 0u32;
         {
-            kept.reserve_exact(candidates.len());
+            kept.reserve_exact(candidates.len(), alloc);
             for candidate in candidates {
                 match publishable(candidate.namespace, candidate.class) {
-                    Ok(proof) => kept.push((candidate, proof)),
+                    Ok(proof) => kept.push((candidate, proof), alloc),
                     Err(_) => left_out += 1,
                 }
             }
@@ -237,7 +237,7 @@ mod lay {
             for &(candidate, _proof) in kept.iter() {
                 let len = crate::wide(candidate.bytes.len());
                 if !records.is_empty() && held.checked_add(len).map_or(true, |total| total > layout.segment_bytes) {
-                    segments.push(make(Namespace::PUBLIC, records.as_slice(), alloc).map_err(LayOutError::Seal)?);
+                    segments.push(make(Namespace::PUBLIC, records.as_slice(), alloc).map_err(LayOutError::Seal)?, alloc);
                     // The current candidate already needs another manifest row.
                     if crate::wide(segments.len()) >= u64::from(ROWS_MOST) {
                         return Err(LayOutError::Publish(PublishError::TooMany { segments: crate::wide(segments.len()) + 1 }));
@@ -245,13 +245,13 @@ mod lay {
                     records.clear();
                     held = 0;
                 }
-                records.push((RecordRef { tag: candidate.tag, key: candidate.key }, candidate.bytes));
+                records.push((RecordRef { tag: candidate.tag, key: candidate.key }, candidate.bytes), alloc);
                 held += len;
             }
             if !records.is_empty() {
-                segments.push(make(Namespace::PUBLIC, records.as_slice(), alloc).map_err(LayOutError::Seal)?);
+                segments.push(make(Namespace::PUBLIC, records.as_slice(), alloc).map_err(LayOutError::Seal)?, alloc);
             }
-            refs.extend_from_iter(segments.iter().map(|segment| segment.as_slice()));
+            refs.extend_from_iter(segments.iter().map(|segment| segment.as_slice()), alloc);
         }
         // 4. Sealed into the origin's objects.
         let mut objects = Vec::new_in(alloc);

@@ -81,7 +81,7 @@ impl<'a, T> Scratch<'a, T> {
     }
 
     pub(crate) fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
-        Self(GuardedVec::<T>::with_capacity(capacity).0)
+        Self(GuardedVec::<T>::with_capacity(capacity, alloc).0)
     }
 }
 
@@ -112,7 +112,7 @@ pub struct GuardedVec<'a, T>(Guarded<'a, Vec<T>>);
 
 impl<'a, T> GuardedVec<'a, T> {
     pub(crate) fn from_iter(iter: impl IntoIterator<Item = T>, alloc: Alloc<'a>) -> Self {
-        let mut out = Self::new();
+        let mut out = Self::new(alloc);
         out.extend_from_iter(iter);
         out
     }
@@ -122,16 +122,16 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        { Self::new() }
+        { Self::new(alloc) }
     }
 
     pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
         let limit = INITIAL_BYTES / core::mem::size_of::<T>().max(1);
-        Self(guard(Vec::with_capacity(capacity.min(limit)), alloc))
+        Self(guard(Vec::with_capacity(capacity.min(limit), alloc), alloc))
     }
 
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        { Self::with_capacity(capacity) }
+        { Self::with_capacity(capacity, alloc) }
     }
 
     pub fn as_slice(&self) -> &[T] {
@@ -143,7 +143,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn extend_from_iter(&mut self, iter: impl IntoIterator<Item = T>) {
-        { let alloc = self.0.1; self.0.0.extend_from_iter(iter) }
+        { let alloc = self.0.1; self.0.0.extend_from_iter(iter, alloc) }
     }
 
     pub fn truncate(&mut self, len: usize) {
@@ -153,7 +153,7 @@ impl<'a, T> GuardedVec<'a, T> {
     // Leave element parameters unmarked so Blaze rejects raw linear values.
     // Teardown runs ordinary element drops and only frees the outer buffer.
     pub fn push(&mut self, value: T) {
-        { let alloc = self.0.1; self.0.0.push(value) }
+        { let alloc = self.0.1; self.0.0.push(value, alloc) }
     }
 
     pub fn pop(&mut self) -> Option<T> {
@@ -161,7 +161,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn insert_shift(&mut self, index: usize, value: T) {
-        { let alloc = self.0.1; self.0.0.insert_shift(index, value) }
+        { let alloc = self.0.1; self.0.0.insert_shift(index, value, alloc) }
     }
 
     pub fn remove_shift(&mut self, index: usize) -> T {
@@ -207,19 +207,19 @@ impl<'a, T> GuardedVec<'a, T> {
 
 impl<'a, T: Clone> GuardedVec<'a, T> {
     pub fn from_slice(values: &[T], alloc: Alloc<'a>) -> Self {
-        Self(guard(Vec::from_slice(values), alloc))
+        Self(guard(Vec::from_slice(values, alloc), alloc))
     }
 
     pub fn from_slice_in(values: &[T], alloc: Alloc<'a>) -> Self {
-        { Self::from_slice(values) }
+        { Self::from_slice(values, alloc) }
     }
 
     pub fn extend_from_slice(&mut self, values: &[T]) {
-        { let alloc = self.0.1; self.0.0.extend_from_slice(values) }
+        { let alloc = self.0.1; self.0.0.extend_from_slice(values, alloc) }
     }
 
     pub fn resize(&mut self, len: usize, value: T) {
-        { let alloc = self.0.1; self.0.0.resize(len, value) }
+        { let alloc = self.0.1; self.0.0.resize(len, value, alloc) }
     }
 }
 
@@ -302,11 +302,11 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
-        Self(guard(String::with_capacity(capacity.min(INITIAL_BYTES)), alloc))
+        Self(guard(String::with_capacity(capacity.min(INITIAL_BYTES), alloc), alloc))
     }
 
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        { Self::with_capacity(capacity) }
+        { Self::with_capacity(capacity, alloc) }
     }
 
     /// Keep at most `len` bytes, ending at the preceding UTF-8 boundary.
@@ -324,15 +324,15 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        { Self::new() }
+        { Self::new(alloc) }
     }
 
     pub fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
-        Self(guard(String::from_str(text), alloc))
+        Self(guard(String::from_str(text, alloc), alloc))
     }
 
     pub fn from_str_in(text: &str, alloc: Alloc<'a>) -> Self {
-        { Self::from_str(text) }
+        { Self::from_str(text, alloc) }
     }
 
     pub fn as_str(&self) -> &str {
@@ -340,11 +340,11 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn push_str(&mut self, text: &str) {
-        { let alloc = self.0.1; self.0.0.push_str(text) }
+        { let alloc = self.0.1; self.0.0.push_str(text, alloc) }
     }
 
     pub fn push(&mut self, ch: char) {
-        { let alloc = self.0.1; self.0.0.push(ch) }
+        { let alloc = self.0.1; self.0.0.push(ch, alloc) }
     }
 }
 

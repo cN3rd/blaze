@@ -92,7 +92,7 @@ impl<'u> Context<'u> {
         let block_end = self.blocks.last().copied().unwrap_or(v.len());
         if v.punct(i, b'{') {
             if let Some(end) = v.closing(i) {
-                self.blocks.push(end);
+                self.blocks.push(end, alloc);
             }
         } else if v.punct(i, b'(') && i > 0 && v.is_ident(i - 1, "dlsym") {
             if let Some(close) = v.closing(i) {
@@ -124,18 +124,18 @@ impl<'u> Context<'u> {
             let Some(body) = find_loop_body_open(v, i + 1) else { return };
             let Some(end) = v.closing(body) else { return };
             match guard(v, i + 1, body) {
-                Some(true) => self.pending.push((body, end)),
+                Some(true) => self.pending.push((body, end), alloc),
                 Some(false) => {
                     if v.is_ident(end + 1, "else") {
                         if v.punct(end + 2, b'{') {
                             if let Some(stop) = v.closing(end + 2) {
-                                self.pending.push((end + 2, stop));
+                                self.pending.push((end + 2, stop), alloc);
                             }
                         }
                     } else if i > 0 && matches!(v.kind(i - 1), Some(K::P(b'{' | b';' | b'}') | K::Hole))
                         && exits_block(v, body, end)
                     {
-                        self.pending.push((end + 1, block_end));
+                        self.pending.push((end + 1, block_end), alloc);
                     }
                 }
                 None => {}
@@ -146,8 +146,8 @@ impl<'u> Context<'u> {
             if let Some(binding) = verbatim_binding(v, i, block_end) {
                 // The first live binding already covers nested occurrences.
                 if !self.verbatim.contains_key(binding.name) {
-                    let _previous = self.verbatim.insert(binding.name, binding.start);
-                    self.bindings.push(binding);
+                    let _previous = self.verbatim.insert(binding.name, binding.start, alloc);
+                    self.bindings.push(binding, alloc);
                 }
             }
         }

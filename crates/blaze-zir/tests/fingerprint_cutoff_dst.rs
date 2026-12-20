@@ -257,7 +257,7 @@ fn raw_line_col(text: &str, byte: u32) -> (u32, u32) {
 
 fn check_spans(view: ZirView<'_>, alloc: Alloc<'static>) -> Result<(), CutoffFailure> {
     let borrowed = view.span_map();
-    let owned = guarded({ SpanMap::from_view(view) }, alloc);
+    let owned = guarded({ SpanMap::from_view(view, alloc) }, alloc);
     let outline = view.outline();
     let text = outline.source();
     for item in outline.items() {
@@ -392,7 +392,7 @@ fn case(tape: &Tape, plant: impl Planted<CutoffPlant>) -> Result<(), CutoffFailu
     let moved = moved.view();
     let plan = guarded({
         if plant.has(CutoffPlant::LeakAbsoluteSpan) {
-            verify_early_cutoff_with::<LeakAbsoluteSpanPolicy>(old, moved)
+            verify_early_cutoff_with::<LeakAbsoluteSpanPolicy>(old, moved, alloc)
         } else {
             verify_early_cutoff(old, moved, alloc)
         }
@@ -438,7 +438,7 @@ fn case(tape: &Tape, plant: impl Planted<CutoffPlant>) -> Result<(), CutoffFailu
     check_spans(edited, alloc)?;
     let plan = guarded({
         if plant.has(CutoffPlant::OmitInlineBodyFromSig) {
-            verify_early_cutoff_with::<OmitInlineBodyFromSigPolicy>(moved, edited)
+            verify_early_cutoff_with::<OmitInlineBodyFromSigPolicy>(moved, edited, alloc)
         } else {
             verify_early_cutoff(moved, edited, alloc)
         }

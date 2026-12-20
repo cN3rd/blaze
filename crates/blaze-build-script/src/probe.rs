@@ -45,7 +45,7 @@ pub fn is_cargo_version(program: &str, args: &[&str]) -> bool {
 /// The text `cargo -V` prints.
 pub fn cargo_version<'a>(alloc: Alloc<'a>) -> GuardedString<'a> {
     {
-        let mut out = GuardedString::from_str(CARGO_V);
+        let mut out = GuardedString::from_str(CARGO_V, alloc);
         out.push('\n');
         out
     }
@@ -79,11 +79,11 @@ pub fn is_deferred_tool(program: &str, args: &[&str]) -> bool {
 
 /// The text `rustc` prints for a version request.
 pub fn version<'a>(verbose: bool, host: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
-    { version_text(verbose, host) }
+    { version_text(verbose, host, alloc) }
 }
 
 fn version_text<'a>(verbose: bool, host: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
-    let mut out = GuardedString::from_str(RUSTC_V);
+    let mut out = GuardedString::from_str(RUSTC_V, alloc);
     out.push('\n');
     if verbose {
         for (key, value) in [
@@ -238,7 +238,7 @@ pub fn target_features_list(target: &str) -> Option<&'static [&'static str]> {
 /// pinned nightly compiler, or `None` for an unrecognized target architecture (Rule 3: never guess).
 pub fn target_features<'a>(target: &str, alloc: Alloc<'a>) -> Option<GuardedString<'a>> {
     let features = target_features_list(target)?;
-    let mut out = GuardedString::from_str(TARGET_FEATURES_HEADER);
+    let mut out = GuardedString::from_str(TARGET_FEATURES_HEADER, alloc);
     for &feat in features {
         out.push_str("    ");
         out.push_str(feat);
@@ -279,15 +279,15 @@ pub struct Known {
 /// Arguments that do not describe a try-compile contribute no answer. The shipped rows
 /// are checked by `pinned_rows_read_as_try_compiles` (tests.rs).
 pub fn pinned_rows<'a>(target: &str, known: &[Known], alloc: Alloc<'a>) -> GuardedVec<'a, Row> {
-    let mut rows = GuardedVec::from_iter(known.iter().filter_map(|k| pinned_row(target, k, alloc)));
+    let mut rows = GuardedVec::from_iter(known.iter().filter_map(|k| pinned_row(target, k, alloc)), alloc);
     rows.sort_unstable_by_key(|row| row.key);
     rows
 }
 
 fn pinned_row(target: &str, known: &Known, alloc: Alloc<'_>) -> Option<Row> {
-    let mut args = Scratch::with_capacity(known.args.len().saturating_add(1));
-    args.extend_from_slice(known.args);
-    args.push("-");
+    let mut args = Scratch::with_capacity(known.args.len().saturating_add(1), alloc);
+    args.extend_from_slice(known.args, alloc);
+    args.push("-", alloc);
     let Ok(Ask::Compile(compile)) = classify(args.as_slice(), alloc) else { return None };
     let key = compile.key(target, known.snippet.as_bytes());
     Some(Row { key, accepted: known.accepted })

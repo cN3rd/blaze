@@ -202,13 +202,13 @@ pub fn encode_pack_index(
     }
     // Sort segments by digest and record old->new index permutation.
     let mut seg_order = LinearGuard::new(
-        { CapVec::<(ContentId, usize)>::try_with_capacity(segments.len()) }.map_err(PackEncodeError::Allocation)?,
+        { CapVec::<(ContentId, usize)>::try_with_capacity(segments.len(), alloc) }.map_err(PackEncodeError::Allocation)?,
         |v| v.drop_with(alloc),
     );
     for (i, seg) in segments.iter().enumerate() {
         validate_segment(seg)
             .map_err(|what| PackEncodeError::InvalidSegment { index: i, what })?;
-        { seg_order.push((seg.segment, i)) };
+        { seg_order.push((seg.segment, i), alloc) };
     }
     seg_order.sort_unstable_by_key(|(id, _)| *id);
     for (a, b) in seg_order.iter().zip(seg_order.iter().skip(1)) {
@@ -217,10 +217,10 @@ pub fn encode_pack_index(
         }
     }
     let mut remap = LinearGuard::new(
-        { CapVec::<u16>::try_with_capacity(segments.len()) }.map_err(PackEncodeError::Allocation)?,
+        { CapVec::<u16>::try_with_capacity(segments.len(), alloc) }.map_err(PackEncodeError::Allocation)?,
         |v| v.drop_with(alloc),
     );
-    { remap.resize(segments.len(), 0) };
+    { remap.resize(segments.len(), 0, alloc) };
     for (new_idx, &(_, old_idx)) in seg_order.iter().enumerate() {
         let Ok(new_u16) = u16::try_from(new_idx) else { return Err(too_many_segments) };
         *remap.as_mut_slice().get_mut(old_idx).ok_or(PackEncodeError::InvalidSegment {
@@ -229,7 +229,7 @@ pub fn encode_pack_index(
     }
 
     let mut sorted_recs = LinearGuard::new(
-        { CapVec::<PackRecord>::try_with_capacity(records.len()) }.map_err(PackEncodeError::Allocation)?,
+        { CapVec::<PackRecord>::try_with_capacity(records.len(), alloc) }.map_err(PackEncodeError::Allocation)?,
         |v| v.drop_with(alloc),
     );
     for (i, rec) in records.iter().enumerate() {
@@ -258,7 +258,7 @@ pub fn encode_pack_index(
             })?,
             ..*rec
         };
-        { sorted_recs.push(row) };
+        { sorted_recs.push(row, alloc) };
     }
     sorted_recs.sort_unstable_by_key(|r| r.key);
     for (a, b) in sorted_recs.iter().zip(sorted_recs.iter().skip(1)) {
@@ -928,7 +928,7 @@ impl<'a> PackFetchMachine<'a> {
                 if self.record_slots.len().saturating_add(additions.len()) >= crate::index(PACK_RECORDS_MOST) {
                     return Err(PackFetchError::Misuse { what: "combined pack record limit exceeded" });
                 }
-                ({ additions.try_push((rec.seg_idx, row)) })
+                ({ additions.try_push((rec.seg_idx, row), alloc) })
                     .map_err(|error| PackFetchError::Allocation(error.why))?;
             }
             Ok(())
@@ -964,7 +964,7 @@ impl<'a> PackFetchMachine<'a> {
                 Some(&idx) => idx,
                 None => {
                     let idx = self.segments.len();
-                    ({ self.segments.try_reserve(1) }).map_err(PackFetchError::Allocation)?;
+                    ({ self.segments.try_reserve(1, alloc) }).map_err(PackFetchError::Allocation)?;
                     self.segment_slots.try_insert(meta.segment, idx)
                         .map_err(|error| PackFetchError::Allocation(error.why))?;
                     { let alloc = self.alloc;
@@ -974,17 +974,18 @@ impl<'a> PackFetchMachine<'a> {
                             records: CapVec::new(),
                             strategy: SegmentStrategy::RawRanges,
                             wire_state: WireSlotState::OriginPending,
-                        });
+                        },
+                        alloc);
                     }
                     idx
                 }
             };
             let seg = planned_segment_mut(&mut self.segments, slot)?;
             let records = &mut seg.records;
-            ({ records.try_reserve(1) }).map_err(PackFetchError::Allocation)?;
+            ({ records.try_reserve(1, alloc) }).map_err(PackFetchError::Allocation)?;
             self.record_slots.try_insert(row.key, (slot, records.len()))
                 .map_err(|error| PackFetchError::Allocation(error.why))?;
-            { records.push(row) };
+            { records.push(row, alloc) };
             Ok(())
         });
         if let Err(error) = commit {
@@ -1053,7 +1054,7 @@ impl<'a> PackFetchMachine<'a> {
                 .saturating_add(u32::try_from(seg.records.len()).unwrap_or(u32::MAX));
 
             by_off.clear();
-            ({ by_off.try_extend_from_slice(seg.records.as_slice()) })
+            ({ by_off.try_extend_from_slice(seg.records.as_slice(), alloc) })
                 .map_err(PackFetchError::Allocation)?;
             by_off.sort_unstable_by_key(|r| (r.offset, r.key));
             // Distinct keys cannot claim the same payload bytes. Otherwise a
@@ -1105,7 +1106,8 @@ impl<'a> PackFetchMachine<'a> {
                                 u32::try_from(span).unwrap_or(u32::MAX),
                                 cur_rec_lo,
                                 i - cur_rec_lo,
-                            )).map_err(|error| PackFetchError::Allocation(error.why))?;
+                            ),
+                            alloc).map_err(|error| PackFetchError::Allocation(error.why))?;
                         }
                         cur_start = rec.offset;
                         cur_end = rec_end;
@@ -1122,7 +1124,8 @@ impl<'a> PackFetchMachine<'a> {
                         u32::try_from(span).unwrap_or(u32::MAX),
                         cur_rec_lo,
                         by_off.len() - cur_rec_lo,
-                    )).map_err(|error| PackFetchError::Allocation(error.why))?;
+                    ),
+                    alloc).map_err(|error| PackFetchError::Allocation(error.why))?;
                 }
             }
 
@@ -1155,8 +1158,8 @@ impl<'a> PackFetchMachine<'a> {
                     summary.planned_wire_bytes.saturating_add(coalesced_bytes);
                 let rec_base = self.range_records.len();
                 {
-                    self.range_records.try_extend_from_slice(by_off.as_slice()).map_err(PackFetchError::Allocation)?;
-                    self.ranges.try_reserve(seg_ranges.len()).map_err(PackFetchError::Allocation)?;
+                    self.range_records.try_extend_from_slice(by_off.as_slice(), alloc).map_err(PackFetchError::Allocation)?;
+                    self.ranges.try_reserve(seg_ranges.len(), alloc).map_err(PackFetchError::Allocation)?;
                 }
                 for &(at, len, rel_lo, count) in seg_ranges.iter() {
                     if u64::from(len) > range_most {
@@ -1173,7 +1176,8 @@ impl<'a> PackFetchMachine<'a> {
                             len,
                             rec_start: u32::try_from(rec_base + rel_lo).unwrap_or(u32::MAX),
                             rec_count: u32::try_from(count).unwrap_or(u32::MAX),
-                        });
+                        },
+                        alloc);
                     }
                     summary.coalesced_ranges = summary.coalesced_ranges.saturating_add(1);
                 }
@@ -1300,8 +1304,8 @@ impl<'a> PackFetchMachine<'a> {
             let slots = cap.min(self.segments.len().saturating_sub(self.next_wire));
             out.try_reserve(1).map_err(PackFetchError::Allocation)?;
             { let alloc = self.alloc;
-                self.probe_digests.try_reserve(slots).map_err(PackFetchError::Allocation)?;
-                self.probe_seg_indices.try_reserve(slots).map_err(PackFetchError::Allocation)?;
+                self.probe_digests.try_reserve(slots, alloc).map_err(PackFetchError::Allocation)?;
+                self.probe_seg_indices.try_reserve(slots, alloc).map_err(PackFetchError::Allocation)?;
             }
             let mut idx = self.next_wire;
             while let Some(seg) = self.segments.get_mut_at(idx) {
@@ -1309,8 +1313,8 @@ impl<'a> PackFetchMachine<'a> {
                     && seg.wire_state == WireSlotState::NeedsProbe
                 {
                     seg.wire_state = WireSlotState::Probing;
-                    { let alloc = self.alloc; self.probe_digests.push(seg.meta.segment) };
-                    { let alloc = self.alloc; self.probe_seg_indices.push(u32::try_from(idx).unwrap_or(u32::MAX)) };
+                    { let alloc = self.alloc; self.probe_digests.push(seg.meta.segment, alloc) };
+                    { let alloc = self.alloc; self.probe_seg_indices.push(u32::try_from(idx).unwrap_or(u32::MAX), alloc) };
                     if self.probe_digests.len() >= cap {
                         break;
                     }
@@ -1337,7 +1341,7 @@ impl<'a> PackFetchMachine<'a> {
             .saturating_add(self.ranges.len().saturating_sub(self.next_range));
         let slots = cap.saturating_sub(self.active.len()).min(pending);
         out.try_reserve(slots).map_err(PackFetchError::Allocation)?;
-        ({ let alloc = self.alloc; self.active.try_reserve(slots) }).map_err(PackFetchError::Allocation)?;
+        ({ let alloc = self.alloc; self.active.try_reserve(slots, alloc) }).map_err(PackFetchError::Allocation)?;
         while self.next_wire < self.segments.len() && self.active.len() < cap {
             let idx = self.next_wire;
             let seg = planned_segment_mut(&mut self.segments, idx)?;
@@ -1353,7 +1357,8 @@ impl<'a> PackFetchMachine<'a> {
                                 seg_idx: u32::try_from(idx).unwrap_or(u32::MAX),
                             },
                             deadline_ns: ask_deadline,
-                        });
+                        },
+                        alloc);
                     }
                     out.push(PackAction::FetchPeerWire {
                         id,
@@ -1374,7 +1379,8 @@ impl<'a> PackFetchMachine<'a> {
                                 seg_idx: u32::try_from(idx).unwrap_or(u32::MAX),
                             },
                             deadline_ns: ask_deadline,
-                        });
+                        },
+                        alloc);
                     }
                     out.push(PackAction::FetchOriginWire {
                         id,
@@ -1405,7 +1411,8 @@ impl<'a> PackFetchMachine<'a> {
                         range_idx: u32::try_from(idx).unwrap_or(u32::MAX),
                     },
                     deadline_ns: ask_deadline,
-                });
+                },
+                alloc);
             }
             out.push(PackAction::FetchOriginRange {
                 id,

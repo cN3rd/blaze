@@ -29,7 +29,7 @@ fn parse(text: &str) -> Outline<'static> {
 /// (`outline_fed_by`; [`parse`] is `ByTokens` in 2024, what `outline` makes).
 fn parse_as<F: blaze_zir::file_items::Feed>(text: &str, edition: Edition) -> Outline<'static> {
     let alloc = blaze_own::testing::heap().alloc();
-    { OutlineScratch::new_in(alloc).outline_fed_by::<F>(text, edition) }
+    { OutlineScratch::new_in(alloc).outline_fed_by::<F>(text, edition, alloc) }
 }
 
 /// Keys from tokens: what moves an entry's digests and what does not.
@@ -783,8 +783,8 @@ fn digests_are_the_definition(what: &str, text: &str) -> Result<(), String> {
     let mut scratch = OutlineScratch::new_in(alloc);
     let (side, one) = {
         (
-            scratch.outline_hashed_by::<SideBySide>(text, Edition::E2024, Bodies::Skipped),
-            scratch.outline_hashed_by::<OneByOne>(text, Edition::E2024, Bodies::Skipped),
+            scratch.outline_hashed_by::<SideBySide>(text, Edition::E2024, Bodies::Skipped, alloc),
+            scratch.outline_hashed_by::<OneByOne>(text, Edition::E2024, Bodies::Skipped, alloc),
         )
     };
     if side != one {
@@ -993,7 +993,7 @@ fn parts_equal_whole(what: &str, text: &str) -> Result<usize, String> {
         })
         .collect();
     let put = {
-        Assembled::new(parts.iter().zip(&alone).map(|(part, it)| (part.start, it))).to_outline(alloc)
+        Assembled::new(parts.iter().zip(&alone).map(|(part, it)| (part.start, it)), alloc).to_outline(alloc)
     };
     if put != whole {
         return Err(format!(
@@ -1312,7 +1312,7 @@ fn token_record_of<'a>(
         .map_err(|err| format!("lexing fixture: {err:?}"))?;
     let made = blaze_expand::TokenOrigin::Made(blaze_expand::Transparency::Transparent);
     {
-        let origins = guarded(Vec::from_elem(made, stream.len()), alloc);
+        let origins = guarded(Vec::from_elem(made, stream.len(), alloc), alloc);
         let record = blaze_expand::token_record(arena, &stream, &origins, &blaze_expand::OriginMaps::NONE)
             .map_err(|err| format!("writing token record: {err:?}"))?;
         blaze_tokens::Tokens::open(record).map_err(|err| format!("opening token record: {err:?}"))

@@ -343,10 +343,10 @@ fn classify_args<'a, 's>(args: &[&'s str], alloc: Alloc<'a>) -> Result<Ask<'a, '
     let (mut version, mut verbose) = (false, false);
     let mut input: Option<(usize, Snippet<'s>)> = None;
     let (mut target, mut edition, mut cap_lints) = (None, None, None);
-    let mut crate_types = GuardedVec::new();
-    let mut cfgs = GuardedVec::new();
-    let mut check_cfgs = GuardedVec::new();
-    let mut flags = GuardedVec::new();
+    let mut crate_types = GuardedVec::new(alloc);
+    let mut cfgs = GuardedVec::new(alloc);
+    let mut check_cfgs = GuardedVec::new(alloc);
+    let mut flags = GuardedVec::new(alloc);
     let (mut emitted, mut codegen, mut test) = (false, false, false);
     let mut emits = Emits(0);
     let (mut crate_name, mut out, mut out_dir): (Option<&'s str>, Option<&'s str>, Option<&'s str>) = (None, None, None);
@@ -514,7 +514,7 @@ pub fn ships_key(target: &str, krate: &str) -> ContentId {
 /// The [`ships_key`] rows of `target` for each crate of `crates` (unsorted: the caller sorts
 /// the whole table).
 pub fn ships_rows<'a, 'c>(target: &str, crates: impl IntoIterator<Item = &'c str>, alloc: Alloc<'a>) -> GuardedVec<'a, Row> {
-    GuardedVec::from_iter(crates.into_iter().map(|krate| Row { key: ships_key(target, krate), accepted: true }))
+    GuardedVec::from_iter(crates.into_iter().map(|krate| Row { key: ships_key(target, krate), accepted: true }), alloc)
 }
 
 /// The key of the fact "the crates a probe of `needs` loads for `target` declare the library
@@ -542,7 +542,7 @@ pub fn feature_rows<'a, 'n>(target: &str, needs: Needs, declared: &[&'n str], me
     let listed = Row { key: features_listed_key(target, needs), accepted: true };
     let declared = declared.iter().map(|name| Row { key: feature_key(target, needs, name), accepted: true });
     let mentioned = mentioned.iter().map(|name| Row { key: feature_key(target, needs, name), accepted: false });
-    GuardedVec::from_iter(core::iter::once(listed).chain(declared).chain(mentioned))
+    GuardedVec::from_iter(core::iter::once(listed).chain(declared).chain(mentioned), alloc)
 }
 
 /// The crate a snippet with no items needs from the toolchain.
@@ -588,7 +588,7 @@ impl Rejection {
     }
 
     fn write_stderr<'a>(self, compile: &Compile<'_, '_>, snippet: &[u8], alloc: Alloc<'a>) -> GuardedString<'a> {
-        let mut out = GuardedString::new();
+        let mut out = GuardedString::new(alloc);
         match self {
             Rejection::Edition => {
                 out.push_str("error: argument for `--edition` must be one of: 2015|2018|2021|2024. (instead was `");

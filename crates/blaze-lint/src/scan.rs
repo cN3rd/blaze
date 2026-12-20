@@ -46,15 +46,15 @@ fn source_tokens(text: &str, alloc: Alloc<'_>) -> Vec<SourceToken> {
         }
         let at = toks.len();
         if matches!(raw.kind, TokenKind::OpenParen | TokenKind::OpenBrace | TokenKind::OpenBracket) {
-            opens.push(at);
+            opens.push(at, alloc);
         } else if matches!(raw.kind, TokenKind::CloseParen | TokenKind::CloseBrace | TokenKind::CloseBracket) {
             if let Some(open) = opens.pop() {
                 toks.as_mut_slice()[open].close = Some(at);
             }
         }
-        toks.push(SourceToken { kind: raw.kind, start, end: offset, close: None });
+        toks.push(SourceToken { kind: raw.kind, start, end: offset, close: None }, alloc);
     }
-    opens.free();
+    opens.free(alloc);
     toks
 }
 
@@ -235,7 +235,7 @@ pub mod core_fmt {
             // Angle brackets are only followed by impl_trait. A comparison '<'
             // inside a delimited expression must never consume its closing brace.
             match kind {
-                TokKind::Punct(b'(' | b'[' | b'{' | b'<') => opens.push(at),
+                TokKind::Punct(b'(' | b'[' | b'{' | b'<') => opens.push(at, alloc),
                 TokKind::Punct(b')' | b']' | b'}' | b'>') => {
                     let angle = kind == TokKind::Punct(b'>');
                     while let Some(&open) = opens.as_slice().last() {
@@ -252,9 +252,9 @@ pub mod core_fmt {
                 }
                 TokKind::Word | TokKind::Str | TokKind::Path | TokKind::Arrow | TokKind::Punct(_) => {}
             }
-            out.push(Tok { kind, start, end, close: 0 });
+            out.push(Tok { kind, start, end, close: 0 }, alloc);
         }
-        opens.free();
+        opens.free(alloc);
         out
     }
 
@@ -368,9 +368,9 @@ pub mod core_fmt {
     }
 
     fn scan_into(text: &str, out: &mut Vec<CoreFmtHit>, alloc: Alloc<'_>) {
-        let toks = lex(text);
+        let toks = lex(text, alloc);
         let slice = toks.as_slice();
-        let mut members = blaze_own::cap::BitCol::from_elem(false, slice.len());
+        let mut members = blaze_own::cap::BitCol::from_elem(false, slice.len(), alloc);
         let mut imports = false;
 
         for (i, tok) in slice.iter().enumerate() {
@@ -388,14 +388,14 @@ pub mod core_fmt {
                             None | Some(_) => None,
                         };
                         if let Some(kind) = kind.filter(|_| names_fmt(text, slice, i + 1, at)) {
-                            out.push(CoreFmtHit { byte, kind });
+                            out.push(CoreFmtHit { byte, kind }, alloc);
                         }
                     }
                 }
                 "derive" if is(slice, i + 1, TokKind::Punct(b'(')) => {
                     for j in children(slice, i + 1) {
                         if word(text, slice, j) == Some("Debug") && names_fmt(text, slice, i + 2, j) {
-                            out.push(CoreFmtHit { byte: slice[j].start, kind: CoreFmtKind::DebugDerive });
+                            out.push(CoreFmtHit { byte: slice[j].start, kind: CoreFmtKind::DebugDerive }, alloc);
                         }
                     }
                 }
@@ -403,13 +403,13 @@ pub mod core_fmt {
                     && matches!(slice.get(i + 2).map(|t| t.kind), Some(TokKind::Punct(b'(' | b'[' | b'{'))) =>
                 {
                     if MACROS.contains(&name) || (name == "panic" && panic_has_argument(text, slice, i + 2)) {
-                        out.push(CoreFmtHit { byte, kind: CoreFmtKind::Macro });
+                        out.push(CoreFmtHit { byte, kind: CoreFmtKind::Macro }, alloc);
                     }
                 }
                 _ if ROOTS.contains(&name) && is(slice, i + 1, TokKind::Path) => {
                     if word(text, slice, i + 2) == Some("fmt") {
                         imports = true;
-                        out.push(CoreFmtHit { byte, kind: CoreFmtKind::FmtPath });
+                        out.push(CoreFmtHit { byte, kind: CoreFmtKind::FmtPath }, alloc);
                     } else if is(slice, i + 2, TokKind::Punct(b'{')) {
                         for j in children(slice, i + 2) {
                             if word(text, slice, j) == Some("fmt")
@@ -417,7 +417,7 @@ pub mod core_fmt {
                             {
                                 imports = true;
                                 members.set(j, true);
-                                out.push(CoreFmtHit { byte: slice[j].start, kind: CoreFmtKind::FmtPath });
+                                out.push(CoreFmtHit { byte: slice[j].start, kind: CoreFmtKind::FmtPath }, alloc);
                             }
                         }
                     }
@@ -434,13 +434,13 @@ pub mod core_fmt {
                     && (i == 0 || !is(slice, i - 1, TokKind::Path))
                     && members.get(i) == Some(false);
                 if bare {
-                    out.push(CoreFmtHit { byte: tok.start, kind: CoreFmtKind::FmtPath });
+                    out.push(CoreFmtHit { byte: tok.start, kind: CoreFmtKind::FmtPath }, alloc);
                 }
             }
         }
 
-        members.free();
-        toks.free();
+        members.free(alloc);
+        toks.free(alloc);
     }
 }
 
@@ -510,7 +510,7 @@ pub mod magic {
                 let prefix = 3 + h;
                 let suffix = 1 + h;
                 let inner = raw.get(prefix..raw.len().checked_sub(suffix)?)?;
-                out.extend_from_slice(inner.as_bytes());
+                out.extend_from_slice(inner.as_bytes(), alloc);
                 Some((start, out.len()))
             }
             ByteStrKind::ByteStr => {
@@ -525,13 +525,13 @@ pub mod magic {
                             return None;
                         };
                         match esc {
-                            b'n' => out.push(b'\n'),
-                            b'r' => out.push(b'\r'),
-                            b't' => out.push(b'\t'),
-                            b'\\' => out.push(b'\\'),
-                            b'0' => out.push(0),
-                            b'\'' => out.push(b'\''),
-                            b'"' => out.push(b'"'),
+                            b'n' => out.push(b'\n', alloc),
+                            b'r' => out.push(b'\r', alloc),
+                            b't' => out.push(b'\t', alloc),
+                            b'\\' => out.push(b'\\', alloc),
+                            b'0' => out.push(0, alloc),
+                            b'\'' => out.push(b'\'', alloc),
+                            b'"' => out.push(b'"', alloc),
                             b'x' => {
                                 let (Some(&b1), Some(&b2)) = (bytes.get(i + 1), bytes.get(i + 2)) else {
                                     out.truncate(start);
@@ -541,7 +541,7 @@ pub mod magic {
                                     out.truncate(start);
                                     return None;
                                 };
-                                out.push((h1 << 4) | h2);
+                                out.push((h1 << 4) | h2, alloc);
                                 i += 2;
                             }
                             b'\n' => {
@@ -559,7 +559,7 @@ pub mod magic {
                         }
                         i += 1;
                     } else {
-                        out.push(b);
+                        out.push(b, alloc);
                         i += 1;
                     }
                 }
@@ -651,7 +651,7 @@ pub mod magic {
     }
 
     fn scan_into(text: &str, out: &mut ScanColumns<MagicHit>, alloc: Alloc<'_>) {
-        let toks = source_tokens(text);
+        let toks = source_tokens(text, alloc);
         let slice = toks.as_slice();
         let ScanColumns { hits, data } = out;
         let mut i = 0usize;
@@ -697,7 +697,7 @@ pub mod magic {
                         _ if saw_eq => {
                             if let Some((ds, de)) = byte_str(kt).and_then(|kind| decode_byte_str_into(ks, kind, data, alloc)) {
                                 if de.saturating_sub(ds) >= 4 {
-                                    hits.push(MagicHit { byte: kt.start, data_start: ds, data_end: de });
+                                    hits.push(MagicHit { byte: kt.start, data_start: ds, data_end: de }, alloc);
                                 } else {
                                     data.truncate(ds);
                                 }
@@ -716,7 +716,7 @@ pub mod magic {
                     .get(ds..de)
                     .is_some_and(|b| b.len() >= 4 && (b.starts_with(b"BZ") || b.starts_with(b"BLZ")));
                 if is_blaze {
-                    hits.push(MagicHit { byte: tok.start, data_start: ds, data_end: de });
+                    hits.push(MagicHit { byte: tok.start, data_start: ds, data_end: de }, alloc);
                 } else {
                     data.truncate(ds);
                 }
@@ -724,7 +724,7 @@ pub mod magic {
             i += 1;
         }
 
-        toks.free();
+        toks.free(alloc);
         deduplicate(hits, data);
     }
 }
@@ -875,7 +875,7 @@ pub mod vocab {
     }
 
     fn scan_into(text: &str, out: &mut ScanColumns<VocabHit>, alloc: Alloc<'_>) {
-        let toks = source_tokens(text);
+        let toks = source_tokens(text, alloc);
         let slice = toks.as_slice();
         let ScanColumns { hits, data } = out;
         let mut i = 0usize;
@@ -916,15 +916,15 @@ pub mod vocab {
                     .and_then(|inner| Some((classify_vocab_literal(inner)?, inner)));
                 if let Some((kind, inner)) = literal {
                     let text_start = data.len();
-                    data.extend_from_slice(inner.as_bytes());
+                    data.extend_from_slice(inner.as_bytes(), alloc);
                     let text_end = data.len();
-                    hits.push(VocabHit { byte: tok.start, kind, text_start, text_end });
+                    hits.push(VocabHit { byte: tok.start, kind, text_start, text_end }, alloc);
                 }
             }
             i += 1;
         }
 
-        toks.free();
+        toks.free(alloc);
     }
 }
 

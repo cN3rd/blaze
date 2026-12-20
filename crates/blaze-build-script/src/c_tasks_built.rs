@@ -79,8 +79,8 @@ pub const BUILT_MAGIC: &[u8; 5] = b"BCBT1";
 /// Encodes a built record of `payload` (a script run's payload form, above) into `out`.
 pub fn encode_built(payload: &[u8], out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) {
     out.clear();
-    out.extend_from_slice(BUILT_MAGIC);
-    out.extend_from_slice(payload);
+    out.extend_from_slice(BUILT_MAGIC, alloc);
+    out.extend_from_slice(payload, alloc);
 }
 
 /// The payload of a built record (a script run's payload form); `None` when `bytes` is not

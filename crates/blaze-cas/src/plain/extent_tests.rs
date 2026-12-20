@@ -143,7 +143,7 @@ fn mixed_tier_merge_keeps_extents_together_and_aligned() {
         for n in [0usize, 1, 15, 16, 16_383, 16_384, 16_385] {
             let bytes = vec![0x44; n];
             let s = spec(ExtentFamily::CodeRecord, &bytes);
-            keys.push((must_ok(w.admit_extent(NS, s, &bytes), "admit extent").key(), n));
+            keys.push((must_ok(w.admit_extent(NS, s, &bytes), "admit extent").key(), n), alloc);
         }
         assert!(must_ok(w.fold_tiered_slice(), "fold tier"));
         must_ok(w.commit_with(&[]), "commit records");

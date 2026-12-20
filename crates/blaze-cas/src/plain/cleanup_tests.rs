@@ -206,7 +206,7 @@ fn commit(w: &mut World<'_>, p: &mut Proc<'_, '_>, alloc: Alloc<'_>) {
     match p.store.commit(&[], now, &mut p.effects) {
         Ok(()) => p.step = Step::Committing,
         Err(why) => {
-            w.errors.push(format!("a commit was refused at once: {why}"));
+            w.errors.push(format!("a commit was refused at once: {why}"), alloc);
             p.step = Step::Done;
         }
     }
@@ -215,7 +215,7 @@ fn commit(w: &mut World<'_>, p: &mut Proc<'_, '_>, alloc: Alloc<'_>) {
 /// `p`'s next step, its store ready.
 fn next_step(w: &mut World<'_>, p: &mut Proc<'_, '_>, alloc: Alloc<'_>) {
     if let Some(why) = p.store.broken() {
-        w.errors.push(format!("a command's store broke: {why}"));
+        w.errors.push(format!("a command's store broke: {why}"), alloc);
         p.step = Step::Done;
         return;
     }
@@ -230,21 +230,21 @@ fn next_step(w: &mut World<'_>, p: &mut Proc<'_, '_>, alloc: Alloc<'_>) {
                     (&[][..], Some(("unlink", ROOT_LIFE_NS, false)))
                 }
             };
-            let mut named = cap::Vec::with_capacity(records.len());
+            let mut named = cap::Vec::with_capacity(records.len(), alloc);
             for &n in records {
                 let k = key(n);
                 w.model.insert(k, n);
                 if p.store.get(&k).is_none() {
                     must_ok(p.store.put(k, Namespace::LOCAL, TAG, &value(n)), "a put");
                 }
-                named.push(k);
+                named.push(k, alloc);
             }
             let Some((root, life_ns, fold)) = root else {
                 // Dies: its records committed under its lease, never rooted.
-                return commit(w, p);
+                return commit(w, p, alloc);
             };
             if let Err(why) = p.store.root_for(root, &named, life_ns) {
-                w.errors.push(format!("a root was refused: {why}"));
+                w.errors.push(format!("a root was refused: {why}"), alloc);
                 p.step = Step::Done;
                 return;
             }
@@ -252,25 +252,25 @@ fn next_step(w: &mut World<'_>, p: &mut Proc<'_, '_>, alloc: Alloc<'_>) {
                 match p.store.fold_slice(&mut p.effects) {
                     Ok(_) => p.step = Step::Folding,
                     Err(why) => {
-                        w.errors.push(format!("a slice was refused: {why}"));
+                        w.errors.push(format!("a slice was refused: {why}"), alloc);
                         p.step = Step::Done;
                     }
                 }
                 return;
             }
             p.store.release_lease();
-            commit(w, p);
+            commit(w, p, alloc);
         }
         Step::Folding => {
             p.store.release_lease();
-            commit(w, p);
+            commit(w, p, alloc);
         }
         Step::Committing => {
             match p.store.take_committed() {
                 Some(Ok(_)) => {}
                 Some(Err(StoreError::SweptUnder { .. })) => w.swept_under += 1,
-                Some(Err(why)) => w.errors.push(format!("a commit failed: {why}")),
-                None => w.errors.push("a commit ended with no outcome".to_owned()),
+                Some(Err(why)) => w.errors.push(format!("a commit failed: {why}"), alloc),
+                None => w.errors.push("a commit ended with no outcome".to_owned(), alloc),
             }
             // One commit a process: its count is this commit's.
             w.carried += p.store.carried();
@@ -288,13 +288,13 @@ fn next_step(w: &mut World<'_>, p: &mut Proc<'_, '_>, alloc: Alloc<'_>) {
 fn wave(w: &mut World<'_>, jobs: &[Job], cut: Option<u64>, alloc: Alloc<'_>) -> bool {
     // process() takes consecutive ids, and cfg() assigns each a TAGS-wide range.
     let first_range = w.next + 1;
-    let mut procs = cap::Vec::with_capacity(jobs.len());
+    let mut procs = cap::Vec::with_capacity(jobs.len(), alloc);
     for job in jobs {
         let (store, effects, nonce) = w.process(w.plant);
         if matches!(job, Job::Dies { .. }) {
             w.dead = Some(nonce);
         }
-        procs.push(Proc { store, effects, job, step: Step::Opening });
+        procs.push(Proc { store, effects, job, step: Step::Opening }, alloc);
     }
     let mut done: Vec<Completion> = Vec::new_in(Global);
     for _ in 0..10_000_000u32 {
@@ -403,16 +403,16 @@ fn rooted(w: &World<'_>, r: &Store<'_>) ->Result<BTreeSet<Key>, String> {
 fn unreadable(w: &mut World<'_>, out: &mut cap::Vec<String>, alloc: Alloc<'_>) {
     let r = match reader(w) {
         Ok(r) => r,
-        Err(why) => return out.push(why),
+        Err(why) => return out.push(why, alloc),
     };
     let keys = match rooted(w, &r) {
         Ok(keys) => keys,
-        Err(why) => return out.push(why),
+        Err(why) => return out.push(why, alloc),
     };
     for k in keys {
         let Some(&n) = w.model.get(&k) else { continue };
         if r.get(&k).map(|it| it.bytes.to_vec()) != Some(value(n)) {
-            out.push(format!("record {n}, named by an unexpired root, does not read back"));
+            out.push(format!("record {n}, named by an unexpired root, does not read back"), alloc);
         }
     }
 }
@@ -489,7 +489,7 @@ fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame, 
     let mut dead_kept = (0, 0);
     let (mut ran, mut waves) = (0u32, 0u32);
     while ran < commands {
-        let mut jobs = cap::Vec::with_capacity(blaze_int::idx(per_wave) + 1);
+        let mut jobs = cap::Vec::with_capacity(blaze_int::idx(per_wave) + 1, alloc);
         for _ in 0..per_wave {
             let c = rng.below(CHECKOUTS);
             let checkout = &mut versions[must_ok(usize::try_from(c), "checkout fits in usize")];
@@ -500,17 +500,17 @@ fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame, 
                 if *v > 0 && rng.below(4) == 0 { *v -= 1 } else { *v += 1 }
             }
             let records = (0..SLOTS).map(|slot| record(c, slot, checkout[blaze_int::idx(slot)])).collect();
-            jobs.push(Job::Answer { root: format!("checkout-{c}"), records, life_ns: ROOT_LIFE_NS, fold: true });
+            jobs.push(Job::Answer { root: format!("checkout-{c}"), records, life_ns: ROOT_LIFE_NS, fold: true }, alloc);
             ran += 1;
         }
         if waves == 5 {
-            jobs.push(Job::Dies { records: dead_records() });
+            jobs.push(Job::Dies { records: dead_records() }, alloc);
         }
         wave(&mut w, &jobs, None, alloc);
         waves += 1;
         w.sim.advance(MINUTE);
         if waves % 20 == 0 {
-            unreadable(&mut w, &mut problems);
+            unreadable(&mut w, &mut problems, alloc);
         }
         if waves == 30 {
             // 25 minutes after the death: only its lease keeps its records.
@@ -518,7 +518,7 @@ fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame, 
             dead_kept.0 = dead_records().into_iter().filter(|n| r.get(&key(*n)).map(|it| it.bytes.to_vec()) == Some(value(*n))).count();
         }
     }
-    unreadable(&mut w, &mut problems);
+    unreadable(&mut w, &mut problems, alloc);
     // Past every lease, then slices with no new records, then past the grace, and one commit
     // whose flip unlinks what they retired.
     w.sim.advance(Duration::from_nanos(LEASE_NS));
@@ -528,7 +528,7 @@ fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame, 
     }
     w.sim.advance(Duration::from_nanos(GRACE_NS) + Duration::from_secs(1));
     wave(&mut w, &[Job::Reclaim], None, alloc);
-    unreadable(&mut w, &mut problems);
+    unreadable(&mut w, &mut problems, alloc);
     let r = must_ok(reader(&mut w), "the reader opens");
     let dead = must_some(w.dead, "a command died holding its lease");
     let dead_lease_left = r.leases().iter().any(|(holder, _)| *holder == dead);
@@ -538,7 +538,7 @@ fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame, 
     let disk = match bytes(&mut w) {
         Ok(disk) => disk,
         Err(why) => {
-            problems.push(why);
+            problems.push(why, alloc);
             (0, 0, 0)
         }
     };
@@ -623,7 +623,7 @@ fn cut_history(plant: Plant, at: Option<u64>, power: bool, root: &Frame, alloc: 
     let mut rng = Rng(17);
     let mut versions = [[0u32; blaze_int::idx(SLOTS)]; 2];
     fn jobs_of(rng: &mut Rng, versions: &mut [[u32; blaze_int::idx(SLOTS)]; 2], fold: bool, alloc: Alloc<'_>) -> cap::Vec<Job> {
-        let mut jobs = cap::Vec::with_capacity(2);
+        let mut jobs = cap::Vec::with_capacity(2, alloc);
         for (c, checkout) in (0..2u64).zip(versions.iter_mut()) {
             for slot in 0..blaze_int::idx(SLOTS) {
                 if rng.below(2) == 0 {
@@ -631,7 +631,7 @@ fn cut_history(plant: Plant, at: Option<u64>, power: bool, root: &Frame, alloc: 
                 }
             }
             let records = (0..SLOTS).map(|slot| record(c, slot, checkout[blaze_int::idx(slot)])).collect();
-            jobs.push(Job::Answer { root: format!("checkout-{c}"), records, life_ns: ROOT_LIFE_NS, fold });
+            jobs.push(Job::Answer { root: format!("checkout-{c}"), records, life_ns: ROOT_LIFE_NS, fold }, alloc);
         }
         jobs
     }
@@ -651,8 +651,8 @@ fn cut_history(plant: Plant, at: Option<u64>, power: bool, root: &Frame, alloc: 
         w.sim.processes_died();
     }
     let mut problems = cap::Vec::new();
-    unreadable(&mut w, &mut problems);
-    problems.extend_from_slice(w.errors.as_slice());
+    unreadable(&mut w, &mut problems, alloc);
+    problems.extend_from_slice(w.errors.as_slice(), alloc);
     (problems, cut)
 }
 

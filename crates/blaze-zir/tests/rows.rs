@@ -158,7 +158,7 @@ fn parser_said(outline: &Outline<'_>) -> Vec<(Range, String)> {
 /// over and from the text written: the two outlines and the text they are of.
 fn both_ways(text: &str) -> Result<(Outline<'static>, Outline<'static>, String), String> {
     let (mut again, mut written) = (String::new(), Vec::new());
-    let mut columns = { let alloc = blaze_own::testing::heap().alloc(); TokenColumns::new() };
+    let mut columns = { let alloc = blaze_own::testing::heap().alloc(); TokenColumns::new(alloc) };
     render::rerender(text, Edition::E2024, &mut again, &mut columns, &mut written)
         .map_err(|e| format!("rendering lexer tokens for {text:?}: {e:?}"))?;
     assert!(
@@ -250,7 +250,7 @@ fn tokens_that_are_not_a_texts_are_refused_by_name() -> Result<(), String> {
         parser::Edition::Edition2024,
     );
     let word = |kind| parser::word(kind, parser::SyntaxKind::EOF, parser::Edition::Edition2024);
-    let mut columns = { let alloc = blaze_own::testing::heap().alloc(); TokenColumns::new() };
+    let mut columns = { let alloc = blaze_own::testing::heap().alloc(); TokenColumns::new(alloc) };
     assert_eq!(columns.push(ident, 3, 3), Err(TokensRefused::Empty { token: 0, start: 3, end: 3 }));
     assert_eq!(
         columns.push(word(parser::SyntaxKind::WHITESPACE), 0, 1),

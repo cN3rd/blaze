@@ -237,7 +237,7 @@ fn pack_store_bundle_impl<A: Allocator + Copy>(
     let storage = Erased::new(alloc);
     let cx = storage.handle();
     let mut unique = LinearGuard::new(
-        { let alloc = cx; CapVec::<(Described, usize)>::try_with_capacity(segments.len()) }?,
+        { let alloc = cx; CapVec::<(Described, usize)>::try_with_capacity(segments.len(), alloc) }?,
         |v| v.drop_with(cx),
     );
     for (idx, &raw_seg) in segments.iter().enumerate() {
@@ -249,7 +249,7 @@ fn pack_store_bundle_impl<A: Allocator + Copy>(
                 wanted: meta.namespace,
             });
         }
-        ({ let alloc = cx; unique.try_push((described, idx)) }).map_err(|r| r.why)?;
+        ({ let alloc = cx; unique.try_push((described, idx), alloc) }).map_err(|r| r.why)?;
     }
     unique.as_mut_slice().sort_unstable_by_key(|(desc, _)| desc.digest);
     let mut previous = None;
@@ -1385,7 +1385,7 @@ where
     let storage = Erased::new(alloc);
     let cx = storage.handle();
     let mut verified_all = LinearGuard::new(
-        { let alloc = cx; CapVec::<VerifiedWireSegment<'b, A>>::try_with_capacity(prefix.entries.len()) }?,
+        { let alloc = cx; CapVec::<VerifiedWireSegment<'b, A>>::try_with_capacity(prefix.entries.len(), alloc) }?,
         |v| v.drop_with(cx),
     );
     let mut remaining = header.executable_len;
@@ -1399,7 +1399,7 @@ where
         let wire = bundle.get(start..end).ok_or_else(outside)?;
         let verified = verify_stream_segment(wire, *entry, alloc)?;
         account_pages(&mut remaining, &verified, index + 1 == prefix.entries.len())?;
-        ({ let alloc = cx; verified_all.try_push(verified) }).map_err(|r| r.why)?;
+        ({ let alloc = cx; verified_all.try_push(verified, alloc) }).map_err(|r| r.why)?;
     }
 
     for verified in verified_all.as_slice() {
@@ -1925,7 +1925,7 @@ mod tests {
         count: usize,
         alloc: Alloc<'a>,
     ) -> (StoreBundleMeta<'static>, StoreBundleSummary, OwnVec<u8, Alloc<'a>>) {
-        let mut segs = LinearGuard::new({ CapVec::with_capacity(count) }, |v| v.drop_with(alloc));
+        let mut segs = LinearGuard::new({ CapVec::with_capacity(count, alloc) }, |v| v.drop_with(alloc));
         for i in 0..u32::try_from(count).expect("fixture count") {
             let mut spans = OwnVec::with_capacity_in(512, alloc);
             for j in 0..128u32 {
@@ -1938,10 +1938,10 @@ mod tests {
                 body.extend_from_slice(b" { pub fn item() {} }\n");
             }
             let segment = make_segment(&[(SpanTable::TAG, spans.as_slice()), (Tag(3), body.as_slice())], alloc);
-            { segs.push(segment); }
+            { segs.push(segment, alloc); }
         }
-        let mut refs = LinearGuard::new({ CapVec::with_capacity(count) }, |v| v.drop_with(alloc));
-        { refs.extend_from_iter(segs.iter().map(|s| s.as_slice())); }
+        let mut refs = LinearGuard::new({ CapVec::with_capacity(count, alloc) }, |v| v.drop_with(alloc));
+        { refs.extend_from_iter(segs.iter().map(|s| s.as_slice()), alloc); }
         let meta = StoreBundleMeta {
             namespace: Namespace::PUBLIC,
             toolchain: "nightly-2026-12-11",

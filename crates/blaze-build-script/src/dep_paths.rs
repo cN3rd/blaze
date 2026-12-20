@@ -144,8 +144,8 @@ pub fn plan_seen<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[D
 }
 
 fn plan_with_alloc<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>], alloc: Alloc<'a>) -> Result<DepPlan<'s, 'a>, DepPathError<'s>> {
-    let mut values = GuardedVec::with_capacity(deps.len());
-    let mut mounts = GuardedVec::new();
+    let mut values = GuardedVec::with_capacity(deps.len(), alloc);
+    let mut mounts = GuardedVec::new(alloc);
     for dep in deps {
         let producer = producers
             .iter()
@@ -158,7 +158,7 @@ fn plan_with_alloc<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &
             if dep.value.split(['/', '\\']).any(|part| part == "..") {
                 return Err(DepPathError::Climbs { links: dep.links, key: dep.key, path: dep.value });
             }
-            values.push(GuardedString::from_str(dep.value));
+            values.push(GuardedString::from_str(dep.value, alloc));
             continue;
         }
         // A mount name must stay one component in both views. In particular,
@@ -172,7 +172,7 @@ fn plan_with_alloc<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &
         {
             return Err(DepPathError::Outside { links: dep.links, key: dep.key, path: dep.value });
         }
-        let mut out = GuardedString::new();
+        let mut out = GuardedString::new(alloc);
         let joined = dep.value.split(':').all(|part| part.starts_with('/'));
         for (index, part) in dep.value.split(':').enumerate() {
             // A `:` inside one absolute path (`/a:b`) is part of the path.

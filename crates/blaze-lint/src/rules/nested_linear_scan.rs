@@ -85,11 +85,11 @@ impl<'u> Stream<'u> {
         if let Some(&id) = self.active.last() {
             let end = self.bodies[id].end.min(right);
             let key = (self.bodies[id].function, name);
-            let previous = self.types.insert(key, ty);
-            self.shadowed.push((end, key, previous));
+            let previous = self.types.insert(key, ty, alloc);
+            self.shadowed.push((end, key, previous), alloc);
         } else if let Some((owner, open)) = self.struct_body {
             if self.blocks.last().is_some_and(|&(left, _)| left == open) {
-                self.field_types.insert((owner, name), ty);
+                self.field_types.insert((owner, name), ty, alloc);
             }
         }
     }
@@ -98,7 +98,7 @@ impl<'u> Stream<'u> {
         while self.shadowed.last().is_some_and(|&(end, _, _)| end < i) {
             let Some((_, key, previous)) = self.shadowed.pop() else { break };
             if let Some(ty) = previous {
-                self.types.insert(key, ty);
+                self.types.insert(key, ty, alloc);
             } else {
                 let _removed = self.types.remove(&key);
             }
@@ -115,7 +115,7 @@ impl<'u> Stream<'u> {
         while self.pending.last().is_some_and(|entry| entry.open <= i) {
             let Some(entry) = self.pending.pop() else { break };
             if entry.close > i {
-                self.loops.push(entry);
+                self.loops.push(entry, alloc);
             }
         }
         if self.implementation.is_some_and(|(_, end)| end <= i) {
@@ -127,7 +127,7 @@ impl<'u> Stream<'u> {
         }
         if v.punct(i, b'{') {
             if let Some(end) = v.closing(i) {
-                self.blocks.push((i, end));
+                self.blocks.push((i, end), alloc);
             }
         }
         let (left, right) = self.blocks.last().copied().unwrap_or((0, v.len()));
@@ -137,10 +137,11 @@ impl<'u> Stream<'u> {
             && !self.active.last().and_then(|&id| self.bodies.get(id)).is_some_and(|body| body.start == i)
         {
             let Some(end) = closure_end(v, i, right) else { return };
-            self.active.push(self.bodies.len());
+            self.active.push(self.bodies.len(), alloc);
             self.bodies.push(Body {
                 function, name: None, previous: None, visible: 0..0, owner: None, start: i, end, lookup: false, linear: false,
-            });
+            },
+            alloc);
             return;
         }
         let Some(name) = v.path_ident(i) else { return };
@@ -165,12 +166,13 @@ impl<'u> Stream<'u> {
                 let lookup = (after + 1..start).find(|&k| v.pair(k, b'-', b'>'))
                     .and_then(|arrow| path_end(v, arrow + 2))
                     .is_some_and(|(ty, _)| matches!(v.ident(ty), Some("Option" | "Result" | "bool")));
-                self.active.push(self.bodies.len());
+                self.active.push(self.bodies.len(), alloc);
                 self.bodies.push(Body {
                     function: start, name: v.path_ident(i + 1), previous: None,
                     visible: if owner.is_some() { 0..v.len() } else { left..right },
                     owner, start, end, lookup, linear: false,
-                });
+                },
+                alloc);
                 return;
             }
             if v.is_ident(i, "let") {
@@ -178,21 +180,23 @@ impl<'u> Stream<'u> {
                 if let (Some(local), Some(eq)) = (v.path_ident(id), func_scan::skip_let_type_to_eq(v, id + 1)) {
                     let pipe = eq + 1 + usize::from(v.is_ident(eq + 1, "move"));
                     if let Some(end) = closure_end(v, pipe, right) {
-                        self.active.push(self.bodies.len());
+                        self.active.push(self.bodies.len(), alloc);
                         self.bodies.push(Body {
                             name: Some(local), previous: None, visible: end + 1..right, owner: None, start: pipe, end,
                             function, lookup: false, linear: false,
-                        });
+                        },
+                        alloc);
                     } else if let Some((ty, after)) = path_end(v, eq + 1) {
                         if v.punct(after, b';') {
                             // A local alias can shadow a function declared later in the unit.
                             self.bodies.push(Body {
                                 name: Some(local), previous: None, visible: after + 1..right, owner: None, start: id, end: after,
                                 function, lookup: false, linear: false,
-                            });
+                            },
+                            alloc);
                         }
                         if let Some(kind) = (eq + 1..=ty).find(|&k| indexed(v.str_at(k))) {
-                            self.record_type(local, v.str_at(kind), right);
+                            self.record_type(local, v.str_at(kind), right, alloc);
                         }
                     }
                 }
@@ -206,7 +210,7 @@ impl<'u> Stream<'u> {
                     ty += usize::from(v.is_ident(ty, "mut"));
                 }
                 if let Some((part, _)) = path_end(v, ty) {
-                    self.record_type(name, v.str_at(part), right);
+                    self.record_type(name, v.str_at(part), right, alloc);
                 }
             }
             if func_scan::is_for_loop_start(v, i) || v.is_ident(i, "while") || v.is_ident(i, "loop") {
@@ -220,7 +224,8 @@ impl<'u> Stream<'u> {
                     self.pending.push(Iteration {
                         open: if v.is_ident(i, "while") { i } else { open },
                         close, search: !v.is_ident(i, "loop"),
-                    });
+                    },
+                    alloc);
                 }
                 return;
             }
@@ -274,7 +279,7 @@ impl<'u> Stream<'u> {
                     } else {
                         self.types.get(&(function, v.str_at(i - 4))).copied()
                     };
-                    self.fields.push((id, owner, v.str_at(i - 2)));
+                    self.fields.push((id, owner, v.str_at(i - 2)), alloc);
                 } else {
                     self.bodies[id].linear = true;
                 }
@@ -311,7 +316,7 @@ impl<'u> Stream<'u> {
             }
             (i, None)
         };
-        self.calls.push(Call { span: v.span(ufcs.unwrap_or(start), close), at: i, name, owner, ufcs: ufcs.is_some() });
+        self.calls.push(Call { span: v.span(ufcs.unwrap_or(start), close), at: i, name, owner, ufcs: ufcs.is_some() }, alloc);
     }
 
     fn dot_scan(&self, v: &View<'u, '_>, i: usize, name: &str, function: usize) -> bool {
@@ -369,7 +374,7 @@ impl<'u> Stream<'u> {
         let mut starts = Vec::new();
         for (id, body) in self.bodies.iter().enumerate() {
             if let Some(name) = body.name {
-                starts.push((body.visible.start, core::cmp::Reverse(body.visible.end), id, name));
+                starts.push((body.visible.start, core::cmp::Reverse(body.visible.end), id, name), alloc);
             }
         }
         starts.sort_unstable_by_key(|&(start, end, id, _)| (start, end, id));
@@ -383,7 +388,7 @@ impl<'u> Stream<'u> {
             while next < starts.len() && starts[next].0 <= call.at {
                 let (_, _, id, name) = starts[next];
                 let body = &mut self.bodies[id];
-                body.previous = names.insert((body.owner, name), id);
+                body.previous = names.insert((body.owner, name), id, alloc);
                 next += 1;
             }
             let key = (call.owner, call.name);
@@ -402,18 +407,18 @@ impl<'u> Stream<'u> {
                 *head = previous;
             }
         }
-        names.free();
-        starts.free();
-        self.bodies.free();
-        self.active.free();
-        self.blocks.free();
-        self.loops.free();
-        self.pending.free();
-        self.calls.free();
-        self.fields.free();
-        self.types.free();
-        self.shadowed.free();
-        self.field_types.free();
+        names.free(alloc);
+        starts.free(alloc);
+        self.bodies.free(alloc);
+        self.active.free(alloc);
+        self.blocks.free(alloc);
+        self.loops.free(alloc);
+        self.pending.free(alloc);
+        self.calls.free(alloc);
+        self.fields.free(alloc);
+        self.types.free(alloc);
+        self.shadowed.free(alloc);
+        self.field_types.free(alloc);
     }
 }
 

@@ -55,7 +55,8 @@ pub(super) fn check_at(
         range: view.span(i + 1, i + 1),
         arg: Some(Arg::Int(kind)),
         plan: Plan::None,
-    })?;
+    },
+    alloc)?;
     Ok(())
 }
 

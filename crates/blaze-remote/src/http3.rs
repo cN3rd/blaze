@@ -489,9 +489,9 @@ impl<'a, 's, W: Wire> H3Bucket<'a, 's, W> {
                     return;
                 }
                 {
-                    if let Err(error) = came.try_extend_from_slice(bytes) {
+                    if let Err(error) = came.try_extend_from_slice(bytes, alloc) {
                         refused = Some(error);
-                    } else if let Err(error) = came_ends.try_push((from, came.len())) {
+                    } else if let Err(error) = came_ends.try_push((from, came.len()), alloc) {
                         refused = Some(error.why);
                     }
                 };
@@ -678,16 +678,16 @@ pub fn encode_tickets(tickets: &[h3::Ticket<'_>], out: &mut cap::Vec<u8>, alloc:
         len + 2 + ticket.server_name.len() + 8 + 4 + 4 + ticket.bytes.len()
     });
     {
-        out.try_reserve(len)?;
-        out.try_extend_from_slice(TICKETS_MAGIC)?;
-        out.try_extend_from_slice(&[TICKETS_LAYOUT, kept])?;
+        out.try_reserve(len, alloc)?;
+        out.try_extend_from_slice(TICKETS_MAGIC, alloc)?;
+        out.try_extend_from_slice(&[TICKETS_LAYOUT, kept], alloc)?;
         for (ticket, name_len, bytes_len) in selected {
-            out.try_extend_from_slice(&name_len.to_le_bytes())?;
-            out.try_extend_from_slice(ticket.server_name.as_bytes())?;
-            out.try_extend_from_slice(&ticket.issued_unix_s.to_le_bytes())?;
-            out.try_extend_from_slice(&ticket.lifetime_s.to_le_bytes())?;
-            out.try_extend_from_slice(&bytes_len.to_le_bytes())?;
-            out.try_extend_from_slice(&ticket.bytes)?;
+            out.try_extend_from_slice(&name_len.to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(ticket.server_name.as_bytes(), alloc)?;
+            out.try_extend_from_slice(&ticket.issued_unix_s.to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&ticket.lifetime_s.to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&bytes_len.to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&ticket.bytes, alloc)?;
         }
     };
     Ok(())

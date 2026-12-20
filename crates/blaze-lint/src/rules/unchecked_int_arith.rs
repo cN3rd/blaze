@@ -194,8 +194,8 @@ fn shadow<'a>(
     key: &'a str, kind: Number, scope: Scope, locals: &mut Locals<'a>, undo: &mut Vec<Shadow<'a>>,
     alloc: Alloc<'_>,
 ) -> Result<(), LintError> {
-    let previous = locals.try_insert(key, (scope.function, kind))?;
-    undo.try_push((scope.end, key, previous))?;
+    let previous = locals.try_insert(key, (scope.function, kind), alloc)?;
+    undo.try_push((scope.end, key, previous), alloc)?;
     Ok(())
 }
 
@@ -205,7 +205,7 @@ fn bind_parameters<'a>(
 ) -> Result<(), LintError> {
     while at < close {
         let Some(next) = field_separator(v, at, close, b',') else { break };
-        bind(v, at, next, scope, locals, undo)?;
+        bind(v, at, next, scope, locals, undo, alloc)?;
         at = next + 1;
     }
     Ok(())
@@ -260,7 +260,7 @@ fn operand(
             }
         }
     }
-    let index = v.opening(end).filter(|&open| open > start && v.punct(open, b'['), alloc);
+    let index = v.opening(end).filter(|&open| open > start && v.punct(open, b'['));
     let (start, end) = index.map_or((start, end), |open| ungroup(v, start, open - 1));
     if let Some(kind) = cast {
         return (sensitive(v, end), kind);
@@ -293,12 +293,12 @@ pub(super) fn check(v: &View<'_, '_>, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -
     let mut undo = Vec::new();
     let mut patterns = Vec::new();
     let result = scan(v, cands, &local, &mut scopes, &mut locals, &mut closures, &mut undo, &mut patterns, alloc);
-    local.free();
-    closures.free();
-    patterns.free();
-    undo.free();
-    locals.free();
-    scopes.free();
+    local.free(alloc);
+    closures.free(alloc);
+    patterns.free(alloc);
+    undo.free(alloc);
+    locals.free(alloc);
+    scopes.free(alloc);
     result
 }
 
@@ -325,7 +325,7 @@ fn scan<'a>(
         while undo.last().is_some_and(|row| row.0 <= i) {
             let Some((_, name, previous)) = undo.pop() else { break };
             if let Some(value) = previous {
-                let _previous = locals.try_insert(name, value)?;
+                let _previous = locals.try_insert(name, value, alloc)?;
             } else {
                 locals.remove(name);
             }
@@ -335,7 +335,7 @@ fn scan<'a>(
         while patterns.last().is_some_and(|row| row.2 <= i) {
             let Some((from, to, _, end)) = patterns.pop() else { break };
             if i < end {
-                bind(v, from, to, Scope { end, ..scope }, locals, undo)?;
+                bind(v, from, to, Scope { end, ..scope }, locals, undo, alloc)?;
             }
         }
         if matches!(v.ident(i), Some("match" | "for" | "if" | "while")) {
@@ -344,7 +344,7 @@ fn scan<'a>(
             control_patterns(v, i, scope.end, |from, to, start, end| {
                 {
                     if outcome.is_ok() {
-                        outcome = patterns.try_push((from, to, start, end));
+                        outcome = patterns.try_push((from, to, start, end), alloc);
                     }
                 }
             });
@@ -355,7 +355,7 @@ fn scan<'a>(
         }
         if v.is_ident(i, "fn") && v.path_ident(i + 1).is_some() {
             if let Some((open, close, body, end)) = find_fn_parts(v, i) {
-                scopes.try_push(scope)?;
+                scopes.try_push(scope, alloc)?;
                 scope = Scope { end, function: i, ..root };
                 bind_parameters(v, open + 1, close, scope, locals, undo, alloc)?;
                 skip = body + 1;
@@ -383,12 +383,12 @@ fn scan<'a>(
         }
         if v.punct(i, b'{') {
             if let Some(end) = v.closing(i) {
-                scopes.try_push(scope)?;
+                scopes.try_push(scope, alloc)?;
                 scope = Scope { end, function: scope.function, ..root };
             }
         } else if let Some((at, _)) = scope.pending_let.filter(|&(_, semi)| i == semi) {
             scope.pending_let = None;
-            bind(v, at, i, scope, locals, undo)?;
+            bind(v, at, i, scope, locals, undo, alloc)?;
         } else if v.is_ident(i, "let") {
             // A shadowing initializer still reads the previous binding.
             if !conditional_let(v, i) {
@@ -476,7 +476,7 @@ fn scan<'a>(
         }
         let range = v.span(first, last);
         // The caller chooses the overflow policy, even in an Option-returning function.
-        cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(0)), plan: Plan::None })?;
+        cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(0)), plan: Plan::None }, alloc)?;
     }
     Ok(())
 }

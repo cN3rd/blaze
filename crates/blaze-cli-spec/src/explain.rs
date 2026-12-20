@@ -202,12 +202,13 @@ fn tokenize<'a>(source: &str, alloc: Alloc<'a>) -> Vec<CommandToken<'a>> {
                 alloc,
                 start: span.start,
                 end: span.end,
-                text: String::from_str(raw),
+                text: String::from_str(raw, alloc),
                 role,
-                cmd_base: String::from_str(base),
-                subcmd: sub.map(|s| String::from_str(s)),
-                for_flag: flag.map(|s| String::from_str(s)),
-            });
+                cmd_base: String::from_str(base, alloc),
+                subcmd: sub.map(|s| String::from_str(s, alloc)),
+                for_flag: flag.map(|s| String::from_str(s, alloc)),
+            },
+            alloc);
         };
         match span.kind {
             RawKind::Operator => {
@@ -353,7 +354,8 @@ fn scan_raw_spans(source: &str, alloc: Alloc<'_>) -> Vec<RawSpan> {
                 start: i,
                 end: i + op_len,
                 kind,
-            });
+            },
+            alloc);
             i += op_len;
             continue;
         }
@@ -401,7 +403,8 @@ fn scan_raw_spans(source: &str, alloc: Alloc<'_>) -> Vec<RawSpan> {
                 start,
                 end: i,
                 kind: RawKind::Word,
-            });
+            },
+            alloc);
         }
     }
 
@@ -595,10 +598,10 @@ fn explain_operator_in<'a>(tok: &CommandToken<'_>, alloc: Alloc<'a>) -> TokenExp
     TokenExplanation {
         alloc,
         badge: "PIPE",
-        title: String::from_str(tok.text.as_str()),
-        summary: String::from_str(summary),
+        title: String::from_str(tok.text.as_str(), alloc),
+        summary: String::from_str(summary, alloc),
         details: Vec::new(),
-        source_note: String::from_str("shell syntax"),
+        source_note: String::from_str("shell syntax", alloc),
     }
 }
 
@@ -618,10 +621,10 @@ fn explain_redir_in<'a>(tok: &CommandToken<'_>, alloc: Alloc<'a>) -> TokenExplan
     TokenExplanation {
         alloc,
         badge: "REDIR",
-        title: String::from_str(tok.text.as_str()),
-        summary: String::from_str(summary),
+        title: String::from_str(tok.text.as_str(), alloc),
+        summary: String::from_str(summary, alloc),
         details: Vec::new(),
-        source_note: String::from_str("shell syntax"),
+        source_note: String::from_str("shell syntax", alloc),
     }
 }
 
@@ -654,10 +657,10 @@ fn explain_variable_in<'a>(tok: &CommandToken<'_>, alloc: Alloc<'a>) -> TokenExp
     TokenExplanation {
         alloc,
         badge: "VAR",
-        title: String::from_str(raw),
-        summary: String::from_str(summary),
+        title: String::from_str(raw, alloc),
+        summary: String::from_str(summary, alloc),
         details: Vec::new(),
-        source_note: String::from_str("shell syntax"),
+        source_note: String::from_str("shell syntax", alloc),
     }
 }
 
@@ -680,22 +683,22 @@ fn explain_command_in<'a>(
         return Some(TokenExplanation {
             alloc,
             badge: "BUILTIN",
-            title: String::from_str(cmd),
-            summary: String::from_str(bs),
+            title: String::from_str(cmd, alloc),
+            summary: String::from_str(bs, alloc),
             details,
-            source_note: String::from_str("blaze-sh builtin"),
+            source_note: String::from_str("blaze-sh builtin", alloc),
         });
     }
 
     if let Some(ms) = man_summary.map(str::trim).filter(|s| !s.is_empty()) {
         let details = spec_count_details(spec, alloc)?;
-        let mut note = String::from_str("man ");
-        note.push_str(cmd);
+        let mut note = String::from_str("man ", alloc);
+        note.push_str(cmd, alloc);
         return Some(TokenExplanation {
             alloc,
             badge: "COMMAND",
-            title: String::from_str(cmd),
-            summary: String::from_str(ms),
+            title: String::from_str(cmd, alloc),
+            summary: String::from_str(ms, alloc),
             details,
             source_note: note,
         });
@@ -705,13 +708,13 @@ fn explain_command_in<'a>(
         let details = spec_count_details(spec, alloc)?;
         let source_note = match spec {
             Some(sp) => spec_source_note(sp, tok, alloc),
-            None => String::from_str("curated spec"),
+            None => String::from_str("curated spec", alloc),
         };
         return Some(TokenExplanation {
             alloc,
             badge: "COMMAND",
-            title: String::from_str(cmd),
-            summary: String::from_str(curated),
+            title: String::from_str(cmd, alloc),
+            summary: String::from_str(curated, alloc),
             details,
             source_note,
         });
@@ -730,8 +733,8 @@ fn explain_command_in<'a>(
     Some(TokenExplanation {
         alloc,
         badge: "COMMAND",
-        title: String::from_str(cmd),
-        summary: String::from_str(summary.as_str()),
+        title: String::from_str(cmd, alloc),
+        summary: String::from_str(summary.as_str(), alloc),
         details: Vec::new(),
         source_note: spec_source_note(sp, tok, alloc),
     })
@@ -750,9 +753,10 @@ fn spec_count_details(spec: Option<&CliSpec<'_>>, alloc: Alloc<'_>) -> Option<Ve
     }
     let mut details = Vec::new();
     details.push(ExplainLine {
-        tag: String::from_str("spec"),
-        text: String::from_str(text.as_str()),
-    });
+        tag: String::from_str("spec", alloc),
+        text: String::from_str(text.as_str(), alloc),
+    },
+    alloc);
     Some(details)
 }
 
@@ -766,10 +770,10 @@ fn explain_subcommand_in<'a>(
     let sub = tok.text.as_str();
     let mut title = String::new();
     if !cmd.is_empty() {
-        title.push_str(cmd);
-        title.push(' ');
+        title.push_str(cmd, alloc);
+        title.push(' ', alloc);
     }
-    title.push_str(sub);
+    title.push_str(sub, alloc);
 
     let spec_sub = spec.and_then(|sp| {
         sp.subcommands
@@ -784,32 +788,33 @@ fn explain_subcommand_in<'a>(
             .filter(|m| !m.is_empty() && *m != s.description.as_str())
         {
             details.push(ExplainLine {
-                tag: String::from_str("man"),
-                text: String::from_str(ms),
-            });
+                tag: String::from_str("man", alloc),
+                text: String::from_str(ms, alloc),
+            },
+            alloc);
         }
         return Some(TokenExplanation {
             alloc,
             badge: "SUBCOMMAND",
             title,
-            summary: String::from_str(s.description.as_str()),
+            summary: String::from_str(s.description.as_str(), alloc),
             details,
             source_note: spec_source_note(sp, tok, alloc),
         });
     }
 
     if let Some(ms) = man_summary.map(str::trim).filter(|m| !m.is_empty()) {
-        let mut note = String::from_str("man ");
+        let mut note = String::from_str("man ", alloc);
         if !cmd.is_empty() {
-            note.push_str(cmd);
-            note.push('-');
+            note.push_str(cmd, alloc);
+            note.push('-', alloc);
         }
-        note.push_str(sub);
+        note.push_str(sub, alloc);
         return Some(TokenExplanation {
             alloc,
             badge: "SUBCOMMAND",
             title,
-            summary: String::from_str(ms),
+            summary: String::from_str(ms, alloc),
             details: Vec::new(),
             source_note: note,
         });
@@ -820,15 +825,15 @@ fn explain_subcommand_in<'a>(
             alloc,
             badge: "SUBCOMMAND",
             title,
-            summary: String::from_str(curated),
+            summary: String::from_str(curated, alloc),
             details: Vec::new(),
-            source_note: String::from_str("curated spec"),
+            source_note: String::from_str("curated spec", alloc),
         });
     }
 
     if let Some((sp, _)) = spec_sub {
-        let mut summary = String::from_str("Subcommand of ");
-        summary.push_str(cmd);
+        let mut summary = String::from_str("Subcommand of ", alloc);
+        summary.push_str(cmd, alloc);
         return Some(TokenExplanation {
             alloc,
             badge: "SUBCOMMAND",
@@ -839,7 +844,7 @@ fn explain_subcommand_in<'a>(
         });
     }
 
-    title.free();
+    title.free(alloc);
     None
 }
 
@@ -879,13 +884,13 @@ fn explain_flag_in<'a>(
         let mut aliases = BTreeMap::new();
         for flag in sp.flags.iter().rev() {
             for alias in [flag.short.as_deref(), flag.long.as_deref()].into_iter().flatten() {
-                aliases.insert(alias, flag);
+                aliases.insert(alias, flag, alloc);
             }
         }
         for ch in flag_part.chars().skip(1) {
             total_count += 1;
-            let mut tag = String::from_str("-");
-            tag.push(ch);
+            let mut tag = String::from_str("-", alloc);
+            tag.push(ch, alloc);
             let desc = if let Some(&f) = aliases.get(tag.as_str()) {
                 matched_count += 1;
                 if !f.description.as_str().is_empty() {
@@ -902,11 +907,12 @@ fn explain_flag_in<'a>(
             };
             details.push(ExplainLine {
                 tag,
-                text: String::from_str(desc),
-            });
+                text: String::from_str(desc, alloc),
+            },
+            alloc);
         }
 
-        aliases.free();
+        aliases.free(alloc);
         if matched_count > 0 {
             let mut summary = FixedString::<96>::new();
             if write!(summary, "Combined short flags ({total_count} options)").is_err() {
@@ -916,8 +922,8 @@ fn explain_flag_in<'a>(
             return Some(TokenExplanation {
                 alloc,
                 badge: "FLAG",
-                title: String::from_str(raw),
-                summary: String::from_str(summary.as_str()),
+                title: String::from_str(raw, alloc),
+                summary: String::from_str(summary.as_str(), alloc),
                 details,
                 source_note: spec_source_note(sp, tok, alloc),
             });
@@ -927,24 +933,25 @@ fn explain_flag_in<'a>(
 
     // 3. Inline `--flag=value` fallback when no spec entry matched.
     if let Some(val) = inline_val {
-        let mut summary = String::from_str("Option ");
-        summary.push_str(flag_part);
+        let mut summary = String::from_str("Option ", alloc);
+        summary.push_str(flag_part, alloc);
         if let Some(hint) = known_value_flag_hint(flag_part) {
-            summary.push(' ');
-            summary.push_str(hint);
+            summary.push(' ', alloc);
+            summary.push_str(hint, alloc);
         }
         let mut details = Vec::new();
         details.push(ExplainLine {
-            tag: String::from_str("value"),
-            text: String::from_str(val),
-        });
+            tag: String::from_str("value", alloc),
+            text: String::from_str(val, alloc),
+        },
+        alloc);
         return Some(TokenExplanation {
             alloc,
             badge: "FLAG",
-            title: String::from_str(raw),
+            title: String::from_str(raw, alloc),
             summary,
             details,
-            source_note: String::from_str("command syntax"),
+            source_note: String::from_str("command syntax", alloc),
         });
     }
 
@@ -958,10 +965,10 @@ fn explain_flag_in<'a>(
         return Some(TokenExplanation {
             alloc,
             badge: "FLAG",
-            title: String::from_str(raw),
-            summary: String::from_str(desc),
+            title: String::from_str(raw, alloc),
+            summary: String::from_str(desc, alloc),
             details: Vec::new(),
-            source_note: String::from_str("command syntax"),
+            source_note: String::from_str("command syntax", alloc),
         });
     }
 
@@ -978,34 +985,36 @@ fn build_matched_flag_explanation<'a>(
     alloc: Alloc<'a>,
 ) -> TokenExplanation<'a> {
     let summary = if !f.description.as_str().is_empty() {
-        String::from_str(f.description.as_str())
+        String::from_str(f.description.as_str(), alloc)
     } else if let Some(h) = f.value_hint.as_ref() {
-        let mut s = String::from_str("Takes ");
-        s.push_str(h.as_str());
+        let mut s = String::from_str("Takes ", alloc);
+        s.push_str(h.as_str(), alloc);
         s
     } else {
-        let mut s = String::from_str("Option for ");
-        s.push_str(tok.cmd_base.as_str());
+        let mut s = String::from_str("Option for ", alloc);
+        s.push_str(tok.cmd_base.as_str(), alloc);
         s
     };
 
     let mut details = Vec::new();
     if let Some(val) = inline_val {
-        let mut text = String::from_str(val);
+        let mut text = String::from_str(val, alloc);
         if let Some(h) = f.value_hint.as_ref() {
-            text.push_str(" (");
-            text.push_str(h.as_str());
-            text.push(')');
+            text.push_str(" (", alloc);
+            text.push_str(h.as_str(), alloc);
+            text.push(')', alloc);
         }
         details.push(ExplainLine {
-            tag: String::from_str("value"),
+            tag: String::from_str("value", alloc),
             text,
-        });
+        },
+        alloc);
     } else if let Some(h) = f.value_hint.as_ref() {
         details.push(ExplainLine {
-            tag: String::from_str("takes"),
-            text: String::from_str(h.as_str()),
-        });
+            tag: String::from_str("takes", alloc),
+            text: String::from_str(h.as_str(), alloc),
+        },
+        alloc);
     }
 
     if let (Some(l), Some(s)) = (f.long.as_ref(), f.short.as_ref()) {
@@ -1015,15 +1024,16 @@ fn build_matched_flag_explanation<'a>(
             l.as_str()
         };
         details.push(ExplainLine {
-            tag: String::from_str("alias"),
-            text: String::from_str(alias),
-        });
+            tag: String::from_str("alias", alloc),
+            text: String::from_str(alias, alloc),
+        },
+        alloc);
     }
 
     TokenExplanation {
         alloc,
         badge: "FLAG",
-        title: String::from_str(raw),
+        title: String::from_str(raw, alloc),
         summary,
         details,
         source_note: spec_source_note(sp, tok, alloc),
@@ -1047,30 +1057,31 @@ fn explain_flag_value_in<'a>(
         .and_then(|f| f.value_hint.as_deref())
         .or_else(|| known_value_flag_hint(flag));
 
-    let mut summary = String::from_str("Argument for ");
-    summary.push_str(flag);
+    let mut summary = String::from_str("Argument for ", alloc);
+    summary.push_str(flag, alloc);
     if let Some(h) = hint {
-        summary.push(' ');
-        summary.push_str(h);
+        summary.push(' ', alloc);
+        summary.push_str(h, alloc);
     }
 
     let mut details = Vec::new();
     if let Some(f) = matched.filter(|f| !f.description.is_empty()) {
         details.push(ExplainLine {
-            tag: String::from_str(flag),
-            text: String::from_str(f.description.as_str()),
-        });
+            tag: String::from_str(flag, alloc),
+            text: String::from_str(f.description.as_str(), alloc),
+        },
+        alloc);
     }
 
     let source_note = match (spec, matched) {
         (Some(sp), Some(_)) => spec_source_note(sp, tok, alloc),
-        (None, None) | (None, Some(_)) | (Some(_), None) => String::from_str("command syntax"),
+        (None, None) | (None, Some(_)) | (Some(_), None) => String::from_str("command syntax", alloc),
     };
 
     Some(TokenExplanation {
         alloc,
         badge: "VALUE",
-        title: String::from_str(tok.text.as_str()),
+        title: String::from_str(tok.text.as_str(), alloc),
         summary,
         details,
         source_note,
@@ -1100,18 +1111,18 @@ fn spec_source_note<'a>(spec: &CliSpec<'_>, tok: &CommandToken<'_>, alloc: Alloc
     let mut out = String::new();
     match spec.source {
         SpecSource::Man => {
-            out.push_str("man ");
+            out.push_str("man ", alloc);
             for ch in cmd.chars() {
-                out.push(if ch == ' ' { '-' } else { ch });
+                out.push(if ch == ' ' { '-' } else { ch }, alloc);
             }
         }
         SpecSource::Help => {
-            out.push_str(cmd);
-            out.push_str(" --help");
+            out.push_str(cmd, alloc);
+            out.push_str(" --help", alloc);
         }
-        SpecSource::Fish => out.push_str("fish completions"),
-        SpecSource::Manual => out.push_str("curated spec"),
-        SpecSource::Merged => out.push_str("man / --help"),
+        SpecSource::Fish => out.push_str("fish completions", alloc),
+        SpecSource::Manual => out.push_str("curated spec", alloc),
+        SpecSource::Merged => out.push_str("man / --help", alloc),
     }
     out
 }
@@ -1240,10 +1251,10 @@ mod tests {
         alloc: Alloc<'_>,
     ) -> FlagSpec {
         FlagSpec {
-            long: long.map(|s| String::from_str(s)),
-            short: short.map(|s| String::from_str(s)),
-            value_hint: value_hint.map(|s| String::from_str(s)),
-            description: String::from_str(desc),
+            long: long.map(|s| String::from_str(s, alloc)),
+            short: short.map(|s| String::from_str(s, alloc)),
+            value_hint: value_hint.map(|s| String::from_str(s, alloc)),
+            description: String::from_str(desc, alloc),
         }
     }
 
@@ -1291,14 +1302,16 @@ mod tests {
                 Some("<number>"),
                 "Limit the number of commits to output",
                 alloc,
-            ));
+            ),
+            alloc);
             spec.flags.push(make_flag(
                 Some("--stat"),
                 None,
                 None,
                 "Generate a diffstat",
                 alloc,
-            ));
+            ),
+            alloc);
         }
 
         // Subcommand explanation from man_summary
@@ -1354,14 +1367,16 @@ mod tests {
                 None,
                 "Remove directories and their contents recursively",
                 alloc,
-            ));
+            ),
+            alloc);
             spec.flags.push(make_flag(
                 Some("--force"),
                 Some("-f"),
                 None,
                 "Ignore nonexistent files and never prompt",
                 alloc,
-            ));
+            ),
+            alloc);
         }
 
         let exp = must_some(explain_token_in(&toks[1], Some(&spec), None, None, alloc));
@@ -1408,14 +1423,16 @@ mod tests {
                 Some("<depth>"),
                 "Create a shallow clone with history truncated to <depth> commits",
                 alloc,
-            ));
+            ),
+            alloc);
             spec.flags.push(make_flag(
                 Some("--origin"),
                 Some("-o"),
                 Some("<name>"),
                 "Use <name> instead of origin to track upstream",
                 alloc,
-            ));
+            ),
+            alloc);
         }
 
         let depth_exp = must_some(explain_token_in(&toks[2], Some(&spec), None, None, alloc));
@@ -1527,9 +1544,10 @@ mod tests {
         let mut spec = CliSpec::empty_in("cargo", SpecSource::Help, alloc);
         {
             spec.subcommands.push(SubcommandSpec {
-                name: String::from_str("test"),
-                description: String::from_str("Execute all unit and integration tests"),
-            });
+                name: String::from_str("test", alloc),
+                description: String::from_str("Execute all unit and integration tests", alloc),
+            },
+            alloc);
         }
         let sub_exp = must_some(explain_token_in(&toks[1], Some(&spec), None, None, alloc));
         assert_eq!(sub_exp.badge, "SUBCOMMAND");
@@ -1550,7 +1568,8 @@ mod tests {
                 None,
                 "Enable fast mode",
                 alloc,
-            ));
+            ),
+            alloc);
         }
         let cmd_exp =
             must_some(explain_token_in(&custom_toks[0], Some(&custom_spec), None, None, alloc));

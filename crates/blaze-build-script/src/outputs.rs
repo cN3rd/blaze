@@ -413,28 +413,28 @@ pub enum FileError {
 impl<'a> Outputs<'a> {
     /// No outputs yet of a script run with `OUT_DIR` at `out_dir`.
     pub fn new_in(out_dir: &str, alloc: Alloc<'a>) -> Outputs<'a> {
-        { Self::empty(out_dir) }
+        { Self::empty(out_dir, alloc) }
     }
 
     fn empty(out_dir: &str, alloc: Alloc<'a>) -> Self {
         Outputs {
-            out_dir: GuardedString::from_str(out_dir),
-            cfgs: GuardedVec::new(),
-            check_cfgs: GuardedVec::new(),
-            env: GuardedVec::new(),
-            link_libs: GuardedVec::new(),
-            link_search: GuardedVec::new(),
-            link_args: GuardedVec::new(),
-            metadata: GuardedVec::new(),
-            warnings: GuardedVec::new(),
-            errors: GuardedVec::new(),
-            notes: GuardedVec::new(),
-            files: GuardedVec::new(),
-            c_requests: GuardedVec::new(),
-            stored: GuardedVec::new(),
-            c_states: GuardedVec::new(),
-            c_bytes: GuardedVec::new(),
-            c_trees: GuardedVec::new(),
+            out_dir: GuardedString::from_str(out_dir, alloc),
+            cfgs: GuardedVec::new(alloc),
+            check_cfgs: GuardedVec::new(alloc),
+            env: GuardedVec::new(alloc),
+            link_libs: GuardedVec::new(alloc),
+            link_search: GuardedVec::new(alloc),
+            link_args: GuardedVec::new(alloc),
+            metadata: GuardedVec::new(alloc),
+            warnings: GuardedVec::new(alloc),
+            errors: GuardedVec::new(alloc),
+            notes: GuardedVec::new(alloc),
+            files: GuardedVec::new(alloc),
+            c_requests: GuardedVec::new(alloc),
+            stored: GuardedVec::new(alloc),
+            c_states: GuardedVec::new(alloc),
+            c_bytes: GuardedVec::new(alloc),
+            c_trees: GuardedVec::new(alloc),
         }
     }
 
@@ -451,7 +451,7 @@ impl<'a> Outputs<'a> {
     }
 
     fn parse_output(output: &[u8], out_dir: &str, limits: OutputLimits, alloc: Alloc<'a>) -> Result<Self, OutputError> {
-        let mut out = Self::empty(out_dir);
+        let mut out = Self::empty(out_dir, alloc);
         let mut remaining = MAX_DIRECTIVES;
         for (at, line) in instr::lines(output, limits)? {
             // Dropping a damaged directive as a note could suppress a cargo::error.
@@ -471,27 +471,27 @@ impl<'a> Outputs<'a> {
             let at = u32::try_from(at).unwrap_or(u32::MAX);
             match line {
                 Line::Plain => {}
-                Line::Instr(_, instr) => out.take(instr),
+                Line::Instr(_, instr) => out.take(instr, alloc),
                 Line::Flags(_, value) => {
                     for flag in instr::flags(value) {
                         charge()?;
                         match flag {
-                            Ok(instr) => out.take(instr),
+                            Ok(instr) => out.take(instr, alloc),
                             Err(why) => {
                                 // Retain the parsed prefix for diagnostics, but never
                                 // report a successful run with only some of its flags.
-                                out.notes.push(Note { line: at, kind: NoteKind::Malformed(why), key: GuardedString::from_str("rustc-flags") });
-                                out.errors.push(GuardedString::from_str("invalid rustc-flags directive: expected -l NAME or -L PATH"));
+                                out.notes.push(Note { line: at, kind: NoteKind::Malformed(why), key: GuardedString::from_str("rustc-flags", alloc) });
+                                out.errors.push(GuardedString::from_str("invalid rustc-flags directive: expected -l NAME or -L PATH", alloc));
                                 break;
                             }
                         }
                     }
                 }
-                Line::Unknown { key } => out.notes.push(Note { line: at, kind: NoteKind::Unknown, key: GuardedString::from_str(key) }),
+                Line::Unknown { key } => out.notes.push(Note { line: at, kind: NoteKind::Unknown, key: GuardedString::from_str(key, alloc) }),
                 Line::Malformed { key, why } => {
-                    out.notes.push(Note { line: at, kind: NoteKind::Malformed(why), key: GuardedString::from_str(key) });
+                    out.notes.push(Note { line: at, kind: NoteKind::Malformed(why), key: GuardedString::from_str(key, alloc) });
                     if why == Malformed::LinkLib {
-                        out.errors.push(GuardedString::from_str("invalid rustc-link-lib directive"));
+                        out.errors.push(GuardedString::from_str("invalid rustc-link-lib directive", alloc));
                     }
                 }
             }
@@ -501,22 +501,22 @@ impl<'a> Outputs<'a> {
 
     fn take(&mut self, instr: Instr<'_>, alloc: Alloc<'a>) {
         match instr {
-            Instr::Cfg { name, value } => self.cfgs.push((GuardedString::from_str(name), value.map(|v| GuardedString::from_str_in(v, alloc)))),
-            Instr::CheckCfg(spec) => self.check_cfgs.push(GuardedString::from_str(spec)),
-            Instr::Env { name, value } => self.env.push((GuardedString::from_str(name), GuardedString::from_str(value))),
-            Instr::LinkLib(lib) => self.link_libs.push(GuardedString::from_str(lib)),
-            Instr::LinkSearch { kind, path } => self.link_search.push((kind, GuardedString::from_str(path))),
+            Instr::Cfg { name, value } => self.cfgs.push((GuardedString::from_str(name, alloc), value.map(|v| GuardedString::from_str_in(v, alloc)))),
+            Instr::CheckCfg(spec) => self.check_cfgs.push(GuardedString::from_str(spec, alloc)),
+            Instr::Env { name, value } => self.env.push((GuardedString::from_str(name, alloc), GuardedString::from_str(value, alloc))),
+            Instr::LinkLib(lib) => self.link_libs.push(GuardedString::from_str(lib, alloc)),
+            Instr::LinkSearch { kind, path } => self.link_search.push((kind, GuardedString::from_str(path, alloc))),
             Instr::LinkArg { to, arg } => {
                 let bin = match to {
                     LinkTo::Bin(bin) => bin,
                     LinkTo::All | LinkTo::Cdylib | LinkTo::Bins | LinkTo::Tests | LinkTo::Examples | LinkTo::Benches => "",
                 };
-                self.link_args.push(LinkArg { to: to.code(), bin: GuardedString::from_str(bin), arg: GuardedString::from_str(arg) })
+                self.link_args.push(LinkArg { to: to.code(), bin: GuardedString::from_str(bin, alloc), arg: GuardedString::from_str(arg, alloc) })
             }
-            Instr::Metadata { key, value } => self.metadata.push((GuardedString::from_str(key), GuardedString::from_str(value))),
+            Instr::Metadata { key, value } => self.metadata.push((GuardedString::from_str(key, alloc), GuardedString::from_str(value, alloc))),
             Instr::RerunIfChanged(_) | Instr::RerunIfEnvChanged(_) => {}
-            Instr::Warning(message) => self.warnings.push(GuardedString::from_str(message)),
-            Instr::Error(message) => self.errors.push(GuardedString::from_str(message)),
+            Instr::Warning(message) => self.warnings.push(GuardedString::from_str(message, alloc)),
+            Instr::Error(message) => self.errors.push(GuardedString::from_str(message, alloc)),
         }
     }
 
@@ -578,7 +578,7 @@ impl<'a> Outputs<'a> {
 
     /// Append the record to a caller-provided capability buffer.
     pub fn encode(&self, out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) {
-        self.write_record(&mut |bytes| { out.extend_from_slice(bytes) });
+        self.write_record(&mut |bytes| { out.extend_from_slice(bytes, alloc) });
     }
 
     /// Append the same record directly to guarded storage.
@@ -1352,7 +1352,7 @@ impl<'b> OutputsRef<'b> {
         }
         for state in 0..self.c_state_count() {
             let entries = {
-                GuardedVec::from_iter(self.c_state(state).into_iter().flatten().map(|(name, snap)| (own(name), snap)))
+                GuardedVec::from_iter(self.c_state(state).into_iter().flatten().map(|(name, snap)| (own(name), snap)), alloc)
             };
             out.c_states.push(CState { entries });
         }

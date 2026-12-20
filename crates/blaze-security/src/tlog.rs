@@ -108,7 +108,7 @@ impl ThresholdPolicy {
         validate_policy_parts(threshold, authorized_keys)?;
         let cap = alloc;
         let mut keys = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| v.drop_with(cap));
-        keys.extend_from_slice(authorized_keys);
+        keys.extend_from_slice(authorized_keys, alloc);
         Ok(Self { threshold, authorized_keys: LinearGuard::dismiss(keys) })
     }
 }
@@ -608,10 +608,10 @@ pub fn build_inclusion_proof(
         }
         let (left, right) = subtree.split_at(k);
         if index < k {
-            hashes.push(compute_merkle_root(right));
+            hashes.push(compute_merkle_root(right), alloc);
             subtree = left;
         } else {
-            hashes.push(compute_merkle_root(left));
+            hashes.push(compute_merkle_root(left), alloc);
             subtree = right;
             index -= k;
         }
@@ -653,10 +653,10 @@ pub fn build_consistency_proof(
         }
         let (left, right) = subtree.split_at(k);
         if m <= k {
-            hashes.push(compute_merkle_root(right));
+            hashes.push(compute_merkle_root(right), alloc);
             subtree = left;
         } else {
-            hashes.push(compute_merkle_root(left));
+            hashes.push(compute_merkle_root(left), alloc);
             subtree = right;
             m -= k;
             start_from_old_root = false;
@@ -664,7 +664,7 @@ pub fn build_consistency_proof(
     }
 
     if !start_from_old_root {
-        hashes.push(compute_merkle_root(subtree));
+        hashes.push(compute_merkle_root(subtree), alloc);
     }
 
     hashes.as_mut_slice().reverse();
@@ -827,7 +827,8 @@ pub fn sign_tree_head(
         signatures.push(SignerSignature {
             signer_pubkey: *key.public_key(),
             signature: key.sign_parts(&[TLOG_STH_SIGN_DOMAIN, &size_bytes, &root_hash]),
-        });
+        },
+        alloc);
     }
     SignedTreeHead { tree_size, root_hash, signatures: LinearGuard::dismiss(signatures) }
 }

@@ -203,7 +203,7 @@ impl Strings {
         let at = u32_of(self.0.len())?;
         let len = u32_of(s.len())?;
         at.checked_add(len).ok_or(RecordRefused::TooLarge)?;
-        self.0.try_extend_from_slice(s.as_bytes()).map_err(RecordRefused::Alloc)?;
+        self.0.try_extend_from_slice(s.as_bytes(), alloc).map_err(RecordRefused::Alloc)?;
         let [a, b, c, d] = at.to_le_bytes();
         let [e, f, g, h] = len.to_le_bytes();
         Ok([a, b, c, d, e, f, g, h])
@@ -214,7 +214,7 @@ impl Strings {
 /// emitted in key order, independent of the order in which the cut requested them.
 pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>) -> Result<Vec<u8>, RecordRefused> {
     let mut sorted = {
-        LinearGuard::new(Vec::try_from_slice(targets).map_err(RecordRefused::Alloc)?, move |v: Vec<TargetIn<'_>>| v.drop_with(alloc))
+        LinearGuard::new(Vec::try_from_slice(targets, alloc).map_err(RecordRefused::Alloc)?, move |v: Vec<TargetIn<'_>>| v.drop_with(alloc))
     };
     sorted.sort_unstable_by(|a, b| a.triple.cmp(b.triple));
     let targets = sorted.as_slice();
@@ -232,75 +232,75 @@ pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>)
     }
     {
         let mut strings = LinearGuard::new(Strings(Vec::new()), move |s: Strings| s.0.drop_with(alloc));
-        let mut text = |s: &str| strings.text(s);
+        let mut text = |s: &str| strings.text(s, alloc);
         let mut body = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
-        body.try_reserve(fixed).map_err(RecordRefused::Alloc)?;
-        body.extend_from_slice(MAGIC);
+        body.try_reserve(fixed, alloc).map_err(RecordRefused::Alloc)?;
+        body.extend_from_slice(MAGIC, alloc);
         for count in counts {
-            body.extend_from_slice(&u32_of(count)?.to_le_bytes());
+            body.extend_from_slice(&u32_of(count)?.to_le_bytes(), alloc);
         }
         // The strings' length is written once they are all known.
-        body.extend_from_slice(&[0; 4]);
+        body.extend_from_slice(&[0; 4], alloc);
         for c in crates {
             for s in [c.name, c.version, c.edition, c.lib, c.root, c.dir] {
-                body.extend_from_slice(&text(s)?);
+                body.extend_from_slice(&text(s)?, alloc);
             }
-            body.extend_from_slice(&[c.role.byte(), c.pack_kind, 0, 0, 0, 0, 0, 0]);
-            body.extend_from_slice(&c.pack_len.to_le_bytes());
-            body.extend_from_slice(&c.pack);
+            body.extend_from_slice(&[c.role.byte(), c.pack_kind, 0, 0, 0, 0, 0, 0], alloc);
+            body.extend_from_slice(&c.pack_len.to_le_bytes(), alloc);
+            body.extend_from_slice(&c.pack, alloc);
         }
         let (mut first_unit, mut first_cfg) = (0usize, 0usize);
         for t in targets {
-            body.extend_from_slice(&text(t.triple)?);
+            body.extend_from_slice(&text(t.triple)?, alloc);
             for n in [first_unit, t.units.len(), first_cfg, t.cfg.len()] {
-                body.extend_from_slice(&u32_of(n)?.to_le_bytes());
+                body.extend_from_slice(&u32_of(n)?.to_le_bytes(), alloc);
             }
             first_unit += t.units.len();
             first_cfg += t.cfg.len();
         }
         let (mut first_dep, mut first_feature) = (0usize, 0usize);
         for u in all_units() {
-            body.extend_from_slice(&u.krate.to_le_bytes());
-            body.extend_from_slice(&[u.kind.byte(), u8::from(u.for_host), u.sysroot.byte(), 0]);
-            body.extend_from_slice(&text(u.root)?);
+            body.extend_from_slice(&u.krate.to_le_bytes(), alloc);
+            body.extend_from_slice(&[u.kind.byte(), u8::from(u.for_host), u.sysroot.byte(), 0], alloc);
+            body.extend_from_slice(&text(u.root)?, alloc);
             for n in [first_feature, u.features.len(), first_dep, u.deps.len()] {
-                body.extend_from_slice(&u32_of(n)?.to_le_bytes());
+                body.extend_from_slice(&u32_of(n)?.to_le_bytes(), alloc);
             }
             first_dep += u.deps.len();
             first_feature += u.features.len();
         }
         for t in targets {
             for (name, unit) in t.units.iter().flat_map(|u| u.deps.iter()) {
-                body.extend_from_slice(&text(name)?);
-                body.extend_from_slice(&unit.to_le_bytes());
+                body.extend_from_slice(&text(name)?, alloc);
+                body.extend_from_slice(&unit.to_le_bytes(), alloc);
             }
         }
         for feature in all_units().flat_map(|u| u.features.iter()) {
-            body.extend_from_slice(&text(feature)?);
+            body.extend_from_slice(&text(feature)?, alloc);
         }
         for (name, value) in targets.iter().flat_map(|t| t.cfg.iter()) {
-            body.extend_from_slice(&text(name)?);
+            body.extend_from_slice(&text(name)?, alloc);
             match value {
                 Some(value) => {
                     let encoded = text(value)?;
                     if encoded.starts_with(&NO_VALUE.to_le_bytes()) {
                         return Err(RecordRefused::TooLarge);
                     }
-                    body.extend_from_slice(&encoded);
+                    body.extend_from_slice(&encoded, alloc);
                 }
                 None => {
-                    body.extend_from_slice(&NO_VALUE.to_le_bytes());
-                    body.extend_from_slice(&[0; 4]);
+                    body.extend_from_slice(&NO_VALUE.to_le_bytes(), alloc);
+                    body.extend_from_slice(&[0; 4], alloc);
                 }
             }
         }
         let strings = strings.0.as_slice();
         body.get_mut(32..HEADER).ok_or(RecordRefused::Form { why: "no header" })?.copy_from_slice(&u32_of(strings.len())?.to_le_bytes());
-        body.try_reserve(strings.len().checked_add(FOOTER).ok_or(RecordRefused::TooLarge)?).map_err(RecordRefused::Alloc)?;
-        body.extend_from_slice(strings);
+        body.try_reserve(strings.len().checked_add(FOOTER).ok_or(RecordRefused::TooLarge)?, alloc).map_err(RecordRefused::Alloc)?;
+        body.extend_from_slice(strings, alloc);
         ToolchainView::validate_body(&body)?;
         let digest = Blake3::of(&body).0;
-        body.extend_from_slice(&digest);
+        body.extend_from_slice(&digest, alloc);
         Ok(LinearGuard::dismiss(body))
     }
 }

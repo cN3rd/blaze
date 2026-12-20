@@ -55,8 +55,8 @@ impl Locals {
     }
 
     pub(crate) fn free(self, alloc: Alloc<'_>) {
-        self.modules.free();
-        self.ranges.free();
+        self.modules.free(alloc);
+        self.ranges.free(alloc);
     }
 
     fn key(name: Option<&str>) -> u8 {
@@ -85,7 +85,7 @@ impl Locals {
 
     fn bind_both(&mut self, module: usize, key: u8, start: usize, end: usize, alloc: Alloc<'_>) -> Result<(), LintError> {
         for namespace in [Namespace::Type, Namespace::Value] {
-            self.ranges.try_push(((module, namespace, key), start, end))?;
+            self.ranges.try_push(((module, namespace, key), start, end), alloc)?;
         }
         Ok(())
     }
@@ -103,7 +103,7 @@ impl Locals {
                     // Only the value namespace is shadowed once the pattern succeeds.
                     outcome = self.bind_both(module, key, at, at + 1, alloc);
                     if outcome.is_ok() {
-                        outcome = self.ranges.try_push(((module, Namespace::Value, key), start, end))
+                        outcome = self.ranges.try_push(((module, Namespace::Value, key), start, end), alloc)
                             .map_err(LintError::from);
                     }
                 }
@@ -118,13 +118,13 @@ impl Locals {
         let mut scopes = Vec::new();
         let mut imports = Vec::new();
         let result = names.populate(view, &local, &mut scopes, &mut imports, alloc);
-        local.free();
-        scopes.free();
-        imports.free();
+        local.free(alloc);
+        scopes.free(alloc);
+        imports.free(alloc);
         match result {
             Ok(()) => Ok(names),
             Err(error) => {
-                names.free();
+                names.free(alloc);
                 Err(error)
             }
         }
@@ -168,10 +168,10 @@ impl Locals {
                     let root = path_root(view, i, true).map(|(first, _)| first);
                     if legacy_root(imported) {
                         if alias || root != imported_at {
-                            self.ranges.try_push(((module, Namespace::Type, key), start, end))?;
+                            self.ranges.try_push(((module, Namespace::Type, key), start, end), alloc)?;
                         }
                     } else if let Some(first) = root.filter(|&first| !alias && legacy_root(view.path_ident(first))) {
-                        imports.try_push((first, module, key, start, end))?;
+                        imports.try_push((first, module, key, start, end), alloc)?;
                     } else {
                         self.bind_both(module, key, start, end, alloc)?;
                     }
@@ -187,10 +187,10 @@ impl Locals {
                     // A crate-root alias also rebinds `::name` in child modules.
                     self.extern_aliases |= key;
                 } else if key != 0 {
-                    self.ranges.try_push(((module, Namespace::Type, key), start, end))?;
+                    self.ranges.try_push(((module, Namespace::Type, key), start, end), alloc)?;
                 }
             } else if view.punct(i, b'{') {
-                scopes.try_push((i, view.closing(i).unwrap_or(end)))?;
+                scopes.try_push((i, view.closing(i).unwrap_or(end)), alloc)?;
             } else if matches!(view.ident(i), Some("match" | "for" | "if" | "while")) {
                 let mut outcome = Ok(());
                 control_patterns(view, i, end, |from, to, visible, stop| {
@@ -224,7 +224,7 @@ impl Locals {
                         } else {
                             Namespace::Type
                         };
-                        self.ranges.try_push(((module, namespace, key), start, end))?;
+                        self.ranges.try_push(((module, namespace, key), start, end), alloc)?;
                     }
                 }
                 if view.is_ident(i, "fn") {
@@ -251,7 +251,7 @@ impl Locals {
                             let key = Self::key(view.path_ident(param));
                             if key != 0 && outcome.is_ok() {
                                 {
-                                    outcome = self.ranges.try_push(((module, Namespace::Type, key), open, stop));
+                                    outcome = self.ranges.try_push(((module, Namespace::Type, key), open, stop), alloc);
                                 }
                             }
                         });
@@ -599,7 +599,7 @@ pub(super) fn check_at(
     } else {
         type_plan(view, i, range, replacement).unwrap_or(Plan::None)
     };
-    cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan })?;
+    cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan }, alloc)?;
     Ok(())
 }
 

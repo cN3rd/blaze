@@ -33,7 +33,7 @@ fn oracle_error(error: impl core::fmt::Debug, alloc: Alloc<'_>) -> Broke {
         Ok(()) => Broke::oracle(message.as_str()),
         Err(_) => Broke::oracle("failed to format GPU oracle error"),
     };
-    message.free();
+    message.free(alloc);
     failure
 }
 
@@ -88,14 +88,14 @@ fn add_kernel(
     let second = module.region_params(root)[1];
     let mut state = module.region_params(root)[ports.len() - 1];
     let data_u = if gpu { Divergent } else { Uniform };
-    let (zero_node, zero) = scalar(module, NodeKind::ConstU32(0), AirGpuTy::U32, Uniform);
-    let (one_node, one) = scalar(module, NodeKind::ConstU32(1), AirGpuTy::U32, Uniform);
+    let (zero_node, zero) = scalar(module, NodeKind::ConstU32(0), AirGpuTy::U32, Uniform, alloc);
+    let (one_node, one) = scalar(module, NodeKind::ConstU32(1), AirGpuTy::U32, Uniform, alloc);
     let (end_node, end) =
-        scalar(module, NodeKind::ConstU32(case.iters), AirGpuTy::U32, Uniform);
+        scalar(module, NodeKind::ConstU32(case.iters), AirGpuTy::U32, Uniform, alloc);
     let (bias_node, bias) =
-        scalar(module, NodeKind::ConstF32(case.bias.to_bits()), AirGpuTy::F32, Uniform);
+        scalar(module, NodeKind::ConstF32(case.bias.to_bits()), AirGpuTy::F32, Uniform, alloc);
     let (index_node, index) =
-        scalar(module, NodeKind::GpuThreadId { axis: 0 }, AirGpuTy::U32, Divergent);
+        scalar(module, NodeKind::GpuThreadId { axis: 0 }, AirGpuTy::U32, Divergent, alloc);
     let load = if gpu {
         let node = module.push_node(
             NodeKind::Load { buf: first, idx: index, state },
@@ -142,7 +142,7 @@ fn add_kernel(
         let (lhs, rhs) = if case.add { (one, zero) } else { (zero, one) };
         (NodeKind::Binary { op: BinaryOp::Gt, lhs, rhs }, Uniform)
     };
-    let (condition_node, cond) = scalar(module, condition, AirGpuTy::BOOL, condition_u);
+    let (condition_node, cond) = scalar(module, condition, AirGpuTy::BOOL, condition_u, alloc);
     let [then_region, else_region] = [RegionKind::IfThen, RegionKind::IfElse].map(|kind| {
         let branch = module.create_region(kind, &[state_port], alloc);
         let incoming = module.region_params(branch)[0];
@@ -160,6 +160,7 @@ fn add_kernel(
             NodeKind::Binary { op, lhs: input, rhs: bias },
             AirGpuTy::F32,
             data_u,
+            alloc,
         );
         module.seal_region(
             branch,
@@ -190,6 +191,7 @@ fn add_kernel(
         NodeKind::Binary { op: BinaryOp::Add, lhs: acc, rhs: bias },
         AirGpuTy::F32,
         data_u,
+        alloc,
     );
     module.seal_region(body, &[step_node], &[step_value], alloc);
     let init_vals = module.push_val_list(&[module.node_outputs(if_node)[0]], alloc);
@@ -283,8 +285,8 @@ fn dst_gpu_air_kernels_verify_spirv_and_cpu_oracle() {
             assert_eq!(safe.cert().shared_memory_bytes, u32::from(case.width) * 8);
 
             let opts = GpuEmitOpts::new().with_msl_version(MslTargetVersion::V4_1);
-            emit_msl(&module, safe.verified(), gpu, opts, alloc).map_err(|err| oracle_error(err, alloc))?.free();
-            emit_wgsl(&module, safe.verified(), gpu, opts, alloc).map_err(|err| oracle_error(err, alloc))?.free();
+            emit_msl(&module, safe.verified(), gpu, opts, alloc).map_err(|err| oracle_error(err, alloc))?.free(alloc);
+            emit_wgsl(&module, safe.verified(), gpu, opts, alloc).map_err(|err| oracle_error(err, alloc))?.free(alloc);
             let portable_safe =
                 verify_safe_gpu_air(&module, &verified, portable, policy, alloc).map_err(|err| oracle_error(err, alloc))?;
             let ptx_error = match emit_ptx(
@@ -295,7 +297,7 @@ fn dst_gpu_air_kernels_verify_spirv_and_cpu_oracle() {
                 alloc,
             ) {
                 Ok(ptx) => {
-                    ptx.free();
+                    ptx.free(alloc);
                     panic!("PTX unexpectedly accepted CuTe tile storage");
                 }
                 Err(error) => error,
@@ -308,7 +310,7 @@ fn dst_gpu_air_kernels_verify_spirv_and_cpu_oracle() {
             ));
             let spirv_error = match emit_spirv(&module, &verified, gpu, opts, alloc) {
                 Ok(spirv) => {
-                    spirv.free();
+                    spirv.free(alloc);
                     panic!("SPIR-V unexpectedly accepted CuTe tile storage");
                 }
                 Err(error) => error,
@@ -329,7 +331,7 @@ fn dst_gpu_air_kernels_verify_spirv_and_cpu_oracle() {
                 )
                 .map_err(|err| oracle_error(err, alloc))?;
                 assert!(ptx.as_str().contains(target.sm_arch()));
-                ptx.free();
+                ptx.free(alloc);
             }
             let mut spirv = LinearGuard::new(
                 emit_spirv(&module, portable_safe.verified(), portable, opts, alloc)
@@ -373,7 +375,7 @@ fn dst_gpu_air_kernels_verify_spirv_and_cpu_oracle() {
                 verify_module(&divergent, alloc),
                 Err(GpuAirVerifyError::NonUniformBarrier { .. })
             ));
-            divergent.free();
+            divergent.free(alloc);
 
             let mut over_budget = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
             let index = add_kernel(
@@ -497,7 +499,7 @@ fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc
             assert_tensor(node.shape, abi, name.as_str(), "")?;
         }
     }
-    returns.push_str("} -> (");
+    returns.push_str("} -> (", alloc);
     for (slot, &id) in graph.outputs().iter().enumerate() {
         let slot = u16::try_from(slot).map_err(|_| AneEmitError::Ineligible(NpuIneligibleReason::AbiOverflow))?;
         let shape = graph.node(id).ok_or(AneEmitError::UnknownSlot { slot })?.shape;
@@ -507,17 +509,17 @@ fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc
         write!(Sink(&mut name, alloc), "v{}", id.0)?;
         assert_tensor(shape, abi, name.as_str(), " =")?;
         if slot > 0 {
-            returns.push_str(", ");
+            returns.push_str(", ", alloc);
         }
-        returns.push_str(name.as_str());
+        returns.push_str(name.as_str(), alloc);
     }
-    returns.push_str(");");
+    returns.push_str(");", alloc);
     assert!(mil.as_str().contains(returns.as_str()));
 
     let mut other = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
     let lhs = other.input(7, Shape::d2(2, 3), ScalarTy::F32, NumericPolicy::STRICT, alloc);
     let rhs = other.input(0, Shape::d2(3, 37), ScalarTy::F32, NumericPolicy::STRICT, alloc);
-    let output = other.matmul(lhs, rhs, false, NumericPolicy::STRICT);
+    let output = other.matmul(lhs, rhs, false, NumericPolicy::STRICT, alloc);
     other.add_output(output, alloc);
     let other_proof = check_npu_eligible(&other, u64::MAX).map_err(AneEmitError::Ineligible)?;
     assert_eq!(other_proof.required_sram_bytes(), 2 * 64 + 3 * 128 + 2 * 128);
@@ -553,7 +555,7 @@ fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc
         Err(NpuIneligibleReason::EmptyTensor { node: input })
     );
 
-    empty.free();
+    empty.free(alloc);
     let mut unrepresentable = ComputeGraph::new();
     let input = unrepresentable.input(
         0,
@@ -567,7 +569,7 @@ fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc
         check_npu_eligible(&unrepresentable, u64::MAX),
         Err(NpuIneligibleReason::AbiOverflow)
     );
-    unrepresentable.free();
+    unrepresentable.free(alloc);
     Ok(())
 }
 
@@ -593,21 +595,21 @@ fn dst_compute_graph_egraph_ane_abi_and_oracle() {
             let output = match workload {
                 Workload::MatMul => {
                     let b = graph.input(1, Shape::d2(k, n), ty, strict, alloc);
-                    graph.matmul(a, b, false, strict)
+                    graph.matmul(a, b, false, strict, alloc)
                 }
                 Workload::MapReduce => {
-                    let scaled = graph.scale(a, 0.5, rearrange);
-                    graph.reduce(scaled, MonoidOp::Add, 1, rearrange)
+                    let scaled = graph.scale(a, 0.5, rearrange, alloc);
+                    graph.reduce(scaled, MonoidOp::Add, 1, rearrange, alloc)
                 }
-                Workload::Softmax { axis } => graph.softmax(a, axis, strict),
+                Workload::Softmax { axis } => graph.softmax(a, axis, strict, alloc),
                 Workload::Attention { causal } => {
                     let key = graph.input(1, Shape::d2(m, k), ty, strict, alloc);
                     let value = graph.input(2, Shape::d2(m, k), ty, strict, alloc);
-                    let logits = graph.matmul(a, key, true, rearrange);
-                    let scaled = graph.scale(logits, 0.5, rearrange);
+                    let logits = graph.matmul(a, key, true, rearrange, alloc);
+                    let scaled = graph.scale(logits, 0.5, rearrange, alloc);
                     let masked = if causal { graph.causal_mask(scaled, rearrange, alloc) } else { scaled };
-                    let probs = graph.softmax(masked, 1, rearrange);
-                    graph.matmul(probs, value, false, rearrange)
+                    let probs = graph.softmax(masked, 1, rearrange, alloc);
+                    graph.matmul(probs, value, false, rearrange, alloc)
                 }
             };
             graph.add_output(output, alloc);

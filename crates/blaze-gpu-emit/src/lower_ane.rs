@@ -961,13 +961,14 @@ mod tests {
                 shape: Shape::scalar(),
                 ty: ScalarTy::F16,
                 policy,
-            });
+            },
+            alloc);
             graph.set_output(node, alloc);
             assert_eq!(
                 check_npu_eligible(&graph, u64::MAX),
                 Err(NpuIneligibleReason::UnsupportedOp { node, op: "2D causal mask" })
             );
-            graph.free();
+            graph.free(alloc);
         }
         counting.assert_empty();
     }
@@ -994,16 +995,17 @@ mod tests {
                             shape: Shape::d1(2),
                             ty,
                             policy,
-                        })
+                        },
+                        alloc)
                     } else {
-                        graph.cast(input, ty, policy)
+                        graph.cast(input, ty, policy, alloc)
                     };
                     graph.set_output(node, alloc);
                     assert_eq!(
                         check_npu_eligible(&graph, u64::MAX),
                         Err(NpuIneligibleReason::UnsupportedScalarTy { node, ty })
                     );
-                    graph.free();
+                    graph.free(alloc);
                 }
             }
         }
@@ -1020,13 +1022,13 @@ mod tests {
                 let mut graph = ComputeGraph::new();
                 let policy = NumericPolicy::STRICT;
                 let x = graph.input(0, Shape::d1(8), ScalarTy::F16, policy, alloc);
-                let y = graph.scale(x, factor, policy);
+                let y = graph.scale(x, factor, policy, alloc);
                 graph.set_output(y, alloc);
                 assert_eq!(
                     check_npu_eligible(&graph, u64::MAX),
                     Err(NpuIneligibleReason::UnsupportedOp { node: y, op: "FP16 scale" })
                 );
-                graph.free();
+                graph.free(alloc);
             }
         }
         counting.assert_empty();
@@ -1046,10 +1048,10 @@ mod tests {
                 let q = graph.input(0, shape, ScalarTy::F32, policy, alloc);
                 let k = graph.input(1, shape, ScalarTy::F32, policy, alloc);
                 let v = graph.input(2, shape, ScalarTy::F32, policy, alloc);
-                let logits = graph.matmul(q, k, true, policy);
-                let scaled = graph.scale(logits, scale, policy);
-                let probs = graph.softmax(scaled, 1, policy);
-                let output = graph.matmul(probs, v, false, policy);
+                let logits = graph.matmul(q, k, true, policy, alloc);
+                let scaled = graph.scale(logits, scale, policy, alloc);
+                let probs = graph.softmax(scaled, 1, policy, alloc);
+                let output = graph.matmul(probs, v, false, policy, alloc);
                 graph.set_output(output, alloc);
                 assert_eq!(optimize_graph(&mut graph, alloc).flash_attention_fused, 1);
                 // Four [128, 64] tensors fit in 64 KiB. Explicit [128, 128]

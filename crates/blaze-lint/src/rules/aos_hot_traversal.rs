@@ -111,7 +111,7 @@ impl<'u> Stream<'u> {
                         field: None, invalid: false, saw_debug_print: false,
                         top_semis: 0, brace_depth: 0,
                     };
-                    let _recorded = sink.record(self.loops.try_push(traversal));
+                    let _recorded = sink.record(self.loops.try_push(traversal, alloc));
                 }
             }
         }

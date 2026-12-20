@@ -398,7 +398,7 @@ fn ambient_heap_keys_separate_import_and_function_items() {
                 key = Some(done.scope.key());
             }
         }) else { panic!("lint ZIR failed") };
-        { scopes.free(); }
+        { scopes.free(alloc); }
         assert_eq!(out.list.len(), expected, "{text}");
         let Some(key) = key else { panic!("missing function unit") };
         key
@@ -731,7 +731,7 @@ fn variant_count_reads_the_file_and_keys_the_unit() {
         let mut scratch = Vec::new();
         let mut by_unit = Rows::new();
         let linted = units.lint_all_zir(&rules, zir.view(), FILE, alloc, &mut out, &mut scratch, |done| by_unit.push(done.findings.len()));
-        { scratch.free(); }
+        { scratch.free(alloc); }
         assert!(linted.is_ok(), "{linted:?}");
         let variants = match Variants::gather(text, alloc) {
             Ok(variants) => variants,
@@ -2700,7 +2700,7 @@ fn matched<
         if dfa.has_match(state) {
             dfa.for_each_match(state, |seq| {
                 let len = usize::from(patterns[usize::from(seq)].len);
-                got.push((seq, crate::low_u32(at + 1 - len), crate::low_u32(at)));
+                got.push((seq, crate::low_u32(at + 1 - len), crate::low_u32(at)), alloc);
             });
         }
     }
@@ -2716,7 +2716,7 @@ fn scanned(patterns: &[TokenPattern], syms: &[u8], alloc: Alloc<'_>) -> Vec<(u16
         for start in 0..syms.len() {
             if syms[start..].starts_with(pattern) {
                 let Ok(id) = u16::try_from(row) else { panic!("sequence ID out of range") };
-                got.push((id, crate::low_u32(start), crate::low_u32(start + pattern.len() - 1)));
+                got.push((id, crate::low_u32(start), crate::low_u32(start + pattern.len() - 1)), alloc);
             }
         }
     }
@@ -2729,14 +2729,14 @@ fn match_case(tape: &Tape, plant: MatchPlant) -> Result<(), Broke> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let want = scanned(&TEST_PATTERNS, &syms, alloc);
-        let got = matched(&TEST_DFA, &TEST_PATTERNS, &syms, plant);
+        let got = matched(&TEST_DFA, &TEST_PATTERNS, &syms, plant, alloc);
         let result = if want.as_slice() != got.as_slice() {
             Err(blaze_sim::broke!(oracle: format_args!("the matcher differs from the scan over {syms:?}:\nscan    {:?}\nmatcher {:?}", want.as_slice(), got.as_slice())))
         } else {
             Ok(())
         };
-        want.free();
-        got.free();
+        want.free(alloc);
+        got.free(alloc);
         result
     }
 }
@@ -2771,21 +2771,21 @@ fn rule_trie_equals_a_scan_per_sequence() {
         let mut syms = Vec::new();
         for (row, cut, other) in pieces {
             let pattern = PATTERNS[row].as_slice();
-            syms.extend_from_slice(&pattern[..cut.min(pattern.len())]);
+            syms.extend_from_slice(&pattern[..cut.min(pattern.len())], alloc);
             if other {
-                syms.push(OTHER);
+                syms.push(OTHER, alloc);
             }
         }
         let want = scanned(&PATTERNS, &syms, alloc);
-        let got = matched(&SEQ_DFA, &PATTERNS, &syms, MatchPlant::None);
+        let got = matched(&SEQ_DFA, &PATTERNS, &syms, MatchPlant::None, alloc);
         let result = if want.as_slice() != got.as_slice() {
             Err(blaze_sim::broke!(oracle: format_args!("the rules' DFA differs from the scan over {:?}:\nscan    {:?}\ndfa     {:?}", syms.as_slice(), want.as_slice(), got.as_slice())))
         } else {
             Ok(())
         };
-        want.free();
-        got.free();
-        syms.free();
+        want.free(alloc);
+        got.free(alloc);
+        syms.free(alloc);
         result
         }
     });
@@ -2852,14 +2852,14 @@ fn apply_refuses_overlaps() {
         second
     }));
     let point = Span::new(3, 3);
-    assert_eq!(apply(text, &[(point, "x"), (point, "y")], alloc).map(|s| { s.free() }), Err(FixError::Overlap {
+    assert_eq!(apply(text, &[(point, "x"), (point, "y")], alloc).map(|s| { s.free(alloc) }), Err(FixError::Overlap {
         first: point,
         second: point
     }));
-    assert_eq!(apply(text, &[(Span::new(4, 9), "x")], alloc).map(|s| { s.free() }), Err(FixError::OutOfRange {
+    assert_eq!(apply(text, &[(Span::new(4, 9), "x")], alloc).map(|s| { s.free(alloc) }), Err(FixError::OutOfRange {
         range: Span::new(4, 9)
     }));
-    assert_eq!(apply("é", &[(Span::new(1, 2), "x")], alloc).map(|s| { s.free() }), Err(FixError::NotCharBoundary { at: 1 }));
+    assert_eq!(apply("é", &[(Span::new(1, 2), "x")], alloc).map(|s| { s.free(alloc) }), Err(FixError::NotCharBoundary { at: 1 }));
     let made = apply(text, &[(Span::new(3, 3), "-"), (Span::new(0, 1), "A"), (Span::new(5, 6), "")], alloc);
     let Ok(made) = made else { panic!("failed to apply edits") };
     let made = copy_fixed_text(made, alloc);
@@ -2911,8 +2911,8 @@ fn whole(text: &str, scope: Scope, alloc: Alloc<'_>) -> Vec<Abs> {
     let unit = Unit { text, holes: &[], scope };
     match lint(&RuleSet::ALL, &unit, alloc, &mut out) {
         Ok(_) => {
-            let mut rows = Vec::with_capacity(out.list.len());
-            rows.extend_from_iter(out.list.iter().map(|f| (f.template, f.range.start, f.range.end)));
+            let mut rows = Vec::with_capacity(out.list.len(), alloc);
+            rows.extend_from_iter(out.list.iter().map(|f| (f.template, f.range.start, f.range.end)), alloc);
             rows
         }
         Err(error) => panic!("lint refused the file: {error:?}"),
@@ -2944,7 +2944,7 @@ fn zir_rejects_an_identifier_ending_inside_a_code_point() {
     let mut out = Findings::new_in(alloc);
     let mut scratch = Vec::new();
     let result = units.lint_all_zir(&rules, view, FILE, alloc, &mut out, &mut scratch, |_| {});
-    { scratch.free(); }
+    { scratch.free(alloc); }
     assert_eq!(result, Err(crate::LintError::BadZirUnit { unit: 1 }));
 }
 
@@ -2992,7 +2992,7 @@ fn zir_tokens_match_text_lint_around_item_holes() {
     let mut actual = Findings::new_in(alloc);
     let text_run = units.lint_all(&rules, text, FILE, alloc, &mut expected, &mut scratch, |_| {});
     let zir_run = units.lint_all_zir(&rules, view, FILE, alloc, &mut actual, &mut scratch, |_| {});
-    { scratch.free(); }
+    { scratch.free(alloc); }
     let Ok(_) = text_run else { panic!("lint fixture failed") };
     let Ok(_) = zir_run else { panic!("lint fixture failed") };
     assert!(expected.list.iter().any(|finding| finding.template == Template::UndoneTodo));
@@ -3017,26 +3017,26 @@ fn split(text: &str, scope: Scope, prelexed: bool, alloc: Alloc<'_>) -> Vec<Abs>
     let zir = parsed_zir(text, alloc);
     let Ok(units) = Units::plan_zir(zir.view(), alloc) else { panic!("plan ZIR fixture") };
     let mut scopes = Vec::new();
-    let mut runs = Vec::with_capacity(units.list.len());
+    let mut runs = Vec::with_capacity(units.list.len(), alloc);
     let mut out = Findings::new_in(alloc);
     let record = |done: crate::UnitLinted| {
-        runs.push((units.list[done.unit].base, done.findings));
+        runs.push((units.list[done.unit].base, done.findings), alloc);
     };
     let result = if prelexed {
         units.lint_all_zir(&RuleSet::ALL, zir.view(), scope, alloc, &mut out, &mut scopes, record)
     } else {
         units.lint_all(&RuleSet::ALL, text, scope, alloc, &mut out, &mut scopes, record)
     };
-    scopes.free();
+    scopes.free(alloc);
     if let Err(error) = result {
-        runs.free();
+        runs.free(alloc);
         panic!("lint item fixture: {error:?}");
     }
     let mut got = Vec::new();
     for (base, run) in runs.iter() {
-        got.extend_from_iter(out.list[run.range()].iter().map(|f| (f.template, base + f.range.start, base + f.range.end)));
+        got.extend_from_iter(out.list[run.range()].iter().map(|f| (f.template, base + f.range.start, base + f.range.end)), alloc);
     }
-    runs.free();
+    runs.free(alloc);
     got
 }
 
@@ -3097,9 +3097,9 @@ const ATTRS: [&str; 5] = ["", "", "#[test]", "#[cfg(test)]", "#[inline]"];
 
 fn put_lines(out: &mut String, indent: &str, text: &str, alloc: Alloc<'_>) {
     for line in text.split('\n') {
-        out.push_str(indent);
-        out.push_str(line);
-        out.push('\n');
+        out.push_str(indent, alloc);
+        out.push_str(line, alloc);
+        out.push('\n', alloc);
     }
 }
 
@@ -3120,14 +3120,14 @@ fn gen_fn(tape: &Tape, indent: &str, names: &mut u32, out: &mut String, alloc: A
     let statements = tape.vec(0..=4, "statements", |t| *t.one_of(&STATEMENTS, "statement"));
     for statement in statements {
         for line in statement.split('\n') {
-            out.push_str(&body);
+            out.push_str(&body, alloc);
             for (at, piece) in line.split("NAME").enumerate() {
                 if at != 0 {
-                    out.push_str(&name);
+                    out.push_str(&name, alloc);
                 }
-                out.push_str(piece);
+                out.push_str(piece, alloc);
             }
-            out.push('\n');
+            out.push('\n', alloc);
         }
     }
     put_lines(out, indent, "}", alloc);
@@ -3199,10 +3199,10 @@ enum Plant {
 fn boundaries(text: &str, alloc: Alloc<'_>) -> BTreeSet<u32> {
     let mut at = 0u32;
     let mut set = BTreeSet::new();
-    set.insert(0);
+    set.insert(0, alloc);
     for token in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
         at += token.len;
-        set.insert(at);
+        set.insert(at, alloc);
     }
     set
 }
@@ -3229,11 +3229,11 @@ fn significant(text: &str, alloc: Alloc<'_>) -> (Vec<(u32, u32)>, bool) {
                     LiteralKind::RawStr { n_hashes } | LiteralKind::RawByteStr { n_hashes }
                     | LiteralKind::RawCStr { n_hashes } => n_hashes.is_none(),
                 };
-                out.push((start, end));
+                out.push((start, end), alloc);
             }
             TokenKind::Unknown | TokenKind::InvalidIdent | TokenKind::UnknownPrefix | TokenKind::UnknownPrefixLifetime => {
                 bad = true;
-                out.push((start, end));
+                out.push((start, end), alloc);
             }
             TokenKind::Frontmatter { .. } | TokenKind::Ident | TokenKind::RawIdent | TokenKind::ForcedKeywordIdent
             | TokenKind::RawLifetime | TokenKind::GuardedStrPrefix | TokenKind::Lifetime { .. }
@@ -3242,7 +3242,7 @@ fn significant(text: &str, alloc: Alloc<'_>) -> (Vec<(u32, u32)>, bool) {
             | TokenKind::At | TokenKind::Pound | TokenKind::Tilde | TokenKind::Question | TokenKind::Colon
             | TokenKind::Dollar | TokenKind::Eq | TokenKind::Bang | TokenKind::Lt | TokenKind::Gt | TokenKind::Minus
             | TokenKind::And | TokenKind::Or | TokenKind::Plus | TokenKind::Star | TokenKind::Slash | TokenKind::Caret
-            | TokenKind::Percent => out.push((start, end)),
+            | TokenKind::Percent => out.push((start, end), alloc),
         }
     }
     (out, bad)
@@ -3252,12 +3252,12 @@ fn significant(text: &str, alloc: Alloc<'_>) -> (Vec<(u32, u32)>, bool) {
 fn fix_oracle_rejects_malformed_literals_and_trivia() {
     { let alloc = blaze_own::testing::heap().alloc();
         for text in ["/*", "\"", "b\"", "c\"", "b'", "r#\"x\"", "br\"", "cr\"", "0x", "1e+"] {
-            let (tokens, bad) = significant(text);
-            tokens.free();
+            let (tokens, bad) = significant(text, alloc);
+            tokens.free(alloc);
             assert!(bad, "{text}");
         }
-        let (tokens, bad) = significant("/* ok */ 'x' b'x' r#\"x\"# 0xff 1e+3");
-        tokens.free();
+        let (tokens, bad) = significant("/* ok */ 'x' b'x' r#\"x\"# 0xff 1e+3", alloc);
+        tokens.free(alloc);
         assert!(!bad);
     }
 }
@@ -3274,9 +3274,9 @@ fn check_file(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resul
         list.sort_unstable();
         list
     };
-    let all = LinearGuard::new(shift(whole(text, scope)), move |rows| rows.drop_with(alloc));
-    let parts = LinearGuard::new(shift(split(text, scope, true)), move |rows| rows.drop_with(alloc));
-    let cut = LinearGuard::new(boundaries(text, alloc), move |cut| { cut.free() });
+    let all = LinearGuard::new(shift(whole(text, scope, alloc)), move |rows| rows.drop_with(alloc));
+    let parts = LinearGuard::new(shift(split(text, scope, true, alloc)), move |rows| rows.drop_with(alloc));
+    let cut = LinearGuard::new(boundaries(text, alloc), move |cut| { cut.free(alloc) });
     for (template, start, end) in all.iter() {
         if !cut.contains(start) || !cut.contains(end) {
             return Err(blaze_sim::broke!(oracle: format_args!(
@@ -3313,7 +3313,7 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
                 } else {
                     out.text_of(edit)
                 };
-                edits.push((range, put));
+                edits.push((range, put), alloc);
             }
         }
     }
@@ -3321,10 +3321,10 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
         Ok(new) => LinearGuard::new(new, move |new| new.drop_with(alloc)),
         Err(error) => return Err(blaze_sim::broke!(oracle: format_args!("the fixes were refused: {error:?} in\n{text}"))),
     };
-    let (old_tokens, _) = significant(text);
+    let (old_tokens, _) = significant(text, alloc);
     let old_tokens = LinearGuard::new(old_tokens, move |tokens| tokens.drop_with(alloc));
     let mut expected = LinearGuard::new(Vec::new(), move |tokens: Vec<&str>| tokens.drop_with(alloc));
-    let mut used = LinearGuard::new(Vec::from_elem(false, edits.len()), move |used| used.drop_with(alloc));
+    let mut used = LinearGuard::new(Vec::from_elem(false, edits.len(), alloc), move |used| used.drop_with(alloc));
     // Every non-empty edit must cover one or more whole significant tokens without splitting
     // any neighbouring token (trailing/leading whitespace inside the edit is allowed so fixes
     // like removing `mut ` or a whole `use` line leave clean formatting).
@@ -3371,19 +3371,19 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
             Some(at) => {
                 if !used[at] {
                     used[at] = true;
-                    let (put, _) = significant(edits[at].1);
-                    expected.extend_from_iter(put.iter().map(|(a, b)| &edits[at].1[crate::index(*a)..crate::index(*b)]));
-                    put.free();
+                    let (put, _) = significant(edits[at].1, alloc);
+                    expected.extend_from_iter(put.iter().map(|(a, b)| &edits[at].1[crate::index(*a)..crate::index(*b)]), alloc);
+                    put.free(alloc);
                 }
             }
-            None => expected.push(&text[crate::index(start)..crate::index(end)]),
+            None => expected.push(&text[crate::index(start)..crate::index(end)], alloc),
         }
         for (at, (r, put)) in edits.iter().enumerate() {
             if r.is_empty() && r.start == end {
                 used[at] = true;
-                let (tokens, _) = significant(put);
-                expected.extend_from_iter(tokens.iter().map(|(a, b)| &put[crate::index(*a)..crate::index(*b)]));
-                tokens.free();
+                let (tokens, _) = significant(put, alloc);
+                expected.extend_from_iter(tokens.iter().map(|(a, b)| &put[crate::index(*a)..crate::index(*b)]), alloc);
+                tokens.free(alloc);
             }
         }
         tok_idx += 1;
@@ -3395,9 +3395,9 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
         )));
     }
     let new = new.as_str();
-    let (new_tokens, bad) = significant(new);
+    let (new_tokens, bad) = significant(new, alloc);
     let matches = new_tokens.iter().map(|(a, b)| &new[crate::index(*a)..crate::index(*b)]).eq(expected.iter().copied());
-    new_tokens.free();
+    new_tokens.free(alloc);
     if bad {
         return Err(blaze_sim::broke!(oracle: format_args!("the fixed text does not lex:\n{new}")));
     }
@@ -3419,7 +3419,7 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
         }
         retained + added
     };
-    let again = LinearGuard::new(whole(new, scope), move |rows| rows.drop_with(alloc));
+    let again = LinearGuard::new(whole(new, scope, alloc), move |rows| rows.drop_with(alloc));
     for finding in out.list.iter() {
         let Some(fix) = out.fixes_of(finding).first() else { continue };
         let recurs = |site: Span| {
@@ -3454,7 +3454,7 @@ fn run_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         let text = gen_file(tape, alloc);
         let scope = Scope::file(TestBits::NONE, tape.coin("bin root"), false);
         let result = check_file(&text, scope, plant, alloc);
-        text.free();
+        text.free(alloc);
         result
     }
 }
@@ -3480,7 +3480,7 @@ fn split_own(text: &str, scope: Scope, plant: OwnPlant, alloc: Alloc<'_>) -> Res
     let zir = parsed_zir(text, alloc);
     let units = Units::plan_zir(zir.view(), alloc).map_err(|e| blaze_sim::broke!(harness: format_args!("the units were refused: {e:?}")))?;
     let variants = Variants::gather(text, alloc).map_err(|e| blaze_sim::broke!(harness: format_args!("the file's variants were refused: {e:?}")))?;
-    let mut scopes = LinearGuard::new(Vec::from_elem(scope, units.list.len()), move |scopes| scopes.drop_with(alloc));
+    let mut scopes = LinearGuard::new(Vec::from_elem(scope, units.list.len(), alloc), move |scopes| scopes.drop_with(alloc));
     let mut got = LinearGuard::new(Vec::new(), move |rows: Vec<Abs>| rows.drop_with(alloc));
     let mut out = Findings::new_in(alloc);
     for at in 0..units.list.len() {
@@ -3515,7 +3515,7 @@ fn split_own(text: &str, scope: Scope, plant: OwnPlant, alloc: Alloc<'_>) -> Res
                     .ok_or_else(|| blaze_sim::broke!(oracle: format_args!("unit {at}: own range {:?} has no place in the unit\n{text}", finding.range)))?,
                 OwnPlant::Unshifted => finding.range,
             };
-            got.push((finding.template, plan.base + range.start, plan.base + range.end));
+            got.push((finding.template, plan.base + range.start, plan.base + range.end), alloc);
         }
     }
     got.sort_unstable();
@@ -3526,12 +3526,12 @@ fn split_own(text: &str, scope: Scope, plant: OwnPlant, alloc: Alloc<'_>) -> Res
 fn assert_partitioned_findings(text: &str, scope: Scope, template: Template, expected: &[Abs], alloc: Alloc<'_>) {
     let check = |mode: &str, rows: Vec<Abs>| {
         let matches = rows.iter().filter(|row| row.0 == template).eq(expected.iter());
-        rows.free();
+        rows.free(alloc);
         assert!(matches, "{mode} expected {expected:?} in {text}");
     };
-    check("whole", whole(text, scope));
-    check("text items", split(text, scope, false));
-    check("ZIR items", split(text, scope, true));
+    check("whole", whole(text, scope, alloc));
+    check("text items", split(text, scope, false, alloc));
+    check("ZIR items", split(text, scope, true, alloc));
     let Ok(own) = split_own(text, scope, OwnPlant::None, alloc) else { panic!("lint own fixture failed") };
     check("own", own);
 }
@@ -3776,7 +3776,7 @@ fn run_own_case(tape: &Tape, plant: OwnPlant) -> Result<(), Broke> {
         }
         let text = text.as_str();
         let scope = Scope::file(TestBits::NONE, tape.coin("bin root"), false);
-        let mut all = LinearGuard::new(whole(text, scope), move |rows| rows.drop_with(alloc));
+        let mut all = LinearGuard::new(whole(text, scope, alloc), move |rows| rows.drop_with(alloc));
         all.sort_unstable();
         let own = split_own(text, scope, plant, alloc)?;
         let equal = all.as_slice() == own.as_slice();
@@ -3785,7 +3785,7 @@ fn run_own_case(tape: &Tape, plant: OwnPlant) -> Result<(), Broke> {
         } else {
             Err(blaze_sim::broke!(oracle: format_args!("the units' own texts differ from their file:\nfile {:?}\nown  {:?}\nin\n{text}", all.as_slice(), own.as_slice())))
         };
-        own.free();
+        own.free(alloc);
         result
     }
 }
@@ -4005,17 +4005,17 @@ fn profile_guided_linting_and_advisor() {
     assert_eq!(ranked[1].level, EffectiveLevel::Advice);
 
     // HOT_ONLY policy suppresses cold perf noise while keeping hot errors.
-    ranked.free();
+    ranked.free(alloc);
     let hot_only = rank_findings(&findings, &Levels::ADVICE, &fn_spans, &hints, PgoPolicy::HOT_ONLY, alloc);
     assert_eq!(hot_only.len(), 1);
     assert_eq!(hot_only[0].heat, Heat::Critical);
 
     // PGO-guided advisor fires on hot Vec::new, loop .clear(), .binary_search, and bare AtomicU64 —
     // and does NOT fire on CachePadded<AtomicU64>.
-    hot_only.free();
+    hot_only.free(alloc);
     let advice = suggest_from_pgo(src, &fn_spans, &hints, Heat::Hot, alloc);
     let mut kinds_found = Vec::new();
-    kinds_found.extend_from_iter(advice.iter().map(|a| a.kind));
+    kinds_found.extend_from_iter(advice.iter().map(|a| a.kind), alloc);
     kinds_found.sort_unstable();
     assert_eq!(
         kinds_found.as_slice(),
@@ -4028,9 +4028,9 @@ fn profile_guided_linting_and_advisor() {
     );
     assert!(AdviceKind::UseSmallVecForHotLocal.message().contains("bstd::vec::FixedVec"));
     assert!(AdviceKind::UseGenMapForHotClear.message().contains("generation tags"));
-    kinds_found.free();
-    advice.free();
-    hints.free();
+    kinds_found.free(alloc);
+    advice.free(alloc);
+    hints.free(alloc);
     }
 }
 
@@ -4076,7 +4076,7 @@ fn dup_and_health_scanner() {
     let health = analyze_health(src, HealthLimits::DEFAULT, alloc);
     assert!(health.iter().any(|h| h.kind == HealthKind::DeepNesting));
     assert!(health.iter().any(|h| h.kind == HealthKind::RedundantBoolIf));
-    health.free();
+    health.free(alloc);
     }
 
     // HandWrittenDerivable catches >= 8-arm integer discriminant tables; ProcMacroDef catches #[proc_macro*].
@@ -4116,7 +4116,7 @@ fn scanners_handle_truncated_tokens_and_bodies() {
             assert!(fingerprint_file(0, src, 0, alloc).is_empty());
             let findings = analyze_health(src, HealthLimits::DEFAULT, alloc);
             assert!(findings.is_empty());
-            findings.free();
+            findings.free(alloc);
         }
         for src in ["fn f() {}", "fn f() { x. }", "fn f() { x:: }", "fn f() { x! }", "fn f() { fn }"] {
             assert_eq!(fingerprint_file(0, src, 0, alloc).len(), 1);
@@ -4284,7 +4284,7 @@ fn health_distinguishes_closures_pointers_and_logical_or() {
         assert_eq!(health[0].kind, HealthKind::HighComplexity);
         assert_eq!(health[0].range.of(src), "fn r#match");
         assert_eq!(health[0].metric, 2);
-        health.free();
+        health.free(alloc);
     }
 }
 
@@ -4512,7 +4512,7 @@ fn mut_ref_deprecated_with_autofix() {
     // Re-linting the fixed output produces zero findings!
     out.clear();
     assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    { fixed.free(); }
+    { fixed.free(alloc); }
     assert!(out.list.is_empty(), "fixed code must have zero mut-ref findings");
 
     // Deprecation message mentions `&uniq`.
@@ -4557,7 +4557,7 @@ fn clone_handle_autofixes_only_capability_handles() {
     // Re-linting the fixed code produces zero CloneHandle findings!
     out.clear();
     assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    { fixed.free(); }
+    { fixed.free(alloc); }
     assert!(out.list.is_empty(), "fixed code must have zero clone findings");
 }
 
@@ -4594,7 +4594,7 @@ fn magic_slice_len_detects_and_autofixes() {
     // Re-linting fixed output produces zero findings!
     out.clear();
     assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    { fixed.free(); }
+    { fixed.free(alloc); }
     assert!(out.list.is_empty(), "fixed code must have zero magic-slice-len findings");
 
     // 2. Cursor prefix (`at..at + 2 == Some(b"//")`), `&sect[..7] == b"__text\0"`, and `.is_some_and`.
@@ -4672,7 +4672,7 @@ fn bool_as_int_detects_and_autofixes() {
     );
     out.clear();
     assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    { fixed.free(); }
+    { fixed.free(alloc); }
     assert!(out.list.is_empty());
 
     none(rule, &[
@@ -4708,7 +4708,7 @@ fn manual_slice_idioms_detects_and_autofixes() {
     );
     out.clear();
     assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    { fixed.free(); }
+    { fixed.free(alloc); }
     assert!(out.list.is_empty());
 
     // 2. Index loop `for i in 0..xs.len() { let _ = xs[i]; }`.
@@ -4770,7 +4770,7 @@ fn mut_for_uniq_borrow_autofixes_non_rebound_let_mut_and_keeps_rebindings() {
     assert_eq!(out.list[0].template, Template::MutForUniqBorrow);
     let Ok(fixed) = apply_all(src, &out, alloc) else { panic!("autofix failed") };
     assert_eq!(fixed.as_str(), "fn demo() -> i32 { let n = 41; bump(&uniq n); n }");
-    { fixed.free(); }
+    { fixed.free(alloc); }
 
     // Actual local rebinding (`n = ..`, `n += ..`) keeps `let mut`.
     none(rule, &[
@@ -5065,8 +5065,8 @@ fn jit_telemetry_driven_perf_lints_rank_soa_and_hot_paths() {
     assert!(adv.iter().any(|a| a.kind == AdviceKind::SpecializeHotDivisor));
     assert!(adv.iter().any(|a| a.kind == AdviceKind::PrefetchHotGather));
     {
-        adv.free();
-        hints.free();
+        adv.free(alloc);
+        hints.free(alloc);
     }
 }
 
@@ -6124,7 +6124,7 @@ fn edition_fixes_compose_across_signatures_and_calls() {
     assert!(remaining.contains(&(Rule::GlobImport.name(), "bstd::prelude::*")));
     assert!(remaining.contains(&(Rule::ReversedSyntaxSugar.name(), "f\"ok\"")));
     assert!(remaining.contains(&(Rule::UncheckedIntArith.name(), "len + 1")));
-    { fixed.free(); }
+    { fixed.free(alloc); }
 }
 
 #[test]
@@ -6570,7 +6570,7 @@ fn generic_effect_row_fix_preserves_arithmetic_diagnostics() {
     let Ok(fixed) = apply_all(text, &out, alloc) else { panic!("overlapping fixes") };
     assert_eq!(fixed.as_str(), expected);
     assert_eq!(found(&rules, fixed.as_str(), unit.scope), [(Rule::UncheckedIntArith.name(), "len + 1"); 2]);
-    { fixed.free(); }
+    { fixed.free(alloc); }
 }
 
 #[test]

@@ -82,7 +82,7 @@ pub(crate) fn check_at(
         if open == 0 || !view.punct(open - 1, b'#') {
             break;
         }
-        attrs.columns_mut().try_push((open - 1, open, close))?;
+        attrs.columns_mut().try_push((open - 1, open, close), alloc)?;
         p = open - 1;
     }
     if attrs.is_empty() {
@@ -153,7 +153,7 @@ pub(crate) fn check_at(
             if (trait_bit & auto_mask) != 0 {
                 any_redundant = true;
             } else {
-                kept.columns_mut().try_push(view.span(item_start_tok, item_end_tok))?;
+                kept.columns_mut().try_push(view.span(item_start_tok, item_end_tok), alloc)?;
             }
             if cur < paren_close && view.punct(cur, b',') {
                 cur += 1;
@@ -170,32 +170,34 @@ pub(crate) fn check_at(
                 range: attr_span,
                 arg: Some(Arg::Int(0)),
                 plan: Plan::ReplaceBuf { range: del_span, text: Run::default() },
-            })?;
+            },
+            alloc)?;
         } else {
             let Some(paren_open_tok) = view.tok(paren_open) else { continue };
             let prefix_end = crate::index(paren_open_tok.end);
             let prefix_start = crate::index(attr_span.start);
             let Some(prefix) = view.text.get(prefix_start..prefix_end) else { continue };
             let from = crate::count(fix_buf.len())?;
-            fix_buf.try_extend_from_slice(prefix.as_bytes())?;
+            fix_buf.try_extend_from_slice(prefix.as_bytes(), alloc)?;
             for (idx, &sp) in kept.iter().enumerate() {
                 if idx > 0 {
-                    fix_buf.try_extend_from_slice(b", ")?;
+                    fix_buf.try_extend_from_slice(b", ", alloc)?;
                 }
                 let s = crate::index(sp.start);
                 let e = crate::index(sp.end);
                 if let Some(piece) = view.text.get(s..e) {
-                    fix_buf.try_extend_from_slice(piece.as_bytes())?;
+                    fix_buf.try_extend_from_slice(piece.as_bytes(), alloc)?;
                 }
             }
-            fix_buf.try_extend_from_slice(b")]")?;
+            fix_buf.try_extend_from_slice(b")]", alloc)?;
             let to = crate::count(fix_buf.len())?;
             cands.try_push(Cand {
                 template: Template::RedundantAutoDerive,
                 range: attr_span,
                 arg: Some(Arg::Int(0)),
                 plan: Plan::ReplaceBuf { range: attr_span, text: Run { from, to } },
-            })?;
+            },
+            alloc)?;
         }
     }
     Ok(())
@@ -211,7 +213,7 @@ fn item_visibility_before(view: &View<'_, '_>, struct_idx: usize) -> (usize, boo
         return (prev, true);
     }
     if view.punct(prev, b')') {
-        if let Some(open) = view.opening(prev).filter(|&o| o > 0 && view.is_ident(o - 1, "pub"), alloc) {
+        if let Some(open) = view.opening(prev).filter(|&o| o > 0 && view.is_ident(o - 1, "pub")) {
             return (open - 1, false);
         }
     }
@@ -467,7 +469,7 @@ mod tests {
         let Ok(fixed) = apply_all(text, &out, alloc) else { panic!("invalid fix for {text:?}") };
         let owned = crate::tests::fixture_text(format_args!("{}", fixed.as_str()));
         {
-            fixed.free();
+            fixed.free(alloc);
         }
         (count, owned)
     }

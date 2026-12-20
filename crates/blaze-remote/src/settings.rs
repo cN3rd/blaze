@@ -211,9 +211,9 @@ pub(crate) fn read_form_list<'a, T: FromValue<Alloc<'a>>>(
     let alloc = *list.alloc();
     {
         // Match the initial item bound used by blaze_data's list decoder.
-        out.reserve_exact(list.list()?.len().min(32));
+        out.reserve_exact(list.list()?.len().min(32), alloc);
         list.each(|item| {
-            out.push(item.get()?);
+            out.push(item.get()?, alloc);
             Ok(())
         })
     }
@@ -312,7 +312,7 @@ pub(crate) fn read_whole<'a>(
                     FileWhy::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "cache read exceeded buffer"))
                 })?;
                 {
-                    bytes.try_extend_from_slice(part).map_err(FileWhy::Allocation)?;
+                    bytes.try_extend_from_slice(part, alloc).map_err(FileWhy::Allocation)?;
                 }
             }
             // A signal arrived before any byte: the read is the same read, not a second try.
@@ -340,11 +340,11 @@ pub(crate) fn joined<'a>(
     let dir = dir.as_os_str().as_bytes();
     let mut out = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
     {
-        out.extend_from_slice(dir);
+        out.extend_from_slice(dir, alloc);
         if !dir.is_empty() && !dir.ends_with(b"/") {
-            out.push(b'/');
+            out.push(b'/', alloc);
         }
-        out.extend_from_slice(file.as_bytes());
+        out.extend_from_slice(file.as_bytes(), alloc);
     }
     out
 }
@@ -603,11 +603,11 @@ fn one<'a, T>(what: &'static str, file: Option<T>, env: Option<T>, from: &mut ca
     match (file, env) {
         (Some(_), Some(_)) => Err(SettingsError::Twice { what }),
         (Some(it), None) => {
-            { from.try_push((what, "file")).map_err(|err| SettingsError::Allocation(err.why))?; }
+            { from.try_push((what, "file"), alloc).map_err(|err| SettingsError::Allocation(err.why))?; }
             Ok(Some(it))
         }
         (None, Some(it)) => {
-            { from.try_push((what, "environment")).map_err(|err| SettingsError::Allocation(err.why))?; }
+            { from.try_push((what, "environment"), alloc).map_err(|err| SettingsError::Allocation(err.why))?; }
             Ok(Some(it))
         }
         (None, None) => Ok(None),
@@ -621,7 +621,7 @@ fn anchors<'a, S: AsRef<str>>(namespace: Option<&str>, texts: &[S], alloc: Alloc
         let text = text.as_ref();
         match PublicKey::from_hex(text) {
             Some(key) => {
-                { out.try_push(key).map_err(|err| SettingsError::Allocation(err.why))?; }
+                { out.try_push(key, alloc).map_err(|err| SettingsError::Allocation(err.why))?; }
             }
             None => {
                 let of = match namespace {
@@ -736,7 +736,7 @@ impl<'a> Settings<'a> {
             let name = it.name.try_clone_in(alloc).map_err(SettingsError::Allocation)?;
             let anchors = anchors(Some(name.as_str()), &it.anchors, alloc)?;
             {
-                namespaces.try_push(NamespaceSettings { name, namespace, anchors }).map_err(|err| SettingsError::Allocation(err.why))?;
+                namespaces.try_push(NamespaceSettings { name, namespace, anchors }, alloc).map_err(|err| SettingsError::Allocation(err.why))?;
             }
         }
         if let Some(text) = env_text(env, "BLAZE_CACHE_PUBLIC_ANCHORS", alloc)? {
@@ -745,14 +745,14 @@ impl<'a> Settings<'a> {
             }
             let mut texts = LinearGuard::new(cap::Vec::<&str>::new(), |v| v.drop_with(alloc));
             {
-                texts.try_extend_from_iter(text.split(',').map(str::trim).filter(|it| !it.is_empty())).map_err(SettingsError::Allocation)?;
+                texts.try_extend_from_iter(text.split(',').map(str::trim).filter(|it| !it.is_empty()), alloc).map_err(SettingsError::Allocation)?;
             }
             let name = String::try_from_str_in("public", alloc).map_err(SettingsError::Allocation)?;
             let anchors = anchors(None, texts.as_slice(), alloc)?;
             {
-                namespaces.try_push(NamespaceSettings { name, namespace: Namespace::PUBLIC, anchors }).map_err(|err| SettingsError::Allocation(err.why))?;
+                namespaces.try_push(NamespaceSettings { name, namespace: Namespace::PUBLIC, anchors }, alloc).map_err(|err| SettingsError::Allocation(err.why))?;
             }
-            { from.try_push(("namespaces.public.anchors (BLAZE_CACHE_PUBLIC_ANCHORS)", "environment")).map_err(|err| SettingsError::Allocation(err.why))?; }
+            { from.try_push(("namespaces.public.anchors (BLAZE_CACHE_PUBLIC_ANCHORS)", "environment"), alloc).map_err(|err| SettingsError::Allocation(err.why))?; }
         }
 
         let access = one("access_key_id (BLAZE_CACHE_ACCESS_KEY_ID)", creds.access_key_id, env_text(env, "BLAZE_CACHE_ACCESS_KEY_ID", alloc)?, &mut from, alloc)?;

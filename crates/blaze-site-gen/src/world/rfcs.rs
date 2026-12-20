@@ -20,10 +20,10 @@ fn add_issue<'a>(
     alloc: Alloc<'a>,
 ) -> Result<(), SiteGenError>
 {
-    let issue = add_block(w, section, Block::Issue { id, title })?;
-    w.relate::<Status>(issue, status_open)?;
+    let issue = add_block(w, section, Block::Issue { id, title }, alloc)?;
+    w.relate::<Status>(issue, status_open, alloc)?;
     for &(text, cites) in paragraphs {
-        let p = add_block(w, issue, Block::Paragraph(text))?;
+        let p = add_block(w, issue, Block::Paragraph(text), alloc)?;
         if !cites.is_empty() {
             cite_keys(w, refs_root, p, cites, alloc)?;
         }
@@ -62,74 +62,77 @@ fn build_rfc_capabilities<'a>(
 {
     let rfc = w.instantiate(rfc_prefab, alloc)?;
     w.set_name(rfc, "site.rfcs.capabilities", alloc)?;
-    w.set_parent(rfc, page_rfcs)?;
-    w.set(rfc, PageRoute { url: "/rfcs/capabilities", file: "rfcs/capabilities.html" })?;
-    w.set(rfc, Title { text: "Capabilities and effects" })?;
-    w.set(rfc, Description { text: "A function's signature says what it may touch. Effects on the surface, capabilities underneath; pure code is cacheable by construction." })?;
-    w.set(rfc, RfcNumber { value: 1 })?;
-    w.relate::<Status>(rfc, status_draft)?;
-    w.relate::<DependsOn>(rfc, page_charter)?;
+    w.set_parent(rfc, page_rfcs, alloc)?;
+    w.set(rfc, PageRoute { url: "/rfcs/capabilities", file: "rfcs/capabilities.html" }, alloc)?;
+    w.set(rfc, Title { text: "Capabilities and effects" }, alloc)?;
+    w.set(rfc, Description { text: "A function's signature says what it may touch. Effects on the surface, capabilities underneath; pure code is cacheable by construction." }, alloc)?;
+    w.set(rfc, RfcNumber { value: 1 }, alloc)?;
+    w.relate::<Status>(rfc, status_draft, alloc)?;
+    w.relate::<DependsOn>(rfc, page_charter, alloc)?;
 
-    add_block(w, rfc, Block::Lede("In the new edition, a function's signature says what it may touch: the filesystem, the network, the clock, randomness. You write effects; the compiler passes capabilities. A function that names none is pure, so blaze can cache it, sandbox it and run it sync or async without being told."))?;
+    add_block(w, rfc, Block::Lede("In the new edition, a function's signature says what it may touch: the filesystem, the network, the clock, randomness. You write effects; the compiler passes capabilities. A function that names none is pure, so blaze can cache it, sandbox it and run it sync or async without being told."), alloc)?;
 
-    let mot = add_block(w, rfc, Block::Section { id: "motivation", title: "Motivation" })?;
-    add_block(w, mot, Block::Paragraph("Any Rust function can open a file, read the clock or call into C, and nothing in its signature says so. That costs blaze three things it wants."))?;
-    let ul = add_block(w, mot, Block::Ul)?;
-    add_block(w, ul, Block::Li("**Caching.** The [[fn_cache]] can reuse a result only when the function cannot see anything but its arguments. Today it proves that by refusing statics, foreign calls, address exposure and the like, one rule at a time, and asks for `#[blaze::cache]`. A signature that says *pure* would make the check one line and the attribute unnecessary."))?;
-    add_block(w, ul, Block::Li("**Sandboxing.** Build scripts and proc macros run with the user's full authority ([[sandbox]]). With capabilities, a build script gets read access to its crate and write access to `OUT_DIR`, and can do nothing else."))?;
-    add_block(w, ul, Block::Li("**Sync and async.** Rust writes the same logic twice, once blocking and once `async`, and libraries pick a runtime for you. If I/O is a capability passed in, the caller chooses how it runs."))?;
-    add_block(w, mot, Block::Paragraph("It also makes testing honest: a test passes an in-memory filesystem and a fixed clock instead of mocking globals."))?;
+    let mot = add_block(w, rfc, Block::Section { id: "motivation", title: "Motivation" }, alloc)?;
+    add_block(w, mot, Block::Paragraph("Any Rust function can open a file, read the clock or call into C, and nothing in its signature says so. That costs blaze three things it wants."), alloc)?;
+    let ul = add_block(w, mot, Block::Ul, alloc)?;
+    add_block(w, ul, Block::Li("**Caching.** The [[fn_cache]] can reuse a result only when the function cannot see anything but its arguments. Today it proves that by refusing statics, foreign calls, address exposure and the like, one rule at a time, and asks for `#[blaze::cache]`. A signature that says *pure* would make the check one line and the attribute unnecessary."), alloc)?;
+    add_block(w, ul, Block::Li("**Sandboxing.** Build scripts and proc macros run with the user's full authority ([[sandbox]]). With capabilities, a build script gets read access to its crate and write access to `OUT_DIR`, and can do nothing else."), alloc)?;
+    add_block(w, ul, Block::Li("**Sync and async.** Rust writes the same logic twice, once blocking and once `async`, and libraries pick a runtime for you. If I/O is a capability passed in, the caller chooses how it runs."), alloc)?;
+    add_block(w, mot, Block::Paragraph("It also makes testing honest: a test passes an in-memory filesystem and a fixed clock instead of mocking globals."), alloc)?;
 
-    let des = add_block(w, rfc, Block::Section { id: "design", title: "Design sketch" })?;
-    let p = add_block(w, des, Block::Paragraph("On the surface, effects: after the return type, `/` lists what a function uses, as in Effekt (`T / Fs`, read \"T, using Fs\"). Several join with `+`, like trait bounds. Syntax is illustrative; see the open issues."))?;
+    let des = add_block(w, rfc, Block::Section { id: "design", title: "Design sketch" }, alloc)?;
+    let p = add_block(w, des, Block::Paragraph("On the surface, effects: after the return type, `/` lists what a function uses, as in Effekt (`T / Fs`, read \"T, using Fs\"). Several join with `+`, like trait bounds. Syntax is illustrative; see the open issues."), alloc)?;
     cite_keys(w, refs_root, p, &["koka", "effekt"], alloc)?;
     add_block(w, des, Block::Code {
         lang: CodeLang::Rust,
         text: "// a crate on the new edition\nfn load_config(path: &Path) -> Result<Config, Error> / Fs {\n    let text = fs::read_to_string(path)?;\n    parse(&text)\n}\n\n// No `/`: pure. blaze may cache it, and does.\nfn parse(text: &str) -> Result<Config, Error> { /* ... */ }\n\nfn main() / Fs + Net + Clock {\n    let config = load_config(\"app.toml\".as_ref())?;\n    // ...\n}",
-    })?;
-    let p = add_block(w, des, Block::Paragraph("Underneath, capabilities: each effect is a hidden parameter. `/ Fs` lowers to a generic parameter bounded by a trait, so `load_config` takes an `F: Fs` and calls through it. Generic, not `dyn`: each caller's choice is monomorphised and inlined, with no vtable on the hot path."))?;
+    },
+    alloc)?;
+    let p = add_block(w, des, Block::Paragraph("Underneath, capabilities: each effect is a hidden parameter. `/ Fs` lowers to a generic parameter bounded by a trait, so `load_config` takes an `F: Fs` and calls through it. Generic, not `dyn`: each caller's choice is monomorphised and inlined, with no vtable on the hot path."), alloc)?;
     cite_keys(w, refs_root, p, &["cap_std", "effekt"], alloc)?;
     add_block(w, des, Block::Code {
         lang: CodeLang::Rust,
         text: "fn load_config<F: Fs>(fs: &F, path: &Path) -> Result<Config, Error> {\n    let text = fs.read_to_string(path)?;\n    parse(&text)\n}",
-    })?;
-    add_block(w, des, Block::Paragraph("A caller that has a capability passes it on implicitly; one that wants to narrow or replace it says so. A test runs the same code against an in-memory filesystem."))?;
+    },
+    alloc)?;
+    add_block(w, des, Block::Paragraph("A caller that has a capability passes it on implicitly; one that wants to narrow or replace it says so. A test runs the same code against an in-memory filesystem."), alloc)?;
     add_block(w, des, Block::Code {
         lang: CodeLang::Rust,
         text: "#[test]\nfn reads_defaults() -> Result<(), Error> {\n    let fs = MemFs::from([(\"app.toml\", \"port = 80\")]);\n    with fs {\n        assert_eq!(load_config(\"app.toml\".as_ref())?.port, 80);\n    }\n    Ok(())\n}",
-    })?;
-    add_block(w, des, Block::Paragraph("`main` receives every capability the platform has. Nothing else is ambient: a function that names no effects cannot reach one, except through `unsafe` (see the open issues)."))?;
+    },
+    alloc)?;
+    add_block(w, des, Block::Paragraph("`main` receives every capability the platform has. Nothing else is ambient: a function that names no effects cannot reach one, except through `unsafe` (see the open issues)."), alloc)?;
 
-    let sa = add_block(w, rfc, Block::Section { id: "sync_async", title: "Sync and async from one source" })?;
-    let p = add_block(w, sa, Block::Paragraph("Zig 0.16 made the same choice from the other side: I/O is an `Io` value passed in, and the caller picks a blocking or an evented implementation. It dropped the `async` and `await` keywords, and code is no longer coloured by how its I/O runs."))?;
+    let sa = add_block(w, rfc, Block::Section { id: "sync_async", title: "Sync and async from one source" }, alloc)?;
+    let p = add_block(w, sa, Block::Paragraph("Zig 0.16 made the same choice from the other side: I/O is an `Io` value passed in, and the caller picks a blocking or an evented implementation. It dropped the `async` and `await` keywords, and code is no longer coloured by how its I/O runs."), alloc)?;
     cite_keys(w, refs_root, p, &["zig_016", "kelley_io", "cro_io", "zig_6025"], alloc)?;
-    let p = add_block(w, sa, Block::Paragraph("Zig's `Io` is a runtime interface: a vtable. An evented implementation needs a stack per task, or stackless frames, which Zig does not have yet; the proposals for them are still open."))?;
+    let p = add_block(w, sa, Block::Paragraph("Zig's `Io` is a runtime interface: a vtable. An evented implementation needs a stack per task, or stackless frames, which Zig does not have yet; the proposals for them are still open."), alloc)?;
     cite_keys(w, refs_root, p, &["zig_23446", "zig_23367", "lwn_zig"], alloc)?;
-    add_block(w, sa, Block::Paragraph("blaze owns the compiler, so it can decide at compile time. A function that uses an I/O capability is compiled twice when needed: a direct version, which blocks, and a stackless state machine like the one `async fn` lowers to today. Which one a call gets follows from the capability the caller passes, the way a generic picks its instance. No keywords in the source, no stacks per task, and no function colouring."))?;
-    let p = add_block(w, sa, Block::Paragraph("The library side is the sans-IO pattern made a rule: protocol code that never performs I/O itself, driven by whoever holds the capabilities."))?;
+    add_block(w, sa, Block::Paragraph("blaze owns the compiler, so it can decide at compile time. A function that uses an I/O capability is compiled twice when needed: a direct version, which blocks, and a stackless state machine like the one `async fn` lowers to today. Which one a call gets follows from the capability the caller passes, the way a generic picks its instance. No keywords in the source, no stacks per task, and no function colouring."), alloc)?;
+    let p = add_block(w, sa, Block::Paragraph("The library side is the sans-IO pattern made a rule: protocol code that never performs I/O itself, driven by whoever holds the capabilities."), alloc)?;
     cite_keys(w, refs_root, p, &["sans_io", "firezone", "quinn"], alloc)?;
 
-    let buys = add_block(w, rfc, Block::Section { id: "buys", title: "What it buys" })?;
-    let ul = add_block(w, buys, Block::Ul)?;
-    add_block(w, ul, Block::Li("Automatic caching: a function with no effects, no `unsafe` and only pure callees is eligible, with no attribute. One with `/ Clock` or `/ Rand` is not, visibly."))?;
-    add_block(w, ul, Block::Li("Sandboxed build scripts and proc macros, granted only what they need."))?;
-    add_block(w, ul, Block::Li("One source for blocking and async code; the caller picks."))?;
-    add_block(w, ul, Block::Li("Tests without global mocks: pass a fake capability."))?;
-    add_block(w, ul, Block::Li("Review: a diff that adds `/ Net` to a parser is visible in the signature, not buried in a call three levels down."))?;
+    let buys = add_block(w, rfc, Block::Section { id: "buys", title: "What it buys" }, alloc)?;
+    let ul = add_block(w, buys, Block::Ul, alloc)?;
+    add_block(w, ul, Block::Li("Automatic caching: a function with no effects, no `unsafe` and only pure callees is eligible, with no attribute. One with `/ Clock` or `/ Rand` is not, visibly."), alloc)?;
+    add_block(w, ul, Block::Li("Sandboxed build scripts and proc macros, granted only what they need."), alloc)?;
+    add_block(w, ul, Block::Li("One source for blocking and async code; the caller picks."), alloc)?;
+    add_block(w, ul, Block::Li("Tests without global mocks: pass a fake capability."), alloc)?;
+    add_block(w, ul, Block::Li("Review: a diff that adds `/ Net` to a parser is visible in the signature, not buried in a call three levels down."), alloc)?;
 
-    let prior = add_block(w, rfc, Block::Section { id: "prior", title: "Prior art" })?;
-    let ul = add_block(w, prior, Block::Ul)?;
-    add_block(w, ul, Block::Li("[[zig_016]], [[kelley_io]], [[cro_io]], [[zig_25592]]: I/O as an interface the caller passes."))?;
-    add_block(w, ul, Block::Li("[[cap_std]]: capability-based filesystem and network APIs for today's Rust."))?;
-    add_block(w, ul, Block::Li("[[sans_io]] and [[firezone]]: protocols that never do I/O themselves."))?;
-    add_block(w, ul, Block::Li("[[koka]] and [[effekt]]: typed effects and handlers, compiled without a runtime for effects; Effekt treats effects as capabilities."))?;
-    add_block(w, ul, Block::Li("[[unison]]: abilities in signatures, and pure code identified and cached by hash ([[unison_idea]])."))?;
-    add_block(w, ul, Block::Li("[[scala_cc]]: types that track which capabilities a value captures."))?;
-    add_block(w, ul, Block::Li("[[wasi]]: the host grants capabilities to a wasm module; nothing is ambient."))?;
-    add_block(w, ul, Block::Li("[[ocaml_fx]]: untyped effect handlers on fibers, the stackful alternative."))?;
-    add_block(w, ul, Block::Li("[[effects_init]]: the Rust project's work on effect generics (`const`, `async`)."))?;
+    let prior = add_block(w, rfc, Block::Section { id: "prior", title: "Prior art" }, alloc)?;
+    let ul = add_block(w, prior, Block::Ul, alloc)?;
+    add_block(w, ul, Block::Li("[[zig_016]], [[kelley_io]], [[cro_io]], [[zig_25592]]: I/O as an interface the caller passes."), alloc)?;
+    add_block(w, ul, Block::Li("[[cap_std]]: capability-based filesystem and network APIs for today's Rust."), alloc)?;
+    add_block(w, ul, Block::Li("[[sans_io]] and [[firezone]]: protocols that never do I/O themselves."), alloc)?;
+    add_block(w, ul, Block::Li("[[koka]] and [[effekt]]: typed effects and handlers, compiled without a runtime for effects; Effekt treats effects as capabilities."), alloc)?;
+    add_block(w, ul, Block::Li("[[unison]]: abilities in signatures, and pure code identified and cached by hash ([[unison_idea]])."), alloc)?;
+    add_block(w, ul, Block::Li("[[scala_cc]]: types that track which capabilities a value captures."), alloc)?;
+    add_block(w, ul, Block::Li("[[wasi]]: the host grants capabilities to a wasm module; nothing is ambient."), alloc)?;
+    add_block(w, ul, Block::Li("[[ocaml_fx]]: untyped effect handlers on fibers, the stackful alternative."), alloc)?;
+    add_block(w, ul, Block::Li("[[effects_init]]: the Rust project's work on effect generics (`const`, `async`)."), alloc)?;
 
-    let issues = add_block(w, rfc, Block::Section { id: "issues", title: "Open issues" })?;
+    let issues = add_block(w, rfc, Block::Section { id: "issues", title: "Open issues" }, alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.granularity", "How fine are capabilities?", &[("`Fs` or `FsRead` and `FsWrite`? A directory, like cap-std's `Dir`, or the whole filesystem? Finer is more checkable and more to write; the charter says to pay for checkability, but only for guarantees someone relies on.", &[])], alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.old_editions", "Calling old-edition code", &[("Code in editions 2015 to 2024 has ambient authority: it may do anything. Calling it from the new edition needs a capability that means everything (`/ Ambient`?), which makes caching and sandboxing impossible through it. How much of std and crates.io can be given precise effects, and how?", &[])], alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.inference", "Inference and semver", &[("Must every function spell out its effects, or can private functions infer them? Inferred effects on public functions would make adding a log line a breaking change; explicit ones are noise. One option: explicit at crate boundaries, inferred inside.", &[])], alloc)?;
@@ -147,7 +150,7 @@ fn build_rfc_capabilities<'a>(
     add_issue(w, issues, refs_root, status_open, "issues.escape", "Capabilities in cached values", &[("A pure function must not return or capture a capability, or its cached result would carry authority from one run into another. Capability types must be non-cacheable, and the check has to see through generics.", &[])], alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.syntax", "Syntax", &[("`/ Fs` after the return type (Effekt's form, the current sketch), `uses Fs`, an attribute, or bounds on a hidden generic? `/` reads well and is short, but needs checking against division in const generic and return-type positions. `with fs { ... }` for handlers, or ordinary arguments? Pick whatever reads best in diffs; nothing is decided.", &[])], alloc)?;
 
-    add_block(w, rfc, Block::References)?;
+    add_block(w, rfc, Block::References, alloc)?;
     Ok(rfc)
 }
 
@@ -165,59 +168,61 @@ fn build_rfc_linear_types<'a>(
 {
     let rfc = w.instantiate(rfc_prefab, alloc)?;
     w.set_name(rfc, "site.rfcs.linear-types", alloc)?;
-    w.set_parent(rfc, page_rfcs)?;
-    w.set(rfc, PageRoute { url: "/rfcs/linear-types", file: "rfcs/linear-types.html" })?;
-    w.set(rfc, Title { text: "Values that must be used" })?;
-    w.set(rfc, Description { text: "Types that cannot be forgotten or silently dropped, following Rust's 2026 Move/Destruct/Forget goal, in the new edition." })?;
-    w.set(rfc, RfcNumber { value: 2 })?;
-    w.relate::<Status>(rfc, status_draft)?;
-    w.relate::<DependsOn>(rfc, page_charter)?;
-    w.relate::<DependsOn>(rfc, rfc_cap)?;
+    w.set_parent(rfc, page_rfcs, alloc)?;
+    w.set(rfc, PageRoute { url: "/rfcs/linear-types", file: "rfcs/linear-types.html" }, alloc)?;
+    w.set(rfc, Title { text: "Values that must be used" }, alloc)?;
+    w.set(rfc, Description { text: "Types that cannot be forgotten or silently dropped, following Rust's 2026 Move/Destruct/Forget goal, in the new edition." }, alloc)?;
+    w.set(rfc, RfcNumber { value: 2 }, alloc)?;
+    w.relate::<Status>(rfc, status_draft, alloc)?;
+    w.relate::<DependsOn>(rfc, page_charter, alloc)?;
+    w.relate::<DependsOn>(rfc, rfc_cap, alloc)?;
 
-    let lede = add_block(w, rfc, Block::Lede("Every Rust value today can be dropped without a word and leaked with `mem::forget`, safely. In the new edition, a type can opt out: a transaction that must be committed or rolled back, a task handle that must be joined, an effect that must be handled. We follow the Rust 2026 goal's design and names, so this can go back upstream."))?;
+    let lede = add_block(w, rfc, Block::Lede("Every Rust value today can be dropped without a word and leaked with `mem::forget`, safely. In the new edition, a type can opt out: a transaction that must be committed or rolled back, a task handle that must be joined, an effect that must be handled. We follow the Rust 2026 goal's design and names, so this can go back upstream."), alloc)?;
     cite_keys(w, refs_root, lede, &["move_goal"], alloc)?;
 
-    let sq = add_block(w, rfc, Block::Section { id: "status_quo", title: "Where Rust is" })?;
-    add_block(w, sq, Block::Paragraph("Rust's types are affine: a value is used at most once. Nothing makes you use it at least once. Drop runs at the end of scope, but `mem::forget`, `Box::leak` and reference cycles can skip it, and all of them are safe."))?;
-    let p = add_block(w, sq, Block::Paragraph("That was decided in 2015, when a reference cycle through `Rc` let a scoped thread outlive its borrows (`JoinGuard`). Making leaks safe was the fix; guaranteed destructors went away with it."))?;
+    let sq = add_block(w, rfc, Block::Section { id: "status_quo", title: "Where Rust is" }, alloc)?;
+    add_block(w, sq, Block::Paragraph("Rust's types are affine: a value is used at most once. Nothing makes you use it at least once. Drop runs at the end of scope, but `mem::forget`, `Box::leak` and reference cycles can skip it, and all of them are safe."), alloc)?;
+    let p = add_block(w, sq, Block::Paragraph("That was decided in 2015, when a reference cycle through `Rc` let a scoped thread outlive its borrows (`JoinGuard`). Making leaks safe was the fix; guaranteed destructors went away with it."), alloc)?;
     cite_keys(w, refs_root, p, &["joinguard", "niko_leaks"], alloc)?;
-    let p = add_block(w, sq, Block::Paragraph("Since then, APIs that must run cleanup keep ownership themselves: `thread::scope(|s| ...)` never hands the scope out. That works for sync code. It does not work for `async`, where the future is a value the caller can forget."))?;
+    let p = add_block(w, sq, Block::Paragraph("Since then, APIs that must run cleanup keep ownership themselves: `thread::scope(|s| ...)` never hands the scope out. That works for sync code. It does not work for `async`, where the future is a value the caller can forget."), alloc)?;
     cite_keys(w, refs_root, p, &["niko_mdl"], alloc)?;
 
-    let prop = add_block(w, rfc, Block::Section { id: "proposal", title: "Proposal" })?;
-    let p = add_block(w, prop, Block::Paragraph("Adopt the hierarchy from the Rust 2026 project goal and Niko Matsakis's design, unchanged, in the new edition:"))?;
+    let prop = add_block(w, rfc, Block::Section { id: "proposal", title: "Proposal" }, alloc)?;
+    let p = add_block(w, prop, Block::Paragraph("Adopt the hierarchy from the Rust 2026 project goal and Niko Matsakis's design, unchanged, in the new edition:"), alloc)?;
     cite_keys(w, refs_root, p, &["move_goal", "niko_mdl"], alloc)?;
     add_block(w, prop, Block::Code {
         lang: CodeLang::Rust,
         text: "trait Forget: Destruct {}  // can be forgotten: mem::forget, Box::leak\ntrait Destruct: Move {}    // can be dropped implicitly at end of scope\ntrait Move: Pointee {}     // can be moved\ntrait Pointee {}           // any value",
-    })?;
-    let p = add_block(w, prop, Block::Paragraph("Every generic parameter keeps a default `Forget` bound, so every existing signature means what it means today. Writing a weaker bound opts out of the default, the way RFC 3729 does for `Sized`: `T: Destruct` accepts values that may not be forgotten, `T: Move` accepts values that must be consumed explicitly."))?;
+    },
+    alloc)?;
+    let p = add_block(w, prop, Block::Paragraph("Every generic parameter keeps a default `Forget` bound, so every existing signature means what it means today. Writing a weaker bound opts out of the default, the way RFC 3729 does for `Sized`: `T: Destruct` accepts values that may not be forgotten, `T: Move` accepts values that must be consumed explicitly."), alloc)?;
     cite_keys(w, refs_root, p, &["rfc_sized"], alloc)?;
-    let p = add_block(w, prop, Block::Paragraph("The borrow checker enforces it: a value going out of scope needs `Destruct`, a moved value needs `Move`, and `mem::forget` asks for `Forget`. blaze has its own borrow checker, so it can implement and test this now, on real code, without waiting for rustc."))?;
+    let p = add_block(w, prop, Block::Paragraph("The borrow checker enforces it: a value going out of scope needs `Destruct`, a moved value needs `Move`, and `mem::forget` asks for `Forget`. blaze has its own borrow checker, so it can implement and test this now, on real code, without waiting for rustc."), alloc)?;
     cite_keys(w, refs_root, p, &["borrowck"], alloc)?;
     add_block(w, prop, Block::Code {
         lang: CodeLang::Rust,
         text: "struct Transaction { /* ... */ }\nimpl !Forget for Transaction {}\nimpl !Destruct for Transaction {}   // must call commit or rollback\n\nimpl Transaction {\n    fn commit(self) -> Result<(), Error> { /* ... */ }\n    fn rollback(self) { /* ... */ }\n}\n\nfn transfer(db: &Db) -> Result<(), Error> / Db {\n    let tx = db.begin();\n    tx.debit(a, 10)?;   // error: `tx` is dropped on this path\n    tx.commit()\n}",
-    })?;
-    add_block(w, prop, Block::Paragraph("Names, syntax and the order of the traits follow upstream. Where upstream changes, this RFC changes with it."))?;
+    },
+    alloc)?;
+    add_block(w, prop, Block::Paragraph("Names, syntax and the order of the traits follow upstream. Where upstream changes, this RFC changes with it."), alloc)?;
 
-    let why = add_block(w, rfc, Block::Section { id: "why", title: "Why blaze wants it" })?;
-    let ul = add_block(w, why, Block::Ul)?;
-    add_block(w, ul, Block::Li("**Scoped async tasks** that borrow from the stack: the handle cannot be forgotten, so the join is guaranteed."))?;
-    add_block(w, ul, Block::Li("**Effects that must be handled.** With [capabilities](/rfcs/capabilities), a pending write or an open connection can be a value that has to be finished or explicitly abandoned, not silently dropped."))?;
-    add_block(w, ul, Block::Li("**GPU, DMA and FFI resources** whose cleanup must run, or must run with arguments."))?;
-    let li = add_block(w, ul, Block::Li("**In-place updates in pure code.** A value the compiler knows is unique can be updated in place by a pure function, which makes pure, cacheable code cheaper."))?;
+    let why = add_block(w, rfc, Block::Section { id: "why", title: "Why blaze wants it" }, alloc)?;
+    let ul = add_block(w, why, Block::Ul, alloc)?;
+    add_block(w, ul, Block::Li("**Scoped async tasks** that borrow from the stack: the handle cannot be forgotten, so the join is guaranteed."), alloc)?;
+    add_block(w, ul, Block::Li("**Effects that must be handled.** With [capabilities](/rfcs/capabilities), a pending write or an open connection can be a value that has to be finished or explicitly abandoned, not silently dropped."), alloc)?;
+    add_block(w, ul, Block::Li("**GPU, DMA and FFI resources** whose cleanup must run, or must run with arguments."), alloc)?;
+    let li = add_block(w, ul, Block::Li("**In-place updates in pure code.** A value the compiler knows is unique can be updated in place by a pure function, which makes pure, cacheable code cheaper."), alloc)?;
     cite_keys(w, refs_root, li, &["perceus"], alloc)?;
 
-    let prior = add_block(w, rfc, Block::Section { id: "prior", title: "Prior art" })?;
-    let ul = add_block(w, prior, Block::Ul)?;
-    add_block(w, ul, Block::Li("[[move_goal]], [[move_tracking]], [[niko_mdl]]: the design this RFC adopts."))?;
-    add_block(w, ul, Block::Li("[[rfc_linear]], [[rfc_forget]], [[rfc_forgettable]], [[rfc_sized]]: the RFCs around it."))?;
-    add_block(w, ul, Block::Li("[[yosh_linear]], [[unleakable]], [[gankra_linear]], [[boats_rules]]: why it is hard and how editions can carry it."))?;
-    add_block(w, ul, Block::Li("[[joinguard]], [[niko_leaks]]: how Rust got here."))?;
-    add_block(w, ul, Block::Li("[[austral]] (linear types and capabilities together), [[ghc_linear]], [[perceus]]."))?;
+    let prior = add_block(w, rfc, Block::Section { id: "prior", title: "Prior art" }, alloc)?;
+    let ul = add_block(w, prior, Block::Ul, alloc)?;
+    add_block(w, ul, Block::Li("[[move_goal]], [[move_tracking]], [[niko_mdl]]: the design this RFC adopts."), alloc)?;
+    add_block(w, ul, Block::Li("[[rfc_linear]], [[rfc_forget]], [[rfc_forgettable]], [[rfc_sized]]: the RFCs around it."), alloc)?;
+    add_block(w, ul, Block::Li("[[yosh_linear]], [[unleakable]], [[gankra_linear]], [[boats_rules]]: why it is hard and how editions can carry it."), alloc)?;
+    add_block(w, ul, Block::Li("[[joinguard]], [[niko_leaks]]: how Rust got here."), alloc)?;
+    add_block(w, ul, Block::Li("[[austral]] (linear types and capabilities together), [[ghc_linear]], [[perceus]]."), alloc)?;
 
-    let issues = add_block(w, rfc, Block::Section { id: "issues", title: "Open issues" })?;
+    let issues = add_block(w, rfc, Block::Section { id: "issues", title: "Open issues" }, alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.unwinding", "Panics and unwinding", &[("A panic between creating a `!Destruct` value and consuming it would drop it. Either such functions must not panic (pressure to track panics, see RFC 0001), or unwinding gets a separate cleanup path, or `!Destruct` code requires `panic = abort`.", &[])], alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.cycles", "Rc and Arc cycles", &[("A cycle leaks without calling `forget`. `Rc<T>` and `Arc<T>` need `T: Forget`, or something weaker that still rules out cycles.", &[])], alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.std_bounds", "Which std bounds to weaken", &[("`Vec`, `Option`, `Box` and channels should accept `!Forget` values, but every container that can leak (a `Vec` you `mem::forget`) has to be checked. Upstream's goal does this work; we take its answers.", &[])], alloc)?;
@@ -226,7 +231,7 @@ fn build_rfc_linear_types<'a>(
     add_issue(w, issues, refs_root, status_open, "issues.futures", "Futures and cancellation", &[("Dropping a future cancels it. A `!Destruct` future cannot be cancelled by drop. That is the point for scoped tasks, but executors and `select!` assume they can drop futures. Upstream leaves the `Future` trait out of scope for now.", &[])], alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.cache", "The function cache", &[("A cached call returns a stored copy of its result. A `!Forget` or `!Destruct` result cannot be duplicated or cached; the [[fn_cache]] has to refuse such functions.", &[])], alloc)?;
 
-    add_block(w, rfc, Block::References)?;
+    add_block(w, rfc, Block::References, alloc)?;
     Ok(rfc)
 }
 
@@ -245,102 +250,106 @@ fn build_rfc_lean<'a>(
 {
     let rfc = w.instantiate(rfc_prefab, alloc)?;
     w.set_name(rfc, "site.rfcs.lean", alloc)?;
-    w.set_parent(rfc, page_rfcs)?;
-    w.set(rfc, PageRoute { url: "/rfcs/lean", file: "rfcs/lean.html" })?;
-    w.set(rfc, Title { text: "Rust and Lean" })?;
-    w.set(rfc, Description { text: "Rust is the program language and Lean is the proof language. blaze owns the compiler, so it joins them at MIR: each function becomes a Lean definition as it compiles, and its spec becomes a theorem." })?;
-    w.set(rfc, RfcNumber { value: 3 })?;
-    w.relate::<Status>(rfc, status_draft)?;
-    w.relate::<DependsOn>(rfc, page_charter)?;
-    w.relate::<DependsOn>(rfc, rfc_cap)?;
-    w.relate::<DependsOn>(rfc, rfc_lin)?;
+    w.set_parent(rfc, page_rfcs, alloc)?;
+    w.set(rfc, PageRoute { url: "/rfcs/lean", file: "rfcs/lean.html" }, alloc)?;
+    w.set(rfc, Title { text: "Rust and Lean" }, alloc)?;
+    w.set(rfc, Description { text: "Rust is the program language and Lean is the proof language. blaze owns the compiler, so it joins them at MIR: each function becomes a Lean definition as it compiles, and its spec becomes a theorem." }, alloc)?;
+    w.set(rfc, RfcNumber { value: 3 }, alloc)?;
+    w.relate::<Status>(rfc, status_draft, alloc)?;
+    w.relate::<DependsOn>(rfc, page_charter, alloc)?;
+    w.relate::<DependsOn>(rfc, rfc_cap, alloc)?;
+    w.relate::<DependsOn>(rfc, rfc_lin, alloc)?;
 
-    add_block(w, rfc, Block::Lede("In the new edition, a function can say what it does, not only what it touches: `requires` and `ensures`, written in Rust. blaze translates each function's MIR to Lean as it compiles it, and Lean checks the claim. Easy claims are proved by tactics with no help. Hard ones carry a Lean proof next to the code, in the same file. Rust stays the language programs are written in; Lean is the language proofs are written in."))?;
+    add_block(w, rfc, Block::Lede("In the new edition, a function can say what it does, not only what it touches: `requires` and `ensures`, written in Rust. blaze translates each function's MIR to Lean as it compiles it, and Lean checks the claim. Easy claims are proved by tactics with no help. Hard ones carry a Lean proof next to the code, in the same file. Rust stays the language programs are written in; Lean is the language proofs are written in."), alloc)?;
 
-    let mot = add_block(w, rfc, Block::Section { id: "motivation", title: "Motivation" })?;
-    add_block(w, mot, Block::Paragraph("The charter says checkable over short: a few more words are a good trade when they let the compiler prove something. Types and capabilities prove a lot, but not that `sort` sorts or that an index is in bounds. Proofs do."))?;
-    add_block(w, mot, Block::Paragraph("Proofs used to be the expensive part. Language models change that. They write tactic proofs well, and Lean tells them exactly what is left to prove, so they can try, read the goal and try again. Writing a proof is becoming as cheap as writing a test, and a proof covers every input."))?;
-    let p = add_block(w, mot, Block::Paragraph("Today, proving things about Rust means a separate tool: a fork of the compiler, a translator run by hand, a different spec language, proofs in another repository. The proof drifts from the code, and almost nobody runs it."))?;
+    let mot = add_block(w, rfc, Block::Section { id: "motivation", title: "Motivation" }, alloc)?;
+    add_block(w, mot, Block::Paragraph("The charter says checkable over short: a few more words are a good trade when they let the compiler prove something. Types and capabilities prove a lot, but not that `sort` sorts or that an index is in bounds. Proofs do."), alloc)?;
+    add_block(w, mot, Block::Paragraph("Proofs used to be the expensive part. Language models change that. They write tactic proofs well, and Lean tells them exactly what is left to prove, so they can try, read the goal and try again. Writing a proof is becoming as cheap as writing a test, and a proof covers every input."), alloc)?;
+    let p = add_block(w, mot, Block::Paragraph("Today, proving things about Rust means a separate tool: a fork of the compiler, a translator run by hand, a different spec language, proofs in another repository. The proof drifts from the code, and almost nobody runs it."), alloc)?;
     cite_keys(w, refs_root, p, &["verus", "aeneas", "creusot"], alloc)?;
-    add_block(w, mot, Block::Paragraph("blaze owns the compiler. It already lowers every function to MIR and compiles it one function at a time. It can translate each function to Lean at the same point, keep the result in the same cache, and check the proof in the same edit loop as the type check."))?;
+    add_block(w, mot, Block::Paragraph("blaze owns the compiler. It already lowers every function to MIR and compiles it one function at a time. It can translate each function to Lean at the same point, keep the result in the same cache, and check the proof in the same edit loop as the type check."), alloc)?;
 
-    let des = add_block(w, rfc, Block::Section { id: "design", title: "Design sketch" })?;
-    let p = add_block(w, des, Block::Paragraph("Specs are Rust. `requires` and `ensures` clauses go after the signature. A `spec fn` is ordinary Rust that may only be used in specs: it is never compiled to machine code, so it may use unbounded integers and quantifiers. Syntax is illustrative; see the open issues."))?;
+    let des = add_block(w, rfc, Block::Section { id: "design", title: "Design sketch" }, alloc)?;
+    let p = add_block(w, des, Block::Paragraph("Specs are Rust. `requires` and `ensures` clauses go after the signature. A `spec fn` is ordinary Rust that may only be used in specs: it is never compiled to machine code, so it may use unbounded integers and quantifiers. Syntax is illustrative; see the open issues."), alloc)?;
     cite_keys(w, refs_root, p, &["verus"], alloc)?;
-    add_block(w, des, Block::Paragraph("Each clause becomes a Lean theorem about the function's Lean definition. blaze first tries a fixed list of tactics: `omega` for integer arithmetic, `bv_decide` for bit operations, `simp` and `grind` for the rest. Most obligations in ordinary code end there, and the author writes nothing."))?;
+    add_block(w, des, Block::Paragraph("Each clause becomes a Lean theorem about the function's Lean definition. blaze first tries a fixed list of tactics: `omega` for integer arithmetic, `bv_decide` for bit operations, `simp` and `grind` for the rest. Most obligations in ordinary code end there, and the author writes nothing."), alloc)?;
     add_block(w, des, Block::Code {
         lang: CodeLang::Rust,
         text: "fn max(a: u32, b: u32) -> u32\n    ensures result >= a, result >= b, result == a || result == b\n{\n    if a >= b { a } else { b }\n}\n// blaze generates three theorems; omega proves each one.",
-    })?;
-    add_block(w, des, Block::Paragraph("When the tactics fail, the function carries a proof: a `proof by lean { ... }` block after its body, in the same `.rs` file. Inside it is plain Lean, with the obligation as the goal. The proof moves with the code, is reviewed in the same diff, and fails the build when the code changes under it."))?;
+    },
+    alloc)?;
+    add_block(w, des, Block::Paragraph("When the tactics fail, the function carries a proof: a `proof by lean { ... }` block after its body, in the same `.rs` file. Inside it is plain Lean, with the obligation as the goal. The proof moves with the code, is reviewed in the same diff, and fails the build when the code changes under it."), alloc)?;
     add_block(w, des, Block::Code {
         lang: CodeLang::Rust,
         text: "spec fn sorted(v: &[i32]) -> bool {\n    forall |i: usize, j: usize| i < j && j < v.len() ==> v[i] <= v[j]\n}\n\nfn merge(a: &[i32], b: &[i32]) -> Vec<i32>\n    requires sorted(a), sorted(b)\n    ensures sorted(&result), result.len() == a.len() + b.len()\n{\n    let (mut i, mut j, mut out) = (0, 0, Vec::with_capacity(a.len() + b.len()));\n    while i < a.len() || j < b.len()\n        invariant sorted(&out), out.len() == i + j,\n            forall |k: usize| k < out.len() ==> (i < a.len() ==> out[k] <= a[i])\n                                            && (j < b.len() ==> out[k] <= b[j])\n    {\n        if j == b.len() || (i < a.len() && a[i] <= b[j]) { out.push(a[i]); i += 1; }\n        else { out.push(b[j]); j += 1; }\n    }\n    out\n}\nproof by lean {\n  -- the goal: the loop invariant holds after each push\n  intro i j out hinv hcond\n  unfold sorted at *\n  split <;> grind [List.getElem_append]\n}",
-    })?;
-    add_block(w, des, Block::H3 { id: "design.imports", text: "Import both ways" })?;
-    let p = add_block(w, des, Block::Paragraph("Specs can name existing Lean definitions and theorems. `use lean::...` brings a Lean name into scope for specs only, so a spec can say \"sorted\" the way Mathlib says it and a proof can use every lemma Mathlib already has about it."))?;
+    },
+    alloc)?;
+    add_block(w, des, Block::H3 { id: "design.imports", text: "Import both ways" }, alloc)?;
+    let p = add_block(w, des, Block::Paragraph("Specs can name existing Lean definitions and theorems. `use lean::...` brings a Lean name into scope for specs only, so a spec can say \"sorted\" the way Mathlib says it and a proof can use every lemma Mathlib already has about it."), alloc)?;
     cite_keys(w, refs_root, p, &["mathlib"], alloc)?;
     add_block(w, des, Block::Code {
         lang: CodeLang::Rust,
         text: "use lean::List::SortedLE;   // Mathlib.Data.List.Sort\nuse lean::List::Perm;       // Lean core\n\npub fn sort(v: &mut Vec<i32>)\n    ensures SortedLE(view(v)), Perm(view(v), view(old(v)))\n{\n    // ...\n}",
-    })?;
-    add_block(w, des, Block::Paragraph("The other way, every Rust function appears in Lean as a definition, under its crate and module path. A Lean proof can unfold it, rewrite with it and prove lemmas about it, and other proofs can use those lemmas. `max` from the first example becomes this:"))?;
+    },
+    alloc)?;
+    add_block(w, des, Block::Paragraph("The other way, every Rust function appears in Lean as a definition, under its crate and module path. A Lean proof can unfold it, rewrite with it and prove lemmas about it, and other proofs can use those lemmas. `max` from the first example becomes this:"), alloc)?;
     add_block(w, des, Block::Code {
         lang: CodeLang::Plain,
         text: "def max (a b : U32) : Result U32 :=\n  if a >= b then ok a else ok b",
-    })?;
-    let p = add_block(w, des, Block::Paragraph("Optionally, Lean code compiled to C could be called from Rust at run time, through a capability (RFC 0001), so a verified Lean decision procedure could run inside a Rust program. This is an open question, below."))?;
+    },
+    alloc)?;
+    let p = add_block(w, des, Block::Paragraph("Optionally, Lean code compiled to C could be called from Rust at run time, through a capability (RFC 0001), so a verified Lean decision procedure could run inside a Rust program. This is an open question, below."), alloc)?;
     cite_keys(w, refs_root, p, &["lean_ffi"], alloc)?;
-    add_block(w, des, Block::H3 { id: "design.translation", text: "MIR to Lean, one function at a time" })?;
-    let p = add_block(w, des, Block::Paragraph("The translation follows Aeneas. Safe Rust's ownership rules make it possible to translate without a model of the heap: a shared borrow becomes the value, and a mutation becomes a functional update. A `&mut` argument becomes a value passed in plus a backward function that returns its new value to the caller. Loops become recursive functions. A panic becomes `Result.fail`."))?;
+    add_block(w, des, Block::H3 { id: "design.translation", text: "MIR to Lean, one function at a time" }, alloc)?;
+    let p = add_block(w, des, Block::Paragraph("The translation follows Aeneas. Safe Rust's ownership rules make it possible to translate without a model of the heap: a shared borrow becomes the value, and a mutation becomes a functional update. A `&mut` argument becomes a value passed in plus a backward function that returns its new value to the caller. Loops become recursive functions. A panic becomes `Result.fail`."), alloc)?;
     cite_keys(w, refs_root, p, &["aeneas", "charon"], alloc)?;
-    let p = add_block(w, des, Block::Paragraph("What MIR means is defined once, in Lean, starting from MiniRust, Ralf Jung's precise specification of a Rust core close to MIR. The translation for each kind of MIR statement is then checked against that model, so the Lean definition of a function is known to mean what its MIR means. Without the model, the translation would be one more thing to trust."))?;
+    let p = add_block(w, des, Block::Paragraph("What MIR means is defined once, in Lean, starting from MiniRust, Ralf Jung's precise specification of a Rust core close to MIR. The translation for each kind of MIR statement is then checked against that model, so the Lean definition of a function is known to mean what its MIR means. Without the model, the translation would be one more thing to trust."), alloc)?;
     cite_keys(w, refs_root, p, &["minirust"], alloc)?;
-    add_block(w, des, Block::H3 { id: "design.obligations", text: "Obligations the compiler adds" })?;
-    add_block(w, des, Block::Paragraph("Some theorems are generated without a spec:"))?;
-    let ul = add_block(w, des, Block::Ul)?;
-    add_block(w, ul, Block::Li("**No panics where none are allowed.** A function that says it cannot panic gets an obligation at each arithmetic operation that can overflow and each index that can be out of bounds."))?;
-    add_block(w, ul, Block::Li("**Loop invariants.** An `invariant` clause holds on entry and is preserved by each iteration."))?;
-    add_block(w, ul, Block::Li("**Effect claims** from RFC 0001. A function with no `Alloc` gets a theorem that no path reaches the allocator, which the translation can state because calls to it are explicit in MIR."))?;
-    add_block(w, des, Block::H3 { id: "design.cache", text: "The proof cache" })?;
-    let p = add_block(w, des, Block::Paragraph("A proof is cached under the hash of the function's MIR plus the specs of the functions it calls, not their bodies. Changing a callee's body without changing its spec does not recheck its callers. This is the same unit as blaze's function cache, and it uses the same store."))?;
+    add_block(w, des, Block::H3 { id: "design.obligations", text: "Obligations the compiler adds" }, alloc)?;
+    add_block(w, des, Block::Paragraph("Some theorems are generated without a spec:"), alloc)?;
+    let ul = add_block(w, des, Block::Ul, alloc)?;
+    add_block(w, ul, Block::Li("**No panics where none are allowed.** A function that says it cannot panic gets an obligation at each arithmetic operation that can overflow and each index that can be out of bounds."), alloc)?;
+    add_block(w, ul, Block::Li("**Loop invariants.** An `invariant` clause holds on entry and is preserved by each iteration."), alloc)?;
+    add_block(w, ul, Block::Li("**Effect claims** from RFC 0001. A function with no `Alloc` gets a theorem that no path reaches the allocator, which the translation can state because calls to it are explicit in MIR."), alloc)?;
+    add_block(w, des, Block::H3 { id: "design.cache", text: "The proof cache" }, alloc)?;
+    let p = add_block(w, des, Block::Paragraph("A proof is cached under the hash of the function's MIR plus the specs of the functions it calls, not their bodies. Changing a callee's body without changing its spec does not recheck its callers. This is the same unit as blaze's function cache, and it uses the same store."), alloc)?;
     cite_keys(w, refs_root, p, &["fn_cache"], alloc)?;
-    add_block(w, des, Block::H3 { id: "design.process", text: "Lean inside the compiler" })?;
-    let p = add_block(w, des, Block::Paragraph("blaze embeds Lean from the start. Lean 4 is written in Lean and compiles to C, and its runtime is a C library with a C header, `lean.h`. blaze links Lean's runtime and elaborator into its own binary, the way a C program links any library."))?;
+    add_block(w, des, Block::H3 { id: "design.process", text: "Lean inside the compiler" }, alloc)?;
+    let p = add_block(w, des, Block::Paragraph("blaze embeds Lean from the start. Lean 4 is written in Lean and compiles to C, and its runtime is a C library with a C header, `lean.h`. blaze links Lean's runtime and elaborator into its own binary, the way a C program links any library."), alloc)?;
     cite_keys(w, refs_root, p, &["lean_ffi"], alloc)?;
-    add_block(w, des, Block::Paragraph("At startup, blaze initializes the Lean runtime and the modules it needs, Lean's own and Mathlib's, once. The environment they build, every definition and theorem Mathlib has, then stays in memory for as long as blaze runs. Each obligation is a call into the elaborator and the kernel: no process boundary, no pipe and no JSON, and nothing to load again between edits."))?;
-    let p = add_block(w, des, Block::Paragraph("The community `repl`, which runs Lean as a subprocess and talks JSON on stdin, stays useful as a debugging fallback: an obligation can be written out and replayed there by hand. It is not how blaze checks proofs."))?;
+    add_block(w, des, Block::Paragraph("At startup, blaze initializes the Lean runtime and the modules it needs, Lean's own and Mathlib's, once. The environment they build, every definition and theorem Mathlib has, then stays in memory for as long as blaze runs. Each obligation is a call into the elaborator and the kernel: no process boundary, no pipe and no JSON, and nothing to load again between edits."), alloc)?;
+    let p = add_block(w, des, Block::Paragraph("The community `repl`, which runs Lean as a subprocess and talks JSON on stdin, stays useful as a debugging fallback: an obligation can be written out and replayed there by hand. It is not how blaze checks proofs."), alloc)?;
     cite_keys(w, refs_root, p, &["lean_repl"], alloc)?;
-    add_block(w, des, Block::H3 { id: "design.editor", text: "In the editor" })?;
-    add_block(w, des, Block::Paragraph("blaze's language server shows the proof state inline: the goal at the cursor inside a `proof by lean` block, which obligations were proved automatically and by which tactic, and which ones failed. A failed obligation is a diagnostic on the clause it came from."))?;
-    add_block(w, des, Block::H3 { id: "design.trust", text: "What a proof rests on" })?;
-    add_block(w, des, Block::Paragraph("`unsafe` functions and `extern` functions cannot be translated. They state an assumed `ensures` instead, which is trusted, like `unsafe impl Send`. For every proof, the compiler lists every assumption it rests on: assumed specs, axioms used by the Lean proof, and the MIR model itself. A reviewer reads that list, not the proof."))?;
-    add_block(w, des, Block::H3 { id: "design.terms", text: "Terms" })?;
-    add_block(w, des, Block::Paragraph("Lean here is the verification backend, not a code-generation backend. It checks claims and produces nothing that runs. Machine code still comes from blaze's normal backends, from the same MIR, and a function with a spec is compiled the same way as one without."))?;
+    add_block(w, des, Block::H3 { id: "design.editor", text: "In the editor" }, alloc)?;
+    add_block(w, des, Block::Paragraph("blaze's language server shows the proof state inline: the goal at the cursor inside a `proof by lean` block, which obligations were proved automatically and by which tactic, and which ones failed. A failed obligation is a diagnostic on the clause it came from."), alloc)?;
+    add_block(w, des, Block::H3 { id: "design.trust", text: "What a proof rests on" }, alloc)?;
+    add_block(w, des, Block::Paragraph("`unsafe` functions and `extern` functions cannot be translated. They state an assumed `ensures` instead, which is trusted, like `unsafe impl Send`. For every proof, the compiler lists every assumption it rests on: assumed specs, axioms used by the Lean proof, and the MIR model itself. A reviewer reads that list, not the proof."), alloc)?;
+    add_block(w, des, Block::H3 { id: "design.terms", text: "Terms" }, alloc)?;
+    add_block(w, des, Block::Paragraph("Lean here is the verification backend, not a code-generation backend. It checks claims and produces nothing that runs. Machine code still comes from blaze's normal backends, from the same MIR, and a function with a spec is compiled the same way as one without."), alloc)?;
 
-    let buys = add_block(w, rfc, Block::Section { id: "buys", title: "What it buys" })?;
-    let ul = add_block(w, buys, Block::Ul)?;
-    add_block(w, ul, Block::Li("Claims about behaviour, checked on every build: sorted, in bounds, never overflows, never allocates."))?;
-    add_block(w, ul, Block::Li("Specs and proofs in the same file and the same diff as the code, so they cannot drift."))?;
-    add_block(w, ul, Block::Li("Mathlib's definitions and lemmas, usable in Rust specs, instead of writing a new library of facts."))?;
-    add_block(w, ul, Block::Li("Incremental proof checking: an edit rechecks the functions whose MIR or callee specs changed, and nothing else."))?;
-    add_block(w, ul, Block::Li("A loop language models are good at: write the proof, read the goal Lean shows, fix it. The compiler is the referee."))?;
-    add_block(w, ul, Block::Li("Review by assumptions: a diff that adds an assumed spec or an axiom shows up in the list a proof rests on."))?;
+    let buys = add_block(w, rfc, Block::Section { id: "buys", title: "What it buys" }, alloc)?;
+    let ul = add_block(w, buys, Block::Ul, alloc)?;
+    add_block(w, ul, Block::Li("Claims about behaviour, checked on every build: sorted, in bounds, never overflows, never allocates."), alloc)?;
+    add_block(w, ul, Block::Li("Specs and proofs in the same file and the same diff as the code, so they cannot drift."), alloc)?;
+    add_block(w, ul, Block::Li("Mathlib's definitions and lemmas, usable in Rust specs, instead of writing a new library of facts."), alloc)?;
+    add_block(w, ul, Block::Li("Incremental proof checking: an edit rechecks the functions whose MIR or callee specs changed, and nothing else."), alloc)?;
+    add_block(w, ul, Block::Li("A loop language models are good at: write the proof, read the goal Lean shows, fix it. The compiler is the referee."), alloc)?;
+    add_block(w, ul, Block::Li("Review by assumptions: a diff that adds an assumed spec or an axiom shows up in the list a proof rests on."), alloc)?;
 
-    let prior = add_block(w, rfc, Block::Section { id: "prior", title: "Prior art" })?;
-    let ul = add_block(w, prior, Block::Ul)?;
-    add_block(w, ul, Block::Li("[[verus]]: specs and proofs in the Rust file, `spec fn`, `requires` and `ensures`, checked by an SMT solver. The surface syntax here follows it."))?;
-    add_block(w, ul, Block::Li("[[aeneas]] and [[charon]]: Rust to Lean from MIR, with backward functions for `&mut`. The translation here follows it."))?;
-    add_block(w, ul, Block::Li("[[creusot]]: Rust specs in a Rust-like language, proved through Why3."))?;
-    add_block(w, ul, Block::Li("[[prusti]]: Rust specs checked by the Viper verifier."))?;
-    add_block(w, ul, Block::Li("[[kani]]: bounded model checking of Rust, used on std."))?;
-    add_block(w, ul, Block::Li("[[flux]]: refinement types for Rust: the checkable claim lives in the type."))?;
-    add_block(w, ul, Block::Li("[[hax]]: Rust to F*, Lean and Rocq, for cryptographic code."))?;
-    add_block(w, ul, Block::Li("[[minirust]]: a precise specification of a Rust core close to MIR, the model the translation is checked against."))?;
-    add_block(w, ul, Block::Li("[[verify_std]]: the AWS-led challenge to verify Rust's standard library, and the specs it has written so far."))?;
-    add_block(w, ul, Block::Li("[[lean_ffi]] and [[mathlib]]: the Lean side. [[lean_repl]]: Lean as a subprocess that answers JSON, the usual way tools drive Lean today."))?;
+    let prior = add_block(w, rfc, Block::Section { id: "prior", title: "Prior art" }, alloc)?;
+    let ul = add_block(w, prior, Block::Ul, alloc)?;
+    add_block(w, ul, Block::Li("[[verus]]: specs and proofs in the Rust file, `spec fn`, `requires` and `ensures`, checked by an SMT solver. The surface syntax here follows it."), alloc)?;
+    add_block(w, ul, Block::Li("[[aeneas]] and [[charon]]: Rust to Lean from MIR, with backward functions for `&mut`. The translation here follows it."), alloc)?;
+    add_block(w, ul, Block::Li("[[creusot]]: Rust specs in a Rust-like language, proved through Why3."), alloc)?;
+    add_block(w, ul, Block::Li("[[prusti]]: Rust specs checked by the Viper verifier."), alloc)?;
+    add_block(w, ul, Block::Li("[[kani]]: bounded model checking of Rust, used on std."), alloc)?;
+    add_block(w, ul, Block::Li("[[flux]]: refinement types for Rust: the checkable claim lives in the type."), alloc)?;
+    add_block(w, ul, Block::Li("[[hax]]: Rust to F*, Lean and Rocq, for cryptographic code."), alloc)?;
+    add_block(w, ul, Block::Li("[[minirust]]: a precise specification of a Rust core close to MIR, the model the translation is checked against."), alloc)?;
+    add_block(w, ul, Block::Li("[[verify_std]]: the AWS-led challenge to verify Rust's standard library, and the specs it has written so far."), alloc)?;
+    add_block(w, ul, Block::Li("[[lean_ffi]] and [[mathlib]]: the Lean side. [[lean_repl]]: Lean as a subprocess that answers JSON, the usual way tools drive Lean today."), alloc)?;
 
-    let issues = add_block(w, rfc, Block::Section { id: "issues", title: "Open issues" })?;
+    let issues = add_block(w, rfc, Block::Section { id: "issues", title: "Open issues" }, alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.interior", "Interior mutability and dyn", &[("The Aeneas translation needs ownership to be visible. `Cell`, `RefCell`, `Mutex` and `dyn Trait` hide it: the first three mutate through a shared borrow, and a trait object hides which function is called. Options: a heap model for these types only, specs on each trait method, or no proofs through them.", &[])], alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.closures", "Closures that capture &mut", &[("A closure that captures a `&mut` needs a backward function of its own, and a higher-order function that calls it an unknown number of times needs a spec that says what it may do to its captures. Aeneas does not support this in general yet.", &[])], alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.concurrency", "Concurrency", &[("Threads, atomics and channels are outside a sequential translation. Proving things about concurrent code needs a separation logic, as Verus and Iris do, and is out of scope for the first version. Sequential functions called from threads are still provable.", &[])], alloc)?;
@@ -356,7 +365,7 @@ fn build_rfc_lean<'a>(
     add_issue(w, issues, refs_root, status_open, "issues.lean_version", "One Lean version per blaze release", &[("With Lean linked in, the Lean version is the one blaze was built with, and Mathlib has to match it exactly. Upgrading blaze upgrades Lean and Mathlib for every crate at once. Does each blaze release pin one Lean and one Mathlib, tied to the edition, and how do crates keep proofs that an upgrade breaks?", &[])], alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.olean_mmap", "Loading .olean files", &[("Lean loads a module's compiled `.olean` file by mapping it into memory. With Mathlib that is a large part of startup. Can blaze map them once and share them across its processes and across restarts, and does the mapping need a fixed address that a host process may already be using?", &[])], alloc)?;
 
-    add_block(w, rfc, Block::References)?;
+    add_block(w, rfc, Block::References, alloc)?;
     Ok(rfc)
 }
 
@@ -374,110 +383,114 @@ fn build_rfc_specs<'a>(
 {
     let rfc = w.instantiate(rfc_prefab, alloc)?;
     w.set_name(rfc, "site.rfcs.specs", alloc)?;
-    w.set_parent(rfc, page_rfcs)?;
-    w.set(rfc, PageRoute { url: "/rfcs/specs", file: "rfcs/specs.html" })?;
-    w.set(rfc, Title { text: "Inferred specs" })?;
-    w.set(rfc, Description { text: "Most functions should not need a written spec. blaze infers one where a function meets its callers, records it by the function's content hash, and makes every change to it a visible diff." })?;
-    w.set(rfc, RfcNumber { value: 4 })?;
-    w.relate::<Status>(rfc, status_draft)?;
-    w.relate::<DependsOn>(rfc, rfc_cap)?;
-    w.relate::<DependsOn>(rfc, rfc_lean)?;
+    w.set_parent(rfc, page_rfcs, alloc)?;
+    w.set(rfc, PageRoute { url: "/rfcs/specs", file: "rfcs/specs.html" }, alloc)?;
+    w.set(rfc, Title { text: "Inferred specs" }, alloc)?;
+    w.set(rfc, Description { text: "Most functions should not need a written spec. blaze infers one where a function meets its callers, records it by the function's content hash, and makes every change to it a visible diff." }, alloc)?;
+    w.set(rfc, RfcNumber { value: 4 }, alloc)?;
+    w.relate::<Status>(rfc, status_draft, alloc)?;
+    w.relate::<DependsOn>(rfc, rfc_cap, alloc)?;
+    w.relate::<DependsOn>(rfc, rfc_lean, alloc)?;
 
-    add_block(w, rfc, Block::Lede("RFC 0003 lets a function say what it does with `requires` and `ensures`. This RFC makes most of those clauses unnecessary. Inside a crate, proofs read the body itself. Where a function meets callers it cannot see, blaze infers a spec, shows it in the editor, and records it by the function's content hash, like a lockfile. Callers depend on the record, not the body. An edit that weakens it shows up as a diff you accept, never as a silent change."))?;
+    add_block(w, rfc, Block::Lede("RFC 0003 lets a function say what it does with `requires` and `ensures`. This RFC makes most of those clauses unnecessary. Inside a crate, proofs read the body itself. Where a function meets callers it cannot see, blaze infers a spec, shows it in the editor, and records it by the function's content hash, like a lockfile. Callers depend on the record, not the body. An edit that weakens it shows up as a diff you accept, never as a silent change."), alloc)?;
 
-    let mot = add_block(w, rfc, Block::Section { id: "motivation", title: "Motivation" })?;
-    let p = add_block(w, mot, Block::Paragraph("Rust does not infer function signatures, on purpose. A signature is the contract with callers. If the compiler inferred it from the body, an edit to the body could change the API without anyone noticing. Rust lets this happen in one place, the auto traits of an `impl Trait` return type, and it is a known way to break callers."))?;
+    let mot = add_block(w, rfc, Block::Section { id: "motivation", title: "Motivation" }, alloc)?;
+    let p = add_block(w, mot, Block::Paragraph("Rust does not infer function signatures, on purpose. A signature is the contract with callers. If the compiler inferred it from the body, an edit to the body could change the API without anyone noticing. Rust lets this happen in one place, the auto traits of an `impl Trait` return type, and it is a known way to break callers."), alloc)?;
     cite_keys(w, refs_root, p, &["rust_book_fns", "rfc_impl_trait"], alloc)?;
-    add_block(w, mot, Block::Paragraph("Specs from RFC 0003 are contracts too, and the same argument says to write them all by hand. But most functions are small, and their spec says what the body already says. Writing it twice is noise, and the written copy is the one that goes stale."))?;
+    add_block(w, mot, Block::Paragraph("Specs from RFC 0003 are contracts too, and the same argument says to write them all by hand. But most functions are small, and their spec says what the body already says. Writing it twice is noise, and the written copy is the one that goes stale."), alloc)?;
     add_block(w, mot, Block::Code {
         lang: CodeLang::Rust,
         text: "fn max(a: u32, b: u32) -> u32 {\n    if a >= b { a } else { b }\n}",
-    })?;
-    let p = add_block(w, mot, Block::Paragraph("Unison shows a way out. Its code is content-addressed: a definition is named by the hash of its content, and callers point at that hash. Types are inferred once, then stored with the definition and shown, not recomputed. A changed body is a new definition with a new hash, so it cannot silently change what an old caller was checked against."))?;
+    },
+    alloc)?;
+    let p = add_block(w, mot, Block::Paragraph("Unison shows a way out. Its code is content-addressed: a definition is named by the hash of its content, and callers point at that hash. Types are inferred once, then stored with the definition and shown, not recomputed. A changed body is a new definition with a new hash, so it cannot silently change what an old caller was checked against."), alloc)?;
     cite_keys(w, refs_root, p, &["unison_idea"], alloc)?;
-    let p = add_block(w, mot, Block::Paragraph("This works because Unison has no source files. The codebase is a database of definitions, and text is only a view of it. Inferred facts are part of the stored definition, so you see them by looking the definition up, and the tool prints them as if they were written. In Rust the text file is the source of truth, so anything not written in it is invisible and gets recomputed on every build. That is why Rust asks you to write signatures out. blaze takes the Unison half it needs: the text stays the source for code, and inferred specs live in a store keyed by hash, which the editor and `blaze show` print next to the definition."))?;
+    let p = add_block(w, mot, Block::Paragraph("This works because Unison has no source files. The codebase is a database of definitions, and text is only a view of it. Inferred facts are part of the stored definition, so you see them by looking the definition up, and the tool prints them as if they were written. In Rust the text file is the source of truth, so anything not written in it is invisible and gets recomputed on every build. That is why Rust asks you to write signatures out. blaze takes the Unison half it needs: the text stays the source for code, and inferred specs live in a store keyed by hash, which the editor and `blaze show` print next to the definition."), alloc)?;
     cite_keys(w, refs_root, p, &["unison_idea"], alloc)?;
-    add_block(w, mot, Block::Paragraph("This RFC applies the same idea to specs. Infer them, show them, and freeze them under the function's hash. Inference saves the writing. Freezing keeps the contract."))?;
+    add_block(w, mot, Block::Paragraph("This RFC applies the same idea to specs. Infer them, show them, and freeze them under the function's hash. Inference saves the writing. Freezing keeps the contract."), alloc)?;
 
-    let des = add_block(w, rfc, Block::Section { id: "design", title: "Design sketch" })?;
-    add_block(w, des, Block::H3 { id: "design.inside", text: "Inside a crate, no spec" })?;
-    let p = add_block(w, des, Block::Paragraph("RFC 0003 translates every function's MIR to a Lean definition. A caller's proof can unfold that definition and reason about the body directly. Within one crate, `max` needs no `ensures`: a caller that needs `max(a, b) >= a` gets it by unfolding `max`, and `omega` does the rest."))?;
+    let des = add_block(w, rfc, Block::Section { id: "design", title: "Design sketch" }, alloc)?;
+    add_block(w, des, Block::H3 { id: "design.inside", text: "Inside a crate, no spec" }, alloc)?;
+    let p = add_block(w, des, Block::Paragraph("RFC 0003 translates every function's MIR to a Lean definition. A caller's proof can unfold that definition and reason about the body directly. Within one crate, `max` needs no `ensures`: a caller that needs `max(a, b) >= a` gets it by unfolding `max`, and `omega` does the rest."), alloc)?;
     cite_keys(w, refs_root, p, &["aeneas"], alloc)?;
-    add_block(w, des, Block::Paragraph("This works because the caller and the body are rebuilt together. When `max` changes, blaze rechecks every proof that unfolded it, in the same edit loop."))?;
+    add_block(w, des, Block::Paragraph("This works because the caller and the body are rebuilt together. When `max` changes, blaze rechecks every proof that unfolded it, in the same edit loop."), alloc)?;
 
-    add_block(w, des, Block::H3 { id: "design.boundaries", text: "At boundaries, infer" })?;
-    add_block(w, des, Block::Paragraph("Unfolding stops working at a boundary, where the body is not something a caller should see, or cannot be unfolded at all:"))?;
-    let ul = add_block(w, des, Block::Ul)?;
-    add_block(w, ul, Block::Li("**`pub` items.** A caller in another crate should depend on a promise, not on today's body."))?;
-    add_block(w, ul, Block::Li("**Recursion.** Unfolding a recursive function does not terminate. It needs a spec to reason about calls to itself."))?;
-    add_block(w, ul, Block::Li("**Loops.** A loop becomes a recursive function in Lean, so it needs an invariant, as in RFC 0003."))?;
-    add_block(w, ul, Block::Li("**Opaque code.** `unsafe` blocks, `extern` functions and FFI cannot be translated. Their specs are assumed, so inference here only proposes one for a person to accept."))?;
-    add_block(w, des, Block::Paragraph("At each boundary, blaze infers a spec with three tools, cheapest first:"))?;
-    let ol = add_block(w, des, Block::Ol)?;
-    let li = add_block(w, ol, Block::Li("**Abstract interpretation.** A fixed set of domains: integer intervals, relations between lengths and indices, and whether a pointer or `Option` can be empty. It is fast, always terminates, and gives facts like `result <= v.len()`."))?;
+    add_block(w, des, Block::H3 { id: "design.boundaries", text: "At boundaries, infer" }, alloc)?;
+    add_block(w, des, Block::Paragraph("Unfolding stops working at a boundary, where the body is not something a caller should see, or cannot be unfolded at all:"), alloc)?;
+    let ul = add_block(w, des, Block::Ul, alloc)?;
+    add_block(w, ul, Block::Li("**`pub` items.** A caller in another crate should depend on a promise, not on today's body."), alloc)?;
+    add_block(w, ul, Block::Li("**Recursion.** Unfolding a recursive function does not terminate. It needs a spec to reason about calls to itself."), alloc)?;
+    add_block(w, ul, Block::Li("**Loops.** A loop becomes a recursive function in Lean, so it needs an invariant, as in RFC 0003."), alloc)?;
+    add_block(w, ul, Block::Li("**Opaque code.** `unsafe` blocks, `extern` functions and FFI cannot be translated. Their specs are assumed, so inference here only proposes one for a person to accept."), alloc)?;
+    add_block(w, des, Block::Paragraph("At each boundary, blaze infers a spec with three tools, cheapest first:"), alloc)?;
+    let ol = add_block(w, des, Block::Ol, alloc)?;
+    let li = add_block(w, ol, Block::Li("**Abstract interpretation.** A fixed set of domains: integer intervals, relations between lengths and indices, and whether a pointer or `Option` can be empty. It is fast, always terminates, and gives facts like `result <= v.len()`."), alloc)?;
     cite_keys(w, refs_root, li, &["ikos"], alloc)?;
-    add_block(w, ol, Block::Li("**Strongest postcondition.** For small, loop-free bodies, run the body symbolically and simplify what comes out. For `max`, this gives `result == if a >= b then a else b`."))?;
-    let li = add_block(w, ol, Block::Li("**Proposed by a language model.** For the rest, a model reads the body and proposes `ensures` clauses and loop invariants. Lean must prove each one. A proposal Lean rejects is dropped. The model is a source of guesses, never of truth."))?;
+    add_block(w, ol, Block::Li("**Strongest postcondition.** For small, loop-free bodies, run the body symbolically and simplify what comes out. For `max`, this gives `result == if a >= b then a else b`."), alloc)?;
+    let li = add_block(w, ol, Block::Li("**Proposed by a language model.** For the rest, a model reads the body and proposes `ensures` clauses and loop invariants. Lean must prove each one. A proposal Lean rejects is dropped. The model is a source of guesses, never of truth."), alloc)?;
     cite_keys(w, refs_root, li, &["autospec", "specgen"], alloc)?;
-    add_block(w, des, Block::Paragraph("The editor shows inferred specs as inlay hints, after the signature, in the same syntax as a written spec. They look like code the author could have typed, and one action turns a hint into written text."))?;
+    add_block(w, des, Block::Paragraph("The editor shows inferred specs as inlay hints, after the signature, in the same syntax as a written spec. They look like code the author could have typed, and one action turns a hint into written text."), alloc)?;
     add_block(w, des, Block::Code {
         lang: CodeLang::Rust,
         text: "pub fn max(a: u32, b: u32) -> u32\n    // inferred: ensures result >= a, result >= b, result == a || result == b\n{\n    if a >= b { a } else { b }\n}",
-    })?;
+    },
+    alloc)?;
 
-    add_block(w, des, Block::H3 { id: "design.freeze", text: "Freeze it" })?;
-    add_block(w, des, Block::Paragraph("An inferred spec is recorded, not recomputed. The record is keyed by the function's content hash: the hash of its MIR and of the recorded specs of what it calls. It holds the spec and how it was found. The set of records works like `Cargo.lock`: it is written by the tool, read by the tool, and changes only as a reviewed diff."))?;
+    add_block(w, des, Block::H3 { id: "design.freeze", text: "Freeze it" }, alloc)?;
+    add_block(w, des, Block::Paragraph("An inferred spec is recorded, not recomputed. The record is keyed by the function's content hash: the hash of its MIR and of the recorded specs of what it calls. It holds the spec and how it was found. The set of records works like `Cargo.lock`: it is written by the tool, read by the tool, and changes only as a reviewed diff."), alloc)?;
     add_block(w, des, Block::Code {
         lang: CodeLang::Toml,
         text: "# specs.lock: one record per function at a boundary\n[spec.\"mycrate::max\"]\nbody    = \"blake3:9f2c\u{2026}\"   # hash of the MIR and callee specs\nensures = [\"result >= a\", \"result >= b\", \"result == a || result == b\"]\nfound   = \"strongest postcondition\"\nproof   = \"blake3:41ab\u{2026}\"   # the Lean proof term, checked",
-    })?;
-    add_block(w, des, Block::Paragraph("Records are stored as content-addressed blocks. A record names its callees' records by hash, so the records form a Merkle DAG, and two machines that agree on a hash agree on everything under it. The store would be shaped like the rest of blaze's state: each record an entity, each dependency a pair pointing at a hash. That design belongs to its own RFC; this one needs only that records are immutable and addressed by hash."))?;
-    let p = add_block(w, des, Block::Paragraph("Callers in other crates depend on the record, not the body. Their proofs use the recorded `ensures` as an axiom about the callee, and the proof cache keys on the record's hash. A body edit that keeps the spec changes nothing for them."))?;
+    },
+    alloc)?;
+    add_block(w, des, Block::Paragraph("Records are stored as content-addressed blocks. A record names its callees' records by hash, so the records form a Merkle DAG, and two machines that agree on a hash agree on everything under it. The store would be shaped like the rest of blaze's state: each record an entity, each dependency a pair pointing at a hash. That design belongs to its own RFC; this one needs only that records are immutable and addressed by hash."), alloc)?;
+    let p = add_block(w, des, Block::Paragraph("Callers in other crates depend on the record, not the body. Their proofs use the recorded `ensures` as an axiom about the callee, and the proof cache keys on the record's hash. A body edit that keeps the spec changes nothing for them."), alloc)?;
     cite_keys(w, refs_root, p, &["fn_cache"], alloc)?;
 
-    add_block(w, des, Block::H3 { id: "design.diffs", text: "Edits that change the spec" })?;
-    add_block(w, des, Block::Paragraph("After an edit, blaze checks the recorded spec against the new body. If it still holds, the record keeps its spec and gets the new body hash. If it no longer holds, blaze infers again and shows the change as a diff on the spec:"))?;
+    add_block(w, des, Block::H3 { id: "design.diffs", text: "Edits that change the spec" }, alloc)?;
+    add_block(w, des, Block::Paragraph("After an edit, blaze checks the recorded spec against the new body. If it still holds, the record keeps its spec and gets the new body hash. If it no longer holds, blaze infers again and shows the change as a diff on the spec:"), alloc)?;
     add_block(w, des, Block::Code {
         lang: CodeLang::Plain,
         text: "  pub fn max(a: u32, b: u32) -> u32\n-     // inferred: ensures result >= a, result >= b, result == a || result == b\n+     // inferred: ensures result >= a\n  2 callers relied on the removed clauses:\n    geom::clamp       uses result >= b\n    stats::running    uses result == a || result == b",
-    })?;
-    add_block(w, des, Block::Paragraph("The author accepts the diff or fixes the body. Accepting it updates the record and flags every caller whose proof used a removed clause; their proofs fail until they are fixed. A spec that gets stronger is accepted without asking, since no caller can break. Nothing is ever silently wrong: a caller is checked against a spec that held for the body it calls, or the build says why not."))?;
+    },
+    alloc)?;
+    add_block(w, des, Block::Paragraph("The author accepts the diff or fixes the body. Accepting it updates the record and flags every caller whose proof used a removed clause; their proofs fail until they are fixed. A spec that gets stronger is accepted without asking, since no caller can break. Nothing is ever silently wrong: a caller is checked against a spec that held for the body it calls, or the build says why not."), alloc)?;
 
-    add_block(w, des, Block::H3 { id: "design.written", text: "A written spec wins" })?;
-    add_block(w, des, Block::Paragraph("A written `ensures` turns inference off for that clause. It pins the promise: the body must prove it, and an edit that breaks it is a proof failure, not a diff to accept. Write a spec when the promise is part of the API, and let inference cover the rest."))?;
-    let p = add_block(w, des, Block::Paragraph("Effects follow the same rule. A written `/ Fs` pins what a function may touch. Whether an unwritten one is inferred and recorded the same way is an open issue below."))?;
+    add_block(w, des, Block::H3 { id: "design.written", text: "A written spec wins" }, alloc)?;
+    add_block(w, des, Block::Paragraph("A written `ensures` turns inference off for that clause. It pins the promise: the body must prove it, and an edit that breaks it is a proof failure, not a diff to accept. Write a spec when the promise is part of the API, and let inference cover the rest."), alloc)?;
+    let p = add_block(w, des, Block::Paragraph("Effects follow the same rule. A written `/ Fs` pins what a function may touch. Whether an unwritten one is inferred and recorded the same way is an open issue below."), alloc)?;
     cite_keys(w, refs_root, p, &["koka"], alloc)?;
 
-    add_block(w, des, Block::H3 { id: "design.strength", text: "Which spec to infer" })?;
-    add_block(w, des, Block::Paragraph("The strongest spec of a function is its body: it says exactly what the function does. It is also useless as a contract. Every caller would depend on every detail, and every edit would be a breaking change. That is the problem Rust avoids by not inferring signatures."))?;
-    add_block(w, des, Block::Paragraph("The weakest spec, `true`, promises nothing, and no caller can use it. Inference aims between them: the weakest spec that the callers' proofs need, plus facts that are cheap and stable, like bounds and lengths. Concretely:"))?;
-    let ul = add_block(w, des, Block::Ul)?;
-    add_block(w, ul, Block::Li("**What callers use.** Inside a workspace, blaze knows which facts callers' proofs used. Those are kept."))?;
-    add_block(w, ul, Block::Li("**What the fixed domains give.** Intervals and length relations are short, and they rarely change when a body is refactored."))?;
-    add_block(w, ul, Block::Li("**Not the body restated.** A clause that just repeats the body, like `result == if a >= b then a else b`, is shown in the editor but not recorded. For `max`, the recorded spec is the three clauses above, not the `if`."))?;
+    add_block(w, des, Block::H3 { id: "design.strength", text: "Which spec to infer" }, alloc)?;
+    add_block(w, des, Block::Paragraph("The strongest spec of a function is its body: it says exactly what the function does. It is also useless as a contract. Every caller would depend on every detail, and every edit would be a breaking change. That is the problem Rust avoids by not inferring signatures."), alloc)?;
+    add_block(w, des, Block::Paragraph("The weakest spec, `true`, promises nothing, and no caller can use it. Inference aims between them: the weakest spec that the callers' proofs need, plus facts that are cheap and stable, like bounds and lengths. Concretely:"), alloc)?;
+    let ul = add_block(w, des, Block::Ul, alloc)?;
+    add_block(w, ul, Block::Li("**What callers use.** Inside a workspace, blaze knows which facts callers' proofs used. Those are kept."), alloc)?;
+    add_block(w, ul, Block::Li("**What the fixed domains give.** Intervals and length relations are short, and they rarely change when a body is refactored."), alloc)?;
+    add_block(w, ul, Block::Li("**Not the body restated.** A clause that just repeats the body, like `result == if a >= b then a else b`, is shown in the editor but not recorded. For `max`, the recorded spec is the three clauses above, not the `if`."), alloc)?;
 
-    let buys = add_block(w, rfc, Block::Section { id: "buys", title: "What it buys" })?;
-    let ul = add_block(w, buys, Block::Ul)?;
-    add_block(w, ul, Block::Li("Proofs about ordinary code without writing specs for it."))?;
-    add_block(w, ul, Block::Li("Contracts that do not drift: a recorded spec changes only through a diff someone accepted."))?;
-    add_block(w, ul, Block::Li("Callers in other crates check against a small, recorded promise, and a body edit that keeps it rechecks nothing."))?;
-    add_block(w, ul, Block::Li("Review of behaviour changes: a pull request that weakens a public spec shows it, and names the callers it affects."))?;
-    add_block(w, ul, Block::Li("A safe use for language models: they propose, Lean checks, and only the checked result is kept."))?;
+    let buys = add_block(w, rfc, Block::Section { id: "buys", title: "What it buys" }, alloc)?;
+    let ul = add_block(w, buys, Block::Ul, alloc)?;
+    add_block(w, ul, Block::Li("Proofs about ordinary code without writing specs for it."), alloc)?;
+    add_block(w, ul, Block::Li("Contracts that do not drift: a recorded spec changes only through a diff someone accepted."), alloc)?;
+    add_block(w, ul, Block::Li("Callers in other crates check against a small, recorded promise, and a body edit that keeps it rechecks nothing."), alloc)?;
+    add_block(w, ul, Block::Li("Review of behaviour changes: a pull request that weakens a public spec shows it, and names the callers it affects."), alloc)?;
+    add_block(w, ul, Block::Li("A safe use for language models: they propose, Lean checks, and only the checked result is kept."), alloc)?;
 
-    let prior = add_block(w, rfc, Block::Section { id: "prior", title: "Prior art" })?;
-    let ul = add_block(w, prior, Block::Ul)?;
-    add_block(w, ul, Block::Li("[[unison_idea]]: code named by the hash of its content, typechecked once and stored. The freezing here follows it."))?;
-    add_block(w, ul, Block::Li("[[milner]] and [[damas_milner]]: ML infers every type, and each well-typed term has a most general one."))?;
-    add_block(w, ul, Block::Li("OCaml infers a module's types, and an `.mli` file states its interface when the author wants to pin it ([[ocaml_modules]]). `ocamlc -i` prints the inferred one ([[ocaml_comp]]). Written specs overriding inferred ones follows this split."))?;
-    add_block(w, ul, Block::Li("[[rust_book_fns]]: Rust requires types in signatures, by design. [[rfc_impl_trait]]: the one place a signature leaks something from the body, auto traits through `impl Trait`."))?;
-    add_block(w, ul, Block::Li("[[liquid_types]] and [[liquid_haskell]]: refinement types inferred by combining Hindley-Milner with predicate abstraction."))?;
-    add_block(w, ul, Block::Li("[[flux]] and [[flux_paper]]: refinement types for Rust, which infer loop annotations by liquid inference."))?;
-    add_block(w, ul, Block::Li("[[infer_biabduction]]: Facebook Infer analyses each procedure on its own, with bi-abduction finding the missing parts of its precondition, which is what lets it scale to large programs."))?;
-    add_block(w, ul, Block::Li("[[daikon]]: likely invariants, found by watching a program run. A source of guesses, like a language model, that a prover must still check."))?;
-    add_block(w, ul, Block::Li("[[ikos]]: a sound abstract interpreter for C and C++, the kind of tool the fixed domains here would follow."))?;
-    add_block(w, ul, Block::Li("[[autospec]], [[specgen]] and [[nl2postcond]]: language models proposing specs, with a verifier or tests deciding which to keep."))?;
+    let prior = add_block(w, rfc, Block::Section { id: "prior", title: "Prior art" }, alloc)?;
+    let ul = add_block(w, prior, Block::Ul, alloc)?;
+    add_block(w, ul, Block::Li("[[unison_idea]]: code named by the hash of its content, typechecked once and stored. The freezing here follows it."), alloc)?;
+    add_block(w, ul, Block::Li("[[milner]] and [[damas_milner]]: ML infers every type, and each well-typed term has a most general one."), alloc)?;
+    add_block(w, ul, Block::Li("OCaml infers a module's types, and an `.mli` file states its interface when the author wants to pin it ([[ocaml_modules]]). `ocamlc -i` prints the inferred one ([[ocaml_comp]]). Written specs overriding inferred ones follows this split."), alloc)?;
+    add_block(w, ul, Block::Li("[[rust_book_fns]]: Rust requires types in signatures, by design. [[rfc_impl_trait]]: the one place a signature leaks something from the body, auto traits through `impl Trait`."), alloc)?;
+    add_block(w, ul, Block::Li("[[liquid_types]] and [[liquid_haskell]]: refinement types inferred by combining Hindley-Milner with predicate abstraction."), alloc)?;
+    add_block(w, ul, Block::Li("[[flux]] and [[flux_paper]]: refinement types for Rust, which infer loop annotations by liquid inference."), alloc)?;
+    add_block(w, ul, Block::Li("[[infer_biabduction]]: Facebook Infer analyses each procedure on its own, with bi-abduction finding the missing parts of its precondition, which is what lets it scale to large programs."), alloc)?;
+    add_block(w, ul, Block::Li("[[daikon]]: likely invariants, found by watching a program run. A source of guesses, like a language model, that a prover must still check."), alloc)?;
+    add_block(w, ul, Block::Li("[[ikos]]: a sound abstract interpreter for C and C++, the kind of tool the fixed domains here would follow."), alloc)?;
+    add_block(w, ul, Block::Li("[[autospec]], [[specgen]] and [[nl2postcond]]: language models proposing specs, with a verifier or tests deciding which to keep."), alloc)?;
 
-    let issues = add_block(w, rfc, Block::Section { id: "issues", title: "Open issues" })?;
+    let issues = add_block(w, rfc, Block::Section { id: "issues", title: "Open issues" }, alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.stability", "Spec stability under refactors", &[("A refactor that keeps behaviour can still change what inference finds. The model proposes different clauses, or a domain loses precision on the new shape. The rule that a recorded spec is kept while it still holds covers most of this. But when it does not hold and inference finds something different but no weaker, is that a diff to accept, or accepted silently? And how is \"no weaker\" checked, when it is itself an implication Lean has to prove?", &[])], alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.lockfile", "Where the records live", &[("In the repository, as a file like `Cargo.lock`, so they are reviewed in the same diff? Or in a codebase database, as Unison keeps its code, with the repository holding only a root hash? A file is easy to review and merge but grows with every function. A database is compact but needs its own tools for review and for merges.", &["unison_idea"])], alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.cost", "Cost of inference and caching", &[("Abstract interpretation is cheap. Strongest postconditions grow with the body. A model call takes seconds and costs money. Inference should run once per body hash and be cached in the same store as the records, shared between machines. Does it run at compile time, in the background like proofs in RFC 0003, or only when a record is missing?", &[])], alloc)?;
@@ -487,6 +500,6 @@ fn build_rfc_specs<'a>(
     add_issue(w, issues, refs_root, status_open, "issues.review", "Reading code when specs are not in the text", &[("A reviewer on GitHub sees no inlay hints. A spec that exists only in the records is invisible in the diff of the body. Options: render inferred specs into review tools, put a diff of the records in every pull request, or require written specs on `pub` items and infer only below them.", &[])], alloc)?;
     add_issue(w, issues, refs_root, status_open, "issues.frames", "Frame conditions", &[("A spec also has to say what a function does not change. In safe Rust, ownership answers most of this: a function can change only what it was given `&mut`. Interior mutability, statics and `unsafe` break that. How are frame conditions inferred and recorded for them, and is a missing frame condition a weakening that callers must accept?", &[])], alloc)?;
 
-    add_block(w, rfc, Block::References)?;
+    add_block(w, rfc, Block::References, alloc)?;
     Ok(rfc)
 }

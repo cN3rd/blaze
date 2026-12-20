@@ -87,7 +87,7 @@ pub(super) fn check_at(
         return Ok(());
     }
     let range = view.span(i, i + 1);
-    cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan: Plan::None })?;
+    cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan: Plan::None }, alloc)?;
     Ok(())
 }
 

@@ -527,19 +527,19 @@ mod batch_crc_and_presorted_tests {
         { let alloc = Alloc::of(&frame);
             // Keep all index bytes in one allocation and borrow only after the last append.
             let mut packed = Vec::new();
-            let mut indexes = Vec::with_capacity(48);
+            let mut indexes = Vec::with_capacity(48, alloc);
             for i in 0..48u32 {
                 let owner = make_key("presorted owner", i);
                 let mut raw_keys = Vec::new();
                 if i != 0 {
-                    raw_keys.push(owner);
+                    raw_keys.push(owner, alloc);
                 }
                 let children = if i < 2 { 0 } else { i % 17 + 1 };
                 for j in 0..children {
                     let k = make_key("presorted child", i * 100 + j);
-                    raw_keys.push(k);
+                    raw_keys.push(k, alloc);
                     if j % 3 == 0 {
-                        raw_keys.push(k); // intentional duplicate for reference path
+                        raw_keys.push(k, alloc); // intentional duplicate for reference path
                     }
                 }
                 let expected = must_ok(ref_lent.index_beside(owner, &raw_keys), "ref index_beside");
@@ -548,13 +548,13 @@ mod batch_crc_and_presorted_tests {
                 raw_keys.dedup();
                 let start = packed.len();
                 for k in raw_keys.iter() {
-                    packed.extend_from_slice(&k.0.0);
+                    packed.extend_from_slice(&k.0.0, alloc);
                 }
-                indexes.push((expected, start..packed.len()));
+                indexes.push((expected, start..packed.len()), alloc);
             }
 
             // Empty and single-key records use the single path, the rest use ShuffledPar.
-            let mut batch_items = Vec::with_capacity(indexes.len().saturating_sub(2));
+            let mut batch_items = Vec::with_capacity(indexes.len().saturating_sub(2), alloc);
             for (idx, (beside, range)) in indexes.iter().enumerate() {
                 let bytes = &packed[range.clone()];
                 let crc = record_crc(&beside.0, index_tag, bytes);
@@ -562,7 +562,7 @@ mod batch_crc_and_presorted_tests {
                     let got = must_ok(fast_lent.index_beside_presorted(*beside, bytes, crc), "single presorted");
                     assert_eq!(got, *beside);
                 } else {
-                    batch_items.push((*beside, bytes, crc));
+                    batch_items.push((*beside, bytes, crc), alloc);
                 }
             }
             let shuffled = ShuffledPar::from_seed(4, 77);
@@ -608,19 +608,19 @@ mod batch_crc_and_presorted_tests {
 
         // Cold store fast path (zero committed segments): 64 records in one batch.
         { let alloc = Alloc::of(&frame);
-            let mut payloads = Vec::with_capacity(64 * 127);
-            let mut records = Vec::with_capacity(64);
+            let mut payloads = Vec::with_capacity(64 * 127, alloc);
+            let mut records = Vec::with_capacity(64, alloc);
             for i in 0..64u32 {
                 let start = payloads.len();
                 for j in 0..(64 + i) {
-                    payloads.push(must_ok(u8::try_from((i.wrapping_mul(31) ^ j) & 0xff), "masked payload byte"));
+                    payloads.push(must_ok(u8::try_from((i.wrapping_mul(31) ^ j) & 0xff), "masked payload byte"), alloc);
                 }
-                records.push((make_key("batch crc", i), start..payloads.len()));
+                records.push((make_key("batch crc", i), start..payloads.len()), alloc);
             }
-            let mut batch1 = Vec::with_capacity(records.len());
+            let mut batch1 = Vec::with_capacity(records.len(), alloc);
             for (k, range) in records.iter() {
                 let bytes = &payloads[range.clone()];
-                batch1.push((*k, TEST_TAG, bytes, record_crc(&k.0, TEST_TAG, bytes)));
+                batch1.push((*k, TEST_TAG, bytes, record_crc(&k.0, TEST_TAG, bytes)), alloc);
             }
             let (key, tag, bytes, crc) = batch1[1];
             let invalid = [batch1[0], (key, tag, bytes, crc ^ 1)];
@@ -651,15 +651,15 @@ mod batch_crc_and_presorted_tests {
             must_ok(lent.commit_par(&shuffled), "commit 1");
             must_ok(lent.map_all_for_maintenance(), "map_all");
 
-            let mut new_payloads = Vec::with_capacity(32);
+            let mut new_payloads = Vec::with_capacity(32, alloc);
             for i in 64..96u32 {
                 let byte = must_ok(u8::try_from(i), "batch value fits in u8");
-                new_payloads.push((make_key("batch crc", i), [byte; 80]));
+                new_payloads.push((make_key("batch crc", i), [byte; 80]), alloc);
             }
-            let mut mixed = Vec::with_capacity(64);
-            mixed.extend_from_slice(&batch1[..32]);
+            let mut mixed = Vec::with_capacity(64, alloc);
+            mixed.extend_from_slice(&batch1[..32], alloc);
             for (k, p) in new_payloads.iter() {
-                mixed.push((*k, TEST_TAG, p.as_slice(), record_crc(&k.0, TEST_TAG, p.as_slice())));
+                mixed.push((*k, TEST_TAG, p.as_slice(), record_crc(&k.0, TEST_TAG, p.as_slice())), alloc);
             }
             let before_same2 = lent.counts().puts_same;
             assert_eq!(must_ok(lent.put_batch_with_crc(Namespace::LOCAL, &mixed, &shuffled), "warm par batch put"), 64);

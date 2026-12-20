@@ -48,15 +48,15 @@ impl<'a> Ignores<'a> {
 
     /// The rules of the file `path`, read and parsed.
     fn parse(&mut self, path: &str, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Scratch<'a, Rule<'a>> {
-        let mut bytes = Scratch::new();
-        let mut rules = Scratch::new();
+        let mut bytes = Scratch::new(alloc);
+        let mut rules = Scratch::new(alloc);
         self.files_read = self.files_read.saturating_add(1);
-        if files.read(path, &mut bytes) {
+        if files.read(path, &mut bytes, alloc) {
             for line in lines(&bytes) {
                 if let Some((negated, pattern, only_directory)) = rule(line) {
-                    let mut owned = Scratch::with_capacity(pattern.len());
-                    owned.extend_from_slice(pattern);
-                    rules.push(Rule { negated, only_directory, pattern: owned });
+                    let mut owned = Scratch::with_capacity(pattern.len(), alloc);
+                    owned.extend_from_slice(pattern, alloc);
+                    rules.push(Rule { negated, only_directory, pattern: owned }, alloc);
                 }
             }
         }
@@ -69,10 +69,10 @@ impl<'a> Ignores<'a> {
         if let Some(rules) = self.folders.0.get(base) {
             return last_of(rules, base, path, directory);
         }
-        let ignore = join(&join(work, base).0, ".gitignore");
-        let rules = self.parse(&ignore.0, files);
+        let ignore = join(&join(work, base, alloc).0, ".gitignore", alloc);
+        let rules = self.parse(&ignore.0, files, alloc);
         let result = last_of(&rules, base, path, directory)?;
-        drop(self.folders.0.insert(GuardedString::from_str(base), rules));
+        drop(self.folders.0.insert(GuardedString::from_str(base, alloc), rules, alloc));
         Ok(result)
     }
 
@@ -81,8 +81,8 @@ impl<'a> Ignores<'a> {
     pub(crate) fn ignored(&mut self, work: &str, common: &str, path: &str, directory: bool, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<bool, Refused> {
         let mut answer = false;
         if self.exclude.is_none() {
-            let info = join(common, "info/exclude");
-            let rules = self.parse(&info.0, files);
+            let info = join(common, "info/exclude", alloc);
+            let rules = self.parse(&info.0, files, alloc);
             self.exclude = Some(rules);
         }
         if let Some(rules) = &self.exclude {

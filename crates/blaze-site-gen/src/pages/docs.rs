@@ -144,7 +144,7 @@ fn render_sidebar<'a>(
             if sw.world.has_relation::<crate::schema::InGroup>(page_ent, group_ent)? {
                 if let Some(nav) = sw.world.get::<NavItem>(page_ent)? {
                     {
-                        items.try_push((nav.order, page_ent, nav.label)).map_err(|r| r.why)?;
+                        items.try_push((nav.order, page_ent, nav.label), alloc).map_err(|r| r.why)?;
                     }
                 }
             }
@@ -224,7 +224,7 @@ fn collect_sorted_rfcs<'a>(
             sw.world.get::<PageRoute>(rfc_ent)?,
         ) {
             {
-                out.try_push((num.value, rfc_ent, title.text, route.url)).map_err(|r| r.why)?;
+                out.try_push((num.value, rfc_ent, title.text, route.url), alloc).map_err(|r| r.why)?;
             }
         }
     }

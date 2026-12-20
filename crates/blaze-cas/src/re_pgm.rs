@@ -634,11 +634,11 @@ mod tests {
     fn check_keys(keys: &[u64], epsilon: u16) -> (usize, usize) {
         let owned = must_ok(RePgm::build(keys, epsilon, Kept(Tag::Store)), "build index");
         { let alloc = blaze_own::testing::heap().alloc();
-            let mut unaligned = Vec::from_elem(0, 1);
-            unaligned.extend_from_slice(owned.as_bytes());
+            let mut unaligned = Vec::from_elem(0, 1, alloc);
+            unaligned.extend_from_slice(owned.as_bytes(), alloc);
             let view = must_ok(RePgmView::from_bytes(&unaligned[1..]), "borrow unaligned image");
-            let mut values = Vec::with_capacity(keys.len());
-            values.extend_from_iter(0..keys.len());
+            let mut values = Vec::with_capacity(keys.len(), alloc);
+            values.extend_from_iter(0..keys.len(), alloc);
             for &key in keys {
                 for probe in [key.saturating_sub(1), key, key.saturating_add(1)] {
                     check(view, keys, &values, probe, epsilon);
@@ -659,7 +659,7 @@ mod tests {
         for n in [0u64, 1, 2, 3, 16, 64] {
             { let alloc = blaze_own::testing::heap().alloc();
                 let mut keys = Vec::new();
-                keys.extend_from_iter((0..n).map(|i| u64::MAX - (n - 1 - i) * 3));
+                keys.extend_from_iter((0..n).map(|i| u64::MAX - (n - 1 - i) * 3), alloc);
                 for epsilon in [0, 1, 8, u16::MAX] {
                     check_keys(&keys, epsilon);
                 }
@@ -680,7 +680,7 @@ mod tests {
             assert!(RePgmView::from_bytes(&bytes[..n]).is_err());
         }
         { let alloc = blaze_own::testing::heap().alloc();
-            let mut corrupted = Vec::from_slice(bytes);
+            let mut corrupted = Vec::from_slice(bytes, alloc);
             for i in 0..corrupted.len() {
                 corrupted[i] ^= 1;
                 assert!(RePgmView::from_bytes(&corrupted).is_err(), "byte {i}");
@@ -701,7 +701,7 @@ mod tests {
         let keys = [0, 1, 2];
         let image = must_ok(RePgm::build(&keys, 0, Kept(Tag::Store)), "build index");
         { let alloc = blaze_own::testing::heap().alloc();
-            let mut bytes = Vec::from_slice(image.as_bytes());
+            let mut bytes = Vec::from_slice(image.as_bytes(), alloc);
             let view = must_ok(RePgmView::from_bytes(&bytes), "validate original image");
             assert_eq!(view.lower_bound(&keys, 1), 1);
             let rise = HEADER + 24;
@@ -776,18 +776,19 @@ mod tests {
         let mut metrics = [(0, 0); 3];
         { let alloc = blaze_own::testing::heap().alloc();
             let count = blaze_int::Cast::<usize, u64>::widen(N);
-            let mut uniform = Vec::with_capacity(N);
-            uniform.extend_from_iter((0..count).map(|i| 11 + i * 4096));
-            let mut skewed = Vec::with_capacity(N);
+            let mut uniform = Vec::with_capacity(N, alloc);
+            uniform.extend_from_iter((0..count).map(|i| 11 + i * 4096), alloc);
+            let mut skewed = Vec::with_capacity(N, alloc);
             skewed.extend_from_iter((0..count).map(|i| {
                 must_ok(u64::try_from(u128::from(i).pow(4) / 8), "skewed key") + i + 13
-            }));
-            let mut clustered = Vec::with_capacity(N);
+            }),
+            alloc);
+            let mut clustered = Vec::with_capacity(N, alloc);
             let mut key = 17u64;
             for i in 0..count {
                 let group = i / 73;
                 key += if i % 73 == 0 { 1 << (20 + group % 20) } else { 1 + group % 7 };
-                clustered.push(key);
+                clustered.push(key, alloc);
             }
             for (i, keys) in [uniform.as_slice(), skewed.as_slice(), clustered.as_slice()].into_iter().enumerate() {
                 let (bytes, height) = check_keys(keys, EPSILON);

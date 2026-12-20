@@ -669,13 +669,13 @@ mod tests {
         let symbols = 256;
         let mut source = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         for _ in 0..symbols {
-            { source.push(iblt.next_symbol().unwrap()) };
+            { source.push(iblt.next_symbol().unwrap(), alloc) };
         }
         let mut batch = Vec::new_in(alloc);
         encode_batch(&source, &mut batch).unwrap();
         assert_eq!(batch.len(), batch_len(symbols).unwrap());
         let mut encoded = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
-        encode_frame(&batch, |chunk| { encoded.try_extend_from_slice(chunk) }).unwrap();
+        encode_frame(&batch, |chunk| { encoded.try_extend_from_slice(chunk, alloc) }).unwrap();
         assert_eq!(encoded.len(), frame_len(symbols).unwrap());
         // This frame spans multiple generations. Damage an interior packet of the first.
         let damaged = encoded.len() / 4;

@@ -180,10 +180,10 @@ impl Par for ShuffledPar<'_> {
         let owner = Erased::new(alloc);
         let mut out = Vec::with_capacity_in(chunks, alloc);
         { let alloc = owner.handle();
-            let mut order = cap::Vec::with_capacity(chunks);
-            let mut slots = cap::Vec::<Option<R>>::with_capacity(chunks);
-            order.extend_from_iter(0..chunks);
-            slots.extend_from_iter((0..chunks).map(|_| None));
+            let mut order = cap::Vec::with_capacity(chunks, alloc);
+            let mut slots = cap::Vec::<Option<R>>::with_capacity(chunks, alloc);
+            order.extend_from_iter(0..chunks, alloc);
+            slots.extend_from_iter((0..chunks).map(|_| None), alloc);
             self.shuffle(order.as_mut_slice());
             for &idx in order.iter() {
                 let lo = idx.saturating_mul(step);
@@ -215,9 +215,9 @@ impl Par for ShuffledPar<'_> {
         let chunks = crate::ceil_ratio(items.len(), step);
         let owner = Erased::new(SHUFFLE_TEST_ALLOC);
         { let alloc = owner.handle();
-            let mut list = cap::Vec::with_capacity(chunks);
+            let mut list = cap::Vec::with_capacity(chunks, alloc);
             for (idx, chunk) in items.chunks_mut(step).enumerate() {
-                list.push((idx.saturating_mul(step), chunk));
+                list.push((idx.saturating_mul(step), chunk), alloc);
             }
             self.shuffle(list.as_mut_slice());
             for (start, chunk) in list.iter_mut() {

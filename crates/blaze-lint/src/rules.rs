@@ -680,7 +680,7 @@ impl Sink<'_, '_> {
         if self.refused.is_none() {
             let cand = Cand { template: self.template, range, arg: Some(Arg::Int(arg)), plan: Plan::None };
             { let alloc = self.alloc;
-                let result = self.cands.try_push(cand);
+                let result = self.cands.try_push(cand, alloc);
                 let _ = self.record(result);
             }
         }
@@ -830,7 +830,7 @@ impl LocalMacros {
                     scoped |= macro_bit;
                 }
             }
-            { bindings = self.bind(view, start, MacroMask { textual: 0, scoped }); }
+            { bindings = self.bind(view, start, MacroMask { textual: 0, scoped }, alloc); }
         });
         bindings?;
         Ok((i, dependencies))
@@ -853,7 +853,7 @@ impl LocalMacros {
         let module_item = block.map_or(true, |open| module_open(view, open))
             && (view.is_ident(i, "macro") || exported);
         let start = if module_item { block.map_or(0, |open| open + 1) } else { i };
-        self.bind(view, start, MacroMask { textual: bit, scoped: 0 })
+        self.bind(view, start, MacroMask { textual: bit, scoped: 0 }, alloc)
     }
 
     fn bind(&mut self, view: &View<'_, '_>, start: usize, bits: MacroMask, alloc: Alloc<'_>) -> Result<(), LintError> {
@@ -861,7 +861,7 @@ impl LocalMacros {
             return Ok(());
         }
         if self.masks.is_empty() {
-            self.masks.try_resize(view.len(), MacroMask::default())?;
+            self.masks.try_resize(view.len(), MacroMask::default(), alloc)?;
         }
         if let Some(mask) = self.masks.get_mut(start) {
             mask.textual |= bits.textual;
@@ -875,7 +875,7 @@ impl LocalMacros {
     }
 
     fn free(self, alloc: Alloc<'_>) {
-        self.masks.free();
+        self.masks.free(alloc);
     }
 }
 
@@ -1001,7 +1001,7 @@ fn any_item_attr(view: &View<'_, '_>, mut item: usize, matches_attr: impl Fn(usi
         }
     }
     if item > 0 && view.punct(item - 1, b')') {
-        if let Some(open) = view.opening(item - 1).filter(|&open| open > 0 && view.is_ident(open - 1, "pub"), alloc) {
+        if let Some(open) = view.opening(item - 1).filter(|&open| open > 0 && view.is_ident(open - 1, "pub")) {
             item = open;
         }
     }
@@ -1009,7 +1009,7 @@ fn any_item_attr(view: &View<'_, '_>, mut item: usize, matches_attr: impl Fn(usi
         item -= 1;
     }
     while item > 0 && view.punct(item - 1, b']') {
-        let Some(open) = view.opening(item - 1).filter(|&open| open > 0 && view.punct(open - 1, b'#'), alloc) else {
+        let Some(open) = view.opening(item - 1).filter(|&open| open > 0 && view.punct(open - 1, b'#')) else {
             break;
         };
         if matches_attr(open + 1, item - 1) {
@@ -1038,7 +1038,7 @@ fn collect_macro_bindings(
             i += 1;
         } else if let Some(end) = macro_definition_end(view, i) {
             if i >= args_until {
-                local.record(view, i, block)?;
+                local.record(view, i, block, alloc)?;
             }
             i = end + 1;
         } else if let Some(end) = macro_input_end(view, i) {
@@ -1049,7 +1049,7 @@ fn collect_macro_bindings(
                 i += 2;
             } else {
                 if i >= args_until && view.is_ident(i - 1, "macro_rules") {
-                    local.record(view, i, block)?;
+                    local.record(view, i, block, alloc)?;
                 }
                 i = end + 1;
             }
@@ -1069,7 +1069,7 @@ fn collect_macro_bindings(
         } else {
             if matches!(view.ident(i), Some("mod" | "struct" | "enum" | "trait" | "type" | "union")) {
                 let scoped = local.set.root_bit(view.path_ident(i + 1));
-                local.bind(view, start, MacroMask { textual: 0, scoped })?;
+                local.bind(view, start, MacroMask { textual: 0, scoped }, alloc)?;
             }
             if view.punct(i, b'{') {
                 if block_has_disabled_inner_cfg(view, i) || disabled_cfg(view, i) {
@@ -1079,7 +1079,7 @@ fn collect_macro_bindings(
                     }
                 }
                 let visible = if module_open(view, i) { 0 } else { inherited | local.at(start) };
-                blocks.try_push((i, visible, args_until))?;
+                blocks.try_push((i, visible, args_until), alloc)?;
                 args_until = 0;
             } else if view.punct(i, b'}') {
                 if let Some((_, _, outer_args_until)) = blocks.pop() {
@@ -1108,9 +1108,9 @@ fn macro_masks(view: &View<'_, '_>, set: MacroSet, alloc: Alloc<'_>) -> Result<L
             bindings = collect_macro_bindings(view, &mut local, &mut blocks, alloc);
         }
     }
-    blocks.free();
+    blocks.free(alloc);
     if let Err(error) = bindings {
-        local.free();
+        local.free(alloc);
         return Err(error);
     }
     // A brace saves the inherited mask. Restore it when leaving the block,
@@ -1164,7 +1164,7 @@ fn code_tokens<'a>(view: &'a View<'_, '_>, local: &'a LocalMacros) -> impl Itera
 /// after its opening brace. The brace itself records the parent for the pop.
 fn module_scopes(v: &View<'_, '_>, scopes: &mut Vec<usize>, alloc: Alloc<'_>) -> Result<(), LintError> {
     scopes.clear();
-    scopes.try_reserve(v.len())?;
+    scopes.try_reserve(v.len(), alloc)?;
     let mut module = 0;
     for i in 0..v.len() {
         if v.punct(i, b'}') {
@@ -1172,7 +1172,7 @@ fn module_scopes(v: &View<'_, '_>, scopes: &mut Vec<usize>, alloc: Alloc<'_>) ->
                 module = *parent;
             }
         }
-        scopes.try_push(module)?;
+        scopes.try_push(module, alloc)?;
         if module_open(v, i) {
             module = i + 1;
         }
@@ -1196,9 +1196,9 @@ pub(crate) fn buffered_text(
         let Some(end) = to.checked_add(len) else { return Ok(None) };
         to = end;
     }
-    buf.try_reserve(crate::index(to - from))?;
+    buf.try_reserve(crate::index(to - from), alloc)?;
     for piece in pieces {
-        buf.try_extend_from_slice(piece.as_bytes())?;
+        buf.try_extend_from_slice(piece.as_bytes(), alloc)?;
     }
     Ok(Some(crate::Run { from, to }))
 }
@@ -1213,10 +1213,10 @@ pub(crate) fn edition_unit(
     alloc: Alloc<'_>,
 ) -> Result<(), LintError> {
     if rules.runs(Rule::AmbiguousPositionalArgs) {
-        ambiguous_positional_args::check(view, cands, fix_buf)?;
+        ambiguous_positional_args::check(view, cands, fix_buf, alloc)?;
     }
     if rules.runs(Rule::UncheckedIntArith) {
-        unchecked_int_arith::check(view, cands)?;
+        unchecked_int_arith::check(view, cands, alloc)?;
     }
     Ok(())
 }
@@ -1239,17 +1239,17 @@ pub(crate) fn edition_token(
         return Ok(());
     }
     if rules.runs(Rule::LegacyEffectAttr) && (tok.k == K::P(b'#') || tok.word() == W_FN) {
-        legacy_effect_attr::check_at(view, cands, fix_buf, i)?;
+        legacy_effect_attr::check_at(view, cands, fix_buf, i, alloc)?;
     }
     if rules.runs(Rule::ReversedSyntaxSugar) {
-        reversed_syntax_sugar::check_at(view, cands, i)?;
+        reversed_syntax_sugar::check_at(view, cands, i, alloc)?;
     }
     if matches!(tok.k, K::Ident | K::Raw) {
         if rules.runs(Rule::GlobImport) && view.is_ident(i, "use") {
-            glob_import::check_at(view, cands, i)?;
+            glob_import::check_at(view, cands, i, alloc)?;
         }
         if rules.runs(Rule::LegacyContainerWrapper) {
-            legacy_container_wrapper::check_at(view, cands, i, in_use, wrappers)?;
+            legacy_container_wrapper::check_at(view, cands, i, in_use, wrappers, alloc)?;
         }
     }
     let mut refused = None;
@@ -1286,7 +1286,7 @@ pub(crate) fn edition_token(
             blaze_edition_manual_future::check_at(view, &mut sink, i);
         }
         Some("struct") if tok.k == K::Ident && rules.runs(Rule::RedundantAutoDerive) => {
-            crate::redundant_auto_derive::check_at(view, cands, fix_buf, i)?;
+            crate::redundant_auto_derive::check_at(view, cands, fix_buf, i, alloc)?;
         }
         Some(_) | None => {}
     }
@@ -1424,9 +1424,9 @@ impl StreamFindings {
         let mut result = self.refused.map_or(Ok(()), Err);
         for findings in self.by_rule {
             if result.is_ok() {
-                result = cands.try_extend_from_slice(&findings);
+                result = cands.try_extend_from_slice(&findings, alloc);
             }
-            findings.free();
+            findings.free(alloc);
         }
         result.map_err(LintError::Refused)
     }
@@ -1526,13 +1526,13 @@ impl<'u> Stream<'u> {
         // These migrations only inspect source outside all macro inputs.
         if i >= self.macro_skip_until && !tok.in_attr() && tok.k == K::Ident {
             if rules.runs(Rule::AsyncAwaitInEdition) {
-                async_await_in_edition::check_at(view, cands, i)?;
+                async_await_in_edition::check_at(view, cands, i, alloc)?;
             }
             if rules.runs(Rule::LegacyProofSyntax) {
-                legacy_proof_syntax::check_at(view, cands, i)?;
+                legacy_proof_syntax::check_at(view, cands, i, alloc)?;
             }
             if rules.runs(Rule::AdHocConstOrSafePrefix) {
-                ad_hoc_const_or_safe_prefix::check_at(view, cands, i)?;
+                ad_hoc_const_or_safe_prefix::check_at(view, cands, i, alloc)?;
             }
         }
         if i >= self.macro_skip_until && tok.k == K::Ident && word == W_FN
@@ -1651,7 +1651,7 @@ impl<'u> Stream<'u> {
         if i >= self.macro_skip_until && rules.runs(Rule::UncheckedSymbolUnderscoreStrip)
             && view.scope.statics & crate::allowed::ALLOW_SYMBOL_STRIP == 0 && !tok.in_attr()
         {
-            self.symbols.observe(view, i);
+            self.symbols.observe(view, i, alloc);
             if (tok.after_dot() || tok.after_colons() || view.after_pipe(i)) && i >= self.attr_skip_until
                 && matches!(view.path_ident(i), Some("strip_prefix" | "trim_start_matches"))
             {
@@ -1662,7 +1662,7 @@ impl<'u> Stream<'u> {
         }
         if i >= self.macro_skip_until && rules.runs(Rule::TransmuteLifetimeExtend)
             && view.scope.statics & crate::allowed::ALLOW_TRANSMUTE == 0
-            && self.transmutes.candidate(view, i)
+            && self.transmutes.candidate(view, i, alloc)
         {
             self.transmutes.check_at(
                 view, &mut self.findings.sink::<{ Template::TransmuteLifetimeExtend.id() }>(alloc), i,
@@ -1678,7 +1678,7 @@ impl<'u> Stream<'u> {
             );
         }
         if i >= self.macro_skip_until && rules.runs(Rule::NestedLinearScan) {
-            self.scans.get_or_insert_with(nested_linear_scan::Stream::new).token(view, i);
+            self.scans.get_or_insert_with(nested_linear_scan::Stream::new).token(view, i, alloc);
         }
         if rules.runs(Rule::RawThreadMath) {
             self.thread_math.token(view, &mut self.findings.sink::<{ Template::RawThreadMath.id() }>(alloc), i);
@@ -1747,7 +1747,7 @@ impl<'u> Stream<'u> {
 
     pub(crate) fn finish(mut self, cands: &mut Vec<Cand>, alloc: Alloc<'_>) -> Result<(), LintError> {
         if let Some(local) = self.local_macros {
-            local.free();
+            local.free(alloc);
         }
         self.float_accum.finish(alloc);
         self.thread_math.finish(alloc);
@@ -1759,9 +1759,9 @@ impl<'u> Stream<'u> {
         self.symbols.finish(alloc);
         self.transmutes.finish(alloc);
         if let Some(scans) = self.scans {
-            scans.finish(&mut self.findings.sink::<{ Template::NestedLinearScan.id() }>(alloc));
+            scans.finish(&mut self.findings.sink::<{ Template::NestedLinearScan.id() }>(alloc), alloc);
         }
-        self.findings.finish(cands)
+        self.findings.finish(cands, alloc)
     }
 }
 
@@ -2316,7 +2316,7 @@ impl ClosureBounds {
     }
 
     fn free(self, alloc: Alloc<'_>) {
-        self.groups.free();
+        self.groups.free(alloc);
     }
 
     /// Called in increasing token order. A pipe immediately after a parameter
@@ -2336,7 +2336,7 @@ impl ClosureBounds {
             let _ = self.groups.pop();
         }
         if self.groups.is_empty() {
-            self.groups.try_push((v.len(), None))?;
+            self.groups.try_push((v.len(), None), alloc)?;
         }
         while self.next < i {
             if let Some(close) = v.closing(self.next) {
@@ -2344,7 +2344,7 @@ impl ClosureBounds {
                     self.next = close + 1;
                     continue;
                 }
-                self.groups.try_push((close, None))?;
+                self.groups.try_push((close, None), alloc)?;
             }
             self.next += 1;
         }
@@ -2476,8 +2476,8 @@ pub(crate) mod tests {
                 let mut cands = blaze_own::cap::Vec::new();
                 let mut fixes = blaze_own::cap::Vec::new();
                 let result = super::edition_unit(&rules, &view, &mut cands, &mut fixes, alloc);
-                cands.free();
-                fixes.free();
+                cands.free(alloc);
+                fixes.free(alloc);
                 assert!(matches!(result, Err(crate::LintError::Refused(blaze_own::AllocFailure::Refused { .. }))));
             }
         }
@@ -2698,7 +2698,7 @@ pub(crate) mod tests {
         }
         let Ok(fixed) = crate::apply_all(text, &out, alloc) else { panic!("invalid fix for {text:?}") };
         assert_eq!(fixed.as_str(), expected);
-        { fixed.free(); }
+        { fixed.free(alloc); }
     }
 
     /// The kind names `rule` finds in `text` (a file's root scope).

@@ -456,7 +456,7 @@ impl<'o, 'a> Stream<'o, 'a> {
                     self.pending_function = None;
                     if let Some(outer) = self.function.take() {
                         { let alloc = stack.allocator();
-                            stack.columns_mut().try_push(outer)?;
+                            stack.columns_mut().try_push(outer, alloc)?;
                         }
                     }
                     self.function = Some(Function { start, end, score: 0, control_end: 0 });
@@ -471,7 +471,7 @@ impl<'o, 'a> Stream<'o, 'a> {
         let in_macro = i < self.macro_end;
         if WAVE2 && !in_use && !in_macro {
             if let (Some(state), Some(out)) = (&mut self.wave2_state, &mut self.out) {
-                state.token(v, i, parent, out)?;
+                state.token(v, i, parent, out, alloc)?;
             }
         }
         if t.in_attr() {
@@ -479,7 +479,7 @@ impl<'o, 'a> Stream<'o, 'a> {
         }
         if WAVE2 && !in_macro {
             if let Some(out) = &mut self.out {
-                crate::wave2::token(self.active.1, class(t), v, i, in_use, function_end, out)?;
+                crate::wave2::token(self.active.1, class(t), v, i, in_use, function_end, out, alloc)?;
             }
         }
         if !in_macro && t.k == K::P(b'!') {
@@ -507,7 +507,7 @@ impl<'o, 'a> Stream<'o, 'a> {
             }
             if let Some(range) = self.check(CHECKS[at], v, i, in_use, function_end) {
                 if let Some(out) = &mut self.out {
-                    out.try_push(SyntaxFinding { lint: IDS[at], range })?;
+                    out.try_push(SyntaxFinding { lint: IDS[at], range }, alloc)?;
                 }
             }
         }

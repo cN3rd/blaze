@@ -241,7 +241,7 @@ impl<'p, 'a> Push<'p, 'a> {
         list.allows(&keys_object, &signer.public(), Roles::ROOT, now_s)?;
 
         let mut segs = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        { segs.try_reserve_exact(segments.len()).map_err(Failure::Allocation)?; }
+        { segs.try_reserve_exact(segments.len(), alloc).map_err(Failure::Allocation)?; }
         let mut entries = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         for (i, bytes) in segments.iter().copied().enumerate() {
             let mut object = FixedString::<48>::new();
@@ -256,9 +256,9 @@ impl<'p, 'a> Push<'p, 'a> {
             let at = read.segment;
             for rec in read.records() {
                 let entry = Entry::new(rec.key, rec.value, at, rec.at, rec.len).map_err(|why| refused(object, Some(About::Record(rec.key)), why))?;
-                { entries.try_push(entry).map_err(|failure| Failure::Allocation(failure.why))?; }
+                { entries.try_push(entry, alloc).map_err(|failure| Failure::Allocation(failure.why))?; }
             }
-            { segs.push(Seg { bytes, at, records: at.count() }); }
+            { segs.push(Seg { bytes, at, records: at.count() }, alloc); }
         }
         // A total order (key, segment, value), so an unstable sort is exact.
         entries.sort_unstable_by(|a, b| a.key.cmp(&b.key).then(a.segment().digest().cmp(&b.segment().digest())).then(a.value.cmp(&b.value)));
@@ -281,7 +281,8 @@ impl<'p, 'a> Push<'p, 'a> {
         {
             sample.try_extend_from_iter(entries.iter().map(|it| it.key).filter(|&[lo, hi, ..]| {
                 u32::from(u16::from_le_bytes([lo, hi])) % 1024 < sample_per_1024
-            })).map_err(Failure::Allocation)?;
+            }),
+            alloc).map_err(Failure::Allocation)?;
         }
 
         let mut by_digest = BTreeMap::new_in(alloc);
@@ -291,7 +292,7 @@ impl<'p, 'a> Push<'p, 'a> {
         let mut outs = LinearGuard::new(cap::Vec::<(Bundle<'a>, cap::Vec<u8>)>::new(), |v| {
             v.drop_with_fn(alloc, |(_, manifest)| manifest.drop_with(alloc));
         });
-        { outs.try_reserve_exact(bundles.len()).map_err(Failure::Allocation)?; }
+        { outs.try_reserve_exact(bundles.len(), alloc).map_err(Failure::Allocation)?; }
         for out in bundles {
             let object = out.id.object(namespace)?;
             if out.id.toolchain != toolchain {
@@ -310,7 +311,7 @@ impl<'p, 'a> Push<'p, 'a> {
             let segments = bundle::checked_segments(refs, alloc).map_err(|why| refused(&object, None, why))?;
             let bundle = Bundle { namespace, id: out.id.clone(), issued: now_s, keys_serial: list.serial, segments };
             let manifest = bundle.encode_with_sketch(signer, alloc).map_err(|why| refused(&object, None, why))?;
-            { outs.push((bundle, manifest)); }
+            { outs.push((bundle, manifest), alloc); }
         }
 
         let report = Report { records: crate::wide(entries.len()), sampled: crate::wide(sample.len()), ..Report::default() };
@@ -392,7 +393,7 @@ impl<'p, 'a> Push<'p, 'a> {
         let previous = self.seen.iter().flat_map(|seen| seen.root.runs.iter());
         for run in self.new_run.iter().chain(previous) {
             let copy = Run::new(run.generation, run.shards(), self.alloc).map_err(|why| refused(&self.root_object, None, why))?;
-            { let alloc = self.alloc; self.runs.try_push(copy).map_err(|failure| Failure::Allocation(failure.why))?; }
+            { let alloc = self.alloc; self.runs.try_push(copy, alloc).map_err(|failure| Failure::Allocation(failure.why))?; }
         }
         Ok(())
     }
@@ -420,11 +421,11 @@ impl<'p, 'a> Push<'p, 'a> {
                 let name = self.seg_object(i)?;
                 let Upload { id: upload, etags, .. } = self.uploads.get(&i).ok_or_else(|| refused(&name, None, Why::Malformed("missing multipart upload")))?;
                 let mut parts = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-                { parts.try_reserve_exact(etags.len()).map_err(Failure::Allocation)?; }
+                { parts.try_reserve_exact(etags.len(), alloc).map_err(Failure::Allocation)?; }
                 for (n, etag) in (1..=u32::MAX).zip(etags.iter()) {
                     let etag = etag.as_ref().ok_or_else(|| refused(&name, None, Why::Malformed("missing multipart etag")))?;
                     let copied = etag.try_clone_in(alloc).map_err(Failure::Allocation)?;
-                    { parts.push((n, copied)); }
+                    { parts.push((n, copied), alloc); }
                 }
                 let upload = upload.try_clone_in(alloc).map_err(Failure::Allocation)?;
                 let parts = Payload::seal(LinearGuard::dismiss(parts), alloc);
@@ -473,7 +474,7 @@ impl<'p, 'a> Push<'p, 'a> {
     }
 
     fn enqueue(&mut self, doing: Doing) -> Result<(), Failure<'a>> {
-        { let alloc = self.alloc; self.queue.try_push_back(doing).map_err(|failure| Failure::Allocation(failure.why)) }
+        { let alloc = self.alloc; self.queue.try_push_back(doing, alloc).map_err(|failure| Failure::Allocation(failure.why)) }
     }
 
     fn queue_segments(&mut self) -> Result<(), Failure<'a>> {
@@ -752,7 +753,7 @@ impl<'p, 'a> Push<'p, 'a> {
                 Some(entries) => {
                     shard::keep_entries(loaded, (is_older, shard.digest), entries)?;
                 }
-                None => { wanted.try_push((shard, is_older)).map_err(|failure| Failure::Allocation(failure.why))?; },
+                None => { wanted.try_push((shard, is_older), alloc).map_err(|failure| Failure::Allocation(failure.why))?; },
             }
             Ok(())
         };
@@ -794,7 +795,8 @@ impl<'p, 'a> Push<'p, 'a> {
             let stop = hi.map_or(entries.len(), |k| entries.partition_point(|it| it.key < k));
             {
                 newer_entries.try_extend_from_slice(entries.as_slice().get(start..stop)
-                    .ok_or_else(|| refused(&self.root_object, None, Why::Malformed("invalid merge entry range")))?).map_err(Failure::Allocation)?;
+                    .ok_or_else(|| refused(&self.root_object, None, Why::Malformed("invalid merge entry range")))?,
+                    alloc).map_err(Failure::Allocation)?;
             }
             if hi.map_or(true, |upper| next.is_some_and(|k| k <= upper)) {
                 if let Some(done) = m.loaded.remove(&key) {
@@ -827,7 +829,7 @@ impl<'p, 'a> Push<'p, 'a> {
                 }
                 (None, None) => break,
             };
-            { m.carry.try_push(*entry).map_err(|failure| Failure::Allocation(failure.why))?; }
+            { m.carry.try_push(*entry, alloc).map_err(|failure| Failure::Allocation(failure.why))?; }
         }
         m.i += 1;
         // A single older range may intersect many full newer shards. Leave only
@@ -836,7 +838,7 @@ impl<'p, 'a> Push<'p, 'a> {
             let full_len = m.carry.len() / SHARD_MOST * SHARD_MOST;
             let tail = m.carry.as_slice().get(full_len..)
                 .ok_or_else(|| refused(&self.root_object, None, Why::Malformed("invalid merge tail")))?;
-            let tail = { cap::Vec::try_from_slice(tail).map_err(Failure::Allocation)? };
+            let tail = { cap::Vec::try_from_slice(tail, alloc).map_err(Failure::Allocation)? };
             let mut full = LinearGuard::new(replace_linear(&mut m.carry, tail), |v| v.drop_with(alloc));
             full.truncate(full_len);
             for part in shard::cut(&full) {
@@ -875,7 +877,7 @@ impl<'p, 'a> Push<'p, 'a> {
                         let alloc = self.alloc;
                         let mut keys = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
                         {
-                            keys.try_extend_from_iter(bundle.segments.iter().map(|it| it.digest().0.0)).map_err(Failure::Allocation)?;
+                            keys.try_extend_from_iter(bundle.segments.iter().map(|it| it.digest().0.0), alloc).map_err(Failure::Allocation)?;
                         }
                         keys.sort_unstable();
                         keys.dedup();

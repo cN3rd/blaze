@@ -96,7 +96,7 @@ fn lower(arena: Arena<'static>, text: &str, space: &Space<'_>, bdd: &mut Bdd<'st
     let expr = cfg::parse_cfg(local.arena(), text).unwrap_or_else(|e| panic!("`{text}`: {e}"));
     let alloc = local.arena().alloc();
     let mut absent = output::<VarKey>(alloc);
-    { cfg::lower(arena, &expr, space, "tokio", bdd, &mut absent).unwrap() }
+    { cfg::lower(arena, &expr, space, "tokio", bdd, &mut absent, alloc).unwrap() }
 }
 
 #[test]

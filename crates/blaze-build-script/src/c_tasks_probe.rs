@@ -604,15 +604,15 @@ impl fmt::Display for ProbeDecodeError {
 
 /// Encodes a canonical [`ProbeAnswer`] into binary `bzcp` v1 format for CAS storage.
 pub fn encode_answer(ans: &ProbeAnswer<'_>, out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) {
-    out.extend_from_slice(&ANSWER_MAGIC);
-    out.extend_from_slice(&ANSWER_VERSION.to_le_bytes());
-    out.extend_from_slice(&ans.code.to_le_bytes());
+    out.extend_from_slice(&ANSWER_MAGIC, alloc);
+    out.extend_from_slice(&ANSWER_VERSION.to_le_bytes(), alloc);
+    out.extend_from_slice(&ans.code.to_le_bytes(), alloc);
     let stdout = ans.stdout.as_bytes();
     let stderr = ans.stderr.as_bytes();
-    out.extend_from_slice(&u32::try_from(stdout.len()).unwrap_or(u32::MAX).to_le_bytes());
-    out.extend_from_slice(stdout);
-    out.extend_from_slice(&u32::try_from(stderr.len()).unwrap_or(u32::MAX).to_le_bytes());
-    out.extend_from_slice(stderr);
+    out.extend_from_slice(&u32::try_from(stdout.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc);
+    out.extend_from_slice(stdout, alloc);
+    out.extend_from_slice(&u32::try_from(stderr.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc);
+    out.extend_from_slice(stderr, alloc);
 }
 
 /// Decodes a binary `bzcp` v1 probe record into a canonical [`ProbeAnswer`].
@@ -913,7 +913,7 @@ fn contains_ident(text: &str, ident: &str) -> bool {
 
 /// Reports clock macros and disallowed operators after masking characters inside quoted literals.
 fn macro_tokens(text: &str, alloc: Alloc<'_>) -> (bool, bool) {
-    let mut out = Scratch::with_capacity(text.len());
+    let mut out = Scratch::with_capacity(text.len(), alloc);
     let src = text.as_bytes();
     let mut j = 0usize;
     let mut quote: Option<u8> = None;
@@ -921,29 +921,29 @@ fn macro_tokens(text: &str, alloc: Alloc<'_>) -> (bool, bool) {
         if let Some(q) = quote {
             j += 1;
             if b == b'\\' {
-                out.push(b' ');
+                out.push(b' ', alloc);
                 if src.get(j).is_some() {
-                    out.push(b' ');
+                    out.push(b' ', alloc);
                     j += 1;
                 }
             } else if b == q {
-                out.push(b);
+                out.push(b, alloc);
                 quote = None;
             } else if b == b'\n' {
-                out.push(b'\n');
+                out.push(b'\n', alloc);
                 quote = None;
             } else {
-                out.push(b' ');
+                out.push(b' ', alloc);
             }
             continue;
         }
         if b == b'"' || b == b'\'' {
             quote = Some(b);
-            out.push(b);
+            out.push(b, alloc);
             j += 1;
             continue;
         }
-        out.push(b);
+        out.push(b, alloc);
         j += 1;
     }
     // Bytes outside a literal are copied whole and every byte inside one becomes an ASCII space,
@@ -969,7 +969,7 @@ fn disallowed_probe_source(bytes: &[u8], alloc: Alloc<'_>) -> Option<ProbeWhy> {
     // Clang skips an initial UTF-8 BOM, recognizes CR and LF (including paired
     // endings) and splices even when horizontal whitespace follows the slash.
     let bytes = raw_text.strip_prefix('\u{feff}').unwrap_or(raw_text).as_bytes();
-    let mut spliced = Scratch::with_capacity(bytes.len());
+    let mut spliced = Scratch::with_capacity(bytes.len(), alloc);
     let mut i = 0usize;
     while let Some(&b) = bytes.get(i) {
         let mut end = i;
@@ -985,11 +985,11 @@ fn disallowed_probe_source(bytes: &[u8], alloc: Alloc<'_>) -> Option<ProbeWhy> {
                 i += 1;
             }
             if b != b'\\' {
-                spliced.push(b'\n');
+                spliced.push(b'\n', alloc);
             }
             continue;
         }
-        spliced.push(b);
+        spliced.push(b, alloc);
         i += 1;
     }
     // Phase 3: strip `/* ... */` (replaced by a single space) and `// ...` comments, and mask
@@ -997,7 +997,7 @@ fn disallowed_probe_source(bytes: &[u8], alloc: Alloc<'_>) -> Option<ProbeWhy> {
     // still parses while inert literal text like `"__has_include"` or `"__TIMESTAMP__"` is not
     // misclassified as an active preprocessor operator). An unclosed block comment is rejected
     // conservatively.
-    let mut norm = Scratch::with_capacity(spliced.len());
+    let mut norm = Scratch::with_capacity(spliced.len(), alloc);
     let mut j = 0usize;
     let mut quote: Option<u8> = None;
     let src = spliced.as_slice();
@@ -1005,25 +1005,25 @@ fn disallowed_probe_source(bytes: &[u8], alloc: Alloc<'_>) -> Option<ProbeWhy> {
         if let Some(q) = quote {
             j += 1;
             if b == b'\\' {
-                norm.push(b' ');
+                norm.push(b' ', alloc);
                 if src.get(j).is_some() {
-                    norm.push(b' ');
+                    norm.push(b' ', alloc);
                     j += 1;
                 }
             } else if b == q {
-                norm.push(b);
+                norm.push(b, alloc);
                 quote = None;
             } else if b == b'\n' {
-                norm.push(b'\n');
+                norm.push(b'\n', alloc);
                 quote = None;
             } else {
-                norm.push(b' ');
+                norm.push(b' ', alloc);
             }
             continue;
         }
         if b == b'"' || b == b'\'' {
             quote = Some(b);
-            norm.push(b);
+            norm.push(b, alloc);
             j += 1;
             continue;
         }
@@ -1041,7 +1041,7 @@ fn disallowed_probe_source(bytes: &[u8], alloc: Alloc<'_>) -> Option<ProbeWhy> {
             if !closed {
                 return Some(ProbeWhy::PackageInput);
             }
-            norm.push(b' ');
+            norm.push(b' ', alloc);
             continue;
         }
         if b == b'/' && src.get(j + 1) == Some(&b'/') {
@@ -1054,7 +1054,7 @@ fn disallowed_probe_source(bytes: &[u8], alloc: Alloc<'_>) -> Option<ProbeWhy> {
             }
             continue;
         }
-        norm.push(b);
+        norm.push(b, alloc);
         j += 1;
     }
     let Ok(text) = core::str::from_utf8(norm.as_slice()) else {
@@ -1128,7 +1128,7 @@ pub fn canonicalize<'b, 's>(
     mut file: impl FnMut(&str) -> Option<[u8; 32]>,
     alloc: Alloc<'b>,
 ) -> Result<CanonicalProbe<'b, 's>, ProbeRefused<'b>> {
-    let asked = { asked(blaze_hex::encode_array_str(clang, &mut [0; 64]), spawn, &mut file) };
+    let asked = { asked(blaze_hex::encode_array_str(clang, &mut [0; 64]), spawn, &mut file, alloc) };
     if !spawn.stdin.is_empty() {
         return Err(ProbeRefused { why: ProbeWhy::Stdin, row: { row_json(&asked.row, alloc) } });
     }
@@ -1417,8 +1417,8 @@ pub fn resolve<'a, 'b>(
                 return Err(GuardedString::from_str_in("c-probe output exceeds the record stream length limit", alloc));
             }
             let encoded = {
-                let mut encoded = Scratch::new();
-                encode_answer(&ans, &mut encoded);
+                let mut encoded = Scratch::new(alloc);
+                encode_answer(&ans, &mut encoded, alloc);
                 encoded
             };
             cache.put(&probe.key, encoded.as_slice(), alloc)?;
@@ -1447,7 +1447,7 @@ impl<'a> Table<'a> {
     pub fn parse(bytes: &[u8], alloc: Alloc<'a>) -> Result<Table<'a>, TableError> {
         let reader = Reader::new_in(bytes, Limits::SHIPPED, alloc).map_err(|e| TableError { at: e.at, why: TableWhy::Json(e.what) })?;
         let mut parse = Parse { reader, at: 0 };
-        let mut rows = { Scratch::new() };
+        let mut rows = { Scratch::new(alloc) };
         parse.want_map()?;
         let mut seen = [false; 5];
         while let Some(key) = parse.key()? {
@@ -1472,17 +1472,17 @@ impl<'a> Table<'a> {
                 3 => {
                     parse.want_map()?;
                     while parse.key()?.is_some() {
-                        { parse.text()?; }
+                        { parse.text(alloc)?; }
                     }
                 }
                 4 => {
                     parse.want(Event::StartList, "a list of rows")?;
-                    while let Some(row) = ({ parse.row() })? {
-                        { rows.push(row); }
+                    while let Some(row) = ({ parse.row(alloc) })? {
+                        { rows.push(row, alloc); }
                     }
                     // Sort references so rows() retains source order and diagnostics
                     // still identify the first repeated row in the input.
-                    let mut order = { GuardedVec::from_iter(rows.iter().enumerate()) };
+                    let mut order = { GuardedVec::from_iter(rows.iter().enumerate(), alloc) };
                     order.sort_unstable_by(|a, b| compare_keys(a.1, b.1).then(a.0.cmp(&b.0)));
                     if let Some(row) = order.iter().zip(order.iter().skip(1))
                         .filter(|(a, b)| compare_keys(a.1, b.1).is_eq())
@@ -1493,7 +1493,7 @@ impl<'a> Table<'a> {
                     }
                 }
                 _ => {
-                    { parse.text()?; }
+                    { parse.text(alloc)?; }
                 }
             }
         }
@@ -1525,7 +1525,7 @@ impl<'a> Table<'a> {
         mut file: impl FnMut(&str) -> Option<[u8; 32]>,
         alloc: Alloc<'b>,
     ) -> Result<Answered<'b>, ProbeRefused<'b>> {
-        let mut asked = { asked(blaze_hex::encode_array_str(clang, &mut [0; 64]), spawn, &mut file) };
+        let mut asked = { asked(blaze_hex::encode_array_str(clang, &mut [0; 64]), spawn, &mut file, alloc) };
         if !spawn.stdin.is_empty() {
             return Err(ProbeRefused { why: ProbeWhy::Stdin, row: { row_json(&asked.row, alloc) } });
         }
@@ -1582,17 +1582,17 @@ impl<'b> Asked<'b, '_> {
 
 fn spellings<'a, 'p>(paths: &'p [(GuardedString<'_>, &'p str)], spawn: &Spawn<'p>, alloc: Alloc<'a>) -> Scratch<'a, (&'p str, &'p str)>
 {
-    let mut pairs = Scratch::with_capacity(paths.len().saturating_add(3));
+    let mut pairs = Scratch::with_capacity(paths.len().saturating_add(3), alloc);
     for (spelled, actual) in paths {
-        pairs.push((spelled.as_str(), *actual));
+        pairs.push((spelled.as_str(), *actual), alloc);
     }
     pairs.sort_unstable_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(b.0)));
-    pairs.push((OUT_DIR, spawn.out_dir));
+    pairs.push((OUT_DIR, spawn.out_dir), alloc);
     if !spawn.sdk.is_empty() {
-        pairs.push((SDKROOT, spawn.sdk));
+        pairs.push((SDKROOT, spawn.sdk), alloc);
     }
     if !spawn.mount.is_empty() {
-        pairs.push((MOUNT, spawn.mount));
+        pairs.push((MOUNT, spawn.mount), alloc);
     }
     pairs
 }
@@ -1601,11 +1601,11 @@ fn asked<'b, 's>(clang: &str, spawn: &Spawn<'s>, file: &mut impl FnMut(&str) -> 
     let own = |text: &str| GuardedString::from_str_in(text, alloc);
     let mut roots = [(spawn.out_dir, OUT_DIR), (spawn.sdk, SDKROOT), (spawn.mount, MOUNT)];
     roots.sort_unstable_by(|a, b| b.0.len().cmp(&a.0.len()));
-    let mut args = GuardedVec::new();
-    let mut exec_args = GuardedVec::new();
-    let mut files = GuardedVec::new();
-    let mut paths: GuardedVec<'b, (GuardedString<'b>, &'s str)> = GuardedVec::new();
-    let mut input_rels = GuardedVec::new();
+    let mut args = GuardedVec::new(alloc);
+    let mut exec_args = GuardedVec::new(alloc);
+    let mut files = GuardedVec::new(alloc);
+    let mut paths: GuardedVec<'b, (GuardedString<'b>, &'s str)> = GuardedVec::new(alloc);
+    let mut input_rels = GuardedVec::new(alloc);
     let (mut inputs, mut outputs) = (0u32, 0u32);
     let mut prev_is_define_flag = false;
     for arg in spawn.args.iter().copied() {
@@ -1617,7 +1617,7 @@ fn asked<'b, 's>(clang: &str, spawn: &Spawn<'s>, file: &mut impl FnMut(&str) -> 
             // Macro definitions (`-D...`, `-D <val>`, `-U...`) carry literal C tokens/strings and
             // must NEVER have embedded root substrings rewritten to `$OUT_DIR` / `$SDKROOT`.
             args.push(own(arg));
-            let mut segs = GuardedVec::new();
+            let mut segs = GuardedVec::new(alloc);
             segs.push(Segment::Literal(own(arg)));
             exec_args.push(segs);
             continue;
@@ -1631,7 +1631,7 @@ fn asked<'b, 's>(clang: &str, spawn: &Spawn<'s>, file: &mut impl FnMut(&str) -> 
         // One path, one placeholder, however often it is named.
         if let Some((spelled, _)) = paths.iter().find(|(_, actual)| *actual == arg) {
             args.push(own(spelled.as_str()));
-            let mut segs = GuardedVec::new();
+            let mut segs = GuardedVec::new(alloc);
             segs.push(Segment::Placeholder(own(spelled.as_str())));
             exec_args.push(segs);
             continue;
@@ -1649,7 +1649,7 @@ fn asked<'b, 's>(clang: &str, spawn: &Spawn<'s>, file: &mut impl FnMut(&str) -> 
             files.push((own(spelled.as_str()), own(blaze_hex::encode_array_str(&digest, &mut [0; 64]))));
             input_rels.push((own(spelled.as_str()), own(rel)));
         }
-        let mut segs = GuardedVec::new();
+        let mut segs = GuardedVec::new(alloc);
         segs.push(Segment::Placeholder(own(spelled.as_str())));
         exec_args.push(segs);
         paths.push((own(spelled.as_str()), arg));
@@ -1657,8 +1657,8 @@ fn asked<'b, 's>(clang: &str, spawn: &Spawn<'s>, file: &mut impl FnMut(&str) -> 
     }
     // Each placeholder once (above), so the unstable sort is the one order.
     files.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
-    let mut env = GuardedVec::new();
-    let mut exec_env = GuardedVec::new();
+    let mut env = GuardedVec::new(alloc);
+    let mut exec_env = GuardedVec::new(alloc);
     for name in CLANG_ENV {
         if let Some((_, value)) = spawn.env.iter().rev().find(|(have, _)| *have == name) {
             env.push((own(name), spelled_roots(value, &roots, alloc)));
@@ -1729,8 +1729,8 @@ fn is_root_end_boundary(next: Option<u8>, allow_eq: bool) -> bool {
 /// `text` split structurally into literal spans and real guest-folder placeholders.
 fn spelled_segments<'b>(text: &str, roots: &[(&str, &str)], alloc: Alloc<'b>) -> GuardedVec<'b, Segment<'b>> {
     let allow_eq = is_prefix_map_flag(text);
-    let mut out = GuardedVec::new();
-    let mut lit = GuardedString::new();
+    let mut out = GuardedVec::new(alloc);
+    let mut lit = GuardedString::new(alloc);
     let bytes = text.as_bytes();
     let mut at = 0usize;
     'scan: while let Some(rest) = text.get(at..) {
@@ -1746,13 +1746,13 @@ fn spelled_segments<'b>(text: &str, roots: &[(&str, &str)], alloc: Alloc<'b>) ->
                 {
                     if !lit.is_empty() {
                         out.push(Segment::Literal(lit));
-                        lit = GuardedString::new();
+                        lit = GuardedString::new(alloc);
                     }
                     let seg = match spelling {
                         OUT_DIR => Segment::OutDir,
                         SDKROOT => Segment::SdkRoot,
                         MOUNT => Segment::Mount,
-                        other => Segment::Placeholder(GuardedString::from_str(other)),
+                        other => Segment::Placeholder(GuardedString::from_str(other, alloc)),
                     };
                     out.push(seg);
                     at += root.len();
@@ -1776,7 +1776,7 @@ fn spelled_segments<'b>(text: &str, roots: &[(&str, &str)], alloc: Alloc<'b>) ->
 /// `text` with each root (a guest folder) spelled as its placeholder where it stands whole.
 fn spelled_roots<'b>(text: &str, roots: &[(&str, &str)], alloc: Alloc<'b>) -> GuardedString<'b> {
     let allow_eq = is_prefix_map_flag(text);
-    let mut out = GuardedString::new();
+    let mut out = GuardedString::new(alloc);
     let bytes = text.as_bytes();
     let mut rest = text;
     'scan: loop {
@@ -1803,7 +1803,7 @@ fn spelled_roots<'b>(text: &str, roots: &[(&str, &str)], alloc: Alloc<'b>) -> Gu
 /// `text` with every `from` of `pairs` put as its `to`, the first pair that matches at a place
 /// winning.
 fn replaced<'b>(text: &str, pairs: &[(&str, &str)], alloc: Alloc<'b>) -> GuardedString<'b> {
-    let mut out = GuardedString::new();
+    let mut out = GuardedString::new(alloc);
     let mut rest = text;
     'scan: loop {
         let mut chars = rest.chars();
@@ -1846,7 +1846,7 @@ fn push_json(out: &mut GuardedString<'_>, text: &str) {
 
 /// The row as one line of the table's JSON, its answer PENDING.
 fn row_json<'b>(row: &Row<'_>, alloc: Alloc<'b>) -> GuardedString<'b> {
-    let mut out = GuardedString::new();
+    let mut out = GuardedString::new(alloc);
     out.push_str("{\"clang\": ");
     push_json(&mut out, row.clang.as_str());
     out.push_str(", \"program\": ");
@@ -1919,20 +1919,20 @@ impl<'t, 'a> Parse<'t, 'a> {
 
     fn own(&self, text: Str<'t>, alloc: Alloc<'a>) -> GuardedString<'a> {
         if let Some(plain) = text.as_plain() {
-            return GuardedString::from_str(plain);
+            return GuardedString::from_str(plain, alloc);
         }
-        GuardedString::from_str(text.to_string_in(alloc).as_str())
+        GuardedString::from_str(text.to_string_in(alloc).as_str(), alloc)
     }
 
     fn text(&mut self, alloc: Alloc<'a>) -> Result<GuardedString<'a>, TableError> {
         let Event::Text(text) = self.next()? else { return Err(self.shape("a string")) };
-        Ok(self.own(text))
+        Ok(self.own(text, alloc))
     }
 
     /// An object of strings to strings, its keys once each.
     fn pairs(&mut self, alloc: Alloc<'a>) -> Result<GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>, TableError> {
         self.want_map()?;
-        let mut pairs: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)> = GuardedVec::new();
+        let mut pairs: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)> = GuardedVec::new(alloc);
         loop {
             let event = self.next()?;
             if event == Event::EndMap {
@@ -1943,8 +1943,8 @@ impl<'t, 'a> Parse<'t, 'a> {
                 return Ok(pairs);
             }
             let Event::Key(key) = event else { return Err(self.shape("a key")) };
-            let key = self.own(key);
-            let value = self.text()?;
+            let key = self.own(key, alloc);
+            let value = self.text(alloc)?;
             pairs.push((key, value));
         }
     }
@@ -1961,24 +1961,24 @@ impl<'t, 'a> Parse<'t, 'a> {
         let (mut clang, mut program, mut args, mut env, mut files, mut answer) = (None, None, None, None, None, None);
         while let Some(key) = self.key()? {
             let fresh = match key {
-                "clang" => clang.replace(self.text()?).is_none(),
-                "program" => program.replace(self.text()?).is_none(),
+                "clang" => clang.replace(self.text(alloc)?).is_none(),
+                "program" => program.replace(self.text(alloc)?).is_none(),
                 "args" => {
                     self.want(Event::StartList, "a list of arguments")?;
-                    let mut list = GuardedVec::new();
+                    let mut list = GuardedVec::new(alloc);
                     loop {
                         let event = self.next()?;
                         if event == Event::EndList {
                             break;
                         }
                         let Event::Text(text) = event else { return Err(self.shape("an argument string")) };
-                        list.push(self.own(text));
+                        list.push(self.own(text, alloc));
                     }
                     args.replace(list).is_none()
                 }
-                "env" => env.replace(self.pairs()?).is_none(),
-                "files" => files.replace(self.pairs()?).is_none(),
-                "answer" => answer.replace(self.answer()?).is_none(),
+                "env" => env.replace(self.pairs(alloc)?).is_none(),
+                "files" => files.replace(self.pairs(alloc)?).is_none(),
+                "answer" => answer.replace(self.answer(alloc)?).is_none(),
                 _ => return Err(self.shape("a row key of clang, program, args, env, files, answer")),
             };
             if !fresh {
@@ -2010,8 +2010,8 @@ impl<'t, 'a> Parse<'t, 'a> {
                     let Ok(status) = i32::try_from(status) else { return Err(self.error(TableWhy::ExitStatus(status))) };
                     code.replace(status).is_none()
                 }
-                "stdout" => stdout.replace(self.text()?).is_none(),
-                "stderr" => stderr.replace(self.text()?).is_none(),
+                "stdout" => stdout.replace(self.text(alloc)?).is_none(),
+                "stderr" => stderr.replace(self.text(alloc)?).is_none(),
                 _ => return Err(self.shape("an answer key of code, stdout, stderr")),
             };
             if !fresh {

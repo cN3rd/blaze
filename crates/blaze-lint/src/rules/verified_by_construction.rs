@@ -111,7 +111,7 @@ impl Stream {
         if view.is_ident(i, "struct") {
             if let Some((open, close)) = checked_fields(view, sink, i) {
                 { let alloc = sink.alloc;
-                    self.fields.push(Frame { open, close, skip_to: 0 });
+                    self.fields.push(Frame { open, close, skip_to: 0 }, alloc);
                 }
             }
         } else if view.is_ident(i, "fn")
@@ -120,7 +120,7 @@ impl Stream {
         {
             if let Some((_, _, open, close)) = find_fn_parts(view, i) {
                 { let alloc = sink.alloc;
-                    self.ctors.push(Frame { open, close, skip_to: 0 });
+                    self.ctors.push(Frame { open, close, skip_to: 0 }, alloc);
                 }
             }
         }
@@ -188,7 +188,7 @@ fn checked_fields(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, struct_idx: usiz
     // Walk back past visibility (`pub`, `pub(...)`).
     if p > 0 {
         if view.punct(p - 1, b')') {
-            if let Some(open) = view.opening(p - 1).filter(|&o| o > 0 && view.is_ident(o - 1, "pub"), alloc) {
+            if let Some(open) = view.opening(p - 1).filter(|&o| o > 0 && view.is_ident(o - 1, "pub")) {
                 p = open - 1;
             }
         } else if view.is_ident(p - 1, "pub") {

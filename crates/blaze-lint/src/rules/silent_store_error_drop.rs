@@ -54,12 +54,12 @@ impl<'u> Bindings<'u> {
     }
 
     pub(crate) fn free(self, alloc: Alloc<'_>) {
-        self.active.free();
-        self.restore.free();
-        self.scopes.free();
-        self.functions.free();
-        self.last_use.free();
-        self.declarations.free();
+        self.active.free(alloc);
+        self.restore.free(alloc);
+        self.scopes.free(alloc);
+        self.functions.free(alloc);
+        self.last_use.free(alloc);
+        self.declarations.free(alloc);
     }
 
     fn advance(&mut self, v: &View<'u, '_>, through: usize, alloc: Alloc<'_>) {
@@ -75,38 +75,38 @@ impl<'u> Bindings<'u> {
             while self.restore.last().is_some_and(|&(end, _, _)| end <= at) {
                 let Some((_, name, previous)) = self.restore.pop() else { break };
                 if let Some(old) = previous {
-                    self.active.insert(name, old);
+                    self.active.insert(name, old, alloc);
                 } else {
                     self.active.remove(name);
                 }
             }
             if v.punct(at, b'{') {
                 if let Some(end) = v.closing(at) {
-                    self.scopes.push((at, end));
+                    self.scopes.push((at, end), alloc);
                 }
             }
             let Some(name) = v.path_ident(at) else { continue };
             if v.is_ident(at, "fn") {
                 if let Some((_, close, body, end)) = find_fn_parts(v, at) {
-                    self.scopes.push((body, end));
+                    self.scopes.push((body, end), alloc);
                     let store_result = v.pair(close + 1, b'-', b'>') && typed_store(v, close + 3, true);
-                    self.functions.push((end, store_result));
+                    self.functions.push((end, store_result), alloc);
                 }
             }
             if at == 0 || name == "_" || v.punct(at - 1, b'.') {
                 continue;
             }
             if !v.colons(at + 1) && !v.is_ident(at - 1, "let") {
-                self.last_use.insert(name, at);
+                self.last_use.insert(name, at, alloc);
             }
             if let Some(&decl) = self.active.get(name) {
                 // In `let x = x.ok()` the receiver still names the previous binding.
                 if at == decl + 2 && v.punct(decl + 1, b'=') {
                     if let Some(&previous) = self.declarations.get(&decl) {
-                        self.declarations.insert(at, previous);
+                        self.declarations.insert(at, previous, alloc);
                     }
                 } else {
-                    self.declarations.insert(at, decl);
+                    self.declarations.insert(at, decl, alloc);
                 }
             }
             let typed = v.punct(at + 1, b':') && !v.colons(at + 1);
@@ -120,8 +120,8 @@ impl<'u> Bindings<'u> {
             };
             if typed || assigned || closure.is_some() {
                 let end = closure.map_or(scope_end, |last| last + 1);
-                let previous = self.active.insert(name, at);
-                self.restore.push((end, name, previous));
+                let previous = self.active.insert(name, at, alloc);
+                self.restore.push((end, name, previous), alloc);
             }
         }
     }
@@ -304,7 +304,7 @@ impl<'u> Bindings<'u> {
         &mut self, v: &View<'u, '_>, i: usize, brace: Option<usize>, sink: &mut Sink<'_, '_>,
         alloc: Alloc<'_>,
     ) {
-        self.advance(v, i);
+        self.advance(v, i, alloc);
         match v.path_ident(i) {
             Some("ok") => {
                 if let Some((start, last)) = super::discarded_error::unary_result_call(v, i) {

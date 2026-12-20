@@ -269,8 +269,8 @@ impl ComptimeTypeTable {
             });
         };
         let id = SynthTypeId(row);
-        self.digests.try_push(incoming).map_err(|e| e.why)?;
-        if let Err(e) = self.index.try_insert(key, id) {
+        self.digests.try_push(incoming, alloc).map_err(|e| e.why)?;
+        if let Err(e) = self.index.try_insert(key, id, alloc) {
             self.digests.truncate(count);
             return Err(e.why.into());
         }
@@ -386,7 +386,7 @@ mod tests {
                 let mut table = LinearGuard::new(ComptimeTypeTable::new(), |t: ComptimeTypeTable| {
                     t.drop_with(alloc);
                 });
-                let result = table.intern(KEY, structure(&[X]));
+                let result = table.intern(KEY, structure(&[X]), alloc);
                 if let Err(error) = result {
                     assert!(matches!(error, SynthTypeError::AllocFailed { .. }));
                     assert_eq!(table.lookup(KEY), None);
@@ -409,16 +409,16 @@ mod tests {
             let def = structure(&rows);
             let other_args = ComptimeTypeKey { comptime_args_digest: [4; 32], ..KEY };
             let other_fn = ComptimeTypeKey { def_id: ContentId([5; 32]), ..KEY };
-            assert!(table.intern(KEY, structure(&[X, X])).is_err());
+            assert!(table.intern(KEY, structure(&[X, X]), alloc).is_err());
             assert_eq!(table.lookup(KEY), None);
-            assert_eq!(table.intern(KEY, def), Ok((SynthTypeId(0), false)));
-            assert_eq!(table.intern(KEY, def), Ok((SynthTypeId(0), true)));
+            assert_eq!(table.intern(KEY, def, alloc), Ok((SynthTypeId(0), false)));
+            assert_eq!(table.intern(KEY, def, alloc), Ok((SynthTypeId(0), true)));
             assert!(matches!(
-                table.intern(KEY, enumeration(&[UNIT])),
+                table.intern(KEY, enumeration(&[UNIT]), alloc),
                 Err(SynthTypeError::ConflictingDefinition { id: SynthTypeId(0), .. })
             ));
-            assert_eq!(table.intern(other_args, def), Ok((SynthTypeId(1), false)));
-            assert_eq!(table.intern(other_fn, def), Ok((SynthTypeId(2), false)));
+            assert_eq!(table.intern(other_args, def, alloc), Ok((SynthTypeId(1), false)));
+            assert_eq!(table.intern(other_fn, def, alloc), Ok((SynthTypeId(2), false)));
             let digest = table.digest(SynthTypeId(0));
             assert_eq!(digest.map(Ok), Some(def.canonicalize(KEY)));
             assert_ne!(digest, table.digest(SynthTypeId(1)));

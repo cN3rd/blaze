@@ -31,43 +31,44 @@ pub fn encode_cache_in<'a>(
         if spec.command.is_empty() || spec.command.chars().any(char::is_control) {
             return out;
         }
-        out.push_str(header.as_str());
-        out.push('\n');
+        out.push_str(header.as_str(), alloc);
+        out.push('\n', alloc);
         out.push_str(match spec.source {
             SpecSource::Manual => "manual",
             SpecSource::Help => "help",
             SpecSource::Fish => "fish",
             SpecSource::Man => "man",
             SpecSource::Merged => "merged",
-        });
-        out.push('\t');
-        out.push_str(spec.command.as_str());
-        out.push('\n');
+        },
+        alloc);
+        out.push('\t', alloc);
+        out.push_str(spec.command.as_str(), alloc);
+        out.push('\n', alloc);
         for f in spec.flags.iter() {
-            out.push_str("F\t");
+            out.push_str("F\t", alloc);
             if let Some(l) = f.long.as_ref() {
                 push_sanitized(&mut out, l.as_str(), alloc);
             }
-            out.push('\t');
+            out.push('\t', alloc);
             if let Some(s) = f.short.as_ref() {
                 push_sanitized(&mut out, s.as_str(), alloc);
             }
-            out.push('\t');
+            out.push('\t', alloc);
             if let Some(h) = f.value_hint.as_ref() {
                 push_sanitized(&mut out, h.as_str(), alloc);
             }
-            out.push('\t');
+            out.push('\t', alloc);
             push_sanitized(&mut out, f.description.as_str(), alloc);
-            out.push('\n');
+            out.push('\n', alloc);
         }
         for s in spec.subcommands.iter() {
-            out.push_str("S\t");
+            out.push_str("S\t", alloc);
             push_sanitized(&mut out, s.name.as_str(), alloc);
-            out.push('\t');
+            out.push('\t', alloc);
             push_sanitized(&mut out, s.description.as_str(), alloc);
-            out.push('\n');
+            out.push('\n', alloc);
         }
-        out.push_str("E\n");
+        out.push_str("E\n", alloc);
     }
     out
 }
@@ -127,11 +128,12 @@ pub fn decode_cache_in<'a>(
                         return None;
                     }
                     spec.flags.push(FlagSpec {
-                        long: (!long.is_empty()).then(|| String::from_str(long)),
-                        short: (!short.is_empty()).then(|| String::from_str(short)),
-                        value_hint: (!hint.is_empty()).then(|| String::from_str(hint)),
-                        description: String::from_str(desc),
-                    });
+                        long: (!long.is_empty()).then(|| String::from_str(long, alloc)),
+                        short: (!short.is_empty()).then(|| String::from_str(short, alloc)),
+                        value_hint: (!hint.is_empty()).then(|| String::from_str(hint, alloc)),
+                        description: String::from_str(desc, alloc),
+                    },
+                    alloc);
                 }
                 Some("S") => {
                     let name = parts.next()?;
@@ -140,9 +142,10 @@ pub fn decode_cache_in<'a>(
                         return None;
                     }
                     spec.subcommands.push(SubcommandSpec {
-                        name: String::from_str(name),
-                        description: String::from_str(desc),
-                    });
+                        name: String::from_str(name, alloc),
+                        description: String::from_str(desc, alloc),
+                    },
+                    alloc);
                 }
                 Some(_) | None => return None,
             }
@@ -154,9 +157,9 @@ pub fn decode_cache_in<'a>(
 fn push_sanitized(out: &mut String, s: &str, alloc: Alloc<'_>) {
     for ch in s.chars() {
         if ch.is_control() {
-            out.push(' ');
+            out.push(' ', alloc);
         } else {
-            out.push(ch);
+            out.push(ch, alloc);
         }
     }
 }

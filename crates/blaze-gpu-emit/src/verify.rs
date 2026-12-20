@@ -325,16 +325,16 @@ pub fn verify_module(
     let n_count = module.node_count();
 
     let mut region_seen = LinearGuard::new(CompactVec::<bool>::new(), |v| v.drop_with(alloc));
-    region_seen.try_resize(r_count, false).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    region_seen.try_resize(r_count, false, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
 
     let mut in_scope = LinearGuard::new(CompactVec::<u8>::new(), |v| v.drop_with(alloc));
-    in_scope.try_resize(v_count, 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    in_scope.try_resize(v_count, 0, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
 
     let mut state_consumed = LinearGuard::new(CompactVec::<bool>::new(), |v| v.drop_with(alloc));
-    state_consumed.try_resize(v_count, false).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    state_consumed.try_resize(v_count, false, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
 
     let mut node_region = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    node_region.try_resize(n_count, u32::MAX).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    node_region.try_resize(n_count, u32::MAX, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
 
     let mut scope_stack = LinearGuard::new(CompactVec::<ValId>::new(), |v| v.drop_with(alloc));
     let mut stack = LinearGuard::new(CompactVec::<VerifyFrame>::new(), |v| v.drop_with(alloc));
@@ -366,7 +366,7 @@ pub fn verify_module(
                         return Err(GpuAirVerifyError::OutOfScopeValue { region: rid, val: p });
                     };
                     *slot = slot.saturating_add(1);
-                    scope_stack.try_push(p).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+                    scope_stack.try_push(p, alloc).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
                 }
             }
 
@@ -380,7 +380,7 @@ pub fn verify_module(
                         return Err(GpuAirVerifyError::OutOfScopeValue { region: rid, val: out_v });
                     };
                     *slot = slot.saturating_add(1);
-                    scope_stack.try_push(out_v).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+                    scope_stack.try_push(out_v, alloc).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
                 }
             }
 
@@ -748,7 +748,7 @@ fn verify_tables(module: &AirGpuModule, alloc: Alloc<'_>) -> Result<(), GpuAirVe
     // Each tuple-pool entry is checked once. Grey entries detect recursive tuple types;
     // the explicit DFS stack bounds nesting without recursion or exponential revisits.
     let mut marks = LinearGuard::new(CompactVec::<u8>::new(), |v| v.drop_with(alloc));
-    marks.try_resize(module.type_pool.len(), 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    marks.try_resize(module.type_pool.len(), 0, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
     let mut stack = LinearGuard::new(CompactVec::<(usize, usize)>::new(), |v| v.drop_with(alloc));
     let bad_index = GpuAirVerifyError::InvalidTypeOrTable { what: "GPU AIR invalid tuple index" };
     for root in 0..module.type_pool.len() {
@@ -757,7 +757,7 @@ fn verify_tables(module: &AirGpuModule, alloc: Alloc<'_>) -> Result<(), GpuAirVe
             continue;
         }
         *mark = 1;
-        stack.try_push((root, 0)).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+        stack.try_push((root, 0), alloc).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
         while let Some((index, next)) = stack.as_mut_slice().last_mut() {
             let ty = *module.type_pool.as_slice().get(*index).ok_or(bad_index)?;
             let AirGpuTy::Tuple { fields } = ty else {
@@ -787,7 +787,7 @@ fn verify_tables(module: &AirGpuModule, alloc: Alloc<'_>) -> Result<(), GpuAirVe
                 return Err(GpuAirVerifyError::NestingTooDeep { limit: MAX_REGION_DEPTH });
             }
             *mark = 1;
-            stack.try_push((child, 0)).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+            stack.try_push((child, 0), alloc).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
         }
     }
     Ok(())
@@ -825,6 +825,7 @@ fn push_region_frame(
             entered: false,
             pending_outputs: None,
         },
+        alloc,
     ).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
     Ok(())
 }
@@ -2280,6 +2281,7 @@ fn verify_events(
             }
             signals.try_push(
                 SignalEntry { event, producer_node, region: RegionId(p_reg), awaited: false },
+                alloc,
             ).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
         }
     }
@@ -2323,7 +2325,7 @@ fn verify_events(
                 });
             }
             sig.awaited = true;
-            event_edges.try_push((sig.producer_node.0, consumer_node.0))
+            event_edges.try_push((sig.producer_node.0, consumer_node.0), alloc)
                 .map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
         }
     }
@@ -2340,9 +2342,9 @@ fn verify_events(
 
     // Pass 4: combined RVSDG dataflow + EventArray DAG check (CSR + Kahn topological sort).
     let mut out_deg = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    out_deg.try_resize(n_count, 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    out_deg.try_resize(n_count, 0, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
     let mut in_deg = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    in_deg.try_resize(n_count, 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    in_deg.try_resize(n_count, 0, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
 
     let invalid = GpuAirVerifyError::InvalidTypeOrTable {
         what: "GPU AIR event graph index or edge count exceeds its table",
@@ -2359,7 +2361,7 @@ fn verify_events(
     // Reuse the degree table for insertion cursors. After filling, each cursor is the
     // exclusive end of its own row, so there is no extra node-count sentinel slot.
     let mut out_off = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    out_off.try_resize(n_count, 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    out_off.try_resize(n_count, 0, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
     let mut running = 0u32;
     for (slot, deg) in out_off.as_mut_slice().iter_mut().zip(out_deg.as_mut_slice().iter_mut()) {
         *slot = running;
@@ -2367,7 +2369,7 @@ fn verify_events(
         *deg = *slot;
     }
     let mut adj = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    adj.try_resize(u32_to_usize(running), 0).map_err(GpuAirVerifyError::ScratchAllocation)?;
+    adj.try_resize(u32_to_usize(running), 0, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
     visit_edges(module, node_region, event_edges.as_slice(), |u, v| {
         let cursor = out_deg.as_mut_slice().get_mut(u)?;
         *adj.as_mut_slice().get_mut(u32_to_usize(*cursor))? = v;
@@ -2379,7 +2381,7 @@ fn verify_events(
     for (v, (&v_reg, &deg)) in node_region.iter().zip(in_deg.as_slice().iter()).enumerate() {
         if v_reg != u32::MAX && deg == 0 {
             let Ok(node) = u32::try_from(v) else { return Err(invalid) };
-            queue.try_push(node)
+            queue.try_push(node, alloc)
                 .map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
         }
     }
@@ -2394,7 +2396,7 @@ fn verify_events(
             let slot = in_deg.as_mut_slice().get_mut(u32_to_usize(v_raw)).ok_or(invalid)?;
             *slot = slot.checked_sub(1).ok_or(invalid)?;
             if *slot == 0 {
-                queue.try_push(v_raw).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
+                queue.try_push(v_raw, alloc).map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
             }
         }
     }
@@ -3128,7 +3130,7 @@ fn push_safe_frame(
         }
     }
     stack
-        .try_push(SafeGpuFrame { region, next_node: 0, ctrl_uniformity })
+        .try_push(SafeGpuFrame { region, next_node: 0, ctrl_uniformity }, alloc)
         .map_err(|r| GpuAirVerifyError::ScratchAllocation(r.why))?;
     Ok(())
 }
@@ -3142,7 +3144,7 @@ fn check_val_pod(
     let mut ty = module.val_ty(val).ok_or(GpuAirVerifyError::OutOfScopeValue { region, val })?;
     let mut seen = LinearGuard::new(CompactVec::<bool>::new(), |v| v.drop_with(alloc));
     if matches!(ty, AirGpuTy::Tuple { .. }) {
-        seen.try_resize(module.type_pool.len(), false).map_err(GpuAirVerifyError::ScratchAllocation)?;
+        seen.try_resize(module.type_pool.len(), false, alloc).map_err(GpuAirVerifyError::ScratchAllocation)?;
     }
     let mut stack = [RangeU32::EMPTY; MAX_REGION_DEPTH];
     let mut depth = 0usize;
@@ -3318,7 +3320,7 @@ fn constant_tensor_load_checks_logical_extent() {
             m.seal_region(root, &[literal, load], &[], alloc);
             m.push_func("tensor_load", root, true, [1, 1, 1], alloc);
             assert_eq!(verify_module(&m, alloc).is_ok(), index < 6);
-            m.free();
+            m.free(alloc);
         }
     }
     counting.assert_empty();
@@ -3351,7 +3353,7 @@ fn constant_integer_division_rejects_zero_and_signed_overflow() {
                 m.seal_region(root, &[a, b, c], &[], alloc);
                 m.push_func("division", root, true, [1, 1, 1], alloc);
                 assert_eq!(verify_module(&m, alloc).is_ok(), divisor == 1);
-                m.free();
+                m.free(alloc);
             }
         }
     }
@@ -3418,7 +3420,7 @@ fn switch_cases_are_unique_at_selector_width() {
             } else {
                 verify_module(&m, alloc).unwrap_or_else(|e| panic!("{}", e.describe()));
             }
-            m.free();
+            m.free(alloc);
         }
     }
     counting.assert_empty();

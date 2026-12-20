@@ -430,7 +430,7 @@ impl ClockCache {
         let blocks = match SmallVec::try_from_elem(Block4K::ZERO, cap, alloc) {
             Ok(blocks) => blocks,
             Err(err) => {
-                slots.clear_and_free();
+                slots.clear_and_free(alloc);
                 return Err(err.into());
             }
         };
@@ -642,9 +642,9 @@ impl<A: Allocator> Drop for PreparedPagerCommit<A> {
     fn drop(&mut self) {
         let heap = Erased::new(&self.alloc);
         { let alloc = heap.handle();
-            self.pages_to_write.clear_and_free();
-            self.retired_to_trim.clear_and_free();
-            self.next_bitmap.clear_and_free();
+            self.pages_to_write.clear_and_free(alloc);
+            self.retired_to_trim.clear_and_free(alloc);
+            self.next_bitmap.clear_and_free(alloc);
         }
     }
 }
@@ -731,7 +731,7 @@ struct PagerBuffers<A: Allocator + Copy> {
 impl<A: Allocator + Copy> PagerBuffers<A> {
     fn new(alloc: A, cache_slots: usize, bitmap: &[u8]) -> Result<Self, DbError> {
         let heap = Erased::new(alloc);
-        let cache = { let alloc = heap.handle(); ClockCache::new(cache_slots)? };
+        let cache = { let alloc = heap.handle(); ClockCache::new(cache_slots, alloc)? };
         let mut buffers = Self {
             alloc,
             committed_bitmap: Vec::new(),
@@ -742,8 +742,8 @@ impl<A: Allocator + Copy> PagerBuffers<A> {
             tx_retired: Vec::new(),
         };
         { let alloc = heap.handle();
-            buffers.committed_bitmap.try_extend_from_slice(bitmap)?;
-            buffers.working_bitmap.try_extend_from_slice(bitmap)?;
+            buffers.committed_bitmap.try_extend_from_slice(bitmap, alloc)?;
+            buffers.working_bitmap.try_extend_from_slice(bitmap, alloc)?;
         }
         Ok(buffers)
     }
@@ -753,13 +753,13 @@ impl<A: Allocator + Copy> Drop for PagerBuffers<A> {
     fn drop(&mut self) {
         let heap = Erased::new(self.alloc);
         { let alloc = heap.handle();
-            self.tx_retired.clear_and_free();
-            self.dirty_pages.clear_and_free();
-            self.tx_slots.clear_and_free();
-            self.working_bitmap.clear_and_free();
-            self.committed_bitmap.clear_and_free();
-            self.cache.slots.clear_and_free();
-            self.cache.blocks.clear_and_free();
+            self.tx_retired.clear_and_free(alloc);
+            self.dirty_pages.clear_and_free(alloc);
+            self.tx_slots.clear_and_free(alloc);
+            self.working_bitmap.clear_and_free(alloc);
+            self.committed_bitmap.clear_and_free(alloc);
+            self.cache.slots.clear_and_free(alloc);
+            self.cache.blocks.clear_and_free(alloc);
         }
     }
 }
@@ -1200,7 +1200,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
         if self.buffers.tx_slots.is_empty() {
             let len = self.capacity.truncate_to::<usize>();
             let heap = Erased::new(self.buffers.alloc);
-            { let alloc = heap.handle(); self.buffers.tx_slots.try_resize(len, TX_UNUSED)?; }
+            { let alloc = heap.handle(); self.buffers.tx_slots.try_resize(len, TX_UNUSED, alloc)?; }
         } else {
             self.buffers.tx_slots.as_mut_slice().fill(TX_UNUSED);
         }
@@ -1276,7 +1276,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
             }
             TX_UNUSED => {
                 let heap = Erased::new(self.buffers.alloc);
-                { let alloc = heap.handle(); self.buffers.tx_retired.try_push(pba)?; }
+                { let alloc = heap.handle(); self.buffers.tx_retired.try_push(pba, alloc)?; }
                 *current = TX_RETIRED;
                 return Ok(());
             }
@@ -1335,7 +1335,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
         }
         let slot = u16::try_from(self.buffers.dirty_pages.len())?;
         let heap = Erased::new(self.buffers.alloc);
-        { let alloc = heap.handle(); self.buffers.dirty_pages.try_push((pba, block))?; }
+        { let alloc = heap.handle(); self.buffers.dirty_pages.try_push((pba, block), alloc)?; }
         *current = slot;
         Ok(())
     }
@@ -1446,7 +1446,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
             };
             // A reservation alone must never expose bytes left by a previous owner.
             let next_bitmap = &mut plan.next_bitmap;
-            next_bitmap.try_extend_from_slice(self.buffers.committed_bitmap.as_slice())?;
+            next_bitmap.try_extend_from_slice(self.buffers.committed_bitmap.as_slice(), alloc)?;
             for (pba, _) in self.buffers.dirty_pages.as_slice() {
                 set_bitmap_bit(next_bitmap, *pba);
             }
@@ -1466,9 +1466,9 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
             let retired = &mut plan.retired_to_trim;
             let old_bm_pba = self.committed_sb.free_bitmap_pba.pba;
             // retire_page excludes the current bitmap from tx_retired.
-            retired.try_reserve_exact(self.buffers.tx_retired.len() + 1)?;
-            retired.try_extend_from_slice(self.buffers.tx_retired.as_slice())?;
-            retired.try_push(old_bm_pba)?;
+            retired.try_reserve_exact(self.buffers.tx_retired.len() + 1, alloc)?;
+            retired.try_extend_from_slice(self.buffers.tx_retired.as_slice(), alloc)?;
+            retired.try_push(old_bm_pba, alloc)?;
             for &pba in retired.as_slice() {
                 clear_bitmap_bit(next_bitmap, pba);
             }
@@ -1495,9 +1495,9 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
                 encode_bitmap_page(new_bm_pba, new_txg, next_bitmap.as_slice());
 
             let pages_to_write = &mut plan.pages_to_write;
-            pages_to_write.try_reserve_exact(self.buffers.dirty_pages.len() + 1)?;
-            pages_to_write.try_extend_from_slice(self.buffers.dirty_pages.as_slice())?;
-            pages_to_write.try_push((new_bm_pba, bm_block))?;
+            pages_to_write.try_reserve_exact(self.buffers.dirty_pages.len() + 1, alloc)?;
+            pages_to_write.try_extend_from_slice(self.buffers.dirty_pages.as_slice(), alloc)?;
+            pages_to_write.try_push((new_bm_pba, bm_block), alloc)?;
 
             let next_page = self.tx_next_page.max(new_bm_pba + 1);
             plan.next_sb = Superblock {

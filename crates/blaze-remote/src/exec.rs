@@ -163,14 +163,14 @@ impl PartialEq for Batch<'_> {
 impl Eq for Batch<'_> {}
 
 fn buffer<'a, T>(len: usize, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a>, AllocFailure> {
-    let items = { cap::Vec::try_with_capacity(len)? };
+    let items = { cap::Vec::try_with_capacity(len, alloc)? };
     Ok(LinearGuard::new(items, move |v: cap::Vec<T>| v.drop_with(alloc)))
 }
 
 fn put_ref(out: &mut cap::Vec<u8>, it: &RecordRef, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-    out.try_extend_from_slice(&it.tag.0.to_le_bytes())?;
-    out.try_extend_from_slice(&[0, 0])?;
-    out.try_extend_from_slice(&it.key.0)
+    out.try_extend_from_slice(&it.tag.0.to_le_bytes(), alloc)?;
+    out.try_extend_from_slice(&[0, 0], alloc)?;
+    out.try_extend_from_slice(&it.key.0, alloc)
 }
 
 fn ref_at(bytes: &[u8], at: usize) -> Option<RecordRef> {
@@ -195,7 +195,7 @@ impl<'a> Batch<'a> {
                 return Err(ExecRefused::BatchTooLarge);
             }
             {
-                batch.actions.try_push(action).map_err(|err| ExecRefused::Allocate(err.why))?;
+                batch.actions.try_push(action, alloc).map_err(|err| ExecRefused::Allocate(err.why))?;
             }
         }
         Ok(batch)
@@ -217,15 +217,15 @@ impl<'a> Batch<'a> {
         let len = 56 + self.actions.iter().map(Sent::wire_len).sum::<u64>();
         let mut out = buffer(usize::try_from(len).unwrap_or(usize::MAX), alloc)?;
         {
-            out.try_extend_from_slice(b"BLRA")?;
-            out.try_extend_from_slice(&1u32.to_le_bytes())?;
-            out.try_extend_from_slice(&self.namespace.0.to_le_bytes())?;
-            out.try_extend_from_slice(&self.toolchain.0)?;
-            out.try_extend_from_slice(&u32::try_from(self.actions.len()).unwrap_or(u32::MAX).to_le_bytes())?;
-            out.try_extend_from_slice(&0u32.to_le_bytes())?;
+            out.try_extend_from_slice(b"BLRA", alloc)?;
+            out.try_extend_from_slice(&1u32.to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&self.namespace.0.to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&self.toolchain.0, alloc)?;
+            out.try_extend_from_slice(&u32::try_from(self.actions.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&0u32.to_le_bytes(), alloc)?;
             for action in self.actions.iter() {
                 put_ref(&mut out, &action.made, alloc)?;
-                out.try_extend_from_slice(&u32::try_from(action.inputs.len()).unwrap_or(u32::MAX).to_le_bytes())?;
+                out.try_extend_from_slice(&u32::try_from(action.inputs.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc)?;
                 for input in &action.inputs {
                     put_ref(&mut out, input, alloc)?;
                 }
@@ -265,7 +265,7 @@ impl<'a> Batch<'a> {
             }
             let inputs = Bounded::within_limit(inputs).ok_or(ExecRefused::TooManyInputs)?;
             {
-                actions.try_push(Sent { made, inputs }).map_err(|err| ExecRefused::Allocate(err.why))?;
+                actions.try_push(Sent { made, inputs }, alloc).map_err(|err| ExecRefused::Allocate(err.why))?;
             }
         }
         if at != bytes.len() {
@@ -314,19 +314,19 @@ impl<'a> Outcome<'a> {
         let len = 72 + segments.len() * ROW + self.logs.len() + usize::from(status == 1) * 36;
         let mut out = buffer(len, alloc)?;
         {
-            out.try_extend_from_slice(b"BLRO")?;
-            out.try_extend_from_slice(&1u32.to_le_bytes())?;
-            out.try_extend_from_slice(&self.action.0)?;
-            out.try_extend_from_slice(&status.to_le_bytes())?;
-            out.try_extend_from_slice(&u32::try_from(segments.len()).unwrap_or(u32::MAX).to_le_bytes())?;
-            out.try_extend_from_slice(&u32::try_from(self.logs.len()).unwrap_or(u32::MAX).to_le_bytes())?;
-            out.try_extend_from_slice(&0u32.to_le_bytes())?;
-            out.try_extend_from_slice(&self.usage.cpu_ns.to_le_bytes())?;
-            out.try_extend_from_slice(&self.usage.peak_bytes.to_le_bytes())?;
+            out.try_extend_from_slice(b"BLRO", alloc)?;
+            out.try_extend_from_slice(&1u32.to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&self.action.0, alloc)?;
+            out.try_extend_from_slice(&status.to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&u32::try_from(segments.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&u32::try_from(self.logs.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&0u32.to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&self.usage.cpu_ns.to_le_bytes(), alloc)?;
+            out.try_extend_from_slice(&self.usage.peak_bytes.to_le_bytes(), alloc)?;
             for it in segments {
-                out.try_extend_from_slice(&it.encode())?;
+                out.try_extend_from_slice(&it.encode(), alloc)?;
             }
-            out.try_extend_from_slice(&self.logs)?;
+            out.try_extend_from_slice(&self.logs, alloc)?;
             if let Status::NotAnInput(it) = &self.status {
                 put_ref(&mut out, &it.asked, alloc)?;
             }
@@ -457,7 +457,7 @@ pub fn run<'a>(
         v.drop_with_fn(alloc, |(_, bytes)| bytes.drop_with(alloc));
     });
     {
-        made.try_reserve_exact(batch.actions.len()).map_err(RunError::Allocate)?;
+        made.try_reserve_exact(batch.actions.len(), alloc).map_err(RunError::Allocate)?;
     }
     let mut outcomes = buffer(batch.actions.len(), alloc).map_err(RunError::Allocate)?;
     let mut remaining = blaze_keyed::store::SEGMENT_MOST;
@@ -469,7 +469,7 @@ pub fn run<'a>(
                 remaining = remaining.checked_sub(crate::wide(bytes.len()))
                     .ok_or(RunError::Store(StoreError::Other { what: "action outputs exceed one store segment" }))?;
                 {
-                    if let Err(err) = made.try_push((sent.made, LinearGuard::dismiss(bytes))) {
+                    if let Err(err) = made.try_push((sent.made, LinearGuard::dismiss(bytes)), alloc) {
                         err.value.1.drop_with(alloc);
                         return Err(RunError::Allocate(err.why));
                     }
@@ -480,7 +480,7 @@ pub fn run<'a>(
             Err(TaskError::Allocate(cause)) => return Err(RunError::Allocate(cause)),
         };
         {
-            outcomes.try_push(Outcome { action: sent.made.key, status, logs: Bounded::empty(alloc), usage: Usage::default() })
+            outcomes.try_push(Outcome { action: sent.made.key, status, logs: Bounded::empty(alloc), usage: Usage::default() }, alloc)
                 .map_err(|err| RunError::Allocate(err.why))?;
         }
     }
@@ -488,7 +488,7 @@ pub fn run<'a>(
     let sealed = crate::segment::make(batch.namespace, made.as_slice(), alloc).map_err(RunError::Store)?;
     let mut bytes = buffer(sealed.len(), alloc).map_err(RunError::Allocate)?;
     {
-        bytes.try_extend_from_slice(&sealed).map_err(RunError::Allocate)?;
+        bytes.try_extend_from_slice(&sealed, alloc).map_err(RunError::Allocate)?;
     }
     Ok((bytes, outcomes))
 }

@@ -328,7 +328,7 @@ pub struct ComputeGraph {
 impl<'a> DropWith<Alloc<'a>> for ComputeGraph {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
+        { let alloc = cx; self.free(alloc) }
     }
 }
 
@@ -348,10 +348,10 @@ impl ComputeGraph {
     /// Releases the graph and all parallel node and output buffers.
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.nodes.free();
-        self.outputs.free();
-        self.dead.free();
-        self.tiles.free();
+        self.nodes.free(alloc);
+        self.outputs.free(alloc);
+        self.dead.free(alloc);
+        self.tiles.free(alloc);
     }
 
     /// All nodes in topological insertion order (including dead nodes retained for stable IDs).
@@ -407,11 +407,11 @@ impl ComputeGraph {
                 self.tiles.remove_shift(index);
             }
             (Err(index), Some(tile)) => {
-                if self.tiles.try_reserve(1).is_err() {
+                if self.tiles.try_reserve(1, alloc).is_err() {
                     self.mutation_error = Some(ComputeGraphError::InvalidBound { node: id });
                     return false;
                 }
-                self.tiles.insert_shift(index, (id, tile));
+                self.tiles.insert_shift(index, (id, tile), alloc);
             }
             (Err(_), None) => {}
         }
@@ -428,20 +428,20 @@ impl ComputeGraph {
         let id = ComputeNodeId(usize_to_u32_sat(self.nodes.len()));
         // Reserve MAX as an invalid handle, never alias an earlier node on exhaustion.
         if id.0 == u32::MAX
-            || self.nodes.try_reserve(1).is_err()
-            || self.dead.try_reserve(1).is_err()
+            || self.nodes.try_reserve(1, alloc).is_err()
+            || self.dead.try_reserve(1, alloc).is_err()
         {
             self.mutation_error = Some(ComputeGraphError::InvalidBound { node: id });
             return ComputeNodeId(u32::MAX);
         }
-        self.nodes.push(node);
-        self.dead.push(false);
+        self.nodes.push(node, alloc);
+        self.dead.push(false, alloc);
         id
     }
 
     /// Marks `id` as a graph output.
     pub fn add_output(&mut self, id: ComputeNodeId, alloc: Alloc<'_>) {
-        if self.outputs.len() >= u32_to_usize(u32::MAX) || self.outputs.try_push(id).is_err() {
+        if self.outputs.len() >= u32_to_usize(u32::MAX) || self.outputs.try_push(id, alloc).is_err() {
             self.mutation_error = Some(ComputeGraphError::InvalidBound { node: id });
         }
     }
@@ -461,7 +461,7 @@ impl ComputeGraph {
         policy: NumericPolicy,
         alloc: Alloc<'_>,
     ) -> ComputeNodeId {
-        self.push_node(ComputeNode { op: ComputeOp::Input { slot, shape, ty }, shape, ty, policy })
+        self.push_node(ComputeNode { op: ComputeOp::Input { slot, shape, ty }, shape, ty, policy }, alloc)
     }
 
     /// Adds a unary elementwise map over `input`'s dense shape.
@@ -479,7 +479,8 @@ impl ComputeGraph {
             shape,
             ty,
             policy,
-        })
+        },
+        alloc)
     }
 
     /// Adds a unary scaling node (`input * factor`).
@@ -520,7 +521,8 @@ impl ComputeGraph {
             shape,
             ty: target_ty,
             policy,
-        })
+        },
+        alloc)
     }
 
     /// Adds a binary elementwise map (`Add`, `Sub`, `Mul`) over `lhs` and `rhs`.
@@ -539,7 +541,8 @@ impl ComputeGraph {
             shape,
             ty,
             policy,
-        })
+        },
+        alloc)
     }
 
     /// Adds a dense 2D matrix multiplication (`lhs * rhs` or `lhs * rhs^T`).
@@ -561,7 +564,8 @@ impl ComputeGraph {
             shape: Shape::d2(m, n),
             ty,
             policy,
-        })
+        },
+        alloc)
     }
 
     /// Adds a numerically stable softmax along `axis`.
@@ -581,7 +585,8 @@ impl ComputeGraph {
             shape,
             ty,
             policy,
-        })
+        },
+        alloc)
     }
 
     /// Adds an algebraic monoid reduction along `axis`.
@@ -600,7 +605,8 @@ impl ComputeGraph {
             shape: out_shape,
             ty,
             policy,
-        })
+        },
+        alloc)
     }
 
     /// Adds a bounded worklist expansion node.
@@ -618,7 +624,8 @@ impl ComputeGraph {
             shape,
             ty,
             policy,
-        })
+        },
+        alloc)
     }
 
     /// Adds a power-of-two 2D complex/real FFT or inverse FFT over `[height, width]` or
@@ -638,7 +645,8 @@ impl ComputeGraph {
             shape,
             ty,
             policy,
-        })
+        },
+        alloc)
     }
 
     /// Adds a symmetric 2D structured stencil (`radius in 1..=4`) over `[height, width]`.
@@ -658,7 +666,8 @@ impl ComputeGraph {
             shape,
             ty,
             policy,
-        })
+        },
+        alloc)
     }
 
     /// Replaces a node in place for e-graph rewrites and clears its previous tile annotation.
@@ -1415,7 +1424,7 @@ impl<'a> DropWith<Alloc<'a>> for LoopletProgram {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
+        { let alloc = cx; self.free(alloc) }
     }
 }
 
@@ -1430,7 +1439,7 @@ impl LoopletProgram {
     /// Frees the node buffer in its original allocator.
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.nodes.free();
+        self.nodes.free(alloc);
     }
 
     /// Creates an empty [`LoopletProgram`] (zero allocation until nodes are pushed).
@@ -1492,7 +1501,7 @@ impl LoopletProgram {
         alloc: Alloc<'_>,
     ) -> LoopletId {
         let id = LoopletId(usize_to_u32_sat(self.nodes.len()));
-        if id.0 == u32::MAX || self.nodes.try_push(node).is_err() {
+        if id.0 == u32::MAX || self.nodes.try_push(node, alloc).is_err() {
             return LoopletId(u32::MAX);
         }
         id
@@ -1510,6 +1519,7 @@ impl LoopletProgram {
     ) -> LoopletId {
         self.push(
             LoopletNode { lo, hi, kind: LoopletKind::Lookup { buf_slot, stride, offset } },
+            alloc,
         )
     }
 
@@ -1521,7 +1531,7 @@ impl LoopletProgram {
         value: f32,
         alloc: Alloc<'_>,
     ) -> LoopletId {
-        self.push(LoopletNode { lo, hi, kind: LoopletKind::run_f32(value) })
+        self.push(LoopletNode { lo, hi, kind: LoopletKind::run_f32(value) }, alloc)
     }
 
     /// Adds a [`LoopletKind::Spike`] (`body` over `[lo, hi - 1)` + `tail` at `hi - 1`).
@@ -1534,7 +1544,7 @@ impl LoopletProgram {
         alloc: Alloc<'_>,
     ) -> LoopletId {
         let tail_bits = tail.to_bits();
-        self.push(LoopletNode { lo, hi, kind: LoopletKind::Spike { body, tail_bits } })
+        self.push(LoopletNode { lo, hi, kind: LoopletKind::Spike { body, tail_bits } }, alloc)
     }
 
     /// Adds a runtime conditional [`LoopletKind::Switch`] over `[lo, hi)`.
@@ -1554,6 +1564,7 @@ impl LoopletProgram {
                 hi,
                 kind: LoopletKind::Switch { cond_slot, threshold, then_branch, else_branch },
             },
+            alloc,
         )
     }
 
@@ -1568,6 +1579,7 @@ impl LoopletProgram {
     ) -> LoopletId {
         self.push(
             LoopletNode { lo, hi, kind: LoopletKind::Thunk { expr_op, lhs, rhs: None } },
+            alloc,
         )
     }
 
@@ -1583,6 +1595,7 @@ impl LoopletProgram {
     ) -> LoopletId {
         self.push(
             LoopletNode { lo, hi, kind: LoopletKind::Thunk { expr_op, lhs, rhs: Some(rhs) } },
+            alloc,
         )
     }
 
@@ -1598,6 +1611,7 @@ impl LoopletProgram {
     ) -> LoopletId {
         self.push(
             LoopletNode { lo, hi, kind: LoopletKind::Sequence { split, first, second } },
+            alloc,
         )
     }
 
@@ -1625,6 +1639,7 @@ impl LoopletProgram {
                     stride_hint: stride_hint.max(1),
                 },
             },
+            alloc,
         )
     }
 
@@ -1652,6 +1667,7 @@ impl LoopletProgram {
                     stride_hint: stride_hint.max(1),
                 },
             },
+            alloc,
         )
     }
 
@@ -1725,33 +1741,33 @@ impl LoopletProgram {
 
         let mut work: CompactVec<Work> = CompactVec::new();
         let mut results: CompactVec<LoopletId> = CompactVec::new();
-        work.push(Work::Visit { id: root_id, depth: 0 });
+        work.push(Work::Visit { id: root_id, depth: 0 }, alloc);
 
         while let Some(step) = work.pop() {
             match step {
                 Work::Visit { id, depth } => {
                     if *remaining == 0 {
-                        work.free();
-                        results.free();
+                        work.free(alloc);
+                        results.free(alloc);
                         return root_id;
                     }
                     *remaining -= 1;
                     if depth >= MAX_LOOPLET_DEPTH {
-                        results.push(id);
+                        results.push(id, alloc);
                         continue;
                     }
                     let Some(node) = self.nodes.as_slice().get(id.index()).copied() else {
-                        results.push(id);
+                        results.push(id, alloc);
                         continue;
                     };
                     if node.lo >= node.hi {
                         if !node.kind.is_zero_run() {
                             self.stats.empty_eliminations =
                                 self.stats.empty_eliminations.saturating_add(1);
-                            let z = self.run(node.lo, node.lo, 0.0);
-                            results.push(z);
+                            let z = self.run(node.lo, node.lo, 0.0, alloc);
+                            results.push(z, alloc);
                         } else {
-                            results.push(id);
+                            results.push(id, alloc);
                         }
                         continue;
                     }
@@ -1761,30 +1777,31 @@ impl LoopletProgram {
                         | LoopletKind::Run { .. }
                         | LoopletKind::Stepper { .. }
                         | LoopletKind::Jumper { .. } => {
-                            results.push(id);
+                            results.push(id, alloc);
                         }
                         LoopletKind::Spike { body, tail_bits } => {
                             let tail = f32::from_bits(tail_bits);
                             if node.hi == node.lo.saturating_add(1) {
                                 self.stats.run_folds = self.stats.run_folds.saturating_add(1);
-                                let r = self.run(node.lo, node.hi, tail);
-                                results.push(r);
+                                let r = self.run(node.lo, node.hi, tail, alloc);
+                                results.push(r, alloc);
                             } else {
                                 work.push(
                                     Work::FinishSpike { id, node, orig_body: body, tail_bits },
+                                    alloc,
                                 );
-                                work.push(Work::Visit { id: body, depth: depth + 1 });
+                                work.push(Work::Visit { id: body, depth: depth + 1 }, alloc);
                             }
                         }
                         LoopletKind::Sequence { split, first, second } => {
                             if split <= node.lo {
                                 self.stats.empty_eliminations =
                                     self.stats.empty_eliminations.saturating_add(1);
-                                work.push(Work::Visit { id: second, depth: depth + 1 });
+                                work.push(Work::Visit { id: second, depth: depth + 1 }, alloc);
                             } else if split >= node.hi {
                                 self.stats.empty_eliminations =
                                     self.stats.empty_eliminations.saturating_add(1);
-                                work.push(Work::Visit { id: first, depth: depth + 1 });
+                                work.push(Work::Visit { id: first, depth: depth + 1 }, alloc);
                             } else {
                                 work.push(
                                     Work::FinishSequence {
@@ -1794,9 +1811,10 @@ impl LoopletProgram {
                                         orig_first: first,
                                         orig_second: second,
                                     },
+                                    alloc,
                                 );
-                                work.push(Work::Visit { id: second, depth: depth + 1 });
-                                work.push(Work::Visit { id: first, depth: depth + 1 });
+                                work.push(Work::Visit { id: second, depth: depth + 1 }, alloc);
+                                work.push(Work::Visit { id: first, depth: depth + 1 }, alloc);
                             }
                         }
                         LoopletKind::Switch { cond_slot, threshold, then_branch, else_branch } => {
@@ -1809,9 +1827,10 @@ impl LoopletProgram {
                                     orig_then: then_branch,
                                     orig_else: else_branch,
                                 },
+                                alloc,
                             );
-                            work.push(Work::Visit { id: else_branch, depth: depth + 1 });
-                            work.push(Work::Visit { id: then_branch, depth: depth + 1 });
+                            work.push(Work::Visit { id: else_branch, depth: depth + 1 }, alloc);
+                            work.push(Work::Visit { id: then_branch, depth: depth + 1 }, alloc);
                         }
                         LoopletKind::Thunk { expr_op, lhs, rhs } => {
                             work.push(
@@ -1822,11 +1841,12 @@ impl LoopletProgram {
                                     orig_lhs: lhs,
                                     orig_rhs: rhs,
                                 },
+                                alloc,
                             );
                             if let Some(r) = rhs {
-                                work.push(Work::Visit { id: r, depth: depth + 1 });
+                                work.push(Work::Visit { id: r, depth: depth + 1 }, alloc);
                             }
-                            work.push(Work::Visit { id: lhs, depth: depth + 1 });
+                            work.push(Work::Visit { id: lhs, depth: depth + 1 }, alloc);
                         }
                     }
                 }
@@ -1836,13 +1856,13 @@ impl LoopletProgram {
                     let body = self.node(s_body).and_then(|n| n.kind.run_value());
                     let out = if let Some(c) = body.filter(|v| v.to_bits() == tail_bits) {
                         self.stats.run_folds = self.stats.run_folds.saturating_add(1);
-                        self.run(node.lo, node.hi, c)
+                        self.run(node.lo, node.hi, c, alloc)
                     } else if s_body != orig_body {
                         self.spike(node.lo, node.hi, s_body, tail, alloc)
                     } else {
                         id
                     };
-                    results.push(out);
+                    results.push(out, alloc);
                 }
                 Work::FinishSequence { id, node, split, orig_first, orig_second } => {
                     let ss = results.pop().unwrap_or(orig_second);
@@ -1851,13 +1871,13 @@ impl LoopletProgram {
                         self.node(ss).is_some_and(|n| n.kind == LoopletKind::run_f32(*v))
                     }) {
                         self.stats.run_folds = self.stats.run_folds.saturating_add(1);
-                        self.run(node.lo, node.hi, cf)
+                        self.run(node.lo, node.hi, cf, alloc)
                     } else if sf != orig_first || ss != orig_second {
                         self.sequence(node.lo, node.hi, split, sf, ss, alloc)
                     } else {
                         id
                     };
-                    results.push(out);
+                    results.push(out, alloc);
                 }
                 Work::FinishSwitch { id, node, cond_slot, threshold, orig_then, orig_else } => {
                     let se = results.pop().unwrap_or(orig_else);
@@ -1870,13 +1890,13 @@ impl LoopletProgram {
                         self.node(se).is_some_and(|n| n.kind == LoopletKind::run_f32(*v))
                     }) {
                         self.stats.run_folds = self.stats.run_folds.saturating_add(1);
-                        self.run(node.lo, node.hi, ct)
+                        self.run(node.lo, node.hi, ct, alloc)
                     } else if st != orig_then || se != orig_else {
                         self.switch(node.lo, node.hi, cond_slot, threshold, st, se, alloc)
                     } else {
                         id
                     };
-                    results.push(out);
+                    results.push(out, alloc);
                 }
                 Work::FinishThunk { id, node, expr_op, orig_lhs, orig_rhs } => {
                     let sr = if orig_rhs.is_some() { results.pop() } else { None };
@@ -1897,7 +1917,7 @@ impl LoopletProgram {
                         if value == 0.0 && matches!(expr_op, ElemOp::Mul | ElemOp::Scale(_)) {
                             self.stats.zero_collapses = self.stats.zero_collapses.saturating_add(1);
                         }
-                        self.run(node.lo, node.hi, value)
+                        self.run(node.lo, node.hi, value, alloc)
                     } else if sl != orig_lhs || sr != orig_rhs {
                         self.push(
                             LoopletNode {
@@ -1905,18 +1925,19 @@ impl LoopletProgram {
                                 hi: node.hi,
                                 kind: LoopletKind::Thunk { expr_op, lhs: sl, rhs: sr },
                             },
+                            alloc,
                         )
                     } else {
                         id
                     };
-                    results.push(out);
+                    results.push(out, alloc);
                 }
             }
         }
 
         let final_id = results.pop().unwrap_or(root_id);
-        work.free();
-        results.free();
+        work.free(alloc);
+        results.free(alloc);
         final_id
     }
 
@@ -1935,7 +1956,7 @@ impl LoopletProgram {
         let simplified = self.simplify_bounded(id, &mut remaining, alloc);
         let mut total = 0.0_f32;
         let mut stack = CompactVec::<(LoopletId, usize)>::new();
-        stack.push((simplified, 0));
+        stack.push((simplified, 0), alloc);
         let mut ok = true;
 
         while let Some((cur_id, depth)) = stack.pop() {
@@ -1970,13 +1991,13 @@ impl LoopletProgram {
                                 u32_to_f32(node.hi.saturating_sub(node.lo).saturating_sub(1));
                             total += c * body_len;
                         } else {
-                            stack.push((body, depth + 1));
+                            stack.push((body, depth + 1), alloc);
                         }
                     }
                 }
                 LoopletKind::Sequence { first, second, .. } => {
-                    stack.push((second, depth + 1));
-                    stack.push((first, depth + 1));
+                    stack.push((second, depth + 1), alloc);
+                    stack.push((first, depth + 1), alloc);
                 }
                 LoopletKind::Lookup { .. }
                 | LoopletKind::Switch { .. }
@@ -1989,7 +2010,7 @@ impl LoopletProgram {
             }
         }
 
-        stack.free();
+        stack.free(alloc);
         ok.then_some(total)
     }
 
@@ -2016,7 +2037,7 @@ impl LoopletProgram {
         let mut work: CompactVec<Work> = CompactVec::new();
         let mut results: CompactVec<LoopletId> = CompactVec::new();
         let mut remaining = MAX_LOOPLET_VISITS;
-        work.push(Work::Visit { a: root_a, b: root_b, depth: 0 });
+        work.push(Work::Visit { a: root_a, b: root_b, depth: 0 }, alloc);
 
         while let Some(step) = work.pop() {
             match step {
@@ -2027,8 +2048,8 @@ impl LoopletProgram {
                         self.nodes.as_slice().get(sa.index()).copied(),
                         self.nodes.as_slice().get(sb.index()).copied(),
                     ) else {
-                        work.free();
-                        results.free();
+                        work.free(alloc);
+                        results.free(alloc);
                         return LoopletId(u32::MAX);
                     };
 
@@ -2037,14 +2058,14 @@ impl LoopletProgram {
                     if lo >= hi {
                         self.stats.empty_eliminations =
                             self.stats.empty_eliminations.saturating_add(1);
-                        let z = self.run(lo, lo, 0.0);
-                        results.push(z);
+                        let z = self.run(lo, lo, 0.0, alloc);
+                        results.push(z, alloc);
                         continue;
                     }
 
                     if remaining == 0 {
                         // Preserve the expression without expanding another subtree.
-                        results.push(self.thunk_binary(lo, hi, combine_op, sa, sb, alloc));
+                        results.push(self.thunk_binary(lo, hi, combine_op, sa, sb, alloc), alloc);
                         continue;
                     }
                     remaining -= 1;
@@ -2054,11 +2075,12 @@ impl LoopletProgram {
                             if split > lo && split < hi {
                                 let b_left = self.clamp_interval(sb, lo, split, &mut remaining, alloc);
                                 let b_right = self.clamp_interval(sb, split, hi, &mut remaining, alloc);
-                                work.push(Work::FinishSequence { lo, hi, split });
+                                work.push(Work::FinishSequence { lo, hi, split }, alloc);
                                 work.push(
                                     Work::Visit { a: second, b: b_right, depth: depth + 1 },
+                                    alloc,
                                 );
-                                work.push(Work::Visit { a: first, b: b_left, depth: depth + 1 });
+                                work.push(Work::Visit { a: first, b: b_left, depth: depth + 1 }, alloc);
                                 continue;
                             }
                         }
@@ -2066,11 +2088,12 @@ impl LoopletProgram {
                             if split > lo && split < hi {
                                 let a_left = self.clamp_interval(sa, lo, split, &mut remaining, alloc);
                                 let a_right = self.clamp_interval(sa, split, hi, &mut remaining, alloc);
-                                work.push(Work::FinishSequence { lo, hi, split });
+                                work.push(Work::FinishSequence { lo, hi, split }, alloc);
                                 work.push(
                                     Work::Visit { a: a_right, b: second, depth: depth + 1 },
+                                    alloc,
                                 );
-                                work.push(Work::Visit { a: a_left, b: first, depth: depth + 1 });
+                                work.push(Work::Visit { a: a_left, b: first, depth: depth + 1 }, alloc);
                                 continue;
                             }
                         }
@@ -2081,12 +2104,13 @@ impl LoopletProgram {
                                 let split = hi - 1;
                                 let b_body = self.clamp_interval(sb, lo, split, &mut remaining, alloc);
                                 let b_tail = self.clamp_interval(sb, split, hi, &mut remaining, alloc);
-                                let a_tail = self.run(split, hi, f32::from_bits(tail_bits));
-                                work.push(Work::FinishSequence { lo, hi, split });
+                                let a_tail = self.run(split, hi, f32::from_bits(tail_bits), alloc);
+                                work.push(Work::FinishSequence { lo, hi, split }, alloc);
                                 work.push(
                                     Work::Visit { a: a_tail, b: b_tail, depth: depth + 1 },
+                                    alloc,
                                 );
-                                work.push(Work::Visit { a: body, b: b_body, depth: depth + 1 });
+                                work.push(Work::Visit { a: body, b: b_body, depth: depth + 1 }, alloc);
                                 continue;
                             }
                         }
@@ -2127,27 +2151,27 @@ impl LoopletProgram {
                             (kept_a, demoted_b)
                         };
                         let res = self.thunk_binary(lo, hi, combine_op, lhs_id, rhs_id, alloc);
-                        results.push(res);
+                        results.push(res, alloc);
                         continue;
                     }
 
                     let thunk = self.thunk_binary(lo, hi, combine_op, sa, sb, alloc);
                     let simp = self.simplify_bounded(thunk, &mut remaining, alloc);
-                    results.push(simp);
+                    results.push(simp, alloc);
                 }
                 Work::FinishSequence { lo, hi, split } => {
                     let right = results.pop().unwrap_or(root_b);
                     let left = results.pop().unwrap_or(root_a);
                     let seq = self.sequence(lo, hi, split, left, right, alloc);
                     let simp = self.simplify_bounded(seq, &mut remaining, alloc);
-                    results.push(simp);
+                    results.push(simp, alloc);
                 }
             }
         }
 
         let final_id = results.pop().unwrap_or(root_a);
-        work.free();
-        results.free();
+        work.free(alloc);
+        results.free(alloc);
         final_id
     }
 
@@ -2173,7 +2197,7 @@ impl LoopletProgram {
                 | LoopletKind::Lookup { .. } | LoopletKind::Run { .. }
                 | LoopletKind::Switch { .. } | LoopletKind::Thunk { .. }
                 | LoopletKind::Stepper { .. } | LoopletKind::Jumper { .. } => {
-                    return self.push(LoopletNode { lo, hi, kind: node.kind });
+                    return self.push(LoopletNode { lo, hi, kind: node.kind }, alloc);
                 }
             };
             if next.index() >= id.index() || *remaining == 0 {

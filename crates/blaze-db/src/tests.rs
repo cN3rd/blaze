@@ -117,7 +117,7 @@ fn with_shop_schema<R>(f: impl FnOnce(&Schema<'_>) -> R) -> R {
 
 fn boxed_sim<const BLOCKS: usize, const UNSYNCED: usize>(alloc: Alloc<'_>)
     -> cap::Box<SimBlockVol<BLOCKS, UNSYNCED>> {
-    cap::Box::new(SimBlockVol::<BLOCKS, UNSYNCED>::new())
+    cap::Box::new(SimBlockVol::<BLOCKS, UNSYNCED>::new(), alloc)
 }
 
 // ============================================================================
@@ -166,7 +166,7 @@ fn sort_key_roundtrip_and_total_order() {
         let mut encoded = LinearGuard::new(cap::Vec::new(), |keys: cap::Vec<cap::Vec<u8>>| {
             keys.drop_with_alloc_elems(heap().alloc());
         });
-        encoded.reserve_exact(samples.len());
+        encoded.reserve_exact(samples.len(), alloc);
         for &s in samples {
             let key = must_ok(encode_sort_key(s, alloc), "encode_sort_key");
             let back = must_ok(decode_sort_key(key.as_slice(), TestHeap), "decode_sort_key");
@@ -175,7 +175,7 @@ fn sort_key_roundtrip_and_total_order() {
                 core::cmp::Ordering::Equal,
                 "roundtrip mismatch for {s:?}"
             );
-            encoded.push(key);
+            encoded.push(key, alloc);
         }
 
         // Verify byte-lexicographic order equals SQL total order for every pair!
@@ -241,7 +241,7 @@ fn sort_key_roundtrip_and_total_order() {
 #[test]
 fn btree_cow_insert_split_delete_coalesce_and_scan() {
     { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<256, 128>();
+        let mut sim = boxed_sim::<256, 128>(alloc);
         let mut pager = must_ok(Pager::format(DriverRef(&mut *sim), TestHeap), "format pager");
         must_ok(pager.begin_tx(), "begin");
 
@@ -303,7 +303,7 @@ fn btree_cow_insert_split_delete_coalesce_and_scan() {
 #[test]
 fn internal_splits_and_root_collapse_preserve_the_untouched_leaf_across_reopen() {
     { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<64, 32>();
+        let mut sim = boxed_sim::<64, 32>(alloc);
         let mut pager = must_ok(Pager::format(DriverRef(&mut *sim), TestHeap), "format");
         must_ok(pager.begin_tx(), "begin");
         // One row per leaf and at most three separators per internal node.
@@ -339,7 +339,7 @@ fn internal_splits_and_root_collapse_preserve_the_untouched_leaf_across_reopen()
         let mut pager = must_ok(Pager::open(DriverRef(&mut *sim), false, TestHeap), "open collapsed tree");
         let pages = must_ok(btree::collect_pages(&mut pager, root, alloc), "one leaf");
         assert_eq!(pages.as_slice(), &[survivor.pba]);
-        let row = must_some(must_ok(btree::get(&mut pager, root, &[0; 1024]), "lookup"), "survivor");
+        let row = must_some(must_ok(btree::get(&mut pager, root, &[0; 1024], alloc), "lookup"), "survivor");
         assert_eq!(row.as_slice(), &[0; 2500]);
     }
 }
@@ -347,7 +347,7 @@ fn internal_splits_and_root_collapse_preserve_the_untouched_leaf_across_reopen()
 #[test]
 fn interior_leaf_split_and_failed_path_copy_require_atomic_publication() {
     { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<8, 16>();
+        let mut sim = boxed_sim::<8, 16>(alloc);
         let mut pager = must_ok(Pager::format_with_cache(DriverRef(&mut *sim), 1, TestHeap), "format");
         must_ok(pager.begin_tx(), "begin");
         let left = must_ok(btree::insert(&mut pager, PageRef::EMPTY, b"a", &[1; 1800]), "left");
@@ -371,7 +371,7 @@ fn interior_leaf_split_and_failed_path_copy_require_atomic_publication() {
         assert!(matches!(err, DbError::OutOfSpace { .. }));
         assert_eq!(pager.commit_tx(), Err(err));
         must_ok(pager.rollback_tx(), "discard copied leaf");
-        let row = must_some(must_ok(btree::get(&mut pager, root, b"b"), "get"), "row");
+        let row = must_some(must_ok(btree::get(&mut pager, root, b"b", alloc), "get"), "row");
         assert_eq!(row.as_slice(), &[2; 3000]);
     }
 }
@@ -404,7 +404,7 @@ fn packed_rows_reject_truncation_excess_counts_and_length_overflow() {
 #[test]
 fn checksummed_tree_rejects_self_edges_and_unbounded_cells() {
     { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<16, 16>();
+        let mut sim = boxed_sim::<16, 16>(alloc);
         let mut pager = must_ok(Pager::format(DriverRef(&mut *sim), TestHeap), "format");
         for (kind, count) in [(2, 1), (1, u16::MAX), (1, 1)] {
             must_ok(pager.begin_tx(), "begin");
@@ -426,7 +426,7 @@ fn checksummed_tree_rejects_self_edges_and_unbounded_cells() {
             if kind == 2 {
                 assert_eq!(err, DbError::CorruptPage { page: pba, reason: "invalid internal child" });
             }
-            assert_eq!(btree::get(&mut pager, root, b"k").err(), Some(err));
+            assert_eq!(btree::get(&mut pager, root, b"k", alloc).err(), Some(err));
             assert_eq!(btree::insert(&mut pager, root, b"k", b"v").err(), Some(err));
             assert_eq!(pager.commit_tx(), Err(err));
             must_ok(pager.rollback_tx(), "discard");
@@ -437,7 +437,7 @@ fn checksummed_tree_rejects_self_edges_and_unbounded_cells() {
 #[test]
 fn valid_local_separators_cannot_extend_a_lookup_beyond_the_height_limit() {
     { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<80, 8>();
+        let mut sim = boxed_sim::<80, 8>(alloc);
         let mut pager = must_ok(Pager::format(DriverRef(&mut *sim), TestHeap), "format");
         must_ok(pager.begin_tx(), "begin");
         let mut root = must_ok(btree::insert(&mut pager, PageRef::EMPTY, &[0], b"x"), "leaf").root_pba;
@@ -454,7 +454,7 @@ fn valid_local_separators_cannot_extend_a_lookup_beyond_the_height_limit() {
             must_ok(pager.write_page(root, image), "stage");
         }
         assert!(matches!(
-            btree::get(&mut pager, root, &[0]),
+            btree::get(&mut pager, root, &[0], alloc),
             Err(DbError::CorruptPage { reason: "excessive B+Tree depth", .. })
         ));
         must_ok(pager.rollback_tx(), "discard");
@@ -468,7 +468,7 @@ fn valid_local_separators_cannot_extend_a_lookup_beyond_the_height_limit() {
 #[test]
 fn full_sql_crud_joins_aggregates_returning_and_reopen() {
     with_shop_schema(|schema| { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<128, 64>();
+        let mut sim = boxed_sim::<128, 64>(alloc);
 
         {
             let mut db = must_ok(Database::create(DriverRef(&mut *sim), TestHeap), "create db");
@@ -684,7 +684,7 @@ fn full_sql_crud_joins_aggregates_returning_and_reopen() {
 #[test]
 fn secondary_index_seek_causal_assertion() {
     with_shop_schema(|schema| { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<256, 64>();
+        let mut sim = boxed_sim::<256, 64>(alloc);
 
         let mut db = must_ok(Database::create(DriverRef(&mut *sim), TestHeap), "create db");
         must_ok(db.create_schema(schema), "create_schema");
@@ -786,7 +786,7 @@ fn secondary_index_seek_causal_assertion() {
 #[test]
 fn rollback_and_time_travel_sql_snapshots() {
     with_shop_schema(|schema| { let alloc = heap().alloc();
-        let mut backing = boxed_sim::<256, 64>();
+        let mut backing = boxed_sim::<256, 64>(alloc);
         // TimeTravelError implements Debug only in bstd's own tests.
         let error_kind = |err: bstd::storage::TimeTravelError| core::mem::discriminant(&err);
         let mut vol = must_ok(
@@ -930,7 +930,7 @@ impl RefUsers {
         if self.rows.iter().any(|r| r.id == row.id) {
             return false;
         }
-        self.rows.push(row);
+        self.rows.push(row, alloc);
         true
     }
 
@@ -960,7 +960,7 @@ impl RefUsers {
         let mut out = cap::Vec::new();
         for r in self.rows.as_slice() {
             if r.score >= lo && r.score <= hi {
-                out.push((r.id, r.name, r.dept, r.score));
+                out.push((r.id, r.name, r.dept, r.score), alloc);
             }
         }
         out.as_mut_slice().sort_unstable_by(|a, b| a.3.cmp(&b.3).then_with(|| a.0.cmp(&b.0)));
@@ -1006,7 +1006,7 @@ fn differential_oracle_randomized_sql_workload() {
 
     check(Config::cases(32), |tape: &Tape| -> Result<(), Broken<OracleBroken>> {
         with_shop_schema(|schema| { let alloc = heap().alloc();
-            let mut sim = boxed_sim::<128, 64>();
+            let mut sim = boxed_sim::<128, 64>(alloc);
             let mut ref_db = RefUsers::new();
 
             {
@@ -1044,7 +1044,7 @@ fn differential_oracle_randomized_sql_workload() {
                                     ParamBind::scalar("active", ValueRef::Boolean(active)),
                                 ],
                             );
-                            let ref_ok = ref_db.insert(RefUser { id, name, dept, score, active });
+                            let ref_ok = ref_db.insert(RefUser { id, name, dept, score, active }, alloc);
                             match (db_res, ref_ok) {
                                 (Ok(r), true) if r.changed_rows == 1 => {}
                                 (Err(DbError::DuplicatePrimaryKey), false) => {}
@@ -1213,7 +1213,7 @@ fn read_all_scores<D: BlockDriver>(
 ) -> Result<cap::Vec<(i64, i64)>, DbError> {
     let res = db.query_sql(schema, "select id, score from users order by id asc", &[])?;
     let mut out = cap::Vec::new();
-    out.try_reserve_exact(res.rows().len())?;
+    out.try_reserve_exact(res.rows().len(), alloc)?;
     for row in res.rows() {
         let Some(Value::Int(id)) = row.get(0) else {
             return Err(DbError::CorruptRecord { reason: "expected int id" });
@@ -1221,7 +1221,7 @@ fn read_all_scores<D: BlockDriver>(
         let Some(Value::Int(score)) = row.get(1) else {
             return Err(DbError::CorruptRecord { reason: "expected int score" });
         };
-        out.try_push((*id, *score))?;
+        out.try_push((*id, *score), alloc)?;
     }
     Ok(out)
 }
@@ -1392,7 +1392,7 @@ fn same_lba_replay_of_catalog_chain_bitmap_table_and_secondary_index_roots() {
             // Two superblocks and two sets of five pages. A long index name
             // puts the index root in the second catalog page. Each UPDATE
             // rewrites all five pages, forcing reuse after two commits.
-            let mut sim = boxed_sim::<12, 16>();
+            let mut sim = boxed_sim::<12, 16>(alloc);
             let mut db = seeded_db(DriverRef(&mut *sim), schema);
             let name = [b'i'; 4020];
             let name = must_ok(core::str::from_utf8(&name), "index name");
@@ -1430,7 +1430,7 @@ fn same_lba_replay_of_catalog_chain_bitmap_table_and_secondary_index_roots() {
 #[test]
 fn same_lba_child_replay_rejected_on_lookup_scan_and_path_copy() {
     { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<12, 16>();
+        let mut sim = boxed_sim::<12, 16>(alloc);
         let mut pager = must_ok(Pager::format(DriverRef(&mut *sim), TestHeap), "format");
         must_ok(pager.begin_tx(), "begin");
         let leaf = must_ok(btree::insert(&mut pager, PageRef::EMPTY, b"a", &[0; 2500]), "left");
@@ -1457,9 +1457,9 @@ fn same_lba_child_replay_rejected_on_lookup_scan_and_path_copy() {
 
         let expected = replay_page(&mut *sim, old, &saved, live);
         let mut pager = must_ok(Pager::open(DriverRef(&mut *sim), false, TestHeap), "reopen");
-        let row = must_some(must_ok(btree::get(&mut pager, root, b"b"), "get"), "row");
+        let row = must_some(must_ok(btree::get(&mut pager, root, b"b", alloc), "get"), "row");
         assert_eq!(row.as_slice(), &[1; 2500]);
-        assert!(matches!(btree::get(&mut pager, root, b"a"), Err(err) if err == expected));
+        assert!(matches!(btree::get(&mut pager, root, b"a", alloc), Err(err) if err == expected));
         assert_eq!(btree::scan_all(&mut pager, root).err(), Some(expected));
         assert_eq!(btree::count(&mut pager, root).err(), Some(expected));
         must_ok(pager.begin_tx(), "begin path copy");
@@ -1475,7 +1475,7 @@ fn same_lba_child_replay_rejected_on_lookup_scan_and_path_copy() {
 #[test]
 fn dirty_leaf_swap_removal_reuse_and_rollback_preserve_page_identity() {
     { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<8, 16>();
+        let mut sim = boxed_sim::<8, 16>(alloc);
         let mut pager = must_ok(Pager::format(DriverRef(&mut *sim), TestHeap), "format");
         must_ok(pager.begin_tx(), "begin");
         let first = must_ok(btree::insert(&mut pager, PageRef::EMPTY, b"k", b"first"), "insert").root_pba;
@@ -1486,20 +1486,20 @@ fn dirty_leaf_swap_removal_reuse_and_rollback_preserve_page_identity() {
         let deleted = must_ok(btree::delete(&mut pager, middle, b"k"), "delete singleton");
         assert!(deleted.deleted);
         assert_eq!(deleted.root_pba, PageRef::EMPTY);
-        let row = must_some(must_ok(btree::get(&mut pager, tail, b"k"), "get"), "row");
+        let row = must_some(must_ok(btree::get(&mut pager, tail, b"k", alloc), "get"), "row");
         assert_eq!(row.as_slice(), b"tail");
         let reused = must_ok(btree::insert(&mut pager, PageRef::EMPTY, b"k", b"new"), "insert").root_pba;
         assert_eq!((reused.pba, reused.txg), (middle.pba, middle.txg));
         assert_ne!(reused.tag, middle.tag);
         assert!(matches!(
-            btree::get(&mut pager, middle, b"k"),
+            btree::get(&mut pager, middle, b"k", alloc),
             Err(DbError::CorruptPage { page, reason: "parent BLAKE3 tag mismatch" }) if page == middle.pba
         ));
-        let row = must_some(must_ok(btree::get(&mut pager, first, b"k"), "get"), "row");
+        let row = must_some(must_ok(btree::get(&mut pager, first, b"k", alloc), "get"), "row");
         assert_eq!(row.as_slice(), b"first");
-        let row = must_some(must_ok(btree::get(&mut pager, tail, b"k"), "get"), "row");
+        let row = must_some(must_ok(btree::get(&mut pager, tail, b"k", alloc), "get"), "row");
         assert_eq!(row.as_slice(), b"tail");
-        let row = must_some(must_ok(btree::get(&mut pager, reused, b"k"), "get"), "row");
+        let row = must_some(must_ok(btree::get(&mut pager, reused, b"k", alloc), "get"), "row");
         assert_eq!(row.as_slice(), b"new");
         must_ok(pager.rollback_tx(), "discard all dirty slots");
 
@@ -1520,7 +1520,7 @@ fn dirty_leaf_swap_removal_reuse_and_rollback_preserve_page_identity() {
         must_ok(pager.commit_tx(), "publish");
         drop(pager);
         let mut pager = must_ok(Pager::open(DriverRef(&mut *sim), false, TestHeap), "reopen");
-        let row = must_some(must_ok(btree::get(&mut pager, live, b"k"), "get"), "row");
+        let row = must_some(must_ok(btree::get(&mut pager, live, b"k", alloc), "get"), "row");
         assert_eq!(row.as_slice(), b"live");
 
         // The committed image is cached and pinned for rollback, but the active
@@ -1528,13 +1528,13 @@ fn dirty_leaf_swap_removal_reuse_and_rollback_preserve_page_identity() {
         must_ok(pager.begin_tx(), "begin replacement");
         let replacement = must_ok(btree::insert(&mut pager, live, b"k", b"replacement"), "insert").root_pba;
         assert!(matches!(
-            btree::get(&mut pager, live, b"k"),
+            btree::get(&mut pager, live, b"k", alloc),
             Err(DbError::CorruptPage { page, reason: "retired page" }) if page == live.pba
         ));
-        let row = must_some(must_ok(btree::get(&mut pager, replacement, b"k"), "get"), "row");
+        let row = must_some(must_ok(btree::get(&mut pager, replacement, b"k", alloc), "get"), "row");
         assert_eq!(row.as_slice(), b"replacement");
         must_ok(pager.rollback_tx(), "restore original root");
-        let row = must_some(must_ok(btree::get(&mut pager, live, b"k"), "get"), "row");
+        let row = must_some(must_ok(btree::get(&mut pager, live, b"k", alloc), "get"), "row");
         assert_eq!(row.as_slice(), b"live");
     }
 }
@@ -1542,7 +1542,7 @@ fn dirty_leaf_swap_removal_reuse_and_rollback_preserve_page_identity() {
 #[test]
 fn synced_but_unpublished_page_cannot_replace_same_generation_retry() {
     { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<12, 16>();
+        let mut sim = boxed_sim::<12, 16>(alloc);
         let mut pager = must_ok(Pager::format(DriverRef(&mut *sim), TestHeap), "format");
         must_ok(pager.begin_tx(), "begin");
         let abandoned = must_ok(btree::insert(&mut pager, PageRef::EMPTY, b"a", b"old"), "insert").root_pba;
@@ -1563,7 +1563,7 @@ fn synced_but_unpublished_page_cannot_replace_same_generation_retry() {
         must_ok(sim.sync_platter().map_err(DbError::from), "persist");
         let mut pager = must_ok(Pager::open(DriverRef(&mut *sim), false, TestHeap), "reopen");
         assert!(matches!(
-            btree::get(&mut pager, live, b"a"),
+            btree::get(&mut pager, live, b"a", alloc),
             Err(DbError::CorruptPage { page, reason: "parent BLAKE3 tag mismatch" }) if page == live.pba
         ));
     }
@@ -1572,7 +1572,7 @@ fn synced_but_unpublished_page_cannot_replace_same_generation_retry() {
 #[test]
 fn primary_conflict_probes_refuse_malformed_rows() {
     with_shop_schema(|schema| { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<64, 32>();
+        let mut sim = boxed_sim::<64, 32>(alloc);
         let mut db = seeded_db(DriverRef(&mut *sim), schema);
         for sql in [
             INSERT_SECOND,
@@ -1597,7 +1597,7 @@ fn primary_conflict_probes_refuse_malformed_rows() {
 #[test]
 fn unique_scan_refuses_repeated_non_null_prefixes() {
     with_shop_schema(|schema| { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<64, 32>();
+        let mut sim = boxed_sim::<64, 32>(alloc);
         let mut db = seeded_db(DriverRef(&mut *sim), schema);
         must_ok(db.query_sql(schema, INSERT_SECOND, &[]), "insert");
         must_ok(db.query_sql(schema, "update users set score = 10 where id = 2", &[]), "update");
@@ -1618,7 +1618,7 @@ fn unique_scan_refuses_repeated_non_null_prefixes() {
 #[test]
 fn authenticated_index_cells_must_be_empty_and_reference_real_rows() {
     with_shop_schema(|schema| { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<64, 32>();
+        let mut sim = boxed_sim::<64, 32>(alloc);
         let mut db = seeded_db(DriverRef(&mut *sim), schema);
         must_ok(db.create_index("unique_score", "users", "score", true), "index");
         must_ok(db.begin_raw(), "begin");
@@ -1661,7 +1661,7 @@ fn authenticated_index_cells_must_be_empty_and_reference_real_rows() {
 #[test]
 fn failed_raw_backfill_cannot_commit_unreachable_pages() {
     with_shop_schema(|schema| { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<64, 32>();
+        let mut sim = boxed_sim::<64, 32>(alloc);
         let mut db = seeded_db(DriverRef(&mut *sim), schema);
         must_ok(db.query_sql(schema, INSERT_SECOND, &[]), "insert");
         must_ok(db.query_sql(schema, "update users set score = 10 where id = 2", &[]), "duplicate");
@@ -1685,7 +1685,7 @@ fn failed_raw_backfill_cannot_commit_unreachable_pages() {
 #[test]
 fn backfill_refuses_to_replace_a_live_index_root() {
     with_shop_schema(|schema| { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<64, 32>();
+        let mut sim = boxed_sim::<64, 32>(alloc);
         let mut db = seeded_db(DriverRef(&mut *sim), schema);
         must_ok(db.create_index("scores", "users", "score", false), "index");
         let root = db.catalog().indexes[0].root_pba;
@@ -1702,7 +1702,7 @@ fn backfill_refuses_to_replace_a_live_index_root() {
 #[test]
 fn failed_mutations_cannot_publish_partial_rows_or_indexes() {
     with_shop_schema(|schema| { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<64, 32>();
+        let mut sim = boxed_sim::<64, 32>(alloc);
         let mut db = seeded_db(DriverRef(&mut *sim), schema);
         let txg = db.txg();
         let mut tx = must_ok(db.begin(), "begin");
@@ -1747,7 +1747,7 @@ fn failed_mutations_cannot_publish_partial_rows_or_indexes() {
 #[test]
 fn reopen_rejects_a_checksummed_superblock_with_the_wrong_schema() {
     with_shop_schema(|schema| { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<32, 16>();
+        let mut sim = boxed_sim::<32, 16>(alloc);
         let db = seeded_db(DriverRef(&mut *sim), schema);
         let mut sb = db.pager.committed_superblock();
         drop(db);
@@ -1764,7 +1764,7 @@ fn reopen_rejects_a_checksummed_superblock_with_the_wrong_schema() {
 #[test]
 fn open_or_create_preserves_data_after_zeroed_superblocks() {
     { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<32, 16>();
+        let mut sim = boxed_sim::<32, 16>(alloc);
         let mut block = Block4K::ZERO;
         block.as_bytes_mut()[0] = 1;
         must_ok(sim.write_unsynced(Lba(2), &block).map_err(DbError::from), "data");
@@ -1780,7 +1780,7 @@ fn open_or_create_preserves_data_after_zeroed_superblocks() {
 fn trim_failure_keeps_published_pages_and_catalog_through_next_commit_and_crash() {
     with_shop_schema(|schema| { let alloc = heap().alloc();
         for explicit in [false, true] {
-            let mut sim = boxed_sim::<32, 16>();
+            let mut sim = boxed_sim::<32, 16>(alloc);
             let mut db = seeded_db(DriverRef(&mut *sim), schema);
             let txg = db.txg() + 1;
             let stats = db.pager_stats();
@@ -1865,7 +1865,7 @@ fn trim_failure_keeps_published_pages_and_catalog_through_next_commit_and_crash(
 #[test]
 fn snapshot_allocation_failure_leaves_idle_and_rollback_never_allocates() {
     { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<32, 16>();
+        let mut sim = boxed_sim::<32, 16>(alloc);
         let fail = blaze_own::testing::FailAt::never(TestHeap);
         let mut db = must_ok(Database::create(DriverRef(&mut *sim), &fail), "format");
         must_ok(db.create_table(&users_table()), "seed");
@@ -1889,7 +1889,7 @@ fn snapshot_allocation_failure_leaves_idle_and_rollback_never_allocates() {
 #[test]
 fn torn_alternate_slot_after_data_sync_recovers_previous_catalog_and_rows() {
     with_shop_schema(|schema| { let alloc = heap().alloc();
-        let mut sim = boxed_sim::<32, 16>();
+        let mut sim = boxed_sim::<32, 16>(alloc);
         let mut db = seeded_db(DriverRef(&mut *sim), schema);
         let generation = db.txg();
         let root = db.pager.catalog_root_pba();
@@ -1926,7 +1926,7 @@ fn torn_alternate_slot_after_data_sync_recovers_previous_catalog_and_rows() {
 fn mutable_driver_access_requires_reopen_at_every_publication_phase() {
     with_shop_schema(|schema| { let alloc = heap().alloc();
         for steps in 0..=4 {
-            let mut sim = boxed_sim::<32, 16>();
+            let mut sim = boxed_sim::<32, 16>(alloc);
             let mut db = seeded_db(DriverRef(&mut *sim), schema);
             must_ok(db.begin_raw(), "begin");
             must_ok(db.query_sql_in_raw_tx(schema, INSERT_SECOND, &[]), "stage");
@@ -1952,7 +1952,7 @@ fn ambiguous_superblock_failure_requires_reopen() {
             (Fault::Sync(2), 0, false),
             (Fault::Sync(2), 2, true),
         ] {
-            let mut sim = boxed_sim::<32, 16>();
+            let mut sim = boxed_sim::<32, 16>(alloc);
             let mut db = seeded_db(DriverRef(&mut *sim), schema);
             let txg = db.txg();
             db.driver_mut().fault = fault;
@@ -1990,7 +1990,7 @@ fn ambiguous_superblock_failure_requires_reopen() {
 
         // Reopen without an intervening crash after a failed superblock sync must flush the
         // selected generation durably so a subsequent power loss cannot lose it.
-        let mut sim = boxed_sim::<32, 16>();
+        let mut sim = boxed_sim::<32, 16>(alloc);
         let mut db = seeded_db(DriverRef(&mut *sim), schema);
         let txg = db.txg();
         db.driver_mut().fault = Fault::Sync(2);
@@ -2019,7 +2019,7 @@ fn ambiguous_superblock_failure_requires_reopen() {
 fn data_write_and_barrier_failures_leave_transaction_rollback_safe() {
     with_shop_schema(|schema| { let alloc = heap().alloc();
         for fault in [Fault::DataWrite, Fault::Sync(1)] {
-            let mut sim = boxed_sim::<32, 16>();
+            let mut sim = boxed_sim::<32, 16>(alloc);
             let mut db = seeded_db(DriverRef(&mut *sim), schema);
             let txg = db.txg();
             db.driver_mut().fault = fault;
@@ -2047,7 +2047,7 @@ fn data_write_and_barrier_failures_leave_transaction_rollback_safe() {
 fn crash_and_torn_write_recovery_dst_with_planted_control() {
     controls::<CrashBroken, PagerPlant>(Config::cases(48), |tape: &Tape, plant: PagerPlant| {
         with_shop_schema(|schema| { let alloc = heap().alloc();
-            let mut sim = boxed_sim::<96, 64>();
+            let mut sim = boxed_sim::<96, 64>(alloc);
             let mut oracle_rows = cap::Vec::<(i64, i64)>::new();
             let mut next_oracle = cap::Vec::<(i64, i64)>::new();
 
@@ -2068,7 +2068,7 @@ fn crash_and_torn_write_recovery_dst_with_planted_control() {
                 let crash_seed = tape.below(u64::MAX, "crash_seed");
 
                 next_oracle.clear();
-                next_oracle.extend_from_slice(oracle_rows.as_slice());
+                next_oracle.extend_from_slice(oracle_rows.as_slice(), alloc);
                 let exists = next_oracle.iter().any(|(k, _)| *k == id);
                 if exists {
                     for (k, s) in next_oracle.as_mut_slice() {
@@ -2077,7 +2077,7 @@ fn crash_and_torn_write_recovery_dst_with_planted_control() {
                         }
                     }
                 } else {
-                    next_oracle.push((id, score));
+                    next_oracle.push((id, score), alloc);
                     next_oracle.as_mut_slice().sort_unstable_by_key(|(k, _)| *k);
                 }
 

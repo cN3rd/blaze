@@ -89,9 +89,9 @@ pub(crate) fn populate_refs<'a>(w: &mut World<'a>, alloc: Alloc<'a>) -> Result<E
 {
     let refs_root = w.spawn_named("refs", alloc)?;
     for &entry in ALL_REFS {
-        let e = w.spawn()?;
-        w.set_parent(e, refs_root)?;
-        w.set(e, entry)?;
+        let e = w.spawn(alloc)?;
+        w.set_parent(e, refs_root, alloc)?;
+        w.set(e, entry, alloc)?;
     }
     Ok(refs_root)
 }
@@ -106,23 +106,23 @@ fn add_chapter<'a>(
     alloc: Alloc<'a>,
 ) -> Result<(), SiteGenError>
 {
-    let e = w.spawn()?;
-    w.set_parent(e, film_root)?;
-    w.set(e, ch)?;
+    let e = w.spawn(alloc)?;
+    w.set_parent(e, film_root, alloc)?;
+    w.set(e, ch, alloc)?;
     for &(key, text) in texts {
-        let t = w.spawn()?;
-        w.set_parent(t, e)?;
-        w.set(t, FilmText { key, text })?;
+        let t = w.spawn(alloc)?;
+        w.set_parent(t, e, alloc)?;
+        w.set(t, FilmText { key, text }, alloc)?;
     }
     for &(key, value) in nums {
-        let n = w.spawn()?;
-        w.set_parent(n, e)?;
-        w.set(n, FilmNum { key, value })?;
+        let n = w.spawn(alloc)?;
+        w.set_parent(n, e, alloc)?;
+        w.set(n, FilmNum { key, value }, alloc)?;
     }
     for &b in beats {
-        let be = w.spawn()?;
-        w.set_parent(be, e)?;
-        w.set(be, b)?;
+        let be = w.spawn(alloc)?;
+        w.set_parent(be, e, alloc)?;
+        w.set(be, b, alloc)?;
     }
     Ok(())
 }

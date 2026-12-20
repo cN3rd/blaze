@@ -89,7 +89,7 @@ pub(super) fn check_at(
     };
     if !view.safety_allowed(i, RULE.rule) {
         // Syntax alone cannot prove a request operand or the enclosing effect.
-        cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan: Plan::None })?;
+        cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan: Plan::None }, alloc)?;
     }
     Ok(())
 }

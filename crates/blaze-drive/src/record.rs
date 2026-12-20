@@ -147,7 +147,7 @@ impl Drop for Encoded<'_> {
 
 impl<'a> Encoded<'a> {
     fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
-        let (bytes, error) = match Vec::try_with_capacity(capacity) {
+        let (bytes, error) = match Vec::try_with_capacity(capacity, alloc) {
             Ok(bytes) => (bytes, None),
             Err(cause) => (Vec::new(), Some(EncodeError::Alloc(cause))),
         };
@@ -156,7 +156,7 @@ impl<'a> Encoded<'a> {
 
     fn append(&mut self, chunk: &[u8]) {
         if self.error.is_none() {
-            let result = { let alloc = self.alloc; self.bytes.try_extend_from_slice(chunk) };
+            let result = { let alloc = self.alloc; self.bytes.try_extend_from_slice(chunk, alloc) };
             if let Err(cause) = result {
                 self.error = Some(EncodeError::Alloc(cause));
             }
@@ -258,7 +258,7 @@ pub fn write_plain_head<'a>(name: Name, source: ContentId, out: ContentId, reads
 fn write_whole<'a>(whole: &Whole<'_>, payload_len: usize, alloc: Alloc<'a>) -> Encoded<'a> {
     // Reject unrepresentable lists before reserving storage or walking their entries.
     let refused = |len| {
-        let mut encoded = Encoded::with_capacity(0);
+        let mut encoded = Encoded::with_capacity(0, alloc);
         encoded.error = Some(EncodeError::Count(len));
         encoded
     };
@@ -285,7 +285,7 @@ fn write_whole<'a>(whole: &Whole<'_>, payload_len: usize, alloc: Alloc<'a>) -> E
     }
     let aligned_head = head_len.saturating_add(PAYLOAD_ALIGN - 1) & !(PAYLOAD_ALIGN - 1);
     let cap = aligned_head.saturating_add(whole.payload.len());
-    let mut encoded = Encoded::with_capacity(cap);
+    let mut encoded = Encoded::with_capacity(cap, alloc);
     if encoded.error.is_some() {
         return encoded;
     }
@@ -357,7 +357,7 @@ fn write_shape<'a>(name: Name, reads: &[(Name, ContentId)], cells: &[CellRead], 
     let cap = 46usize
         .saturating_add(reads.len().saturating_mul(NAME_BYTES))
         .saturating_add(cells.len().saturating_mul(SHAPE_CELL_BYTES));
-    let mut encoded = Encoded::with_capacity(cap);
+    let mut encoded = Encoded::with_capacity(cap, alloc);
     let mut w = Writer::new(MAGIC, |chunk| encoded.append(chunk));
     w.u8(SHAPE);
     w.name(name);
@@ -745,14 +745,14 @@ mod head_tests {
         let a = (name, ContentId([1; 32]));
         let b = (Name::unit_graph(), ContentId([2; 32]));
         for reads in [[a, a], [b, a]] {
-            let bytes = { write_shape(name, &reads, &[]) };
+            let bytes = { write_shape(name, &reads, &[], alloc) };
             assert!(matches!(open(bytes.try_as_slice()?), Err(err) if err.why == WireWhy::Unsorted));
         }
         let first = CellRead { name, cell: Cell([1; CELL_BYTES]), saw: a.1 };
         let second = CellRead { cell: Cell([2; CELL_BYTES]), ..first };
         let conflict = CellRead { saw: b.1, ..first };
         for cells in [[first, first], [first, conflict], [second, first], [first, second]] {
-            let shape = { write_shape(name, &[a, b], &cells) };
+            let shape = { write_shape(name, &[a, b], &cells, alloc) };
             let whole = Whole {
                 name, source: a.1, out: b.1, reads: &[b, a], cells: &cells, parts: &[],
                 paths: &[], findings: &[], payload: &[], split: None,
@@ -835,7 +835,7 @@ mod head_tests {
         let reads = [(name, ContentId([3; 32]))];
         let cell = Cell([5; CELL_BYTES]);
         let cells = [CellRead::new(name, cell, crate::cells::Seen::Absent)];
-        let bytes = { write_shape(name, &reads, &cells) };
+        let bytes = { write_shape(name, &reads, &cells, alloc) };
         let Stored::Shape(shape) = crate::ok(open(bytes.try_as_slice()?)) else { panic!("expected shape") };
         assert_eq!(shape.name, name);
         assert!(shape.names().eq([name]));

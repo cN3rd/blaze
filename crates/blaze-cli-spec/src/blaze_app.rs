@@ -3083,12 +3083,12 @@ pub fn to_cli_spec_in<'a>(subcommand: Option<&str>, alloc: Alloc<'a>) -> CliSpec
     let mut cli = CliSpec::empty_in(BLAZE_APP.name, SpecSource::Manual, alloc);
     {
         let active = if let Some(sub) = subcommand {
-            cli.command.push(' ');
+            cli.command.push(' ', alloc);
             if let Some(entry) = find_subcommand(sub) {
-                cli.command.push_str(entry.name);
+                cli.command.push_str(entry.name, alloc);
                 entry.spec
             } else {
-                cli.command.push_str(sub);
+                cli.command.push_str(sub, alloc);
                 return cli;
             }
         } else {
@@ -3098,9 +3098,10 @@ pub fn to_cli_spec_in<'a>(subcommand: Option<&str>, alloc: Alloc<'a>) -> CliSpec
         for sub in active.subcommands {
             if !sub.hidden {
                 cli.subcommands.push(CompletionSubcommand {
-                    name: String::from_str(sub.name),
-                    description: String::from_str(sub.about),
-                });
+                    name: String::from_str(sub.name, alloc),
+                    description: String::from_str(sub.about, alloc),
+                },
+                alloc);
             }
         }
     }
@@ -3113,49 +3114,51 @@ fn collect_flags(spec: &CommandSpec<'_>, flags: &mut Vec<CompletionFlag>, alloc:
             continue;
         }
         let mut long = String::new();
-        long.push_str("--");
-        long.push_str(f.long);
+        long.push_str("--", alloc);
+        long.push_str(f.long, alloc);
         let short = f.short.map(|ch| {
             let mut s = String::new();
-            s.push('-');
-            s.push(ch);
+            s.push('-', alloc);
+            s.push(ch, alloc);
             s
         });
         flags.push(CompletionFlag {
             long: Some(long),
             short,
             value_hint: None,
-            description: String::from_str(f.help),
-        });
+            description: String::from_str(f.help, alloc),
+        },
+        alloc);
     }
     for o in spec.opts {
         if o.hidden {
             continue;
         }
         let mut long = String::new();
-        long.push_str("--");
-        long.push_str(o.long);
+        long.push_str("--", alloc);
+        long.push_str(o.long, alloc);
         let short = o.short.map(|ch| {
             let mut s = String::new();
-            s.push('-');
-            s.push(ch);
+            s.push('-', alloc);
+            s.push(ch, alloc);
             s
         });
         let value_hint = if o.value_name.is_empty() {
             None
         } else {
             let mut h = String::new();
-            h.push('<');
-            h.push_str(o.value_name);
-            h.push('>');
+            h.push('<', alloc);
+            h.push_str(o.value_name, alloc);
+            h.push('>', alloc);
             Some(h)
         };
         flags.push(CompletionFlag {
             long: Some(long),
             short,
             value_hint,
-            description: String::from_str(o.help),
-        });
+            description: String::from_str(o.help, alloc),
+        },
+        alloc);
     }
 }
 

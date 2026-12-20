@@ -50,8 +50,8 @@ pub struct Profile<'a> {
 impl Drop for Profile<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
-            self.rows.clear_and_free();
-            self.edges.clear_and_free();
+            self.rows.clear_and_free(alloc);
+            self.edges.clear_and_free(alloc);
         }
     }
 }
@@ -73,7 +73,7 @@ pub struct Startup<'a> {
 impl Drop for Startup<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
-            self.order.clear_and_free();
+            self.order.clear_and_free(alloc);
         }
     }
 }

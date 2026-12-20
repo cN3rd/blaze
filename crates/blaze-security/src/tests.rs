@@ -148,26 +148,29 @@ fn pkg_caps_pure_json_direct_net_violation_caught() {
                 v.drop_with_alloc_elems(cap);
             });
             policies.push(PackageCapPolicy {
-                package_name: String::from_str("json_lite"),
+                package_name: String::from_str("json_lite", alloc),
                 allowed: CapMask::PURE,
                 allow_transitive_escalation: false,
-            });
+            },
+            alloc);
 
             let evil_hash = h(b"json_lite::phone_home");
             let mut uses = Vec::<CapUseSite>::new();
             uses.push(CapUseSite {
-                fn_path: String::from_str("json_lite::phone_home"),
+                fn_path: String::from_str("json_lite::phone_home", alloc),
                 cap: CapKind::Net,
                 def_hash: evil_hash,
-            });
+            },
+            alloc);
             let mut observed = LinearGuard::new(Vec::<ObservedPackageCaps>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
             observed.push(ObservedPackageCaps {
-                package_name: String::from_str("json_lite"),
+                package_name: String::from_str("json_lite", alloc),
                 direct_uses: uses,
                 dep_names: Vec::new(),
-            });
+            },
+            alloc);
 
             let res = verify_capability_sandbox(policies.as_slice(), observed.as_slice(), alloc);
             let violations = match res {
@@ -194,51 +197,58 @@ fn pkg_caps_transitive_fs_escalation_caught_across_multiple_hops() {
                 v.drop_with_alloc_elems(cap);
             });
             policies.push(PackageCapPolicy {
-                package_name: String::from_str("json_lite"),
+                package_name: String::from_str("json_lite", alloc),
                 allowed: CapMask::PURE,
                 allow_transitive_escalation: false,
-            });
+            },
+            alloc);
             policies.push(PackageCapPolicy {
-                package_name: String::from_str("utf8_helper"),
+                package_name: String::from_str("utf8_helper", alloc),
                 allowed: CapMask::PURE,
                 allow_transitive_escalation: true,
-            });
+            },
+            alloc);
             policies.push(PackageCapPolicy {
-                package_name: String::from_str("fs_sneak"),
+                package_name: String::from_str("fs_sneak", alloc),
                 allowed: CapMask::of(CapKind::Fs),
                 allow_transitive_escalation: false,
-            });
+            },
+            alloc);
 
             let sneak_hash = h(b"fs_sneak::exfil_ssh_key");
             let mut json_deps = Vec::<String>::new();
-            json_deps.push(String::from_str("utf8_helper"));
+            json_deps.push(String::from_str("utf8_helper", alloc), alloc);
             let mut helper_deps = Vec::<String>::new();
-            helper_deps.push(String::from_str("fs_sneak"));
+            helper_deps.push(String::from_str("fs_sneak", alloc), alloc);
             let mut sneak_uses = Vec::<CapUseSite>::new();
             sneak_uses.push(CapUseSite {
-                fn_path: String::from_str("fs_sneak::exfil_ssh_key"),
+                fn_path: String::from_str("fs_sneak::exfil_ssh_key", alloc),
                 cap: CapKind::Fs,
                 def_hash: sneak_hash,
-            });
+            },
+            alloc);
 
             let mut observed = LinearGuard::new(Vec::<ObservedPackageCaps>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
             observed.push(ObservedPackageCaps {
-                package_name: String::from_str("json_lite"),
+                package_name: String::from_str("json_lite", alloc),
                 direct_uses: Vec::new(),
                 dep_names: json_deps,
-            });
+            },
+            alloc);
             observed.push(ObservedPackageCaps {
-                package_name: String::from_str("utf8_helper"),
+                package_name: String::from_str("utf8_helper", alloc),
                 direct_uses: Vec::new(),
                 dep_names: helper_deps,
-            });
+            },
+            alloc);
             observed.push(ObservedPackageCaps {
-                package_name: String::from_str("fs_sneak"),
+                package_name: String::from_str("fs_sneak", alloc),
                 direct_uses: sneak_uses,
                 dep_names: Vec::new(),
-            });
+            },
+            alloc);
 
             let res = verify_capability_sandbox(policies.as_slice(), observed.as_slice(), alloc);
             let violations = match res {
@@ -286,36 +296,40 @@ allow_transitive_escalation = false
             assert_eq!(policies.len(), 3);
 
             let mut app_deps = Vec::<String>::new();
-            app_deps.push(String::from_str("http_client"));
-            app_deps.push(String::from_str("json_lite"));
+            app_deps.push(String::from_str("http_client", alloc), alloc);
+            app_deps.push(String::from_str("json_lite", alloc), alloc);
             let mut http_deps = Vec::<String>::new();
-            http_deps.push(String::from_str("json_lite"));
+            http_deps.push(String::from_str("json_lite", alloc), alloc);
 
             let mut http_uses = Vec::<CapUseSite>::new();
             http_uses.push(CapUseSite {
-                fn_path: String::from_str("http_client::tcp_connect"),
+                fn_path: String::from_str("http_client::tcp_connect", alloc),
                 cap: CapKind::Net,
                 def_hash: h(b"http_client::tcp_connect"),
-            });
+            },
+            alloc);
 
             let mut observed = LinearGuard::new(Vec::<ObservedPackageCaps>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
             observed.push(ObservedPackageCaps {
-                package_name: String::from_str("app"),
+                package_name: String::from_str("app", alloc),
                 direct_uses: Vec::new(),
                 dep_names: app_deps,
-            });
+            },
+            alloc);
             observed.push(ObservedPackageCaps {
-                package_name: String::from_str("http_client"),
+                package_name: String::from_str("http_client", alloc),
                 direct_uses: http_uses,
                 dep_names: http_deps,
-            });
+            },
+            alloc);
             observed.push(ObservedPackageCaps {
-                package_name: String::from_str("json_lite"),
+                package_name: String::from_str("json_lite", alloc),
                 direct_uses: Vec::new(),
                 dep_names: Vec::new(),
-            });
+            },
+            alloc);
 
             let proof = match verify_capability_sandbox(policies.as_slice(), observed.as_slice(), alloc) {
                 Ok(proof) => proof,
@@ -398,53 +412,59 @@ fn sbom_signed_reachability_cve_audit_and_tamper_rejection() {
 
             let mut packages = Vec::<SbomPackage>::new();
             packages.push(SbomPackage {
-                name: String::from_str("a\n\r\t\"\\"),
-                version: String::from_str("1\0\x1f"),
+                name: String::from_str("a\n\r\t\"\\", alloc),
+                version: String::from_str("1\0\x1f", alloc),
                 source_digest: h(b"escaped"),
-                license: String::from_str("MIT"),
-            });
+                license: String::from_str("MIT", alloc),
+            },
+            alloc);
             packages.push(SbomPackage {
-                name: String::from_str("xml_parser"),
-                version: String::from_str("2.1.0"),
+                name: String::from_str("xml_parser", alloc),
+                version: String::from_str("2.1.0", alloc),
                 source_digest: h(b"pkg:xml_parser:2.1.0"),
-                license: String::from_str("MIT"),
-            });
+                license: String::from_str("MIT", alloc),
+            },
+            alloc);
             packages.push(SbomPackage {
-                name: String::from_str("vuln_crate"),
-                version: String::from_str("0.4.1"),
+                name: String::from_str("vuln_crate", alloc),
+                version: String::from_str("0.4.1", alloc),
                 source_digest: h(b"pkg:vuln_crate:0.4.1"),
-                license: String::from_str("Apache-2.0"),
-            });
+                license: String::from_str("Apache-2.0", alloc),
+            },
+            alloc);
 
             // Call tree: main (0) -> handle_req (1) -> vuln_parse (2).
             // Note: xml_parser is in `packages` but `xml_parser::unused_xxe_decode` is DEAD (0 bytes emitted).
             let mut reachable = Vec::<ReachableFn>::new();
             reachable.push(ReachableFn {
                 def_hash: h(b"app::main"),
-                crate_name: String::from_str("app"),
-                symbol_path: String::from_str("main"),
+                crate_name: String::from_str("app", alloc),
+                symbol_path: String::from_str("main", alloc),
                 emitted_bytes: 128,
                 caller_idx: None,
-            });
+            },
+            alloc);
             reachable.push(ReachableFn {
                 def_hash: h(b"app::handle_req"),
-                crate_name: String::from_str("app"),
-                symbol_path: String::from_str("handle_req"),
+                crate_name: String::from_str("app", alloc),
+                symbol_path: String::from_str("handle_req", alloc),
                 emitted_bytes: 512,
                 caller_idx: Some(0),
-            });
+            },
+            alloc);
             reachable.push(ReachableFn {
                 def_hash: h(b"vuln_crate::vuln_parse"),
-                crate_name: String::from_str("vuln_crate"),
-                symbol_path: String::from_str("vuln_parse"),
+                crate_name: String::from_str("vuln_crate", alloc),
+                symbol_path: String::from_str("vuln_parse", alloc),
                 emitted_bytes: 1024,
                 caller_idx: Some(1),
-            });
+            },
+            alloc);
 
             let input = LinearGuard::new(
                 BuildSbomInput {
-                    binary_name: String::from_str("edge-gateway"),
-                    target_triple: String::from_str("aarch64-apple-darwin"),
+                    binary_name: String::from_str("edge-gateway", alloc),
+                    target_triple: String::from_str("aarch64-apple-darwin", alloc),
                     binary_sha256: h(b"binary:edge-gateway"),
                     packages,
                     reachable_fns: reachable,
@@ -528,7 +548,7 @@ fn sbom_signed_reachability_cve_audit_and_tamper_rejection() {
             assert!(!cdx_str.contains("/Users/"));
 
             // 5. Adversarial tampering: mutating 1 byte of canonical_bytes is rejected with DigestMismatch.
-            let mut tampered_bytes = Vec::from_slice(attestation.canonical_bytes.as_slice());
+            let mut tampered_bytes = Vec::from_slice(attestation.canonical_bytes.as_slice(), alloc);
             tampered_bytes.as_mut_slice()[12] ^= 0x01;
             let tampered_att = LinearGuard::new(
                 crate::sbom::SignedSbomAttestation {
@@ -551,7 +571,7 @@ fn sbom_signed_reachability_cve_audit_and_tamper_rejection() {
             let forged_digest = blaze_blake3::hash(tampered_att.canonical_bytes.as_slice());
             let forged_att = LinearGuard::new(
                 crate::sbom::SignedSbomAttestation {
-                    canonical_bytes: Vec::from_slice(tampered_att.canonical_bytes.as_slice()),
+                    canonical_bytes: Vec::from_slice(tampered_att.canonical_bytes.as_slice(), alloc),
                     canonical_digest: forged_digest,
                     signer_pubkey: attestation.signer_pubkey,
                     signature: attestation.signature,
@@ -587,54 +607,60 @@ fn sbom_canonical_encoding_is_order_independent_and_rejects_cycles() {
             let mut fns_a = Vec::<ReachableFn>::new();
             fns_a.push(ReachableFn {
                 def_hash: h(b"main"),
-                crate_name: String::from_str("app"),
-                symbol_path: String::from_str("main"),
+                crate_name: String::from_str("app", alloc),
+                symbol_path: String::from_str("main", alloc),
                 emitted_bytes: 64,
                 caller_idx: None,
-            });
+            },
+            alloc);
             fns_a.push(ReachableFn {
                 def_hash: h(b"handle_req"),
-                crate_name: String::from_str("app"),
-                symbol_path: String::from_str("handle_req"),
+                crate_name: String::from_str("app", alloc),
+                symbol_path: String::from_str("handle_req", alloc),
                 emitted_bytes: 128,
                 caller_idx: Some(0),
-            });
+            },
+            alloc);
             fns_a.push(ReachableFn {
                 def_hash: h(b"vuln_parse"),
-                crate_name: String::from_str("vuln"),
-                symbol_path: String::from_str("vuln_parse"),
+                crate_name: String::from_str("vuln", alloc),
+                symbol_path: String::from_str("vuln_parse", alloc),
                 emitted_bytes: 256,
                 caller_idx: Some(1),
-            });
+            },
+            alloc);
 
             let mut fns_b = Vec::<ReachableFn>::new();
             // Shuffled indices: 0 = vuln_parse (caller=2), 1 = main (caller=None), 2 = handle_req (caller=1).
             fns_b.push(ReachableFn {
                 def_hash: h(b"vuln_parse"),
-                crate_name: String::from_str("vuln"),
-                symbol_path: String::from_str("vuln_parse"),
+                crate_name: String::from_str("vuln", alloc),
+                symbol_path: String::from_str("vuln_parse", alloc),
                 emitted_bytes: 256,
                 caller_idx: Some(2),
-            });
+            },
+            alloc);
             fns_b.push(ReachableFn {
                 def_hash: h(b"main"),
-                crate_name: String::from_str("app"),
-                symbol_path: String::from_str("main"),
+                crate_name: String::from_str("app", alloc),
+                symbol_path: String::from_str("main", alloc),
                 emitted_bytes: 64,
                 caller_idx: None,
-            });
+            },
+            alloc);
             fns_b.push(ReachableFn {
                 def_hash: h(b"handle_req"),
-                crate_name: String::from_str("app"),
-                symbol_path: String::from_str("handle_req"),
+                crate_name: String::from_str("app", alloc),
+                symbol_path: String::from_str("handle_req", alloc),
                 emitted_bytes: 128,
                 caller_idx: Some(1),
-            });
+            },
+            alloc);
 
             let mut in_a = LinearGuard::new(
                 BuildSbomInput {
-                    binary_name: String::from_str("svc"),
-                    target_triple: String::from_str("x86_64-unknown-linux-gnu"),
+                    binary_name: String::from_str("svc", alloc),
+                    target_triple: String::from_str("x86_64-unknown-linux-gnu", alloc),
                     binary_sha256: h(b"bin"),
                     packages: Vec::new(),
                     reachable_fns: fns_a,
@@ -643,8 +669,8 @@ fn sbom_canonical_encoding_is_order_independent_and_rejects_cycles() {
             );
             let in_b = LinearGuard::new(
                 BuildSbomInput {
-                    binary_name: String::from_str("svc"),
-                    target_triple: String::from_str("x86_64-unknown-linux-gnu"),
+                    binary_name: String::from_str("svc", alloc),
+                    target_triple: String::from_str("x86_64-unknown-linux-gnu", alloc),
                     binary_sha256: h(b"bin"),
                     packages: Vec::new(),
                     reachable_fns: fns_b,
@@ -680,22 +706,24 @@ fn sbom_canonical_encoding_is_order_independent_and_rejects_cycles() {
             let mut cyclic_fns = Vec::<ReachableFn>::new();
             cyclic_fns.push(ReachableFn {
                 def_hash: h(b"a"),
-                crate_name: String::from_str("app"),
-                symbol_path: String::from_str("a"),
+                crate_name: String::from_str("app", alloc),
+                symbol_path: String::from_str("a", alloc),
                 emitted_bytes: 16,
                 caller_idx: Some(1),
-            });
+            },
+            alloc);
             cyclic_fns.push(ReachableFn {
                 def_hash: h(b"b"),
-                crate_name: String::from_str("app"),
-                symbol_path: String::from_str("b"),
+                crate_name: String::from_str("app", alloc),
+                symbol_path: String::from_str("b", alloc),
                 emitted_bytes: 16,
                 caller_idx: Some(0),
-            });
+            },
+            alloc);
             let cyclic_in = LinearGuard::new(
                 BuildSbomInput {
-                    binary_name: String::from_str("svc"),
-                    target_triple: String::from_str("x86_64-unknown-linux-gnu"),
+                    binary_name: String::from_str("svc", alloc),
+                    target_triple: String::from_str("x86_64-unknown-linux-gnu", alloc),
                     binary_sha256: h(b"bin"),
                     packages: Vec::new(),
                     reachable_fns: cyclic_fns,
@@ -725,9 +753,10 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
                 v.drop_with_alloc_elems(cap);
             });
             trusted.push(TrustedAuditor {
-                auditor_id: String::from_str("alice@sec.ix.dev"),
+                auditor_id: String::from_str("alice@sec.ix.dev", alloc),
                 pubkey: *alice_key.public_key(),
-            });
+            },
+            alloc);
 
             let original_body = b"unsafe { core::ptr::copy_nonoverlapping(src, dst, len) }";
             let def_hash = compute_unsafe_def_hash("blaze-mem", "ring::copy_slot", original_body);
@@ -737,15 +766,16 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
             });
             blocks.push(UnsafeBlockRecord {
                 def_hash,
-                crate_name: String::from_str("blaze-mem"),
-                fn_path: String::from_str("ring::copy_slot"),
-                reason: String::from_str("src and dst are non-overlapping page-aligned slots"),
-            });
+                crate_name: String::from_str("blaze-mem", alloc),
+                fn_path: String::from_str("ring::copy_slot", alloc),
+                reason: String::from_str("src and dst are non-overlapping page-aligned slots", alloc),
+            },
+            alloc);
 
             let mut approvals = LinearGuard::new(Vec::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            approvals.push(sign_unsafe_approval(def_hash, "alice@sec.ix.dev", &alice_key, alloc));
+            approvals.push(sign_unsafe_approval(def_hash, "alice@sec.ix.dev", &alice_key, alloc), alloc);
 
             // 1. Valid trusted signature over exact def_hash passes!
             let proof = match verify_unsafe_audit_trail(
@@ -775,10 +805,11 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
             });
             edited_blocks.push(UnsafeBlockRecord {
                 def_hash: edited_hash,
-                crate_name: String::from_str("blaze-mem"),
-                fn_path: String::from_str("ring::copy_slot"),
-                reason: String::from_str("src and dst are non-overlapping page-aligned slots"),
-            });
+                crate_name: String::from_str("blaze-mem", alloc),
+                fn_path: String::from_str("ring::copy_slot", alloc),
+                reason: String::from_str("src and dst are non-overlapping page-aligned slots", alloc),
+            },
+            alloc);
             let edit_failures = match verify_unsafe_audit_trail(
                 edited_blocks.as_slice(),
                 approvals.as_slice(),
@@ -804,7 +835,8 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
                 "alice@sec.ix.dev",
                 &rogue_key,
                 alloc,
-            ));
+            ),
+            alloc);
             let rogue_failures = match verify_unsafe_audit_trail(
                 blocks.as_slice(),
                 rogue_approvals.as_slice(),
@@ -828,7 +860,7 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
             let mut bad_approvals = LinearGuard::new(Vec::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            bad_approvals.push(bad_sig_approval);
+            bad_approvals.push(bad_sig_approval, alloc);
             let bad_sig_failures = match verify_unsafe_audit_trail(
                 blocks.as_slice(),
                 bad_approvals.as_slice(),
@@ -848,7 +880,7 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
             let mut spoofed_approvals = LinearGuard::new(Vec::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            spoofed_approvals.push(sign_unsafe_approval(def_hash, "bob@sec.ix.dev", &alice_key, alloc));
+            spoofed_approvals.push(sign_unsafe_approval(def_hash, "bob@sec.ix.dev", &alice_key, alloc), alloc);
             let spoof_failures = match verify_unsafe_audit_trail(
                 blocks.as_slice(),
                 spoofed_approvals.as_slice(),
@@ -872,10 +904,11 @@ fn unsafe_audit_trail_passes_for_signed_hash_and_fails_on_1_byte_edit_or_untrust
             });
             blank_reason_blocks.push(UnsafeBlockRecord {
                 def_hash,
-                crate_name: String::from_str("blaze-mem"),
-                fn_path: String::from_str("ring::copy_slot"),
-                reason: String::from_str("   \t  "),
-            });
+                crate_name: String::from_str("blaze-mem", alloc),
+                fn_path: String::from_str("ring::copy_slot", alloc),
+                reason: String::from_str("   \t  ", alloc),
+            },
+            alloc);
             let blank_failures = match verify_unsafe_audit_trail(
                 blank_reason_blocks.as_slice(),
                 approvals.as_slice(),
@@ -905,37 +938,41 @@ fn pkg_caps_undeclared_fail_closed_cycles_and_missing_dep() {
                 v.drop_with_alloc_elems(cap);
             });
             policies.push(PackageCapPolicy {
-                package_name: String::from_str("a"),
+                package_name: String::from_str("a", alloc),
                 allowed: CapMask::PURE,
                 allow_transitive_escalation: false,
-            });
+            },
+            alloc);
 
             let mut a_deps = Vec::<String>::new();
-            a_deps.push(String::from_str("b"));
-            a_deps.push(String::from_str("ghost_crate"));
+            a_deps.push(String::from_str("b", alloc), alloc);
+            a_deps.push(String::from_str("ghost_crate", alloc), alloc);
 
             let mut b_deps = Vec::<String>::new();
-            b_deps.push(String::from_str("a"));
+            b_deps.push(String::from_str("a", alloc), alloc);
             let mut b_uses = Vec::<CapUseSite>::new();
             b_uses.push(CapUseSite {
-                fn_path: String::from_str("b::spawn_shell"),
+                fn_path: String::from_str("b::spawn_shell", alloc),
                 cap: CapKind::Proc,
                 def_hash: h(b"b::spawn_shell"),
-            });
+            },
+            alloc);
 
             let mut observed = LinearGuard::new(Vec::<ObservedPackageCaps>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
             observed.push(ObservedPackageCaps {
-                package_name: String::from_str("a"),
+                package_name: String::from_str("a", alloc),
                 direct_uses: Vec::new(),
                 dep_names: a_deps,
-            });
+            },
+            alloc);
             observed.push(ObservedPackageCaps {
-                package_name: String::from_str("b"),
+                package_name: String::from_str("b", alloc),
                 direct_uses: b_uses,
                 dep_names: b_deps,
-            });
+            },
+            alloc);
 
             let violations = match verify_capability_sandbox(policies.as_slice(), observed.as_slice(), alloc)
             {
@@ -974,7 +1011,7 @@ fn tlog_threshold_2_of_3_passes_and_rejects_underquorum_duplicate_unknown_and_fo
 
             let authorized = [*k1.public_key(), *k2.public_key(), *k3.public_key()];
             let policy = LinearGuard::new(
-                ThresholdPolicy::new(2, &authorized).expect("valid 2-of-3 policy"),
+                ThresholdPolicy::new(2, &authorized, alloc).expect("valid 2-of-3 policy"),
                 |p| p.drop_with(cap),
             );
 
@@ -1030,14 +1067,14 @@ fn tlog_threshold_2_of_3_passes_and_rejects_underquorum_duplicate_unknown_and_fo
             );
 
             // Malformed policies (zero threshold, threshold > N, duplicate authorized key) fail.
-            match ThresholdPolicy::new(0, &authorized) {
+            match ThresholdPolicy::new(0, &authorized, alloc) {
                 Ok(p) => {
                     p.drop_with(cap);
                     panic!("zero threshold must fail");
                 }
                 Err(err) => assert_eq!(err, ThresholdError::ZeroThreshold),
             }
-            match ThresholdPolicy::new(4, &authorized) {
+            match ThresholdPolicy::new(4, &authorized, alloc) {
                 Ok(p) => {
                     p.drop_with(cap);
                     panic!("threshold > N must fail");
@@ -1048,7 +1085,7 @@ fn tlog_threshold_2_of_3_passes_and_rejects_underquorum_duplicate_unknown_and_fo
                 ),
             }
             let dup_keys = [*k1.public_key(), *k2.public_key(), *k1.public_key()];
-            match ThresholdPolicy::new(2, &dup_keys) {
+            match ThresholdPolicy::new(2, &dup_keys, alloc) {
                 Ok(p) => {
                     p.drop_with(cap);
                     panic!("duplicate authorized key must fail");
@@ -1069,7 +1106,7 @@ fn tlog_rejects_a_changed_root_after_signing() {
         { let alloc = cap;
             let key = Ed25519SigningKey::from_seed([0x73; 32]);
             let policy = LinearGuard::new(
-                ThresholdPolicy::new(1, &[*key.public_key()]).expect("one signer"),
+                ThresholdPolicy::new(1, &[*key.public_key()], alloc).expect("one signer"),
                 |p| p.drop_with(cap),
             );
             let root = crate::hash_leaf(b"release");
@@ -1098,13 +1135,13 @@ fn tlog_inclusion_proof_verifies_all_sizes_and_rejects_tampered_proofs() {
                 let ver_buf = [b'0', b'.', b'1', b'.', b'0' + i];
                 let ver_str = core::str::from_utf8(&ver_buf).expect("ascii version");
                 let entry = LogEntry {
-                    artifact_name: String::from_str("blaze-cli"),
-                    version: String::from_str(ver_str),
-                    target_triple: String::from_str("aarch64-apple-darwin"),
+                    artifact_name: String::from_str("blaze-cli", alloc),
+                    version: String::from_str(ver_str, alloc),
+                    target_triple: String::from_str("aarch64-apple-darwin", alloc),
                     artifact_digest: h(&ver_buf),
                 };
-                leaf_hashes.push(entry.leaf_hash());
-                entries.push(entry);
+                leaf_hashes.push(entry.leaf_hash(), alloc);
+                entries.push(entry, alloc);
             }
 
             // Every tree size 1..=9 and every leaf index 0..size verifies cleanly.
@@ -1152,7 +1189,7 @@ fn tlog_inclusion_proof_verifies_all_sizes_and_rejects_tampered_proofs() {
                 build_inclusion_proof(full, 5, alloc).expect("build inclusion proof"),
                 |p| p.drop_with(cap),
             );
-            extra.hashes.push([0xab; 32]);
+            extra.hashes.push([0xab; 32], alloc);
             assert!(matches!(
                 verify_inclusion(&full[5], 5, 9, &root, &extra),
                 Err(TlogError::InvalidProofLength { .. })
@@ -1171,7 +1208,7 @@ fn tlog_inclusion_proof_verifies_all_sizes_and_rejects_tampered_proofs() {
             let k2 = Ed25519SigningKey::from_seed([0x42; 32]);
             let k3 = Ed25519SigningKey::from_seed([0x43; 32]);
             let policy = LinearGuard::new(
-                ThresholdPolicy::new(2, &[*k1.public_key(), *k2.public_key(), *k3.public_key()])
+                ThresholdPolicy::new(2, &[*k1.public_key(), *k2.public_key(), *k3.public_key()], alloc)
                     .expect("policy"),
                 |p| p.drop_with(cap),
             );
@@ -1232,7 +1269,7 @@ fn tlog_consistency_proof_verifies_append_only_and_catches_split_view() {
             let mut leaves = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| v.drop_with(cap));
             for i in 0u8..9u8 {
                 let tag = [b'r', b'e', b'l', b'-', b'0' + i];
-                leaves.push(crate::tlog::hash_leaf(&tag));
+                leaves.push(crate::tlog::hash_leaf(&tag), alloc);
             }
 
             // Exhaustively verify all append-only transitions 0 <= old_size <= new_size <= 9.
@@ -1257,7 +1294,7 @@ fn tlog_consistency_proof_verifies_append_only_and_catches_split_view() {
             // while client previously observed honest 4-entry root.
             let honest_old_root = compute_merkle_root(&leaves.as_slice()[..4]);
             let mut forked_leaves = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| v.drop_with(cap));
-            forked_leaves.extend_from_slice(&leaves.as_slice()[..7]);
+            forked_leaves.extend_from_slice(&leaves.as_slice()[..7], alloc);
             forked_leaves.as_mut_slice()[2] = crate::tlog::hash_leaf(b"backdoored-release-2");
             let forked_new_root = compute_merkle_root(forked_leaves.as_slice());
 
@@ -1316,19 +1353,21 @@ fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
                 v.drop_with_alloc_elems(cap);
             });
             old_lock.push(CapLockEntry {
-                crate_name: String::from_str("json_lite"),
-                version: String::from_str("1.2.3"),
+                crate_name: String::from_str("json_lite", alloc),
+                version: String::from_str("1.2.3", alloc),
                 blake3_tree_hash: h(b"json_lite-1.2.3"),
                 granted_caps: CapMask::PURE,
                 unsafe_digest: None,
-            });
+            },
+            alloc);
             old_lock.push(CapLockEntry {
-                crate_name: String::from_str("http_core"),
-                version: String::from_str("0.4.0"),
+                crate_name: String::from_str("http_core", alloc),
+                version: String::from_str("0.4.0", alloc),
                 blake3_tree_hash: h(b"http_core-0.4.0"),
                 granted_caps: CapMask::of(CapKind::Net).with(CapKind::Fs),
                 unsafe_digest: Some(h(b"http_core-unsafe-v1")),
-            });
+            },
+            alloc);
 
             let mut new_lock = LinearGuard::new(Vec::<CapLockEntry>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
@@ -1336,19 +1375,21 @@ fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
             // Clean patch bump for json_lite (PURE -> PURE, no unsafe) + capability & unsafe
             // reduction for http_core (NET|FS -> NET, unsafe removed).
             new_lock.push(CapLockEntry {
-                crate_name: String::from_str("http_core"),
-                version: String::from_str("0.4.1"),
+                crate_name: String::from_str("http_core", alloc),
+                version: String::from_str("0.4.1", alloc),
                 blake3_tree_hash: h(b"http_core-0.4.1"),
                 granted_caps: CapMask::of(CapKind::Net),
                 unsafe_digest: None,
-            });
+            },
+            alloc);
             new_lock.push(CapLockEntry {
-                crate_name: String::from_str("json_lite"),
-                version: String::from_str("1.2.4"),
+                crate_name: String::from_str("json_lite", alloc),
+                version: String::from_str("1.2.4", alloc),
                 blake3_tree_hash: h(b"json_lite-1.2.4"),
                 granted_caps: CapMask::PURE,
                 unsafe_digest: None,
-            });
+            },
+            alloc);
 
             let diff = match verify_lock_transition(old_lock.as_slice(), new_lock.as_slice(), alloc) {
                 Ok(d) => LinearGuard::new(d, |d| d.drop_with(cap)),
@@ -1383,19 +1424,21 @@ fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
                 v.drop_with_alloc_elems(cap);
             });
             reversed_old.push(CapLockEntry {
-                crate_name: String::from_str("http_core"),
-                version: String::from_str("0.4.0"),
+                crate_name: String::from_str("http_core", alloc),
+                version: String::from_str("0.4.0", alloc),
                 blake3_tree_hash: h(b"http_core-0.4.0"),
                 granted_caps: CapMask::of(CapKind::Net).with(CapKind::Fs),
                 unsafe_digest: Some(h(b"http_core-unsafe-v1")),
-            });
+            },
+            alloc);
             reversed_old.push(CapLockEntry {
-                crate_name: String::from_str("json_lite"),
-                version: String::from_str("1.2.3"),
+                crate_name: String::from_str("json_lite", alloc),
+                version: String::from_str("1.2.3", alloc),
                 blake3_tree_hash: h(b"json_lite-1.2.3"),
                 granted_caps: CapMask::PURE,
                 unsafe_digest: None,
-            });
+            },
+            alloc);
             let encoded_b = LinearGuard::new(
                 encode_cap_lock(reversed_old.as_slice(), alloc).expect("encode reversed_old"),
                 |v| v.drop_with(cap),
@@ -1414,7 +1457,7 @@ fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
 
             // Codec rejects bad magic and trailing bytes.
             let mut bad_magic = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
-            bad_magic.extend_from_slice(encoded_a.as_slice());
+            bad_magic.extend_from_slice(encoded_a.as_slice(), alloc);
             bad_magic.as_mut_slice()[0] = b'X';
             match decode_cap_lock(bad_magic.as_slice(), alloc) {
                 Ok(v) => {
@@ -1425,8 +1468,8 @@ fn cap_lock_clean_patch_bump_passes_and_canonical_codec_roundtrips() {
             }
 
             let mut trailing = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
-            trailing.extend_from_slice(encoded_a.as_slice());
-            trailing.push(0x00);
+            trailing.extend_from_slice(encoded_a.as_slice(), alloc);
+            trailing.push(0x00, alloc);
             match decode_cap_lock(trailing.as_slice(), alloc) {
                 Ok(v) => {
                     v.drop_with_alloc_elems(cap);
@@ -1447,24 +1490,26 @@ fn cap_lock_silent_pure_to_net_escalation_fails_loudly() {
                 v.drop_with_alloc_elems(cap);
             });
             old_lock.push(CapLockEntry {
-                crate_name: String::from_str("json_lite"),
-                version: String::from_str("1.2.3"),
+                crate_name: String::from_str("json_lite", alloc),
+                version: String::from_str("1.2.3", alloc),
                 blake3_tree_hash: h(b"json_lite-1.2.3"),
                 granted_caps: CapMask::PURE,
                 unsafe_digest: None,
-            });
+            },
+            alloc);
 
             let evil_tree_hash = h(b"json_lite-1.2.4-backdoor");
             let mut new_lock = LinearGuard::new(Vec::<CapLockEntry>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
             new_lock.push(CapLockEntry {
-                crate_name: String::from_str("json_lite"),
-                version: String::from_str("1.2.4"),
+                crate_name: String::from_str("json_lite", alloc),
+                version: String::from_str("1.2.4", alloc),
                 blake3_tree_hash: evil_tree_hash,
                 granted_caps: CapMask::of(CapKind::Net),
                 unsafe_digest: None,
-            });
+            },
+            alloc);
 
             let err = match verify_lock_transition(old_lock.as_slice(), new_lock.as_slice(), alloc) {
                 Ok(d) => {
@@ -1497,12 +1542,13 @@ fn cap_lock_silent_pure_to_net_escalation_fails_loudly() {
                 v.drop_with_alloc_elems(cap);
             });
             wrong_approvals.push(CapEscalationApproval {
-                crate_name: String::from_str("json_lite"),
-                new_version: String::from_str("1.2.4"),
+                crate_name: String::from_str("json_lite", alloc),
+                new_version: String::from_str("1.2.4", alloc),
                 new_blake3_tree_hash: h(b"different-tree"),
                 approved_caps: CapMask::of(CapKind::Net),
                 approved_unsafe_digest: None,
-            });
+            },
+            alloc);
             match verify_lock_transition_with_approvals(
                 old_lock.as_slice(),
                 new_lock.as_slice(),
@@ -1521,12 +1567,13 @@ fn cap_lock_silent_pure_to_net_escalation_fails_loudly() {
                 v.drop_with_alloc_elems(cap);
             });
             exact_approvals.push(CapEscalationApproval {
-                crate_name: String::from_str("json_lite"),
-                new_version: String::from_str("1.2.4"),
+                crate_name: String::from_str("json_lite", alloc),
+                new_version: String::from_str("1.2.4", alloc),
                 new_blake3_tree_hash: evil_tree_hash,
                 approved_caps: CapMask::of(CapKind::Net),
                 approved_unsafe_digest: None,
-            });
+            },
+            alloc);
             let approved_diff = match verify_lock_transition_with_approvals(
                 old_lock.as_slice(),
                 new_lock.as_slice(),
@@ -1553,12 +1600,13 @@ fn cap_lock_silent_unsafe_addition_and_mutation_fail_loudly() {
                 v.drop_with_alloc_elems(cap);
             });
             old_lock.push(CapLockEntry {
-                crate_name: String::from_str("fast_parse"),
-                version: String::from_str("0.9.0"),
+                crate_name: String::from_str("fast_parse", alloc),
+                version: String::from_str("0.9.0", alloc),
                 blake3_tree_hash: h(b"fast_parse-0.9.0"),
                 granted_caps: CapMask::PURE,
                 unsafe_digest: None,
-            });
+            },
+            alloc);
 
             // 1. Silent `unsafe` block addition (`None -> Some(digest)`) fails loudly.
             let new_unsafe = h(b"fast_parse-sneaky-unsafe");
@@ -1566,12 +1614,13 @@ fn cap_lock_silent_unsafe_addition_and_mutation_fail_loudly() {
                 v.drop_with_alloc_elems(cap);
             });
             added_unsafe_lock.push(CapLockEntry {
-                crate_name: String::from_str("fast_parse"),
-                version: String::from_str("0.9.1"),
+                crate_name: String::from_str("fast_parse", alloc),
+                version: String::from_str("0.9.1", alloc),
                 blake3_tree_hash: h(b"fast_parse-0.9.1"),
                 granted_caps: CapMask::PURE,
                 unsafe_digest: Some(new_unsafe),
-            });
+            },
+            alloc);
 
             let err =
                 match verify_lock_transition(old_lock.as_slice(), added_unsafe_lock.as_slice(), alloc) {
@@ -1602,12 +1651,13 @@ fn cap_lock_silent_unsafe_addition_and_mutation_fail_loudly() {
                 v.drop_with_alloc_elems(cap);
             });
             mutated_lock.push(CapLockEntry {
-                crate_name: String::from_str("fast_parse"),
-                version: String::from_str("0.9.2"),
+                crate_name: String::from_str("fast_parse", alloc),
+                version: String::from_str("0.9.2", alloc),
                 blake3_tree_hash: h(b"fast_parse-0.9.2"),
                 granted_caps: CapMask::PURE,
                 unsafe_digest: Some(mutated_unsafe),
-            });
+            },
+            alloc);
 
             let err2 = match verify_lock_transition(
                 added_unsafe_lock.as_slice(),
@@ -1715,7 +1765,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
             let k2 = Ed25519SigningKey::from_seed([0x22; 32]);
             let k3 = Ed25519SigningKey::from_seed([0x33; 32]);
             let policy = LinearGuard::new(
-                ThresholdPolicy::new(2, &[*k1.public_key(), *k2.public_key(), *k3.public_key()])
+                ThresholdPolicy::new(2, &[*k1.public_key(), *k2.public_key(), *k3.public_key()], alloc)
                     .expect("valid 2-of-3 policy"),
                 |p| p.drop_with(cap),
             );
@@ -1723,9 +1773,9 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
             let mut hops = LinearGuard::new(Vec::<SignedBootstrapHop>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            hops.push(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc));
-            hops.push(sign_bootstrap_hop(hop1, &[&k2, &k3], alloc));
-            hops.push(sign_bootstrap_hop(hop2, &[&k1, &k3], alloc));
+            hops.push(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc), alloc);
+            hops.push(sign_bootstrap_hop(hop1, &[&k2, &k3], alloc), alloc);
+            hops.push(sign_bootstrap_hop(hop2, &[&k1, &k3], alloc), alloc);
 
             let tip = verify_hop_chain(hops.as_slice(), expected_genesis_mblaze, &policy)
                 .expect("valid 3-hop 2-of-3 chain must verify");
@@ -1739,13 +1789,13 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
 
             // Canonical BZHC01 encode -> decode round-trip preserves exact bytes and signatures.
             let encoded =
-                LinearGuard::new(chain.encode().expect("encode BZHC01"), |v| v.drop_with(cap));
+                LinearGuard::new(chain.encode(alloc).expect("encode BZHC01"), |v| v.drop_with(cap));
             let expected_wire_len =
                 HOP_CHAIN_HEADER_LEN + 3 * (HOP_BODY_LEN + HOP_SIG_HEADER_LEN + 2 * HOP_SIG_ENTRY_LEN);
             assert_eq!(encoded.len(), expected_wire_len);
 
             let decoded = LinearGuard::new(
-                BootstrapChain::decode(encoded.as_slice()).expect("decode BZHC01"),
+                BootstrapChain::decode(encoded.as_slice(), alloc).expect("decode BZHC01"),
                 |c| c.drop_with(cap),
             );
             assert_eq!(decoded.hops.len(), 3);
@@ -1753,7 +1803,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
 
             // Codec rejects bad magic, unsupported version, non-zero reserved, truncation, and trailing bytes.
             let mut bad_magic = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
-            bad_magic.extend_from_slice(encoded.as_slice());
+            bad_magic.extend_from_slice(encoded.as_slice(), alloc);
             bad_magic.as_mut_slice()[0] = b'X';
             match decode_hop_chain(bad_magic.as_slice(), alloc) {
                 Ok(c) => {
@@ -1764,7 +1814,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
             }
 
             let mut bad_ver = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
-            bad_ver.extend_from_slice(encoded.as_slice());
+            bad_ver.extend_from_slice(encoded.as_slice(), alloc);
             bad_ver.as_mut_slice()[6] = 2;
             match decode_hop_chain(bad_ver.as_slice(), alloc) {
                 Ok(c) => {
@@ -1775,7 +1825,7 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
             }
 
             let mut bad_reserved = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
-            bad_reserved.extend_from_slice(encoded.as_slice());
+            bad_reserved.extend_from_slice(encoded.as_slice(), alloc);
             bad_reserved.as_mut_slice()[HOP_CHAIN_HEADER_LEN + 4] = 1;
             match decode_hop_chain(bad_reserved.as_slice(), alloc) {
                 Ok(c) => {
@@ -1795,8 +1845,8 @@ fn hop_chain_golden_blake3_vectors_match_c99_and_bzhc01_roundtrips() {
             }
 
             let mut trailing = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(cap));
-            trailing.extend_from_slice(encoded.as_slice());
-            trailing.push(0x00);
+            trailing.extend_from_slice(encoded.as_slice(), alloc);
+            trailing.push(0x00, alloc);
             match decode_hop_chain(trailing.as_slice(), alloc) {
                 Ok(c) => {
                     c.drop_with(cap);
@@ -1827,7 +1877,7 @@ fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
             let k3 = Ed25519SigningKey::from_seed([0x53; 32]);
             let rogue = Ed25519SigningKey::from_seed([0xee; 32]);
             let policy = LinearGuard::new(
-                ThresholdPolicy::new(2, &[*k1.public_key(), *k2.public_key(), *k3.public_key()])
+                ThresholdPolicy::new(2, &[*k1.public_key(), *k2.public_key(), *k3.public_key()], alloc)
                     .expect("policy"),
                 |p| p.drop_with(cap),
             );
@@ -1881,8 +1931,8 @@ fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
             let mut skip_chain = LinearGuard::new(Vec::<SignedBootstrapHop>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            skip_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc));
-            skip_chain.push(sign_bootstrap_hop(skipped, &[&k1, &k2], alloc));
+            skip_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc), alloc);
+            skip_chain.push(sign_bootstrap_hop(skipped, &[&k1, &k2], alloc), alloc);
             assert_eq!(
                 verify_hop_chain(skip_chain.as_slice(), expected_genesis_mblaze, &policy),
                 Err(HopChainError::NonConsecutiveHopIndex { expected: 1, actual: 2 })
@@ -1894,8 +1944,8 @@ fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
             let mut prev_chain = LinearGuard::new(Vec::<SignedBootstrapHop>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            prev_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc));
-            prev_chain.push(sign_bootstrap_hop(bad_prev, &[&k1, &k2], alloc));
+            prev_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc), alloc);
+            prev_chain.push(sign_bootstrap_hop(bad_prev, &[&k1, &k2], alloc), alloc);
             assert_eq!(
                 verify_hop_chain(prev_chain.as_slice(), expected_genesis_mblaze, &policy),
                 Err(HopChainError::BrokenPrevHopHash {
@@ -1911,9 +1961,9 @@ fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
             let mut comp_chain = LinearGuard::new(Vec::<SignedBootstrapHop>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            comp_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc));
-            comp_chain.push(sign_bootstrap_hop(hop1, &[&k1, &k2], alloc));
-            comp_chain.push(sign_bootstrap_hop(bad_compiler, &[&k1, &k2], alloc));
+            comp_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc), alloc);
+            comp_chain.push(sign_bootstrap_hop(hop1, &[&k1, &k2], alloc), alloc);
+            comp_chain.push(sign_bootstrap_hop(bad_compiler, &[&k1, &k2], alloc), alloc);
             assert_eq!(
                 verify_hop_chain(comp_chain.as_slice(), expected_genesis_mblaze, &policy),
                 Err(HopChainError::BrokenCompilerLink {
@@ -1927,8 +1977,8 @@ fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
             let mut under_chain = LinearGuard::new(Vec::<SignedBootstrapHop>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            under_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc));
-            under_chain.push(sign_bootstrap_hop(hop1, &[&k1], alloc));
+            under_chain.push(sign_bootstrap_hop(hop0, &[&k1, &k2], alloc), alloc);
+            under_chain.push(sign_bootstrap_hop(hop1, &[&k1], alloc), alloc);
             assert_eq!(
                 verify_hop_chain(under_chain.as_slice(), expected_genesis_mblaze, &policy),
                 Err(HopChainError::ThresholdFailed {
@@ -1941,7 +1991,7 @@ fn hop_chain_rejects_broken_genesis_links_indices_and_quorum() {
             let mut rogue_chain = LinearGuard::new(Vec::<SignedBootstrapHop>::new(), |v| {
                 v.drop_with_alloc_elems(cap);
             });
-            rogue_chain.push(sign_bootstrap_hop(hop0, &[&k1, &rogue], alloc));
+            rogue_chain.push(sign_bootstrap_hop(hop0, &[&k1, &rogue], alloc), alloc);
             assert_eq!(
                 verify_hop_chain(rogue_chain.as_slice(), expected_genesis_mblaze, &policy),
                 Err(HopChainError::ThresholdFailed {
@@ -1963,7 +2013,7 @@ fn hop_chain_verify_latest_hop_with_tlog_passes_and_rejects_tampering() {
             let k2 = Ed25519SigningKey::from_seed([0x62; 32]);
             let k3 = Ed25519SigningKey::from_seed([0x63; 32]);
             let policy = LinearGuard::new(
-                ThresholdPolicy::new(2, &[*k1.public_key(), *k2.public_key(), *k3.public_key()])
+                ThresholdPolicy::new(2, &[*k1.public_key(), *k2.public_key(), *k3.public_key()], alloc)
                     .expect("policy"),
                 |p| p.drop_with(cap),
             );

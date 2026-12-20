@@ -140,7 +140,7 @@ pub fn shelf_programs<'t, 'a>(text: &'t str, target: &'t str, alloc: Alloc<'a>) 
 
 fn read_programs<'t, 'a>(text: &'t str, target: &'t str, alloc: Alloc<'a>) -> Result<GuardedVec<'a, ShelfProgram<'t>>, ShelfPinError<'t>> {
     let (row, names) = table(text, target)?;
-    let mut out = GuardedVec::new();
+    let mut out = GuardedVec::new(alloc);
     for name in names.split(' ') {
         out.push(program_row(row, target, name)?);
     }

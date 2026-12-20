@@ -172,7 +172,7 @@ pub fn decode_probes<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<(&'b s
     if body.len() != expected || !probe_host(host, count) {
         return Err(ShimError::Probes);
     }
-    let mut rows: GuardedVec<'a, Row> = GuardedVec::with_capacity(count);
+    let mut rows: GuardedVec<'a, Row> = GuardedVec::with_capacity(count, alloc);
     for mut chunk in body.chunks_exact(33) {
         let key = read_array(&mut chunk, ShimError::Probes)?;
         let accepted = match chunk.first().copied() {
@@ -282,7 +282,7 @@ pub fn ask_rustc_probe<'a>(
             refuse_rustc_probe(args, &["argument ", at.as_str(), ": ", refused.why.words()], alloc)
         }
         Ok(Ask::Version { verbose }) => {
-            let subject = { facts::subject(&facts::Fact::RustcVersion { verbose }) };
+            let subject = { facts::subject(&facts::Fact::RustcVersion { verbose }, alloc) };
             let stdout = probe::version(verbose, host, alloc);
             Reply { code: 0, stdout, stderr: GuardedString::new_in(alloc), answered: true, subject }
         }
@@ -290,7 +290,7 @@ pub fn ask_rustc_probe<'a>(
             let eff = target.unwrap_or(host);
             match ({ probe::target_features(eff, alloc) }) {
                 Some(stdout) => {
-                    let subject = { facts::subject(&facts::Fact::RustcPrintTargetFeatures { target }) };
+                    let subject = { facts::subject(&facts::Fact::RustcPrintTargetFeatures { target }, alloc) };
                     Reply { code: 0, stdout, stderr: GuardedString::new_in(alloc), answered: true, subject }
                 }
                 None => refuse_rustc_probe(args, &["`--print target-features` for `", eff, "` is not in the pinned feature table"], alloc),
@@ -431,7 +431,7 @@ pub fn ask<'a>(argv0: &str, args: &[&str], pins: Option<&Pins<'_>>, alloc: Alloc
     let name = program_name(argv0);
     let question = if PROGRAMS.contains(&name) { facts::question(name, args) } else { None };
     let subject = match &question {
-        Some(fact) => { facts::subject(fact) },
+        Some(fact) => { facts::subject(fact, alloc) },
         None => {
             let mut s = GuardedString::from_str_in(name, alloc);
             for arg in args {

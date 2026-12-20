@@ -43,12 +43,12 @@ pub(super) fn check_at(
     let hit = if view.is_ident(i, "fn") {
         clause(view, i)
     } else if view.punct(i, b'#') {
-        attribute(view, fix_buf, i)?
+        attribute(view, fix_buf, i, alloc)?
     } else {
         None
     };
     if let Some((range, kind, plan)) = hit {
-        cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan })?;
+        cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan }, alloc)?;
     }
     Ok(())
 }

@@ -178,7 +178,7 @@ fn parse_tools<'t, 'a>(
     let (rows, _) = object(text, "host_tools", 0).ok_or(HostToolError::NoRow { target })?;
     let (row, _) = object(rows, target, 0).ok_or(HostToolError::NoRow { target })?;
     let names = scalar(row, "names").ok_or(HostToolError::Malformed { target, tool: "", field: "names" })?;
-    let mut out = GuardedVec::new();
+    let mut out = GuardedVec::new(alloc);
     let mut last: Option<&str> = None;
     // The same spelling is both a grant and a key input. Never grant the
     // filesystem root or accept aliases through dot components or PATH lists.
@@ -297,7 +297,7 @@ pub fn granted<'t, 'a>(tools: &[HostTool<'t>], package: &str, alloc: Alloc<'a>) 
 /// Top-level JSON object key names inside `{ ... }`, in order. Sans-IO helper for scanning every
 /// target row in `pins/clang.json`'s `host_tools` table without hardcoding target triples.
 fn top_level_keys<'t, 'a>(obj: &'t str, alloc: Alloc<'a>) -> GuardedVec<'a, &'t str> {
-    let mut keys = GuardedVec::new();
+    let mut keys = GuardedVec::new(alloc);
     let bytes = obj.as_bytes();
     let mut depth = 0usize;
     let mut i = 0usize;

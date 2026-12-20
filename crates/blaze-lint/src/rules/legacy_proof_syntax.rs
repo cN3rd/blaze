@@ -47,7 +47,7 @@ pub(super) fn check_at(
         // Only the author knows whether this helper should be executable.
         (view.span(i, fn_at + 1), 1)
     };
-    cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan: Plan::None })?;
+    cands.try_push(Cand { template: RULE.template, range, arg: Some(Arg::Int(kind)), plan: Plan::None }, alloc)?;
     Ok(())
 }
 

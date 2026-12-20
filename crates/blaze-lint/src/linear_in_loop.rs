@@ -162,8 +162,8 @@ impl<'u> LinearMethods<'u> {
     }
 
     pub(crate) fn finish(self, alloc: Alloc<'_>) {
-        self.functions.free();
-        self.evidence.free();
+        self.functions.free(alloc);
+        self.evidence.free(alloc);
     }
 
     fn function(&self) -> usize {
@@ -233,7 +233,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     scope: self.scope,
                 };
                 if let Some((_, _, _, close)) = find_fn_parts(&view, i) {
-                    state.functions.try_push(close)?;
+                    state.functions.try_push(close, alloc)?;
                 }
             }
             K::P(b'}') if state.functions.last() == Some(&i) => {
@@ -246,7 +246,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 }
                 if let Some(kind) = binding_kind(self.text, self.toks, self.match_pos, i) {
                     let key = (tok_str(self.text, tok), kind, state.function());
-                    let _previous = state.evidence.try_insert(key, ())?;
+                    let _previous = state.evidence.try_insert(key, (), alloc)?;
                 }
             }
             K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
@@ -289,7 +289,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     range: Span::new(dot.start, tok.end),
                     arg: None,
                     plan: Plan::None,
-                })?;
+                },
+                alloc)?;
             }
             // `.insert(0, ..)` on non-Map/Set receivers.
             "insert" if next_open => {
@@ -308,7 +309,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         range: Span::new(dot.start, comma.end),
                         arg: None,
                         plan: Plan::None,
-                    })?;
+                    },
+                    alloc)?;
                 }
             }
             // `.remove(0)` (literal `0`, never `&0`) on non-Map/Set receivers.
@@ -325,7 +327,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         range: Span::new(dot.start, close.end),
                         arg: None,
                         plan: Plan::None,
-                    })?;
+                    },
+                    alloc)?;
                 }
             }
             // find_map and all occur in existing core loops (expand/extent and launch/record).
@@ -347,7 +350,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         range: Span::new(self.toks[root].start, tok.end),
                         arg: None,
                         plan: Plan::None,
-                    })?;
+                    },
+                    alloc)?;
                 }
             }
             // Blaze-own's explicit linear scan `.scan_for(..)`.
@@ -361,7 +365,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     range: Span::new(dot.start, tok.end),
                     arg: None,
                     plan: Plan::None,
-                })?;
+                },
+                alloc)?;
             }
             // `.contains(..)` ONLY when the receiver is provably a local Vec/slice (never Map/Set/unknown).
             "contains" if next_open => {
@@ -372,7 +377,8 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         range: Span::new(dot.start, tok.end),
                         arg: None,
                         plan: Plan::None,
-                    })?;
+                    },
+                    alloc)?;
                 }
             }
             _ => {}

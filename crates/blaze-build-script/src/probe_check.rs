@@ -394,7 +394,7 @@ fn stem(path: &str) -> &str {
 /// each once: a superset of the literal names `env!` and `option_env!` read. Returns `None` when
 /// the snippet holds more than [`MOST_NAMES`] quoted names.
 pub fn needed_env_names<'a, 's>(source: &'s [u8], alloc: Alloc<'a>) -> Option<GuardedVec<'a, &'s str>> {
-    let mut names = GuardedVec::new();
+    let mut names = GuardedVec::new(alloc);
     for (at, _) in source.iter().enumerate().filter(|(_, b)| **b == b'"') {
         let start = at + 1;
         let mut end = start;
@@ -455,7 +455,7 @@ pub fn probe<'a, 's>(line: Line<'a, 's>, args: &[&'s str], source: &'s [u8], chi
     let valid = if explicit { valid_name(name) } else { !name.is_empty() && !name.starts_with('-') && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-') };
     if !valid {
         let stderr = {
-            let mut text = GuardedString::new();
+            let mut text = GuardedString::new(alloc);
             text.push_str("error: invalid crate name: `");
             text.push_str(name);
             text.push_str("`\n");
@@ -467,7 +467,7 @@ pub fn probe<'a, 's>(line: Line<'a, 's>, args: &[&'s str], source: &'s [u8], chi
     let Some(names) = ({ needed_env_names(source, alloc) }) else {
         return Err(Refused { at: line.input_at, why: Why::Names });
     };
-    let env = { GuardedVec::from_iter(names.iter().map(|&name| (name, child.var(name)))) };
+    let env = { GuardedVec::from_iter(names.iter().map(|&name| (name, child.var(name))), alloc) };
     let target = line.target_or(child.host);
     Ok(Probe::Asks(Question::Compile(CompileProbe { line, source, target, edition, crate_name, bootstrap, env })))
 }
@@ -648,7 +648,7 @@ pub struct Malformed {
 /// A record: the kind (0 accepted, 1 rejected, 2 printed), then for 1 and 2 the text's length
 /// (u64 little-endian) and its UTF-8 bytes. Nothing else: the key names the question.
 pub fn encode<'a>(stored: &Stored<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
-    { encode_record(stored) }
+    { encode_record(stored, alloc) }
 }
 
 fn encode_record<'a>(stored: &Stored<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
@@ -657,7 +657,7 @@ fn encode_record<'a>(stored: &Stored<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, u8
         Stored::Rejected { first } => (1, Some(*first)),
         Stored::Printed { text } => (2, Some(*text)),
     };
-    let mut out = GuardedVec::with_capacity(text.map_or(0, str::len).saturating_add(9));
+    let mut out = GuardedVec::with_capacity(text.map_or(0, str::len).saturating_add(9), alloc);
     out.push(kind);
     if let Some(text) = text {
         out.extend_from_slice(&crate::wire_len(text.len()).to_le_bytes());
@@ -695,21 +695,21 @@ pub struct Exit<'a> {
 
 fn exit<'a>(code: i32, stdout: &[u8], stderr: &[u8], alloc: Alloc<'a>) -> Exit<'a> {
     let newline = !stderr.is_empty() && !stderr.ends_with(b"\n");
-    let mut error = GuardedVec::with_capacity(stderr.len().saturating_add(usize::from(newline)));
+    let mut error = GuardedVec::with_capacity(stderr.len().saturating_add(usize::from(newline)), alloc);
     error.extend_from_slice(stderr);
     if newline {
         error.push(b'\n');
     }
-    Exit { code, stdout: GuardedVec::from_slice(stdout), stderr: error }
+    Exit { code, stdout: GuardedVec::from_slice(stdout, alloc), stderr: error }
 }
 
 impl Stored<'_> {
     pub fn exit<'a>(&self, alloc: Alloc<'a>) -> Exit<'a> {
         {
             match self {
-                Stored::Accepted => exit(0, b"", b""),
-                Stored::Rejected { first } => exit(1, b"", first.as_bytes()),
-                Stored::Printed { text } => exit(0, text.as_bytes(), b""),
+                Stored::Accepted => exit(0, b"", b"", alloc),
+                Stored::Rejected { first } => exit(1, b"", first.as_bytes(), alloc),
+                Stored::Printed { text } => exit(0, text.as_bytes(), b"", alloc),
             }
         }
     }
@@ -784,7 +784,7 @@ pub fn answer<'a, C: ProbeChecker + ?Sized, R: ProbeRecords + ?Sized>(probe: &Pr
         }
         (Question::Compile(_), ProbeAnswer::Printed(_)) | (Question::Print(_), ProbeAnswer::Checked(_)) => return Err(Stop::Unknown { key, cause: Cause::Mismatched }),
     };
-    let bytes = { encode_record(&stored) };
+    let bytes = { encode_record(&stored, alloc) };
     records.put(&key, bytes.as_slice()).map_err(|why| Stop::Write { key, why })?;
     Ok(stored.exit(alloc))
 }
@@ -843,7 +843,7 @@ pub mod fake {
                 return incomplete("no fake row");
             };
             let checked = |errors: u32, first: Option<&str>, read: Option<&str>| {
-                let env_read = { GuardedVec::from_iter(read.map(|name| GuardedString::from_str_in(name, alloc))) };
+                let env_read = { GuardedVec::from_iter(read.map(|name| GuardedString::from_str_in(name, alloc)), alloc) };
                 ProbeAnswer::Checked(Checked { errors, first: first.map(|first| GuardedString::from_str_in(first, alloc)), env_read })
             };
             match row.verdict {
@@ -895,9 +895,9 @@ pub mod fake {
             }
             let alloc = self.rows.allocator();
             {
-                let mut held = Scratch::with_capacity(bytes.len());
-                held.extend_from_slice(bytes);
-                self.rows.0.push((*key, held));
+                let mut held = Scratch::with_capacity(bytes.len(), alloc);
+                held.extend_from_slice(bytes, alloc);
+                self.rows.0.push((*key, held), alloc);
             }
             self.writes += 1;
             Ok(())

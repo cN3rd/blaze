@@ -87,7 +87,7 @@ pub(super) fn token(
             rustc::check(rustc::CHECKS[at - RUSTC], v, i, in_use, function_end)
         };
         if let Some(range) = range {
-            out.try_push(SyntaxFinding { lint: IDS[at], range })?;
+            out.try_push(SyntaxFinding { lint: IDS[at], range }, alloc)?;
         }
     }
     Ok(())

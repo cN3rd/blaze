@@ -554,7 +554,7 @@ fn a_cfg_predicate_lowers_to_its_value_under_every_assignment() {
         let alloc = arena.alloc();
         let mut absent = output::<VarKey>(alloc);
         let c = {
-            cfg::lower(arena, &expr, &space, "pkg", &mut bdd, &mut absent).map_err(harness)?
+            cfg::lower(arena, &expr, &space, "pkg", &mut bdd, &mut absent, alloc).map_err(harness)?
         };
         let want = Tt::from_fn(n, |j| eval_ops(expr.ops, n, j));
         holds(table(&bdd, c, n) == want, || CondBroken::CfgLoweredWrong { text })?;
@@ -604,7 +604,7 @@ fn descending_literals_fit_a_linear_node_budget() {
         let expr = cfg::parse(arena, &text).unwrap();
         let mut absent = output::<VarKey>(alloc);
         let result = {
-            cfg::lower(arena, &expr, &space, "pkg", &mut bdd, &mut absent).unwrap()
+            cfg::lower(arena, &expr, &space, "pkg", &mut bdd, &mut absent, alloc).unwrap()
         };
         assert_eq!(bdd.eval(result, |v| v.index() == 0), fun == "any");
     }
@@ -628,7 +628,7 @@ fn output_allocation_refusals_release_scratch_and_partial_results() {
         let mut witness = output::<(Var, bool)>(alloc);
         let mut bytes = output::<u8>(alloc);
         {
-            let f = cfg::lower(arena, &expr, &space, "pkg", &mut bdd, &mut absent)?;
+            let f = cfg::lower(arena, &expr, &space, "pkg", &mut bdd, &mut absent, alloc)?;
             bdd.support(arena, f, &mut support, alloc)?;
             let found = bdd.any_sat(arena, f, Cond::TRUE, &mut witness, alloc)?;
             assert!(found);

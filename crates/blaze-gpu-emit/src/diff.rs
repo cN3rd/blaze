@@ -202,11 +202,11 @@ impl ReverseDiffResult {
         let total_slots = max_input_slot_plus_one(&self.graph)
             .ok_or(EvalError::ProofGraphMismatch)?;
         let mut aux_bufs = LinearGuard::new(
-            Vec::try_with_capacity(self.aux_inputs.len()).map_err(EvalError::Allocation)?,
+            Vec::try_with_capacity(self.aux_inputs.len(), alloc).map_err(EvalError::Allocation)?,
             move |v: Vec<Vec<f32>>| v.drop_with_alloc_elems(alloc),
         );
         for aux in self.aux_inputs.iter() {
-            aux_bufs.push(fill_aux_matrix(aux.kind, alloc)?);
+            aux_bufs.push(fill_aux_matrix(aux.kind, alloc)?, alloc);
         }
 
         let unit = if self.cotangent_slot.is_some() && cotangent.is_none() {
@@ -314,11 +314,11 @@ impl ForwardDiffResult {
         let total_slots = max_input_slot_plus_one(&self.graph)
             .ok_or(EvalError::ProofGraphMismatch)?;
         let mut aux_bufs = LinearGuard::new(
-            Vec::try_with_capacity(self.aux_inputs.len()).map_err(EvalError::Allocation)?,
+            Vec::try_with_capacity(self.aux_inputs.len(), alloc).map_err(EvalError::Allocation)?,
             move |v: Vec<Vec<f32>>| v.drop_with_alloc_elems(alloc),
         );
         for aux in self.aux_inputs.iter() {
-            aux_bufs.push(fill_aux_matrix(aux.kind, alloc)?);
+            aux_bufs.push(fill_aux_matrix(aux.kind, alloc)?, alloc);
         }
 
         let mut all_inputs = LinearGuard::new(
@@ -510,9 +510,9 @@ impl SymBuilder {
         let slot = self.alloc_slot()?;
         let shape = kind.shape();
         let id = self.graph.input(slot, shape, ty, policy, alloc);
-        self.aux_inputs.try_push(AuxInput { slot, shape, kind })
+        self.aux_inputs.try_push(AuxInput { slot, shape, kind }, alloc)
             .map_err(|err| map_diff_allocation(err.why))?;
-        let previous = self.aux_nodes.try_insert((kind, ty), id)
+        let previous = self.aux_nodes.try_insert((kind, ty), id, alloc)
             .map_err(|err| map_diff_allocation(err.why))?;
         if previous.is_some() {
             return Err(DiffError::InvalidNode);
@@ -536,14 +536,14 @@ impl SymBuilder {
                 self.simplifications += 1;
                 SymVal::uniform(val * factor, shape, ty, policy)
             }
-            SymVal::Node(id) => SymVal::Node(self.graph.scale(id, factor, policy)),
+            SymVal::Node(id) => SymVal::Node(self.graph.scale(id, factor, policy, alloc)),
         })
     }
 
     /// Symbolic negation (`-v`).
     #[inline]
     fn neg(&mut self, v: SymVal, policy: NumericPolicy, alloc: Alloc<'_>) -> Result<SymVal, DiffError> {
-        self.scale(v, -1.0, policy)
+        self.scale(v, -1.0, policy, alloc)
     }
 
     fn accumulate(
@@ -555,7 +555,7 @@ impl SymBuilder {
         alloc: Alloc<'_>,
     ) -> Result<(), DiffError> {
         let slot = adjoints.get_mut(id.index()).ok_or(DiffError::InvalidNode)?;
-        *slot = self.add(*slot, contribution, policy)?;
+        *slot = self.add(*slot, contribution, policy, alloc)?;
         Ok(())
     }
 
@@ -570,11 +570,11 @@ impl SymBuilder {
                 SymVal::uniform(va + vb, shape, ty, policy)
             }
             (SymVal::Uniform { .. }, SymVal::Node(nb)) => {
-                let na = self.materialize(a, nb)?;
+                let na = self.materialize(a, nb, alloc)?;
                 SymVal::Node(self.graph.map_binary(na, nb, ElemOp::Add, policy, alloc))
             }
             (SymVal::Node(na), SymVal::Uniform { .. }) => {
-                let nb = self.materialize(b, na)?;
+                let nb = self.materialize(b, na, alloc)?;
                 SymVal::Node(self.graph.map_binary(na, nb, ElemOp::Add, policy, alloc))
             }
             (SymVal::Node(na), SymVal::Node(nb)) => {
@@ -591,18 +591,18 @@ impl SymBuilder {
             }
             (SymVal::Zero { .. }, other) => {
                 self.simplifications += 1;
-                self.neg(other, policy)?
+                self.neg(other, policy, alloc)?
             }
             (SymVal::Uniform { val: va, shape, ty, .. }, SymVal::Uniform { val: vb, .. }) => {
                 self.simplifications += 1;
                 SymVal::uniform(va - vb, shape, ty, policy)
             }
             (SymVal::Uniform { .. }, SymVal::Node(nb)) => {
-                let na = self.materialize(a, nb)?;
+                let na = self.materialize(a, nb, alloc)?;
                 SymVal::Node(self.graph.map_binary(na, nb, ElemOp::Sub, policy, alloc))
             }
             (SymVal::Node(na), SymVal::Uniform { .. }) => {
-                let nb = self.materialize(b, na)?;
+                let nb = self.materialize(b, na, alloc)?;
                 SymVal::Node(self.graph.map_binary(na, nb, ElemOp::Sub, policy, alloc))
             }
             (SymVal::Node(na), SymVal::Node(nb)) => {
@@ -624,11 +624,11 @@ impl SymBuilder {
             }
             (SymVal::Uniform { val, .. }, SymVal::Node(nb)) => {
                 self.simplifications += 1;
-                self.scale(SymVal::Node(nb), val, policy)?
+                self.scale(SymVal::Node(nb), val, policy, alloc)?
             }
             (SymVal::Node(na), SymVal::Uniform { val, .. }) => {
                 self.simplifications += 1;
-                self.scale(SymVal::Node(na), val, policy)?
+                self.scale(SymVal::Node(na), val, policy, alloc)?
             }
             (SymVal::Node(na), SymVal::Node(nb)) => {
                 SymVal::Node(self.graph.map_binary(na, nb, ElemOp::Mul, policy, alloc))
@@ -653,16 +653,16 @@ impl SymBuilder {
             self.simplifications += 1;
             return Ok(SymVal::zero(out_shape, ty, policy));
         }
-        let nl = self.materialize(lhs, lhs_anchor)?;
-        let nr = self.materialize(rhs, rhs_anchor)?;
-        Ok(SymVal::Node(self.graph.matmul(nl, nr, transpose_rhs, policy)))
+        let nl = self.materialize(lhs, lhs_anchor, alloc)?;
+        let nr = self.materialize(rhs, rhs_anchor, alloc)?;
+        Ok(SymVal::Node(self.graph.matmul(nl, nr, transpose_rhs, policy, alloc)))
     }
 
     fn lower_tri_mask(&mut self, anchor: ComputeNodeId, policy: NumericPolicy, alloc: Alloc<'_>) -> Result<ComputeNodeId, DiffError> {
         let node = self.graph.node(anchor).ok_or(DiffError::InvalidNode)?;
-        let zeros = self.materialize(SymVal::zero(node.shape, node.ty, policy), anchor)?;
+        let zeros = self.materialize(SymVal::zero(node.shape, node.ty, policy), anchor, alloc)?;
         let masked = self.graph.causal_mask(zeros, policy, alloc);
-        Ok(self.graph.exp(masked, policy))
+        Ok(self.graph.exp(masked, policy, alloc))
     }
 
     /// Transposes a 2D matrix `x` of shape `[rows, cols]` to `[cols, rows]` via `I_cols @ x^T`.
@@ -684,8 +684,8 @@ impl SymBuilder {
             return Ok(SymVal::zero(out_shape, ty, policy));
         }
         let eye = self.get_or_add_aux(AuxInputKind::Identity { dim: cols }, ty, policy, alloc)?;
-        let nx = self.materialize(x, x_anchor)?;
-        Ok(SymVal::Node(self.graph.matmul(eye, nx, true, policy)))
+        let nx = self.materialize(x, x_anchor, alloc)?;
+        Ok(SymVal::Node(self.graph.matmul(eye, nx, true, policy, alloc)))
     }
 
     /// Exact 2D Softmax Jacobian-vector / vector-Jacobian product (the Softmax Jacobian is
@@ -719,18 +719,18 @@ impl SymBuilder {
             return Ok(SymVal::zero(shape, ty, policy));
         }
 
-        let nv = self.materialize(v, y)?;
+        let nv = self.materialize(v, y, alloc)?;
         let prod = self.graph.map_binary(y, nv, ElemOp::Mul, policy, alloc);
         let dot_bcast = if axis == 1 {
             // Row-wise sum broadcast: `prod [rows, cols] @ ones [cols, cols] -> [rows, cols]`.
             let ones_cc =
                 self.get_or_add_aux(AuxInputKind::Ones { rows: cols, cols }, ty, policy, alloc)?;
-            self.graph.matmul(prod, ones_cc, false, policy)
+            self.graph.matmul(prod, ones_cc, false, policy, alloc)
         } else {
             // Column-wise sum broadcast: `ones [rows, rows] @ prod [rows, cols] -> [rows, cols]`.
             let ones_rr =
                 self.get_or_add_aux(AuxInputKind::Ones { rows, cols: rows }, ty, policy, alloc)?;
-            self.graph.matmul(ones_rr, prod, false, policy)
+            self.graph.matmul(ones_rr, prod, false, policy, alloc)
         };
         let diff = self.graph.map_binary(nv, dot_bcast, ElemOp::Sub, policy, alloc);
         Ok(SymVal::Node(self.graph.map_binary(y, diff, ElemOp::Mul, policy, alloc)))
@@ -770,21 +770,22 @@ fn clone_primal_node(
                 shape: node.shape,
                 ty: node.ty,
                 policy: node.policy,
-            });
+            },
+            alloc);
             Ok((id, None))
         }
         ComputeOp::MatMul { lhs, rhs, transpose_rhs, .. } => {
             let ml = remap(primal_map, lhs)?;
             let mr = remap(primal_map, rhs)?;
-            Ok((builder.graph.matmul(ml, mr, transpose_rhs, node.policy), None))
+            Ok((builder.graph.matmul(ml, mr, transpose_rhs, node.policy, alloc), None))
         }
         ComputeOp::Softmax { input, axis, .. } => {
             let mi = remap(primal_map, input)?;
-            Ok((builder.graph.softmax(mi, axis, node.policy), None))
+            Ok((builder.graph.softmax(mi, axis, node.policy, alloc), None))
         }
         ComputeOp::Reduce { input, op, axis } => {
             let mi = remap(primal_map, input)?;
-            Ok((builder.graph.reduce(mi, op, axis, node.policy), None))
+            Ok((builder.graph.reduce(mi, op, axis, node.policy, alloc), None))
         }
         ComputeOp::FusedMapReduce { input, map_op, reduce_op, axis } => {
             let mi = remap(primal_map, input)?;
@@ -793,7 +794,8 @@ fn clone_primal_node(
                 shape: node.shape,
                 ty: node.ty,
                 policy: node.policy,
-            });
+            },
+            alloc);
             Ok((id, None))
         }
         ComputeOp::FusedFlashAttention { q, k, v, causal, scale_bits, .. } => {
@@ -801,12 +803,12 @@ fn clone_primal_node(
             let mk = remap(primal_map, k)?;
             let mv = remap(primal_map, v)?;
             let scale = f32::from_bits(scale_bits);
-            let s = builder.graph.matmul(mq, mk, true, node.policy);
-            let s_scaled = builder.graph.scale(s, scale, node.policy);
+            let s = builder.graph.matmul(mq, mk, true, node.policy, alloc);
+            let s_scaled = builder.graph.scale(s, scale, node.policy, alloc);
             let logits =
                 if causal { builder.graph.causal_mask(s_scaled, node.policy, alloc) } else { s_scaled };
-            let p = builder.graph.softmax(logits, 1, node.policy);
-            let o = builder.graph.matmul(p, mv, false, node.policy);
+            let p = builder.graph.softmax(logits, 1, node.policy, alloc);
+            let o = builder.graph.matmul(p, mv, false, node.policy, alloc);
             Ok((o, Some(UnrolledFlash { s_scaled, p, o, scale, causal })))
         }
         ComputeOp::Worklist { initial, max_waves, capacity } => {
@@ -820,7 +822,8 @@ fn clone_primal_node(
                 shape: node.shape,
                 ty: node.ty,
                 policy: node.policy,
-            });
+            },
+            alloc);
             Ok((id, None))
         }
         ComputeOp::Stencil2d { input, width, height, radius, boundary } => {
@@ -830,7 +833,8 @@ fn clone_primal_node(
                 shape: node.shape,
                 ty: node.ty,
                 policy: node.policy,
-            });
+            },
+            alloc);
             Ok((id, None))
         }
         ComputeOp::FusedMapStencil { input, map_op, width, height, radius, boundary } => {
@@ -847,7 +851,8 @@ fn clone_primal_node(
                 shape: node.shape,
                 ty: node.ty,
                 policy: node.policy,
-            });
+            },
+            alloc);
             Ok((id, None))
         }
     }
@@ -911,11 +916,11 @@ pub fn differentiate_reverse(
         move |v: Vec<Option<ComputeNodeId>>| v.drop_with(alloc),
     );
     let mut flash_map = LinearGuard::new(
-        Vec::try_with_capacity(num_nodes).map_err(map_diff_allocation)?,
+        Vec::try_with_capacity(num_nodes, alloc).map_err(map_diff_allocation)?,
         move |v: Vec<Option<UnrolledFlash>>| v.drop_with(alloc),
     );
     for _ in 0..num_nodes {
-        flash_map.push(None);
+        flash_map.push(None, alloc);
     }
     let mut primal_inputs = LinearGuard::new(
         Vec::new(),
@@ -936,7 +941,7 @@ pub fn differentiate_reverse(
         *primal_map.get_mut(idx).ok_or(DiffError::InvalidNode)? = Some(cloned_id);
         *flash_map.get_mut(idx).ok_or(DiffError::InvalidNode)? = flash_info;
         if let ComputeOp::Input { slot, .. } = node.op {
-            primal_inputs.try_push((orig_id, cloned_id, slot))
+            primal_inputs.try_push((orig_id, cloned_id, slot), alloc)
                 .map_err(|err| map_diff_allocation(err.why))?;
         }
     }
@@ -946,11 +951,11 @@ pub fn differentiate_reverse(
 
     // 2. Seed adjoint table in reverse topological order.
     let mut adjoints = LinearGuard::new(
-        Vec::try_with_capacity(num_nodes).map_err(map_diff_allocation)?,
+        Vec::try_with_capacity(num_nodes, alloc).map_err(map_diff_allocation)?,
         move |v: Vec<SymVal>| v.drop_with(alloc),
     );
     for node in graph.nodes() {
-        adjoints.push(SymVal::zero(node.shape, node.ty, node.policy));
+        adjoints.push(SymVal::zero(node.shape, node.ty, node.policy), alloc);
     }
 
     let cotangent_slot = match seed {
@@ -993,29 +998,29 @@ pub fn differentiate_reverse(
                     ElemOp::Sub => {
                         builder.accumulate(&mut adjoints, a, dy, policy, alloc)?;
                         if arity == 2 {
-                            let neg_dy = builder.neg(dy, policy)?;
+                            let neg_dy = builder.neg(dy, policy, alloc)?;
                             builder.accumulate(&mut adjoints, b, neg_dy, policy, alloc)?;
                         }
                     }
                     ElemOp::Mul => {
                         let pb = remap(&primal_map, b)?;
-                        let contrib_a = builder.mul(dy, SymVal::Node(pb), policy)?;
+                        let contrib_a = builder.mul(dy, SymVal::Node(pb), policy, alloc)?;
                         builder.accumulate(&mut adjoints, a, contrib_a, policy, alloc)?;
-                        let contrib_b = builder.mul(dy, SymVal::Node(pa), policy)?;
+                        let contrib_b = builder.mul(dy, SymVal::Node(pa), policy, alloc)?;
                         builder.accumulate(&mut adjoints, b, contrib_b, policy, alloc)?;
                     }
                     ElemOp::Scale(bits) => {
-                        let contrib = builder.scale(dy, f32::from_bits(bits), policy)?;
+                        let contrib = builder.scale(dy, f32::from_bits(bits), policy, alloc)?;
                         builder.accumulate(&mut adjoints, a, contrib, policy, alloc)?;
                     }
                     ElemOp::Exp => {
                         // `d/da exp(a) = exp(a)` = `cloned_y`.
-                        let contrib = builder.mul(dy, SymVal::Node(cloned_y), policy)?;
+                        let contrib = builder.mul(dy, SymVal::Node(cloned_y), policy, alloc)?;
                         builder.accumulate(&mut adjoints, a, contrib, policy, alloc)?;
                     }
                     ElemOp::NegInfMask => {
                         let mask = builder.lower_tri_mask(pa, policy, alloc)?;
-                        let contrib = builder.mul(dy, SymVal::Node(mask), policy)?;
+                        let contrib = builder.mul(dy, SymVal::Node(mask), policy, alloc)?;
                         builder.accumulate(&mut adjoints, a, contrib, policy, alloc)?;
                     }
                     ElemOp::Cast => {
@@ -1032,7 +1037,7 @@ pub fn differentiate_reverse(
                                     SymVal::uniform(val, shape, src_ty, policy)
                                 }
                                 SymVal::Node(ndy) => {
-                                    SymVal::Node(builder.graph.cast(ndy, src_ty, policy))
+                                    SymVal::Node(builder.graph.cast(ndy, src_ty, policy, alloc))
                                 }
                             }
                         };
@@ -1150,19 +1155,19 @@ pub fn differentiate_reverse(
                     ElemOp::Add => SymVal::uniform(2.0 * c, in_node.shape, in_node.ty, policy),
                     ElemOp::Sub => SymVal::uniform(c - c, in_node.shape, in_node.ty, policy),
                     ElemOp::Mul => {
-                        let term = builder.scale(SymVal::Node(px), c, policy)?;
-                        builder.add(term, term, policy)?
+                        let term = builder.scale(SymVal::Node(px), c, policy, alloc)?;
+                        builder.add(term, term, policy, alloc)?
                     }
                     ElemOp::Scale(bits) => {
                         SymVal::uniform(c * f32::from_bits(bits), in_node.shape, in_node.ty, policy)
                     }
                     ElemOp::Exp => {
-                        let ex = builder.graph.exp(px, policy);
-                        builder.scale(SymVal::Node(ex), c, policy)?
+                        let ex = builder.graph.exp(px, policy, alloc);
+                        builder.scale(SymVal::Node(ex), c, policy, alloc)?
                     }
                     ElemOp::NegInfMask => {
                         let mask = builder.lower_tri_mask(px, policy, alloc)?;
-                        builder.scale(SymVal::Node(mask), c, policy)?
+                        builder.scale(SymVal::Node(mask), c, policy, alloc)?
                     }
                     ElemOp::Cast => {
                         if !node.ty.is_float() || !in_node.ty.is_float() {
@@ -1212,13 +1217,13 @@ pub fn differentiate_reverse(
                 // Apply the causal mask to the score gradients.
                 let d_s_scaled = if flash.causal {
                     let mask = builder.lower_tri_mask(flash.s_scaled, policy, alloc)?;
-                    builder.mul(d_logits, SymVal::Node(mask), policy)?
+                    builder.mul(d_logits, SymVal::Node(mask), policy, alloc)?
                 } else {
                     d_logits
                 };
 
                 // `S_scaled = scale * S` -> `dS = scale * d_s_scaled`.
-                let ds = builder.scale(d_s_scaled, flash.scale, policy)?;
+                let ds = builder.scale(d_s_scaled, flash.scale, policy, alloc)?;
 
                 // `S = Q @ K^T` -> `dQ = dS @ K`, `dK = dS^T @ Q`.
                 let dq = builder.matmul(
@@ -1256,11 +1261,11 @@ pub fn differentiate_reverse(
                 // Exact real-inner-product adjoint of the 2D DFT:
                 //   F^T(dy) = (W * H) * F^{-1}(dy)
                 //   (F^{-1})^T(dy) = (1 / (W * H)) * F(dy)
-                let ndy = builder.materialize(dy, cloned_y)?;
+                let ndy = builder.materialize(dy, cloned_y, alloc)?;
                 let adj_fft = builder.graph.fft2d(ndy, !inverse, policy, alloc);
                 let n_elems = u32_to_f32(width) * u32_to_f32(height);
                 let scale = if inverse { 1.0_f32 / n_elems } else { n_elems };
-                let contrib = builder.scale(SymVal::Node(adj_fft), scale, policy)?;
+                let contrib = builder.scale(SymVal::Node(adj_fft), scale, policy, alloc)?;
                 builder.accumulate(&mut adjoints, input, contrib, policy, alloc)?;
             }
             ComputeOp::Stencil2d { input, radius, boundary, .. } => {
@@ -1274,7 +1279,7 @@ pub fn differentiate_reverse(
                         dy
                     }
                     SymVal::Zero { .. } | SymVal::Uniform { .. } | SymVal::Node(_) => {
-                        let ndy = builder.materialize(dy, cloned_y)?;
+                        let ndy = builder.materialize(dy, cloned_y, alloc)?;
                         SymVal::Node(builder.graph.stencil2d(ndy, radius, boundary, policy, alloc))
                     }
                 };
@@ -1292,25 +1297,25 @@ pub fn differentiate_reverse(
                         dy
                     }
                     SymVal::Zero { .. } | SymVal::Uniform { .. } | SymVal::Node(_) => {
-                        let ndy = builder.materialize(dy, cloned_y)?;
+                        let ndy = builder.materialize(dy, cloned_y, alloc)?;
                         SymVal::Node(builder.graph.stencil2d(ndy, radius, boundary, policy, alloc))
                     }
                 };
                 let contrib = match map_op {
-                    ElemOp::Add => builder.scale(d_mapped, 2.0, policy)?,
-                    ElemOp::Sub => builder.sub(d_mapped, d_mapped, policy)?,
+                    ElemOp::Add => builder.scale(d_mapped, 2.0, policy, alloc)?,
+                    ElemOp::Sub => builder.sub(d_mapped, d_mapped, policy, alloc)?,
                     ElemOp::Mul => {
-                        let x_dm = builder.mul(SymVal::Node(px), d_mapped, policy)?;
-                        builder.scale(x_dm, 2.0, policy)?
+                        let x_dm = builder.mul(SymVal::Node(px), d_mapped, policy, alloc)?;
+                        builder.scale(x_dm, 2.0, policy, alloc)?
                     }
-                    ElemOp::Scale(bits) => builder.scale(d_mapped, f32::from_bits(bits), policy)?,
+                    ElemOp::Scale(bits) => builder.scale(d_mapped, f32::from_bits(bits), policy, alloc)?,
                     ElemOp::Exp => {
-                        let ex = builder.graph.exp(px, policy);
-                        builder.mul(SymVal::Node(ex), d_mapped, policy)?
+                        let ex = builder.graph.exp(px, policy, alloc);
+                        builder.mul(SymVal::Node(ex), d_mapped, policy, alloc)?
                     }
                     ElemOp::NegInfMask => {
                         let mask = builder.lower_tri_mask(px, policy, alloc)?;
-                        builder.mul(d_mapped, SymVal::Node(mask), policy)?
+                        builder.mul(d_mapped, SymVal::Node(mask), policy, alloc)?
                     }
                     ElemOp::Cast => {
                         if !node.ty.is_float() || !in_node.ty.is_float() {
@@ -1326,12 +1331,12 @@ pub fn differentiate_reverse(
 
     // 4. Materialize one gradient output per primal input and verify the resulting graph.
     let mut input_grads = LinearGuard::new(
-        Vec::try_with_capacity(primal_inputs.len()).map_err(map_diff_allocation)?,
+        Vec::try_with_capacity(primal_inputs.len(), alloc).map_err(map_diff_allocation)?,
         move |v: Vec<GradEntry>| v.drop_with(alloc),
     );
     for &(orig_id, cloned_input, primal_slot) in primal_inputs.iter() {
         let grad_sym = *adjoints.get(orig_id.index()).ok_or(DiffError::InvalidNode)?;
-        let grad_node = builder.materialize(grad_sym, cloned_input)?;
+        let grad_node = builder.materialize(grad_sym, cloned_input, alloc)?;
         let output_index = builder.graph.outputs().len();
         builder.graph.add_output(grad_node, alloc);
         input_grads.push(GradEntry {
@@ -1340,7 +1345,8 @@ pub fn differentiate_reverse(
             primal_slot,
             grad_node,
             output_index,
-        });
+        },
+        alloc);
     }
 
     if input_grads.is_empty() {
@@ -1350,7 +1356,7 @@ pub fn differentiate_reverse(
     let verified = builder.graph.verify().map_err(map_graph_error)?;
     let simplifications = builder.simplification_count()?;
     let builder = LinearGuard::dismiss(builder);
-    builder.aux_nodes.free();
+    builder.aux_nodes.free(alloc);
     Ok(ReverseDiffResult {
         graph: builder.graph,
         verified,
@@ -1392,11 +1398,11 @@ pub fn differentiate_forward(
         move |v: Vec<Option<ComputeNodeId>>| v.drop_with(alloc),
     );
     let mut tangents = LinearGuard::new(
-        Vec::try_with_capacity(num_nodes).map_err(map_diff_allocation)?,
+        Vec::try_with_capacity(num_nodes, alloc).map_err(map_diff_allocation)?,
         move |v: Vec<SymVal>| v.drop_with(alloc),
     );
     for node in graph.nodes() {
-        tangents.push(SymVal::zero(node.shape, node.ty, node.policy));
+        tangents.push(SymVal::zero(node.shape, node.ty, node.policy), alloc);
     }
     let mut tangent_inputs = LinearGuard::new(
         Vec::new(),
@@ -1424,7 +1430,8 @@ pub fn differentiate_forward(
                         primal_slot: slot,
                         tangent_node: t_node,
                         tangent_slot: t_slot,
-                    }).map_err(|err| map_diff_allocation(err.why))?;
+                    },
+                    alloc).map_err(|err| map_diff_allocation(err.why))?;
                     SymVal::Node(t_node)
                 } else {
                     SymVal::zero(shape, ty, policy)
@@ -1439,19 +1446,19 @@ pub fn differentiate_forward(
                 };
                 let pa = remap(&primal_map, a)?;
                 match kind {
-                    ElemOp::Add => builder.add(da, db, policy)?,
-                    ElemOp::Sub => builder.sub(da, db, policy)?,
+                    ElemOp::Add => builder.add(da, db, policy, alloc)?,
+                    ElemOp::Sub => builder.sub(da, db, policy, alloc)?,
                     ElemOp::Mul => {
                         let pb = remap(&primal_map, b)?;
-                        let t1 = builder.mul(da, SymVal::Node(pb), policy)?;
-                        let t2 = builder.mul(SymVal::Node(pa), db, policy)?;
-                        builder.add(t1, t2, policy)?
+                        let t1 = builder.mul(da, SymVal::Node(pb), policy, alloc)?;
+                        let t2 = builder.mul(SymVal::Node(pa), db, policy, alloc)?;
+                        builder.add(t1, t2, policy, alloc)?
                     }
-                    ElemOp::Scale(bits) => builder.scale(da, f32::from_bits(bits), policy)?,
-                    ElemOp::Exp => builder.mul(SymVal::Node(primal_id), da, policy)?,
+                    ElemOp::Scale(bits) => builder.scale(da, f32::from_bits(bits), policy, alloc)?,
+                    ElemOp::Exp => builder.mul(SymVal::Node(primal_id), da, policy, alloc)?,
                     ElemOp::NegInfMask => {
                         let mask = builder.lower_tri_mask(pa, policy, alloc)?;
-                        builder.mul(da, SymVal::Node(mask), policy)?
+                        builder.mul(da, SymVal::Node(mask), policy, alloc)?
                     }
                     ElemOp::Cast => {
                         let src_ty = graph.node(a).ok_or(DiffError::InvalidNode)?.ty;
@@ -1467,7 +1474,7 @@ pub fn differentiate_forward(
                                     SymVal::uniform(val, shape, node.ty, policy)
                                 }
                                 SymVal::Node(nda) => {
-                                    SymVal::Node(builder.graph.cast(nda, node.ty, policy))
+                                    SymVal::Node(builder.graph.cast(nda, node.ty, policy, alloc))
                                 }
                             }
                         }
@@ -1502,7 +1509,7 @@ pub fn differentiate_forward(
                     policy,
                     alloc,
                 )?;
-                builder.add(t1, t2, policy)?
+                builder.add(t1, t2, policy, alloc)?
             }
             ComputeOp::Softmax { input, axis, rows, cols } => {
                 let dx = *tangents.get(input.index()).ok_or(DiffError::InvalidNode)?;
@@ -1523,8 +1530,8 @@ pub fn differentiate_forward(
                             builder.simplifications += 1;
                             SymVal::uniform(val * axis_len, node.shape, node.ty, policy)
                         } else {
-                            let ndx = builder.materialize(dx, px)?;
-                            SymVal::Node(builder.graph.reduce(ndx, MonoidOp::Add, axis, policy))
+                            let ndx = builder.materialize(dx, px, alloc)?;
+                            SymVal::Node(builder.graph.reduce(ndx, MonoidOp::Add, axis, policy, alloc))
                         }
                     }
                     MonoidOp::Mul => {
@@ -1548,20 +1555,20 @@ pub fn differentiate_forward(
                 let dx = *tangents.get(input.index()).ok_or(DiffError::InvalidNode)?;
                 let px = remap(&primal_map, input)?;
                 let mapped_tangent = match map_op {
-                    ElemOp::Add => builder.scale(dx, 2.0, policy)?,
-                    ElemOp::Sub => builder.sub(dx, dx, policy)?,
+                    ElemOp::Add => builder.scale(dx, 2.0, policy, alloc)?,
+                    ElemOp::Sub => builder.sub(dx, dx, policy, alloc)?,
                     ElemOp::Mul => {
-                        let x_dx = builder.mul(SymVal::Node(px), dx, policy)?;
-                        builder.scale(x_dx, 2.0, policy)?
+                        let x_dx = builder.mul(SymVal::Node(px), dx, policy, alloc)?;
+                        builder.scale(x_dx, 2.0, policy, alloc)?
                     }
-                    ElemOp::Scale(bits) => builder.scale(dx, f32::from_bits(bits), policy)?,
+                    ElemOp::Scale(bits) => builder.scale(dx, f32::from_bits(bits), policy, alloc)?,
                     ElemOp::Exp => {
-                        let ex = builder.graph.exp(px, policy);
-                        builder.mul(SymVal::Node(ex), dx, policy)?
+                        let ex = builder.graph.exp(px, policy, alloc);
+                        builder.mul(SymVal::Node(ex), dx, policy, alloc)?
                     }
                     ElemOp::NegInfMask => {
                         let mask = builder.lower_tri_mask(px, policy, alloc)?;
-                        builder.mul(dx, SymVal::Node(mask), policy)?
+                        builder.mul(dx, SymVal::Node(mask), policy, alloc)?
                     }
                     ElemOp::Cast => {
                         if !node.ty.is_float() || !graph.node(input).ok_or(DiffError::InvalidNode)?.ty.is_float() {
@@ -1574,8 +1581,8 @@ pub fn differentiate_forward(
                     builder.simplifications += 1;
                     SymVal::zero(node.shape, node.ty, policy)
                 } else {
-                    let nmt = builder.materialize(mapped_tangent, px)?;
-                    SymVal::Node(builder.graph.reduce(nmt, MonoidOp::Add, axis, policy))
+                    let nmt = builder.materialize(mapped_tangent, px, alloc)?;
+                    SymVal::Node(builder.graph.reduce(nmt, MonoidOp::Add, axis, policy, alloc))
                 }
             }
             ComputeOp::FusedFlashAttention { q, k, v, seq_len, head_dim, .. } => {
@@ -1594,11 +1601,11 @@ pub fn differentiate_forward(
                     builder.matmul(dq, SymVal::Node(pk), true, pq, pk, nn_shape, node.ty, policy, alloc)?;
                 let ds2 =
                     builder.matmul(SymVal::Node(pq), dk, true, pq, pk, nn_shape, node.ty, policy, alloc)?;
-                let ds = builder.add(ds1, ds2, policy)?;
-                let ds_scaled = builder.scale(ds, flash.scale, policy)?;
+                let ds = builder.add(ds1, ds2, policy, alloc)?;
+                let ds_scaled = builder.scale(ds, flash.scale, policy, alloc)?;
                 let d_logits = if flash.causal {
                     let mask = builder.lower_tri_mask(flash.s_scaled, policy, alloc)?;
-                    builder.mul(ds_scaled, SymVal::Node(mask), policy)?
+                    builder.mul(ds_scaled, SymVal::Node(mask), policy, alloc)?
                 } else {
                     ds_scaled
                 };
@@ -1630,7 +1637,7 @@ pub fn differentiate_forward(
                     policy,
                     alloc,
                 )?;
-                builder.add(do1, do2, policy)?
+                builder.add(do1, do2, policy, alloc)?
             }
             ComputeOp::Worklist { .. } => {
                 return Err(DiffError::NonDifferentiableOp);
@@ -1643,7 +1650,7 @@ pub fn differentiate_forward(
                     builder.simplifications += 1;
                     SymVal::zero(node.shape, node.ty, policy)
                 } else {
-                    let ndx = builder.materialize(dx, px)?;
+                    let ndx = builder.materialize(dx, px, alloc)?;
                     SymVal::Node(builder.graph.fft2d(ndx, inverse, policy, alloc))
                 }
             }
@@ -1661,7 +1668,7 @@ pub fn differentiate_forward(
                         dx
                     }
                     SymVal::Node(_) => {
-                        let ndx = builder.materialize(dx, px)?;
+                        let ndx = builder.materialize(dx, px, alloc)?;
                         SymVal::Node(builder.graph.stencil2d(ndx, radius, boundary, policy, alloc))
                     }
                 }
@@ -1670,20 +1677,20 @@ pub fn differentiate_forward(
                 let dx = *tangents.get(input.index()).ok_or(DiffError::InvalidNode)?;
                 let px = remap(&primal_map, input)?;
                 let mapped_tangent = match map_op {
-                    ElemOp::Add => builder.scale(dx, 2.0, policy)?,
-                    ElemOp::Sub => builder.sub(dx, dx, policy)?,
+                    ElemOp::Add => builder.scale(dx, 2.0, policy, alloc)?,
+                    ElemOp::Sub => builder.sub(dx, dx, policy, alloc)?,
                     ElemOp::Mul => {
-                        let x_dx = builder.mul(SymVal::Node(px), dx, policy)?;
-                        builder.scale(x_dx, 2.0, policy)?
+                        let x_dx = builder.mul(SymVal::Node(px), dx, policy, alloc)?;
+                        builder.scale(x_dx, 2.0, policy, alloc)?
                     }
-                    ElemOp::Scale(bits) => builder.scale(dx, f32::from_bits(bits), policy)?,
+                    ElemOp::Scale(bits) => builder.scale(dx, f32::from_bits(bits), policy, alloc)?,
                     ElemOp::Exp => {
-                        let ex = builder.graph.exp(px, policy);
-                        builder.mul(SymVal::Node(ex), dx, policy)?
+                        let ex = builder.graph.exp(px, policy, alloc);
+                        builder.mul(SymVal::Node(ex), dx, policy, alloc)?
                     }
                     ElemOp::NegInfMask => {
                         let mask = builder.lower_tri_mask(px, policy, alloc)?;
-                        builder.mul(dx, SymVal::Node(mask), policy)?
+                        builder.mul(dx, SymVal::Node(mask), policy, alloc)?
                     }
                     ElemOp::Cast => {
                         if !node.ty.is_float() || !graph.node(input).ok_or(DiffError::InvalidNode)?.ty.is_float() {
@@ -1702,7 +1709,7 @@ pub fn differentiate_forward(
                         mapped_tangent
                     }
                     SymVal::Node(_) => {
-                        let nmt = builder.materialize(mapped_tangent, px)?;
+                        let nmt = builder.materialize(mapped_tangent, px, alloc)?;
                         SymVal::Node(builder.graph.stencil2d(nmt, radius, boundary, policy, alloc))
                     }
                 }
@@ -1713,13 +1720,13 @@ pub fn differentiate_forward(
     }
 
     let mut outputs = LinearGuard::new(
-        Vec::try_with_capacity(graph.outputs().len()).map_err(map_diff_allocation)?,
+        Vec::try_with_capacity(graph.outputs().len(), alloc).map_err(map_diff_allocation)?,
         move |v: Vec<ForwardOutputEntry>| v.drop_with(alloc),
     );
     for &orig_out in graph.outputs() {
         let primal_node = remap(&primal_map, orig_out)?;
         let tangent = *tangents.get(orig_out.index()).ok_or(DiffError::InvalidNode)?;
-        let tangent_node = builder.materialize(tangent, primal_node)?;
+        let tangent_node = builder.materialize(tangent, primal_node, alloc)?;
         let primal_output_index = builder.graph.outputs().len();
         builder.graph.add_output(primal_node, alloc);
         let tangent_output_index = builder.graph.outputs().len();
@@ -1730,13 +1737,14 @@ pub fn differentiate_forward(
             tangent_node,
             primal_output_index,
             tangent_output_index,
-        });
+        },
+        alloc);
     }
 
     let verified = builder.graph.verify().map_err(map_graph_error)?;
     let simplifications = builder.simplification_count()?;
     let builder = LinearGuard::dismiss(builder);
-    builder.aux_nodes.free();
+    builder.aux_nodes.free(alloc);
     Ok(ForwardDiffResult {
         graph: builder.graph,
         verified,

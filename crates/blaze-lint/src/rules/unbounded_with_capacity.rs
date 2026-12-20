@@ -331,7 +331,7 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
             at = last + 1;
         } else if matches!(v.path_ident(at), Some("with_capacity" | "reserve" | "reserve_exact")) {
             { let alloc = sink.alloc;
-                scan(v, sink, body, end);
+                scan(v, sink, body, end, alloc);
             }
             return;
         } else {
@@ -354,7 +354,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
         while shadows.last().is_some_and(|row| row.0 <= i) {
             let Some((_, key, old)) = shadows.pop() else { break };
             if let Some(value) = old {
-                counts.insert(key, value);
+                counts.insert(key, value, alloc);
             } else {
                 counts.remove(&key);
             }
@@ -363,10 +363,10 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
             let Some((_, until, key, raw)) = pending.pop() else { break };
             if let Some(limit) = until {
                 if i < limit {
-                    shadows.push((limit, key, counts.insert(key, raw)));
+                    shadows.push((limit, key, counts.insert(key, raw, alloc)), alloc);
                 }
             } else {
-                counts.insert(key, raw);
+                counts.insert(key, raw, alloc);
             }
         }
         if let Some(last) = nested_item_end(v, i).or_else(|| macro_input_end(v, i))
@@ -376,7 +376,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
             continue;
         }
         if v.punct(i, b'{') {
-            blocks.push(scope);
+            blocks.push(scope, alloc);
             scope = v.closing(i).unwrap_or(scope);
         } else if i == scope {
             scope = blocks.pop().unwrap_or(end);
@@ -386,12 +386,12 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
                 let key = ("", name);
                 if let Some(semi) = find_stmt_semi(v, eq + 1, scope) {
                     let raw = decoded(v, eq + 1, semi, &counts);
-                    pending.push((semi, Some(scope), key, raw));
+                    pending.push((semi, Some(scope), key, raw), alloc);
                 }
             }
         } else if v.path_ident(i).is_some() && !v.tok(i).is_some_and(|t| t.in_attr()) {
             if let Some((from, until, key)) = guard(v, i, scope, &counts) {
-                pending.push((from, Some(until), key, false));
+                pending.push((from, Some(until), key, false), alloc);
             } else if let Some(site) = allocation(v, i) {
                 if count_arg(v, i, site).is_some_and(|(a, b)| decoded(v, a, b, &counts))
                     && !is_locally_allowed(v, site, RULE.lint)
@@ -403,16 +403,16 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
             {
                 if let (Some(name), Some(semi)) = (v.path_ident(i), find_stmt_semi(v, i + 2, scope)) {
                     let raw = decoded(v, i + 2, semi, &counts);
-                    pending.push((semi, None, ("", name), raw));
+                    pending.push((semi, None, ("", name), raw), alloc);
                 }
             }
         }
         i += 1;
     }
-    blocks.free();
-    pending.free();
-    shadows.free();
-    counts.free();
+    blocks.free(alloc);
+    pending.free(alloc);
+    shadows.free(alloc);
+    counts.free(alloc);
 }
 
 #[cfg(test)]

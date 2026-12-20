@@ -126,7 +126,7 @@ fn count_handler<'u>(v: &View<'u, '_>, pipe: usize, limit: usize, site: usize, g
         } else if v.is_ident(j, "return") || v.punct(j, b'?') {
             may_exit = true;
         } else if let Some(field) = assigned_field(v, j) {
-            let guard = guards.try_get_or_insert_with(field, |_| (field, Guard::default()))?;
+            let guard = guards.try_get_or_insert_with(field, |_| (field, Guard::default()), alloc)?;
             let value = literal_value(v, j + 4, end).map(|(value, _)| value);
             let direct = j == start || matches!(v.kind(j - 1), Some(K::P(b';' | b'}') | K::Hole));
             guard.observe(site, pipe, value, !may_exit && depth == 0 && direct);
@@ -204,7 +204,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
                         continue;
                     }
                 }
-                let Some(()) = sink.record(blocks.try_push(j)) else { break };
+                let Some(()) = sink.record(blocks.try_push(j, alloc)) else { break };
             } else if v.punct(j, b'}') {
                 let _ = blocks.pop();
             } else if v.punct(j, b'?') && !writes.is_empty() && !v.toks[j].in_attr()
@@ -229,7 +229,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
                     j += 1;
                     continue;
                 };
-                let Some(mut previous) = sink.record(latest.try_insert((block, field), writes.len())) else { break };
+                let Some(mut previous) = sink.record(latest.try_insert((block, field), writes.len(), alloc)) else { break };
                 let unguarded_for = |reset: bool| sites - guards.get(field).map_or(0, |g| g.counts[usize::from(reset)]);
                 if previous.is_some_and(|index| writes[index].value != value) {
                     let now = unguarded_for(value);
@@ -241,7 +241,7 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
                     }
                 }
                 let write = Write { at: j, last, value, unguarded: unguarded_for(!value), previous, report: false };
-                let Some(()) = sink.record(writes.try_push(write)) else { break };
+                let Some(()) = sink.record(writes.try_push(write, alloc)) else { break };
             }
             j += 1;
         }
@@ -250,10 +250,10 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize) {
                 sink.report(v.span(write.at, write.last), 0);
             }
         }
-        guards.free();
-        latest.free();
-        writes.free();
-        blocks.free();
+        guards.free(alloc);
+        latest.free(alloc);
+        writes.free(alloc);
+        blocks.free(alloc);
     }
 }
 

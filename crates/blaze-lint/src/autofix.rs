@@ -58,7 +58,7 @@ impl IoRefs {
     }
 
     pub(crate) fn free(self, alloc: Alloc<'_>) {
-        self.bare.free();
+        self.bare.free(alloc);
     }
 }
 
@@ -156,10 +156,10 @@ impl<'u> Imports<'u> {
     }
 
     pub(crate) fn free(self, alloc: Alloc<'_>) {
-        self.completed.free();
-        self.references.free();
+        self.completed.free(alloc);
+        self.references.free(alloc);
         if let Some(aliases) = self.aliases {
-            aliases.free();
+            aliases.free(alloc);
         }
     }
 
@@ -390,7 +390,7 @@ impl<'u> Mutations<'u> {
             match tok.k {
                 K::P(b'}' | b')' | b']') => {
                     if let Some(open) = match_delim(matches, i) {
-                        if let Err(Refused { why, .. }) = stack.try_push(stmt) {
+                        if let Err(Refused { why, .. }) = stack.try_push(stmt, alloc) {
                             refused.get_or_insert(why);
                             break;
                         }
@@ -428,7 +428,7 @@ impl<'u> Mutations<'u> {
                         if let Some(&name) = toks.get(pat) {
                             if name.k == K::Ident && toks.get(pat + 1).is_some_and(|t| matches!(t.k, K::P(b'=' | b':'))) {
                                 let key = (stmt.end, tok_str(text, name), i);
-                                if let Err(Refused { why, .. }) = facts.bindings.try_insert(key, stmt) {
+                                if let Err(Refused { why, .. }) = facts.bindings.try_insert(key, stmt, alloc) {
                                     refused.get_or_insert(why);
                                     break;
                                 }
@@ -458,7 +458,7 @@ impl<'u> Mutations<'u> {
                     {
                         let spelling = tok_str(text, tok);
                         let name = if tok.k == K::Raw { spelling.get(2..).unwrap_or(spelling) } else { spelling };
-                        if let Err(Refused { why, .. }) = facts.writes.try_insert((name, i), ()) {
+                        if let Err(Refused { why, .. }) = facts.writes.try_insert((name, i), (), alloc) {
                             refused.get_or_insert(why);
                             break;
                         }
@@ -467,13 +467,13 @@ impl<'u> Mutations<'u> {
                 K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
             }
         }
-        stack.free();
+        stack.free(alloc);
         facts
     }
 
     pub(crate) fn free(self, alloc: Alloc<'_>) {
-        self.writes.free();
-        self.bindings.free();
+        self.writes.free(alloc);
+        self.bindings.free(alloc);
     }
 
     fn may_mutate(&self, name: &'u str, start: usize, end: usize) -> bool {
@@ -584,7 +584,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         let span = Span::new(tok.start, end);
                         if bare {
                             if !state.local_io {
-                                if let Err(Refused { why, .. }) = state.bare.try_push(span) {
+                                if let Err(Refused { why, .. }) = state.bare.try_push(span, alloc) {
                                     self.refused.get_or_insert(why);
                                 }
                             }
@@ -607,7 +607,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 self.emit_io_ref(range, alloc);
             }
         }
-        state.free();
+        state.free(alloc);
     }
 
     pub(crate) fn import_event(
@@ -678,9 +678,9 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         let binds_alias = keyword.word() == W_TYPE || (in_use && keyword.word() == W_AS);
                         if binds_alias && matches!(alias.k, K::Ident | K::Raw) {
                             let raw = tok_str(self.text, *alias);
-                            if let Err(Refused { why, .. }) = aliases.try_insert(raw.trim_start_matches("r#")) {
+                            if let Err(Refused { why, .. }) = aliases.try_insert(raw.trim_start_matches("r#"), alloc) {
                                 self.refused.get_or_insert(why);
-                                aliases.free();
+                                aliases.free(alloc);
                                 return;
                             }
                         }
@@ -706,7 +706,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         if reference && !qualified_attr {
             let raw = tok_str(self.text, tok);
             let name = raw.strip_prefix("r#").unwrap_or(raw);
-            if let Err(Refused { why, .. }) = state.references.try_insert((name, i), ()) {
+            if let Err(Refused { why, .. }) = state.references.try_insert((name, i), (), alloc) {
                 self.refused.get_or_insert(why);
                 return;
             }
@@ -738,7 +738,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 K::P(b';') if tree.group_depth == 0 => {
                     if let Some(mut done) = state.current.take() {
                         done.semi = i;
-                        if let Err(Refused { why, .. }) = state.completed.try_push(done) {
+                        if let Err(Refused { why, .. }) = state.completed.try_push(done, alloc) {
                             self.refused.get_or_insert(why);
                         }
                     }
@@ -829,7 +829,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
 
     pub(crate) fn finish_imports(&mut self, mut state: Imports<'u>, alloc: Alloc<'_>) {
         self.close_import_scope(self.toks.len(), &mut state, alloc);
-        state.free();
+        state.free(alloc);
     }
 
     fn finish_use_tree(&mut self, tree: UseTree, refs: &Imports<'u>, alloc: Alloc<'_>) {

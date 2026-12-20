@@ -58,17 +58,17 @@ fn record(order: &[usize], alloc: Alloc<'static>) -> Emitted<'static> {
         let all = targets();
         let mut seen = all.map(|_| false);
         let mut e = Emitted::new_in(alloc);
-        e.code.extend_from_slice(&RET.to_le_bytes());
-        e.relro.extend_from_slice(&[0; 48]);
+        e.code.extend_from_slice(&RET.to_le_bytes(), alloc);
+        e.relro.extend_from_slice(&[0; 48], alloc);
         for (k, &i) in order.iter().enumerate() {
-            e.targets.push(all[i]);
+            e.targets.push(all[i], alloc);
             if !seen[i] {
                 seen[i] = true;
-                e.words.push(Word { at: must_ok(u32::try_from(8 * i)), target: must_ok(u32::try_from(k)), addend: 0 });
+                e.words.push(Word { at: must_ok(u32::try_from(8 * i)), target: must_ok(u32::try_from(k)), addend: 0 }, alloc);
             }
         }
-        e.text.extend_from_slice(b"puts");
-        e.names.push((Symbol::of_name("puts"), 0, 4));
+        e.text.extend_from_slice(b"puts", alloc);
+        e.names.push((Symbol::of_name("puts"), 0, 4), alloc);
         if let Err(error) = declare(&mut e, &Names) {
             panic!("the test record's targets are all declared: {error}");
         }
@@ -198,11 +198,11 @@ fn the_seal_refuses_a_section_that_disagrees_with_the_targets() {
         );
         // Only the unused row: an extra row for a symbol no target is.
         let mut e = record(&[0, 1, 2, 3, 4, 5], alloc);
-        e.declared.push(super::DeclaredRow { symbol: Symbol::of_name("nobody"), kind: DeclaredKind::Static, item: 7, at: 0, len: 0 });
+        e.declared.push(super::DeclaredRow { symbol: Symbol::of_name("nobody"), kind: DeclaredKind::Static, item: 7, at: 0, len: 0 }, alloc);
         assert_eq!(seal(e).err(), Some(FormError::DeclaredUnused { symbol: Symbol::of_name("nobody"), kind: DeclaredKind::Static }));
         // Only the missing row: a target added after the declare.
         let mut e = record(&[0, 1, 2, 3, 4, 5], alloc);
-        e.targets.push(target(Space::Static, "UNDECLARED"));
+        e.targets.push(target(Space::Static, "UNDECLARED"), alloc);
         assert_eq!(seal(e).err(), Some(FormError::DeclaredMissing { symbol: Symbol::of_name("UNDECLARED"), space: Space::Static }));
         // A row of the wrong space for its target.
         let mut e = record(&[0, 1, 2, 3, 4, 5], alloc);
@@ -219,7 +219,7 @@ fn the_seal_refuses_a_section_that_disagrees_with_the_targets() {
         );
         // Two different rows of one symbol.
         let mut e = record(&[0, 1, 2, 3, 4, 5], alloc);
-        e.declared.push(super::DeclaredRow { symbol: Symbol::of_name("ANSWER"), kind: DeclaredKind::Static, item: 0x99, at: 0, len: 0 });
+        e.declared.push(super::DeclaredRow { symbol: Symbol::of_name("ANSWER"), kind: DeclaredKind::Static, item: 0x99, at: 0, len: 0 }, alloc);
         assert_eq!(seal(e).err(), Some(FormError::DeclaredTwice { symbol: Symbol::of_name("ANSWER") }));
         // A producer with no row for a target: `declare` refuses it by name.
         struct Nobody;
@@ -229,8 +229,8 @@ fn the_seal_refuses_a_section_that_disagrees_with_the_targets() {
             }
         }
         let mut e = Emitted::new_in(alloc);
-        e.code.extend_from_slice(&RET.to_le_bytes());
-        e.targets.push(target(Space::Func, "callee"));
+        e.code.extend_from_slice(&RET.to_le_bytes(), alloc);
+        e.targets.push(target(Space::Func, "callee"), alloc);
         assert_eq!(declare(&mut e, &Nobody).err(), Some(FormError::DeclaredMissing { symbol: Symbol::of_name("callee"), space: Space::Func }));
     }
 }

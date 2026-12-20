@@ -69,7 +69,7 @@ fn struct_has_linear_attr(view: &View<'_, '_>, struct_idx: usize) -> bool {
     // Walk back past visibility (`pub`, `pub(...)`).
     if p > 0 {
         if view.punct(p - 1, b')') {
-            if let Some(open) = view.opening(p - 1).filter(|&o| o > 0 && view.is_ident(o - 1, "pub"), alloc) {
+            if let Some(open) = view.opening(p - 1).filter(|&o| o > 0 && view.is_ident(o - 1, "pub")) {
                 p = open - 1;
             }
         } else if view.is_ident(p - 1, "pub") {

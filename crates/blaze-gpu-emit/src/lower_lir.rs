@@ -230,7 +230,7 @@ pub fn lower_func_to_lir<B: Allocator + Copy>(
     b.begin(entry);
 
     let mut val_map = LinearGuard::new(CompactVec::<Value>::new(), |v| v.drop_with(alloc));
-    val_map.resize(module.val_count(), Value(u32::MAX));
+    val_map.resize(module.val_count(), Value(u32::MAX), alloc);
 
     for &p in root_params {
         if let Some(lty) = module.val_ty(p).map(air_gpu_to_lir_ty).transpose()?.flatten() {
@@ -240,7 +240,7 @@ pub fn lower_func_to_lir<B: Allocator + Copy>(
     }
 
     let mut stack = LinearGuard::new(CompactVec::<LowerFrame>::new(), |v| v.drop_with(alloc));
-    stack.push(LowerFrame { region: root, next_node: 0, finish: RegionFinish::FuncReturn });
+    stack.push(LowerFrame { region: root, next_node: 0, finish: RegionFinish::FuncReturn }, alloc);
 
     while let Some(top) = stack.as_mut_slice().last_mut() {
         let rid = top.region;
@@ -290,6 +290,7 @@ pub fn lower_func_to_lir<B: Allocator + Copy>(
                                 node_outputs: out_range,
                             },
                         },
+                        alloc,
                     );
                 }
 
@@ -342,6 +343,7 @@ pub fn lower_func_to_lir<B: Allocator + Copy>(
                                     node_outputs: out_range,
                                 },
                             },
+                            alloc,
                         );
                     } else {
                         b.begin(default_bb);
@@ -355,6 +357,7 @@ pub fn lower_func_to_lir<B: Allocator + Copy>(
                                     node_outputs: out_range,
                                 },
                             },
+                            alloc,
                         );
                     }
                 }
@@ -447,6 +450,7 @@ pub fn lower_func_to_lir<B: Allocator + Copy>(
                                 node_outputs: out_range,
                             },
                         },
+                        alloc,
                     );
                 }
 
@@ -514,6 +518,7 @@ pub fn lower_func_to_lir<B: Allocator + Copy>(
                                 node_outputs: out_range,
                             },
                         },
+                        alloc,
                     );
                 }
 
@@ -532,6 +537,7 @@ pub fn lower_func_to_lir<B: Allocator + Copy>(
                             next_node: 0,
                             finish: RegionFinish::TileBody,
                         },
+                        alloc,
                     );
                 }
 
@@ -635,6 +641,7 @@ pub fn lower_func_to_lir<B: Allocator + Copy>(
                             next_node: 0,
                             finish: RegionFinish::IfElse { merge_bb, node_outputs },
                         },
+                        alloc,
                     );
                 }
 
@@ -700,6 +707,7 @@ pub fn lower_func_to_lir<B: Allocator + Copy>(
                                     node_outputs,
                                 },
                             },
+                            alloc,
                         );
                     } else {
                         b.begin(default_bb);
@@ -710,6 +718,7 @@ pub fn lower_func_to_lir<B: Allocator + Copy>(
                                 next_node: 0,
                                 finish: RegionFinish::SwitchDefault { merge_bb, node_outputs },
                             },
+                            alloc,
                         );
                     }
                 }
@@ -789,6 +798,7 @@ pub fn lower_func_to_lir<B: Allocator + Copy>(
                                 node_outputs,
                             },
                         },
+                        alloc,
                     );
                 }
 

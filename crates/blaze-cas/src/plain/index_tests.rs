@@ -193,7 +193,7 @@ impl<'f> World<'f> {
 fn unreadable(w: &mut World<'_>, records: impl Iterator<Item = u32>, alloc: Alloc<'_>) -> Result<cap::Vec<u32>, String> {
     let r = w.open(Plant::None)?;
     let mut found = cap::Vec::new();
-    found.extend_from_iter(records.filter(|&n| r.get(&key(n)).map(|it| it.bytes.to_vec()) != Some(value(n))));
+    found.extend_from_iter(records.filter(|&n| r.get(&key(n)).map(|it| it.bytes.to_vec()) != Some(value(n))), alloc);
     Ok(found)
 }
 
@@ -201,7 +201,7 @@ fn unreadable(w: &mut World<'_>, records: impl Iterator<Item = u32>, alloc: Allo
 pub(super) fn readable(w: &mut World<'_>, records: impl Iterator<Item = u32>, alloc: Alloc<'_>) -> Result<cap::Vec<u32>, String> {
     let r = w.open(Plant::None)?;
     let mut found = cap::Vec::new();
-    found.extend_from_iter(records.filter(|&n| r.get(&key(n)).is_some()));
+    found.extend_from_iter(records.filter(|&n| r.get(&key(n)).is_some()), alloc);
     Ok(found)
 }
 
@@ -228,12 +228,12 @@ fn history(plant: Plant, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
     // 1. The program's records, their index named by two roots of two lives; a plain root's
     // few; and dead records, all in one segment.
     let mut puts = cap::Vec::new();
-    puts.extend_from_iter(program().chain(plain()).chain(dead()));
+    puts.extend_from_iter(program().chain(plain()).chain(dead()), alloc);
     puts.sort_unstable();
-    let mut named = cap::Vec::with_capacity(blaze_int::idx(PROGRAM));
-    named.extend_from_iter(program().map(key));
-    let mut direct = cap::Vec::with_capacity(blaze_int::idx(PLAIN));
-    direct.extend_from_iter(plain().map(key));
+    let mut named = cap::Vec::with_capacity(blaze_int::idx(PROGRAM), alloc);
+    named.extend_from_iter(program().map(key), alloc);
+    let mut direct = cap::Vec::with_capacity(blaze_int::idx(PLAIN), alloc);
+    direct.extend_from_iter(plain().map(key), alloc);
     let mut index = None;
     w.command(
         &puts,
@@ -252,17 +252,17 @@ fn history(plant: Plant, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
         let r = w.open(Plant::None)?;
         match r.get(&index) {
             Some(got) if ReservedTag::Index.is(got.tag) && got.bytes.len() == blaze_int::idx(PROGRAM) * 32 => {}
-            other => problems.push(format!("the index does not read as an index of {PROGRAM} keys: {:?}", other.map(|it| (it.tag, it.bytes.len())))),
+            other => problems.push(format!("the index does not read as an index of {PROGRAM} keys: {:?}", other.map(|it| (it.tag, it.bytes.len()))), alloc),
         }
         let indexed = r.roots().into_iter().filter(|(name, _)| name == "program" || name == "toolchain").filter(|(_, root)| r.get(root).is_some_and(|it| ReservedTag::IndexedRoot.is(it.tag))).count();
         if indexed != 2 {
-            problems.push(format!("{indexed} of the two indexed roots are filed as indexed roots"));
+            problems.push(format!("{indexed} of the two indexed roots are filed as indexed roots"), alloc);
         }
     }
     // 2. Garbage commands, each folding a slice; the clock past every lease and grace.
     for g in 0..GARBAGE {
-        let mut garbage = cap::Vec::with_capacity(32);
-        garbage.extend_from_iter(GARBAGE_FROM + g * 32..GARBAGE_FROM + (g + 1) * 32);
+        let mut garbage = cap::Vec::with_capacity(32, alloc);
+        garbage.extend_from_iter(GARBAGE_FROM + g * 32..GARBAGE_FROM + (g + 1) * 32, alloc);
         w.command(&garbage, |_| Ok(()), true)?;
         w.sim.advance(MINUTE);
     }
@@ -271,13 +271,13 @@ fn history(plant: Plant, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
         w.command(&[], |_| Ok(()), true)?;
         w.sim.advance(Duration::from_secs(1));
     }
-    let lost = unreadable(&mut w, program().chain(plain()))?;
+    let lost = unreadable(&mut w, program().chain(plain()), alloc)?;
     if !lost.is_empty() {
-        problems.push(format!("{} records a live root reaches do not read back after the sweep (first: {})", lost.len(), lost[0]));
+        problems.push(format!("{} records a live root reaches do not read back after the sweep (first: {})", lost.len(), lost[0]), alloc);
     }
     let kept = readable(&mut w, dead(), alloc)?;
     if !kept.is_empty() {
-        problems.push(format!("{} dead records were not swept", kept.len()));
+        problems.push(format!("{} dead records were not swept", kept.len()), alloc);
     }
     // A scanned fold unlinks what the earlier slices retired, a grace later.
     w.sim.advance(Duration::from_nanos(GRACE_NS) + MINUTE);
@@ -291,7 +291,7 @@ fn history(plant: Plant, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
         let (disk, segments) = w.disk();
         let slack = segments * blaze_int::Cast::<usize, u64>::widen(HEADER + FOOTER);
         if disk > 2 * live + slack {
-            problems.push(format!("the segments hold {disk} bytes, past twice the live {live} plus {slack} of headers and footers"));
+            problems.push(format!("the segments hold {disk} bytes, past twice the live {live} plus {slack} of headers and footers"), alloc);
         }
     }
     // 3. The program's root expires; the toolchain's, naming the same index, keeps it.
@@ -300,9 +300,9 @@ fn history(plant: Plant, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
         w.command(&[], |_| Ok(()), true)?;
         w.sim.advance(Duration::from_secs(1));
     }
-    let lost = unreadable(&mut w, program())?;
+    let lost = unreadable(&mut w, program(), alloc)?;
     if !lost.is_empty() {
-        problems.push(format!("{} records of an index the toolchain's root still names are gone after the program's root expired", lost.len()));
+        problems.push(format!("{} records of an index the toolchain's root still names are gone after the program's root expired", lost.len()), alloc);
     }
     // 4. Both expired: the index keeps nothing by itself.
     w.sim.advance(Duration::from_nanos(ROOT_LIFE_NS) + MINUTE);
@@ -312,7 +312,7 @@ fn history(plant: Plant, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
     }
     let kept = readable(&mut w, program(), alloc)?;
     if !kept.is_empty() {
-        problems.push(format!("{} records of an index no unexpired root names were kept", kept.len()));
+        problems.push(format!("{} records of an index no unexpired root names were kept", kept.len()), alloc);
     }
     Ok(problems)
 }
@@ -326,7 +326,7 @@ fn history(plant: Plant, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
 fn an_indexed_root_keeps_what_its_indexes_hold() {
     let root = test_root();
     { let alloc = Alloc::of(&root);
-        let problems = must_ok(history(Plant::None, &root), "run indexed root history");
+        let problems = must_ok(history(Plant::None, &root, alloc), "run indexed root history");
         assert!(problems.is_empty(), "{:?}", problems.as_slice());
         std::println!("indexed roots: {PROGRAM} records through one index kept by 2 roots; {DEAD} dead swept; expiry lets go");
     }
@@ -339,7 +339,7 @@ fn an_indexed_root_keeps_what_its_indexes_hold() {
 fn reach_that_does_not_follow_an_index_is_caught() {
     let root = test_root();
     { let alloc = Alloc::of(&root);
-        let problems = must_ok(history(Plant::IndexNotFollowed, &root), "run history with unfollowed index");
+        let problems = must_ok(history(Plant::IndexNotFollowed, &root, alloc), "run history with unfollowed index");
         assert!(problems.iter().any(|it| it.contains("a live root reaches do not read back")), "the planted reach was not caught: {:?}", problems.as_slice());
         std::println!("indexed roots control: the index not followed: {}", problems[0]);
     }

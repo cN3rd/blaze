@@ -19,7 +19,7 @@ pub(super) struct Bytes(LinearGuard<Vec<u8>, fn(Vec<u8>)>);
 
 impl Bytes {
     pub(super) fn copy(bytes: &[u8]) -> Self {
-        { let alloc = heap(); Self::own(Vec::from_slice(bytes)) }
+        { let alloc = heap(); Self::own(Vec::from_slice(bytes, alloc)) }
     }
 
     pub(super) fn own(#[blaze::consumes] bytes: Vec<u8>) -> Self {
@@ -213,10 +213,10 @@ fn filled() -> (Memory, ToolchainId) {
     let id = ToolchainView::id_of_bytes(bytes.as_ref());
     let mut files: LinearGuard<Files, fn(Files)> = LinearGuard::new(Files::new(), release);
     { let alloc = heap();
-        files.insert(id.0, bytes);
+        files.insert(id.0, bytes, alloc);
         for p in packs {
             let Some(digest) = shelf::pack_digest(p.as_ref()) else { panic!("a pack") };
-            files.insert(digest, p);
+            files.insert(digest, p, alloc);
         }
     }
     (Memory(files), id)
@@ -256,7 +256,7 @@ fn a_shelf_opens_what_it_holds_and_names_what_it_lacks() {
 
     // Absent: names the toolchain, the crate, the digest and the folder.
     let Some(bstd) = view.with_role(Role::Bstd) else { panic!("bstd") };
-    { let alloc = heap(); shelf.0.remove(&bstd.pack) };
+    { let alloc = heap(); shelf.0.remove(&bstd.pack, alloc) };
     let Err(error) = shelf::open_pack(&mut shelf, id, &bstd) else { panic!("gone") };
     assert_eq!(error.why, Why::Absent);
     assert_eq!(error.what, What::pack(&bstd));
@@ -289,7 +289,7 @@ fn a_shelf_refuses_a_changed_pack_before_and_after_reading() {
     let Some(core) = view.with_role(Role::Core) else { panic!("core") };
     // One byte longer: refused by its size, before a byte is read.
     let Some(bytes) = shelf.0.get_mut(&core.pack) else { panic!("there") };
-    { let alloc = heap(); bytes.0.push(0) };
+    { let alloc = heap(); bytes.0.push(0, alloc) };
     let Err(error) = shelf::open_pack(&mut shelf, id, &core) else { panic!("longer") };
     assert!(matches!(error.why, Why::Size { .. }));
     // Same size, one byte of a file changed: refused by its digest.
@@ -301,7 +301,7 @@ fn a_shelf_refuses_a_changed_pack_before_and_after_reading() {
     // A manifest that is another's bytes under this id's name.
     let Some(bytes) = shelf.0.get(&core.pack) else { panic!("there") };
     let other = Bytes::copy(bytes.as_ref());
-    { let alloc = heap(); shelf.0.insert(id.0, other) };
+    { let alloc = heap(); shelf.0.insert(id.0, other, alloc) };
     let Err(error) = shelf::open_manifest(&mut shelf, id) else { panic!("not a manifest") };
     assert!(matches!(error.why, Why::Record(_)));
 }

@@ -121,7 +121,7 @@ impl<'a, E: Copy> Cursor<'a, E> {
         let len = bstd::int::idx(self.take_u32()?);
         let bytes = self.wire.take_bytes(len).ok_or(self.truncated)?;
         let text = core::str::from_utf8(bytes).map_err(invalid_utf8)?;
-        Ok(String::from_str(text))
+        Ok(String::from_str(text, alloc))
     }
 }
 

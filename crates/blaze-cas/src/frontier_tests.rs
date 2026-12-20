@@ -23,7 +23,7 @@ fn key(n: u64) -> [u8; 32] {
 
 fn key_range(range: core::ops::Range<u64>, alloc: Alloc<'_>) -> Vec<[u8; 32]> {
     let mut keys = Vec::new();
-    keys.extend_from_iter(range.map(key));
+    keys.extend_from_iter(range.map(key), alloc);
     keys
 }
 
@@ -85,7 +85,7 @@ fn ribbon_round_trip_is_deterministic_at_block_boundaries() {
                 assert_eq!(filter.as_bytes(), again.as_bytes());
                 let view = must_some(RibbonFilterRef::from_bytes(filter.as_bytes()), "read Ribbon");
                 assert!(members.iter().all(|key| view.may_contain(key)));
-                let mut legacy = Vec::from_slice(filter.as_bytes());
+                let mut legacy = Vec::from_slice(filter.as_bytes(), alloc);
                 for tag in [0, 0x80] {
                     legacy[4] = tag | width.bits();
                     assert!(RibbonFilterRef::from_bytes(&legacy).is_none());
@@ -135,7 +135,7 @@ fn ptrhash_builds_100k_bounded() {
         let elapsed = start.elapsed();
         let view = must_some(PtrHashRef::from_bytes(hash.as_bytes()), "valid PtrHash");
         let mut occupied = Vec::new();
-        occupied.resize(keys.len(), false);
+        occupied.resize(keys.len(), false, alloc);
         for key in keys.iter() {
             let at = view.index(key);
             assert!(!occupied[at]);
@@ -157,7 +157,7 @@ fn ptrhash_remap_decodes_across_u16_boundary() {
             let buckets = crate::ceil_ratio(blaze_int::idx(count) * 4, 13);
             let remap = 8 + buckets;
             let mut bytes = Vec::new();
-            bytes.resize(remap + blaze_int::idx(count) / 50 * width, 0u8);
+            bytes.resize(remap + blaze_int::idx(count) / 50 * width, 0u8, alloc);
             bytes[..4].copy_from_slice(&count.to_le_bytes());
             bytes[7] = 0xc0;
             bytes[remap..remap + width].copy_from_slice(&(count - 1).to_le_bytes()[..width]);
@@ -182,11 +182,11 @@ fn ptrhash_round_trip_is_bijective() {
             let mapped = mmap("ptrhash", hash.as_bytes());
             assert!(PtrHashRef::from_bytes(&mapped.bytes()[..mapped.bytes().len() - 1]).is_none());
             let view = must_some(PtrHashRef::from_bytes(mapped.bytes()), "borrow mapped PtrHash bytes");
-            let mut legacy = Vec::from_slice(hash.as_bytes());
+            let mut legacy = Vec::from_slice(hash.as_bytes(), alloc);
             legacy[7] = 0;
             assert!(PtrHashRef::from_bytes(&legacy).is_none());
             if n == 1000 {
-                let mut corrupt = Vec::from_slice(mapped.bytes());
+                let mut corrupt = Vec::from_slice(mapped.bytes(), alloc);
                 let end = corrupt.len();
                 corrupt[end - 2..].fill(0xff);
                 assert!(PtrHashRef::from_bytes(&corrupt).is_none());
@@ -196,7 +196,7 @@ fn ptrhash_round_trip_is_bijective() {
                 continue;
             }
             let mut occupied = Vec::new();
-            occupied.resize(n, false);
+            occupied.resize(n, false, alloc);
             for key in &keys[..n] {
                 let at = view.index(key);
                 assert!(!occupied[at], "collision at {at} for {n} keys");

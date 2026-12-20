@@ -702,7 +702,7 @@ fn parse_block_items<'src>(
         } else if p.eat_kw("with") {
             let new_policy = parse_with_numeric(p)?;
             if p.eat_byte(b'{') {
-                scopes.try_push(policy).map_err(|err| FrontendError::Allocation(err.why))?;
+                scopes.try_push(policy, alloc).map_err(|err| FrontendError::Allocation(err.why))?;
             }
             policy = new_policy;
         } else if p.eat_kw("input") {
@@ -890,11 +890,11 @@ fn lower_infix_tensor_op<'src>(
     if op_byte == b'*' {
         if p.peek_number_start() {
             let factor = p.parse_f32()?;
-            return Ok(ctx.graph.scale(lhs, factor, policy));
+            return Ok(ctx.graph.scale(lhs, factor, policy, alloc));
         }
         let rhs_name = p.parse_ident()?;
         if let Some(factor) = ctx.lookup_float_const(rhs_name) {
-            return Ok(ctx.graph.scale(lhs, factor, policy));
+            return Ok(ctx.graph.scale(lhs, factor, policy, alloc));
         }
         let rhs = ctx.lookup_node(rhs_name).ok_or(FrontendError::UnknownIdentifier { line })?;
         return Ok(ctx.graph.map_binary(lhs, rhs, ElemOp::Mul, policy, alloc));
@@ -927,14 +927,14 @@ fn parse_builtin_call<'src>(
         "exp" => {
             let arg = parse_arg_node(p, ctx)?;
             p.expect_byte(b')', "`)`")?;
-            Ok(ctx.graph.exp(arg, policy))
+            Ok(ctx.graph.exp(arg, policy, alloc))
         }
         "scale" => {
             let arg = parse_arg_node(p, ctx)?;
             p.expect_byte(b',', "`,`")?;
             let factor = p.parse_scalar_f32(ctx)?;
             p.expect_byte(b')', "`)`")?;
-            Ok(ctx.graph.scale(arg, factor, policy))
+            Ok(ctx.graph.scale(arg, factor, policy, alloc))
         }
         "softmax" => {
             let arg = parse_arg_node(p, ctx)?;
@@ -948,14 +948,14 @@ fn parse_builtin_call<'src>(
                 default_axis
             };
             p.expect_byte(b')', "`)`")?;
-            Ok(ctx.graph.softmax(arg, axis, policy))
+            Ok(ctx.graph.softmax(arg, axis, policy, alloc))
         }
         "matmul" | "matmul_t" => {
             let lhs = parse_arg_node(p, ctx)?;
             p.expect_byte(b',', "`,`")?;
             let rhs = parse_arg_node(p, ctx)?;
             p.expect_byte(b')', "`)`")?;
-            Ok(ctx.graph.matmul(lhs, rhs, name == "matmul_t", policy))
+            Ok(ctx.graph.matmul(lhs, rhs, name == "matmul_t", policy, alloc))
         }
         "sum" | "max" | "min" | "mul" | "prod" => {
             let monoid =
@@ -971,7 +971,7 @@ fn parse_builtin_call<'src>(
                 default_axis
             };
             p.expect_byte(b')', "`)`")?;
-            Ok(ctx.graph.reduce(arg, monoid, axis, policy))
+            Ok(ctx.graph.reduce(arg, monoid, axis, policy, alloc))
         }
         "fft2d" | "ifft2d" => {
             let arg = parse_arg_node(p, ctx)?;
@@ -1164,7 +1164,8 @@ fn lower_grad_builtin(
                     shape: node.shape,
                     ty: node.ty,
                     policy: node.policy,
-                })
+                },
+                alloc)
             }
         };
         *remap.as_mut_slice().get_mut(idx).ok_or(invalid)? = Some(mapped);
@@ -1313,11 +1314,11 @@ fn parse_for_body<'src>(
         p.expect_byte(b')', "`)`")?;
 
         if let Some(factor) = leading_scale {
-            node = ctx.graph.scale(node, factor, policy);
+            node = ctx.graph.scale(node, factor, policy, alloc);
         }
         if p.eat_byte(b'*') {
             let factor = p.parse_scalar_f32(ctx)?;
-            node = ctx.graph.scale(node, factor, policy);
+            node = ctx.graph.scale(node, factor, policy, alloc);
         }
         return Ok(node);
     }
@@ -1326,7 +1327,7 @@ fn parse_for_body<'src>(
     // Elementwise map body over `outer`.
     let mut node = parse_map_body_expr(p, ctx, policy, outer, line, alloc)?;
     if let Some(factor) = leading_scale {
-        node = ctx.graph.scale(node, factor, policy);
+        node = ctx.graph.scale(node, factor, policy, alloc);
     }
     Ok(node)
 }
@@ -1379,7 +1380,7 @@ fn lower_reduction_body<'src>(
             return Err(FrontendError::UnsupportedShape { line });
         }
 
-        return Ok(ctx.graph.matmul(lhs.node, rhs.node, transpose_rhs, policy));
+        return Ok(ctx.graph.matmul(lhs.node, rhs.node, transpose_rhs, policy, alloc));
     }
 
     // 1D outer `[i: M]` + `op[j: N](expr)` -> Reduce (optionally preceded by inline Map).
@@ -1399,7 +1400,7 @@ fn lower_reduction_body<'src>(
             Err(error) => return Err(error),
         };
 
-        return Ok(ctx.graph.reduce(input_id, monoid, axis, policy));
+        return Ok(ctx.graph.reduce(input_id, monoid, axis, policy, alloc));
     }
 
     Err(FrontendError::UnsupportedShape { line })
@@ -1422,13 +1423,13 @@ fn parse_map_body_expr<'src>(
             *p = save;
             break;
         }
-        calls.try_push(name).map_err(|err| FrontendError::Allocation(err.why))?;
+        calls.try_push(name, alloc).map_err(|err| FrontendError::Allocation(err.why))?;
     }
     let mut inner = parse_map_operands(p, ctx, policy, expected_dims, line, alloc)?;
     while let Some(name) = calls.pop() {
         p.expect_byte(b')', "`)`")?;
         inner = match name {
-            "exp" => ctx.graph.exp(inner, policy),
+            "exp" => ctx.graph.exp(inner, policy, alloc),
             "causal_mask" => ctx.graph.causal_mask(inner, policy, alloc),
             _ => return Err(FrontendError::UnknownIdentifier { line }),
         };
@@ -1455,13 +1456,13 @@ fn parse_map_operands<'src>(
         if op_byte == b'*' {
             if p.peek_number_start() {
                 let factor = p.parse_f32()?;
-                return Ok(ctx.graph.scale(lhs, factor, policy));
+                return Ok(ctx.graph.scale(lhs, factor, policy, alloc));
             }
             let save_rhs = *p;
             let rhs_ident = p.parse_ident()?;
             if !p.eat_byte(b'[') {
                 if let Some(factor) = ctx.lookup_float_const(rhs_ident) {
-                    return Ok(ctx.graph.scale(lhs, factor, policy));
+                    return Ok(ctx.graph.scale(lhs, factor, policy, alloc));
                 }
             }
             *p = save_rhs;

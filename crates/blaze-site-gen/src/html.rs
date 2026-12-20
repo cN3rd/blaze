@@ -218,7 +218,7 @@ impl<'a> Citations<'a> {
             return Ok(Some((pos + 1, entry)));
         }
         { let alloc = self.alloc;
-            self.order.try_push(entry).map_err(|r| r.why)?;
+            self.order.try_push(entry, alloc).map_err(|r| r.why)?;
         }
         Ok(Some((self.order.len(), entry)))
     }

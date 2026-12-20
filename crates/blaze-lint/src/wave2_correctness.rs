@@ -287,7 +287,7 @@ impl<'a> State<'a> {
                 self.enumeration = None;
             } else if parent == open && t.k == K::P(b'=') {
                 if let Some(range) = unportable_discriminant(v, i, repr) {
-                    emit(out, Check::UnportableVariant, range)?;
+                    emit(out, Check::UnportableVariant, range, alloc)?;
                 }
             }
         }
@@ -357,7 +357,7 @@ impl<'a> State<'a> {
         let spelling = v.at(name);
         let key = (parent, blaze_hash::fnv1a_64(spelling.as_bytes()));
         let facts = { let alloc = self.types.allocator();
-            self.types.columns_mut().try_entry(key)?.or_insert(TypeFacts { name: v.span(name, name), seen: 0 })
+            self.types.columns_mut().try_entry(key, alloc)?.or_insert(TypeFacts { name: v.span(name, name), seen: 0 })
         };
         if facts.name.of(v.text) != spelling {
             return Ok(());
@@ -371,7 +371,7 @@ impl<'a> State<'a> {
             (Check::ShadowDisplay, DISPLAY | TO_STRING),
         ] {
             if self.active & bit(check) != 0 && facts.seen & pair == pair && old & pair != pair {
-                emit(out, check, range)?;
+                emit(out, check, range, alloc)?;
             }
         }
         Ok(())
@@ -453,7 +453,7 @@ impl<'a> State<'a> {
         if i == body.end {
             if !body.visit_str {
                 if let Some(range) = body.visit_string {
-                    emit(out, Check::SerdeVisitor, range)?;
+                    emit(out, Check::SerdeVisitor, range, alloc)?;
                 }
             }
             self.implementation = None;
@@ -488,7 +488,7 @@ impl<'a> State<'a> {
 
 fn emit(out: &mut Vec<SyntaxFinding>, check: Check, range: Span, alloc: Alloc<'_>) -> Result<(), LintError> {
     let id = usize::from(core::intrinsics::discriminant_value(&check));
-    out.try_push(SyntaxFinding { lint: IDS[id], range })?;
+    out.try_push(SyntaxFinding { lint: IDS[id], range }, alloc)?;
     Ok(())
 }
 
@@ -503,8 +503,8 @@ fn type_fact_and_finding_growth_report_refusal() {
     { let alloc = storage.handle();
         let mut out = Vec::new();
         let fact = state.record(v, 0, 0, ORD, range, &mut out, alloc);
-        let finding = emit(&mut out, Check::DeriveOrd, range);
-        out.free();
+        let finding = emit(&mut out, Check::DeriveOrd, range, alloc);
+        out.free(alloc);
         for result in [fact, finding] {
             assert!(matches!(result, Err(LintError::Refused(blaze_own::AllocFailure::Refused { .. }))));
         }
@@ -577,7 +577,7 @@ fn format_macro(v: Tokens<'_>, i: usize, kind: ImplKind, active: u128, out: &mut
     let name = v.prev(i);
     let printing = matches!(name, "print" | "println" | "eprint" | "eprintln");
     if printing && v.is(root + 2, "std") && active & bit(Check::PrintInFormat) != 0 {
-        emit(out, Check::PrintInFormat, v.span(root, end))?;
+        emit(out, Check::PrintInFormat, v.span(root, end), alloc)?;
     }
     if active & bit(Check::RecursiveFormat) == 0 {
         return Ok(());
@@ -598,7 +598,7 @@ fn format_macro(v: Tokens<'_>, i: usize, kind: ImplKind, active: u128, out: &mut
         && v.is(format + 2, "self") && end == format + 3
         || v.is(format, recursive.1) && end == format + 1
     {
-        emit(out, Check::RecursiveFormat, v.span(root, end))?;
+        emit(out, Check::RecursiveFormat, v.span(root, end), alloc)?;
     }
     Ok(())
 }

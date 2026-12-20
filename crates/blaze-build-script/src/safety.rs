@@ -419,7 +419,7 @@ pub fn verify_closure_safety(input: &ClosureSafetyInput<'_>) -> ScriptSafety {
 /// with exact 1-based `(line, col)` coordinates in `alloc`.
 pub fn scan_source_for_unsafe(src: &str, alloc: Alloc<'_>) -> Vec<SourceFinding> {
     let mut out = guard(Vec::new(), alloc);
-    scan_source_for_unsafe_into(src, |hit| { out.0.push(hit) });
+    scan_source_for_unsafe_into(src, |hit| { out.0.push(hit, alloc) });
     out.dismiss().0
 }
 

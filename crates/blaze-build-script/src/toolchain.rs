@@ -507,6 +507,7 @@ pub fn cross_sysroot_pin<'t>(text: &'t str, target: &'t str) -> Result<CrossSysr
 pub fn pinned_sysroot_env_var<'a>(target: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
     let mut out = GuardedString::with_capacity(
         PINNED_SYSROOT_ENV_PREFIX.len().saturating_add(target.len()),
+        alloc,
     );
     out.extend(pinned_sysroot_env_chars(target));
     out
@@ -602,7 +603,7 @@ impl PinnedSysrootError<'_> {
     /// Formats an exact, actionable error message naming the missing/mismatched sysroot,
     /// `BLAZE_SYSROOT_<TRIPLE>`, and `~/.blaze/sysroots/<triple>` without `core::fmt` (Rule 3, Rule 19).
     pub fn format_message<'a>(&self, alloc: Alloc<'a>) -> GuardedString<'a> {
-        let mut out = GuardedString::new();
+        let mut out = GuardedString::new(alloc);
         match *self {
             PinnedSysrootError::NoLocation { target } => {
                 out.push_str("missing pinned sysroot for `");
@@ -745,7 +746,7 @@ fn pinned_cross_clang_cfg<'a>(
     shelf: Shelf<'_>,
     alloc: Alloc<'a>,
 ) -> GuardedString<'a> {
-    let mut cfg = GuardedString::new();
+    let mut cfg = GuardedString::new(alloc);
 
     push_cfg_quoted(&mut cfg, &["--target=", verified.target()]);
 
@@ -916,7 +917,7 @@ fn linux_clang_cfg<'a>(
     shelf: Shelf<'_>,
     alloc: Alloc<'a>,
 ) -> GuardedString<'a> {
-    let mut cfg = GuardedString::new();
+    let mut cfg = GuardedString::new(alloc);
 
     cfg.push_str("-resource-dir\n");
     push_cfg_quoted(&mut cfg, &[shelf.dir, "/lib/clang/", shelf.clang_major]);
@@ -1119,7 +1120,7 @@ pub fn c_env<'a>(c: &CInputs<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, (GuardedSt
 // Assemble strings directly in the representation the public toolchain APIs return.
 fn join_output<'a>(parts: &[&str], alloc: Alloc<'a>) -> GuardedString<'a> {
     let capacity = parts.iter().fold(0usize, |size, part| size.saturating_add(part.len()));
-    let mut out = GuardedString::with_capacity(capacity);
+    let mut out = GuardedString::with_capacity(capacity, alloc);
     for part in parts {
         out.push_str(part);
     }
@@ -1150,7 +1151,7 @@ pub fn depfile_reads<'a>(text: &str, out: &mut GuardedVec<'a, GuardedString<'a>>
                             if crate::instr::valid_guest_path(word.as_str()) {
                                 out.push(word);
                             }
-                            word = GuardedString::new();
+                            word = GuardedString::new(alloc);
                         }
                     }
                     Some(other @ (' ' | '\t' | '#' | ':')) => {
@@ -1164,7 +1165,7 @@ pub fn depfile_reads<'a>(text: &str, out: &mut GuardedVec<'a, GuardedString<'a>>
                         if crate::instr::valid_guest_path(word.as_str()) {
                             out.push(word);
                         }
-                        word = GuardedString::new();
+                        word = GuardedString::new(alloc);
                     }
                 }
                 other => word.push(other),

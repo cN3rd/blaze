@@ -116,8 +116,8 @@ fn key(n: u32) -> Key {
 
 fn value(n: u32, alloc: Alloc<'_>) -> cap::Vec<u8> {
     let len = 1 + (blaze_int::idx(n) * 37) % 700;
-    let mut bytes = cap::Vec::with_capacity(len);
-    bytes.extend_from_iter((0..len).map(|i| blaze_int::idx(n).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]));
+    let mut bytes = cap::Vec::with_capacity(len, alloc);
+    bytes.extend_from_iter((0..len).map(|i| blaze_int::idx(n).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]), alloc);
     bytes
 }
 
@@ -168,14 +168,15 @@ impl<'a> DropWith<Alloc<'a>> for Plan {
 
 fn plan(tape: &Tape, cuts: bool, alloc: Alloc<'_>) -> Plan {
     let seed = tape.next_u64("sim seed");
-    let mut rounds = cap::Vec::with_capacity(6);
+    let mut rounds = cap::Vec::with_capacity(6, alloc);
     for _ in 0..1 + tape.below(6, "rounds") {
         rounds.push(Round {
             puts: 1 + must_ok(u32::try_from(tape.below(5, "puts")), "put count fits in u32"),
             compact: tape.below(4, "compact") == 0,
             cut: (cuts && tape.below(3, "cut") == 0).then(|| tape.int_in(0..=200u32, "cut after")),
             crash: cuts && tape.coin("crash"),
-        });
+        },
+        alloc);
     }
     Plan { seed, rounds }
 }
@@ -199,7 +200,7 @@ fn judge<R: Rig>(#[blaze::consumes] store: &mut Driven<R, System>, ledger: &Ledg
             None => {}
             Some(_) if !acked && !maybe => return Err(Broken::Oracle(Bottomed::NeverPut { key: key_n })),
             Some(bytes) => {
-                let expected = value(key_n);
+                let expected = value(key_n, alloc);
                 if bytes != expected.as_slice() {
                     return Err(Broken::Oracle(Bottomed::Differs { key: key_n }));
                 }
@@ -252,7 +253,7 @@ fn run<R: Rig>(plan: &Plan, plant: BottomPlant, alloc: Alloc<'_>) -> Result<Read
     for round in plan.rounds.iter() {
         let first = ledger.next;
         for n in first..first + round.puts {
-            let bytes = value(n);
+            let bytes = value(n, alloc);
             store.put(key(n), Namespace::LOCAL, TAG, &bytes).map_err(|why| Broken::Oracle(Bottomed::Put { key: n, why }))?;
             ledger.maybe.insert(n, ());
         }
@@ -270,7 +271,7 @@ fn run<R: Rig>(plan: &Plan, plant: BottomPlant, alloc: Alloc<'_>) -> Result<Read
             // The cut stopped it: the round's keys stay maybe, and the power is out.
             (Err(_), Some(_)) => {
                 store = crash(store, plant, &mut opens)?;
-                judge(&mut store, &ledger)?;
+                judge(&mut store, &ledger, alloc)?;
                 continue;
             }
             (Err(why), None) => return Err(broke("a commit", why)),
@@ -281,16 +282,16 @@ fn run<R: Rig>(plan: &Plan, plant: BottomPlant, alloc: Alloc<'_>) -> Result<Read
         if round.crash {
             store = crash(store, plant, &mut opens)?;
         }
-        judge(&mut store, &ledger)?;
+        judge(&mut store, &ledger, alloc)?;
     }
-    let mut seen = Readback(cap::Vec::with_capacity(blaze_int::idx(ledger.next) + 1));
+    let mut seen = Readback(cap::Vec::with_capacity(blaze_int::idx(ledger.next) + 1, alloc));
     for n in 0..=ledger.next {
         let found = store.get(&key(n)).map_err(|e| broke("a read", e))?;
         let bytes = match found {
-            Some(found) => Some(cap::Vec::from_slice(store.got(found).bytes)),
+            Some(found) => Some(cap::Vec::from_slice(store.got(found).bytes, alloc)),
             None => None,
         };
-        seen.0.push(bytes);
+        seen.0.push(bytes, alloc);
     }
     Ok(seen)
 }
@@ -298,8 +299,8 @@ fn run<R: Rig>(plan: &Plan, plant: BottomPlant, alloc: Alloc<'_>) -> Result<Read
 fn crash_case<R: Rig>(tape: &Tape) -> Result<(), Broken<Bottomed>> {
     let owner = Erased::new(System);
     { let alloc = owner.handle();
-        let plan = plan(tape, true);
-        let _seen = run::<R>(&plan, BottomPlant::None)?;
+        let plan = plan(tape, true, alloc);
+        let _seen = run::<R>(&plan, BottomPlant::None, alloc)?;
         Ok(())
     }
 }
@@ -324,9 +325,9 @@ blaze_sim::kind_test! {
         check(Config::cases(100), |tape: &Tape| {
             let owner = Erased::new(System);
             { let alloc = owner.handle();
-                let plan = plan(tape, false);
-                let folders = run::<OverDir<Sim>>(&plan, BottomPlant::None)?;
-                let device = run::<Block>(&plan, BottomPlant::None)?;
+                let plan = plan(tape, false, alloc);
+                let folders = run::<OverDir<Sim>>(&plan, BottomPlant::None, alloc)?;
+                let device = run::<Block>(&plan, BottomPlant::None, alloc)?;
                 if folders.0.len() != device.0.len() {
                     return Err(Broken::<Bottomed>::Harness(format!("folders returned {} reads, device returned {}", folders.0.len(), device.0.len())));
                 }
@@ -596,7 +597,7 @@ fn the_simulated_limits_hold_what_the_cases_draw() {
             for n in 0..round.puts {
                 let n = must_ok(u32::try_from(r), "round fits in u32") * 5 + n;
                 { let alloc = owner.handle();
-                    let bytes = value(n);
+                    let bytes = value(n, alloc);
                     must_ok(store.put(key(n), Namespace::LOCAL, TAG, &bytes), "a put");
                 }
             }

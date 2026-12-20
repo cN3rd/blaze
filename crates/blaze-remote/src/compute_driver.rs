@@ -46,8 +46,8 @@ where
     T: for<'a> DropWith<Alloc<'a>>,
 {
     let value = LinearGuard::new(value, |v| v.drop_with(alloc));
-    vec.try_reserve(1)?;
-    vec.push(LinearGuard::dismiss(value));
+    vec.try_reserve(1, alloc)?;
+    vec.push(LinearGuard::dismiss(value), alloc);
     Ok(())
 }
 
@@ -157,11 +157,11 @@ impl MemBlobStore {
         if offset_u32.checked_add(len_u32).is_none() {
             return Err(TransportError::LengthOverflow);
         }
-        if let Err(err) = self.data.try_extend_from_slice(bytes) {
+        if let Err(err) = self.data.try_extend_from_slice(bytes, alloc) {
             return Err(TransportError::Alloc(err));
         }
         if let Err(refused) =
-            self.index.try_insert_shift(insert_at, (digest, offset_u32, len_u32))
+            self.index.try_insert_shift(insert_at, (digest, offset_u32, len_u32), alloc)
         {
             self.data.truncate(old_len);
             return Err(TransportError::Alloc(refused.why));
@@ -438,7 +438,7 @@ impl ComputeSessionDriver {
         B: BlobSource,
         V: ResponseVerifier,
     {
-        let actions = match cluster.step(now_ms, ClusterEvent::PeerJoined(desc), verifier) {
+        let actions = match cluster.step(now_ms, ClusterEvent::PeerJoined(desc), verifier, alloc) {
             Ok(actions) => actions,
             Err(err) => return Err(DriverError::Alloc(err)),
         };
@@ -527,7 +527,7 @@ impl ComputeSessionDriver {
         let mut blob_scratch = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
 
         let initial_actions =
-            match cluster.step(start_ms, ClusterEvent::SubmitTasks(tasks), verifier) {
+            match cluster.step(start_ms, ClusterEvent::SubmitTasks(tasks), verifier, alloc) {
                 Ok(actions) => actions,
                 Err(err) => return Err(DriverError::Alloc(err)),
             };
@@ -616,7 +616,7 @@ impl ComputeSessionDriver {
                     };
                     self.stats.frames_received = self.stats.frames_received.saturating_add(1);
                     self.stats.bytes_received = self.stats.bytes_received.saturating_add(recv_len);
-                    let frame = match decode_frame(wire_in.as_slice()) {
+                    let frame = match decode_frame(wire_in.as_slice(), alloc) {
                         Ok(frame) => frame,
                         Err(error) => {
                             transport.close_peer(peer_id);
@@ -627,7 +627,7 @@ impl ComputeSessionDriver {
                 }
             };
 
-            let actions = match cluster.step(now_ms, cluster_event, verifier) {
+            let actions = match cluster.step(now_ms, cluster_event, verifier, alloc) {
                 Ok(actions) => actions,
                 Err(err) => return Err(DriverError::Alloc(err)),
             };
@@ -646,7 +646,7 @@ impl ComputeSessionDriver {
             }
         }
 
-        let tick_actions = match cluster.step(now_ms, ClusterEvent::Tick, verifier) {
+        let tick_actions = match cluster.step(now_ms, ClusterEvent::Tick, verifier, alloc) {
             Ok(actions) => actions,
             Err(err) => return Err(DriverError::Alloc(err)),
         };
@@ -695,7 +695,7 @@ impl ComputeSessionDriver {
                 ClusterAction::SendFrame { peer_id, frame } => {
                     let frame = LinearGuard::new(frame, |v| v.drop_with(alloc));
                     wire_out.clear();
-                    let encode_res = frame.encode_into(wire_out);
+                    let encode_res = frame.encode_into(wire_out, alloc);
                     drop(frame);
                     if let Err(error) = encode_res {
                         return Err(DriverError::WireEncode { peer_id, error });
@@ -722,7 +722,7 @@ impl ComputeSessionDriver {
                         });
                     }
                     blob_scratch.clear();
-                    if let Err(err) = blob_scratch.try_extend_from_slice(raw_blob) {
+                    if let Err(err) = blob_scratch.try_extend_from_slice(raw_blob, alloc) {
                         return Err(DriverError::Alloc(err));
                     }
                     let chunk_bytes = replace_linear(blob_scratch, Vec::new());
@@ -737,7 +737,7 @@ impl ComputeSessionDriver {
                         |v| v.drop_with(alloc),
                     );
                     wire_out.clear();
-                    let encode_res = frame.encode_into(wire_out);
+                    let encode_res = frame.encode_into(wire_out, alloc);
                     match LinearGuard::dismiss(frame) {
                         WireFrame::BlobChunk(BlobChunk { bytes, .. }) => {
                             let placeholder = replace_linear(blob_scratch, bytes);
@@ -1069,7 +1069,7 @@ where
         let mut send_arena = LinearGuard::new(Vec::new(), |v: Vec<u8>| {
             v.drop_with(alloc);
         });
-        if let Err(err) = send_arena.try_resize(arena_cap, 0u8) {
+        if let Err(err) = send_arena.try_resize(arena_cap, 0u8, alloc) {
             return Err(TransportError::Alloc(err));
         }
 
@@ -1077,14 +1077,14 @@ where
             LinearGuard::new(Vec::new(), |v: Vec<SendSlot>| {
                 v.drop_with(alloc);
             });
-        if let Err(err) = send_slots.try_resize(slots_cap, SendSlot::EMPTY) {
+        if let Err(err) = send_slots.try_resize(slots_cap, SendSlot::EMPTY, alloc) {
             return Err(TransportError::Alloc(err));
         }
 
         let mut worker_scratch = LinearGuard::new(Vec::new(), |v: Vec<u8>| {
             v.drop_with(alloc);
         });
-        if let Err(err) = worker_scratch.try_resize(scratch_cap, 0u8) {
+        if let Err(err) = worker_scratch.try_resize(scratch_cap, 0u8, alloc) {
             return Err(TransportError::Alloc(err));
         }
 
@@ -1131,7 +1131,7 @@ where
             return Err(TransportError::Alloc(err));
         }
         if let Err(refused) =
-            self.peer_index.try_insert_shift(insert_at, (peer_id, slot_idx))
+            self.peer_index.try_insert_shift(insert_at, (peer_id, slot_idx), alloc)
         {
             if let Some(popped) = self.peers.pop() {
                 popped.drop_with(alloc);
@@ -1242,7 +1242,7 @@ where
                 drain_err = Some(TransportError::LengthOverflow);
                 break;
             };
-            let frame = match decode_frame(raw) {
+            let frame = match decode_frame(raw, alloc) {
                 Ok(frame) => frame,
                 Err(err) => {
                     drain_err = Some(TransportError::Protocol(err));
@@ -1321,7 +1321,7 @@ where
                         if peer.cas.contains_blob(&digest) {
                             continue;
                         }
-                        if let Err(refused) = missing.try_push(digest) {
+                        if let Err(refused) = missing.try_push(digest, alloc) {
                             return Err(TransportError::Alloc(refused.why));
                         }
                     }
@@ -1333,7 +1333,7 @@ where
                 });
                 let reply_frame = LinearGuard::new(reply_frame, |v| v.drop_with(alloc));
                 let bytes = LinearGuard::new(
-                    encode_frame(&reply_frame).map_err(TransportError::Protocol)?,
+                    encode_frame(&reply_frame, alloc).map_err(TransportError::Protocol)?,
                     |v| v.drop_with(alloc),
                 );
                 drop(reply_frame);
@@ -1402,7 +1402,7 @@ where
                     Vec::new(),
                     |v: Vec<TaskResultRecord>| v.drop_with_alloc_elems(alloc),
                 );
-                if let Err(err) = records_guard.try_reserve(task_count) {
+                if let Err(err) = records_guard.try_reserve(task_count, alloc) {
                     return Err(TransportError::Alloc(err));
                 }
 
@@ -1434,7 +1434,7 @@ where
                         return Err(TransportError::FrameTooLarge { len: payload_bytes, limit: MAX_FRAME_BYTES });
                     }
                     let output_digest = b3::hash(out_buf.as_slice());
-                    let mut output_bytes = match Vec::try_from_slice(out_buf.as_slice()) {
+                    let mut output_bytes = match Vec::try_from_slice(out_buf.as_slice(), alloc) {
                         Ok(bytes) => LinearGuard::new(bytes, |v| v.drop_with(alloc)),
                         Err(err) => return Err(TransportError::Alloc(err)),
                     };
@@ -1444,7 +1444,7 @@ where
                         SimByzantineMode::CorruptOutputBytes => {
                             if let Some(first) = output_bytes.get_mut(0) {
                                 *first ^= 0xFF;
-                            } else if let Err(refused) = output_bytes.try_push(0xFF) {
+                            } else if let Err(refused) = output_bytes.try_push(0xFF, alloc) {
                                 return Err(TransportError::Alloc(refused.why));
                             }
                         }
@@ -1499,7 +1499,7 @@ where
                     |v| v.drop_with(alloc),
                 );
                 let mut bytes = LinearGuard::new(
-                    encode_frame(&resp_frame).map_err(TransportError::Protocol)?,
+                    encode_frame(&resp_frame, alloc).map_err(TransportError::Protocol)?,
                     |v| v.drop_with(alloc),
                 );
                 drop(resp_frame);
@@ -1697,7 +1697,7 @@ where
         let Some(item) = self.in_flight.get(pos) else {
             return Ok(None);
         };
-        if let Err(err) = out_buf.try_extend_from_slice(item.bytes.as_slice()) {
+        if let Err(err) = out_buf.try_extend_from_slice(item.bytes.as_slice(), alloc) {
             return Err(TransportError::Alloc(err));
         }
         let delivered = self.in_flight.remove_swap(pos);
@@ -1833,7 +1833,7 @@ mod tests {
         required: &[Digest],
         alloc: Alloc<'_>,
     ) -> TaskSubmission {
-        TaskSubmission { spec, required_blobs: Vec::from_slice(required) }
+        TaskSubmission { spec, required_blobs: Vec::from_slice(required, alloc) }
     }
 
     fn push_submission(
@@ -1858,6 +1858,7 @@ mod tests {
             let mut transport = match SimComputeTransport::try_new_in(
                 SimTransportConfig::DEFAULT,
                 |spec, cas, out| deterministic_task_exec(ORACLE_DOMAIN, spec, cas, out),
+                alloc,
             ) {
                 Ok(t) => LinearGuard::new(t, |v| v.drop_with(alloc)),
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
@@ -1869,7 +1870,7 @@ mod tests {
                 WireFrame::HaveBlobsOffer(HaveBlobsOffer { slice_id: 1, digests: Vec::new() }),
                 |v| v.drop_with(alloc),
             );
-            let bytes = match encode_frame(&offer) {
+            let bytes = match encode_frame(&offer, alloc) {
                 Ok(bytes) => LinearGuard::new(bytes, |v| v.drop_with(alloc)),
                 Err(err) => panic!("offer encoding failed: {err:?}"),
             };
@@ -1929,6 +1930,7 @@ mod tests {
             let mut transport = match SimComputeTransport::try_new_in(
                 SimTransportConfig::DEFAULT,
                 |spec, worker_cas, out| deterministic_task_exec(ORACLE_DOMAIN, spec, worker_cas, out),
+                alloc,
             ) {
                 Ok(t) => LinearGuard::new(t, |v| v.drop_with(alloc)),
                 Err(err) => panic!("compute fixture setup failed: {err:?}"),
@@ -1978,7 +1980,7 @@ mod tests {
             ];
             let mut wave1 =
                 LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-            assert_eq!(wave1.try_reserve(wave1_specs.len()), Ok(()));
+            assert_eq!(wave1.try_reserve(wave1_specs.len(), alloc), Ok(()));
             let wave1_req: [&[Digest]; 6] = [
                 &[b0, b3],
                 &[b0, b2],
@@ -2031,7 +2033,7 @@ mod tests {
             ];
             let mut wave2 =
                 LinearGuard::new(Vec::<TaskSubmission>::new(), |v| v.drop_with_alloc_elems(alloc));
-            assert_eq!(wave2.try_reserve(wave2_specs.len()), Ok(()));
+            assert_eq!(wave2.try_reserve(wave2_specs.len(), alloc), Ok(()));
             let wave2_req: [&[Digest]; 3] = [&[b0, b1], &[b1, b2], &[b0, b3]];
             for (spec, req) in wave2_specs.iter().zip(wave2_req.iter()) {
                 push_submission(&mut wave2, build_submission(*spec, req, alloc), alloc);
@@ -2094,6 +2096,7 @@ mod tests {
                 let mut transport = match SimComputeTransport::try_new_in(
                     SimTransportConfig::DEFAULT,
                     |spec, worker_cas, out| deterministic_task_exec(ORACLE_DOMAIN, spec, worker_cas, out),
+                    alloc,
                 ) {
                     Ok(t) => LinearGuard::new(t, |v| v.drop_with(alloc)),
                     Err(err) => panic!("compute fixture setup failed: {err:?}"),
@@ -2201,6 +2204,7 @@ mod tests {
                 let mut transport = match SimComputeTransport::try_new_in(
                     SimTransportConfig::DEFAULT,
                     |spec, worker_cas, out| deterministic_task_exec(ORACLE_DOMAIN, spec, worker_cas, out),
+                    alloc,
                 ) {
                     Ok(t) => LinearGuard::new(t, |v| v.drop_with(alloc)),
                     Err(err) => panic!("compute fixture setup failed: {err:?}"),
@@ -2383,6 +2387,7 @@ mod tests {
                 let mut transport = match SimComputeTransport::try_new_in(
                     SimTransportConfig::DEFAULT,
                     |s, worker_cas, out| deterministic_task_exec(ORACLE_DOMAIN, s, worker_cas, out),
+                    alloc,
                 ) {
                     Ok(t) => LinearGuard::new(t, |v| v.drop_with(alloc)),
                     Err(err) => panic!("compute fixture setup failed: {err:?}"),
@@ -2470,6 +2475,7 @@ mod tests {
                 let mut transport = match SimComputeTransport::try_new_in(
                     SimTransportConfig::DEFAULT,
                     |s, worker_cas, out| deterministic_task_exec(ORACLE_DOMAIN, s, worker_cas, out),
+                    alloc,
                 ) {
                     Ok(t) => LinearGuard::new(t, |v| v.drop_with(alloc)),
                     Err(err) => panic!("compute fixture setup failed: {err:?}"),
@@ -2552,6 +2558,7 @@ mod tests {
                 let mut transport = match SimComputeTransport::try_new_in(
                     SimTransportConfig::DEFAULT,
                     |s, worker_cas, out| deterministic_task_exec(ORACLE_DOMAIN, s, worker_cas, out),
+                    alloc,
                 ) {
                     Ok(t) => LinearGuard::new(t, |v| v.drop_with(alloc)),
                     Err(err) => panic!("compute fixture setup failed: {err:?}"),
@@ -2650,6 +2657,7 @@ mod tests {
                 let mut transport = match SimComputeTransport::try_new_in(
                     SimTransportConfig::DEFAULT,
                     |s, worker_cas, out| deterministic_task_exec(ORACLE_DOMAIN, s, worker_cas, out),
+                    alloc,
                 ) {
                     Ok(t) => LinearGuard::new(t, |v| v.drop_with(alloc)),
                     Err(err) => panic!("compute fixture setup failed: {err:?}"),

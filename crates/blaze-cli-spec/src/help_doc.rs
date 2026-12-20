@@ -241,9 +241,9 @@ fn extract_command_name_in(cmd_source: &str, usage: &[String], alloc: Alloc<'_>)
                 return false;
             }
             if count > 0 {
-                out.push(' ');
+                out.push(' ', alloc);
             }
-            out.push_str(t);
+            out.push_str(t, alloc);
             count += 1;
             count < 2
         };
@@ -261,12 +261,12 @@ fn extract_command_name_in(cmd_source: &str, usage: &[String], alloc: Alloc<'_>)
         if count > 0 {
             return out;
         }
-        out.free();
+        out.free(alloc);
     }
     if let Some(word) = usage.first().and_then(|line| line.as_str().split_whitespace().next()) {
-        return String::from_str(word);
+        return String::from_str(word, alloc);
     }
-    String::from_str("command")
+    String::from_str("command", alloc)
 }
 
 /// Split an indented two-column help row (`   clone      Clone a repo`, `  -v, --verbose  Desc`)
@@ -398,11 +398,11 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
         return None;
     }
     let explicit_help = is_help_invocation(cmd_source);
-    let mut clean_lines = LinearGuard::new(Vec::<CleanLine<'_>>::with_capacity(raw_lines.len().min(1024)), move |v| {
+    let mut clean_lines = LinearGuard::new(Vec::<CleanLine<'_>>::with_capacity(raw_lines.len().min(1024), alloc), move |v| {
         v.drop_with_alloc_elems(alloc);
     });
     for &line in raw_lines {
-        clean_lines.push(strip_ansi_in(line, alloc));
+        clean_lines.push(strip_ansi_in(line, alloc), alloc);
     }
 
     let mut doc = HelpDoc {
@@ -439,13 +439,13 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
             if let Some((_, rest)) = trimmed.split_once(':') {
                 let r = rest.trim();
                 if !r.is_empty() {
-                    usage.push(String::from_str(r));
+                    usage.push(String::from_str(r, alloc), alloc);
                 }
             }
             continue;
         }
         if in_usage && (raw.starts_with(' ') || raw.starts_with('\t')) {
-            usage.push(String::from_str(trimmed));
+            usage.push(String::from_str(trimmed, alloc), alloc);
             continue;
         }
         in_usage = false;
@@ -456,29 +456,33 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
                 pending_example_desc = Some(comment.trim());
             } else if let Some((cmd_part, desc_part)) = split_help_item_line(raw) {
                 examples.push(HelpExample {
-                    cmd: String::from_str(cmd_part.trim_start_matches("$ ")),
-                    desc: String::from_str(desc_part),
-                });
+                    cmd: String::from_str(cmd_part.trim_start_matches("$ "), alloc),
+                    desc: String::from_str(desc_part, alloc),
+                },
+                alloc);
             } else if let Some(cmd_s) = trimmed
                 .strip_prefix("$ ")
                 .or_else(|| trimmed.strip_prefix("> "))
             {
                 examples.push(HelpExample {
-                    cmd: String::from_str(cmd_s.trim()),
-                    desc: String::from_str(pending_example_desc.take().unwrap_or("")),
-                });
+                    cmd: String::from_str(cmd_s.trim(), alloc),
+                    desc: String::from_str(pending_example_desc.take().unwrap_or(""), alloc),
+                },
+                alloc);
             } else if let Some(desc) = pending_example_desc.take() {
                 examples.push(HelpExample {
-                    cmd: String::from_str(trimmed),
-                    desc: String::from_str(desc),
-                });
+                    cmd: String::from_str(trimmed, alloc),
+                    desc: String::from_str(desc, alloc),
+                },
+                alloc);
             } else if let Some(last) = last_mut(examples).filter(|last| last.desc.is_empty()) {
-                last.desc.push_str(trimmed);
+                last.desc.push_str(trimmed, alloc);
             } else {
                 examples.push(HelpExample {
-                    cmd: String::from_str(trimmed),
+                    cmd: String::from_str(trimmed, alloc),
                     desc: String::new(),
-                });
+                },
+                alloc);
             }
             continue;
         }
@@ -507,10 +511,11 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
                 {
                     in_examples = false;
                     sections.push(HelpSection {
-                        title: String::from_str(title),
-                        see_also: see_also.map(|s| String::from_str(s)),
+                        title: String::from_str(title, alloc),
+                        see_also: see_also.map(|s| String::from_str(s, alloc)),
                         items: Vec::new(),
-                    });
+                    },
+                    alloc);
                     continue;
                 }
             }
@@ -523,37 +528,39 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
                 let (desc, badge) = extract_item_badge(raw_desc);
                 if sections.is_empty() {
                     sections.push(HelpSection {
-                        title: String::from_str(if is_flag { "Options" } else { "Commands" }),
+                        title: String::from_str(if is_flag { "Options" } else { "Commands" }, alloc),
                         see_also: None,
                         items: Vec::new(),
-                    });
+                    },
+                    alloc);
                 }
                 if let Some(sec) = last_mut(sections) {
                     sec.items.push(HelpItem {
-                        name: String::from_str(name),
+                        name: String::from_str(name, alloc),
                         is_flag,
-                        desc: String::from_str(desc),
-                        badge: badge.map(|b| String::from_str(b)),
-                    });
+                        desc: String::from_str(desc, alloc),
+                        badge: badge.map(|b| String::from_str(b, alloc)),
+                    },
+                    alloc);
                 }
                 continue;
             }
             // Wrapped continuation of the previous item's description.
             if let Some(item) = last_mut(sections).and_then(|sec| last_mut(&mut sec.items)) {
                 if !item.desc.is_empty() {
-                    item.desc.push(' ');
+                    item.desc.push(' ', alloc);
                 }
-                item.desc.push_str(trimmed);
+                item.desc.push_str(trimmed, alloc);
                 if item.badge.is_none() {
                     let (clean_d, new_badge) = extract_item_badge(item.desc.as_str());
                     if let Some(b) = new_badge {
-                        let badge_owned = String::from_str(b);
+                        let badge_owned = String::from_str(b, alloc);
                         let clean_len = clean_d.len();
                         if item.desc.as_str().starts_with(clean_d) {
                             item.desc.truncate(clean_len);
                         } else {
-                            let clean_owned = String::from_str(clean_d);
-                            replace_linear(&mut item.desc, clean_owned).free();
+                            let clean_owned = String::from_str(clean_d, alloc);
+                            replace_linear(&mut item.desc, clean_owned).free(alloc);
                         }
                         replace_linear(&mut item.badge, Some(badge_owned)).drop_with(alloc);
                     }
@@ -567,9 +574,9 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
         if sections.is_empty() {
             let summary = crate::fill_missing(summary, String::new);
             if !summary.is_empty() {
-                summary.push(' ');
+                summary.push(' ', alloc);
             }
-            summary.push_str(trimmed);
+            summary.push_str(trimmed, alloc);
         } else {
             // Join consecutive non-blank footer lines into clean paragraphs.
             let continuation = i.checked_sub(1)
@@ -577,16 +584,16 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
                 .is_some_and(|line| !line.as_str().trim().is_empty())
                 && !trimmed.starts_with('\'');
             if let Some(last_note) = last_mut(notes).filter(|_| continuation) {
-                last_note.push(' ');
-                last_note.push_str(trimmed);
+                last_note.push(' ', alloc);
+                last_note.push_str(trimmed, alloc);
             } else {
-                notes.push(String::from_str(trimmed));
+                notes.push(String::from_str(trimmed, alloc), alloc);
             }
         }
     }
 
     // Drop empty sections that captured no items.
-    crate::help_parser::compact(sections, |_, section| !section.items.is_empty());
+    crate::help_parser::compact(sections, |_, section| !section.items.is_empty(), alloc);
     let total_items: usize = sections.iter().map(|s| s.items.len()).sum();
 
     // Guard against false positives on ordinary stdout:
@@ -603,7 +610,7 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
     if examples.is_empty() {
         replace_linear(examples, curated_examples_for_in(command.as_str(), alloc)).drop_with_alloc_elems(alloc);
     }
-    replace_linear(&mut doc.command, command).free();
+    replace_linear(&mut doc.command, command).free(alloc);
     Some(doc)
 }
 
@@ -697,12 +704,13 @@ pub fn curated_examples_for_in(command: &str, alloc: Alloc<'_>) -> Vec<HelpExamp
         ],
         _ => &[],
     };
-    let mut out = Vec::with_capacity(pairs.len());
+    let mut out = Vec::with_capacity(pairs.len(), alloc);
     for &(cmd, desc) in pairs {
         out.push(HelpExample {
-            cmd: String::from_str(cmd),
-            desc: String::from_str(desc),
-        });
+            cmd: String::from_str(cmd, alloc),
+            desc: String::from_str(desc, alloc),
+        },
+        alloc);
     }
     out
 }
@@ -713,7 +721,7 @@ pub fn promote_single_quoted_commands_in(text: &str, root_cmd: &str, alloc: Allo
     {
         let root = root_cmd.split_whitespace().next().unwrap_or(root_cmd);
         // Replacing single quotes with backticks preserves the byte length.
-        let mut out = String::with_capacity(text.len().min(4096));
+        let mut out = String::with_capacity(text.len().min(4096), alloc);
         let mut chars = text.chars();
         let mut prev_alnum = false;
         while let Some(ch) = chars.next() {
@@ -725,15 +733,15 @@ pub fn promote_single_quoted_commands_in(text: &str, root_cmd: &str, alloc: Allo
                                 .strip_prefix(root)
                                 .is_some_and(|rest| rest.starts_with(' ')));
                     if (matches_root || inner.starts_with('-')) && inner.split(' ').all(crate::literal_name) {
-                        out.push('`');
-                        out.push_str(inner);
-                        out.push('`');
+                        out.push('`', alloc);
+                        out.push_str(inner, alloc);
+                        out.push('`', alloc);
                         chars = rest.chars();
                         continue;
                     }
                 }
             }
-            out.push(ch);
+            out.push(ch, alloc);
             prev_alnum = ch.is_ascii_alphanumeric();
         }
         out

@@ -1636,9 +1636,9 @@ impl<'a> Findings<'a> {
 impl FindingColumns {
     fn push_edit(&mut self, range: Span, text: &str, alloc: Alloc<'_>) -> Result<(), LintError> {
         let from = count(self.text.len())?;
-        self.text.try_extend_from_slice(text.as_bytes())?;
+        self.text.try_extend_from_slice(text.as_bytes(), alloc)?;
         let to = count(self.text.len())?;
-        self.edits.try_push(Edit { range, text: Run { from, to } })?;
+        self.edits.try_push(Edit { range, text: Run { from, to } }, alloc)?;
         Ok(())
     }
 }
@@ -2820,7 +2820,7 @@ pub(crate) fn lint_in_scratch<'a>(
 ) -> Result<engine::PassDone, LintError> {
     let alloc = scratch.alloc;
     let mut done = {
-        engine::run_with(rules, unit, scratch, out)?
+        engine::run_with(rules, unit, scratch, out, alloc)?
     };
     finish_scratch(rules, unit, variants, base, out, &mut done)?;
     Ok(done)
@@ -2862,7 +2862,7 @@ fn finish_scratch(
 
 fn copy_children<'a>(scratch: &Scratch<'a>) -> Result<LintOutput<'a, Vec<Scope>>, LintError> {
     { let alloc = scratch.alloc;
-        Ok(LintOutput::keep(Vec::try_from_slice(scratch.children())?, scratch.alloc))
+        Ok(LintOutput::keep(Vec::try_from_slice(scratch.children(), alloc)?, scratch.alloc))
     }
 }
 
@@ -2910,7 +2910,7 @@ pub fn lint_own_with<'a>(
 ) -> Result<Linted<'a>, LintError> {
     let alloc = scratch.alloc;
     let mut done = {
-        engine::run_with(rules, &own.unit(scope), scratch, out)?
+        engine::run_with(rules, &own.unit(scope), scratch, out, alloc)?
     };
     if rules.runs(Rule::VariantCount) {
         let variants = variants.ok_or(LintError::NoFact { rule: Rule::VariantCount })?;
@@ -2991,15 +2991,15 @@ pub fn unused_imports_for_range<'a>(
                 match *arg {
                     Arg::Span(span) => {
                         if let Some(mapped) = map_span(span) {
-                            out.args.try_push(Arg::Span(mapped))?;
+                            out.args.try_push(Arg::Span(mapped), alloc)?;
                         }
                     }
-                    Arg::Int(v) => out.args.try_push(Arg::Int(v))?,
+                    Arg::Int(v) => out.args.try_push(Arg::Int(v), alloc)?,
                     Arg::Text(run) => {
                         let from = count(out.text.len())?;
-                        out.text.try_extend_from_slice(temp.text_in(run).as_bytes())?;
+                        out.text.try_extend_from_slice(temp.text_in(run).as_bytes(), alloc)?;
                         let to = count(out.text.len())?;
-                        out.args.try_push(Arg::Text(Run { from, to }))?;
+                        out.args.try_push(Arg::Text(Run { from, to }), alloc)?;
                     }
                 }
             }
@@ -3021,11 +3021,11 @@ pub fn unused_imports_for_range<'a>(
                     }
                 }
                 if ok {
-                    out.fixes.try_push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } })?;
+                    out.fixes.try_push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } }, alloc)?;
                 }
             }
             let fixes = Run { from: fixes_from, to: count(out.fixes.len())? };
-            out.list.try_push(Finding { template: finding.template, range, args, fixes })?;
+            out.list.try_push(Finding { template: finding.template, range, args, fixes }, alloc)?;
         }
     }
     linted.findings.to = count(out.list.len())?;

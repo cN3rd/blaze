@@ -58,7 +58,7 @@ mod tests {
     fn a_call_s_path_and_input() -> Result<(), &'static str> {
         let text = "fn f() { #[cfg(x)] a::m!(1); n!(g!(2) + 3); p!(impl X for Y {}); q!(h!(4)); r!(x.union(y)); }";
         let heap = alloc();
-        let nested = { let alloc = heap; scan(text) };
+        let nested = { let alloc = heap; scan(text, alloc) };
         let calls = &nested.calls;
         let (path, inert) = call_path(text, &calls[0], heap).ok_or("missing path for a::m!")?;
         assert_eq!((path.kind, path.segments()), (PathKind::Plain, &["a", "m"][..]));
