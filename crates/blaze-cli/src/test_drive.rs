@@ -2342,8 +2342,8 @@ mod pool_tests {
             run: blaze_run::CheckoutKey([1; 32]),
             suites: 1,
         };
-        let mut asked: Scratch<'static, blaze_run::plan::Asked<'_>> = { let alloc = g; Scratch::new(alloc) };
         let mut owners: Scratch<'static, SuiteId> = { let alloc = g; Scratch::new(alloc) };
+        let mut asked: Scratch<'static, blaze_run::plan::Asked<'_>> = { let alloc = g; Scratch::new(alloc) };
         for row in 0..count {
             let mut bytes = [0u8; 32];
             bytes[0] = 0x55;
@@ -6616,8 +6616,9 @@ mod should_panic_tests {
             run: blaze_run::CheckoutKey([2; 32]),
             suites: 1,
         };
-        let mut asked: Scratch<'static, blaze_run::plan::Asked<'_>> = { let alloc = g; Scratch::new(alloc) };
         let mut owners: Scratch<'static, SuiteId> = { let alloc = g; Scratch::new(alloc) };
+        let heads = [Head::EMPTY];
+        let mut asked: Scratch<'static, blaze_run::plan::Asked<'_>> = { let alloc = g; Scratch::new(alloc) };
         for (row, case) in cases.iter().enumerate() {
             let mut bytes = [0u8; 32];
             bytes[0] = 0x77;
@@ -6635,7 +6636,6 @@ mod should_panic_tests {
             }
         }
         let owners_slice = owners.as_slice();
-        let heads = [Head::EMPTY];
         let signals = Signals::default();
         let scripted = Scripted { cases };
         let tick = Cell::new(0u64);
@@ -7484,8 +7484,9 @@ mod zero_spawn_tests {
             run: blaze_run::CheckoutKey([0x44; 32]),
             suites: 1,
         };
-        let mut asked: Scratch<'static, blaze_run::plan::Asked<'_>> = { let alloc = heap; Scratch::new(alloc) };
         let mut owners: Scratch<'static, SuiteId> = { let alloc = heap; Scratch::new(alloc) };
+        let heads = [Head::EMPTY];
+        let mut asked: Scratch<'static, blaze_run::plan::Asked<'_>> = { let alloc = heap; Scratch::new(alloc) };
         for row in 0..TOTAL {
             let mut bytes = [0u8; 32];
             bytes[0] = 0x77;
@@ -7502,7 +7503,6 @@ mod zero_spawn_tests {
                 owners.push(SuiteId(0), alloc);
             }
         }
-        let heads = [Head::EMPTY];
         let runs = InterruptibleRuns { started: Cell::new(0), dropped: Cell::new(0), tick: Cell::new(0) };
         let signals = Signals::default();
         let clock = || Nanos(runs.tick.get());
@@ -7694,8 +7694,9 @@ mod zero_spawn_tests {
             run: blaze_run::CheckoutKey([9; 32]),
             suites: 1,
         };
-        let mut asked = { let alloc = heap; Scratch::with_capacity(bstd::int::idx(TOTAL), alloc) };
         let mut owners = { let alloc = heap; Scratch::with_capacity(bstd::int::idx(TOTAL), alloc) };
+        let heads = [Head::EMPTY];
+        let mut asked = { let alloc = heap; Scratch::with_capacity(bstd::int::idx(TOTAL), alloc) };
         for i in 0..TOTAL {
             { let alloc = heap;
                 asked.push(Asked {
@@ -7709,7 +7710,6 @@ mod zero_spawn_tests {
                 owners.push(SuiteId(0), alloc);
             }
         }
-        let heads = [Head::EMPTY];
         let signals = Signals::default();
         let token = cmd_interrupt.token();
         signals.arm_token_for_test(token);
@@ -8280,8 +8280,9 @@ mod process_per_test_tests {
             run: blaze_run::CheckoutKey([0x55; 32]),
             suites: 1,
         };
-        let mut asked: Scratch<'static, Asked<'_>> = { let alloc = heap; Scratch::with_capacity(paths.len(), alloc) };
         let mut owners: Scratch<'static, SuiteId> = { let alloc = heap; Scratch::with_capacity(paths.len(), alloc) };
+        let heads = [Head::EMPTY];
+        let mut asked: Scratch<'static, Asked<'_>> = { let alloc = heap; Scratch::with_capacity(paths.len(), alloc) };
         for (idx, &path) in paths.iter().enumerate() {
             let mut bytes = [0u8; 32];
             bytes[0] = 0x66;
@@ -8291,7 +8292,6 @@ mod process_per_test_tests {
                 owners.push(SuiteId(0), alloc);
             }
         }
-        let heads = [Head::EMPTY];
         let tick = Cell::new(0u64);
         let clock = || {
             let next = tick.get().saturating_add(1_000_000);

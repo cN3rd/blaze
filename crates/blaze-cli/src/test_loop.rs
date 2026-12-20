@@ -1916,11 +1916,11 @@ mod filtered_cache_tests {
             let mut head_1_bytes = None;
             let mut postings_1_bytes = None;
             {
+                let owners = [SuiteId(0), SuiteId(0)];
+                let heads = [Head::EMPTY];
                 let mut asked = { Scratch::new(alloc) };
                 asked.push(test_a, alloc);
                 asked.push(test_b, alloc);
-                let owners = [SuiteId(0), SuiteId(0)];
-                let heads = [Head::EMPTY];
                 let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
                 let mut machine = TestLoop::new(mk_config(), alloc).map_err(|_| "TestLoop::new failed (run 1)")?;
                 machine
@@ -1992,10 +1992,10 @@ mod filtered_cache_tests {
             let mut head_2_bytes = None;
             let mut postings_2_bytes = None;
             {
-                let mut asked = { Scratch::new(alloc) };
-                asked.push(test_a, alloc);
                 let owners = [SuiteId(0)];
                 let heads = [head_1];
+                let mut asked = { Scratch::new(alloc) };
+                asked.push(test_a, alloc);
                 let moved = [Ask::Fn(helper)];
                 let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
                 let mut machine = TestLoop::new(mk_config(), alloc).map_err(|_| "TestLoop::new failed (run 2)")?;
@@ -2059,11 +2059,11 @@ mod filtered_cache_tests {
             // Run 3: unfiltered run AFTER SuiteState advanced `helper` to v2 (`moved = []`).
             // `test_a` stays Cached(Unchanged); `test_b` MUST be Looked and then Run!
             {
+                let owners = [SuiteId(0), SuiteId(0)];
+                let heads = [head_2];
                 let mut asked = { Scratch::new(alloc) };
                 asked.push(test_a, alloc);
                 asked.push(test_b, alloc);
-                let owners = [SuiteId(0), SuiteId(0)];
-                let heads = [head_2];
                 let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
                 let mut machine = TestLoop::new(mk_config(), alloc).map_err(|_| "TestLoop::new failed (run 3)")?;
                 machine
@@ -2148,10 +2148,10 @@ mod filtered_cache_tests {
             let head_1 = Head::open(h1_buf.as_slice()).map_err(|_| "open head")?;
             let postings_1 = Postings::open(p1_buf.as_slice()).map_err(|_| "open postings")?;
 
-            let mut asked = { Scratch::new(alloc) };
-            asked.push(test_a, alloc);
             let owners = [SuiteId(0)];
             let heads = [head_1];
+            let mut asked = { Scratch::new(alloc) };
+            asked.push(test_a, alloc);
             let moved = [Ask::Fn(helper)];
             let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
             let mut machine = TestLoop::new(mk_config(), alloc).map_err(|_| "TestLoop::new failed")?;
@@ -2385,12 +2385,12 @@ mod filtered_cache_tests {
             let test_foreign = mk_asked(0x41, "rg::pcre2_test");
             let test_pure = mk_asked(0x42, "rg::pure_test");
             let cfg = LoopConfig { style, ..mk_config() };
+            let owners = [SuiteId(0), SuiteId(0)];
+            let p_buf = postings::encode(&[], alloc).map_err(|_| "encode empty postings")?;
             let mut asked = { Scratch::new(alloc) };
             asked.push(test_foreign, alloc);
             asked.push(test_pure, alloc);
-            let owners = [SuiteId(0), SuiteId(0)];
             let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
-            let p_buf = postings::encode(&[], alloc).map_err(|_| "encode empty postings")?;
             let empty_postings = Postings::open(p_buf.as_slice()).map_err(|_| "open empty postings")?;
             let mut machine = TestLoop::new(cfg, alloc).map_err(|_| "TestLoop::new failed")?;
             machine
