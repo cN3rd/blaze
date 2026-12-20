@@ -24,7 +24,7 @@
 //! blaze-only.
 
 #![no_std]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::trust(
     unsafe,

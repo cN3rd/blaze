@@ -44,7 +44,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-#![feature(thread_local, cfg_target_thread_local, register_tool, custom_inner_attributes)]
+#![feature(thread_local, cfg_target_thread_local, register_tool)]
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
 

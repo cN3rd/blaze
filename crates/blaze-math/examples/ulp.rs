@@ -5,7 +5,7 @@
 //! Apple's libm are under 1 ulp for these) is expected; anything larger is a bug to look at.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use blaze_math::ulp_distance;

@@ -5,7 +5,7 @@
 //!
 //! Prints "kept key: the expander's id moves it, the call's key does not hold it".
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use blaze_expand::{Call, CallSite, Ctx, DefAt, DefSite, Edition, Export, LocalInner, MacroDefinition, TokenStream, call_key, kept_key, lex};

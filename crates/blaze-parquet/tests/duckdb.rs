@@ -2,7 +2,7 @@
 //! answers: when `BLAZE_DUCKDB` names a DuckDB binary. Without it each test says why it did not
 //! run and passes, as the profile's other DuckDB tests do.
 
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool)]
 #![register_tool(blaze)]
 
 use std::{

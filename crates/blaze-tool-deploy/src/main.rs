@@ -1,6 +1,6 @@
 //! Standalone sibling binary for `blaze deploy`.
 
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 

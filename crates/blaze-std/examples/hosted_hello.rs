@@ -5,7 +5,7 @@
 //! calls the program's `bstd_hosted_start` with its table, as `blaze run` does; a debugger
 //! counts every function between that call and its return.
 
-#![feature(macro_attr, register_tool, custom_inner_attributes)]
+#![feature(macro_attr, register_tool)]
 #![register_tool(blaze)]
 
 use bstd::{Io, hosting::Hosting, wire::HostTable};

@@ -2,7 +2,7 @@
 //! builtins `println!` needs, the derives, the attribute and proc-macro seam, errors as values,
 //! nested calls listed, and a control whose planted bug the key oracle must catch.
 
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool)]
 #![register_tool(blaze)]
 
 extern crate alloc;

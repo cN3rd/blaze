@@ -15,7 +15,7 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`. About a minute in a debug
 //! build (the census before it: 52 s for 2,898 bodies).
 
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool)]
 #![register_tool(blaze)]
 
 #[path = "support/assertions.rs"]

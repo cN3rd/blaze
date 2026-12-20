@@ -4,7 +4,7 @@
 //! drawn around every boundary the hasher splits at: a block, a chunk, a batch of 8 or 16
 //! chunks side by side, and a tree of several levels.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use blaze_int::Int;

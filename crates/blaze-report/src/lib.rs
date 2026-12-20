@@ -46,7 +46,7 @@
 //! said, from the global heap.
 
 #![forbid(unsafe_code)]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool)]
 #![register_tool(blaze)]
 // The field order promised above is held by the test `cbor_is_deterministic_and_in_key_order`
 // (tests.rs): `blaze::cbor_field_order` looks only at serde derives, and the crate has none.

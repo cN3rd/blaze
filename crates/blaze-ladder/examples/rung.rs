@@ -4,7 +4,7 @@
 //! program needs a host table and is refused here (`RunError::NoHost`); tests/hosted.rs runs it.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 #[path = "../tests/rungs/mod.rs"]

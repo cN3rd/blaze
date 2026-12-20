@@ -11,7 +11,7 @@
 //! elements interns them as a batch, prefetched (`Tys::intern_many`), so their misses overlap.
 
 #![forbid(unsafe_code)]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool)]
 #![expect(clippy::print_stdout, reason = "a measurement tool prints its table")]
 #![register_tool(blaze)]
 

@@ -21,7 +21,7 @@
 //! the steps after it run only where they still mean something; nothing is retried.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 /// What the usage error prints.

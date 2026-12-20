@@ -15,7 +15,7 @@
 //! one `CrateScope` task, under its read list, so no module record has a key of its own. What
 //! the design allows is per FILE: the root's surface moves, a module file's does not.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use blaze_surface::Edition;

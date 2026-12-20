@@ -18,7 +18,7 @@
 //!
 //! Expected line: `test blaze-scope: exit 0; 1 passed, 0 failed`.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use blaze_own::Alloc;

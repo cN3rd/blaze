@@ -14,7 +14,7 @@
 //!
 //! Run: `blaze run --release -p blaze-mem --example mm`.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use core::alloc::Layout;

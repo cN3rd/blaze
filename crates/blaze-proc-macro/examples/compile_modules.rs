@@ -4,7 +4,7 @@
 //! usage: compile_modules <module store> <workers>
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use std::{num::NonZeroUsize, path::Path, time::Instant};

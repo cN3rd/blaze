@@ -5,7 +5,7 @@
 //! Run the generated `main` in a child so the parent can check both its returned status
 //! and the error written to standard error.
 
-#![feature(macro_attr, register_tool, custom_inner_attributes)]
+#![feature(macro_attr, register_tool)]
 #![register_tool(blaze)]
 
 use std::process::{Command, Stdio};

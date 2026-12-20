@@ -107,7 +107,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-#![feature(allocator_api, btreemap_alloc, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool, custom_inner_attributes)]
 // `#![blaze::sans_io]` in each core module; inert under rustc.
 #![register_tool(blaze)]
 

@@ -9,7 +9,7 @@
 //! sources as text; a blaze lint (`blaze::backtick_interpolation`) would do it by the
 //! `format_args!` it sees, and is not written yet.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use std::{collections::BTreeMap, fs, path::Path};

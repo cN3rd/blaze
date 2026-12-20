@@ -76,7 +76,7 @@
 //! trust storage and clocks.
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes, allocator_api, btreemap_alloc)]
+#![feature(register_tool, custom_inner_attributes, allocator_ext)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 

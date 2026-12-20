@@ -32,7 +32,7 @@
 //! [`QueuePlant`] seam (`blaze_own::planted`, D165): shipped code passes `NoPlant`.
 
 #![no_std]
-#![feature(allocator_api)]
+#![feature(allocator_ext)]
 // `#![blaze::trust]` below names blaze's tool; inert under rustc.
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]

@@ -14,7 +14,7 @@
 //! written (`std::fs`, `std::path`), and the exit. The segment buffers are std vectors over the
 //! named handle because blaze-cas's `seal_segment` writes into one.
 
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool)]
 #![forbid(unsafe_code)]
 #![register_tool(blaze)]
 

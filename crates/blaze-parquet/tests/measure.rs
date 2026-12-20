@@ -3,7 +3,7 @@
 //! profile crate, deleted 2026-11-27, wrote its history). Ignored unless asked for (`--ignored --nocapture`), on a
 //! release build: it prints the crate doc's table.
 
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool)]
 #![register_tool(blaze)]
 
 use std::{alloc::Global, collections::BTreeMap, time::Instant};

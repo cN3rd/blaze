@@ -8,7 +8,7 @@
 //! Seatbelt SBPL profile to each spawned proc-macro worker child!
 
 #![cfg(any(target_os = "macos", target_os = "linux"))]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use std::{

@@ -25,7 +25,7 @@
 //! 4. [`Vars::var_count`]: how many variables of each kind exist.
 
 #![no_std]
-#![feature(allocator_api, portable_simd, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, portable_simd, register_tool, custom_inner_attributes)]
 // `core::hint::prefetch_read`: `Tys::intern_many` starts every home group's load before the
 // first probe, so a batch's cache misses overlap.
 #![feature(hint_prefetch)]

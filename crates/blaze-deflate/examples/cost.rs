@@ -6,7 +6,7 @@
 //! `cargo +nightly-2026-10-27 run --release -p blaze-deflate --example cost [megabytes]`
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use core::hint::black_box;

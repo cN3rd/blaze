@@ -44,7 +44,7 @@
     all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
     all(target_os = "windows", any(target_arch = "x86_64", target_arch = "aarch64")),
 ))]
-#![feature(allocator_api, core_intrinsics, fn_static)]
+#![feature(allocator_ext, core_intrinsics, fn_static)]
 #![expect(
     internal_features,
     reason = "`core::intrinsics::catch_unwind` stops an uncaught guest exception at `run_mode::call_entry` without invoking host `panic_unwind::__rust_panic_cleanup`"

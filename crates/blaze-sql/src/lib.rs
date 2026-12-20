@@ -22,7 +22,7 @@
 
 #![no_std]
 #![cfg_attr(test, feature(thread_local))]
-#![feature(allocator_api, allocator_ext, cfg_target_thread_local)]
+#![feature(cfg_target_thread_local)]
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]

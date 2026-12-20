@@ -44,7 +44,7 @@
 //! owner's home, as tests/command_rungs.rs does). Expected: `test a_pass_and_a_failure ... ok`,
 //! `test a_pass_alone ... ok`, `test every_test_passes_is_caught ... ok`.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 pub mod support;

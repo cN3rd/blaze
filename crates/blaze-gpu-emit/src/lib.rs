@@ -17,7 +17,7 @@
 //! GPU buffers use [`blaze_own::cap`] collections with an [`blaze_own::Alloc`] capability.
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes, allocator_api)]
+#![feature(register_tool, custom_inner_attributes, allocator_ext)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]

@@ -4,7 +4,7 @@
 //!     blaze run -q -p scripts --bin clang_answers -- '{"shelf": "/Users/me/.blaze/toolchain/clang/5d31…", "sdk": "/Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk", "table": "pins/answers/clang.json", "work": "/tmp/clang-answers", "deadline_secs": 60}'
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 const DOC: &str = r#"clang_answers: answers every PENDING row of pins/answers/clang.json with the shelf's clang.

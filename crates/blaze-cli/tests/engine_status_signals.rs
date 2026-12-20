@@ -12,7 +12,7 @@
 //! in a buffer on the stack.
 
 #![cfg(unix)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 pub mod support;

@@ -18,7 +18,7 @@
 //! Prints `bstd rt: solved .. over records ..` and the `std` bindings each side holds.
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 #[path = "support/assertions.rs"]

@@ -2,7 +2,7 @@
 //! that knew neither `const impl` nor `impl const`), and the outline of core's nightly items
 //! (`final fn` in a trait, a const closure in a body) without a syntax error.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use blaze_surface::{Edition, ImplFlags};

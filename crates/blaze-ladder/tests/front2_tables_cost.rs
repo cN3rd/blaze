@@ -14,7 +14,7 @@
 //! digest of every task's bytes and read list: a change that removes cost must leave it equal.
 //! Lines are also written to `front2_tables_cost.out` in the temp directory.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 #[path = "support/assertions.rs"]

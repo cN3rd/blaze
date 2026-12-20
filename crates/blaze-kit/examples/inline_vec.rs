@@ -5,7 +5,7 @@
 
 #![forbid(unsafe_code)]
 #![expect(clippy::print_stdout, reason = "an example prints its measurements")]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 #[expect(dead_code, reason = "the examples share the helper, each using part of it")]

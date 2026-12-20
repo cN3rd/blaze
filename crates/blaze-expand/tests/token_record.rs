@@ -2,7 +2,7 @@
 //! old rendered text lexes back to, a `999.try_into()` kept as its tokens, `$crate` kept as a
 //! mark with no crate spelled, and one digest whatever the spaces of the text it came from.
 
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool)]
 #![register_tool(blaze)]
 
 extern crate alloc;

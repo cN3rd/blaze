@@ -6,7 +6,7 @@
 //! -> `blaze_export::export_records_par(..., Platform::LinuxX86_64, ...)`
 //! -> `blaze_export::check::elf_x86_64` structural verification + determinism.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 mod common;

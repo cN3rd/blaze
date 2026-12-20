@@ -12,7 +12,7 @@
 //! Run on the first build: `blaze bench -p blaze-mem --bench huge` (Linux; 1 GiB free, and for
 //! the reserved mode `sysctl vm.nr_hugepages=600`).
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use std::{hint::black_box, time::Instant};

@@ -25,7 +25,7 @@
 //! moved from blaze-text), the tail by scalar arithmetic; the tests hold the two equal.
 
 #![no_std]
-#![feature(allocator_api, portable_simd, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, portable_simd, register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]

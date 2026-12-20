@@ -4,7 +4,7 @@
 // allocator_api: sans-IO `BootstrapUnpacker<A: Allocator>`;
 // default_field_values: comptime.rs `Limits { page, .. }` (rule 83);
 // register_tool/custom_inner_attributes: `#![blaze::sans_io]` on `bootstrap_stream`.
-#![feature(allocator_api, default_field_values, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, default_field_values, register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 
 mod bootstrap;

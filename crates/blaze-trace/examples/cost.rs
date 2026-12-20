@@ -10,7 +10,7 @@
 //! (`cntvct_el0` on arm64, `rdtsc` on x86-64). A span is two entries: one at enter, one at
 //! exit. The floor line times that alone: two counter reads and two slot writes.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use std::{

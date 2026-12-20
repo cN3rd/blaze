@@ -44,7 +44,7 @@
 //! | `const_cmp`, `const_trait_impl` | comparing two `TypeId`s in a constant |
 //! | `allocator_api` | the optional `Global` and allocator-parameterized `alloc::vec::Vec` writer |
 #![no_std]
-#![cfg_attr(feature = "alloc", feature(allocator_api))]
+#![cfg_attr(feature = "alloc", feature(allocator_ext))]
 #![feature(type_info, const_cmp, const_trait_impl)]
 #![feature(thread_local, cfg_target_thread_local)]
 // `register_tool` for `#[blaze::args]` (writer.rs) and each module's `#![blaze::sans_io]`.

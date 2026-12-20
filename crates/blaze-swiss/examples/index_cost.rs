@@ -15,7 +15,7 @@
 //! and the index allocates only while it is built, outside every timing.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use core::hint::black_box;

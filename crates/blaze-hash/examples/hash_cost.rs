@@ -15,7 +15,7 @@
 //! blaze-ids depends on this crate, so as a dev-dependency it would bring a second copy of it
 //! whose `PlainKey` is another trait.
 
-#![feature(allocator_api, min_specialization, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, min_specialization, register_tool)]
 #![register_tool(blaze)]
 
 use std::{

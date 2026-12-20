@@ -1,7 +1,7 @@
 //! Profile collection, specialization and persistence shared by Blaze CLI drivers.
 
 #![no_std]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool)]
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]

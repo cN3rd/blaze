@@ -32,7 +32,7 @@
 //! (`bstd::data`) and these become bstd's (`blaze::std_use` moves the callers).
 
 // `#[expect(blaze::..)]` names a blaze lint; inert under rustc.
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool)]
 #![register_tool(blaze)]
 
 pub mod child;

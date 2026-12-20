@@ -16,7 +16,7 @@
 //! - Any unknown name exits 1 listing all supported scripts (no silent fallback).
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use std::{

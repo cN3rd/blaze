@@ -2,7 +2,7 @@
 //! allocations through a per-worker resettable `blaze_mem::Frame` instead of `Global` heap
 //! `malloc`/`free` (Rule 11 / Rule 16 / Rule 61).
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 #[path = "support/assertions.rs"]

@@ -1,6 +1,6 @@
 //! Shared host-side services for Blaze command drivers.
 
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 

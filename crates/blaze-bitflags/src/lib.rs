@@ -26,7 +26,7 @@
 //! Custom representations can implement [`Flags`] directly to use [`iter`] and [`parser`].
 
 #![no_std]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]

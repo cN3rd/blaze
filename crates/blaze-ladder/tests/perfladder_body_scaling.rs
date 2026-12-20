@@ -1,7 +1,7 @@
 //! One held body per module and one fresh reader per body. Scale both dimensions
 //! together so a file walk or workspace hash per stretch grows quadratically.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 #[path = "support/assertions.rs"]

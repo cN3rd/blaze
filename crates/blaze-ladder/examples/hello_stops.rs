@@ -18,7 +18,7 @@
 //! A tool: it reads the folder with `std::fs` and prints; nothing here is blaze's runtime.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use std::fmt::Write as _;

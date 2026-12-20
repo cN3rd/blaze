@@ -6,7 +6,7 @@
 //! its arguments; it never runs the machine's tool. Shipped beside `blaze`; `blaze` copies it into
 //! its native work folder at the command's start (`blaze_proc_macro::native_facts::place_shim`).
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 fn main() {

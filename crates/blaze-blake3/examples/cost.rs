@@ -7,7 +7,7 @@
 //! Each number is the best of seven timed runs of about 20 ms each, hot in cache: the cost of the
 //! compute, not of memory.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use core::hint::black_box;

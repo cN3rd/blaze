@@ -1,6 +1,6 @@
 //! Deterministic source, record, outline, and expansion checks taken through their public APIs.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 mod support;

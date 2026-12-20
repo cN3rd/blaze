@@ -6,7 +6,7 @@
 //!  --cap-lints=allow --emit=dep-info,metadata --out-dir <out> <snippet.rs> --target <host>`.
 
 #![cfg(unix)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use core::sync::atomic::{AtomicU32, Ordering};

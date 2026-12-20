@@ -8,7 +8,7 @@
 //! the wall time, and whether the two records are equal.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use std::time::Duration;

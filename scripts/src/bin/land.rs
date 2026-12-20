@@ -10,7 +10,7 @@
 //!     blaze run -q -p scripts --bin land -- selftest
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use std::{

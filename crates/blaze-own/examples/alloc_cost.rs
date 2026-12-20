@@ -13,7 +13,7 @@
 //! and a host's files and threads are the baseline each of this crate's types is measured
 //! against. A measurement that never ships (D170's exemption for tools), not code to move.
 
-#![feature(allocator_ext, register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use std::{

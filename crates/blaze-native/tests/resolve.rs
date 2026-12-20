@@ -12,7 +12,7 @@
 //! - <mach-o/nlist.h>: "The N_WEAK_REF bit of the n_desc field indicates to the dynamic linker that
 //!   the undefined symbol is allowed to be missing and is to have the address of zero when missing."
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 #[path = "support/obj.rs"]

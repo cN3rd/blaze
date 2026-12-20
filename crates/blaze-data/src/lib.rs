@@ -46,7 +46,7 @@
 //! external callers migrate.
 
 #![no_std]
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 // Each core module is marked `#![blaze::sans_io]`, not the crate: a tool attribute is an
 // expansion, and one on the crate root makes the `#[macro_export]` macros macro-expanded, which

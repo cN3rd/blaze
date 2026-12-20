@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 //! library_archive: archive `library/` as a deterministic `.tar.xz`, check/update `library/DIGEST`,

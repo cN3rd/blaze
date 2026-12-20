@@ -11,7 +11,7 @@
 //! parents side by side at every width; the drawn pieces run the hasher's subtree loop from
 //! unaligned counts (the halving rule) and its append fast path.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use blaze_blake3::{Degree, Engine, EngineOpts, Hasher, Isa, Mode, Pair, Single, compress, compress_by, digest_on, many_checked_on};

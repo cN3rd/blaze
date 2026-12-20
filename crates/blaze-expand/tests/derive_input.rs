@@ -14,7 +14,7 @@
 //! "test a_cfg_false_field_goes_with_every_attribute_it_carries ... ok" and
 //! "test a_cfg_attr_leaving_a_false_cfg_drops_the_attributes_before_it ... ok".
 
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool)]
 #![register_tool(blaze)]
 
 extern crate alloc;

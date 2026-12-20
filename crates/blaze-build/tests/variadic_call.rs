@@ -26,7 +26,7 @@
 //! Run: `lanecheck.sh blaze-build test '--test variadic_call'`; it prints
 //! "test blaze-build: exit 0; 1 passed, 0 failed".
 
-#![feature(allocator_api, register_tool, custom_inner_attributes)]
+#![feature(allocator_ext, register_tool)]
 #![register_tool(blaze)]
 
 use std::alloc::Global;

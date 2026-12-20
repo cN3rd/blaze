@@ -25,7 +25,7 @@
 //! Run: `examplerun.sh blaze-typeck cost` (release).
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use std::time::Instant;

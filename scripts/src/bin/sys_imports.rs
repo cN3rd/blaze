@@ -17,7 +17,7 @@
 //! too. It builds nothing: the caller builds blaze-sys for the target and names the rlib.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 /// What the usage error prints.

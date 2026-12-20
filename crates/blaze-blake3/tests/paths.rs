@@ -4,7 +4,7 @@
 //! crate, test-only). And the scalar compression's lane twin, at 1, 4, 8 and 16 lanes, equal to
 //! it word for word.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use blaze_blake3::lanes;

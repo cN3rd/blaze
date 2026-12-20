@@ -6,7 +6,7 @@
 //! Run with `mixcheck.sh blaze-ladder run names /Volumes/Projects/tmp/hello-world`.
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use std::time::Instant;

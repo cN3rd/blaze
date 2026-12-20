@@ -2,7 +2,7 @@
 //! [`edition::CallerEdition`] selects call policy. [`edition::CalleeEdition`]
 //! resolves the defining unit's guarantees from its [`world_hooks::FrontFunction`].
 #![no_std]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]

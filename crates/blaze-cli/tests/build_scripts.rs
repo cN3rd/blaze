@@ -10,7 +10,7 @@
 //! Each fresh home starts empty. Let Blaze publish the native module with its actual
 //! producer, build dependencies and include-read sidecar.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 pub mod support;

@@ -65,7 +65,6 @@
 //! tests are words, and stay scalar.
 
 #![no_std]
-#![feature(allocator_ext)]
 // blaze's lints (`blaze::sans_io` on the modules) name their tool; inert under rustc.
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]

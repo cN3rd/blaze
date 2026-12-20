@@ -6,7 +6,7 @@
 //! allocation more counted to the meter at each allocation of [`PLANTED_SIZE`] bytes: the
 //! off-by-one a counting bug would make.
 
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use std::alloc::{GlobalAlloc, Layout};

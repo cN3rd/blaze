@@ -8,7 +8,7 @@
 //!     blaze run -q -p scripts --bin nerd_constraints -- selftest
 
 #![forbid(unsafe_code)]
-#![feature(register_tool, custom_inner_attributes)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 const DOC: &str = r#"nerd_constraints: port Ghostty's nerd_font_tables.zig to Rust.
