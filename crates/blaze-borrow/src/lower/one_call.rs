@@ -3680,6 +3680,10 @@ mod wave26c_select_keyed_tests {
     struct TestFacts<'a>(&'a TestRegions<'a>);
     impl Facts for TestFacts<'_> {
         fn regions(&self) -> &dyn RegionFacts { self.0 }
+        fn field(&self, _: ItemKey, _: u32, _: Name) -> Option<u32> { None }
+        fn field_count(&self, _: ItemKey, _: u32) -> Option<u32> { None }
+        fn copy_args(&self, _: ItemKey) -> Option<&[bool]> { None }
+        fn param_copy(&self, _: u32) -> bool { false }
         fn region_tys(&self) -> Option<blaze_typeck::PTys<'_>> { None }
         fn adt_variances(&self, _: ItemKey) -> Option<&[Variance]> { None }
         fn implied_bounds(&self) -> Option<(&[(u32, Region)], &[(Region, Region)])> { None }

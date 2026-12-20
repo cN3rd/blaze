@@ -2938,7 +2938,7 @@ mod tests {
             let mut fx = Fx::new();
             let field = if impossible { fx.never() } else { fx.u8() };
             let (key, _) = fx.enum_("E", 0, &[("Only", &[]), ("Other", &[field])]);
-            let member = fx.adt(key, &[]);
+            let member = crate::fixture::Fx::adt(&mut fx, key, &[]);
             let letter = fx.ty(PNode::Char);
             let members = fx.list(&[member, letter]);
             let union = fx.ty(PNode::Union(members));

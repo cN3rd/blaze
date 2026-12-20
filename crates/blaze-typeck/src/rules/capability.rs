@@ -1254,7 +1254,7 @@ mod tests {
     use core::fmt::Write;
     use super::{
         AsyncSignalSafetyError, CapClassId, CapClassifier, CapClassifierError, CapabilityFindingKind,
-        CheckError, EffectSet, ItemKey, Limit, MAX_WALK_DEPTH, MAX_WALK_STEPS, Name, PClause,
+        CheckError, EffectSet, ItemKey, Limit, MAX_SUPERTRAIT_STEPS, MAX_WALK_DEPTH, MAX_WALK_STEPS, Name, PClause,
         PNode, PTy, PTys, PreExecBodyFinding, ReachCap, Reads, SansIoBodyFinding, Stop,
         SyscallPolicyError, SyscallSet, TypeAttrs, World, capability_param_mask,
         check_actor_spawn_closure, check_adt_capabilities, check_adt_capabilities_classified,

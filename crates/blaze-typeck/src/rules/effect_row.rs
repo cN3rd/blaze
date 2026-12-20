@@ -1372,7 +1372,7 @@ mod tests {
         let mut fx = Fx::new();
         let unit = fx.unit();
         let item = fx.strukt("File", 0, &[]);
-        let file = fx.adt(item, &[]);
+        let file = crate::fixture::Fx::adt(&mut fx, item, &[]);
         let imp = fx.imp("impl File", 0, file, None, &[], [].into());
         let read = fx.impl_fn(imp, "read", true, &[file], unit);
         let new = fx.func("new_file", 0, &[], file, [].into());

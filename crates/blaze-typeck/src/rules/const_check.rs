@@ -308,7 +308,7 @@ fn const_index_checks_the_selected_place_method_and_skips_builtin_access() {
     let (word, size) = (fx.u32(), fx.usize());
     let array = fx.array(word, 1);
     let table = fx.strukt("Table", 0, &[("cells", array)]);
-    let ty = fx.adt(table, &[]);
+    let ty = crate::fixture::Fx::adt(&mut fx, table, &[]);
     fx.imp("Index for Table", 0, ty, Some((index, &[size])), &[("Output", word)], Default::default());
     fx.imp("IndexMut for Table", 0, ty, Some((index_mut, &[size])), &[], Default::default());
     let owner = fx.func("f", 0, &[ty, array], word, Default::default());

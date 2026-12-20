@@ -1376,7 +1376,7 @@ fn method_values_use_impl_and_earlier_method_arguments() -> Result<(), Stop> {
     let t = world.param(0);
     let u = world.param(1);
     let wrapper = world.strukt("Wrapper", 1, &[("value", t)]);
-    let self_ty = world.adt(wrapper, &[t]);
+    let self_ty = crate::fixture::Fx::adt(&mut world, wrapper, &[t]);
     let imp = world.imp("impl", 1, self_ty, None, &[], [].into());
     let unit = world.unit();
     let item = world.impl_fn_own(imp, "f", false, 3, &[], unit, [].into());

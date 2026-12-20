@@ -31,7 +31,7 @@ fn place_leaf(area: &mut Code, offset: usize) -> (crate::guarded::Guarded<'stati
         record.is_x86_64 = cfg!(target_arch = "x86_64");
         record.code.extend_from_slice(&bytes, alloc);
         record.unwind_frame = Some(blaze_code::unwind::Frame::PLAIN);
-        let mut eh = crate::guarded::guard(cap::Vec::with_capacity(256, alloc), alloc);
+        let mut eh = crate::guarded::guard(cap::Vec::<u8>::with_capacity(256, alloc), alloc);
         let eh_at = crate::wide(eh.as_slice().as_ptr().expose_provenance());
         let at = blaze_code::eh::Placed { entry_at: eh_at, code_at: code_lo, personality: None };
         let made = super::eh_bytes(&record, at, &mut eh.get_mut().0, alloc).expect("leaf entry");

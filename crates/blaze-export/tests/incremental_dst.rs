@@ -140,7 +140,7 @@ struct StagingSink<'a> {
 
 impl SliceOutputSink for StagingSink<'_> {
     type Error = WriteFailure;
-    type Writer<'w> = FaultWriter<'w> where Self: 'w;
+    type Writer<'w> = FaultWriter<'w>;
 
     fn write_slices<T>(
         &mut self, len: usize, emit: impl FnOnce(&Self::Writer<'_>) -> Result<T, ExportError>,

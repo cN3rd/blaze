@@ -719,7 +719,7 @@ fn run_overlay_crash_dst(
 #[test]
 fn dst_overlay_and_torn_write_crash_recovery_with_planted_bugs() {
     let config = Config::cases(48);
-    check(config, |tape| run_overlay_crash_dst(tape, NoPlant).map_err(Broken::Oracle));
+    check(config.clone(), |tape| run_overlay_crash_dst(tape, NoPlant).map_err(Broken::Oracle));
     controls(config, |tape, plant: OverlayPlant| {
         run_overlay_crash_dst(tape, plant).map_err(Broken::Oracle)
     });
