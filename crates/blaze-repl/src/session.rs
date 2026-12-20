@@ -515,7 +515,7 @@ impl ReplSession {
                             stale_var_names.push(CompactString::from_str(var.name.as_str(), alloc), alloc);
                         }
                     }
-                    definitions.free();
+                    definitions.free(alloc);
                 }
 
                 let snippet = Snippet::Item { key, src };
@@ -751,7 +751,7 @@ impl ReplSession {
                         |slot| indexed_layout_hash(slot.ty_text.as_str(), &definitions, alloc) != slot.layout_hash,
                         alloc,
                     );
-                    definitions.free();
+                    definitions.free(alloc);
                     self.remove_evicted_vars(evicted_slots.as_slice(), alloc);
                 }
                 None
@@ -956,7 +956,7 @@ pub fn compute_type_layout_hash(
 ) -> [u8; 32] {
     let definitions = type_definitions(items, alloc);
     let digest = indexed_layout_hash(ty_text, &definitions, alloc);
-    definitions.free();
+    definitions.free(alloc);
     digest
 }
 

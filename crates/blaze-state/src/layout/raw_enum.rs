@@ -179,10 +179,10 @@ impl RawEnumLayout {
             alloc,
         );
         if let Err(err) = build_res {
-            own_name.free();
-            variants.free();
-            variant_names.free();
-            variant_fields.free();
+            own_name.free(alloc);
+            variants.free(alloc);
+            variant_names.free(alloc);
+            variant_fields.free(alloc);
             return Err(err);
         }
 
@@ -210,15 +210,15 @@ impl RawEnumLayout {
         variant_fields: &mut CapVec<ReflectedFieldInfo>,
         alloc: Alloc<'_>,
     ) -> Result<(), HotReloadRefused> {
-        own_name.try_push_str(name)?;
-        variants.try_reserve(specs.len())?;
+        own_name.try_push_str(name, alloc)?;
+        variants.try_reserve(specs.len(), alloc)?;
         for v in specs {
             h.part(b"variant")
                 .part(v.name.as_bytes())
                 .part(&v.discriminant.to_le_bytes())
                 .part(&usize_to_u64(v.payload_offset).to_le_bytes());
             let name_start = variant_names.len();
-            variant_names.try_push_str(v.name)?;
+            variant_names.try_push_str(v.name, alloc)?;
             let name_end = variant_names.len();
             let fields_start = variant_fields.len();
             for f in v.fields {
@@ -229,7 +229,7 @@ impl RawEnumLayout {
                     .part(&usize_to_u64(f.size).to_le_bytes())
                     .part(&usize_to_u64(f.align).to_le_bytes())
                     .part(&f.flags.bits().to_le_bytes());
-                variant_fields.try_push(*f).map_err(|r| HotReloadRefused::Alloc(r.why))?;
+                variant_fields.try_push(*f, alloc).map_err(|r| HotReloadRefused::Alloc(r.why))?;
             }
             let fields_end = variant_fields.len();
             variants
@@ -240,7 +240,8 @@ impl RawEnumLayout {
                     payload_offset: v.payload_offset,
                     fields_start,
                     fields_end,
-                })
+                },
+                alloc)
                 .map_err(|r| HotReloadRefused::Alloc(r.why))?;
         }
         Ok(())
@@ -265,10 +266,10 @@ impl RawEnumLayout {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         let Self { name, variants, variant_names, variant_fields, .. } = self;
-        name.free();
-        variants.free();
-        variant_names.free();
-        variant_fields.free();
+        name.free(alloc);
+        variants.free(alloc);
+        variant_names.free(alloc);
+        variant_fields.free(alloc);
     }
 
     /// Consume without deallocating (for O(1) bulk-reclaimed bump arenas).

@@ -108,44 +108,44 @@ impl<A: Allocator + Clone> AutoOp<A> {
     fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         match self {
             AutoOp::CopyField { path, src_name, dst_name } => {
-                let path = LinearGuard::new(cap::String::from_str(path.as_str()), |s| s.drop_with(alloc));
-                let src = LinearGuard::new(cap::String::from_str(src_name.as_str()), |s| s.drop_with(alloc));
+                let path = LinearGuard::new(cap::String::from_str(path.as_str(), alloc), |s| s.drop_with(alloc));
+                let src = LinearGuard::new(cap::String::from_str(src_name.as_str(), alloc), |s| s.drop_with(alloc));
                 AutoOp::CopyField {
-                    dst_name: cap::String::from_str(dst_name.as_str()),
+                    dst_name: cap::String::from_str(dst_name.as_str(), alloc),
                     path: LinearGuard::dismiss(path),
                     src_name: LinearGuard::dismiss(src),
                 }
             }
             AutoOp::RenameField { path, from, to, widen } => {
-                let path = LinearGuard::new(cap::String::from_str(path.as_str()), |s| s.drop_with(alloc));
-                let from = LinearGuard::new(cap::String::from_str(from.as_str()), |s| s.drop_with(alloc));
+                let path = LinearGuard::new(cap::String::from_str(path.as_str(), alloc), |s| s.drop_with(alloc));
+                let from = LinearGuard::new(cap::String::from_str(from.as_str(), alloc), |s| s.drop_with(alloc));
                 AutoOp::RenameField {
-                    to: cap::String::from_str(to.as_str()),
+                    to: cap::String::from_str(to.as_str(), alloc),
                     path: LinearGuard::dismiss(path),
                     from: LinearGuard::dismiss(from),
                     widen: *widen,
                 }
             }
             AutoOp::InsertDefault { path, name, value } => {
-                let path = LinearGuard::new(cap::String::from_str(path.as_str()), |s| s.drop_with(alloc));
+                let path = LinearGuard::new(cap::String::from_str(path.as_str(), alloc), |s| s.drop_with(alloc));
                 AutoOp::InsertDefault {
                     value: value.clone(),
-                    name: cap::String::from_str(name.as_str()),
+                    name: cap::String::from_str(name.as_str(), alloc),
                     path: LinearGuard::dismiss(path),
                 }
             }
             AutoOp::DropField { path, name, preserve_in_unknown } => {
-                let path = LinearGuard::new(cap::String::from_str(path.as_str()), |s| s.drop_with(alloc));
+                let path = LinearGuard::new(cap::String::from_str(path.as_str(), alloc), |s| s.drop_with(alloc));
                 AutoOp::DropField {
-                    name: cap::String::from_str(name.as_str()),
+                    name: cap::String::from_str(name.as_str(), alloc),
                     path: LinearGuard::dismiss(path),
                     preserve_in_unknown: *preserve_in_unknown,
                 }
             }
             AutoOp::WidenValue { path, cast } => {
-                AutoOp::WidenValue { path: cap::String::from_str(path.as_str()), cast: *cast }
+                AutoOp::WidenValue { path: cap::String::from_str(path.as_str(), alloc), cast: *cast }
             }
-            AutoOp::EnumPreserve { path } => AutoOp::EnumPreserve { path: cap::String::from_str(path.as_str()) },
+            AutoOp::EnumPreserve { path } => AutoOp::EnumPreserve { path: cap::String::from_str(path.as_str(), alloc) },
         }
     }
 }
@@ -266,9 +266,9 @@ impl<A: Allocator + Clone> Clone for AutoPlan<A> {
         let storage = erased.handle();
         let mut ops = plan_items(storage);
         { let alloc = storage;
-            ops.reserve_exact(self.ops.len());
+            ops.reserve_exact(self.ops.len(), alloc);
             for item in self.ops.as_slice() {
-                ops.push(item.clone_in(alloc));
+                ops.push(item.clone_in(alloc), alloc);
             }
         };
         Self {
@@ -324,7 +324,7 @@ impl<A: Allocator> RenameConflict<A> {
         name: &str,
         storage: Alloc<'_>,
     ) -> Result<(), StateError> {
-        let name = { let alloc = storage; cap::String::try_from_str(name) }?;
+        let name = { let alloc = storage; cap::String::try_from_str(name, alloc) }?;
         push_item(storage, names, name)
     }
 
@@ -356,11 +356,11 @@ impl<A: Allocator + Clone> Clone for RenameConflict<A> {
         let mut copy = Self::new(self.alloc.clone());
         let erased = Erased::new(&copy.alloc);
         { let alloc = erased.handle();
-            copy.path.push_str(self.path());
+            copy.path.push_str(self.path(), alloc);
             for (source, target) in [(self.removed(), &mut copy.removed), (self.added(), &mut copy.added)] {
-                target.reserve_exact(source.len());
+                target.reserve_exact(source.len(), alloc);
                 for name in source {
-                    target.push(cap::String::from_str(name.as_str()));
+                    target.push(cap::String::from_str(name.as_str(), alloc), alloc);
                 }
             }
         };
@@ -405,27 +405,27 @@ impl<A: Allocator + Clone> BreakingDelta<A> {
             BreakingDelta::AddedRequiredFieldNoDefault { path, ty } => {
                 BreakingDelta::AddedRequiredFieldNoDefault {
                     ty: ty.clone(),
-                    path: cap::String::from_str(path.as_str()),
+                    path: cap::String::from_str(path.as_str(), alloc),
                 }
             }
             BreakingDelta::IncompatibleTypeChange { path, old_ty, new_ty } => {
                 BreakingDelta::IncompatibleTypeChange {
                     old_ty: old_ty.clone(),
                     new_ty: new_ty.clone(),
-                    path: cap::String::from_str(path.as_str()),
+                    path: cap::String::from_str(path.as_str(), alloc),
                 }
             }
             BreakingDelta::NarrowingConversion { path, old_prim, new_prim } => {
                 BreakingDelta::NarrowingConversion {
-                    path: cap::String::from_str(path.as_str()),
+                    path: cap::String::from_str(path.as_str(), alloc),
                     old_prim: *old_prim,
                     new_prim: *new_prim,
                 }
             }
             BreakingDelta::RemovedEnumVariant { path, variant } => {
-                let path = LinearGuard::new(cap::String::from_str(path.as_str()), |s| s.drop_with(alloc));
+                let path = LinearGuard::new(cap::String::from_str(path.as_str(), alloc), |s| s.drop_with(alloc));
                 BreakingDelta::RemovedEnumVariant {
-                    variant: cap::String::from_str(variant.as_str()),
+                    variant: cap::String::from_str(variant.as_str(), alloc),
                     path: LinearGuard::dismiss(path),
                 }
             }
@@ -540,16 +540,16 @@ impl<A: Allocator + Clone> Clone for SchemaDiffReport<A> {
         let storage = erased.handle();
         let mut auto_ops = plan_items(storage);
         { let alloc = storage;
-            auto_ops.reserve_exact(self.auto_ops.len());
+            auto_ops.reserve_exact(self.auto_ops.len(), alloc);
             for item in self.auto_ops.as_slice() {
-                auto_ops.push(item.clone_in(alloc));
+                auto_ops.push(item.clone_in(alloc), alloc);
             }
         };
         let mut breaking = plan_items(storage);
         { let alloc = storage;
-            breaking.reserve_exact(self.breaking.len());
+            breaking.reserve_exact(self.breaking.len(), alloc);
             for item in self.breaking.as_slice() {
-                breaking.push(item.clone_in(alloc));
+                breaking.push(item.clone_in(alloc), alloc);
             }
         };
         Self {
@@ -614,9 +614,9 @@ impl<A: Allocator + Clone> Clone for MigrationPromptSpec<A> {
         let storage = erased.handle();
         let mut breaking = plan_items(storage);
         { let alloc = storage;
-            breaking.reserve_exact(self.breaking.len());
+            breaking.reserve_exact(self.breaking.len(), alloc);
             for item in self.breaking.as_slice() {
-                breaking.push(item.clone_in(alloc));
+                breaking.push(item.clone_in(alloc), alloc);
             }
         };
         Self {
@@ -960,7 +960,7 @@ fn push_item<'a, T: DropWith<Alloc<'a>>>(
     items: &mut cap::Vec<T>,
     #[blaze::consumes] item: T,
 ) -> Result<(), StateError> {
-    let pushed = { let alloc = storage; items.try_push(item) };
+    let pushed = { let alloc = storage; items.try_push(item, alloc) };
     if let Err(refused) = pushed {
         refused.value.drop_with(storage);
         return Err(StateError::Alloc(refused.why));
@@ -972,7 +972,7 @@ fn plan_text<'a>(
     text: &str,
     storage: Alloc<'a>,
 ) -> Result<LinearGuard<cap::String, impl FnOnce(cap::String) + 'a>, StateError> {
-    let name = { let alloc = storage; cap::String::try_from_str(text) }?;
+    let name = { let alloc = storage; cap::String::try_from_str(text, alloc) }?;
     Ok(LinearGuard::new(name, move |s| s.drop_with(storage)))
 }
 
@@ -983,9 +983,9 @@ fn join_dotted<'a>(
 ) -> Result<LinearGuard<cap::String, impl FnOnce(cap::String) + 'a>, StateError> {
     let mut out = plan_text(parent, storage)?;
     if !parent.is_empty() {
-        ({ let alloc = storage; out.try_push('.') })?;
+        ({ let alloc = storage; out.try_push('.', alloc) })?;
     }
-    ({ let alloc = storage; out.try_push_str(child) })?;
+    ({ let alloc = storage; out.try_push_str(child, alloc) })?;
     Ok(out)
 }
 
@@ -1076,7 +1076,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                     }
                     DirectTypeCheck::NeedsWalk => match (v1_ty, v2_ty) {
                         (TypeDesc::Option(a), TypeDesc::Option(b)) => {
-                            ({ let alloc = storage; path.try_push_str(".?") })?;
+                            ({ let alloc = storage; path.try_push_str(".?", alloc) })?;
                             push_item(storage, &mut stack, DiffTask::CompareTypes {
                                 v1_ty: a.get()?,
                                 v2_ty: b.get()?,
@@ -1084,7 +1084,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                             })?;
                         }
                         (TypeDesc::List(a), TypeDesc::List(b)) => {
-                            ({ let alloc = storage; path.try_push_str("[*]") })?;
+                            ({ let alloc = storage; path.try_push_str("[*]", alloc) })?;
                             push_item(storage, &mut stack, DiffTask::CompareTypes {
                                 v1_ty: a.get()?,
                                 v2_ty: b.get()?,
@@ -1102,7 +1102,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                                     path: LinearGuard::dismiss(path),
                                 })?;
                             } else {
-                                ({ let alloc = storage; path.try_push_str(".*") })?;
+                                ({ let alloc = storage; path.try_push_str(".*", alloc) })?;
                                 push_item(storage, &mut stack, DiffTask::CompareTypes {
                                     v1_ty: va.get()?,
                                     v2_ty: vb.get()?,
@@ -1139,7 +1139,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                             let mut variants = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
                             for variant in e2.variants.as_slice() {
                                 let _ = { let alloc = storage;
-                                    variants.try_insert(variant.name.as_str(), variant)
+                                    variants.try_insert(variant.name.as_str(), variant, alloc)
                                 }.map_err(|r| StateError::Alloc(r.why))?;
                             }
                             let mut removed = false;
@@ -1177,7 +1177,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
                             let mut components = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
                             for component in c2 {
                                 let _ = { let alloc = storage;
-                                    components.try_insert(component.name.as_str(), component)
+                                    components.try_insert(component.name.as_str(), component, alloc)
                                 }.map_err(|r| StateError::Alloc(r.why))?;
                             }
                             if c1.len() != c2.len()
@@ -1240,7 +1240,7 @@ pub fn diff_schemas_planted<A: Allocator + Copy>(
     } else {
         let auto_ops_count = auto_ops.len();
         let mut prompt_deltas = plan_items(storage);
-        ({ let alloc = storage; prompt_deltas.try_reserve_exact(breaking.len()) })?;
+        ({ let alloc = storage; prompt_deltas.try_reserve_exact(breaking.len(), alloc) })?;
         for delta in breaking.as_slice() {
             let copy = { let alloc = storage; delta.clone_in(alloc) };
             push_item(storage, &mut prompt_deltas, copy)?;
@@ -1284,21 +1284,21 @@ fn diff_field_list<'a, A: Allocator + Copy>(
     let mut by_id = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
     let mut by_name = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
     for (idx, field) in v1_fields.iter().enumerate() {
-        let _ = { let alloc = storage; by_id.try_insert(field.id, field) }
+        let _ = { let alloc = storage; by_id.try_insert(field.id, field, alloc) }
             .map_err(|r| StateError::Alloc(r.why))?;
-        let _ = { let alloc = storage; by_name.try_insert(field.name.as_str(), (idx, field)) }
+        let _ = { let alloc = storage; by_name.try_insert(field.name.as_str(), (idx, field), alloc) }
             .map_err(|r| StateError::Alloc(r.why))?;
     }
     let mut names = LinearGuard::new(cap::BTreeSet::new(), |s| s.drop_with(storage));
     let mut claims = LinearGuard::new(cap::BTreeMap::new(), |m| m.drop_with(storage));
     for field in v2_fields {
-        ({ let alloc = storage; names.try_insert(field.name.as_str()) })
+        ({ let alloc = storage; names.try_insert(field.name.as_str(), alloc) })
             .map_err(|r| StateError::Alloc(r.why))?;
         if let Some(source) = field.renamed_from.as_deref() {
             if let Some(duplicate) = claims.get_mut(source) {
                 *duplicate = true;
             } else {
-                let _ = { let alloc = storage; claims.try_insert(source, false) }
+                let _ = { let alloc = storage; claims.try_insert(source, false, alloc) }
                     .map_err(|r| StateError::Alloc(r.why))?;
             }
         }
@@ -1311,7 +1311,7 @@ fn diff_field_list<'a, A: Allocator + Copy>(
         if let Some(previous) = by_id.get(&f2.id) {
             let source = f2.renamed_from.as_deref().unwrap_or(f2.name.as_str());
             if previous.name.as_str() != source {
-                ({ let alloc = storage; reported.try_insert(previous.name.as_str()) })
+                ({ let alloc = storage; reported.try_insert(previous.name.as_str(), alloc) })
                     .map_err(|r| StateError::Alloc(r.why))?;
                 RenameConflict::<A>::push_name(&mut conflict.removed, previous.name.as_str(), storage)?;
                 RenameConflict::<A>::push_name(&mut conflict.added, f2.name.as_str(), storage)?;
@@ -1324,7 +1324,7 @@ fn diff_field_list<'a, A: Allocator + Copy>(
             let target_missing_in_v1 = !by_name.contains_key(old_name.as_str());
             let would_overwrite = old_name != &f2.name && by_name.contains_key(f2.name.as_str());
             if duplicate_target || target_still_exists || target_missing_in_v1 || would_overwrite {
-                let first_report = { let alloc = storage; reported.try_insert(old_name.as_str()) }
+                let first_report = { let alloc = storage; reported.try_insert(old_name.as_str(), alloc) }
                     .map_err(|r| StateError::Alloc(r.why))?;
                 if first_report {
                     RenameConflict::<A>::push_name(&mut conflict.removed, old_name.as_str(), storage)?;
@@ -1335,13 +1335,13 @@ fn diff_field_list<'a, A: Allocator + Copy>(
     }
 
     if !conflict.added.is_empty() {
-        ({ let alloc = storage; conflict.path.try_push_str(parent_path) })?;
+        ({ let alloc = storage; conflict.path.try_push_str(parent_path, alloc) })?;
         push_item(storage, breaking, BreakingDelta::AmbiguousRenameOrSplit { conflict })?;
         return Ok(());
     }
 
     let mut v1_matched = scratch(storage);
-    ({ let alloc = storage; v1_matched.try_reserve_exact(v1_fields.len().min(256)) })?;
+    ({ let alloc = storage; v1_matched.try_reserve_exact(v1_fields.len().min(256), alloc) })?;
     for _ in 0..v1_fields.len() {
         push_scratch(storage, &mut v1_matched, false)?;
     }
@@ -1437,7 +1437,7 @@ fn diff_field_list<'a, A: Allocator + Copy>(
     }
 
     if !added_required.is_empty() && !unmatched_removed.is_empty() {
-        ({ let alloc = storage; conflict.path.try_push_str(parent_path) })?;
+        ({ let alloc = storage; conflict.path.try_push_str(parent_path, alloc) })?;
         for f1 in unmatched_removed.as_slice() {
             RenameConflict::<A>::push_name(&mut conflict.removed, f1.name.as_str(), storage)?;
         }

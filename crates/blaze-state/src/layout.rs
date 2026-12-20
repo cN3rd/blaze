@@ -706,7 +706,7 @@ impl<A: Allocator + Copy> RawStructLayout<A> {
             { let alloc = storage; self.fields.try_clone_in(alloc) }?,
             move |fields| fields.drop_with(storage),
         );
-        let name = { let alloc = storage; cap::String::try_from_str(self.name()) }?;
+        let name = { let alloc = storage; cap::String::try_from_str(self.name(), alloc) }?;
         Ok(Self {
             alloc,
             name,
@@ -731,10 +731,10 @@ impl<A: Allocator + Copy> RawStructLayout<A> {
         }
         let erased = Erased::new(alloc);
         let mut fields = crate::scratch(erased.handle());
-        ({ let alloc = erased.handle(); fields.try_extend_from_iter(source) })?;
+        ({ let alloc = erased.handle(); fields.try_extend_from_iter(source, alloc) })?;
         validate_struct_layout(name, size, align, fields.as_slice())?;
         let layout_id = compute_raw_layout_id(name, size, align, flags, fields.as_slice());
-        let owned = { let alloc = erased.handle(); cap::String::try_from_str(name) }?;
+        let owned = { let alloc = erased.handle(); cap::String::try_from_str(name, alloc) }?;
         Ok(Self {
             alloc,
             name: owned,
@@ -1296,7 +1296,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
         );
         return Ok(RawMigrationPlan {
             alloc,
-            type_name: { let alloc = storage; cap::String::try_from_str(type_name) }?,
+            type_name: { let alloc = storage; cap::String::try_from_str(type_name, alloc) }?,
             old_layout_id: old.layout_id,
             new_layout_id: new.layout_id,
             old_size: old.size,
@@ -1324,7 +1324,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
 
     let mut ops = crate::scratch(storage);
     let mut append = |op| {
-        ({ let alloc = storage; ops.try_push(op) }).map_err(|r| HotReloadRefused::Alloc(r.why))
+        ({ let alloc = storage; ops.try_push(op, alloc) }).map_err(|r| HotReloadRefused::Alloc(r.why))
     };
     let mut next_init_idx = 0u32;
     let mut next_drop_idx = 0u32;
@@ -1446,7 +1446,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
     );
     Ok(RawMigrationPlan {
         alloc,
-        type_name: { let alloc = storage; cap::String::try_from_str(type_name) }?,
+        type_name: { let alloc = storage; cap::String::try_from_str(type_name, alloc) }?,
         old_layout_id: old.layout_id,
         new_layout_id: new.layout_id,
         old_size: old.size,

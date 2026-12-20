@@ -23,7 +23,7 @@ pub(super) trait FrameSink: Put {
 impl FrameSink for (&mut cap::Vec<u8>, Alloc<'_>) {
     #[inline]
     fn reserve_frame(&mut self, additional: usize) {
-        { let alloc = self.1; self.0.reserve(additional) };
+        { let alloc = self.1; self.0.reserve(additional, alloc) };
     }
 }
 
@@ -124,7 +124,7 @@ impl Put for (&mut cap::Vec<u8>, Alloc<'_>) {
 
     #[inline]
     fn put_bytes(&mut self, bytes: &[u8]) {
-        { let alloc = self.1; self.0.extend_from_slice(bytes) };
+        { let alloc = self.1; self.0.extend_from_slice(bytes, alloc) };
     }
 
     #[inline]
@@ -152,7 +152,7 @@ impl Put for (&mut cap::Vec<u8>, Alloc<'_>) {
     #[inline]
     fn pad_to(&mut self, multiple: usize) {
         let len = padded_len(self.0.len(), multiple);
-        { let alloc = self.1; self.0.resize(len, 0) };
+        { let alloc = self.1; self.0.resize(len, 0, alloc) };
     }
 
     #[inline]

@@ -131,10 +131,10 @@ impl<'t> Dir<'t> {
     pub fn join(self, name: RelPath<'_>, out: &mut String, alloc: Alloc<'_>) {
         out.clear();
         if let Some(dir) = self.path {
-            out.push_str(dir.as_str());
-            out.push_str("/");
+            out.push_str(dir.as_str(), alloc);
+            out.push_str("/", alloc);
         }
-        out.push_str(name.as_str());
+        out.push_str(name.as_str(), alloc);
     }
 }
 

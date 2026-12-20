@@ -34,7 +34,7 @@ mod snapshot_tests {
     fn diff_path_escapes_keys_and_formats_indices() {
         let alloc = heap().alloc();
         let path = {
-            diff_pointer::<Alloc<'_>>(&[], Step::Key("a/~é"), Step::Index(42))
+            diff_pointer::<Alloc<'_>>(&[], Step::Key("a/~é"), Step::Index(42), alloc)
         }.expect("diff pointer");
         assert_eq!(path.as_str(), "/a~1~0é/42");
         path.drop_with(alloc);
@@ -423,7 +423,7 @@ pub(crate) fn encode_snapshot_envelope<A: Allocator + Copy>(
     // The external CBOR writer only accepts an allocator-owning Vec. Transfer
     // validated bytes once, after the last fallible envelope operation.
     let erased = Erased::new(alloc);
-    let bytes = { let alloc = erased.handle(); cap::Vec::try_from_slice(cbor.as_slice()) }?;
+    let bytes = { let alloc = erased.handle(); cap::Vec::try_from_slice(cbor.as_slice(), alloc) }?;
     Ok(StateSnapshot {
         committed,
         schema_hash,
@@ -734,7 +734,7 @@ pub(crate) fn render_value_tab<A: Allocator>(
 ) -> Result<cap::String, StateError> {
     let storage = alloc;
     let mut out = LinearGuard::new(cap::String::new(), move |s| s.drop_with(storage));
-    blaze_tab::write_into(value, &mut out, options).map_err(|e| StateError::from_tab_write(&e))?;
+    blaze_tab::write_into(value, &mut out, options, alloc).map_err(|e| StateError::from_tab_write(&e))?;
     Ok(LinearGuard::dismiss(out))
 }
 
@@ -836,7 +836,7 @@ fn diff_pointer<'a, A: Allocator + Copy>(
 
     impl fmt::Write for Sink<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            ({ let alloc = self.storage; self.path.try_push_str(text) }).map_err(|why| {
+            ({ let alloc = self.storage; self.path.try_push_str(text, alloc) }).map_err(|why| {
                 self.error = Some(why);
                 fmt::Error
             })
@@ -850,7 +850,7 @@ fn diff_pointer<'a, A: Allocator + Copy>(
         let written = match step {
             Step::Root => continue,
             Step::Key(key) => {
-                sink.path.try_push('/')?;
+                sink.path.try_push('/', alloc)?;
                 pointer::escape_token_into(key, &mut sink)
             }
             Step::Index(index) => fmt::write(&mut sink, format_args!("/{index}")),
@@ -897,7 +897,7 @@ pub fn diff_state_values<A: Allocator + Copy>(
                 after: new.map(|value| value.copy_in(data_alloc)),
                 path: { let alloc = storage; diff_pointer(stack.as_slice(), frame.step, suffix, alloc) }?,
             };
-            ({ let alloc = storage; out.try_push(entry) }).map_err(|refused| {
+            ({ let alloc = storage; out.try_push(entry, alloc) }).map_err(|refused| {
                 refused.value.drop_with(storage);
                 StateError::Alloc(refused.why)
             })

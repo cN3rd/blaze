@@ -358,7 +358,7 @@ fn push_effect<E, A: Allocator>(
     #[blaze::consumes] effect: ReloadEffect<E, A>,
 ) -> Result<(), StateError> {
     let storage = Erased::new(&out.alloc);
-    let result = { let alloc = storage.handle(); out.effects.try_push_back(effect) };
+    let result = { let alloc = storage.handle(); out.effects.try_push_back(effect, alloc) };
     match result {
         Ok(()) => Ok(()),
         Err(refused) => {
@@ -658,7 +658,7 @@ impl<E, A: Allocator + Copy> ReloadHost<E, A> {
             ReloadEvent::AppEvent(ev) => match &self.state {
                 HostState::Running | HostState::ReloadPending { .. } => {
                     self.check_turn_capacity(1)?;
-                    ({ let alloc = storage.handle(); out.effects.try_reserve(1) })?;
+                    ({ let alloc = storage.handle(); out.effects.try_reserve(1, alloc) })?;
                     let owner = self.turn_owner()?;
                     let eff = self.issue_turn(ev, owner);
                     push_effect(&mut out, eff)?;
@@ -674,9 +674,9 @@ impl<E, A: Allocator + Copy> ReloadHost<E, A> {
                     self.check_turn_capacity(pending)?;
                     let batch = pending.checked_add(1)
                         .ok_or_else(|| StateError::invariant("reload batch too large"))?;
-                    ({ let alloc = storage.handle(); self.completion.try_reserve(batch) })?;
+                    ({ let alloc = storage.handle(); self.completion.try_reserve(batch, alloc) })?;
                     let owner = self.turn_owner()?;
-                    ({ let alloc = storage.handle(); self.queued.try_push_back((ev, owner)) })
+                    ({ let alloc = storage.handle(); self.queued.try_push_back((ev, owner), alloc) })
                         .map_err(|r| StateError::Alloc(r.why))?;
                 }
             },
@@ -807,8 +807,8 @@ impl<E, A: Allocator + Copy> ReloadHost<E, A> {
                     }));
                 }
                 { let alloc = storage.handle();
-                    self.migration.try_reserve(1)?;
-                    self.completion.try_reserve(1)?;
+                    self.migration.try_reserve(1, alloc)?;
+                    self.completion.try_reserve(1, alloc)?;
                 }
                 push_effect(&mut out, ReloadEffect::StageJit { target, synthesized_code })?;
                 self.state = HostState::ReloadPending {

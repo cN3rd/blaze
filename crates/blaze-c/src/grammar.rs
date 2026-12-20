@@ -251,13 +251,13 @@ pub struct Request<'r> {
 impl Drop for Request<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
-            self.headers.clear_and_free();
-            self.include.clear_and_free();
-            self.defines.clear_and_free();
-            self.allow.clear_and_free();
-            self.block.clear_and_free();
-            self.macro_fns.clear_and_free();
-            self.macro_params.clear_and_free();
+            self.headers.clear_and_free(alloc);
+            self.include.clear_and_free(alloc);
+            self.defines.clear_and_free(alloc);
+            self.allow.clear_and_free(alloc);
+            self.block.clear_and_free(alloc);
+            self.macro_fns.clear_and_free(alloc);
+            self.macro_params.clear_and_free(alloc);
         }
     }
 }
@@ -435,11 +435,11 @@ pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request
     let mut c = Cursor { remaining: toks, end };
     let mut module: Option<&'r str> = None;
     let mut link: Option<&'r str> = None;
-    let mut seen = crate::scoped(BTreeSet::<(Arg, &'r str)>::new());
+    let mut seen = crate::scoped(BTreeSet::<(Arg, &'r str)>::new(), alloc);
     let mut inline_bodies: Option<bool> = None;
     // Each `macro_fn` with its parameters, as written; laid out sorted at the end.
-    let mut macro_fns = crate::scoped(Vec::<(MacroFn<'r>, Tok<'r>)>::new());
-    let mut written_params = crate::scoped(Vec::<MacroParam<'r>>::new());
+    let mut macro_fns = crate::scoped(Vec::<(MacroFn<'r>, Tok<'r>)>::new(), alloc);
+    let mut written_params = crate::scoped(Vec::<MacroParam<'r>>::new(), alloc);
     let mut count = 0usize;
     while let Some(word) = c.take() {
         count += 1;
@@ -475,11 +475,11 @@ pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request
                 }
                 module = Some(text);
             }
-            Arg::Header => result.headers.push(c.path(arg)?),
+            Arg::Header => result.headers.push(c.path(arg)?, alloc),
             Arg::Include => {
                 let dir = c.path(arg)?;
-                if seen.insert((arg, dir.as_str())) {
-                    result.include.push(dir);
+                if seen.insert((arg, dir.as_str()), alloc) {
+                    result.include.push(dir, alloc);
                 }
             }
             Arg::Define => {
@@ -508,13 +508,13 @@ pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request
                     Some(Tok { kind: TokKind::Ident(_) | TokKind::Str(_) | TokKind::Int(_) | TokKind::Punct(_), .. })
                     | None => None,
                 };
-                if !seen.insert((arg, name)) {
+                if !seen.insert((arg, name), alloc) {
                     return Err(c.error(Some(arg), Some(tok), GrammarFault::DefinedTwice));
                 }
-                result.defines.push(Define { name, value });
+                result.defines.push(Define { name, value }, alloc);
             }
-            Arg::Allow => result.allow.push(c.pattern(arg)?),
-            Arg::Block => result.block.push(c.pattern(arg)?),
+            Arg::Allow => result.allow.push(c.pattern(arg)?, alloc),
+            Arg::Block => result.block.push(c.pattern(arg)?, alloc),
             Arg::Link => {
                 let (text, tok) = c.string(arg)?;
                 if link.is_some() {
@@ -552,7 +552,7 @@ pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request
                     let (param, _) = c.c_name(arg)?;
                     c.punct(arg, ':')?;
                     let ty = c.macro_type(arg)?;
-                    written_params.push(MacroParam { name: param, ty });
+                    written_params.push(MacroParam { name: param, ty }, alloc);
                     if !c.at_punct(')') {
                         c.punct(arg, ',')?;
                     }
@@ -569,10 +569,10 @@ pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request
                 let params_len = narrow_count(written_params.len(), &c, arg, name_tok)?
                     .checked_sub(params_start)
                     .ok_or_else(|| c.error(Some(arg), name_tok, GrammarFault::TooMany))?;
-                if !seen.insert((arg, name)) {
+                if !seen.insert((arg, name), alloc) {
                     return Err(c.error(Some(arg), Some(tok), GrammarFault::DefinedTwice));
                 }
-                macro_fns.push((MacroFn { name, params_start, params_len, result }, tok));
+                macro_fns.push((MacroFn { name, params_start, params_len, result }, tok), alloc);
             }
         }
         c.semi(arg)?;
@@ -590,16 +590,16 @@ pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request
     }
     // `macro_fn`s by name (names are unique), each one's parameters laid out in that order.
     macro_fns.sort_unstable_by(|x, y| x.0.name.cmp(y.0.name));
-    result.macro_fns.reserve(macro_fns.len());
-    result.macro_params.reserve(written_params.len());
+    result.macro_fns.reserve(macro_fns.len(), alloc);
+    result.macro_params.reserve(written_params.len(), alloc);
     for (f, tok) in macro_fns.iter() {
         let start = narrow_count(result.macro_params.len(), &c, Arg::MacroFn, Some(*tok))?;
         let first = crate::at(f.params_start);
         let params = first.checked_add(crate::at(f.params_len))
             .and_then(|end| written_params.as_slice().get(first..end))
             .ok_or_else(|| c.error(Some(Arg::MacroFn), Some(*tok), GrammarFault::TooMany))?;
-        result.macro_params.extend_from_slice(params);
-        result.macro_fns.push(MacroFn { params_start: start, ..*f });
+        result.macro_params.extend_from_slice(params, alloc);
+        result.macro_fns.push(MacroFn { params_start: start, ..*f }, alloc);
     }
     result.module = module;
     result.link = link;
