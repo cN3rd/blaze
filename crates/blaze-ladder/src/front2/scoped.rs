@@ -546,6 +546,9 @@ mod tests {
             Ok(_) => panic!("the Blaze caller expanded the Rust macro"),
         };
 
+        // `store` shares the cache's lifetime with `library` below; end it first.
+        drop(store);
+
         // Give the same dependency the core slot, retaining the old cache as a control.
         let sysroot = Sysroot { core: Some(CrateId(1)), ..Sysroot::default() };
         let library = crate::must_ok(resolve_crates(&crates, sysroot, &Files, &Serial, erased.bump()), "resolve with core");
