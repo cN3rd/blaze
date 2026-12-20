@@ -356,7 +356,7 @@ impl<'a> DeferredReads<'a> {
         self.opaque.try_reserve(1).ok()?;
         let key = Self::symbol(name);
         if self.opaque.insert(key) {
-            ({ let alloc = *self.callers.allocator(); self.pending.try_push(key).ok() })?;
+            ({ let alloc = *self.callers.allocator(); self.pending.try_push(key, alloc).ok() })?;
         }
         Some(())
     }
@@ -379,7 +379,7 @@ impl<'a> DeferredReads<'a> {
         self.callers.try_reserve(1).ok()?;
         let alloc = *self.callers.allocator();
         let aliases = self.callers.entry(original).or_insert_with(Vec::new);
-        { aliases.try_push(alias).ok() }
+        { aliases.try_push(alias, alloc).ok() }
     }
 
     /// Merge only units in the requested closure. Imported templates can
@@ -392,7 +392,7 @@ impl<'a> DeferredReads<'a> {
         self.opaque.try_reserve(other.opaque.len()).ok()?;
         for &name in other.opaque.iter() {
             if self.opaque.insert(name) {
-                ({ let alloc = *self.callers.allocator(); self.pending.try_push(name).ok() })?;
+                ({ let alloc = *self.callers.allocator(); self.pending.try_push(name, alloc).ok() })?;
             }
         }
         for (&original, aliases) in other.callers.iter() {
@@ -523,7 +523,7 @@ impl<'a> DeferredReads<'a> {
                 for &caller in callers.iter() {
                     self.opaque.try_reserve(1).ok()?;
                     if self.opaque.insert(caller) {
-                        ({ let alloc = *self.callers.allocator(); self.pending.try_push(caller).ok() })?;
+                        ({ let alloc = *self.callers.allocator(); self.pending.try_push(caller, alloc).ok() })?;
                     }
                 }
             }
@@ -566,7 +566,7 @@ pub fn macro_inputs<'t, 'a>(
             }
             let bytes = crate::lit::bytes(part, alloc, false).ok()?;
             let decoded = core::str::from_utf8(&bytes).ok()?;
-            ({ value.try_push_str(decoded) }).ok()?;
+            ({ value.try_push_str(decoded, alloc) }).ok()?;
             if !concat {
                 break;
             }
@@ -600,7 +600,7 @@ pub fn macro_inputs<'t, 'a>(
         if end.as_bytes() != [close] {
             return None;
         }
-        ({ reads.0.try_reserve(1) }).ok()?;
+        ({ reads.0.try_reserve(1, alloc) }).ok()?;
         let value = MacroText(LinearGuard::dismiss(value), PhantomData);
         let input = if name == "include" {
             MacroInput::Source(value)
@@ -609,7 +609,7 @@ pub fn macro_inputs<'t, 'a>(
         } else {
             MacroInput::Env(value)
         };
-        { reads.0.push(input) }
+        { reads.0.push(input, alloc) }
     }
     source.next().is_none().then_some(reads)
 }
@@ -731,7 +731,7 @@ fn write_rows(
     alloc: Alloc<'_>,
 ) -> Option<()> {
     if rows.len() > 1 {
-        let mut scratch = LinearGuard::new(Vec::try_from_slice(rows).ok()?, move |v| v.drop_with(alloc));
+        let mut scratch = LinearGuard::new(Vec::try_from_slice(rows, alloc).ok()?, move |v| v.drop_with(alloc));
         // ContentId has 32 bytes, each selecting one of 256 buckets.
         // Counts, prefix sums and cursors never exceed rows.len().
         for byte in (0..32).rev() {

@@ -309,7 +309,7 @@ impl<'a> ComptimeStructBuilder<'a> {
     pub fn push_field(&mut self, field: FieldDesc<'a>, alloc: Alloc<'_>) -> Result<(), TypeSynthesisError>
     {
         check_fields(self.fields.len() + 1)?;
-        self.fields.try_push(field).map_err(|r| TypeSynthesisError::from(r.why))
+        self.fields.try_push(field, alloc).map_err(|r| TypeSynthesisError::from(r.why))
     }
 
     pub fn desc(&self) -> StructDesc<'_> {
@@ -338,7 +338,7 @@ impl<'a> ComptimeEnumBuilder<'a> {
     pub fn push_variant(&mut self, variant: EnumVariantDesc<'a>, alloc: Alloc<'_>) -> Result<(), TypeSynthesisError>
     {
         check_variants(self.repr, self.variants.len() + 1)?;
-        self.variants.try_push(variant).map_err(|r| TypeSynthesisError::from(r.why))
+        self.variants.try_push(variant, alloc).map_err(|r| TypeSynthesisError::from(r.why))
     }
 
     pub fn desc(&self) -> EnumDesc<'_> {
@@ -452,63 +452,63 @@ impl ComptimeTypeEvaluator {
         &mut self, target: ComptimeType,
         alloc: Alloc<'_>,
     ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
-        self.transform(target, StructTransform::Partial)
+        self.transform(target, StructTransform::Partial, alloc)
     }
 
     pub fn eval_diff(
         &mut self, target: ComptimeType,
         alloc: Alloc<'_>,
     ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
-        self.transform(target, StructTransform::Diff)
+        self.transform(target, StructTransform::Diff, alloc)
     }
 
     pub fn eval_soa_columns(
         &mut self, target: ComptimeType,
         alloc: Alloc<'_>,
     ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
-        self.transform(target, StructTransform::SoaColumns)
+        self.transform(target, StructTransform::SoaColumns, alloc)
     }
 
     pub fn eval_required(
         &mut self, target: ComptimeType,
         alloc: Alloc<'_>,
     ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
-        self.transform(target, StructTransform::Required)
+        self.transform(target, StructTransform::Required, alloc)
     }
 
     pub fn eval_archived(
         &mut self, target: ComptimeType,
         alloc: Alloc<'_>,
     ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
-        self.transform(target, StructTransform::Archived)
+        self.transform(target, StructTransform::Archived, alloc)
     }
 
     pub fn eval_borrowed(
         &mut self, target: ComptimeType, lifetime: &str,
         alloc: Alloc<'_>,
     ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
-        self.transform(target, StructTransform::Borrowed(lifetime))
+        self.transform(target, StructTransform::Borrowed(lifetime), alloc)
     }
 
     pub fn eval_borrowed_except(
         &mut self, target: ComptimeType, lifetime: &str, keys: &[&str],
         alloc: Alloc<'_>,
     ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
-        self.transform(target, StructTransform::BorrowedExcept(lifetime, keys))
+        self.transform(target, StructTransform::BorrowedExcept(lifetime, keys), alloc)
     }
 
     pub fn eval_pick(
         &mut self, target: ComptimeType, keys: &[&str],
         alloc: Alloc<'_>,
     ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
-        self.transform(target, StructTransform::Pick(keys))
+        self.transform(target, StructTransform::Pick(keys), alloc)
     }
 
     pub fn eval_omit(
         &mut self, target: ComptimeType, keys: &[&str],
         alloc: Alloc<'_>,
     ) -> Result<ConstTypeEvalResult, TypeSynthesisError> {
-        self.transform(target, StructTransform::Omit(keys))
+        self.transform(target, StructTransform::Omit(keys), alloc)
     }
 
     fn transform(
@@ -554,11 +554,11 @@ impl ComptimeTypeEvaluator {
             StructTransform::Partial => synthesize_partial(&mut self.arena, target, alloc)?,
             StructTransform::Diff => synthesize_diff(&mut self.arena, target, alloc)?,
             StructTransform::SoaColumns => synthesize_soa_columns(&mut self.arena, target, alloc)?,
-            StructTransform::Required => self.arena.required(target)?,
+            StructTransform::Required => self.arena.required(target, alloc)?,
             StructTransform::Archived => self.arena.archived(target, alloc)?,
             StructTransform::Borrowed(lifetime) => self.arena.borrowed(target, lifetime, alloc)?,
             StructTransform::BorrowedExcept(lifetime, keys) => self.arena.borrowed_except(target, lifetime, keys, alloc)?,
-            StructTransform::Pick(keys) => self.arena.pick(target, keys)?,
+            StructTransform::Pick(keys) => self.arena.pick(target, keys, alloc)?,
             StructTransform::Omit(keys) => self.arena.omit(target, keys, alloc)?,
         };
         if recursive {
@@ -644,7 +644,7 @@ impl ComptimeTypeEvaluator {
         }
         let key = RecordKey(h.finish());
         let record = CachedEnum { key: entry.key, ty, variants: entry.variants_len };
-        match self.enum_records.try_entry(key).map_err(|r| TypeSynthesisError::from(r.why))? {
+        match self.enum_records.try_entry(key, alloc).map_err(|r| TypeSynthesisError::from(r.why))? {
             Entry::Vacant(slot) => {
                 slot.insert(record);
                 Ok(record.result(key, false))
@@ -701,7 +701,7 @@ impl ComptimeTypeEvaluator {
                 UnifiedComptimeArg::Bytes { .. } | UnifiedComptimeArg::Value(_)
                 | UnifiedComptimeArg::TypeKey(_) | UnifiedComptimeArg::Linear(_) => return Err(unsupported),
             };
-            values.try_push(value).map_err(|err| UnifiedEvalError::Alloc(err.why))?;
+            values.try_push(value, alloc).map_err(|err| UnifiedEvalError::Alloc(err.why))?;
         }
         self.eval_type_fn(function, values.as_slice(), body, limits, alloc).map_err(UnifiedEvalError::Evaluation)
     }
@@ -714,7 +714,7 @@ impl ComptimeTypeEvaluator {
         alloc: Alloc<'_>,
     ) -> Result<ConstVal<'a>, ComptimeTypeError> {
         limits.max_depth = limits.max_depth.min(MAX_CYCLE_DEPTH);
-        self.invoke(function, args, body, &mut limits, 0, None).map(ConstVal::Type)
+        self.invoke(function, args, body, &mut limits, 0, None, alloc).map(ConstVal::Type)
     }
 
     fn invoke(
@@ -752,7 +752,7 @@ impl ComptimeTypeEvaluator {
         let instance = TypeKey(frame.key.comptime_args_digest);
         match body {
             ComptimeTypeExpr::Call { function, args, body } => {
-                self.invoke(function, args, *body, limits, depth + 1, Some(frame))
+                self.invoke(function, args, *body, limits, depth + 1, Some(frame), alloc)
             }
             ComptimeTypeExpr::Arg(index) => {
                 let ConstVal::Type(ty) = arg(index)? else {
@@ -804,7 +804,7 @@ impl ComptimeTypeEvaluator {
                     if tag > repr.max_discriminant() {
                         return Err(ComptimeTypeError::InvalidDiscriminant { index, value });
                     }
-                    builder.push_variant(EnumVariantDesc::unit(name, tag))?;
+                    builder.push_variant(EnumVariantDesc::unit(name, tag), alloc)?;
                 }
                 Ok(self.eval_enum_builder(instance, &[], &builder, alloc)?.ty)
             }
@@ -816,7 +816,7 @@ impl ComptimeTypeEvaluator {
                 {
                     limits.spend(keys.len())?;
                 }
-                Ok(self.transform(ty, op)?.ty)
+                Ok(self.transform(ty, op, alloc)?.ty)
             }
             ComptimeTypeExpr::KeyOf(inner) => {
                 let ty = self.eval_expr(frame, args, *inner, limits, depth + 1, alloc)?;
@@ -869,7 +869,7 @@ impl ComptimeTypeEvaluator {
             .get_synthesized_by_ty(synth_ty)
             .ok_or(TypeSynthesisError::NotAStruct { ty: synth_ty })?;
         let record = CachedStruct { key: entry.key, ty: synth_ty, fields: entry.fields_len };
-        match self.records.try_entry(record_key).map_err(|r| TypeSynthesisError::from(r.why))? {
+        match self.records.try_entry(record_key, alloc).map_err(|r| TypeSynthesisError::from(r.why))? {
             Entry::Vacant(slot) => {
                 slot.insert(record);
             }

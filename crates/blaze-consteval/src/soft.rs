@@ -534,13 +534,13 @@ fn quotient(n: &mut Big, e10: i64, alloc: Alloc<'_>) -> Result<(u128, i64, bool)
     // [2^(Q_BITS - 2), 2^Q_BITS).
     let k = i64::from(Q_BITS - 1) - (n.bits()? - m.bits()?);
     if k >= 0 {
-        n.shl(k.unsigned_abs())?;
+        n.shl(k.unsigned_abs(), alloc)?;
     } else {
-        m.shl(k.unsigned_abs())?;
+        m.shl(k.unsigned_abs(), alloc)?;
     }
     // Restoring division, one bit of `q` a step from bit Q_BITS - 1 down: `m` is the divisor
     // shifted to the step's bit.
-    m.shl(u64::from(Q_BITS - 1))?;
+    m.shl(u64::from(Q_BITS - 1), alloc)?;
     let mut q = 0u128;
     for bit in (0..Q_BITS).rev() {
         if Big::cmp(n, &m) != Ordering::Less {
@@ -583,7 +583,7 @@ impl Big {
 
     fn push_carry(&mut self, carry: u32, alloc: Alloc<'_>) -> Result<(), Refusal<'static>> {
         if carry != 0 {
-            self.limbs.try_push(carry).map_err(|error| scratch_failure(error.why))?;
+            self.limbs.try_push(carry, alloc).map_err(|error| scratch_failure(error.why))?;
         }
         Ok(())
     }
@@ -630,7 +630,7 @@ impl Big {
         if words != 0 {
             let old = self.limbs.len();
             let len = old.checked_add(words).ok_or(LitError::TooLarge)?;
-            self.limbs.try_resize(len, 0).map_err(scratch_failure)?;
+            self.limbs.try_resize(len, 0, alloc).map_err(scratch_failure)?;
             self.limbs.copy_within(0..old, words);
             self.limbs.get_mut(..words).ok_or(LitError::TooLarge)?.fill(0);
         }
