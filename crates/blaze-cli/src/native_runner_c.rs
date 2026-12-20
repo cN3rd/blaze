@@ -1828,7 +1828,7 @@ mod dep_out_tests {
 
         let calls = AtomicUsize::new(0);
         struct Failing<'c>(&'c core::sync::atomic::AtomicUsize);
-        impl LinuxSysrootSource for Failing<'_> {
+        impl super::LinuxSysrootSource for Failing<'_> {
             fn resolve(&self) -> Result<Option<crate::sdk::LinuxHostSysroot<'_>>, crate::sdk::LinuxSysrootError<'_>> {
                 self.0.fetch_add(1, Ordering::SeqCst);
                 Err(crate::sdk::LinuxSysrootError::ReadFile {
@@ -2156,7 +2156,13 @@ mod checkout_tests {
         let scratch = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("scratch frame");
         let expected = blaze_proc_macro::clang_shelf::resolve_shelf_paths(home.path_str(), crate::graph::TRIPLE)
             .expect("host has a clang pin");
-        let resolver = || Ok(None);
+        struct NoSysroot;
+        impl super::LinuxSysrootSource for NoSysroot {
+            fn resolve(&self) -> Result<Option<crate::sdk::LinuxHostSysroot<'_>>, crate::sdk::LinuxSysrootError<'_>> {
+                Ok(None)
+            }
+        }
+        let resolver = NoSysroot;
         let sdk = TargetSdk::LinuxHost(&resolver);
         let err = match set_up(
             &cx,
