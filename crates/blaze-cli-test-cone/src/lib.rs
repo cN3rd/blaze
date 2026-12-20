@@ -25,7 +25,7 @@
 //!    `moved_postings` / `skipped_unaffected` integration with `TestLoop` and `TestCache`.
 
 #![no_std]
-#![feature(allocator_ext, register_tool)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]

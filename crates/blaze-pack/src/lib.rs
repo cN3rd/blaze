@@ -9,7 +9,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(blaze::std_use)]
-#![feature(allocator_ext, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 
 pub mod blake3;

@@ -16,7 +16,7 @@
 //!
 //! `examples/census.rs` is the census of a workspace's scripts by reading alone.
 
-#![feature(allocator_ext, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 

@@ -5,7 +5,7 @@
 //! hand-written `.css`/`.html`/`.flecs` files.
 
 #![forbid(unsafe_code)]
-#![feature(allocator_ext, macro_attr, register_tool)]
+#![feature(macro_attr, register_tool)]
 #![register_tool(blaze)]
 
 use core::fmt;

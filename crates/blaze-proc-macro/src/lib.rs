@@ -17,7 +17,7 @@
 //! - [`record`]: the expansion record keyed by the module's digest, the macro, the kind and
 //!   the input, with the reads as its read-list.
 
-#![feature(allocator_ext, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 
 #[doc(hidden)]

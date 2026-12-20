@@ -15,7 +15,7 @@
 //! names solved in under a minute, then about 50 to 100 ms a body (core's bodies are larger and
 //! more generic than bstd's 18 ms), so 3 to 6 minutes at the default cap.
 
-#![feature(allocator_ext, register_tool)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 #[path = "support/assertions.rs"]

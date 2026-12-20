@@ -27,7 +27,6 @@
 //! `#![no_std]`: with `extern crate std;` it would only trade the prelude for named `std` imports.
 
 #![deny(unsafe_code)]
-#![feature(custom_inner_attributes)]
 #![feature(register_tool)]
 #![register_tool(blaze)]
 

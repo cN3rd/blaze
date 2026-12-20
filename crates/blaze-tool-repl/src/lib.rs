@@ -1,6 +1,6 @@
 //! Shared library for `blaze-repl` (`blaze repl`, `blaze eval`) and `blaze-mcp` (`blaze mcp`).
 
-#![feature(allocator_ext, register_tool)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 

@@ -24,7 +24,7 @@
 //! only to live input buffers between calls. Free invalidates every associated span.
 
 #![no_std]
-#![feature(allocator_ext, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::std_use)]

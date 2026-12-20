@@ -4,7 +4,7 @@
 //! handles host argv, filesystem reads/writes, offline shelf/pack file loading, executable
 //! permissions, native JIT placement and process exit status.
 
-#![feature(allocator_ext, register_tool)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 #![deny(unsafe_code)]
 

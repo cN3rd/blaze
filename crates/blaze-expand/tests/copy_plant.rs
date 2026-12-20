@@ -12,7 +12,7 @@
 //! - "rules oracle: N calls: M arms equal, 0 different" with no plant;
 //! - "rules oracle with CopyPlant::DropLastToken: N calls: M arms equal, D different" with D > 0.
 
-#![feature(allocator_ext, register_tool)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use blaze_expand::{

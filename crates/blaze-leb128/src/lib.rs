@@ -26,7 +26,7 @@
 //! nothing written when it is too short), or return the bytes ([`encode_u64`], [`encode_i64`]).
 
 #![no_std]
-#![feature(allocator_ext, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]

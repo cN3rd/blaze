@@ -9,7 +9,7 @@
 //! with a second argument, every finding is also written to that file beneath it.
 
 #![forbid(unsafe_code)]
-#![feature(allocator_ext, macro_attr, register_tool)]
+#![feature(macro_attr, register_tool)]
 #![register_tool(blaze)]
 
 use core::{fmt::{self, Write}, num::{NonZeroU32, NonZeroUsize}};

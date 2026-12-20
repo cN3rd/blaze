@@ -7,7 +7,7 @@
 //! repetitions, the metavariable expressions, the 2021 `expr` rules), the engine's own bound,
 //! and planted differences the oracle must catch.
 
-#![feature(allocator_ext, register_tool)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 extern crate alloc;

@@ -6,7 +6,7 @@
 //! Sent to the network: each crate's own URL on static.crates.io and each git repository's
 //! protocol v2 requests, with a User-Agent naming blaze and its version, and nothing else.
 
-#![feature(allocator_ext, register_tool)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use std::time::{Duration, Instant};

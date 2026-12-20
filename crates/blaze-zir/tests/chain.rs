@@ -4,7 +4,7 @@
 //! Expected line: `CHAIN: 9 entries, 9 chains; an edit above moved none; the impl's part
 //! removed: 2 collide`.
 
-#![feature(allocator_ext, register_tool)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use blaze_ids::{ContentId, Hasher};

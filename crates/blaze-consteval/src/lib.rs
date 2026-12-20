@@ -20,7 +20,7 @@
 //! - the code builder and the statics' data: [`value_of`] (a const, a static, an inline const).
 
 #![no_std]
-#![feature(allocator_ext, register_tool)]
+#![feature(register_tool)]
 #![forbid(unsafe_code)]
 #![register_tool(blaze)]
 

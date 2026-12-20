@@ -14,7 +14,7 @@
 //!
 //! Run: `blaze bench -p blaze-mem --bench kept`.
 
-#![feature(allocator_ext, register_tool)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 use std::{

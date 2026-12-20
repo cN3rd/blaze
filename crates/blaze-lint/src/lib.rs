@@ -44,7 +44,7 @@
 #![forbid(unsafe_code)]
 #![expect(internal_features, reason = "read repr integer tags with the safe discriminant_value intrinsic")]
 #![feature(core_intrinsics)]
-#![feature(allocator_ext, variant_count, register_tool, custom_inner_attributes)]
+#![feature(variant_count, register_tool, custom_inner_attributes)]
 // `#![blaze::spelling_table = ".."]` on rules/path_by_spelling.rs: the module rules' file marks.
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]

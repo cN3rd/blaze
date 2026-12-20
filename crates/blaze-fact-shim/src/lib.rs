@@ -9,7 +9,7 @@
 //! `blaze-build-script`, `blaze-core`, `blaze-hex`, `blaze-ids`, `blaze-own`, and `blaze-sys`
 //! (zero `blaze-cli`, `blaze-proc-macro`, `blaze-http`, `rustls`, or `ring`).
 
-#![feature(allocator_ext, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::host_glue]
 #![forbid(unsafe_code)]

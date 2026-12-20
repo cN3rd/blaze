@@ -27,7 +27,7 @@
 #![no_std]
 #![deny(unsafe_code)]
 #![deny(blaze::std_use)]
-#![feature(allocator_ext, thread_local, cfg_target_thread_local, register_tool, custom_inner_attributes)]
+#![feature(thread_local, cfg_target_thread_local, register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![cfg_attr(not(any(target_os = "linux", target_os = "macos", windows)), feature(core_intrinsics))]
 #![cfg_attr(

@@ -29,7 +29,7 @@
 //! Sans-IO: no clock, no thread; the allocator is the caller's (rule 75).
 
 #![no_std]
-#![feature(allocator_ext, default_field_values, register_tool)]
+#![feature(default_field_values, register_tool)]
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]

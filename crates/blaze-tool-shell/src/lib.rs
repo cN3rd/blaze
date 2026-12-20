@@ -4,7 +4,7 @@
 //! shorthands, explain codes, and subcommands), all driven from `blaze_cli_spec::blaze_app::BLAZE_APP`
 //! via `bstd::cli` and `bstd::fs` (zero `unsafe`).
 
-#![feature(allocator_ext, register_tool)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 

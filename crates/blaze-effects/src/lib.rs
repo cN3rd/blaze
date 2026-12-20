@@ -26,7 +26,7 @@
 //! Every function is sans-IO and takes the allocator it allocates in.
 
 #![no_std]
-#![feature(allocator_ext, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]

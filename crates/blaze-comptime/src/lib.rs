@@ -16,7 +16,7 @@
 //! machines with what they saw.
 
 #![no_std]
-#![feature(allocator_ext, register_tool, custom_inner_attributes, default_field_values)]
+#![feature(register_tool, custom_inner_attributes, default_field_values)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]

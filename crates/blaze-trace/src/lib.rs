@@ -74,7 +74,7 @@
 //! of 64 entries, not once a slot ([`ring`]: that fence was 1.2 ns of a 2.6 ns push).
 
 #![no_std]
-#![feature(thread_local, allocator_ext)]
+#![feature(thread_local)]
 // `#![blaze::sans_io]` on the core modules (`ring`, `value`); inert under rustc.
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]

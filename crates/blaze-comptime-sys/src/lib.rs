@@ -17,7 +17,7 @@
 //!   calls for each outside name.
 
 #![no_std]
-#![feature(allocator_ext, register_tool, custom_inner_attributes, default_field_values)]
+#![feature(register_tool, custom_inner_attributes, default_field_values)]
 #![cfg_attr(feature = "child", feature(thread_local))]
 #![register_tool(blaze)]
 #![blaze::sans_io]

@@ -180,7 +180,7 @@
 
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), forbid(unsafe_code))]
-#![feature(allocator_ext, register_tool)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 // quad_run_tests.rs calls emitted `f128` functions and names the routines' `f128` signatures.
 #![cfg_attr(test, feature(f128))]

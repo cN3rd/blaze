@@ -20,7 +20,7 @@
 //! Nothing here touches the system, keeps a clock or picks an allocator (rule 75).
 
 #![no_std]
-#![feature(allocator_ext, register_tool, custom_inner_attributes)]
+#![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]

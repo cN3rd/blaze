@@ -1,7 +1,7 @@
 //! A crate's kept expansions as one set (`blaze_expand::kept`), the one key of a call's
 //! expansion (`call_key`), and a read list asked again (`Reads::hold`).
 
-#![feature(allocator_ext, register_tool)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 extern crate alloc;

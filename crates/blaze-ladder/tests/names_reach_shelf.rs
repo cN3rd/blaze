@@ -24,7 +24,7 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as
 //! tests/names_groups_shelf.rs.
 
-#![feature(allocator_ext, register_tool)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 
 #[path = "support/assertions.rs"]

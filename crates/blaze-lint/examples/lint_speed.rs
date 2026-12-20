@@ -11,7 +11,7 @@
 //! `lint         131.0 MB/s  ratio 3.15  findings 57`
 
 #![forbid(unsafe_code)]
-#![feature(allocator_ext, macro_attr, register_tool)]
+#![feature(macro_attr, register_tool)]
 #![register_tool(blaze)]
 
 use core::hint::black_box;

@@ -118,7 +118,6 @@
 
 #![no_std]
 #![deny(unsafe_code)]
-#![feature(allocator_ext)]
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]

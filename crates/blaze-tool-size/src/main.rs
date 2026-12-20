@@ -1,6 +1,6 @@
 //! Standalone driver for `blaze size`.
 
-#![feature(allocator_ext, register_tool)]
+#![feature(register_tool)]
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
