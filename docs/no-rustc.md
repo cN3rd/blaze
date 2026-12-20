@@ -67,6 +67,14 @@ below still finds is the list after it.
 | L | doctests by rustc and rustdoc |
 | M | the wrapper and the fallback |
 
+## Building blaze itself with rustc
+
+This rule is about what blaze does when it compiles a program. It does not forbid building
+blaze's own sources with stock Cargo and rustc: that build is the outside checker for blaze's
+front end, run by `.github/workflows/rustc.yaml` ([rust-build.md](rust-build.md)). Blaze still
+builds blaze (rule `blaze-builds-blaze`); the rustc build is a second path, never a fallback for
+anything blaze compiles.
+
 ## What is left
 
 `scripts/src/bin/lint_ratchet.rs` (`suite: "rustcsites"`, the gate's `rustc sites` row) scans every file under `crates/`
@@ -81,6 +89,7 @@ Outside `crates/`, which the counter does not read, cargo or rustc still run in:
 | Place | What runs | What removes it |
 |---|---|---|
 | `site.yaml`'s renderer job | the site's renderer built with cargo and its own Rust release | blaze's wasm32 modules near rustc's size |
+| `rustc.yaml` | the workspace checked with stock Cargo and rustc | nothing: it is the outside checker ([rust-build.md](rust-build.md)) |
 
 The long form of this page (the measurements of October 2026, each step's design and the lanes
 that did them) is in git: `git show 9112d5e40e:docs/no-rustc.md`.
