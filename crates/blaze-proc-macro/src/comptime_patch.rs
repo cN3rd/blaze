@@ -419,6 +419,8 @@ pub enum ElisionPlant {
     ElideBlindly,
 }
 
+impl blaze_own::planted::Plants for ElisionPlant {}
+
 /// Checks written macro calls across the consumer sources supplied by the graph.
 pub fn check_sources_elision(
     crate_name: &str,

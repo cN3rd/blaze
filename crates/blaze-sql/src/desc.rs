@@ -32,7 +32,7 @@ impl RustTy<'static> {
     #[blaze::nopanic]
     #[blaze::noalloc]
     #[blaze::nonblocking]
-    pub fn of<T: 'static>(name: &'static str) -> RustTy<'static> {
+    pub const fn of<T: 'static>(name: &'static str) -> RustTy<'static> {
         RustTy { name, id: TypeId::of::<T>() }
     }
 }
@@ -78,7 +78,7 @@ impl Storage {
     #[blaze::nopanic]
     #[blaze::noalloc]
     #[blaze::nonblocking]
-    pub fn plain(self) -> RustTy<'static> {
+    pub const fn plain(self) -> RustTy<'static> {
         match self {
             Storage::Boolean => RustTy::of::<bool>("bool"),
             Storage::Integer => RustTy::of::<i64>("i64"),

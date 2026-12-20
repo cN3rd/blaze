@@ -31,7 +31,7 @@ use crate::{Database, ParamBind, TxState, must_err, must_ok, must_some};
 fn users_table() -> Table<'static> {
     Table {
         name: "users",
-        columns: &[
+        columns: const { &[
             Column {
                 name: "id",
                 storage: Storage::Integer,
@@ -67,14 +67,14 @@ fn users_table() -> Table<'static> {
                 nullable: false,
                 primary_key: false,
             },
-        ],
+        ] },
     }
 }
 
 fn orders_table() -> Table<'static> {
     Table {
         name: "orders",
-        columns: &[
+        columns: const { &[
             Column {
                 name: "id",
                 storage: Storage::Integer,
@@ -103,7 +103,7 @@ fn orders_table() -> Table<'static> {
                 nullable: true,
                 primary_key: false,
             },
-        ],
+        ] },
     }
 }
 
