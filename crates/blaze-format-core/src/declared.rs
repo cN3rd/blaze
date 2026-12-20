@@ -36,7 +36,7 @@
 
 use core::any::TypeId;
 use core::mem::{align_of, size_of};
-use core::mem::type_info::{self, Type, TypeKind};
+use core::mem::type_info::{self, TypeKind};
 
 use crate::{
     ColumnError, FormatError, Record, SchemaHash, WordTables, check_field, check_field_shallow,

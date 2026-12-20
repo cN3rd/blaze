@@ -42,7 +42,7 @@
 use core::fmt;
 use core::marker::PhantomData;
 use core::mem::size_of;
-use core::mem::type_info::{self, Type, TypeKind};
+use core::mem::type_info::{self, TypeKind};
 use core::ops::Deref;
 
 use crate::declared::Declared;
