@@ -39,24 +39,24 @@ mod tests {
     fn scoped_using_ord_canonical_default_and_explicit_with_overrides() {
         // 1. Canonical default fallback (no `with` block -> `NaturalOrd`).
         let mut names = ["beta", "Alpha", "gamma", "delta"];
-        sort::<&str, NaturalOrd>(&mut names);
+        sort::<&str, NaturalOrd>(&mut names, &NaturalOrd);
         assert_eq!(names, ["Alpha", "beta", "delta", "gamma"]);
-        assert!(is_sorted::<&str, NaturalOrd>(&names));
+        assert!(is_sorted::<&str, NaturalOrd>(&names, &NaturalOrd));
 
         // 2. Explicit `with ord = AsciiCaseInsensitiveOrd { ... }` on foreign `&str`.
         let mut ci_names = ["charlie", "Bravo", "alpha"];
         { let ord = AsciiCaseInsensitiveOrd;
-            sort::<&str, AsciiCaseInsensitiveOrd>(&mut ci_names);
-            assert!(is_sorted::<&str, AsciiCaseInsensitiveOrd>(&ci_names));
-            assert_eq!(binary_search::<&str, AsciiCaseInsensitiveOrd>(&ci_names, &"BRAVO"), Ok(1));
+            sort::<&str, AsciiCaseInsensitiveOrd>(&mut ci_names, &ord);
+            assert!(is_sorted::<&str, AsciiCaseInsensitiveOrd>(&ci_names, &ord));
+            assert_eq!(binary_search::<&str, AsciiCaseInsensitiveOrd>(&ci_names, &"BRAVO", &ord), Ok(1));
         }
         assert_eq!(ci_names, ["alpha", "Bravo", "charlie"]);
 
         // 3. Explicit `with ord = ReverseOrd { ... }` — zero `Reverse<T>` wrapper newtypes.
         let mut nums = [10u32, 30, 20, 40];
         { let ord = ReverseOrd;
-            sort::<u32, ReverseOrd>(&mut nums);
-            assert!(is_sorted::<u32, ReverseOrd>(&nums));
+            sort::<u32, ReverseOrd>(&mut nums, &ord);
+            assert!(is_sorted::<u32, ReverseOrd>(&nums, &ord));
         }
         assert_eq!(nums, [40, 30, 20, 10]);
 
@@ -64,9 +64,9 @@ mod tests {
         let weights = [100, 5, 42, 5];
         let mut ids = [0usize, 1, 2, 3];
         { let ord = WeightedOrd::new(&weights);
-            sort::<usize, WeightedOrd<'_>>(&mut ids);
-            assert!(is_sorted::<usize, WeightedOrd<'_>>(&ids));
-            assert_eq!(binary_search::<usize, WeightedOrd<'_>>(&ids, &2), Ok(2));
+            sort::<usize, WeightedOrd<'_>>(&mut ids, &ord);
+            assert!(is_sorted::<usize, WeightedOrd<'_>>(&ids, &ord));
+            assert_eq!(binary_search::<usize, WeightedOrd<'_>>(&ids, &2, &ord), Ok(2));
         }
         assert_eq!(ids, [1, 3, 2, 0]);
     }

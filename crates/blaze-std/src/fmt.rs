@@ -747,9 +747,9 @@ mod tests {
         let out = Out::with_sink_in(Stream::Out, Tty::NotTerminal, Forward(stream), heap().shared());
         { let out = &out;
             { let cx = &cx;
-                success(print(ESCAPED, ("λ",)));
-                success(println("{}", (true,)));
-                assert!(matches!(println("prefix {} }", (0,)), Err(PrintError::Spec(
+                success(print(ESCAPED, ("λ",), out, cx));
+                success(println("{}", (true,), out, cx));
+                assert!(matches!(println("prefix {} }", (0,), out, cx), Err(PrintError::Spec(
                     FmtSpecError::UnmatchedCloseBrace { byte_offset: 10 }
                 ))));
             }

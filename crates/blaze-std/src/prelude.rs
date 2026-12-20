@@ -138,8 +138,8 @@ fn canonical_prelude() -> Result<(), crate::fmt::FmtError> {
     let Some(out) = io.out() else { panic!("simulation requires output") };
     { let out = &out;
         { let cx = &cx;
-            assert_eq!(print("a", ()), Ok(()));
-            assert_eq!(println("b", ()), Ok(()));
+            assert_eq!(print("a", (), out, cx), Ok(()));
+            assert_eq!(println("b", (), out, cx), Ok(()));
         }
     }
     assert_eq!(io.script(|host| host.out.as_slice() == b"ab\n"), Some(true));
