@@ -508,7 +508,7 @@ impl<'n> WalkHooks<'n> for HisMain<'n> {
                             Some(lib) => shown(names, crate_names, lib),
                             None => format!("{k:?}"),
                         },
-                        Gap::BuiltinTypePath(_) | Gap::Lang(..) | Gap::BodyRecord(_) | Gap::AliasHead(..)
+                        Gap::Key(_) | Gap::BuiltinTypePath(_) | Gap::Lang(..) | Gap::BodyRecord(_) | Gap::AliasHead(..)
                         | Gap::BodyConst { .. } | Gap::Unspelled(_) | Gap::Resolve(_) | Gap::Fill(_) | Gap::Hidden(_)
                         | Gap::HiddenRow { .. } | Gap::CoroutineRow { .. } | Gap::UnreadImpl(..) | Gap::RefusedImpl { .. }
                         | Gap::FnHead(..) | Gap::Local(_) | Gap::ForeignClosure { .. } | Gap::Kind(_) | Gap::Site { .. }

@@ -214,6 +214,7 @@ fn refusal_reason(why: &str) -> String {
 
 fn gap_class(g: &Gap, names: &Names<'_>) -> String {
     match g {
+        Gap::Key(_) => "gap Key".to_string(),
         Gap::Lang(_, s) => format!("gap Lang: {s}"),
         Gap::BuiltinTypePath(s) => format!("gap BuiltinTypePath: {s}"),
         Gap::UnreadImpl(_, s) => format!("gap UnreadImpl: {}", short(s, 50)),

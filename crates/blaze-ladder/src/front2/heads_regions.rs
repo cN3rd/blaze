@@ -2187,7 +2187,7 @@ mod tests {
         preds.remove_clause(0);
         assert_eq!(preds.clauses.len(), 2);
         assert_eq!(preds.sources.len(), 2);
-        let source = crate::must_some(preds.sources.get(1), "projection source after clause removal");
+        let source = crate::must_some(preds.sources.as_slice().get(1), "projection source after clause removal");
         assert_eq!(*source, Src::Binding { of: 0, term: None, gat: List::EMPTY }, "CONTROL: a binding's link was not moved");
     }
 

@@ -75,7 +75,7 @@ fn check_bodies(cases: &[&str]) {
             "shared" => Some("async_call"),
             _ => None,
         } {
-            let facts = crate::must_some(types.facts.as_ref(), "completed check's read list");
+            let facts = crate::must_some(types.facts.as_ref().ok(), "completed check's read list");
             assert!(facts.rows.iter().any(|r| {
                 r.fact.kind == FactKind::AssocItem && r.fact.detail == blaze_typeck::Name::of(method).0 && r.answer.is_some()
             }), "{name} must select {method}: {facts:?}");

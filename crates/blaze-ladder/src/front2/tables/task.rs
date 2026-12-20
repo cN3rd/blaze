@@ -2792,6 +2792,7 @@ pub fn keep_frontend_body<'a, P: crate::seam::FrontEnd>(
 
 #[cfg(test)]
 mod read_id_tests {
+    use super::body_world_alloc;
     use super::{
         ABSENT, Alloc, BodyFrame, BodyRef, BulkKeyer, CapString, CapVec, Cell, CellId, CoarseRead,
         ContentId, Cost, Covariant, FactKind, Front2, HeadSeed, Index, ItemKey, ItemKind, Keys,

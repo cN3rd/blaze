@@ -52,7 +52,7 @@ fn callers_read_the_captured_and_pending_types_from_the_producer() {
     };
     let caller = world.check(BodyRef::Free(key("caller")), alloc);
     assert!(caller.is_clean() && caller.undecided.is_empty() && caller.reads.is_some(), "{caller:?}");
-    let facts = &crate::must_some(caller.facts.as_ref(), "caller read list").rows;
+    let facts = &crate::must_some(caller.facts.as_ref().ok(), "caller read list").rows;
     for producer in ["relay", "request"] {
         let owner = checker_of(key(producer));
         assert!(facts.iter().any(|r| r.fact.kind == FactKind::Coroutine && r.fact.key == owner.0 && r.answer.is_some()),

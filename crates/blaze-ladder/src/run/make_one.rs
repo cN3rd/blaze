@@ -13272,7 +13272,7 @@ pub extern "C" fn main() -> i32 {
                     main_entry_bytes.extend_from_slice(entry.as_slice(), alloc);
                 }
                 if let Some(fi) = crate::seam::FrontEnd::fn_index(&lazy, tabled) {
-                    let path = std::string::String::from(crate::seam::FrontEnd::function(&lazy, fi).path);
+                    let path = std::string::String::from(crate::must_some(crate::seam::FrontEnd::function(&lazy, fi), "the function's facts").path);
                     let leaf = path.rsplit("::").next().unwrap_or(path.as_str()).to_owned();
                     *counts_by_path.entry(leaf, alloc).or_insert(0) += 1;
                 }
