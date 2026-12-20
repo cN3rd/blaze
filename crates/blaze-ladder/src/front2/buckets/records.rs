@@ -2551,7 +2551,7 @@ impl<'a> TableSet<'a> {
                 // The old index and its defines share the writer's allocator,
                 // which need not be the allocator of the table set.
                 if let (Some(slot), Some(index)) = (held.get_mut_at(at), held_ids.get_mut_at(at)) {
-                    let owner = slot.defines.get().1;
+                    let _owner = slot.defines.get().1;
                     { *slot = tables; }
                     *index = (ids, OnceCell::new());
                 } else {

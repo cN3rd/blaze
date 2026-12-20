@@ -725,7 +725,7 @@ impl<'a, A: Allocator + Copy> Replacements<'a, A> {
         }
     }
 
-    fn record(&mut self, node: usize, param: usize, head: &mut [usize], wave_alloc: blaze_own::Alloc<'_>) -> bool {
+    fn record(&mut self, node: usize, param: usize, head: &mut [usize], _wave_alloc: blaze_own::Alloc<'_>) -> bool {
         if !self.seen.insert((node, param)) {
             return false;
         }

@@ -2771,7 +2771,7 @@ impl<'a> LiveDefs<'a> {
         set_at(&mut self.owner, to_idx(block), block);
     }
 
-    fn place<A: Allocator + Copy>(&mut self, post: &PostCfg<'_, A>, live: &[bool], needed: &[u32], m: u32, wave_alloc: blaze_own::Alloc<'_>) -> Option<()> {
+    fn place<A: Allocator + Copy>(&mut self, post: &PostCfg<'_, A>, live: &[bool], needed: &[u32], m: u32, _wave_alloc: blaze_own::Alloc<'_>) -> Option<()> {
         let cfg = &post.cfg;
         self.phis.clear();
         self.owner.fill(NONE);

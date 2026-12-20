@@ -69,7 +69,7 @@ pub struct L1TileArena {
 
 impl Default for L1TileArena {
     fn default() -> Self {
-        let heap = Erased::new(Global);
+        let _heap = Erased::new(Global);
         Self {
             header: Header::of::<Self>(),
             // Default cannot return AllocError. A zero-sized slab owns no memory
@@ -111,7 +111,7 @@ impl L1TileArena {
     #[inline]
     pub fn reset(&mut self) {
         self.primary.used.set(0);
-        let heap = Erased::new(Global);
+        let _heap = Erased::new(Global);
         { 
             self.overflow.get_mut().clear();
         }
