@@ -215,10 +215,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-bitflags"
-version = "0.0.0"
-
-[[package]]
 name = "blaze-blake3"
 version = "0.0.0"
 dependencies = [
@@ -596,10 +592,10 @@ dependencies = [
  "blaze-git-fetch",
  "blaze-hash",
  "blaze-leb128",
- "blaze-memchr",
  "blaze-own",
  "blaze-sha1",
  "blaze-zstd",
+ "memchr",
 ]
 
 [[package]]
@@ -747,6 +743,7 @@ dependencies = [
  "blaze-int",
  "blaze-memchr",
  "blaze-unicode",
+ "memchr",
 ]
 
 [[package]]
@@ -808,6 +805,7 @@ name = "blaze-memchr"
 version = "0.0.0"
 dependencies = [
  "blaze-int",
+ "memchr",
 ]
 
 [[package]]
@@ -824,6 +822,7 @@ dependencies = [
  "blaze-check",
  "blaze-fixed",
  "blaze-memchr",
+ "memchr",
 ]
 
 [[package]]
@@ -1103,8 +1102,8 @@ name = "blaze-sort"
 version = "0.0.0"
 dependencies = [
  "blaze-hash",
- "blaze-memchr",
  "blaze-own",
+ "memchr",
 ]
 
 [[package]]
@@ -1147,11 +1146,11 @@ dependencies = [
 name = "blaze-std"
 version = "0.0.0"
 dependencies = [
+ "bitflags 2.13.2",
  "blaze-algebra",
  "blaze-alloc-count",
  "blaze-arrow-ipc",
  "blaze-base64",
- "blaze-bitflags",
  "blaze-bytes",
  "blaze-bzip2",
  "blaze-cbor",
@@ -1203,6 +1202,7 @@ dependencies = [
  "blaze-units",
  "blaze-url",
  "blaze-zstd",
+ "memchr",
 ]
 
 [[package]]
@@ -4083,8 +4083,8 @@ dependencies = [
 name = "rustc_lexer"
 version = "0.0.0"
 dependencies = [
- "blaze-memchr",
  "blaze-unicode",
+ "memchr",
 ]
 
 [[package]]
