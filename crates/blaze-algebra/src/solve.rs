@@ -520,19 +520,19 @@ pub fn solve_linear_system<A: Allocator + Copy>(
     }
     let mut mat = cap::Vec::new();
     let bound = AlgebraError::SaturationBoundHit { limit: MAX_LINEAR_DIM };
-    let mut rhs = cap::Vec::try_with_capacity(n).map_err(|_| bound)?;
-    mat.try_reserve_exact(n * n).map_err(|_| bound)?;
+    let mut rhs = cap::Vec::try_with_capacity(n, alloc).map_err(|_| bound)?;
+    mat.try_reserve_exact(n * n, alloc).map_err(|_| bound)?;
     for &e in a_row_major {
         if g.node(e)?.as_const().is_some_and(|v| !v.is_finite()) {
             return Ok(None);
         }
-        mat.push(e);
+        mat.push(e, alloc);
     }
     for &e in b {
         if g.node(e)?.as_const().is_some_and(|v| !v.is_finite()) {
             return Ok(None);
         }
-        rhs.push(e);
+        rhs.push(e, alloc);
     }
 
     // Prefer a known nonzero pivot over a symbolic one that might vanish.
@@ -692,9 +692,9 @@ pub fn eval_newton<A: Allocator + Copy>(
     let storage = Erased::new(g.alloc());
     { let alloc = storage.handle();
         let mut cur_env = cap::Vec::new();
-        cur_env.reserve_exact(env.len().min(crate::INITIAL_CAPACITY));
+        cur_env.reserve_exact(env.len().min(crate::INITIAL_CAPACITY), alloc);
         for &v in env {
-            cur_env.push(v);
+            cur_env.push(v, alloc);
         }
         let mut x = initial_guess;
         for iter in 0..opts.max_iters {

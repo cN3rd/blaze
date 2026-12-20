@@ -242,7 +242,7 @@ pub fn read<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Result
             if !bytes.starts_with(&crate::macho::MAGIC_BYTES) {
                 return Err(ReadError::WrongFormat { want: platform });
             }
-            crate::macho::read(bytes)
+            crate::macho::read(bytes, alloc)
         }
         Platform::LinuxArm64 | Platform::LinuxX86_64 => {
             if !bytes.starts_with(&crate::elf::MAGIC_BYTES) {
@@ -316,7 +316,7 @@ impl From<crate::ar::NameError> for ReadError {
 }
 
 pub(crate) fn push<T>(into: &mut Vec<T>, value: T, alloc: Alloc<'_>) -> Result<(), ReadError> {
-    into.try_push(value).map_err(|e| ReadError::Alloc(e.why))
+    into.try_push(value, alloc).map_err(|e| ReadError::Alloc(e.why))
 }
 
 /// Bytes occupied by the field, or the instruction for a TLS call marker.
@@ -396,7 +396,7 @@ pub(crate) mod tests {
         let storage = blaze_own::Inline::<16384>::new();
         let arena = blaze_own::Erased::new(&storage);
         let alloc = arena.bump().alloc();
-        let result = { read(platform, bytes) };
+        let result = { read(platform, bytes, alloc) };
         match result {
             Ok(object) => {
                 object.drop_with(alloc);

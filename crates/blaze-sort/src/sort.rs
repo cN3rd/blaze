@@ -430,7 +430,7 @@ trait Spec: Ord + Sized {
 impl<T: Ord> Spec for T {
     #[inline]
     default fn stable_in(alloc: Alloc<'_>, v: &mut [T]) -> Result<(), AllocFailure> {
-        merge::sort(alloc, v, &mut |a: &T, b: &T| a < b, alloc)
+        merge::sort(alloc, v, &mut |a: &T, b: &T| a < b)
     }
 
     #[inline]

@@ -659,13 +659,13 @@ impl<I: Id, A: AllocatorClone> ChunkedBitSet<I, A> {
             _id: PhantomData,
         };
         let erased = Erased::new(&copy.alloc);
-        ({ let alloc = erased.handle(); copy.chunks.try_reserve_exact(self.chunks.len()) })?;
+        ({ let alloc = erased.handle(); copy.chunks.try_reserve_exact(self.chunks.len(), alloc) })?;
         for &word in self.chunks.iter() {
             if let Chunk::Mixed(block) = chunk(word) {
                 // SAFETY: `block` is live; the copy's chunk word takes a reference.
                 unsafe { share(block) }?;
             }
-            { let alloc = erased.handle(); copy.chunks.push(word) }
+            { let alloc = erased.handle(); copy.chunks.push(word, alloc) }
         }
         Ok(copy)
     }

@@ -371,7 +371,7 @@ impl<I: Id, A: Allocator> TableSet<I, A> {
         }
         let words = ids / 64 + usize::from(ids % 64 != 0);
         let erased = Erased::new(&alloc);
-        let words = { let alloc = erased.handle(); cap::Vec::try_with_capacity(words) }?;
+        let words = { let alloc = erased.handle(); cap::Vec::try_with_capacity(words, alloc) }?;
         Ok(TableSet { storage: TableWords { words, alloc }, _id: PhantomData })
     }
 
@@ -395,7 +395,7 @@ impl<I: Id, A: Allocator> TableSet<I, A> {
         let word = at / 64;
         if word >= self.storage.words.len() {
             let erased = Erased::new(&self.storage.alloc);
-            ({ let alloc = erased.handle(); self.storage.words.try_resize(word + 1, 0) })?;
+            ({ let alloc = erased.handle(); self.storage.words.try_resize(word + 1, 0, alloc) })?;
         }
         let bit = 1u64 << (at % 64);
         let Some(slot) = self.storage.words.get_mut(word) else {

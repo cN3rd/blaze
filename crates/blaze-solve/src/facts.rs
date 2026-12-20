@@ -697,7 +697,7 @@ impl<'f, F: Facts> Ask<'f, F> {
     pub fn first_hidden_unknown(&self, reads: &[Read], mut skip: impl FnMut(Def) -> bool) -> Option<Def> {
         reads.iter().find_map(|r| {
             let Question::OpaqueHidden(d) = r.question else { return None };
-            if skip(d, alloc) {
+            if skip(d) {
                 return None;
             }
             match self.facts.opaque(Self::seal(), d) {

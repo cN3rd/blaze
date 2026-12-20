@@ -300,10 +300,10 @@ pub fn standard_rewrite_rules(
     mode: RewriteMode,
     alloc: Alloc<'_>,
 ) -> Result<cap::Vec<RewriteRule<'static>>, AllocFailure> {
-    let mut out = cap::Vec::try_with_capacity(STANDARD_REWRITE_RULES.len())?;
+    let mut out = cap::Vec::try_with_capacity(STANDARD_REWRITE_RULES.len(), alloc)?;
     for rule in STANDARD_REWRITE_RULES {
         if mode == RewriteMode::FastMath || rule.mode == RewriteMode::IeeeExact {
-            out.try_push(rule.as_rewrite()).map_err(|refused| refused.why)?;
+            out.try_push(rule.as_rewrite(), alloc).map_err(|refused| refused.why)?;
         }
     }
     Ok(out)
@@ -338,12 +338,12 @@ fn fmt_pat_lean<A: Allocator + Copy>(
     // repeated non-leaf once, in postorder. Names are local to this side of the
     // equality and disjoint from pattern variables x0, x1, ...
     let mut uses = cap::Vec::<u8>::new();
-    uses.reserve_exact(pat.len().min(crate::INITIAL_CAPACITY));
+    uses.reserve_exact(pat.len().min(crate::INITIAL_CAPACITY), alloc);
     for _ in pat {
-        uses.push(0u8);
+        uses.push(0u8, alloc);
     }
     let mut stack = cap::Vec::<LeanFmtStep>::new();
-    stack.push(LeanFmtStep::Node(root));
+    stack.push(LeanFmtStep::Node(root), alloc);
     for (idx, &node) in pat.iter().enumerate().rev() {
         if idx != root && uses.as_slice().get(idx) == Some(&0) {
             continue;
@@ -352,7 +352,7 @@ fn fmt_pat_lean<A: Allocator + Copy>(
             continue;
         }
         if uses.as_slice().get(idx).is_some_and(|&n| n > 1) {
-            stack.push(LeanFmtStep::Bind(idx));
+            stack.push(LeanFmtStep::Bind(idx), alloc);
         }
         for child in node.children().into_iter().flatten() {
             let count = uses.get_mut_at(child)?;
@@ -370,7 +370,7 @@ fn fmt_pat_lean<A: Allocator + Copy>(
                 let node = *pat.get(idx)?;
                 if matches!(step, LeanFmtStep::Bind(_)) {
                     format_into(out, format_args!("let p{idx} : ℝ := "));
-                    stack.push(LeanFmtStep::Str("; "));
+                    stack.push(LeanFmtStep::Str("; "), alloc);
                 } else if uses.as_slice().get(idx).is_some_and(|&n| n > 1)
                     && !matches!(node, PatNode::Var(_) | PatNode::Const(_))
                 {
@@ -395,96 +395,96 @@ fn fmt_pat_lean<A: Allocator + Copy>(
                     }
                     PatNode::Neg(a) => {
                         out.push_str("(-");
-                        stack.push(LeanFmtStep::Str(")"));
-                        stack.push(LeanFmtStep::Node(a));
+                        stack.push(LeanFmtStep::Str(")"), alloc);
+                        stack.push(LeanFmtStep::Node(a), alloc);
                     }
                     PatNode::Add(a, b) => {
                         out.push('(');
-                        stack.push(LeanFmtStep::Str(")"));
-                        stack.push(LeanFmtStep::Node(b));
-                        stack.push(LeanFmtStep::Str(" + "));
-                        stack.push(LeanFmtStep::Node(a));
+                        stack.push(LeanFmtStep::Str(")"), alloc);
+                        stack.push(LeanFmtStep::Node(b), alloc);
+                        stack.push(LeanFmtStep::Str(" + "), alloc);
+                        stack.push(LeanFmtStep::Node(a), alloc);
                     }
                     PatNode::Sub(a, b) => {
                         out.push('(');
-                        stack.push(LeanFmtStep::Str(")"));
-                        stack.push(LeanFmtStep::Node(b));
-                        stack.push(LeanFmtStep::Str(" - "));
-                        stack.push(LeanFmtStep::Node(a));
+                        stack.push(LeanFmtStep::Str(")"), alloc);
+                        stack.push(LeanFmtStep::Node(b), alloc);
+                        stack.push(LeanFmtStep::Str(" - "), alloc);
+                        stack.push(LeanFmtStep::Node(a), alloc);
                     }
                     PatNode::Mul(a, b) => {
                         out.push('(');
-                        stack.push(LeanFmtStep::Str(")"));
-                        stack.push(LeanFmtStep::Node(b));
-                        stack.push(LeanFmtStep::Str(" * "));
-                        stack.push(LeanFmtStep::Node(a));
+                        stack.push(LeanFmtStep::Str(")"), alloc);
+                        stack.push(LeanFmtStep::Node(b), alloc);
+                        stack.push(LeanFmtStep::Str(" * "), alloc);
+                        stack.push(LeanFmtStep::Node(a), alloc);
                     }
                     PatNode::Div(a, b) => {
                         out.push('(');
-                        stack.push(LeanFmtStep::Str(")"));
-                        stack.push(LeanFmtStep::Node(b));
-                        stack.push(LeanFmtStep::Str(" / "));
-                        stack.push(LeanFmtStep::Node(a));
+                        stack.push(LeanFmtStep::Str(")"), alloc);
+                        stack.push(LeanFmtStep::Node(b), alloc);
+                        stack.push(LeanFmtStep::Str(" / "), alloc);
+                        stack.push(LeanFmtStep::Node(a), alloc);
                     }
                     PatNode::Pow(a, b) => {
                         out.push('(');
-                        stack.push(LeanFmtStep::Str(")"));
+                        stack.push(LeanFmtStep::Str(")"), alloc);
                         if pat.get(b) == Some(&PatNode::lit(2.0)) {
-                            stack.push(LeanFmtStep::Str("(2 : ℕ)"));
+                            stack.push(LeanFmtStep::Str("(2 : ℕ)"), alloc);
                         } else {
-                            stack.push(LeanFmtStep::Node(b));
+                            stack.push(LeanFmtStep::Node(b), alloc);
                         }
-                        stack.push(LeanFmtStep::Str(" ^ "));
-                        stack.push(LeanFmtStep::Node(a));
+                        stack.push(LeanFmtStep::Str(" ^ "), alloc);
+                        stack.push(LeanFmtStep::Node(a), alloc);
                     }
                     PatNode::Sin(a) => {
                         out.push_str("(Real.sin ");
-                        stack.push(LeanFmtStep::Str(")"));
-                        stack.push(LeanFmtStep::Node(a));
+                        stack.push(LeanFmtStep::Str(")"), alloc);
+                        stack.push(LeanFmtStep::Node(a), alloc);
                     }
                     PatNode::Cos(a) => {
                         out.push_str("(Real.cos ");
-                        stack.push(LeanFmtStep::Str(")"));
-                        stack.push(LeanFmtStep::Node(a));
+                        stack.push(LeanFmtStep::Str(")"), alloc);
+                        stack.push(LeanFmtStep::Node(a), alloc);
                     }
                     PatNode::Tan(a) => {
                         out.push_str("(Real.tan ");
-                        stack.push(LeanFmtStep::Str(")"));
-                        stack.push(LeanFmtStep::Node(a));
+                        stack.push(LeanFmtStep::Str(")"), alloc);
+                        stack.push(LeanFmtStep::Node(a), alloc);
                     }
                     PatNode::Exp(a) => {
                         out.push_str("(Real.exp ");
-                        stack.push(LeanFmtStep::Str(")"));
-                        stack.push(LeanFmtStep::Node(a));
+                        stack.push(LeanFmtStep::Str(")"), alloc);
+                        stack.push(LeanFmtStep::Node(a), alloc);
                     }
                     PatNode::Ln(a) => {
                         out.push_str("(Real.log ");
-                        stack.push(LeanFmtStep::Str(")"));
-                        stack.push(LeanFmtStep::Node(a));
+                        stack.push(LeanFmtStep::Str(")"), alloc);
+                        stack.push(LeanFmtStep::Node(a), alloc);
                     }
                     PatNode::Sqrt(a) => {
                         out.push_str("(Real.sqrt ");
-                        stack.push(LeanFmtStep::Str(")"));
-                        stack.push(LeanFmtStep::Node(a));
+                        stack.push(LeanFmtStep::Str(")"), alloc);
+                        stack.push(LeanFmtStep::Node(a), alloc);
                     }
                     PatNode::Tanh(a) => {
                         out.push_str("(Real.tanh ");
-                        stack.push(LeanFmtStep::Str(")"));
-                        stack.push(LeanFmtStep::Node(a));
+                        stack.push(LeanFmtStep::Str(")"), alloc);
+                        stack.push(LeanFmtStep::Node(a), alloc);
                     }
                     PatNode::Abs(a) => {
                         out.push_str("(|");
-                        stack.push(LeanFmtStep::Str("|)"));
-                        stack.push(LeanFmtStep::Node(a));
+                        stack.push(LeanFmtStep::Str("|)"), alloc);
+                        stack.push(LeanFmtStep::Node(a), alloc);
                     }
                     PatNode::Fma(a, b, c) => {
                         out.push('(');
-                        stack.push(LeanFmtStep::Str(")"));
-                        stack.push(LeanFmtStep::Node(c));
-                        stack.push(LeanFmtStep::Str(" + "));
-                        stack.push(LeanFmtStep::Node(b));
-                        stack.push(LeanFmtStep::Str(" * "));
-                        stack.push(LeanFmtStep::Node(a));
+                        stack.push(LeanFmtStep::Str(")"), alloc);
+                        stack.push(LeanFmtStep::Node(c), alloc);
+                        stack.push(LeanFmtStep::Str(" + "), alloc);
+                        stack.push(LeanFmtStep::Node(b), alloc);
+                        stack.push(LeanFmtStep::Str(" * "), alloc);
+                        stack.push(LeanFmtStep::Node(a), alloc);
                     }
                 }
             }

@@ -393,7 +393,7 @@ impl CongruenceTable {
         let proof = self.proofs.get_mut(index(stamp)).ok_or(CongruenceError::Malformed { at: index(stamp) })?;
         if !proof.seen {
             proof.seen = true;
-            self.explain_pending.push(stamp);
+            self.explain_pending.push(stamp, alloc);
         }
         Ok(())
     }
@@ -447,7 +447,7 @@ impl CongruenceTable {
         self.note_previous_root(right, stamp, alloc)?;
         match reason {
             EqualityReason::Assumed => {}
-            EqualityReason::Proven(label) => labels.push(label),
+            EqualityReason::Proven(label) => labels.push(label, alloc),
             EqualityReason::Congruent => {
                 let a = self.nodes.get(index(left.0)).ok_or(CongruenceError::InvalidId(left))?.children.range();
                 let b = self.nodes.get(index(right.0)).ok_or(CongruenceError::InvalidId(right))?.children.range();
@@ -565,15 +565,15 @@ impl CongruenceTable {
             let bound = *words.get(at).ok_or(CongruenceError::Malformed { at })?;
             at += 1;
             let clause = self.read_form(env_words, &mut at, WordKind::Predicate, parser, alloc)?;
-            let (clause, _) = self.intern(CLAUSE, &[bound], [clause.root.id].into_iter())?;
-            let (next, _) = self.intern(ENV, &[], env.into_iter().chain([clause]))?;
+            let (clause, _) = self.intern(CLAUSE, &[bound], [clause.root.id].into_iter(), alloc)?;
+            let (next, _) = self.intern(ENV, &[], env.into_iter().chain([clause]), alloc)?;
             env = Some(next);
         }
         let form = self.read_form(words, &mut at, WordKind::Predicate, parser, alloc)?;
         if at != words.len() {
             return Err(CongruenceError::Malformed { at });
         }
-        let (id, hit) = self.intern(GOAL, header, env.into_iter().chain([form.root.id]))?;
+        let (id, hit) = self.intern(GOAL, header, env.into_iter().chain([form.root.id]), alloc)?;
         Ok(Form { root: Parsed { id, ..form.root }, hit, ..form })
     }
 
@@ -627,7 +627,7 @@ impl CongruenceTable {
                 let mut written = 0;
                 for offset in (0..len).step_by(FANOUT) {
                     let chunk = row.get(offset..len.min(offset + FANOUT)).ok_or(malformed)?;
-                    let (group, _) = self.intern(OPERANDS, &[], chunk.iter().map(|child| child.id))?;
+                    let (group, _) = self.intern(OPERANDS, &[], chunk.iter().map(|child| child.id), alloc)?;
                     row.get_mut(written).ok_or(malformed)?.id = group;
                     written += 1;
                 }
@@ -636,7 +636,7 @@ impl CongruenceTable {
             let children = row.get(..len).ok_or(malformed)?.iter().map(|child| child.id);
             let payload = words.get(pos + 1..*at).ok_or(malformed)?;
             let Ok(tag) = u16::try_from(spec.tag) else { return Err(malformed) };
-            let (id, hit) = self.intern(tag, payload, children)?;
+            let (id, hit) = self.intern(tag, payload, children, alloc)?;
             let root = Parsed {
                 id,
                 kind: spec.kind,
@@ -648,7 +648,7 @@ impl CongruenceTable {
                 return Ok(Form { root, hit, projection });
             }
             parser.truncate(start);
-            parser.push(root);
+            parser.push(root, alloc);
             last_hit = hit;
         }
         let [root] = parser.as_slice() else { return Err(CongruenceError::Malformed { at: *at }) };
@@ -732,27 +732,28 @@ impl CongruenceTable {
             tag,
             indexed: false,
             queued: false,
-        });
-        self.parent.push(at);
-        self.parent_proof.push(NO_LINK);
-        self.size.push(1);
-        self.uses.push(UseList::EMPTY);
-        self.payload.extend_from_slice(payload);
+        },
+        alloc);
+        self.parent.push(at, alloc);
+        self.parent_proof.push(NO_LINK, alloc);
+        self.size.push(1, alloc);
+        self.uses.push(UseList::EMPTY, alloc);
+        self.payload.extend_from_slice(payload, alloc);
         for (child, link) in children.zip(links.start..links.end) {
             let class = index(self.class_id(child).0);
             let Some(list) = self.uses.get_mut(class) else {
                 self.undo_insert();
                 return Err(CongruenceError::InvalidId(child));
             };
-            self.children.push(child);
-            self.edges.push(UseEdge { parent: id, next: list.first });
+            self.children.push(child, alloc);
+            self.edges.push(UseEdge { parent: id, next: list.first }, alloc);
             list.first = link;
             if list.last == NO_LINK {
                 list.last = link;
             }
         }
         self.insert_signature(id, hash, alloc);
-        self.trail.push(Undo::Insert);
+        self.trail.push(Undo::Insert, alloc);
         Ok((id, false))
     }
 
@@ -784,7 +785,7 @@ impl CongruenceTable {
 
     fn insert_signature(&mut self, id: CanonTyId, hash: u64, alloc: Alloc<'_>) {
         let Some(node) = self.nodes.get_mut(index(id.0)) else { return };
-        node.hash_next = self.hashcons.insert(hash, id).map_or(NO_LINK, |next| next.0);
+        node.hash_next = self.hashcons.insert(hash, id, alloc).map_or(NO_LINK, |next| next.0);
         node.hash = hash;
         node.indexed = true;
     }
@@ -855,7 +856,7 @@ impl CongruenceTable {
             }
         }
         let start = self.trail.len();
-        self.pending.push(equality);
+        self.pending.push(equality, alloc);
         if let Err(error) = self.propagate(plant, alloc) {
             self.pending.clear();
             self.dirty.clear();
@@ -882,9 +883,9 @@ impl CongruenceTable {
             if plant == CongruencePlant::None {
                 self.remove_dirty(loser, alloc)?;
             }
-            self.union(winner, loser, next)?;
+            self.union(winner, loser, next, alloc)?;
             while let Some(parent) = self.dirty.pop() {
-                self.rehash(parent)?;
+                self.rehash(parent, alloc)?;
             }
         }
         Ok(())
@@ -900,9 +901,9 @@ impl CongruenceTable {
             if !node.queued {
                 node.queued = true;
                 let old = node.indexed.then_some(node.hash);
-                self.trail.push(Undo::Signature { node: parent, old });
+                self.trail.push(Undo::Signature { node: parent, old }, alloc);
                 self.remove_signature(parent);
-                self.dirty.push(parent);
+                self.dirty.push(parent, alloc);
             }
         }
         Ok(())
@@ -936,10 +937,10 @@ impl CongruenceTable {
                 merged.last = losing_uses.last;
             }
         }
-        self.trail.push(Undo::Union { winner, loser, uses: *uses, size: *size });
+        self.trail.push(Undo::Union { winner, loser, uses: *uses, size: *size }, alloc);
         *parent = winner.0;
         *stamp = proof;
-        self.proofs.push(ParentProof { equality, seen: false });
+        self.proofs.push(ParentProof { equality, seen: false }, alloc);
         *size = combined;
         *uses = merged;
         Ok(())
@@ -954,7 +955,7 @@ impl CongruenceTable {
         let hash = self.signature(node.tag, payload, kids.clone());
         match self.lookup(hash, node.tag, payload, kids) {
             Some(other) if !self.equiv(id, other) => {
-                self.pending.push(Equality { left: id, right: other, reason: EqualityReason::Congruent });
+                self.pending.push(Equality { left: id, right: other, reason: EqualityReason::Congruent }, alloc);
             }
             Some(_) => {}
             None => self.insert_signature(id, hash, alloc),

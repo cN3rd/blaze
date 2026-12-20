@@ -214,8 +214,8 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
     let table_end = shoff.checked_add(table_len).filter(|&end| end <= bytes.len())
         .ok_or(ReadError::Truncated { at: at32(shoff) })?;
 
-    let mut headers = LinearGuard::new(Vec::<Shdr>::try_with_capacity(shnum).map_err(ReadError::Alloc)?, move |v| v.drop_with(alloc));
-    push(&mut headers, first)?;
+    let mut headers = LinearGuard::new(Vec::<Shdr>::try_with_capacity(shnum, alloc).map_err(ReadError::Alloc)?, move |v| v.drop_with(alloc));
+    push(&mut headers, first, alloc)?;
     for n in 1..shnum {
         let at = shoff + n * SHDR_LEN;
         let h = shdr_at(bytes, at)?;
@@ -226,16 +226,16 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
         } else {
             h
         };
-        push(&mut headers, header)?;
+        push(&mut headers, header, alloc)?;
     }
     let names_header = *headers.get(shstrndx).ok_or(ReadError::Malformed { what: "e_shstrndx names no section", at: 62 })?;
     if names_header.kind != SHT_STRTAB {
         return Err(ReadError::Malformed { what: "e_shstrndx's section is not SHT_STRTAB", at: at32(names_header.at) });
     }
-    let names = LinearGuard::new(Names::new(contents(bytes, &names_header)?, 0).map_err(ReadError::Alloc)?, |v| v.drop_with(alloc));
+    let names = LinearGuard::new(Names::new(contents(bytes, &names_header)?, 0, alloc).map_err(ReadError::Alloc)?, |v| v.drop_with(alloc));
 
     let mut object = LinearGuard::new(Object {
-        sections: Vec::try_with_capacity(shnum).map_err(ReadError::Alloc)?,
+        sections: Vec::try_with_capacity(shnum, alloc).map_err(ReadError::Alloc)?,
         symbols: Vec::new(),
         relocs: Vec::new(),
         unwind: Vec::new(),
@@ -244,10 +244,10 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
     let Object { sections, symbols, relocs, groups, .. } = &mut *object;
     let mut symtab: Option<usize> = None;
     let mut ranges = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
-    push(&mut ranges, (0, 64, 0))?;
+    push(&mut ranges, (0, 64, 0), alloc)?;
     let table_end = u64::try_from(table_end)
         .map_err(|cause| ReadError::Integer { what: "section table end", at: 40, cause })?;
-    push(&mut ranges, (table_start, table_end, 40))?;
+    push(&mut ranges, (table_start, table_end, 40), alloc)?;
     for (n, h) in headers.iter().enumerate() {
         let name = names.at(index(u64::from(h.name), h.at)?, h.at)?;
         let kind = kind_of(name, h)?;
@@ -282,7 +282,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
         if !section_bytes.is_empty() {
             // contents checked this sum. Overlapping tables can otherwise expand
             // one set of RELA or GROUP bytes once per section header.
-            push(&mut ranges, (h.offset, h.offset + h.size, h.at))?;
+            push(&mut ranges, (h.offset, h.offset + h.size, h.at), alloc)?;
         }
         if h.kind == SHT_SYMTAB {
             if symtab.is_some() {
@@ -290,7 +290,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
             }
             symtab = Some(n);
         }
-        push(sections, Section { segment: &[], name, kind, align_log2, bytes: section_bytes, size: h.size, relocs: 0..0 })?;
+        push(sections, Section { segment: &[], name, kind, align_log2, bytes: section_bytes, size: h.size, relocs: 0..0 }, alloc)?;
     }
 
     ranges.sort_unstable();
@@ -308,7 +308,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
         if strings_header.kind != SHT_STRTAB {
             return Err(ReadError::Malformed { what: "SHT_SYMTAB's sh_link is not SHT_STRTAB", at: at32(h.at + 40) });
         }
-        let strings = LinearGuard::new(Names::new(contents(bytes, &strings_header)?, 0).map_err(ReadError::Alloc)?, |v| v.drop_with(alloc));
+        let strings = LinearGuard::new(Names::new(contents(bytes, &strings_header)?, 0, alloc).map_err(ReadError::Alloc)?, |v| v.drop_with(alloc));
         let entries = contents(bytes, &h)?;
         if entries.is_empty() || entries.len() % SYM_LEN != 0 {
             return Err(ReadError::Malformed { what: "SHT_SYMTAB must contain a null symbol and whole entries", at: at32(h.at + 32) });
@@ -332,8 +332,8 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
         let base = index(h.offset, h.at + 24)?;
         for n in 0..entries.len() / SYM_LEN {
             let (symbol, section) = read_symbol(bytes, base + n * SYM_LEN, n, &strings, extended, sections)?;
-            push(symbols, symbol)?;
-            push(&mut section_of, section)?;
+            push(symbols, symbol, alloc)?;
+            push(&mut section_of, section, alloc)?;
         }
     }
 
@@ -341,7 +341,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
         match h.kind {
             SHT_GROUP => {
                 let group = read_group(bytes, h, symtab, symbols, &section_of, sections, alloc)?;
-                groups.try_push(group).map_err(|refused| {
+                groups.try_push(group, alloc).map_err(|refused| {
                     refused.value.drop_with(alloc);
                     ReadError::Alloc(refused.why)
                 })?;
@@ -550,7 +550,7 @@ fn read_group<'a>(
         if number == 0 || index(u64::from(number), h.at + 24)? >= sections.len() {
             return Err(ReadError::Malformed { what: "an SHT_GROUP member names no section", at: at32(h.at + 24) });
         }
-        push(&mut members, number)?;
+        push(&mut members, number, alloc)?;
     }
     Ok(Group { signature, sections: LinearGuard::dismiss(members) })
 }
@@ -663,7 +663,7 @@ fn read_relas(platform: Platform, bytes: &[u8], h: &Shdr, symtab: Option<usize>,
             }
             None => (RelocTo::Symbol(symbol), addend),
         };
-        push(relocs, Reloc { section: h.info, offset, kind, to, addend })?;
+        push(relocs, Reloc { section: h.info, offset, kind, to, addend }, alloc)?;
     }
     Ok(())
 }

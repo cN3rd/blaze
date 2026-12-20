@@ -87,7 +87,7 @@ pub fn write_typed_with<'a, T: ToValue<Alloc<'a>> + ?Sized>(
 ) -> Result<cap::String, WriteError<Alloc<'a>>> {
     let v = value.to_value(alloc);
     let mut text = cap::String::new();
-    match write_into(&v, &mut text, options) {
+    match write_into(&v, &mut text, options, alloc) {
         Ok(()) => Ok(text),
         Err(error) => {
             text.drop_with(alloc);

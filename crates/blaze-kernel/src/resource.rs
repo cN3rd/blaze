@@ -156,6 +156,7 @@ impl ResourceSolver {
         self.trace
             .try_push(
                 ResourceOp::Alloc { res, mode, qty, scope, disjoint_group, byte_lo, byte_hi },
+                alloc,
             )
             .map_err(|refused| refused.why)?;
         self.resources.push(TrackedResource {
@@ -206,7 +207,7 @@ impl ResourceSolver {
         }
         let shared = r.active_shared.checked_add(1).ok_or(ResourceError::CapacityExceeded)?;
         self.trace
-            .try_push(ResourceOp::BorrowShared { src, loan, scope })
+            .try_push(ResourceOp::BorrowShared { src, loan, scope }, alloc)
             .map_err(|refused| refused.why)?;
         self.loans
             .push(TrackedLoan { loan, src_idx: idx, scope, is_mut: false, active: true })?;
@@ -247,7 +248,7 @@ impl ResourceSolver {
             return Err(ResourceError::DuplicateLoan(loan));
         }
         self.trace
-            .try_push(ResourceOp::BorrowMut { src, loan, scope })
+            .try_push(ResourceOp::BorrowMut { src, loan, scope }, alloc)
             .map_err(|refused| refused.why)?;
         self.loans
             .push(TrackedLoan { loan, src_idx: idx, scope, is_mut: true, active: true })?;
@@ -271,7 +272,7 @@ impl ResourceSolver {
             slot.active_shared.checked_sub(1).ok_or(ResourceError::UnknownLoan(loan))?
         };
         self.trace
-            .try_push(ResourceOp::ReleaseLoan { loan })
+            .try_push(ResourceOp::ReleaseLoan { loan }, alloc)
             .map_err(|refused| refused.why)?;
         entry.active = false;
         if entry.is_mut {
@@ -327,7 +328,8 @@ impl ResourceSolver {
         self.trace
             .try_push(ResourceOp::SplitFrame {
                 whole, left, right, left_group, right_group, split_at,
-            })
+            },
+            alloc)
             .map_err(|refused| refused.why)?;
         source.live = false;
         source.consumed = true;
@@ -411,7 +413,7 @@ impl ResourceSolver {
             .split_last_mut().ok_or(invalid)?;
         let first = before.get_mut(l_idx.min(r_idx)).ok_or(invalid)?;
         self.trace
-            .try_push(ResourceOp::JoinFrame { left, right, whole, whole_group })
+            .try_push(ResourceOp::JoinFrame { left, right, whole, whole_group }, alloc)
             .map_err(|refused| refused.why)?;
         first.live = false;
         first.consumed = true;
@@ -444,7 +446,7 @@ impl ResourceSolver {
             return Err(ResourceError::AliasConflict { res });
         }
         self.trace
-            .try_push(ResourceOp::Consume { res })
+            .try_push(ResourceOp::Consume { res }, alloc)
             .map_err(|refused| refused.why)?;
         r.live = false;
         r.consumed = true;
@@ -478,7 +480,7 @@ impl ResourceSolver {
             return Err(ResourceError::CapacityExceeded);
         }
         self.trace
-            .try_push(ResourceOp::EndScope { scope })
+            .try_push(ResourceOp::EndScope { scope }, alloc)
             .map_err(|refused| refused.why)?;
         for r in self.resources.as_mut_slice() {
             if r.live && r.scope == scope {
@@ -546,7 +548,7 @@ impl ResourceSolver {
             }
         }
 
-        let ops = CompactVec::try_from_slice(self.trace.as_slice())?;
+        let ops = CompactVec::try_from_slice(self.trace.as_slice(), alloc)?;
         let digest = compute_resource_proof_digest(ops.as_slice());
         Ok(ResourceProof { ops, digest })
     }
@@ -562,7 +564,7 @@ impl ResourceSolver {
     /// Frees the trace buffer back to `alloc`.
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.trace.free();
+        self.trace.free(alloc);
     }
 }
 
@@ -570,7 +572,7 @@ impl<'a> DropWith<Alloc<'a>> for ResourceSolver {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
+        { let alloc = cx; self.free(alloc) }
     }
 }
 

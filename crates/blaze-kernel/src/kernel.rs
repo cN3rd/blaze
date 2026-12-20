@@ -294,7 +294,7 @@ impl ProofTree {
     /// Frees the step buffer back to `alloc`.
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.steps.free();
+        self.steps.free(alloc);
     }
 }
 
@@ -302,7 +302,7 @@ impl<'a> DropWith<Alloc<'a>> for ProofTree {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
+        { let alloc = cx; self.free(alloc) }
     }
 }
 
@@ -439,8 +439,8 @@ impl EqualityProof {
     /// Frees the term and step buffers back to `alloc`.
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.steps.free();
-        self.terms.free();
+        self.steps.free(alloc);
+        self.terms.free(alloc);
     }
 }
 
@@ -448,7 +448,7 @@ impl<'a> DropWith<Alloc<'a>> for EqualityProof {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
+        { let alloc = cx; self.free(alloc) }
     }
 }
 
@@ -819,7 +819,7 @@ impl ResourceProof {
     /// Frees the operation buffer back to `alloc`.
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.ops.free();
+        self.ops.free(alloc);
     }
 }
 
@@ -827,7 +827,7 @@ impl<'a> DropWith<Alloc<'a>> for ResourceProof {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
+        { let alloc = cx; self.free(alloc) }
     }
 }
 
@@ -1015,10 +1015,10 @@ impl KernelProof {
     #[blaze::consumes]
     pub fn free(self, alloc: Alloc<'_>) {
         match self {
-            Self::Derivation(t) => t.free(),
-            Self::Equality(e) => e.free(),
+            Self::Derivation(t) => t.free(alloc),
+            Self::Equality(e) => e.free(alloc),
             Self::Arithmetic(_) => {}
-            Self::Resource(r) => r.free(),
+            Self::Resource(r) => r.free(alloc),
         }
     }
 }
@@ -1027,7 +1027,7 @@ impl<'a> DropWith<Alloc<'a>> for KernelProof {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
+        { let alloc = cx; self.free(alloc) }
     }
 }
 
@@ -1403,7 +1403,7 @@ impl ProofKernel {
         }
 
         // Single linear pass to validate term DAG acyclicity and compute canonical hashes.
-        let term_hashes = CompactVec::<DefHash>::try_with_capacity(term_count)?;
+        let term_hashes = CompactVec::<DefHash>::try_with_capacity(term_count, alloc)?;
         let mut guard_hashes = blaze_own::LinearGuard::new(term_hashes, |v| v.drop_with(alloc));
         for (i, node) in terms.iter().enumerate() {
             let i_u32 = u32::try_from(i)?;
@@ -1417,7 +1417,7 @@ impl ProofKernel {
                 *dst = *guard_hashes.as_slice().get(index).ok_or(invalid)?;
             }
             let h = hash_eq_term(node.op, children);
-            if guard_hashes.try_push(h).is_err() {
+            if guard_hashes.try_push(h, alloc).is_err() {
                 return Err(KernelError::AllocFailed);
             }
         }
@@ -1426,12 +1426,12 @@ impl ProofKernel {
         let keys = blaze_hash::cap::Set::<(RuleId, DefHash, DefHash)>::new();
         let mut trusted = blaze_own::LinearGuard::new(keys, |v| v.drop_with(alloc));
         for ax in axioms {
-            let _ = trusted.try_insert((ax.rule_id, ax.lhs_hash, ax.rhs_hash))
+            let _ = trusted.try_insert((ax.rule_id, ax.lhs_hash, ax.rhs_hash), alloc)
                 .map_err(|refused| refused.why)?;
         }
 
         // Single linear pass over steps recording each step's proven `(lhs, rhs)` pair.
-        let proven = CompactVec::<(u32, u32)>::try_with_capacity(steps.len())?;
+        let proven = CompactVec::<(u32, u32)>::try_with_capacity(steps.len(), alloc)?;
         let mut guard_proven = blaze_own::LinearGuard::new(proven, |v| v.drop_with(alloc));
         let term_hash = |term: u32| {
             let invalid = KernelError::InvalidEqTerm { term };
@@ -1491,7 +1491,7 @@ impl ProofKernel {
                     (lhs, rhs)
                 }
             };
-            if guard_proven.try_push(pair).is_err() {
+            if guard_proven.try_push(pair, alloc).is_err() {
                 return Err(KernelError::AllocFailed);
             }
         }

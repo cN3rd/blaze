@@ -153,7 +153,7 @@ pub fn write_with<'a, A: Allocator>(
     alloc: Alloc<'a>,
 ) -> Result<String<Alloc<'a>>, WriteError<Alloc<'a>>> {
     let mut out = String::new_in(alloc);
-    ({ render(value, &mut out, options) })?;
+    ({ render(value, &mut out, options, alloc) })?;
     Ok(out)
 }
 
@@ -236,11 +236,11 @@ impl Output for CapOutput<'_, '_> {
     }
 
     fn push(&mut self, ch: char) {
-        { let alloc = self.alloc; self.text.push(ch) };
+        { let alloc = self.alloc; self.text.push(ch, alloc) };
     }
 
     fn push_str(&mut self, text: &str) {
-        { let alloc = self.alloc; self.text.push_str(text) };
+        { let alloc = self.alloc; self.text.push_str(text, alloc) };
     }
 
     fn push_hex(&mut self, bytes: &[u8]) {
@@ -255,7 +255,7 @@ pub fn write_into<'a, A: Allocator>(
     options: WriteOptions,
     alloc: Alloc<'a>,
 ) -> Result<(), WriteError<Alloc<'a>>> {
-    render(value, &mut CapOutput { text: out, alloc }, options)
+    render(value, &mut CapOutput { text: out, alloc }, options, alloc)
 }
 
 fn render<'a, A: Allocator>(
@@ -300,7 +300,7 @@ fn render<'a, A: Allocator>(
                                 storage: alloc,
                                 what: WriteWhat::TooDeep { most: options.most_depth },
                             };
-                            error.path.push_str("[0]");
+                            error.path.push_str("[0]", alloc);
                             return Err(error);
                         }
                         out.push_str("[[");
@@ -311,11 +311,11 @@ fn render<'a, A: Allocator>(
                             write_key(col, out);
                         }
                         out.push_str("];");
-                        stack.push(WriteFrame::Table { items, cols, row: 0, col: 0, in_row: false });
+                        stack.push(WriteFrame::Table { items, cols, row: 0, col: 0, in_row: false }, alloc);
                         depth += 1;
                     } else {
                         out.push('[');
-                        stack.push(WriteFrame::List { items, next: 0 });
+                        stack.push(WriteFrame::List { items, next: 0 }, alloc);
                         depth += 1;
                     }
                 }
@@ -324,7 +324,7 @@ fn render<'a, A: Allocator>(
                         out.push_str("{}");
                     } else {
                         out.push('{');
-                        stack.push(WriteFrame::Map { map, next: 0 });
+                        stack.push(WriteFrame::Map { map, next: 0 }, alloc);
                         depth += 1;
                     }
                 }
@@ -488,7 +488,7 @@ fn detect_table<'v, 'a, A: Allocator>(
                 if header_bytes > Limits::MOST_HEADER_BYTES {
                     return None;
                 }
-                let _ = cols.positions.insert(k, next);
+                let _ = cols.positions.insert(k, next, alloc);
                 min_bytes = min_bytes.checked_add(k.len())?;
             }
         }
@@ -528,9 +528,9 @@ fn detect_table<'v, 'a, A: Allocator>(
     if copied_keys > Limits::copied_key_budget(min_bytes) {
         return None;
     }
-    cols.cells.reserve(col_count.min(256));
+    cols.cells.reserve(col_count.min(256), alloc);
     for _ in 0..col_count {
-        cols.cells.push(("", None));
+        cols.cells.push(("", None), alloc);
     }
     for (sorted, (&name, position)) in cols.positions.iter_mut().enumerate() {
         if options.keys == KeyOrder::Sorted {

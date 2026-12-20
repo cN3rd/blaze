@@ -278,11 +278,11 @@ fn filled_table<T: Copy>(len: usize, value: T, alloc: Alloc<'_>) -> Result<cap::
 {
     let limit = table_limit::<T>(len)?;
     let mut table = cap::Vec::new();
-    let Ok(()) = table.try_reserve_exact(len.min(INITIAL_CAPACITY)) else {
+    let Ok(()) = table.try_reserve_exact(len.min(INITIAL_CAPACITY), alloc) else {
         return Err(AlgebraError::SaturationBoundHit { limit });
     };
     for _ in 0..len {
-        let Ok(()) = table.try_push(value) else {
+        let Ok(()) = table.try_push(value, alloc) else {
             return Err(AlgebraError::SaturationBoundHit { limit });
         };
     }
@@ -391,7 +391,7 @@ impl<A: Allocator + Copy> ExprGraph<A> {
             return id;
         }
         let storage = Erased::new(self.alloc);
-        { let alloc = storage.handle(); self.nodes.push(normalized); }
+        { let alloc = storage.handle(); self.nodes.push(normalized, alloc); }
         self.intern_map.insert(normalized, id);
         id
     }
@@ -675,7 +675,7 @@ impl<A: Allocator + Copy> ExprGraph<A> {
             };
             // State: 0 = visit, 1 = evaluate op (or select condition), 2 = finalize select branch.
             let mut stack = cap::Vec::<(ExprId, u8)>::new();
-            stack.push((root, 0));
+            stack.push((root, 0), alloc);
             while let Some((id, state)) = stack.pop() {
                 let idx = u32_to_usize(id.0);
                 if cache.get(idx).copied().flatten().is_some() {
@@ -706,20 +706,20 @@ impl<A: Allocator + Copy> ExprGraph<A> {
                         | Op::Sqrt(a)
                         | Op::Tanh(a)
                         | Op::Abs(a) => {
-                            stack.extend_from_slice(&[(id, 1), (a, 0)]);
+                            stack.extend_from_slice(&[(id, 1), (a, 0)], alloc);
                         }
                         Op::Add(a, b)
                         | Op::Sub(a, b)
                         | Op::Mul(a, b)
                         | Op::Div(a, b)
                         | Op::Pow(a, b) => {
-                            stack.extend_from_slice(&[(id, 1), (b, 0), (a, 0)]);
+                            stack.extend_from_slice(&[(id, 1), (b, 0), (a, 0)], alloc);
                         }
                         Op::Select(c, _, _) => {
-                            stack.extend_from_slice(&[(id, 1), (c, 0)]);
+                            stack.extend_from_slice(&[(id, 1), (c, 0)], alloc);
                         }
                         Op::Fma(a, b, c) => {
-                            stack.extend_from_slice(&[(id, 1), (c, 0), (b, 0), (a, 0)]);
+                            stack.extend_from_slice(&[(id, 1), (c, 0), (b, 0), (a, 0)], alloc);
                         }
                     }
                     continue;
@@ -732,7 +732,7 @@ impl<A: Allocator + Copy> ExprGraph<A> {
                                 *slot = Some(hit);
                             }
                         } else {
-                            stack.extend_from_slice(&[(id, 2), (branch, 0)]);
+                            stack.extend_from_slice(&[(id, 2), (branch, 0)], alloc);
                         }
                         continue;
                     }
@@ -790,7 +790,7 @@ impl<A: Allocator + Copy> ExprGraph<A> {
                 cache.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(e)
             };
             let mut stack = cap::Vec::<(ExprId, bool)>::new();
-            stack.push((root, false));
+            stack.push((root, false), alloc);
             while let Some((id, ready)) = stack.pop() {
                 let idx = u32_to_usize(id.0);
                 if cache.get(idx).copied().flatten().is_some() {
@@ -819,17 +819,17 @@ impl<A: Allocator + Copy> ExprGraph<A> {
                         | Op::Sqrt(a)
                         | Op::Tanh(a)
                         | Op::Abs(a) => {
-                            stack.extend_from_slice(&[(id, true), (a, false)]);
+                            stack.extend_from_slice(&[(id, true), (a, false)], alloc);
                         }
                         Op::Add(a, b)
                         | Op::Sub(a, b)
                         | Op::Mul(a, b)
                         | Op::Div(a, b)
                         | Op::Pow(a, b) => {
-                            stack.extend_from_slice(&[(id, true), (b, false), (a, false)]);
+                            stack.extend_from_slice(&[(id, true), (b, false), (a, false)], alloc);
                         }
                         Op::Select(a, b, c) | Op::Fma(a, b, c) => {
-                            stack.extend_from_slice(&[(id, true), (c, false), (b, false), (a, false)]);
+                            stack.extend_from_slice(&[(id, true), (c, false), (b, false), (a, false)], alloc);
                         }
                     }
                     continue;
@@ -929,12 +929,12 @@ impl<A: Allocator + Copy> ExprGraph<A> {
         let storage = Erased::new(self.alloc);
         { let alloc = storage.handle();
             let mut seen = cap::Vec::new();
-            seen.reserve_exact(n.min(INITIAL_CAPACITY));
+            seen.reserve_exact(n.min(INITIAL_CAPACITY), alloc);
             for _ in 0..n {
-                seen.push(false);
+                seen.push(false, alloc);
             }
             let mut stack = cap::Vec::<ExprId>::new();
-            stack.push(root);
+            stack.push(root, alloc);
             while let Some(cur) = stack.pop() {
                 let idx = u32_to_usize(cur.0);
                 if seen.get(idx).copied().unwrap_or(true) {
@@ -955,12 +955,12 @@ impl<A: Allocator + Copy> ExprGraph<A> {
                     | Op::Ln(a)
                     | Op::Sqrt(a)
                     | Op::Tanh(a)
-                    | Op::Abs(a) => stack.push(a),
+                    | Op::Abs(a) => stack.push(a, alloc),
                     Op::Add(a, b) | Op::Sub(a, b) | Op::Mul(a, b) | Op::Div(a, b) | Op::Pow(a, b) => {
-                        stack.extend_from_slice(&[a, b]);
+                        stack.extend_from_slice(&[a, b], alloc);
                     }
                     Op::Select(c, t, e) | Op::Fma(c, t, e) => {
-                        stack.extend_from_slice(&[c, t, e]);
+                        stack.extend_from_slice(&[c, t, e], alloc);
                     }
                 }
             }

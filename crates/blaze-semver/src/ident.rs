@@ -51,7 +51,7 @@ impl<A: Allocator> Ident<A> {
             Ok(()) => Ident { repr: Repr::Inline(inline) },
             Err(full) => {
                 let erased = Erased::new(&storage);
-                let text = { let alloc = erased.handle(); cap::String::from_str(full.value) };
+                let text = { let alloc = erased.handle(); cap::String::from_str(full.value, alloc) };
                 Ident { repr: Repr::Heap { text, storage } }
             }
         }

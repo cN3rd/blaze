@@ -95,7 +95,7 @@ pub fn columns_of(fps: &[Fingerprint], out: &mut Vec<u8, Alloc<'_>>) -> u32 {
 pub(crate) fn columns_into(fps: &[Fingerprint], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> u32 {
     build_columns(fps, move |size| {
         out.clear();
-        out.resize(size, 0);
+        out.resize(size, 0, alloc);
         out.as_mut_slice()
     })
 }
@@ -429,7 +429,7 @@ pub fn header_may_match<T: Tys>(
         return Err(SolveError::Limit(Limit::Walk));
     }
     for i in 0..goal.len {
-        work.try_push((tys.list_get(goal, i), pget(header, i)?)).map_err(|e| SolveError::Allocation(e.why))?;
+        work.try_push((tys.list_get(goal, i), pget(header, i)?), alloc).map_err(|e| SolveError::Allocation(e.why))?;
     }
     // A shared tuple DAG can have exponentially many paths. The result of
     // comparing a resolved pair is independent of the path to that pair.
@@ -439,7 +439,7 @@ pub fn header_may_match<T: Tys>(
     while let Some((g, h)) = work.pop() {
         visited += 1;
         let g = tys.shallow_resolve(g);
-        if visited > 16 && !seen.0.try_insert((g, h)).map_err(|e| SolveError::Allocation(e.why))? {
+        if visited > 16 && !seen.0.try_insert((g, h), alloc).map_err(|e| SolveError::Allocation(e.why))? {
             continue;
         }
         let hk = *p.nodes.get(crate::index(h.0)).ok_or(SolveError::Malformed(Malformed::PortableIndex {
@@ -460,15 +460,15 @@ pub fn header_may_match<T: Tys>(
                 if remaining == 0 {
                     return Err(SolveError::Limit(Limit::Walk));
                 }
-                work.try_push((a, b)).map_err(|e| SolveError::Allocation(e.why))?;
+                work.try_push((a, b), alloc).map_err(|e| SolveError::Allocation(e.why))?;
             }
             Children::Two(b, y) => {
                 let Children::Two(a, x) = children(gk) else { return Ok(false) };
                 if remaining < 2 {
                     return Err(SolveError::Limit(Limit::Walk));
                 }
-                work.try_push((a, b)).map_err(|e| SolveError::Allocation(e.why))?;
-                work.try_push((x, y)).map_err(|e| SolveError::Allocation(e.why))?;
+                work.try_push((a, b), alloc).map_err(|e| SolveError::Allocation(e.why))?;
+                work.try_push((x, y), alloc).map_err(|e| SolveError::Allocation(e.why))?;
             }
             Children::List(b) => {
                 let Children::List(a) = children(gk) else { return Ok(false) };
@@ -477,7 +477,7 @@ pub fn header_may_match<T: Tys>(
                     return Err(SolveError::Limit(Limit::Walk));
                 }
                 for i in 0..len {
-                    work.try_push((tys.list_get(a, i), pget(b, i)?)).map_err(|e| SolveError::Allocation(e.why))?;
+                    work.try_push((tys.list_get(a, i), pget(b, i)?), alloc).map_err(|e| SolveError::Allocation(e.why))?;
                 }
             }
             Children::ListThen(b, y) => {
@@ -487,9 +487,9 @@ pub fn header_may_match<T: Tys>(
                     return Err(SolveError::Limit(Limit::Walk));
                 }
                 for i in 0..len {
-                    work.try_push((tys.list_get(a, i), pget(b, i)?)).map_err(|e| SolveError::Allocation(e.why))?;
+                    work.try_push((tys.list_get(a, i), pget(b, i)?), alloc).map_err(|e| SolveError::Allocation(e.why))?;
                 }
-                work.try_push((x, y)).map_err(|e| SolveError::Allocation(e.why))?;
+                work.try_push((x, y), alloc).map_err(|e| SolveError::Allocation(e.why))?;
             }
         }
     }

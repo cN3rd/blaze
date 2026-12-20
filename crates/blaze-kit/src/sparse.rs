@@ -177,14 +177,14 @@ impl<I: Id, A: Allocator> SparseSet<I, A> {
             self.compact();
         }
         let erased = Erased::new(&self.storage.alloc);
-        ({ let alloc = erased.handle(); self.storage.dense.try_reserve(1) })?;
+        ({ let alloc = erased.handle(); self.storage.dense.try_reserve(1, alloc) })?;
         let Some(pos) = self.storage.pos.get_mut(at) else { return Ok(false) };
         let Some(word) = self.storage.bits.get_mut(at / 64) else { return Ok(false) };
         *word |= 1u64 << (at % 64);
         // One id is absent, so live < 2^31. After compaction tombs <= live
         // or tombs < 32. Either way the insertion position fits in 32 bits.
         *pos = self.storage.dense.len().truncate_to::<u32>();
-        { let alloc = erased.handle(); self.storage.dense.push(raw) };
+        { let alloc = erased.handle(); self.storage.dense.push(raw, alloc) };
         self.live += 1;
         Ok(true)
     }

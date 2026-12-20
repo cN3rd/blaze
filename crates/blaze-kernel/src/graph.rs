@@ -432,7 +432,7 @@ impl<'id> KernelGraph<'id> {
         let hash = self.compute_hash(&input)?;
         let erased = Erased::new(alloc.alloc());
         // Reserve the hash slot before touching any rows. Publication cannot allocate.
-        let entry = { let alloc = erased.handle(); self.by_hash.try_entry(hash) };
+        let entry = { let alloc = erased.handle(); self.by_hash.try_entry(hash, alloc) };
         let vacant = match entry.map_err(|refused| refused.why)? {
             Entry::Occupied(existing) => {
                 return Ok(InternResult { idx: *existing.get(), hash, inserted: false });
@@ -454,9 +454,9 @@ impl<'id> KernelGraph<'id> {
         let Ok(payload_end) = u32::try_from(end) else {
             return Err(GraphError::PayloadOverflow { bytes: end });
         };
-        ({ let alloc = erased.handle(); self.payloads.try_extend_from_slice(input.payload) })?;
+        ({ let alloc = erased.handle(); self.payloads.try_extend_from_slice(input.payload, alloc) })?;
         let row: NodeColumns = (hash, input.kind, input.qty, input.op_tag, input.aux, payload_end);
-        let pushed = { let alloc = erased.handle(); self.nodes.try_push(row) };
+        let pushed = { let alloc = erased.handle(); self.nodes.try_push(row, alloc) };
         if pushed.is_err() {
             self.payloads.truncate(prev_bytes);
             return Err(GraphError::AllocFailed);

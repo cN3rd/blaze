@@ -70,7 +70,7 @@ fn eval_interval_iter<A: Allocator + Copy>(
         memo.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(Interval::ENTIRE)
     };
     let mut stack = cap::Vec::<EvalStep>::new();
-    stack.push(EvalStep::Visit(root));
+    stack.push(EvalStep::Visit(root), alloc);
     while let Some(step) = stack.pop() {
         match step {
             EvalStep::Visit(id) => {
@@ -102,17 +102,17 @@ fn eval_interval_iter<A: Allocator + Copy>(
                     | Op::Sqrt(a)
                     | Op::Tanh(a)
                     | Op::Abs(a) => {
-                        stack.push(EvalStep::Finish(id));
-                        stack.push(EvalStep::Visit(a));
+                        stack.push(EvalStep::Finish(id), alloc);
+                        stack.push(EvalStep::Visit(a), alloc);
                     },
                     Op::Add(a, b)
                     | Op::Sub(a, b)
                     | Op::Mul(a, b)
                     | Op::Div(a, b)
                     | Op::Pow(a, b) => {
-                        stack.push(EvalStep::Finish(id));
-                        stack.push(EvalStep::Visit(b));
-                        stack.push(EvalStep::Visit(a));
+                        stack.push(EvalStep::Finish(id), alloc);
+                        stack.push(EvalStep::Visit(b), alloc);
+                        stack.push(EvalStep::Visit(a), alloc);
                     },
                     Op::Select(c, t, e) => {
                         stack.push(EvalStep::SelectDispatch {
@@ -120,14 +120,15 @@ fn eval_interval_iter<A: Allocator + Copy>(
                             cond: c,
                             then_id: t,
                             else_id: e,
-                        });
-                        stack.push(EvalStep::Visit(c));
+                        },
+                        alloc);
+                        stack.push(EvalStep::Visit(c), alloc);
                     },
                     Op::Fma(a, b, c) => {
-                        stack.push(EvalStep::Finish(id));
-                        stack.push(EvalStep::Visit(c));
-                        stack.push(EvalStep::Visit(b));
-                        stack.push(EvalStep::Visit(a));
+                        stack.push(EvalStep::Finish(id), alloc);
+                        stack.push(EvalStep::Visit(c), alloc);
+                        stack.push(EvalStep::Visit(b), alloc);
+                        stack.push(EvalStep::Visit(a), alloc);
                     },
                 }
             }
@@ -137,14 +138,14 @@ fn eval_interval_iter<A: Allocator + Copy>(
                     continue;
                 }
                 let ic = get_iv(memo, cond);
-                stack.push(EvalStep::Finish(id));
+                stack.push(EvalStep::Finish(id), alloc);
                 if ic.lo() > 0.0 {
-                    stack.push(EvalStep::Visit(then_id));
+                    stack.push(EvalStep::Visit(then_id), alloc);
                 } else if ic.hi() <= 0.0 {
-                    stack.push(EvalStep::Visit(else_id));
+                    stack.push(EvalStep::Visit(else_id), alloc);
                 } else {
-                    stack.push(EvalStep::Visit(else_id));
-                    stack.push(EvalStep::Visit(then_id));
+                    stack.push(EvalStep::Visit(else_id), alloc);
+                    stack.push(EvalStep::Visit(then_id), alloc);
                 }
             },
             EvalStep::Finish(id) => {
@@ -291,7 +292,7 @@ fn prune_iter<A: Allocator + Copy>(
         memo.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(e)
     };
     let mut stack = cap::Vec::<(ExprId, bool)>::new();
-    stack.push((root, false));
+    stack.push((root, false), alloc);
     while let Some((id, ready)) = stack.pop() {
         let idx = u32_to_usize(id.0);
         if memo.get(idx).copied().flatten().is_some() {
@@ -314,36 +315,36 @@ fn prune_iter<A: Allocator + Copy>(
                 | Op::Sqrt(a)
                 | Op::Tanh(a)
                 | Op::Abs(a) => {
-                    stack.push((id, true));
-                    stack.push((a, false));
+                    stack.push((id, true), alloc);
+                    stack.push((a, false), alloc);
                 },
                 Op::Add(a, b)
                 | Op::Sub(a, b)
                 | Op::Mul(a, b)
                 | Op::Div(a, b)
                 | Op::Pow(a, b) => {
-                    stack.push((id, true));
-                    stack.push((b, false));
-                    stack.push((a, false));
+                    stack.push((id, true), alloc);
+                    stack.push((b, false), alloc);
+                    stack.push((a, false), alloc);
                 },
                 Op::Select(c, t, e) => {
                     let ic = iv_of(c);
-                    stack.push((id, true));
+                    stack.push((id, true), alloc);
                     if ic.lo() > 0.0 {
-                        stack.push((t, false));
+                        stack.push((t, false), alloc);
                     } else if ic.hi() <= 0.0 {
-                        stack.push((e, false));
+                        stack.push((e, false), alloc);
                     } else {
-                        stack.push((e, false));
-                        stack.push((t, false));
-                        stack.push((c, false));
+                        stack.push((e, false), alloc);
+                        stack.push((t, false), alloc);
+                        stack.push((c, false), alloc);
                     }
                 },
                 Op::Fma(a, b, c) => {
-                    stack.push((id, true));
-                    stack.push((c, false));
-                    stack.push((b, false));
-                    stack.push((a, false));
+                    stack.push((id, true), alloc);
+                    stack.push((c, false), alloc);
+                    stack.push((b, false), alloc);
+                    stack.push((a, false), alloc);
                 },
             }
             continue;

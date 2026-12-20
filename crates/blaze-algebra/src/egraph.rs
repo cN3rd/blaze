@@ -171,7 +171,7 @@ impl<A: Allocator + Copy> Drop for EGraph<A> {
                 v.drop_with_alloc_elems(storage.handle());
             });
             while let Some(nodes) = classes.pop() {
-                nodes.free();
+                nodes.free(alloc);
             }
         }
     }
@@ -279,11 +279,11 @@ impl<A: Allocator + Copy> EGraph<A> {
         let storage = Erased::new(self.alloc);
         { let alloc = storage.handle();
             let mut list = Vec::new();
-            list.push(canon);
-            self.classes.reserve(1);
-            self.parent.push(cid.0);
-            self.classes.push(list);
-            self.const_val.push(canon.as_const());
+            list.push(canon, alloc);
+            self.classes.reserve(1, alloc);
+            self.parent.push(cid.0, alloc);
+            self.classes.push(list, alloc);
+            self.const_val.push(canon.as_const(), alloc);
         }
         self.hashcons.insert(canon, cid);
         self.total_enodes += 1;
@@ -319,7 +319,7 @@ impl<A: Allocator + Copy> EGraph<A> {
         let storage = Erased::new(self.alloc);
         { let alloc = storage.handle();
             let Some(grow) = self.classes.get_mut_at(grow_idx) else { return false };
-            grow.reserve(add_len);
+            grow.reserve(add_len, alloc);
             let Some(parent) = self.parent.get_mut(merge_idx) else { return false };
             *parent = keep.0;
             let merge_const = self.const_val.get(merge_idx).copied().flatten();
@@ -336,7 +336,7 @@ impl<A: Allocator + Copy> EGraph<A> {
             if dst.len() < src.len() {
                 swap_linear(dst, &mut src);
             }
-            dst.extend_from_slice(src.as_slice());
+            dst.extend_from_slice(src.as_slice(), alloc);
             src.clear();
             let Some(slot) = self.classes.get_mut_at(merge_idx) else {
                 return false;
@@ -379,11 +379,11 @@ impl<A: Allocator + Copy> EGraph<A> {
                     if let Some(&prev) = self.hashcons.get(&c) {
                         let prev_root = self.find(prev);
                         if prev_root != root {
-                            merges.push((prev_root, root));
+                            merges.push((prev_root, root), alloc);
                         }
                     } else {
                         self.hashcons.insert(c, root);
-                        dedup.push(c);
+                        dedup.push(c, alloc);
                     }
                 }
                 if let Some(slot) = self.classes.get_mut(cid) {
@@ -430,7 +430,7 @@ impl<A: Allocator + Copy> EGraph<A> {
         let fuse_fma = fast && matches!(cost_model, CostModel::CpuFma | CostModel::GpuTranscendental);
         let mut pending_unions = Vec::new();
         let mut queue = |from, to| {
-            { pending_unions.push((from, to)) };
+            { pending_unions.push((from, to), alloc) };
         };
         let nclasses = self.classes.len();
 
@@ -891,7 +891,7 @@ impl<A: Allocator + Copy> EGraph<A> {
             }
         }
         if any {
-            self.rebuild(budget)?;
+            self.rebuild(budget, alloc)?;
         }
         Ok(any)
     }
@@ -987,7 +987,7 @@ impl<A: Allocator + Copy> EGraph<A> {
 
         let mut frames = Vec::new();
         let mut vals = Vec::new();
-        frames.push(Frame::Enter(root));
+        frames.push(Frame::Enter(root), alloc);
 
         while let Some(frame) = frames.pop() {
             match frame {
@@ -995,7 +995,7 @@ impl<A: Allocator + Copy> EGraph<A> {
                     let r = self.find(id);
                     let idx = u32_to_usize(r.0);
                     if let Some(hit) = memo.get(idx).copied().flatten() {
-                        vals.push(hit);
+                        vals.push(hit, alloc);
                         continue;
                     }
                     // Positive node costs strictly decrease along every selected edge.
@@ -1007,14 +1007,14 @@ impl<A: Allocator + Copy> EGraph<A> {
                             if let Some(slot) = memo.get_mut(idx) {
                                 *slot = Some(eid);
                             }
-                            vals.push(eid);
+                            vals.push(eid, alloc);
                         }
                         ENode::Var(v) => {
                             let eid = g.intern(Op::Var(v));
                             if let Some(slot) = memo.get_mut(idx) {
                                 *slot = Some(eid);
                             }
-                            vals.push(eid);
+                            vals.push(eid, alloc);
                         }
                         ENode::Neg(a)
                         | ENode::Sin(a)
@@ -1025,23 +1025,23 @@ impl<A: Allocator + Copy> EGraph<A> {
                         | ENode::Sqrt(a)
                         | ENode::Tanh(a)
                         | ENode::Abs(a) => {
-                            frames.push(Frame::Build { idx, node });
-                            frames.push(Frame::Enter(a));
+                            frames.push(Frame::Build { idx, node }, alloc);
+                            frames.push(Frame::Enter(a), alloc);
                         }
                         ENode::Add(a, b)
                         | ENode::Sub(a, b)
                         | ENode::Mul(a, b)
                         | ENode::Div(a, b)
                         | ENode::Pow(a, b) => {
-                            frames.push(Frame::Build { idx, node });
-                            frames.push(Frame::Enter(b));
-                            frames.push(Frame::Enter(a));
+                            frames.push(Frame::Build { idx, node }, alloc);
+                            frames.push(Frame::Enter(b), alloc);
+                            frames.push(Frame::Enter(a), alloc);
                         }
                         ENode::Select(a, b, c) | ENode::Fma(a, b, c) => {
-                            frames.push(Frame::Build { idx, node });
-                            frames.push(Frame::Enter(c));
-                            frames.push(Frame::Enter(b));
-                            frames.push(Frame::Enter(a));
+                            frames.push(Frame::Build { idx, node }, alloc);
+                            frames.push(Frame::Enter(c), alloc);
+                            frames.push(Frame::Enter(b), alloc);
+                            frames.push(Frame::Enter(a), alloc);
                         }
                     }
                 }
@@ -1126,7 +1126,7 @@ impl<A: Allocator + Copy> EGraph<A> {
                     if let Some(slot) = memo.get_mut(idx) {
                         *slot = Some(eid);
                     }
-                    vals.push(eid);
+                    vals.push(eid, alloc);
                 }
             }
         }
@@ -1154,7 +1154,7 @@ pub fn expr_cost_with<A: Allocator + Copy>(
             memo.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(0)
         };
         let mut stack = Vec::new();
-        stack.push((root, false));
+        stack.push((root, false), alloc);
         while let Some((id, ready)) = stack.pop() {
             let idx = u32_to_usize(id.0);
             if memo.get(idx).copied().flatten().is_some() {
@@ -1173,8 +1173,8 @@ pub fn expr_cost_with<A: Allocator + Copy>(
                     | Op::Sqrt(a)
                     | Op::Tanh(a)
                     | Op::Abs(a) => {
-                        stack.push((id, true));
-                        stack.push((a, false));
+                        stack.push((id, true), alloc);
+                        stack.push((a, false), alloc);
                         continue;
                     }
                     Op::Add(a, b)
@@ -1182,16 +1182,16 @@ pub fn expr_cost_with<A: Allocator + Copy>(
                     | Op::Mul(a, b)
                     | Op::Div(a, b)
                     | Op::Pow(a, b) => {
-                        stack.push((id, true));
-                        stack.push((b, false));
-                        stack.push((a, false));
+                        stack.push((id, true), alloc);
+                        stack.push((b, false), alloc);
+                        stack.push((a, false), alloc);
                         continue;
                     }
                     Op::Select(c, t, e) | Op::Fma(c, t, e) => {
-                        stack.push((id, true));
-                        stack.push((e, false));
-                        stack.push((t, false));
-                        stack.push((c, false));
+                        stack.push((id, true), alloc);
+                        stack.push((e, false), alloc);
+                        stack.push((t, false), alloc);
+                        stack.push((c, false), alloc);
                         continue;
                     }
                 }
@@ -1258,7 +1258,7 @@ fn insert_expr<A: Allocator + Copy>(
         memo.get(u32_to_usize(e.0)).copied().flatten().unwrap_or(EClassId(0))
     };
     let mut stack = Vec::new();
-    stack.push((root, false));
+    stack.push((root, false), alloc);
     while let Some((id, ready)) = stack.pop() {
         let idx = u32_to_usize(id.0);
         if memo.get(idx).copied().flatten().is_some() {
@@ -1277,8 +1277,8 @@ fn insert_expr<A: Allocator + Copy>(
                 | Op::Sqrt(a)
                 | Op::Tanh(a)
                 | Op::Abs(a) => {
-                    stack.push((id, true));
-                    stack.push((a, false));
+                    stack.push((id, true), alloc);
+                    stack.push((a, false), alloc);
                     continue;
                 }
                 Op::Add(a, b)
@@ -1286,16 +1286,16 @@ fn insert_expr<A: Allocator + Copy>(
                 | Op::Mul(a, b)
                 | Op::Div(a, b)
                 | Op::Pow(a, b) => {
-                    stack.push((id, true));
-                    stack.push((b, false));
-                    stack.push((a, false));
+                    stack.push((id, true), alloc);
+                    stack.push((b, false), alloc);
+                    stack.push((a, false), alloc);
                     continue;
                 }
                 Op::Select(c, t, e) | Op::Fma(c, t, e) => {
-                    stack.push((id, true));
-                    stack.push((e, false));
-                    stack.push((t, false));
-                    stack.push((c, false));
+                    stack.push((id, true), alloc);
+                    stack.push((e, false), alloc);
+                    stack.push((t, false), alloc);
+                    stack.push((c, false), alloc);
                     continue;
                 }
             }
@@ -1449,8 +1449,8 @@ impl<A: Allocator + Copy> EGraph<A> {
         let mut goal_pool = Vec::new();
         let mut work = Vec::new();
         let mut scratch = Vec::new();
-        goal_pool.push((pat_idx, class_id));
-        work.push(([None; MAX_PAT_VARS], 1));
+        goal_pool.push((pat_idx, class_id), alloc);
+        work.push(([None; MAX_PAT_VARS], 1), alloc);
 
         while let Some((cur_subst, n_goals)) = work.pop() {
             if out.len() >= MAX_MATCHES_PER_CLASS {
@@ -1458,7 +1458,7 @@ impl<A: Allocator + Copy> EGraph<A> {
             }
             budget.charge(1)?;
             if n_goals == 0 {
-                out.push(cur_subst);
+                out.push(cur_subst, alloc);
                 continue;
             }
             let Some((p_idx, c_id)) = goal_pool.pop() else {
@@ -1480,7 +1480,7 @@ impl<A: Allocator + Copy> EGraph<A> {
                     };
                     match bound {
                         Some(prev) if self.find(prev) == cid => {
-                            work.push((cur_subst, rem));
+                            work.push((cur_subst, rem), alloc);
                         }
                         Some(_) => {
                             goal_pool.truncate(base);
@@ -1490,13 +1490,13 @@ impl<A: Allocator + Copy> EGraph<A> {
                             if let Some(slot) = next.get_mut(vi) {
                                 *slot = Some(cid);
                             }
-                            work.push((next, rem));
+                            work.push((next, rem), alloc);
                         }
                     }
                 }
                 PatNode::Const(bits) => {
                     if self.const_of(cid).map(canonical_f64_bits) == Some(bits) {
-                        work.push((cur_subst, rem));
+                        work.push((cur_subst, rem), alloc);
                     } else {
                         goal_pool.truncate(base);
                     }
@@ -1510,7 +1510,7 @@ impl<A: Allocator + Copy> EGraph<A> {
                     scratch.clear();
                     for j in 0..rem {
                         if let Some(&g) = goal_pool.get(base + j) {
-                            scratch.push(g);
+                            scratch.push(g, alloc);
                         }
                     }
                     goal_pool.truncate(base);
@@ -1526,26 +1526,26 @@ impl<A: Allocator + Copy> EGraph<A> {
                             | (PatNode::Tanh(pa), ENode::Tanh(ea))
                             | (PatNode::Abs(pa), ENode::Abs(ea)) = (node_pat, enode) {
                             budget.charge(rem)?;
-                            goal_pool.extend_from_slice(scratch.as_slice());
-                            goal_pool.push((pa, ea));
-                            work.push((cur_subst, rem + 1));
+                            goal_pool.extend_from_slice(scratch.as_slice(), alloc);
+                            goal_pool.push((pa, ea), alloc);
+                            work.push((cur_subst, rem + 1), alloc);
                         } else if let (PatNode::Add(pa, pb), ENode::Add(ea, eb))
                             | (PatNode::Sub(pa, pb), ENode::Sub(ea, eb))
                             | (PatNode::Mul(pa, pb), ENode::Mul(ea, eb))
                             | (PatNode::Div(pa, pb), ENode::Div(ea, eb))
                             | (PatNode::Pow(pa, pb), ENode::Pow(ea, eb)) = (node_pat, enode) {
                             budget.charge(rem)?;
-                            goal_pool.extend_from_slice(scratch.as_slice());
-                            goal_pool.push((pb, eb));
-                            goal_pool.push((pa, ea));
-                            work.push((cur_subst, rem + 2));
+                            goal_pool.extend_from_slice(scratch.as_slice(), alloc);
+                            goal_pool.push((pb, eb), alloc);
+                            goal_pool.push((pa, ea), alloc);
+                            work.push((cur_subst, rem + 2), alloc);
                         } else if let (PatNode::Fma(pa, pb, pc), ENode::Fma(ea, eb, ec)) = (node_pat, enode) {
                             budget.charge(rem)?;
-                            goal_pool.extend_from_slice(scratch.as_slice());
-                            goal_pool.push((pc, ec));
-                            goal_pool.push((pb, eb));
-                            goal_pool.push((pa, ea));
-                            work.push((cur_subst, rem + 3));
+                            goal_pool.extend_from_slice(scratch.as_slice(), alloc);
+                            goal_pool.push((pc, ec), alloc);
+                            goal_pool.push((pb, eb), alloc);
+                            goal_pool.push((pa, ea), alloc);
+                            work.push((cur_subst, rem + 3), alloc);
                         }
                     }
                 }
@@ -1565,16 +1565,16 @@ impl<A: Allocator + Copy> EGraph<A> {
     ) -> Option<EClassId> {
         results.fill(None);
         let mut stack = Vec::new();
-        stack.push((root, false));
+        stack.push((root, false), alloc);
         while let Some((idx, ready)) = stack.pop() {
             if results.get(idx).copied().flatten().is_some() {
                 continue;
             }
             let &node = pat.get(idx)?;
             if !ready {
-                stack.push((idx, true));
+                stack.push((idx, true), alloc);
                 for child in node.children().into_iter().rev().flatten() {
-                    stack.push((child, false));
+                    stack.push((child, false), alloc);
                 }
                 continue;
             }
@@ -1673,7 +1673,7 @@ impl<A: Allocator + Copy> EGraph<A> {
                         rule.rhs, rhs_root, subst, results.as_mut_slice(), max_enodes,
                         alloc,
                     ) {
-                        pending.push((me, rhs_cid));
+                        pending.push((me, rhs_cid), alloc);
                     }
                 }
             }
@@ -1685,7 +1685,7 @@ impl<A: Allocator + Copy> EGraph<A> {
             }
         }
         if any {
-            self.rebuild(budget)?;
+            self.rebuild(budget, alloc)?;
         }
         Ok(any)
     }

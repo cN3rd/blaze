@@ -279,9 +279,9 @@ impl Taken {
         self.clear();
         if let Some(a) = g.ans {
             self.ans = Some((a.certainty, a.via));
-            self.words.extend_from_slice(a.words);
+            self.words.extend_from_slice(a.words, alloc);
         }
-        self.reads.extend_from_slice(g.reads);
+        self.reads.extend_from_slice(g.reads, alloc);
         self.required_depth = g.required_depth;
         self.overflow = g.overflow;
         self.reads_digest = g.reads_digest;
@@ -360,7 +360,7 @@ impl<'a> DbspSolverState<'a> {
         let before = self.stats.delta_impls_applied;
         let cache = &mut self.cache.0;
         let invalidated = { let alloc = storage;
-            cache.index.apply_impl_delta_with_plant(delta, plant, &mut self.stats)
+            cache.index.apply_impl_delta_with_plant(delta, plant, &mut self.stats, alloc)
         }?;
         if self.stats.delta_impls_applied != before {
             if let Some(epoch) = &self.epoch {
@@ -392,7 +392,7 @@ impl<'a> DbspSolverState<'a> {
         let storage = self.cache.1;
         let revision = self.stats.delta_impls_applied;
         let epoch = self.epoch.get_or_insert_with(|| {
-            let epoch = { let alloc = storage; Arc::new(AtomicU64::new(revision)) };
+            let epoch = { let alloc = storage; Arc::new(AtomicU64::new(revision), alloc) };
             guard(epoch, storage)
         });
         let mut source = DbspSource { base: facts, cache: &mut self.cache };
@@ -437,11 +437,11 @@ impl OwnedGoal {
 
     fn copy<'a>(key: GoalKey<'_>, goal: SharedGoal<'_>, alloc: Alloc<'a>) -> Guarded<'a, Self> {
         let mut entry = guard(Self::empty(), alloc);
-        entry.0.words.extend_from_slice(key.words);
+        entry.0.words.extend_from_slice(key.words, alloc);
         if let Some(ans) = goal.ans {
-            entry.0.words.extend_from_slice(ans.words);
+            entry.0.words.extend_from_slice(ans.words, alloc);
         }
-        entry.0.reads.extend_from_slice(goal.reads);
+        entry.0.reads.extend_from_slice(goal.reads, alloc);
         entry.0.key_len = key.words.len();
         entry.0.ans = goal.ans.map(|ans| (ans.certainty, ans.via));
         entry.0.required_depth = goal.required_depth;
@@ -504,11 +504,11 @@ impl DbspGoalTable {
         }
         // Keep the temporary guarded through both allocations. The table owns
         // all committed payloads under the same storage capability.
-        let mut entry = OwnedGoal::copy(key, goal);
-        self.entries.reserve(1);
+        let mut entry = OwnedGoal::copy(key, goal, alloc);
+        self.entries.reserve(1, alloc);
         index.record_goal(key.digest, goal.reads, alloc);
         let owned = replace_linear(&mut entry.0, OwnedGoal::empty());
-        if let Some(previous) = self.entries.insert(key.digest, owned) {
+        if let Some(previous) = self.entries.insert(key.digest, owned, alloc) {
             previous.drop_with(alloc);
         }
         Ok(true)
@@ -571,7 +571,7 @@ impl<T: Tys, F: Facts> Source<T> for DbspSource<'_, '_, F> {
     fn put_shared_goal(&mut self, key: GoalKey<'_>, goal: SharedGoal<'_>) -> Result<bool, ShareRefused> {
         let storage = self.cache.1;
         let cache = &mut self.cache.0;
-        { let alloc = storage; cache.goals.record(&mut cache.index, key, goal) }
+        { let alloc = storage; cache.goals.record(&mut cache.index, key, goal, alloc) }
     }
 
     fn forget_stale_shared_goal(&mut self, digest: u128) {

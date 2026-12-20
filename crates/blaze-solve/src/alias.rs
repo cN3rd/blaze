@@ -294,7 +294,7 @@ pub(crate) fn normalize<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, t: Ty) -> R
         }
         let TyKind::Alias(Rigid::No, k, ..) = tys.kind(x) else { return Ok(None) };
         let v = tys.fresh(term_var_kind(k))?;
-        { goals.0.push((x, v)) };
+        { goals.0.push((x, v), alloc) };
         Ok(Some(v))
     })?;
     for &(alias, term) in goals.0.iter() {
@@ -868,15 +868,15 @@ const MOST_REVEALING_PAIRS: u32 = 1 << 16;
 /// `false`: not equal; the caller's probe rolls back what bound.
 fn eq_revealing<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, term: Ty, alias: Ty, value: Ty) -> Result<bool, Stop> {
     let alloc = cx.alloc;
-    let mut work = guard({ CapVec::with_capacity(16) }, alloc);
+    let mut work = guard({ CapVec::with_capacity(16, alloc) }, alloc);
     let mut assumed: Set<(Ty, Ty), FixedState, Alloc<'_>> =
         Set::new(SetOpts { hasher: FixedState, alloc: cx.alloc, capacity: Some(8) });
-    let mut unfolding = guard({ CapVec::with_capacity(8) }, alloc);
+    let mut unfolding = guard({ CapVec::with_capacity(8, alloc) }, alloc);
     let mut seen_a: Set<Ty, FixedState, Alloc<'_>> =
         Set::new(SetOpts { hasher: FixedState, alloc: cx.alloc, capacity: Some(4) });
     let mut seen_b: Set<Ty, FixedState, Alloc<'_>> =
         Set::new(SetOpts { hasher: FixedState, alloc: cx.alloc, capacity: Some(4) });
-    { work.0.push((term, value)) };
+    { work.0.push((term, value), alloc) };
     let mut pairs = 0u32;
     while let Some((mut a, mut b)) = work.0.pop() {
         unfolding.0.clear();
@@ -886,7 +886,7 @@ fn eq_revealing<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, term: Ty, alias: Ty
             // The caller already unfolded the right side once.
             let rterm = cx.resolve(term);
             let ralias = cx.resolve(alias);
-            { unfolding.0.push((rterm, ralias)) };
+            { unfolding.0.push((rterm, ralias), alloc) };
             seen_b.insert(ralias);
         }
         loop {
@@ -919,13 +919,13 @@ fn eq_revealing<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, term: Ty, alias: Ty
             if oa || ob {
                 if oa && !seen_a.contains(&a) {
                     seen_a.insert(a);
-                    { unfolding.0.push((a, b)) };
+                    { unfolding.0.push((a, b), alloc) };
                     a = reveal_one(cx, a)?;
                     continue;
                 }
                 if ob && !seen_b.contains(&b) {
                     seen_b.insert(b);
-                    { unfolding.0.push((a, b)) };
+                    { unfolding.0.push((a, b), alloc) };
                     b = reveal_one(cx, b)?;
                     continue;
                 }
@@ -966,25 +966,25 @@ fn eq_revealing<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, term: Ty, alias: Ty
                 }
                 Children::One(x) => {
                     let Children::One(y) = right else { return Ok(false) };
-                    { work.0.push((x, y)) };
+                    { work.0.push((x, y), alloc) };
                 }
                 Children::Two(x1, x2) => {
                     let Children::Two(y1, y2) = right else { return Ok(false) };
-                    { work.0.push((x1, y1)) };
-                    { work.0.push((x2, y2)) };
+                    { work.0.push((x1, y1), alloc) };
+                    { work.0.push((x2, y2), alloc) };
                 }
                 Children::List(l) => {
                     let Children::List(m) = right else { return Ok(false) };
                     for i in 0..l.len {
-                        { work.0.push((cx.arg(l, i), cx.arg(m, i))) };
+                        { work.0.push((cx.arg(l, i), cx.arg(m, i)), alloc) };
                     }
                 }
                 Children::ListThen(l, x) => {
                     let Children::ListThen(m, y) = right else { return Ok(false) };
                     for i in 0..l.len {
-                        { work.0.push((cx.arg(l, i), cx.arg(m, i))) };
+                        { work.0.push((cx.arg(l, i), cx.arg(m, i)), alloc) };
                     }
-                    { work.0.push((x, y)) };
+                    { work.0.push((x, y), alloc) };
                 }
             }
             break;

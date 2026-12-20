@@ -268,7 +268,7 @@ pub struct Cx<'c, 'a, T: Tys, F: Facts> {
 impl<'c, 'a, T: Tys, F: Facts> Cx<'c, 'a, T, F> {
     pub(crate) fn push_candidate(&self, out: &mut CapVec<Cand>, candidate: Cand) -> Result<(), SolveError> {
         { let alloc = self.alloc;
-            out.try_push(candidate).map_err(|e| SolveError::Allocation(e.why))
+            out.try_push(candidate, alloc).map_err(|e| SolveError::Allocation(e.why))
         }
     }
 
@@ -544,7 +544,7 @@ impl<'c, 'a, T: Tys, F: Facts> Cx<'c, 'a, T, F> {
     /// [`Cx::add_from`] under `bound` higher-ranked bound variables (`for<'a, ..>`).
     pub fn add_bound_from(&mut self, source: GoalSource, pred: Pred, bound: u32, reach: Reach) -> Result<(), SolveError> {
         { let alloc = self.alloc;
-            self.added.try_push(Added { source, pred, bound, via_only: false, reach }).map_err(|e| SolveError::Allocation(e.why))
+            self.added.try_push(Added { source, pred, bound, via_only: false, reach }, alloc).map_err(|e| SolveError::Allocation(e.why))
         }
     }
 
@@ -560,7 +560,7 @@ impl<'c, 'a, T: Tys, F: Facts> Cx<'c, 'a, T, F> {
     pub fn add_via(&mut self, pred: Pred) -> Result<(), SolveError> {
         let reach = Reach::Nth(crate::error::row(self.added.len())?);
         { let alloc = self.alloc;
-            self.added.try_push(Added { source: GoalSource::Misc, pred, bound: 0, via_only: true, reach }).map_err(|e| SolveError::Allocation(e.why))
+            self.added.try_push(Added { source: GoalSource::Misc, pred, bound: 0, via_only: true, reach }, alloc).map_err(|e| SolveError::Allocation(e.why))
         }
     }
 
@@ -763,12 +763,12 @@ pub fn filter_specialized_impls(
     let mut maximal = guard(CapVec::<(usize, Def)>::new(), storage);
     let mut keep = guard(CapVec::<bool>::new(), storage);
     { let alloc = storage;
-        keep.0.try_reserve(cands.len()).map_err(SolveError::Allocation)?;
-        maximal.0.try_reserve(cands.len()).map_err(SolveError::Allocation)?;
+        keep.0.try_reserve(cands.len(), alloc).map_err(SolveError::Allocation)?;
+        maximal.0.try_reserve(cands.len(), alloc).map_err(SolveError::Allocation)?;
     }
     for (i, row) in cands.iter().enumerate() {
         let Source::Impl(a) = row.cand.source else {
-            { let alloc = storage; keep.0.push(true); }
+            { let alloc = storage; keep.0.push(true, alloc); }
             continue;
         };
         let mut retain = true;
@@ -797,9 +797,9 @@ pub fn filter_specialized_impls(
             }
             j += 1;
         }
-        { let alloc = storage; keep.0.push(retain); }
+        { let alloc = storage; keep.0.push(retain, alloc); }
         if retain {
-            { let alloc = storage; maximal.0.push((i, a)); }
+            { let alloc = storage; maximal.0.push((i, a), alloc); }
         }
     }
     let mut flags = keep.0.iter();
