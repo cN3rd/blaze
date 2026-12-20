@@ -1866,11 +1866,12 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
             let reader = r.store.regions.reader(r.store.work_alloc());
             let owner_cregs = reader.clauses(owner).ok();
             let alloc = self.alloc;
+            let held_alloc = self.alloc;
             let clause_regs = |nth: usize| -> Option<Covariant<'a, Vec<Region>>> {
                 let nth32 = u32::try_from(nth).ok()?;
                 let cv = owner_cregs?.iter().find(|c| c.nth == nth32)?;
                 let mut v = Covariant::new({ Vec::with_capacity(cv.col.as_slice().len().min(MAX_INITIAL_ROWS), alloc) }, alloc);
-                { let alloc = self.alloc;
+                { let alloc = held_alloc;
                     v.extend_from_slice(cv.col.as_slice(), alloc);
                 }
                 Some(v)
@@ -2016,6 +2017,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                 let alloc = self.alloc;
                 let mut hstack = Covariant::new(Vec::new(), alloc);
                 for (s_nth, sc) in def.supertraits.iter().enumerate() {
+                    let held_alloc = self.alloc;
                     let s_regs = || -> Option<Covariant<'a, Vec<Region>>> {
                         let nth32 = u32::try_from(s_nth).ok()?;
                         let cv = tr_cregs?.iter().find(|c| c.nth == nth32)?;
@@ -2026,7 +2028,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                         let mut v = Covariant::new({ Vec::with_capacity(sl.len().min(MAX_INITIAL_ROWS), alloc) }, alloc);
                         for &reg in sl {
                             match reg {
-                                Region::Static => { let alloc = self.alloc; v.push(Region::Static, alloc) },
+                                Region::Static => { let alloc = held_alloc; v.push(Region::Static, alloc) },
                                 Region::Param(p) => {
                                     let own_n = tr_own_lts?;
                                     if p >= own_n {
@@ -2175,6 +2177,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                         h.tag(1);
                         h.u32(sat_u32(ap.clauses.len()));
                         for (a_nth, ac) in ap.clauses.iter().enumerate() {
+                            let held_alloc = self.alloc;
                             let a_regs = || -> Option<Covariant<'a, Vec<Region>>> {
                                 if !same_lts {
                                     return None;
@@ -2190,7 +2193,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                 let mut v = Covariant::new({ Vec::with_capacity(sl.len().min(MAX_INITIAL_ROWS), alloc) }, alloc);
                                 for &reg in sl {
                                     match reg {
-                                        Region::Static => { let alloc = self.alloc; v.push(Region::Static, alloc) },
+                                        Region::Static => { let alloc = held_alloc; v.push(Region::Static, alloc) },
                                         Region::Param(p) => {
                                             let own_n = tr_own_lts?;
                                             if p >= own_n {
