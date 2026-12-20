@@ -1996,6 +1996,7 @@ mod net {
                     false
                 }
                 Err(error) => {
+                    drop(tries);
                     self.keep_first(error);
                     false
                 }

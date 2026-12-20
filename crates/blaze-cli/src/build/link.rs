@@ -629,14 +629,14 @@ impl BulkSliceWriter for SimSliceWriter<'_> {
 
 impl SliceOutputSink for SimSliceOutputSink<'_> {
     type Error = OutputIoWorkerError;
-    type Writer<'w> = SimSliceWriter<'w> where Self: 'w;
+    type Writer<'w> = SimSliceWriter<'w>;
 
     fn write_slices<R>(
         &mut self,
         len: usize,
         emit: impl FnOnce(&Self::Writer<'_>) -> Result<R, ExportError>,
     ) -> Result<Result<R, ExportError>, Self::Error> {
-        let mut bytes = { let alloc = self.alloc; crate::guarded::Scratch::new(alloc) };
+        let mut bytes = { crate::guarded::Scratch::new(self.alloc) };
         let result = MemSliceSink::new(&mut bytes, self.alloc)
             .write_slices(len, |writer| emit(&SimSliceWriter(*writer)))
             .map_err(|_| OutputIoWorkerError::SliceRange)?;
@@ -805,7 +805,7 @@ impl BulkSliceWriter for PosixNativeSliceWriter<'_> {
 ))]
 impl SliceOutputSink for HostSliceOutputSink<'_> {
     type Error = OutputIoWorkerError;
-    type Writer<'w> = PosixNativeSliceWriter<'w> where Self: 'w;
+    type Writer<'w> = PosixNativeSliceWriter<'w>;
 
     fn write_slices<R>(
         &mut self,
@@ -1656,12 +1656,15 @@ fn syscall_path<'b>(
     buf: &'b mut [u8; 4096],
     shared: SharedAlloc<'static>,
 ) -> Result<blaze_sys::Path<'b>, OutputIoWorkerError> {
-    let cstr = (|| {
-        let bytes = path.as_bytes();
-        buf.get_mut(..bytes.len())?.copy_from_slice(bytes);
-        *buf.get_mut(bytes.len())? = 0;
-        core::ffi::CStr::from_bytes_with_nul(buf.get(..=bytes.len())?).ok()
-    })().ok_or_else(|| OutputIoWorkerError::BadOutputPath {
+    let bytes = path.as_bytes();
+    // The path and its NUL in one window of `buf`, which the returned path borrows for `'b`.
+    let filled = buf.get_mut(..=bytes.len()).map(|window| {
+        let (head, nul) = window.split_at_mut(bytes.len());
+        head.copy_from_slice(bytes);
+        nul.fill(0);
+        &*window
+    });
+    let cstr = filled.and_then(|with_nul| core::ffi::CStr::from_bytes_with_nul(with_nul).ok()).ok_or_else(|| OutputIoWorkerError::BadOutputPath {
         path: String::from_str_in(path, shared),
         why: OutputPathIssue::ContainsNulOrTooLong,
     })?;

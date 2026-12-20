@@ -44,7 +44,7 @@ use super::source::NamesSource;
 pub(super) const FORBIDDEN_MACRO: &str = "MacrosForbiddenInBlazeEdition";
 
 /// The macro names of one module, from the source `S`.
-pub struct ScopedBy<'d, 'n: 'd, S> {
+pub struct ScopedBy<'d, 'n, S> {
     /// The source; every definition built from it lives for `'n` (the command's).
     pub names: S,
     /// The module the body is in. The `macro_rules!` the body itself writes are in textual
