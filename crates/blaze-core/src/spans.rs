@@ -552,7 +552,7 @@ pub fn written_from(
 {
     let resolved = resolve(span, file, at, cache, "writing")?;
     // alloc: a model's driver keeps the bytes as its file's change; never a build's path.
-    resolved.with(|bytes| { cap::Vec::try_from_slice(bytes) })
+    resolved.with(|bytes| { cap::Vec::try_from_slice(bytes, alloc) })
         .map_err(|why| refusal(span, file, at, "writing", format_args!("copying span: {why:?}")))
 }
 

@@ -31,18 +31,18 @@ pub(crate) fn format_counterexample<'a>(
     let mut out = guard(String::new(), alloc);
     for (name, width, value) in counterexample.bv_values.as_slice() {
         if !out.is_empty() {
-            out.get_mut().push_str(", ");
+            out.get_mut().push_str(", ", alloc);
         }
-        format_into(out.get_mut(), format_args!("{}:u{}={}", name.as_str(), width, value));
+        format_into(out.get_mut(), format_args!("{}:u{}={}", name.as_str(), width, value), alloc);
     }
     for (name, value) in counterexample.bool_values.as_slice() {
         if !out.is_empty() {
-            out.get_mut().push_str(", ");
+            out.get_mut().push_str(", ", alloc);
         }
-        format_into(out.get_mut(), format_args!("{}:bool={}", name.as_str(), value));
+        format_into(out.get_mut(), format_args!("{}:bool={}", name.as_str(), value), alloc);
     }
     if out.is_empty() {
-        out.get_mut().push_str("<empty counterexample>");
+        out.get_mut().push_str("<empty counterexample>", alloc);
     }
     out
 }
@@ -76,7 +76,7 @@ impl<'a> ProofKind<'a> for crate::backend_and_runtime_proofs::BackendRuntimeKind
     ) -> Self::Report {
         let (verified, pcc_wire) = evidence.unzip();
         crate::backend_and_runtime_proofs::BackendRuntimeReport {
-            name: Guarded::from_str(name),
+            name: Guarded::from_str(name, alloc),
             kind: self,
             passed,
             summary,
@@ -101,7 +101,7 @@ impl<'a> ProofKind<'a> for crate::flow_soundness_proofs::FlowSoundnessKind {
     ) -> Self::Report {
         let (verified, pcc_wire) = evidence.unzip();
         crate::flow_soundness_proofs::FlowSoundnessReport {
-            name: Guarded::from_str(name),
+            name: Guarded::from_str(name, alloc),
             kind: self,
             passed,
             summary,
@@ -126,7 +126,7 @@ impl<'a> ProofKind<'a> for crate::lang_safety::LangPropertyKind {
     ) -> Self::Report {
         let (verified, pcc_wire) = evidence.unzip();
         crate::lang_safety::LangPropertyReport {
-            name: Guarded::from_str(name),
+            name: Guarded::from_str(name, alloc),
             kind: self,
             passed,
             summary,
@@ -151,7 +151,7 @@ impl<'a> ProofKind<'a> for crate::memory_and_array_proofs::MemoryArrayKind {
     ) -> Self::Report {
         let (verified, pcc_wire) = evidence.unzip();
         crate::memory_and_array_proofs::MemoryArrayReport {
-            name: Guarded::from_str(name),
+            name: Guarded::from_str(name, alloc),
             kind: self,
             passed,
             summary,
@@ -169,7 +169,7 @@ pub(crate) fn failed_report<'a, K: ProofKind<'a>>(
     counterexample: Option<Guarded<'a, String>>,
     alloc: Alloc<'a>,
 ) -> K::Report {
-    kind.report(name, false, summary, None, counterexample)
+    kind.report(name, false, summary, None, counterexample, alloc)
 }
 
 pub(crate) fn prove_invariant<'a, K: ProofKind<'a>>(
@@ -185,7 +185,7 @@ pub(crate) fn prove_invariant<'a, K: ProofKind<'a>>(
         CoindVerdict::Proved { init_cert, step_cert, envelope, verified, .. } => {
             let wire = serialize_envelope(&envelope, alloc);
             let summary = success(init_cert.num_proof_steps, step_cert.num_proof_steps, verified.checked_steps());
-            return kind.report(name, true, summary, Some((verified, wire)), None);
+            return kind.report(name, true, summary, Some((verified, wire)), None, alloc);
         }
         CoindVerdict::InitViolated(ce) => ("init", ce),
         CoindVerdict::StepViolated(ce) => ("step", ce),
@@ -210,7 +210,7 @@ pub(crate) fn expect_step_violation<'a, K: ProofKind<'a>>(
         CoindVerdict::StepViolated(ce) => {
             let ce = format_counterexample(&ce, alloc);
             let summary = format_scratch(alloc, format_args!("{caught} ({})", ce.as_str()));
-            kind.report(name, true, summary, None, Some(ce))
+            kind.report(name, true, summary, None, Some(ce), alloc)
         }
         other @ (CoindVerdict::Proved { .. }
         | CoindVerdict::InitViolated(_)
@@ -302,5 +302,5 @@ pub(crate) fn seal_and_audit_bv_proof<'a, K: ProofKind<'a>>(
         ),
     );
 
-    kind.report(name, true, summary, Some((verified, wire)), None)
+    kind.report(name, true, summary, Some((verified, wire)), None, alloc)
 }

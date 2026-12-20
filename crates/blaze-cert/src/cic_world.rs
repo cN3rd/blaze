@@ -476,7 +476,7 @@ mod tests {
         prop_fn.set_theorem(true);
 
         let spec = WorldMachineSpec {
-            name: { let alloc = a; Guarded::from_str("bounded_counter") },
+            name: { let alloc = a; Guarded::from_str("bounded_counter", alloc) },
             init_holds_wf: init_fn,
             step_preserves_wf: step_fn,
             wf_implies_prop: prop_fn,

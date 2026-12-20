@@ -328,8 +328,8 @@ impl<A: Allocator> ClaimTable<A> {
             alloc: Erased::new(alloc), slots: Vec::new(), tasks: Vec::new(), mask: capacity - 1, plant,
         };
         { let alloc = table.alloc.handle();
-            table.slots.try_reserve_exact(usize::try_from(capacity).map_err(|_| refused)?).map_err(|_| refused)?;
-            table.tasks.try_reserve_exact(usize::try_from(tasks).map_err(|_| refused)?).map_err(|_| refused)?;
+            table.slots.try_reserve_exact(usize::try_from(capacity).map_err(|_| refused)?, alloc).map_err(|_| refused)?;
+            table.tasks.try_reserve_exact(usize::try_from(tasks).map_err(|_| refused)?, alloc).map_err(|_| refused)?;
             for _ in 0..capacity {
                 let slot = Slot {
                     key: [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)],
@@ -337,10 +337,10 @@ impl<A: Allocator> ClaimTable<A> {
                     waiters: AtomicU64::new(NO_WAITER),
                     orphans: AtomicU64::new(NO_WAITER),
                 };
-                table.slots.push(slot);
+                table.slots.push(slot, alloc);
             }
             for _ in 0..tasks {
-                table.tasks.push(TaskRow { waiting_on: AtomicU64::new(0), next: AtomicU64::new(0) });
+                table.tasks.push(TaskRow { waiting_on: AtomicU64::new(0), next: AtomicU64::new(0) }, alloc);
             }
         }
         Ok(table)

@@ -198,8 +198,8 @@ impl<A: Allocator> Drop for Batch<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         { let alloc = erased.handle();
-            self.bodies.clear_and_free();
-            self.waiting.clear_and_free();
+            self.bodies.clear_and_free(alloc);
+            self.waiting.clear_and_free(alloc);
         }
     }
 }
@@ -247,12 +247,12 @@ pub struct Launch<A: Allocator + Copy, P: Planted<LaunchPlant> = NoPlant> {
 impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Drop for Launch<A, P> {
     fn drop(&mut self) {
         { let alloc = self.alloc.handle();
-            self.slots.clear_and_free();
-            self.bodies.clear_and_free();
-            self.batches.clear_and_free();
-            self.threads.clear_and_free();
-            self.scratch.clear_and_free();
-            self.locations.clear_and_free();
+            self.slots.clear_and_free(alloc);
+            self.bodies.clear_and_free(alloc);
+            self.batches.clear_and_free(alloc);
+            self.threads.clear_and_free(alloc);
+            self.scratch.clear_and_free(alloc);
+            self.locations.clear_and_free(alloc);
         }
     }
 }
@@ -391,10 +391,10 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         let end = declared.checked_add(count)
             .filter(|&all| all <= self.config.slots)
             .ok_or(Error::Slots { asked: count, declared, most: self.config.slots })?;
-        ({ let alloc = self.alloc.handle(); self.slots.try_reserve(crate::index(count)) })
+        ({ let alloc = self.alloc.handle(); self.slots.try_reserve(crate::index(count), alloc) })
             .map_err(|failure| allocation(failure, "cannot reserve declared slots", u64::from(count)))?;
         for slot in declared..end {
-            { let alloc = self.alloc.handle(); self.slots.push(None); }
+            { let alloc = self.alloc.handle(); self.slots.push(None, alloc); }
             out.push(Write::Slot { slot: Slot(slot), to: Target::Stub });
         }
         Ok(Slot(declared))
@@ -454,7 +454,7 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
                     value: bind.align,
                 });
             }
-            ({ let alloc = self.alloc.handle(); self.scratch.try_push(slot.0) })
+            ({ let alloc = self.alloc.handle(); self.scratch.try_push(slot.0, alloc) })
                 .map_err(|failure| allocation(failure.why, "cannot reserve staged slot numbers", u64::from(count)))?;
             match self.area.plan(end, bind.len, bind.align) {
                 Some((_, after)) => end = after,
@@ -489,7 +489,7 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         first.checked_add(count).ok_or(Error::Config {
             what: "the body count exceeds 32 bits", value: u64::from(first) + u64::from(count),
         })?;
-        ({ let alloc = self.alloc.handle(); self.bodies.try_reserve(edit.binds.len()) })
+        ({ let alloc = self.alloc.handle(); self.bodies.try_reserve(edit.binds.len(), alloc) })
             .map_err(|failure| allocation(failure, "cannot reserve staged bodies", u64::from(count)))?;
         self.area.reserve_counts(end)?;
         // Nothing below refuses: every range was planned above from the same end.
@@ -503,7 +503,8 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
                     tier: bind.tier,
                     code: bind.code,
                     life: Life::Staged,
-                });
+                },
+                alloc);
             }
             out.push(Write::Place { bind: index, range });
         }
@@ -572,14 +573,14 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
                 let slot = self.slots.get(crate::index(body.slot.0))
                     .ok_or(Error::NoSlot { slot: body.slot, declared })?;
                 if let Some(old) = *slot {
-                    batch.bodies.try_push(old)
+                    batch.bodies.try_push(old, alloc)
                         .map_err(|failure| allocation(failure.why, "cannot reserve retired bodies", u64::from(staged.count)))?;
                 }
             }
             if batch.gate.is_some() || !batch.bodies.is_empty() {
-                batch.waiting.try_extend_from_iter(self.threads.iter().map(|it| it.thread))
+                batch.waiting.try_extend_from_iter(self.threads.iter().map(|it| it.thread), alloc)
                     .map_err(|failure| allocation(failure, "cannot reserve retirement waiters", crate::wide(self.threads.len())))?;
-                self.batches.try_reserve(1)
+                self.batches.try_reserve(1, alloc)
                     .map_err(|failure| allocation(failure, "cannot reserve retirement batch", epoch))?;
             }
         }
@@ -625,7 +626,7 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         self.epoch = epoch;
         if unlinked > 0 {
             { let alloc = self.alloc.handle();
-                self.batches.push(batch);
+                self.batches.push(batch, alloc);
             }
         }
         Ok(Committed { epoch, unlinked })
@@ -665,13 +666,13 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         { let alloc = self.alloc.handle();
             // Reserve every affected batch before registering the thread in any of them.
             for batch in self.batches.iter_mut().filter(|it| it.stamp > epoch) {
-                batch.waiting.try_reserve(1)
+                batch.waiting.try_reserve(1, alloc)
                     .map_err(|failure| allocation(failure, "cannot add retirement waiter", batch.stamp))?;
             }
-            self.threads.try_push(Known { thread, seen: epoch })
+            self.threads.try_push(Known { thread, seen: epoch }, alloc)
                 .map_err(|failure| allocation(failure.why, "cannot register thread", thread.0))?;
             for batch in self.batches.iter_mut().filter(|it| it.stamp > epoch) {
-                batch.waiting.push(thread);
+                batch.waiting.push(thread, alloc);
             }
         }
         Ok(())
@@ -727,7 +728,7 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
         // report the thread left at a safepoint.
         if complete {
             self.locations.clear();
-            ({ let alloc = self.alloc.handle(); self.locations.try_reserve(frames.len()) })
+            ({ let alloc = self.alloc.handle(); self.locations.try_reserve(frames.len(), alloc) })
                 .map_err(|failure| allocation(failure, "cannot reserve reported frame locations", crate::wide(frames.len())))?;
         }
         known.seen = known.seen.max(epoch);
@@ -742,10 +743,10 @@ impl<A: Allocator + Copy, P: Planted<LaunchPlant>> Launch<A, P> {
                 match frame.kind {
                     FrameKind::Return if !as_pc => {
                         if let Some(pc) = frame.at.checked_sub(1) {
-                            self.locations.push(pc);
+                            self.locations.push(pc, alloc);
                         }
                     }
-                    FrameKind::Pc | FrameKind::Return => self.locations.push(frame.at),
+                    FrameKind::Pc | FrameKind::Return => self.locations.push(frame.at, alloc),
                 }
             }
         }

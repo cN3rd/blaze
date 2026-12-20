@@ -64,7 +64,7 @@ impl<'a> Questions<'a> {
         let mut made = guard(CapVec::new(), alloc);
         for r in checked.reads() {
             if matches!(r.question, Question::ImplHeader(_) | Question::Adt(_)) {
-                made.get_mut().push(r.question);
+                made.get_mut().push(r.question, alloc);
             }
         }
         made.get_mut().sort_unstable();
@@ -81,7 +81,7 @@ impl<'a> Questions<'a> {
         // Ignore the iterator's size hint. Compact in batches so duplicates do
         // not count against the limit or force a sort after every push.
         for read in recorded {
-            reads.get_mut().push(read);
+            reads.get_mut().push(read, alloc);
             if reads.len() == idx(MAX_QUESTIONS * 2) {
                 Self::normalize(reads.get_mut())?;
             }

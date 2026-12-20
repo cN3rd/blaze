@@ -119,7 +119,7 @@ pub fn prove_fn<'a>(func: &CicFn<'a>, opts: ProveOpts, alloc: Alloc<'a>) -> Prov
         };
     }
     // 1. Vacuity control (before spending proof fuel).
-    if opts.check_vacuity && !({ check_vacuity(func, opts.falsify_samples, opts.seed) }) {
+    if opts.check_vacuity && !({ check_vacuity(func, opts.falsify_samples, opts.seed, alloc) }) {
         return ProveVerdict::Vacuous {
             reason: format_scratch(
                 alloc,
@@ -220,7 +220,7 @@ pub fn prove_refinement<'a>(
     // 1. Vacuity check if `before` has preconditions.
     if opts.check_vacuity
         && !before.requires.is_empty()
-        && !({ check_vacuity(before, opts.falsify_samples, opts.seed) })
+        && !({ check_vacuity(before, opts.falsify_samples, opts.seed, alloc) })
     {
         return ProveVerdict::Vacuous {
             reason: format_scratch(
@@ -314,7 +314,7 @@ pub fn prove_refinement<'a>(
         refines_body
     };
     let mut req_storage = {
-        guard(Vec::with_capacity(before.requires.len().min(1024)), alloc)
+        guard(Vec::with_capacity(before.requires.len().min(1024), alloc), alloc)
     };
     let req_props = req_storage.get_mut();
     for &req in before.requires.as_slice() {
@@ -336,7 +336,7 @@ pub fn prove_refinement<'a>(
             }
         };
         {
-            req_props.push(req_p);
+            req_props.push(req_p, alloc);
         }
     }
     // Compare interned propositions in the same environment and parameter
@@ -461,7 +461,7 @@ pub fn prove_param_refinement<'a>(
     }
 
     // 1. Vacuity check.
-    if opts.check_vacuity && !({ check_vacuity(func, opts.falsify_samples, opts.seed) }) {
+    if opts.check_vacuity && !({ check_vacuity(func, opts.falsify_samples, opts.seed, alloc) }) {
         return ProveVerdict::Vacuous {
             reason: format_scratch(
                 alloc,
@@ -769,11 +769,11 @@ pub(crate) fn finalize_verified_theorem<'a>(
 
     let fingerprint = compute_cert_fingerprint(thm_str, export_text.as_str());
     let (theorem_name, axioms) = {
-        let mut axioms = guard(Vec::with_capacity(vt.used_axioms.len().min(1024)), alloc);
+        let mut axioms = guard(Vec::with_capacity(vt.used_axioms.len().min(1024), alloc), alloc);
         for &ax in vt.used_axioms.as_slice() {
-            axioms.get_mut().push(Guarded::from_str(env.name_str(ax)));
+            axioms.get_mut().push(Guarded::from_str(env.name_str(ax), alloc), alloc);
         }
-        (Guarded::from_str(thm_str), axioms)
+        (Guarded::from_str(thm_str, alloc), axioms)
     };
 
     ProveVerdict::Proved(ProofCertificate {
@@ -806,17 +806,17 @@ fn compute_cert_fingerprint(name: &str, export_text: &str) -> u64 {
 }
 
 pub(crate) fn sanitize_ident<'a>(raw: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
-    let mut storage = guard(String::with_capacity(raw.len().max(1)), alloc);
+    let mut storage = guard(String::with_capacity(raw.len().max(1), alloc), alloc);
     let out = storage.get_mut();
     for ch in raw.chars() {
         if ch.is_ascii_alphanumeric() || ch == '_' {
-            out.push(ch);
+            out.push(ch, alloc);
         } else {
-            out.push('_');
+            out.push('_', alloc);
         }
     }
     if out.is_empty() {
-        out.push_str("thm");
+        out.push_str("thm", alloc);
     }
     storage
 }
@@ -1455,7 +1455,7 @@ fn prove_open_goal<'a>(
         let Ok((fv_id, fv)) = env.try_mk_fresh_fvar(binder_ty) else { return None };
         let body_inst = env.instantiate(body, fv).ok()?;
         let mark = hyps.len();
-        hyps.push(LocalHyp { fvar_id: Some(fv_id), expr: fv, ty: binder_ty });
+        hyps.push(LocalHyp { fvar_id: Some(fv_id), expr: fv, ty: binder_ty }, alloc);
         let res = prove_open_goal(env, prelude, hyps, body_inst, budget, depth + 1, bool_splits, alloc);
         hyps.truncate(mark);
         if let Some(sub_pf) = res {
@@ -1851,7 +1851,7 @@ fn try_unpack_word_var<'a>(
     let sub_goal = env.instantiate(abs_goal, w_n).ok()?;
 
     let mut base_hyps = collect_split_base_hyps(hyps.as_slice(), tail_hyps, hyp_idx, alloc);
-    base_hyps.get_mut().push(LocalHyp { fvar_id: Some(n_id), expr: n_fv, ty: nat_ty });
+    base_hyps.get_mut().push(LocalHyp { fvar_id: Some(n_id), expr: n_fv, ty: nat_ty }, alloc);
 
     let sub_pf =
         prove_open_goal(env, prelude, base_hyps.get_mut(), sub_goal, budget, depth + 1, bool_splits, alloc)?;
@@ -1961,7 +1961,7 @@ fn peel_nat_proof<'a>(
         let Ok((m_id, m_fv)) = env.try_mk_fresh_fvar(nat_ty) else { return None };
         let inst = env.instantiate(body_abs, m_fv).ok()?;
         let mark = base_hyps.len();
-        base_hyps.push(LocalHyp { fvar_id: None, expr: m_fv, ty: nat_ty });
+        base_hyps.push(LocalHyp { fvar_id: None, expr: m_fv, ty: nat_ty }, alloc);
         let pf_m = prove_open_goal(env, prelude, base_hyps, inst, budget, depth + 1, bool_splits, alloc);
         base_hyps.truncate(mark);
         if let Some(pm) = pf_m {
@@ -2045,8 +2045,8 @@ fn try_nat_structural_induction<'a>(
     let g_succ = env.instantiate(body_abs, succ_k).ok()?;
 
     let mark = base_hyps.len();
-    base_hyps.push(LocalHyp { fvar_id: None, expr: k_fv, ty: nat_ty });
-    base_hyps.push(LocalHyp { fvar_id: None, expr: ih_fv, ty: ih_ty });
+    base_hyps.push(LocalHyp { fvar_id: None, expr: k_fv, ty: nat_ty }, alloc);
+    base_hyps.push(LocalHyp { fvar_id: None, expr: ih_fv, ty: ih_ty }, alloc);
     let pf_succ = prove_open_goal(env, prelude, base_hyps, g_succ, budget, depth + 1, bool_splits, alloc);
     base_hyps.truncate(mark);
     let pf_succ = pf_succ?;
@@ -2218,7 +2218,7 @@ fn collect_tail_hyps<'a>(
             }
         }
         if depends {
-            out.get_mut().push((i, h.expr));
+            out.get_mut().push((i, h.expr), alloc);
         }
     }
     Some(out)
@@ -2233,7 +2233,7 @@ fn collect_split_base_hyps<'a>(
     let mut out = guard(Vec::new(), alloc);
     for (i, &hyp) in hyps.iter().enumerate() {
         if i != split_idx && !tail_hyps.iter().any(|&(ti, _)| ti == i) {
-            out.get_mut().push(hyp);
+            out.get_mut().push(hyp, alloc);
         }
     }
     out

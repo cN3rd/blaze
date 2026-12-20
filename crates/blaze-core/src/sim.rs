@@ -888,7 +888,7 @@ fn file_mut<'a>(
 
 impl Drop for Sim {
     fn drop(&mut self) {
-        { let alloc = SIM_ALLOC.handle(); self.recording.clear_and_free() }
+        { let alloc = SIM_ALLOC.handle(); self.recording.clear_and_free(alloc) }
     }
 }
 
@@ -1501,8 +1501,8 @@ impl Sim {
     /// A failed allocation leaves the current filter in place.
     pub fn record(&mut self, dirs: &[FileName]) -> Result<(), AllocFailure> {
         { let alloc = SIM_ALLOC.handle();
-            let next = cap::Vec::try_from_slice(dirs)?;
-            replace_linear(&mut self.recording, next).free();
+            let next = cap::Vec::try_from_slice(dirs, alloc)?;
+            replace_linear(&mut self.recording, next).free(alloc);
         }
         Ok(())
     }

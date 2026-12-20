@@ -380,6 +380,7 @@ pub fn prove_memory_and_borrow_safety<'a>(alloc: Alloc<'a>) -> LangPropertyRepor
         ),
         |phase, ce| format_scratch(alloc, format_args!("{phase} violated borrow invariant: {}", ce)),
         |phase, conflicts| format_scratch(alloc, format_args!("coind budget exceeded in `{phase}` after {conflicts} conflicts")),
+        alloc,
     )
 }
 
@@ -573,6 +574,7 @@ pub fn prove_linear_resource_safety<'a>(alloc: Alloc<'a>) -> LangPropertyReport<
         ),
         |phase, ce| format_scratch(alloc, format_args!("{phase} violated linear invariant: {}", ce)),
         |phase, conflicts| format_scratch(alloc, format_args!("coind budget exceeded in `{phase}` after {conflicts} conflicts")),
+        alloc,
     )
 }
 
@@ -692,7 +694,7 @@ pub fn prove_effect_and_capability_soundness<'a>(alloc: Alloc<'a>) -> LangProper
                         ),
                     );
                     LangPropertyReport {
-                        name: Guarded::from_str(name),
+                        name: Guarded::from_str(name, alloc),
                         kind: LangPropertyKind::EffectAndCapabilitySoundness,
                         passed: true,
                         summary,
@@ -2056,7 +2058,7 @@ pub fn prove_core_blaze_type_soundness_cic<'a>(alloc: Alloc<'a>) -> LangProperty
                 ),
             );
             LangPropertyReport {
-                name: Guarded::from_str(name),
+                name: Guarded::from_str(name, alloc),
                 kind: LangPropertyKind::CoreTypeSoundness,
                 passed: true,
                 summary,
@@ -2170,7 +2172,7 @@ pub fn prove_constant_time_non_interference<'a>(alloc: Alloc<'a>) -> LangPropert
                         ),
                     );
                     LangPropertyReport {
-                        name: Guarded::from_str(name),
+                        name: Guarded::from_str(name, alloc),
                         kind: LangPropertyKind::ConstantTimeNonInterference,
                         passed: true,
                         summary,
@@ -2239,7 +2241,7 @@ pub fn verify_planted_secret_timing_control<'a>(alloc: Alloc<'a>) -> LangPropert
                 ),
             );
             LangPropertyReport {
-                name: Guarded::from_str(name),
+                name: Guarded::from_str(name, alloc),
                 kind: LangPropertyKind::PlantedSoundnessControl,
                 passed: true,
                 summary,
@@ -2386,7 +2388,7 @@ pub fn prove_incremental_key_soundness<'a>(alloc: Alloc<'a>) -> LangPropertyRepo
                 ),
             );
             LangPropertyReport {
-                name: Guarded::from_str(name),
+                name: Guarded::from_str(name, alloc),
                 kind: LangPropertyKind::IncrementalKeySoundness,
                 passed: true,
                 summary,
@@ -2412,16 +2414,16 @@ pub fn prove_incremental_key_soundness<'a>(alloc: Alloc<'a>) -> LangPropertyRepo
 /// Execute all 6 machine-checked language metatheorems and all 3 causal planted-soundness-hole
 /// controls, returning a structured [`LangPropertyReport`] for each item.
 pub fn verify_language_safety_suite<'a>(alloc: Alloc<'a>) -> Guarded<'a, Vec<LangPropertyReport<'a>>> {
-    let mut reports = guard(Vec::with_capacity(9), alloc);
-    reports.get_mut().push(prove_memory_and_borrow_safety(alloc));
-    reports.get_mut().push(prove_linear_resource_safety(alloc));
-    reports.get_mut().push(prove_effect_and_capability_soundness(alloc));
-    reports.get_mut().push(prove_core_blaze_type_soundness_cic(alloc));
-    reports.get_mut().push(prove_constant_time_non_interference(alloc));
-    reports.get_mut().push(prove_incremental_key_soundness(alloc));
-    reports.get_mut().push(verify_planted_mut_aliasing_control(alloc));
-    reports.get_mut().push(verify_planted_linear_leak_control(alloc));
-    reports.get_mut().push(verify_planted_secret_timing_control(alloc));
+    let mut reports = guard(Vec::with_capacity(9, alloc), alloc);
+    reports.get_mut().push(prove_memory_and_borrow_safety(alloc), alloc);
+    reports.get_mut().push(prove_linear_resource_safety(alloc), alloc);
+    reports.get_mut().push(prove_effect_and_capability_soundness(alloc), alloc);
+    reports.get_mut().push(prove_core_blaze_type_soundness_cic(alloc), alloc);
+    reports.get_mut().push(prove_constant_time_non_interference(alloc), alloc);
+    reports.get_mut().push(prove_incremental_key_soundness(alloc), alloc);
+    reports.get_mut().push(verify_planted_mut_aliasing_control(alloc), alloc);
+    reports.get_mut().push(verify_planted_linear_leak_control(alloc), alloc);
+    reports.get_mut().push(verify_planted_secret_timing_control(alloc), alloc);
     reports
 }
 

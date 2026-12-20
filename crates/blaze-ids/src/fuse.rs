@@ -105,7 +105,7 @@ impl<A: Allocator + Clone> Fuse8<A> {
         // alloc: a build's scratch, the keys sorted once per build
         let erased = Erased::new(&alloc);
         let cx = erased.handle();
-        let mut keys = LinearGuard::new({ let alloc = cx; CapVec::from_slice(keys) }, |v| v.drop_with(cx));
+        let mut keys = LinearGuard::new({ let alloc = cx; CapVec::from_slice(keys, alloc) }, |v| v.drop_with(cx));
         keys.sort_unstable();
         keys.dedup();
         let (segment_length, mut segments) = match sizes(keys.len()) {
@@ -125,7 +125,7 @@ impl<A: Allocator + Clone> Fuse8<A> {
                 // alloc: the filter's fingerprints, once per seed tried
                 fingerprints: crate::boxed_table(idx(total_slots), alloc.clone(), || 0),
             };
-            let filled = { let alloc = cx; filter.fill(keys.as_slice()) };
+            let filled = { let alloc = cx; filter.fill(keys.as_slice(), alloc) };
             if filled {
                 return filter;
             }
@@ -217,18 +217,18 @@ impl<A: Allocator> Fuse8<A> {
     fn fill(&mut self, keys: &[u64], alloc: Alloc<'_>) -> bool {
         let slots = self.fingerprints.len();
         // alloc: a build's scratch, once per seed tried
-        let mut hashes = LinearGuard::new(CapVec::with_capacity(keys.len()), |v| v.drop_with(alloc));
+        let mut hashes = LinearGuard::new(CapVec::with_capacity(keys.len(), alloc), |v| v.drop_with(alloc));
         for &key in keys {
-            hashes.push(mix(key.wrapping_add(self.seed)));
+            hashes.push(mix(key.wrapping_add(self.seed)), alloc);
         }
         // In order of first slot, so the counts fill a segment at a time.
         hashes.sort_unstable();
         // Per slot: the keys hashing to it times four, plus the xor of which of each key's
         // three slots it is; and the xor of their hashes, which is the key's when one is left.
         // alloc: a build's scratch, once per seed tried
-        let mut count = LinearGuard::new(CapVec::from_elem(0u8, slots), |v| v.drop_with(alloc));
+        let mut count = LinearGuard::new(CapVec::from_elem(0u8, slots, alloc), |v| v.drop_with(alloc));
         // alloc: a build's scratch, once per seed tried
-        let mut xor = LinearGuard::new(CapVec::from_elem(0u64, slots), |v| v.drop_with(alloc));
+        let mut xor = LinearGuard::new(CapVec::from_elem(0u64, slots, alloc), |v| v.drop_with(alloc));
         for &hash in hashes.iter() {
             for (which, at) in (0u8..).zip(self.slots(hash)) {
                 let Some(degree) = count.get_mut(at) else { return false };
@@ -244,11 +244,11 @@ impl<A: Allocator> Fuse8<A> {
         let mut alone = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
         for (at, &degree) in (0..u32::MAX).zip(count.iter()) {
             if degree >> 2 == 1 {
-                alone.push(at);
+                alone.push(at, alloc);
             }
         }
         // alloc: a build's scratch, once per seed tried
-        let mut peeled = LinearGuard::new(CapVec::with_capacity(keys.len()), |v| v.drop_with(alloc));
+        let mut peeled = LinearGuard::new(CapVec::with_capacity(keys.len(), alloc), |v| v.drop_with(alloc));
         while let Some(at) = alone.pop() {
             let Ok(at) = usize::try_from(at) else { return false };
             let Some(&degree) = count.get(at) else { return false };
@@ -257,7 +257,7 @@ impl<A: Allocator> Fuse8<A> {
             }
             let Some(&hash) = xor.get(at) else { return false };
             let found = degree & 3;
-            peeled.push((hash, found));
+            peeled.push((hash, found), alloc);
             for (which, other) in (0u8..).zip(self.slots(hash)) {
                 if which != found {
                     let Some(degree) = count.get_mut(other) else { return false };
@@ -267,7 +267,7 @@ impl<A: Allocator> Fuse8<A> {
                     *value ^= hash;
                     if *degree >> 2 == 1 {
                         let Ok(index) = u32::try_from(other) else { return false };
-                        alone.push(index);
+                        alone.push(index, alloc);
                     }
                 }
             }

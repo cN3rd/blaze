@@ -329,10 +329,10 @@ fn append_ident(
     for &seg in segments {
         match seg {
             IdentSegment::Literal(lit) => {
-                out_bytes.try_extend_from_slice(lit.as_bytes())?;
+                out_bytes.try_extend_from_slice(lit.as_bytes(), alloc)?;
             }
             IdentSegment::FieldProp(FieldInterpProp::Name) => {
-                out_bytes.try_extend_from_slice(raw_name.as_bytes())?;
+                out_bytes.try_extend_from_slice(raw_name.as_bytes(), alloc)?;
             }
             IdentSegment::FieldProp(FieldInterpProp::Lower) => {
                 push_ascii_lower(raw_name, out_bytes, alloc)?;
@@ -535,7 +535,7 @@ pub fn expand_impl_for_into(
         for i in (start..out.len()).rev() {
             let item = &out.items()[i];
             let (slot, _) = out.name_slot(item.kind, strip_raw_ident(out.item_name(item)));
-            let removed = out.names.remove(&slot);
+            let removed = out.names.remove(&slot, alloc);
             debug_assert_eq!(removed, Some(i));
         }
         out.items.truncate(start);
@@ -574,21 +574,21 @@ fn append_block(
     }
     let mut explicit = LinearGuard::new(
         CapVec::<(bool, &str)>::new(),
-        move |v: CapVec<(bool, &str)>| { v.free() },
+        move |v: CapVec<(bool, &str)>| { v.free(alloc) },
     );
     for item in existing_items {
-        explicit.try_push((item.kind == AssocItemKind::Type, strip_raw_ident(item.name)))
+        explicit.try_push((item.kind == AssocItemKind::Type, strip_raw_ident(item.name)), alloc)
             .map_err(|r| r.why)?;
     }
     explicit.as_mut_slice().sort_unstable();
-    out.items.try_reserve(added)?;
-    out.body_keys.try_reserve(added)?;
+    out.items.try_reserve(added, alloc)?;
+    out.body_keys.try_reserve(added, alloc)?;
     // Store each template body once, even when thousands of fields share it.
     type Parsed<'a> = ([IdentSegment<'a>; MAX_TEMPLATE_SEGMENTS], usize, TextSpan, [u8; 32]);
     let mut parsed_templates = LinearGuard::new(
         CapVec::<Parsed<'_>>::new(),
         move |v: CapVec<Parsed<'_>>| {
-            { v.free() }
+            { v.free(alloc) }
         },
     );
     for tmpl in templates {
@@ -597,9 +597,9 @@ fn append_block(
             start: u32::try_from(out.text.len()).map_err(|_| ImplForError::AllocFailed)?,
             len: u32::try_from(tmpl.body_snippet.len()).map_err(|_| ImplForError::AllocFailed)?,
         };
-        out.text.try_extend_from_slice(tmpl.body_snippet.as_bytes())?;
+        out.text.try_extend_from_slice(tmpl.body_snippet.as_bytes(), alloc)?;
         let body_key = blaze_blake3::hash(tmpl.body_snippet.as_bytes());
-        parsed_templates.try_push((segments, len, body, body_key))
+        parsed_templates.try_push((segments, len, body, body_key), alloc)
             .map_err(|r| r.why)?;
     }
 
@@ -609,7 +609,7 @@ fn append_block(
             u32::try_from(out.text.len()).map_err(|_| ImplForError::AllocFailed)?;
         let field_name_len =
             u32::try_from(field_name.len()).map_err(|_| ImplForError::AllocFailed)?;
-        out.text.try_extend_from_slice(field_name.as_bytes())?;
+        out.text.try_extend_from_slice(field_name.as_bytes(), alloc)?;
         let source_field_name = TextSpan { start: field_name_start, len: field_name_len };
 
         for (tmpl_idx, tmpl) in templates.iter().enumerate() {
@@ -651,11 +651,11 @@ fn append_block(
                 body_snippet: *body,
             };
             let index = out.len();
-            let old = out.names.try_insert(slot, index).map_err(|r| r.why)?;
+            let old = out.names.try_insert(slot, index, alloc).map_err(|r| r.why)?;
             debug_assert_eq!(old, None);
             // All slots were reserved before the first insertion.
-            out.items.push(item);
-            out.body_keys.push(*body_key);
+            out.items.push(item, alloc);
+            out.body_keys.push(*body_key, alloc);
         }
     }
 
@@ -694,7 +694,7 @@ fn push_ascii_lower(s: &str, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(
 {
     for &b in s.as_bytes() {
         let lower = if b.is_ascii_uppercase() { b + 32 } else { b };
-        out.try_push(lower).map_err(|r| r.why)?;
+        out.try_push(lower, alloc).map_err(|r| r.why)?;
     }
     Ok(())
 }
@@ -719,16 +719,16 @@ fn push_separated_case(
                         || prev >= 0x80
                         || (prev.is_ascii_uppercase() && next.is_ascii_lowercase()));
                 if boundary {
-                    out.try_push(sep).map_err(|r| r.why)?;
+                    out.try_push(sep, alloc).map_err(|r| r.why)?;
                 }
             }
             let ch = if upper { b } else { b + 32 };
-            out.try_push(ch).map_err(|r| r.why)?;
+            out.try_push(ch, alloc).map_err(|r| r.why)?;
         } else if b == b'_' {
-            out.try_push(sep).map_err(|r| r.why)?;
+            out.try_push(sep, alloc).map_err(|r| r.why)?;
         } else {
             let ch = if upper && b.is_ascii_lowercase() { b - 32 } else { b };
-            out.try_push(ch).map_err(|r| r.why)?;
+            out.try_push(ch, alloc).map_err(|r| r.why)?;
         }
     }
     Ok(())

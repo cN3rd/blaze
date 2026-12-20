@@ -159,7 +159,7 @@ impl<'a> Guest<'a> {
         }
         { let alloc = self.frames.1;
             self.frames.0.send.clear();
-            write_call(call, &mut self.frames.0.send, self.wire).map_err(GuestError::Wire)?;
+            write_call(call, &mut self.frames.0.send, self.wire, alloc).map_err(GuestError::Wire)?;
         }
         self.phase = Phase::Queued(match call {
             Call::Return { .. } | Call::Exit { .. } => None,
@@ -194,7 +194,7 @@ impl<'a> Guest<'a> {
         }
         { let alloc = self.frames.1;
             self.frames.0.answer.clear();
-            self.frames.0.answer.extend_from_slice(body);
+            self.frames.0.answer.extend_from_slice(body, alloc);
         }
         self.phase = Phase::Answered(on);
         Ok(())

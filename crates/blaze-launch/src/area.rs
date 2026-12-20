@@ -32,7 +32,7 @@ pub struct Area<A: Allocator> {
 
 impl<A: Allocator> Drop for Area<A> {
     fn drop(&mut self) {
-        { let alloc = self.alloc.handle(); self.live.clear_and_free(); }
+        { let alloc = self.alloc.handle(); self.live.clear_and_free(alloc); }
     }
 }
 
@@ -93,7 +93,7 @@ impl<A: Allocator> Area<A> {
         let additional = count.checked_sub(self.live.len()).ok_or(Error::Config {
             what: "page count would shrink", value: pages,
         })?;
-        ({ let alloc = self.alloc.handle(); self.live.try_reserve(additional) }).map_err(|cause| Error::Config {
+        ({ let alloc = self.alloc.handle(); self.live.try_reserve(additional, alloc) }).map_err(|cause| Error::Config {
             what: match cause {
                 blaze_own::AllocFailure::CapacityOverflow { .. } => "page count capacity overflow",
                 blaze_own::AllocFailure::Refused { .. } => "allocator refused the page counts",
@@ -111,7 +111,7 @@ impl<A: Allocator> Area<A> {
         };
         let pages = self.reserve_counts(after)?;
         { let alloc = self.alloc.handle();
-            self.live.resize(pages, 0);
+            self.live.resize(pages, 0, alloc);
         }
         let Ok(first) = usize::try_from(at / self.page) else {
             return Err(Error::Config { what: "page index exceeds address space", value: at });

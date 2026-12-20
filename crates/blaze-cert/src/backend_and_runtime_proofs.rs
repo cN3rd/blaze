@@ -202,7 +202,7 @@ pub fn prove_arm64_subs_nzcv_flags<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport
         ),
     );
     BackendRuntimeReport {
-        name: guard(String::from_str(NAME), alloc),
+        name: guard(String::from_str(NAME, alloc), alloc),
         kind: BackendRuntimeKind::Arm64FlagsSoundness,
         passed: true,
         summary,
@@ -366,7 +366,7 @@ pub fn prove_arm64_isel_identities<'a>(alloc: Alloc<'a>) -> BackendRuntimeReport
         ),
     );
     BackendRuntimeReport {
-        name: guard(String::from_str(NAME), alloc),
+        name: guard(String::from_str(NAME, alloc), alloc),
         kind: BackendRuntimeKind::Arm64InstructionSelection,
         passed: true,
         summary,
@@ -605,6 +605,7 @@ pub fn prove_regalloc_interference_safety<'a>(alloc: Alloc<'a>) -> BackendRuntim
             alloc,
             format_args!("regalloc proof exceeded budget in {phase} ({conflicts} conflicts)"),
         ),
+        alloc,
     )
 }
 
@@ -822,6 +823,7 @@ pub fn prove_store_crash_recovery_atomicity<'a>(alloc: Alloc<'a>) -> BackendRunt
             alloc,
             format_args!("store atomicity proof exceeded budget in {phase} ({conflicts} conflicts)"),
         ),
+        alloc,
     )
 }
 
@@ -1064,7 +1066,7 @@ pub fn prove_scheduler_zero_hang_liveness<'a>(alloc: Alloc<'a>) -> BackendRuntim
                 ),
             );
             BackendRuntimeReport {
-                name: guard(String::from_str(name), alloc),
+                name: guard(String::from_str(name, alloc), alloc),
                 kind: BackendRuntimeKind::SchedulerZeroHangLiveness,
                 passed: true,
                 summary,
@@ -1125,7 +1127,7 @@ pub fn verify_planted_scheduler_unbounded_wait_hang<'a>(alloc: Alloc<'a>) -> Bac
                 ),
             );
             BackendRuntimeReport {
-                name: guard(String::from_str(name), alloc),
+                name: guard(String::from_str(name, alloc), alloc),
                 kind: BackendRuntimeKind::PlantedBugControl,
                 passed: true,
                 summary,
@@ -1157,15 +1159,15 @@ pub fn verify_planted_scheduler_unbounded_wait_hang<'a>(alloc: Alloc<'a>) -> Bac
 /// returning a structured [`BackendRuntimeReport`] for each item.
 pub fn verify_backend_and_runtime_suite<'a>(alloc: Alloc<'a>) -> Guarded<'a, Vec<BackendRuntimeReport<'a>>>
 {
-    let mut reports = guard(Vec::with_capacity(8), alloc);
-    reports.get_mut().push(prove_arm64_subs_nzcv_flags(alloc));
-    reports.get_mut().push(prove_arm64_isel_identities(alloc));
-    reports.get_mut().push(prove_regalloc_interference_safety(alloc));
-    reports.get_mut().push(prove_store_crash_recovery_atomicity(alloc));
-    reports.get_mut().push(prove_scheduler_zero_hang_liveness(alloc));
-    reports.get_mut().push(verify_planted_regalloc_missing_interference(alloc));
-    reports.get_mut().push(verify_planted_store_unsynced_gen_flip(alloc));
-    reports.get_mut().push(verify_planted_scheduler_unbounded_wait_hang(alloc));
+    let mut reports = guard(Vec::with_capacity(8, alloc), alloc);
+    reports.get_mut().push(prove_arm64_subs_nzcv_flags(alloc), alloc);
+    reports.get_mut().push(prove_arm64_isel_identities(alloc), alloc);
+    reports.get_mut().push(prove_regalloc_interference_safety(alloc), alloc);
+    reports.get_mut().push(prove_store_crash_recovery_atomicity(alloc), alloc);
+    reports.get_mut().push(prove_scheduler_zero_hang_liveness(alloc), alloc);
+    reports.get_mut().push(verify_planted_regalloc_missing_interference(alloc), alloc);
+    reports.get_mut().push(verify_planted_store_unsynced_gen_flip(alloc), alloc);
+    reports.get_mut().push(verify_planted_scheduler_unbounded_wait_hang(alloc), alloc);
     reports
 }
 

@@ -112,7 +112,7 @@ impl<'a> DmaBuf<'a> {
     pub fn with_capacity_in(cap: ByteLen, alloc: Alloc<'a>) -> Self {
         Self {
             alloc,
-            bytes: { Vec::with_capacity(usize::try_from(cap.0).unwrap_or(usize::MAX)) },
+            bytes: { Vec::with_capacity(usize::try_from(cap.0).unwrap_or(usize::MAX), alloc) },
             buf_index: None,
         }
     }
@@ -120,11 +120,11 @@ impl<'a> DmaBuf<'a> {
     /// Creates a DMA buffer initialized with `data` copied into `alloc`.
     #[inline]
     pub fn from_slice_in(data: &[u8], alloc: Alloc<'a>) -> Self {
-        Self { alloc, bytes: { Vec::from_slice(data) }, buf_index: None }
+        Self { alloc, bytes: { Vec::from_slice(data, alloc) }, buf_index: None }
     }
 
     fn append(&mut self, src: &[u8]) {
-        { let alloc = self.alloc; self.bytes.extend_from_slice(src); }
+        { let alloc = self.alloc; self.bytes.extend_from_slice(src, alloc); }
     }
 
     fn fill_from(&mut self, src: &[u8], requested: usize) -> Option<ByteLen> {
@@ -190,7 +190,7 @@ impl<'a> DmaBuf<'a> {
     #[inline]
     pub fn resize_zero(&mut self, len: usize) {
         self.bytes.clear();
-        { let alloc = self.alloc; self.bytes.resize(len, 0); }
+        { let alloc = self.alloc; self.bytes.resize(len, 0, alloc); }
     }
 
     /// Consumes this linear buffer explicitly (freeing through its named allocator).

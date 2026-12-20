@@ -1001,6 +1001,7 @@ pub fn prove_two_phase_borrow_soundness<'a>(alloc: Alloc<'a>) -> FlowSoundnessRe
             alloc,
             format_args!("two-phase borrow proof exceeded budget in `{phase}` ({conflicts} conflicts)"),
         ),
+        alloc,
     )
 }
 
@@ -1078,7 +1079,7 @@ pub fn verify_planted_moves_prefix_only_uaf<'a>(alloc: Alloc<'a>) -> FlowSoundne
                     if lv >= 1 && cv < lv && ov < mv && mv <= lv && cv == ov && cv == iv =>
                 {
                     FlowSoundnessReport {
-                        name: guard(String::from_str(NAME), alloc),
+                        name: guard(String::from_str(NAME, alloc), alloc),
                         kind: FlowSoundnessKind::PlantedSoundnessRegressionControl,
                         passed: true,
                         summary: format_scratch(
@@ -1175,7 +1176,7 @@ pub fn verify_planted_constant_disjoint_off_by_one<'a>(alloc: Alloc<'a>) -> Flow
                         && off.checked_add(1) == Some(to) =>
                 {
                     FlowSoundnessReport {
-                        name: guard(String::from_str(NAME), alloc),
+                        name: guard(String::from_str(NAME, alloc), alloc),
                         kind: FlowSoundnessKind::PlantedSoundnessRegressionControl,
                         passed: true,
                         summary: format_scratch(
@@ -1252,7 +1253,7 @@ pub fn verify_planted_two_phase_write_while_reserved<'a>(alloc: Alloc<'a>) -> Fl
                     if sh >= 1 =>
                 {
                     FlowSoundnessReport {
-                        name: guard(String::from_str(name), alloc),
+                        name: guard(String::from_str(name, alloc), alloc),
                         kind: FlowSoundnessKind::PlantedSoundnessRegressionControl,
                         passed: true,
                         summary: format_scratch(
@@ -1304,14 +1305,14 @@ pub fn verify_planted_two_phase_write_while_reserved<'a>(alloc: Alloc<'a>) -> Fl
 /// soundness-regression controls (each refuted with a concrete counterexample).
 pub fn verify_flow_soundness_suite<'a>(alloc: Alloc<'a>) -> Guarded<'a, Vec<FlowSoundnessReport<'a>>>
 {
-    let mut reports = guard(Vec::with_capacity(7), alloc);
-    reports.get_mut().push(prove_constant_disjoint_soundness(alloc));
-    reports.get_mut().push(prove_move_overlap_soundness(alloc));
-    reports.get_mut().push(prove_nested_index_eval_order_soundness(alloc));
-    reports.get_mut().push(prove_two_phase_borrow_soundness(alloc));
-    reports.get_mut().push(verify_planted_moves_prefix_only_uaf(alloc));
-    reports.get_mut().push(verify_planted_constant_disjoint_off_by_one(alloc));
-    reports.get_mut().push(verify_planted_two_phase_write_while_reserved(alloc));
+    let mut reports = guard(Vec::with_capacity(7, alloc), alloc);
+    reports.get_mut().push(prove_constant_disjoint_soundness(alloc), alloc);
+    reports.get_mut().push(prove_move_overlap_soundness(alloc), alloc);
+    reports.get_mut().push(prove_nested_index_eval_order_soundness(alloc), alloc);
+    reports.get_mut().push(prove_two_phase_borrow_soundness(alloc), alloc);
+    reports.get_mut().push(verify_planted_moves_prefix_only_uaf(alloc), alloc);
+    reports.get_mut().push(verify_planted_constant_disjoint_off_by_one(alloc), alloc);
+    reports.get_mut().push(verify_planted_two_phase_write_while_reserved(alloc), alloc);
     reports
 }
 

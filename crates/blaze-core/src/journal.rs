@@ -268,13 +268,13 @@ impl Stamp {
     /// Little-endian, `BYTES` long, as an image keeps it.
     pub fn encode(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
-        out.try_reserve(Self::BYTES)?;
-        out.try_extend_from_slice(&self.ino.to_le_bytes())?;
-        out.try_extend_from_slice(&self.size.to_le_bytes())?;
-        out.try_extend_from_slice(&self.mtime_ns.to_le_bytes())?;
-        out.try_extend_from_slice(&self.ctime_ns.to_le_bytes())?;
-        out.try_extend_from_slice(&self.dev.to_le_bytes())?;
-        out.try_extend_from_slice(&self.mode.to_le_bytes())
+        out.try_reserve(Self::BYTES, alloc)?;
+        out.try_extend_from_slice(&self.ino.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&self.size.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&self.mtime_ns.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&self.ctime_ns.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&self.dev.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&self.mode.to_le_bytes(), alloc)
     }
 
     /// Of [`Stamp::encode`]'s bytes, read in place; `None` when fewer than `BYTES`.

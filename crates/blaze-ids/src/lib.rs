@@ -584,12 +584,12 @@ fn boxed_table<T, A: Allocator>(len: usize, alloc: A, init: impl Fn() -> T) -> b
     let erased = Erased::new(&alloc);
     let cx = erased.handle();
     let mut table = LinearGuard::new(
-        { let alloc = cx; CapVec::<T>::with_capacity(len) },
+        { let alloc = cx; CapVec::<T>::with_capacity(len, alloc) },
         |v| v.drop_with(cx),
     );
     { let alloc = cx;
         for _ in 0..len {
-            table.push(init());
+            table.push(init(), alloc);
         }
     }
     // Check the layout before relinquishing the unwind guard.

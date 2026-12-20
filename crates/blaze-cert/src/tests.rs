@@ -59,11 +59,11 @@ pub(crate) fn fixture_with<E: Emit>(text: &str, extra: &str, emit: E) -> Fx<E> {
     let alloc = alloc();
     let world = {
         let mut decls = guard(CapVec::<(u32, &DeclA)>::new(), alloc);
-        decls.get_mut().extend_from_iter(prelude.decls.iter().map(|(l, d)| (*l, d)));
-        decls.get_mut().extend_from_iter(f.decls.iter().map(|(l, d)| (*l, d)));
-        decls.get_mut().extend_from_iter(case.decls.iter().map(|(l, d)| (*l, d)));
+        decls.get_mut().extend_from_iter(prelude.decls.iter().map(|(l, d)| (*l, d)), alloc);
+        decls.get_mut().extend_from_iter(f.decls.iter().map(|(l, d)| (*l, d)), alloc);
+        decls.get_mut().extend_from_iter(case.decls.iter().map(|(l, d)| (*l, d)), alloc);
         // Last, so every declaration before keeps its place.
-        decls.get_mut().extend_from_iter(x.decls.iter().map(|(l, d)| (*l, d)));
+        decls.get_mut().extend_from_iter(x.decls.iter().map(|(l, d)| (*l, d)), alloc);
         World::build(decls.as_slice()).unwrap_or_else(|e| panic!("the world: {e}"))
     };
     let mut tys = TestTys::new();
@@ -77,7 +77,7 @@ pub(crate) fn fixture_with<E: Emit>(text: &str, extra: &str, emit: E) -> Fx<E> {
             world.names.pred(&mut a, sc, case.line, p, &mut cl).unwrap_or_else(|e| panic!("the env: {e}"));
         }
         {
-            let sized = guard(CapVec::from_elem(false, case.params.len()), alloc);
+            let sized = guard(CapVec::from_elem(false, case.params.len(), alloc), alloc);
             world.names.case_sized(&mut a, case.line, sized.as_slice(), &mut cl).unwrap_or_else(|e| panic!("the env: {e}"));
         }
     }
@@ -125,7 +125,7 @@ impl<E: Emit> Fx<E> {
             .evaluate(&mut self.tys, &self.world, TypingMode::Analysis, Goal { env: self.env, pred, bound: 0 }, &mut reads)
             .unwrap_or_else(|s| panic!("goal {i}: the solver stopped: {s:?}"));
         self.tys.rollback_to(snap);
-        let log = { guard(CapVec::from_slice(reads.as_slice()), alloc) };
+        let log = { guard(CapVec::from_slice(reads.as_slice(), alloc), alloc) };
         (a, log)
     }
 
@@ -173,10 +173,10 @@ pub(crate) fn bytes<E: Emit>(fx: &mut Fx<E>, rows: &[(usize, Row)], closes: &[(u
         let goal = fx.goal(*g);
         let id = match row {
             Row::By(by, nested) => {
-                let mut children = guard(CapVec::with_capacity(nested.len()), alloc);
-                children.get_mut().extend_from_iter(nested.iter().copied().map(StepId));
-                let mut args = guard(CapVec::with_capacity(by.args.len()), alloc);
-                args.get_mut().extend_from_iter(by.args.iter().map(|&u| fx.uint(u)));
+                let mut children = guard(CapVec::with_capacity(nested.len(), alloc), alloc);
+                children.get_mut().extend_from_iter(nested.iter().copied().map(StepId), alloc);
+                let mut args = guard(CapVec::with_capacity(by.args.len(), alloc), alloc);
+                args.get_mut().extend_from_iter(by.args.iter().map(|&u| fx.uint(u)), alloc);
                 let by = match by.kind {
                     K::Impl(l) => By::Impl { impl_: imp(l), args: args.as_slice() },
                     K::Normalize(l) => By::Normalize { impl_: imp(l), args: args.as_slice() },
@@ -196,7 +196,7 @@ pub(crate) fn bytes<E: Emit>(fx: &mut Fx<E>, rows: &[(usize, Row)], closes: &[(u
     }
     let mut out = guard(CapVec::new(), alloc);
     {
-        b.finish(out.get_mut()).unwrap_or_else(|e| panic!("{e}"));
+        b.finish(out.get_mut(), alloc).unwrap_or_else(|e| panic!("{e}"));
     }
     out
 }
@@ -1141,7 +1141,7 @@ goal dyn Debug<?R>: Debug => yes
     let mut builder = Builder::new_in(alloc());
     builder.push(&fx.tys, pred, By::Object { bound: 0 }, &[]).expect("object step");
     let mut b = guard(CapVec::new(), alloc());
-    { let alloc = alloc(); builder.finish(b.get_mut()).expect("object derivation") };
+    { let alloc = alloc(); builder.finish(b.get_mut(), alloc).expect("object derivation") };
     assert_eq!(fx.check(b.as_slice()), Err(CheckError::ObjectBound { step: StepId(0), index: 0 }));
 }
 

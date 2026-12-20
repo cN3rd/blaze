@@ -120,7 +120,7 @@ struct DriverBuffers<'io> {
 
 impl DriverBuffers<'_> {
     fn enqueue(&mut self, completion: Completion) {
-        { let alloc = self.alloc; self.inbox.push(completion); }
+        { let alloc = self.alloc; self.inbox.push(completion, alloc); }
     }
 }
 
@@ -154,7 +154,7 @@ impl<'io, 'd, D: Driver> DriverHandler<'io, 'd, D> {
         let locks = HandleTable::new(HandleTableOpts { brand, max_slots: 128, alloc });
         let root_dir = Dir::from_id(root_id);
         let scratch = {
-            Vec::with_capacity(usize::try_from(LENT_READ_MAX.0).unwrap_or(usize::MAX))
+            Vec::with_capacity(usize::try_from(LENT_READ_MAX.0).unwrap_or(usize::MAX), alloc)
         };
         Self {
             driver,
@@ -206,11 +206,11 @@ impl<'io, 'd, D: Driver> DriverHandler<'io, 'd, D> {
         let mut leaked_locks = LinearGuard::new(Vec::<OpenLockEntry>::new(), |v| v.drop_with(alloc));
 
         let file_count = self.files.reclaim_cancelled(self.task, |_| {});
-        let conn_count = self.conns.reclaim_cancelled(self.task, |c| { leaked_conns.push(c) });
+        let conn_count = self.conns.reclaim_cancelled(self.task, |c| { leaked_conns.push(c, alloc) });
         let listener_count =
-            self.listeners.reclaim_cancelled(self.task, |l| { leaked_listeners.push(l) });
-        let socket_count = self.sockets.reclaim_cancelled(self.task, |s| { leaked_sockets.push(s) });
-        let lock_count = self.locks.reclaim_cancelled(self.task, |lk| { leaked_locks.push(lk) });
+            self.listeners.reclaim_cancelled(self.task, |l| { leaked_listeners.push(l, alloc) });
+        let socket_count = self.sockets.reclaim_cancelled(self.task, |s| { leaked_sockets.push(s, alloc) });
+        let lock_count = self.locks.reclaim_cancelled(self.task, |lk| { leaked_locks.push(lk, alloc) });
 
         let mut first_error = None;
         let mut unconfirmed = 0u32;
@@ -526,7 +526,7 @@ impl<'io, 'd, D: Driver> DriverHandler<'io, 'd, D> {
             })),
             Done::Read(bytes) => {
                 self.buffers.scratch.clear();
-                { let alloc = self.buffers.alloc; self.buffers.scratch.extend_from_slice(&bytes); }
+                { let alloc = self.buffers.alloc; self.buffers.scratch.extend_from_slice(&bytes, alloc); }
                 Ok(Ok(self.buffers.scratch.as_slice()))
             }
             Done::Failed(e) => Ok(Err(Self::map_io_err(path, e))),

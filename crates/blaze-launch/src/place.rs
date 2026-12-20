@@ -97,8 +97,8 @@ pub struct Pool<A: Allocator> {
 impl<A: Allocator> Drop for Pool<A> {
     fn drop(&mut self) {
         { let alloc = self.alloc.handle();
-            self.entries.clear_and_free();
-            self.indices.clear_and_free();
+            self.entries.clear_and_free(alloc);
+            self.indices.clear_and_free(alloc);
         }
     }
 }
@@ -162,7 +162,7 @@ fn intern(
             return Ok(i);
         }
         if next < TINY {
-            ({ let alloc = handle; entries.try_push(entry) })
+            ({ let alloc = handle; entries.try_push(entry, alloc) })
                 .map_err(|failure| pool_allocation(failure.why))?;
             return Ok(next);
         }
@@ -174,9 +174,9 @@ fn intern(
             value: crate::wide(next),
         })?;
         { let alloc = handle;
-            slots.try_reserve_exact(capacity - slots.len()).map_err(pool_allocation)?;
+            slots.try_reserve_exact(capacity - slots.len(), alloc).map_err(pool_allocation)?;
             slots.clear();
-            slots.resize(capacity, NO_ENTRY);
+            slots.resize(capacity, NO_ENTRY, alloc);
         }
         for (i, e) in entries.iter().enumerate() {
             let slot = bucket(entries, slots, e.through, e.to);
@@ -186,7 +186,7 @@ fn intern(
     let slot = bucket(entries, slots, entry.through, entry.to);
     let index = slots.get_mut(slot).ok_or(invalid_slot)?;
     if *index == NO_ENTRY {
-        ({ let alloc = handle; entries.try_push(entry) })
+        ({ let alloc = handle; entries.try_push(entry, alloc) })
             .map_err(|failure| pool_allocation(failure.why))?;
         *index = next;
     }
@@ -236,10 +236,10 @@ pub fn pool<A: Allocator + Clone>(record: &Record<'_>, alloc: A) -> Result<Pool<
     { let alloc = handle;
         // Read each place once. The temporary tables expire before the pool moves.
         let mut functions = LinearGuard::new(
-            CapVec::try_with_capacity(record.places.len()).map_err(pool_allocation)?,
+            CapVec::try_with_capacity(record.places.len(), alloc).map_err(pool_allocation)?,
             |table| table.drop_with(handle),
         );
-        functions.extend_from_iter(record.places.iter().map(|it| it == Place::Function));
+        functions.extend_from_iter(record.places.iter().map(|it| it == Place::Function), alloc);
         let mut slots = LinearGuard::new(CapVec::new(), |table| table.drop_with(handle));
         for (ordinal, fixup) in record.fixups.iter().enumerate() {
             let through = fixup.kind.through();
@@ -264,9 +264,9 @@ pub fn pool<A: Allocator + Clone>(record: &Record<'_>, alloc: A) -> Result<Pool<
                     refuse(&fixup, "pool extends past the address space", pool.len)
                 })?;
             }
-            pool.indices.try_reserve(ordinal + 1 - pool.indices.len()).map_err(pool_allocation)?;
-            pool.indices.resize(ordinal, NO_ENTRY);
-            pool.indices.push(index);
+            pool.indices.try_reserve(ordinal + 1 - pool.indices.len(), alloc).map_err(pool_allocation)?;
+            pool.indices.resize(ordinal, NO_ENTRY, alloc);
+            pool.indices.push(index, alloc);
         }
     }
     Ok(pool)

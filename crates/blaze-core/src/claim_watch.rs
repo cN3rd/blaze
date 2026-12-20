@@ -149,10 +149,10 @@ impl<A: Allocator> ClaimWatch<A> {
             alloc: Erased::new(alloc), live: cap::Vec::new(), index: cap::Vec::new(), cap, plant,
         };
         { let alloc = watch.alloc.handle();
-            watch.live.try_reserve_exact(usize::try_from(cap).map_err(|_| refused)?).map_err(|_| refused)?;
+            watch.live.try_reserve_exact(usize::try_from(cap).map_err(|_| refused)?, alloc).map_err(|_| refused)?;
             let len = usize::try_from(buckets).map_err(|_| refused)?;
-            watch.index.try_reserve_exact(len).map_err(|_| refused)?;
-            watch.index.resize(len, NO_ENTRY);
+            watch.index.try_reserve_exact(len, alloc).map_err(|_| refused)?;
+            watch.index.resize(len, NO_ENTRY, alloc);
         }
         Ok(watch)
     }
@@ -174,7 +174,7 @@ impl<A: Allocator> ClaimWatch<A> {
         }
         let entry = self.index.get_mut(bucket).ok_or(WatchError::Full { cap: self.cap, at })?;
         { let alloc = self.alloc.handle();
-            self.live.push(Watched { at, by, kind, since: now, report: Report::Waiting });
+            self.live.push(Watched { at, by, kind, since: now, report: Report::Waiting }, alloc);
         }
         *entry = position;
         Ok(())
@@ -230,12 +230,12 @@ impl<A: Allocator> ClaimWatch<A> {
             return Ok(());
         }
         let len = usize::try_from(count).map_err(|_| WatchError::Memory { wanted: count })?;
-        out.try_reserve(len).map_err(|_| WatchError::Memory { wanted: count })?;
+        out.try_reserve(len, alloc).map_err(|_| WatchError::Memory { wanted: count })?;
         let start = out.len();
         for w in self.live.iter_mut() {
             if w.report == Report::Due {
                 let held = Nanos(now.0 - w.since.0);
-                out.try_push(Hung { at: w.at, by: w.by, kind: w.kind, held })
+                out.try_push(Hung { at: w.at, by: w.by, kind: w.kind, held }, alloc)
                     .map_err(|_| WatchError::Memory { wanted: count })?;
                 w.report = Report::Named;
             }

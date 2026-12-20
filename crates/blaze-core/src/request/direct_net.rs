@@ -240,7 +240,8 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
                 token,
                 addr: share_address(&bound),
                 pending: Vec::new(),
-            });
+            },
+            alloc);
         }
         Ok((token, bound))
     }
@@ -283,16 +284,18 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
                 peer: Some(server_tok),
                 inbox: Vec::new(),
                 read_pos: 0,
-            });
+            },
+            alloc);
             self.conns.push(MemConn {
                 token: server_tok,
                 peer: Some(client_tok),
                 inbox: Vec::new(),
                 read_pos: 0,
-            });
+            },
+            alloc);
         }
         if let Some(listener) = self.listeners.get_mut_at(listener_idx) {
-            { let alloc = self.alloc; listener.pending.push((server_tok, peer_addr)); }
+            { let alloc = self.alloc; listener.pending.push((server_tok, peer_addr), alloc); }
         }
         Ok(client_tok)
     }
@@ -320,7 +323,7 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
         }
         if let (Some(peer), Some(chunk)) = (self.conns.get_mut_at(peer_idx), src.get(..n)) {
             { let alloc = self.alloc;
-                peer.inbox.try_extend_from_slice(chunk).map_err(|error| NetError::Io {
+                peer.inbox.try_extend_from_slice(chunk, alloc).map_err(|error| NetError::Io {
                     addr: None,
                     message: fmt_into(format_args!("growing in-memory inbox: {error}")),
                 })?;
@@ -816,7 +819,7 @@ impl<'io, 'b, B: DirectNetBackend> DirectNetHandler<'io, 'b, B> {
                 return Err(DirectNetHandlerError::TableFull(e));
             }
         };
-        { let alloc = self.alloc; self.listener_addrs.push((token, bound_addr)); }
+        { let alloc = self.alloc; self.listener_addrs.push((token, bound_addr), alloc); }
         Ok(Ok(Listener::from_id(id)))
     }
 
