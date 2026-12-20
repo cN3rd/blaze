@@ -70,9 +70,9 @@ impl<A: Allocator + Clone> Plain<A> {
         let owner = blaze_own::Erased::new(&self.alloc);
         { let alloc = owner.handle();
             if self.cfg.reads.contains(&seg.namespace) {
-                self.committed_in_commit.push((seg.namespace, key.0));
+                self.committed_in_commit.push((seg.namespace, key.0), alloc);
             }
-            self.pending_extents.push((key, loc));
+            self.pending_extents.push((key, loc), alloc);
         }
 
         let mut roots = self.alloc_vec();

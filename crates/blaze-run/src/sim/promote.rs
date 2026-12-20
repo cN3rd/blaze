@@ -38,7 +38,7 @@ fn fast(slot: SlotId) -> CodeRef {
 fn promoted(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let scratch = blaze_own::testing::heap().alloc();
     BrandedAlloc::scope(scratch, |alloc| {
-        let mut promote = { let alloc = scratch; Promote::new(SLOTS, HeatConfig { bound: BOUND }, HOT).map_err(harness)? };
+        let mut promote = { let alloc = scratch; Promote::new(SLOTS, HeatConfig { bound: BOUND }, HOT, alloc).map_err(harness)? };
         promote.plant = plant;
         let mut slots = LinearGuard::new(
             Slots::new(SLOTS, 64, alloc).map_err(harness)?,
@@ -151,7 +151,7 @@ fn the_oracle_catches_a_slot_promoted_twice() {
 fn admission_is_once_across_pending_refused_and_placed_batches() {
     let heap = blaze_own::testing::heap().alloc();
     let config = PromoteConfig { hot_bytes: u64::MAX, ..HOT };
-    let mut promote = { let alloc = heap; must_ok(Promote::new(3, HeatConfig { bound: 1 }, config), "promotion") };
+    let mut promote = { let alloc = heap; must_ok(Promote::new(3, HeatConfig { bound: 1 }, config, alloc), "promotion") };
     let mut out = GuardedVec::new_in(heap);
     let a = SlotId(0);
     let b = SlotId(1);
@@ -178,7 +178,7 @@ fn admission_is_once_across_pending_refused_and_placed_batches() {
 fn a_hot_callee_follows_its_caller_in_the_hot_region() {
     for callee_first in [true, false] {
         let scratch = blaze_own::testing::heap().alloc();
-        let mut promote = { let alloc = scratch; must_ok(Promote::new(4, HeatConfig { bound: 1 }, HOT), "a promotion") };
+        let mut promote = { let alloc = scratch; must_ok(Promote::new(4, HeatConfig { bound: 1 }, HOT, alloc), "a promotion") };
         let mut hot: GuardedVec<'_, SlotId> = GuardedVec::new_in(scratch);
         let rows = [
             SlotSamples { slot: SlotId(0), samples: 10 },

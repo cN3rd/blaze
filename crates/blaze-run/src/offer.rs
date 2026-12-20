@@ -148,12 +148,12 @@ fn offer_inner<'a>(
 ) -> Result<GuardedVec<'a, Callee>, OfferError> {
     // A decision is final whether accepted or refused. Sort only the output.
     let mut decided = Set::new(SetOpts { hasher: FixedState, alloc, capacity: None });
-    let mut taken = GuardedVec::<Callee>::new();
+    let mut taken = GuardedVec::<Callee>::new(alloc);
     let mut heap = LinearGuard::new(Vec::new(), |v: Vec<Candidate>| v.drop_with(alloc));
     let mut edges = LinearGuard::new(Vec::new(), |v: Vec<Edge>| v.drop_with(alloc));
     let mut running: u64 = 0;
     if bound.depth >= 1 {
-        expand(root, 1, graph, &mut edges, &mut heap)?;
+        expand(root, 1, graph, &mut edges, &mut heap, alloc)?;
     }
     while let Some(next) = pop(&mut heap) {
         if next.instance == root || !decided.insert(next.instance) {
@@ -167,7 +167,7 @@ fn offer_inner<'a>(
         taken.push(Callee { instance: next.instance, code: next.code });
         running += size;
         if next.depth < bound.depth {
-            expand(next.instance, next.depth + 1, graph, &mut edges, &mut heap)?;
+            expand(next.instance, next.depth + 1, graph, &mut edges, &mut heap, alloc)?;
         }
     }
     taken.sort_unstable_by_key(|row| row.instance);
@@ -200,6 +200,7 @@ fn expand(
                 depth,
                 code: body.code,
             },
+            alloc,
         );
     }
     Ok(())
@@ -207,7 +208,7 @@ fn expand(
 
 /// Adds `candidate` to the binary heap whose best is at index 0.
 fn push(heap: &mut Vec<Candidate>, candidate: Candidate, alloc: Alloc<'_>) {
-    heap.push(candidate);
+    heap.push(candidate, alloc);
     let mut at = heap.len() - 1;
     while at > 0 {
         let parent = (at - 1) / 2;

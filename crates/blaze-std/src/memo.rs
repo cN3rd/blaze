@@ -94,7 +94,7 @@ impl ReadRecorder {
     pub fn record(&mut self, key: QueryKey, grain: GrainHint, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
         match grain {
-            GrainHint::Item => self.keys.try_push(key).map_err(|refused| refused.why),
+            GrainHint::Item => self.keys.try_push(key, alloc).map_err(|refused| refused.why),
         }
     }
 
@@ -175,17 +175,17 @@ impl<V> QueryStore<V> for ArenaQueryStore<V> {
     fn put(&mut self, key: QueryKey, value: V, reads: &[QueryKey], alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
         // Reserve the slot before allocating reads so insertion is infallible.
-        match self.entries.try_entry(key).map_err(|refused| refused.why)? {
+        match self.entries.try_entry(key, alloc).map_err(|refused| refused.why)? {
             Entry::Occupied(entry) => {
                 let previous = entry.into_mut();
                 // Growth reserves before changing the length. Shrinking retains
                 // capacity even when the new list is empty.
-                previous.reads.try_resize(reads.len(), key)?;
+                previous.reads.try_resize(reads.len(), key, alloc)?;
                 previous.reads.as_mut_slice().copy_from_slice(reads);
                 previous.value = value;
             }
             Entry::Vacant(entry) => {
-                let reads = Vec::try_from_slice(reads)?;
+                let reads = Vec::try_from_slice(reads, alloc)?;
                 let _ = entry.insert(QueryEntry { value, reads });
             }
         }
@@ -233,18 +233,18 @@ where
     let () = const { assert!(F::INFO.is_pure, "query requires a pure function") };
     let key = QueryKey::derive(F::INFO.code_digest, fingerprint(input));
     // A completed put must always have room for its edge in the caller.
-    caller.keys.try_reserve(1)?;
+    caller.keys.try_reserve(1, alloc)?;
     let value = match store.get(key).filter(|record| record.input == *input) {
         Some(record) => record.output.clone(),
         None => {
             let value = (F::COMPUTE)(input);
             caller.recomputations = caller.recomputations.saturating_add(1);
             let record = QueryRecord { input: input.clone(), output: value.clone() };
-            store.put(key, record, F::reads(input))?;
+            store.put(key, record, F::reads(input), alloc)?;
             value
         }
     };
-    caller.record(key, GrainHint::Item)?;
+    caller.record(key, GrainHint::Item, alloc)?;
     Ok(value)
 }
 
@@ -385,7 +385,7 @@ impl<K: Eq + Hash, V> MemoCell<K, V> {
     where
         V: Hash,
     {
-        match self.entries.try_entry(key).map_err(|refused| refused.why)? {
+        match self.entries.try_entry(key, alloc).map_err(|refused| refused.why)? {
             Entry::Occupied(entry) => {
                 self.hits = self.hits.saturating_add(1);
                 Ok(&entry.into_mut().value)
@@ -583,7 +583,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
             Some((value, fp)) => (Some(value), Some(fp), revision),
             None => (None, None, Revision(0)),
         };
-        match self.index.try_entry(key) {
+        match self.index.try_entry(key, alloc) {
             Err(refused) => {
                 kind.drop_with(alloc);
                 return Err(refused.why.into());
@@ -612,7 +612,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     recomputations: 0,
                     state: EvalState::Idle,
                 };
-                if let Err(refused) = self.nodes.try_push(node) {
+                if let Err(refused) = self.nodes.try_push(node, alloc) {
                     refused.value.drop_with(alloc);
                     return Err(refused.why.into());
                 }
@@ -654,7 +654,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         K: Clone,
     {
         let revision = self.next_revision()?;
-        let owned = Vec::try_from_slice(deps)?;
+        let owned = Vec::try_from_slice(deps, alloc)?;
         self.install(key, NodeKind::Derived { deps: owned, compute }, None, revision, alloc)
     }
 
@@ -666,7 +666,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         }
         // A replacement compute function must run even with no dependencies.
         let dirty = node.verified_at == Revision(0) || node.value.is_none();
-        stack.try_push(Frame { index, next_dep: 0, dirty }).map_err(|e| e.why)?;
+        stack.try_push(Frame { index, next_dep: 0, dirty }, alloc).map_err(|e| e.why)?;
         node.state = EvalState::Active;
         Ok(())
     }
@@ -679,7 +679,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                 args.drop_with(alloc);
                 return Err(MemoError::MissingNode);
             };
-            if let Err(refused) = args.try_push(value) {
+            if let Err(refused) = args.try_push(value, alloc) {
                 args.drop_with(alloc);
                 return Err(refused.why.into());
             }
@@ -694,7 +694,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
     where
         V: PartialEq + Hash,
     {
-        self.enter(root, stack)?;
+        self.enter(root, stack, alloc)?;
         while let Some(frame) = stack.as_mut_slice().last_mut() {
             let index = frame.index;
             let node = self.nodes.as_slice().get(index).ok_or(MemoError::MissingNode)?;
@@ -704,7 +704,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     let dependency = self.nodes.as_slice().get(child).ok_or(MemoError::MissingNode)?;
                     if dependency.verified_at != self.revision || dependency.value.is_none() {
                         // Revisit this edge after the child has established changed_at.
-                        self.enter(child, stack)?;
+                        self.enter(child, stack, alloc)?;
                     } else {
                         frame.dirty |= dependency.changed_at > node.verified_at;
                         frame.next_dep = frame.next_dep.saturating_add(1);
@@ -743,7 +743,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         let node = self.nodes.as_slice().get(root).ok_or(MemoError::MissingNode)?;
         if node.verified_at != self.revision || node.value.is_none() {
             let mut stack = Vec::new();
-            let result = self.verify(root, &mut stack);
+            let result = self.verify(root, &mut stack, alloc);
             while let Some(frame) = stack.pop() {
                 if let Some(active) = self.nodes.get_mut_at(frame.index) {
                     active.state = EvalState::Idle;
@@ -816,15 +816,15 @@ mod tests {
             assert_ne!(old, new);
             assert_eq!(old, QueryKey::from_bytes(*old.as_bytes()));
             assert_ne!(old, QueryKey::derive(Original::INFO.code_digest, fingerprint(&3_i64)));
-            assert_eq!(eval_pure_query::<Original, _, _, _>(&mut store, &mut reads, &input), Ok(-1));
-            assert_eq!(eval_pure_query::<Original, _, _, _>(&mut store, &mut reads, &input), Ok(-1));
+            assert_eq!(eval_pure_query::<Original, _, _, _>(&mut store, &mut reads, &input, alloc), Ok(-1));
+            assert_eq!(eval_pure_query::<Original, _, _, _>(&mut store, &mut reads, &input, alloc), Ok(-1));
             assert_eq!(reads.recomputations(), 1);
             // Neither parity implementation can produce this cached result.
             let sentinel = QueryRecord { input, output: 999 };
-            assert_eq!(store.put(old, sentinel, &[]), Ok(()));
-            assert_eq!(eval_pure_query::<Original, _, _, _>(&mut store, &mut reads, &input), Ok(999));
+            assert_eq!(store.put(old, sentinel, &[], alloc), Ok(()));
+            assert_eq!(eval_pure_query::<Original, _, _, _>(&mut store, &mut reads, &input, alloc), Ok(999));
             assert_eq!(reads.recomputations(), 1);
-            assert_eq!(eval_pure_query::<Revised, _, _, _>(&mut store, &mut reads, &input), Ok(1));
+            assert_eq!(eval_pure_query::<Revised, _, _, _>(&mut store, &mut reads, &input, alloc), Ok(1));
             assert_eq!(reads.recomputations(), 2);
             assert_eq!(reads.as_slice(), &[old, old, old, new]);
             assert_eq!(store.reads_of(old), Some([].as_slice()));
@@ -875,12 +875,13 @@ mod tests {
             let mut caller = ReadRecorder::new();
             let child = crate::test::expect_ok(eval_pure_query::<Original, _, _, _>(
                 &mut child_store, &mut children, &3_i64,
+                alloc,
             ));
             let child_key = QueryKey::derive(Original::INFO.code_digest, fingerprint(&3_i64));
             let keys = crate::test::expect_ok(children.as_slice().try_into());
             let input = ParentInput { child, keys };
             let parent = QueryKey::derive(Parent::INFO.code_digest, fingerprint(&input));
-            assert_eq!(eval_pure_query::<Parent, _, _, _>(&mut store, &mut caller, &input), Ok(2));
+            assert_eq!(eval_pure_query::<Parent, _, _, _>(&mut store, &mut caller, &input, alloc), Ok(2));
             assert_eq!(children.len(), 1);
             children.clear();
             assert!(children.is_empty());
@@ -903,20 +904,20 @@ mod tests {
             let parent = QueryKey::from_bytes([1; 32]);
             let child = QueryKey::from_bytes([2; 32]);
             let changed = QueryKey::from_bytes([3; 32]);
-            assert!(store.put(parent, 4, &[child; 256]).is_err());
+            assert!(store.put(parent, 4, &[child; 256], alloc).is_err());
             assert_eq!(store.get(parent), None);
             assert_eq!(store.reads_of(parent), None);
-            assert_eq!(store.put(parent, 2, &[child]), Ok(()));
-            assert!(store.put(parent, 4, &[child; 256]).is_err());
+            assert_eq!(store.put(parent, 2, &[child], alloc), Ok(()));
+            assert!(store.put(parent, 4, &[child; 256], alloc).is_err());
             assert_eq!(store.get(parent), Some(&2));
             assert_eq!(store.reads_of(parent), Some([child].as_slice()));
-            assert_eq!(store.put(parent, 3, &[changed, child]), Ok(()));
+            assert_eq!(store.put(parent, 3, &[changed, child], alloc), Ok(()));
             let used = scratch.used();
             for _ in 0..256 {
-                assert_eq!(store.put(parent, 4, &[]), Ok(()));
+                assert_eq!(store.put(parent, 4, &[], alloc), Ok(()));
                 assert_eq!(store.get(parent), Some(&4));
                 assert_eq!(store.reads_of(parent), Some([].as_slice()));
-                assert_eq!(store.put(parent, 3, &[child, changed]), Ok(()));
+                assert_eq!(store.put(parent, 3, &[child, changed], alloc), Ok(()));
                 assert_eq!(store.get(parent), Some(&3));
                 assert_eq!(store.reads_of(parent), Some([child, changed].as_slice()));
             }
@@ -996,7 +997,7 @@ mod tests {
             let key = QueryKey::derive(KeyParity::INFO.code_digest, fingerprint(&Key(1)));
             for (input, expected) in [(1, 1), (2, 0), (1, 1), (1, 1)] {
                 let result =
-                    eval_pure_query::<KeyParity, _, _, _>(&mut store, &mut reads, &Key(input));
+                    eval_pure_query::<KeyParity, _, _, _>(&mut store, &mut reads, &Key(input), alloc);
                 assert_eq!(result, Ok(expected));
             }
             assert_eq!(reads.recomputations(), 3);
@@ -1027,10 +1028,10 @@ mod tests {
         { let alloc = handle;
             let mut cell = MemoCell::new(parity);
             assert!(cell.is_empty());
-            assert_eq!(cell.eval(10), Ok(&0));
-            assert_eq!(cell.eval(11), Ok(&1));
+            assert_eq!(cell.eval(10, alloc), Ok(&0));
+            assert_eq!(cell.eval(11, alloc), Ok(&1));
             assert_eq!(cell.fingerprints(&11), Some((fingerprint(&11_i64), fingerprint(&1_i64))));
-            assert_eq!(cell.eval(10), Ok(&0));
+            assert_eq!(cell.eval(10, alloc), Ok(&0));
             assert_eq!(cell.len(), 2);
             assert_eq!(cell.hits(), 1);
             assert_eq!(cell.recomputations(), 2);
@@ -1038,7 +1039,7 @@ mod tests {
             assert!(!cell.invalidate(&10));
             assert_eq!(cell.get(&10), None);
             assert_eq!(cell.get(&11), Some(&1));
-            assert_eq!(cell.eval(10), Ok(&0));
+            assert_eq!(cell.eval(10, alloc), Ok(&0));
             assert_eq!(cell.recomputations(), 3);
             cell.clear();
             assert!(cell.is_empty());
@@ -1056,16 +1057,16 @@ mod tests {
             assert_eq!(graph.set_input("A", 10, alloc), Ok(true));
             assert_eq!(graph.define_derived("B", &["A"], node_parity, alloc), Ok(()));
             assert_eq!(graph.define_derived("C", &["B"], scale, alloc), Ok(()));
-            assert_eq!(graph.eval(&"C"), Ok(&0));
+            assert_eq!(graph.eval(&"C", alloc), Ok(&0));
             let first = graph.revision();
             assert_eq!(graph.set_input("A", 12, alloc), Ok(true));
-            assert_eq!(graph.eval(&"C"), Ok(&0));
+            assert_eq!(graph.eval(&"C", alloc), Ok(&0));
             assert_eq!(graph.recomputations(&"B"), Some(2));
             assert_eq!(graph.changed_at(&"B"), Some(first));
             assert_eq!(graph.recomputations(&"C"), Some(1));
             assert_eq!(graph.verified_at(&"C"), Some(graph.revision()));
             assert_eq!(graph.set_input("A", 13, alloc), Ok(true));
-            assert_eq!(graph.eval(&"C"), Ok(&100));
+            assert_eq!(graph.eval(&"C", alloc), Ok(&100));
             assert_eq!(graph.recomputations(&"B"), Some(3));
             assert_eq!(graph.recomputations(&"C"), Some(2));
             assert_eq!(graph.changed_at(&"C"), Some(graph.revision()));
@@ -1085,8 +1086,8 @@ mod tests {
             assert_eq!(graph.define_derived("B", &["A"], node_parity, alloc), Ok(()));
             assert_eq!(graph.define_derived("C", &["A"], scale, alloc), Ok(()));
             assert_eq!(graph.define_derived("D", &["B", "C"], sum, alloc), Ok(()));
-            assert_eq!(graph.eval(&"D"), Ok(&301));
-            assert_eq!(graph.eval(&"D"), Ok(&301));
+            assert_eq!(graph.eval(&"D", alloc), Ok(&301));
+            assert_eq!(graph.eval(&"D", alloc), Ok(&301));
             assert_eq!(graph.recomputations(&"A"), Some(1));
             assert_eq!(graph.recomputations(&"D"), Some(1));
             graph.drop_with(handle);
@@ -1101,15 +1102,15 @@ mod tests {
         { let alloc = handle;
             let mut graph = MemoGraph::new();
             assert_eq!(graph.define_derived("A", &["A"], sum, alloc), Ok(()));
-            assert_eq!(graph.eval(&"A"), Err(MemoError::Cycle));
+            assert_eq!(graph.eval(&"A", alloc), Err(MemoError::Cycle));
             assert_eq!(graph.define_derived("A", &["B"], sum, alloc), Ok(()));
             assert_eq!(graph.define_derived("B", &["C"], sum, alloc), Ok(()));
             assert_eq!(graph.define_derived("C", &["A"], sum, alloc), Ok(()));
             assert_eq!(graph.define_derived("D", &[], sum, alloc), Ok(()));
-            assert_eq!(graph.eval(&"A"), Err(MemoError::Cycle));
-            assert_eq!(graph.eval(&"D"), Ok(&0));
+            assert_eq!(graph.eval(&"A", alloc), Err(MemoError::Cycle));
+            assert_eq!(graph.eval(&"D", alloc), Ok(&0));
             assert_eq!(graph.set_input("C", 7, alloc), Ok(true));
-            assert_eq!(graph.eval(&"A"), Ok(&7));
+            assert_eq!(graph.eval(&"A", alloc), Ok(&7));
             graph.drop_with(handle);
         }
     }
@@ -1123,10 +1124,10 @@ mod tests {
             let mut graph = MemoGraph::new();
             assert_eq!(graph.define_derived("A", &["B"], sum, alloc), Ok(()));
             assert_eq!(graph.define_derived("B", &["C"], sum, alloc), Ok(()));
-            assert_eq!(graph.eval(&"C"), Err(MemoError::MissingNode));
-            assert_eq!(graph.eval(&"A"), Err(MemoError::MissingNode));
+            assert_eq!(graph.eval(&"C", alloc), Err(MemoError::MissingNode));
+            assert_eq!(graph.eval(&"A", alloc), Err(MemoError::MissingNode));
             assert_eq!(graph.set_input("C", 5, alloc), Ok(true));
-            assert_eq!(graph.eval(&"A"), Ok(&5));
+            assert_eq!(graph.eval(&"A", alloc), Ok(&5));
             graph.drop_with(handle);
         }
     }
@@ -1160,7 +1161,7 @@ mod tests {
             assert_eq!(graph.set_input("A", 1_i64, alloc), Ok(true));
             assert_eq!(graph.set_input("A", 2, alloc), Err(MemoError::RevisionOverflow));
             assert_eq!(graph.revision(), Revision(u64::MAX));
-            assert_eq!(graph.eval(&"A"), Ok(&1));
+            assert_eq!(graph.eval(&"A", alloc), Ok(&1));
             graph.drop_with(handle);
         }
     }
@@ -1178,15 +1179,15 @@ mod tests {
 
             // Leave room for the DFS stack but not 128 argument references.
             let mut pressure = crate::cap::Vec::<u8>::new();
-            assert_eq!(pressure.try_reserve_exact(scratch.remaining().saturating_sub(256)), Ok(()));
-            assert!(matches!(graph.eval(&2), Err(MemoError::Alloc(_))));
+            assert_eq!(pressure.try_reserve_exact(scratch.remaining().saturating_sub(256), alloc), Ok(()));
+            assert!(matches!(graph.eval(&2, alloc), Err(MemoError::Alloc(_))));
             assert_eq!(graph.recomputations(&0), Some(1));
             assert_eq!(graph.recomputations(&1), Some(0));
             assert!(graph.nodes.as_slice().iter().all(|node| node.state == EvalState::Idle));
-            assert_eq!(graph.eval(&0), Ok(&0));
+            assert_eq!(graph.eval(&0, alloc), Ok(&0));
 
             pressure.drop_with(handle);
-            assert_eq!(graph.eval(&2), Ok(&0));
+            assert_eq!(graph.eval(&2, alloc), Ok(&0));
             assert_eq!(graph.recomputations(&0), Some(1));
             graph.drop_with(handle);
         }
@@ -1201,21 +1202,21 @@ mod tests {
             let mut graph = MemoGraph::new();
             assert_eq!(graph.set_input("A", 3, alloc), Ok(true));
             assert_eq!(graph.define_derived("B", &["A"], scale, alloc), Ok(()));
-            assert_eq!(graph.eval(&"B"), Ok(&300));
+            assert_eq!(graph.eval(&"B", alloc), Ok(&300));
             let first = graph.revision();
             assert!(matches!(
                 graph.define_derived("B", &["A"; 1024], sum, alloc),
                 Err(MemoError::Alloc(_))
             ));
             assert_eq!(graph.revision(), first);
-            assert_eq!(graph.eval(&"B"), Ok(&300));
+            assert_eq!(graph.eval(&"B", alloc), Ok(&300));
 
             assert_eq!(graph.set_input("A", 4, alloc), Ok(true));
             let mut pressure = crate::cap::Vec::<u8>::new();
-            assert_eq!(pressure.try_reserve_exact(scratch.remaining()), Ok(()));
-            assert!(matches!(graph.eval(&"B"), Err(MemoError::Alloc(_))));
+            assert_eq!(pressure.try_reserve_exact(scratch.remaining(), alloc), Ok(()));
+            assert!(matches!(graph.eval(&"B", alloc), Err(MemoError::Alloc(_))));
             pressure.drop_with(handle);
-            assert_eq!(graph.eval(&"B"), Ok(&400));
+            assert_eq!(graph.eval(&"B", alloc), Ok(&400));
             graph.drop_with(handle);
         }
     }
@@ -1230,15 +1231,15 @@ mod tests {
             assert_eq!(graph.set_input("A", 10, alloc), Ok(true));
             assert_eq!(graph.define_derived("B", &["A"], node_parity, alloc), Ok(()));
             assert_eq!(graph.define_derived("C", &["B"], scale, alloc), Ok(()));
-            assert_eq!(graph.eval(&"C"), Ok(&0));
+            assert_eq!(graph.eval(&"C", alloc), Ok(&0));
             let first = graph.revision();
             assert_eq!(graph.define_derived("B", &[], sum, alloc), Ok(()));
-            assert_eq!(graph.eval(&"C"), Ok(&0));
+            assert_eq!(graph.eval(&"C", alloc), Ok(&0));
             assert_eq!(graph.recomputations(&"B"), Some(2));
             assert_eq!(graph.changed_at(&"B"), Some(first));
             assert_eq!(graph.recomputations(&"C"), Some(1));
             assert_eq!(graph.define_derived("B", &["A"], sum, alloc), Ok(()));
-            assert_eq!(graph.eval(&"C"), Ok(&1000));
+            assert_eq!(graph.eval(&"C", alloc), Ok(&1000));
             assert_eq!(graph.recomputations(&"C"), Some(2));
             graph.drop_with(handle);
         }

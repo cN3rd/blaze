@@ -97,28 +97,28 @@ pub trait MaterializeOwned<Owned> {
 impl MaterializeOwned<CapString> for str {
     #[inline]
     fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapString, AllocFailure> {
-        CapString::try_from_str(self)
+        CapString::try_from_str(self, alloc)
     }
 }
 
 impl MaterializeOwned<CapString> for &str {
     #[inline]
     fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapString, AllocFailure> {
-        CapString::try_from_str(self)
+        CapString::try_from_str(self, alloc)
     }
 }
 
 impl<T: Copy> MaterializeOwned<CapVec<T>> for [T] {
     #[inline]
     fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapVec<T>, AllocFailure> {
-        CapVec::try_from_slice(self)
+        CapVec::try_from_slice(self, alloc)
     }
 }
 
 impl<T: Copy> MaterializeOwned<CapVec<T>> for &[T] {
     #[inline]
     fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapVec<T>, AllocFailure> {
-        CapVec::try_from_slice(self)
+        CapVec::try_from_slice(self, alloc)
     }
 }
 
@@ -331,7 +331,7 @@ impl<'a> ArenaStrBuilder<'a> {
     /// Pre-reserves `capacity` bytes in `arena`.
     #[inline]
     pub fn try_with_capacity(arena: Arena<'a>, capacity: usize) -> Result<Self, AllocFailure> {
-        let buf = { let alloc = arena.alloc(); CapString::try_with_capacity(capacity)? };
+        let buf = { let alloc = arena.alloc(); CapString::try_with_capacity(capacity, alloc)? };
         Ok(Self { arena, buf, failed: None })
     }
 
@@ -362,7 +362,7 @@ impl<'a> ArenaStrBuilder<'a> {
         if let Some(err) = self.failed {
             return Err(err);
         }
-        let result = { let alloc = self.arena.alloc(); self.buf.try_push_str(text) };
+        let result = { let alloc = self.arena.alloc(); self.buf.try_push_str(text, alloc) };
         if let Err(err) = result {
             self.failed = Some(err);
             return Err(err);
@@ -376,7 +376,7 @@ impl<'a> ArenaStrBuilder<'a> {
         if let Some(err) = self.failed {
             return Err(err);
         }
-        let result = { let alloc = self.arena.alloc(); self.buf.try_push(ch) };
+        let result = { let alloc = self.arena.alloc(); self.buf.try_push(ch, alloc) };
         if let Err(err) = result {
             self.failed = Some(err);
             return Err(err);
@@ -438,7 +438,7 @@ impl<'a, T> ArenaSliceBuilder<'a, T> {
     /// Pre-reserves room for `capacity` elements in `arena`.
     #[inline]
     pub fn try_with_capacity(arena: Arena<'a>, capacity: usize) -> Result<Self, AllocFailure> {
-        let buf = { let alloc = arena.alloc(); CapVec::try_with_capacity(capacity)? };
+        let buf = { let alloc = arena.alloc(); CapVec::try_with_capacity(capacity, alloc)? };
         Ok(Self { arena, buf })
     }
 
@@ -466,7 +466,7 @@ impl<'a, T> ArenaSliceBuilder<'a, T> {
     /// Appends one element into the scratch arena.
     #[inline]
     pub fn try_push(&mut self, value: T) -> Result<(), AllocFailure> {
-        { let alloc = self.arena.alloc(); self.buf.try_push(value).map_err(|r| r.why) }
+        { let alloc = self.arena.alloc(); self.buf.try_push(value, alloc).map_err(|r| r.why) }
     }
 
     /// Appends a slice of `Copy` elements into the scratch arena.
@@ -475,7 +475,7 @@ impl<'a, T> ArenaSliceBuilder<'a, T> {
     where
         T: Copy,
     {
-        { let alloc = self.arena.alloc(); self.buf.try_extend_from_slice(items) }
+        { let alloc = self.arena.alloc(); self.buf.try_extend_from_slice(items, alloc) }
     }
 
     /// Copies the built slice into its final arena allocation, which can fail.

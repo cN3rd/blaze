@@ -166,7 +166,7 @@ impl core::error::Error for HeadError {}
 /// equal bytes. A test given twice, a read given two digests or a read asked and not given is
 /// refused. The buffers are in `alloc`.
 pub fn encode<'b>(rows: &[HeadRow<'_>], reads: &[(ReadName, ReadDigest)], alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, HeadError> {
-    { encode_rows(rows, reads) }
+    { encode_rows(rows, reads, alloc) }
 }
 
 fn encode_rows<'b>(
@@ -175,9 +175,9 @@ fn encode_rows<'b>(
     alloc: Alloc<'b>,
 ) -> Result<GuardedVec<'b, u8>, HeadError> {
     let tests = count(rows.len(), "rows")?;
-    let mut order = LinearGuard::new(CapVec::with_capacity(rows.len()), |v| v.drop_with(alloc));
+    let mut order = LinearGuard::new(CapVec::with_capacity(rows.len(), alloc), |v| v.drop_with(alloc));
     for row in rows {
-        order.push(row);
+        order.push(row, alloc);
     }
     order.as_mut_slice().sort_unstable_by_key(|row| row.test);
     for (left, right) in order.as_slice().iter().zip(order.as_slice().iter().skip(1)) {
@@ -185,7 +185,7 @@ fn encode_rows<'b>(
             return Err(HeadError::TwoRows { test: left.test });
         }
     }
-    let mut table = GuardedVec::from_slice(reads);
+    let mut table = GuardedVec::from_slice(reads, alloc);
     table.sort_unstable();
     table.dedup();
     for (left, right) in table.iter().zip(table.iter().skip(1)) {
@@ -194,8 +194,8 @@ fn encode_rows<'b>(
         }
     }
     let mut asks = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
-    let mut ranges = LinearGuard::new(CapVec::with_capacity(order.len()), |v| v.drop_with(alloc));
-    let mut scratch = GuardedVec::new();
+    let mut ranges = LinearGuard::new(CapVec::with_capacity(order.len(), alloc), |v| v.drop_with(alloc));
+    let mut scratch = GuardedVec::new(alloc);
     for row in order.as_slice() {
         scratch.clear();
         scratch.extend_from_slice(row.asks);
@@ -213,13 +213,13 @@ fn encode_rows<'b>(
         if end > isize::MAX.unsigned_abs() / ASK {
             return Err(HeadError::TooMany { what: "asks", count: end });
         }
-        ranges.push((start, total - start));
-        asks.extend_from_slice(&scratch);
+        ranges.push((start, total - start), alloc);
+        asks.extend_from_slice(&scratch, alloc);
     }
     let (ask_count, read_count) = (count(asks.len(), "asks")?, count(table.len(), "reads")?);
     let (_, _, len) = table_ends(order.len(), asks.len(), table.len())
         .ok_or(HeadError::TooMany { what: "rows including asks and reads", count: order.len() })?;
-    let mut out = GuardedVec::with_capacity(len);
+    let mut out = GuardedVec::with_capacity(len, alloc);
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&tests.to_le_bytes());

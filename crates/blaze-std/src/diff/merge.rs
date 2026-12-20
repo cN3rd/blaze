@@ -170,7 +170,8 @@ fn extract_spans(ops_list: &[Op], alloc: Alloc<'_>) -> Result<cap::Vec<SideSpan>
                     base_end: base_pos,
                     side_start: ss,
                     side_end: side_pos,
-                })
+                },
+                alloc)
                 .map_err(|r| DiffError::Alloc(r.why))?;
             }
         }

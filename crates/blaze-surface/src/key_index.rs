@@ -70,7 +70,8 @@ impl<'a> KeyIndex<'a> {
                 index,
                 place,
                 pad: [0; 3],
-            });
+            },
+            alloc);
         }
     }
 

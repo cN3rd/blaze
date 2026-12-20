@@ -22,7 +22,7 @@ fn body(n: u64) -> CodeId {
 fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut tests = Tests::new();
+        let mut tests = Tests::new(alloc);
         tests.plant = plant;
         let mut model: BTreeMap<TestId, BTreeSet<CodeId>> = BTreeMap::new();
         let mut known: BTreeSet<TestId> = BTreeSet::new();
@@ -76,7 +76,7 @@ fn affected_is_exactly_the_tests_that_entered_a_changed_body() {
 fn reverse_declarations_and_replacements_keep_only_unrecorded_and_changed_tests() {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut tests = Tests::new();
+        let mut tests = Tests::new(alloc);
         let id = |n: u8| TestId([n; 32]);
         for n in (0..=255u8).rev() {
             tests.declare(id(n));
@@ -92,7 +92,7 @@ fn reverse_declarations_and_replacements_keep_only_unrecorded_and_changed_tests(
         assert_eq!(tests.verdict(id(17)), Some(Verdict::Failed));
         assert_eq!(tests.verdict(id(22)), Some(Verdict::Passed));
         let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<TestId>| ids.drop_with(alloc));
-        got.push(id(99));
+        got.push(id(99), alloc);
         tests.affected(&[body(1), body(1)], &mut got, alloc);
         assert_eq!(got.as_slice(), &[id(99), id(5), id(17)]);
         tests.record(id(5), Verdict::Passed, &[]);

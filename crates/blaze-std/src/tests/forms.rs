@@ -110,10 +110,10 @@ fn rows_are_two_arrays() {
     let erased = Erased::new(cx.frame());
     { let alloc = erased.handle();
         let mut rows = Lists::<u32>::new();
-        rows.push_slice(&[1u32, 2]);
-        rows.push_slice(&[3u32]);
+        rows.push_slice(&[1u32, 2], alloc);
+        rows.push_slice(&[3u32], alloc);
         assert_eq!((rows.len(), rows.row(0), rows.row(1)), (2, &[1, 2][..], &[3][..]));
-        rows.free();
+        rows.free(alloc);
     }
 }
 
@@ -124,8 +124,8 @@ fn many_strings_are_one_buffer() {
     let (_io, cx) = task();
     let erased = Erased::new(cx.frame());
     { let alloc = erased.handle();
-        let mut s = CapString::from_str("blaze");
-        s.push_str("-cap");
+        let mut s = CapString::from_str("blaze", alloc);
+        s.push_str("-cap", alloc);
         assert_eq!(s.as_str(), "blaze-cap");
         s.drop_in_bump();
     }
@@ -144,12 +144,12 @@ fn a_soa_keeps_a_column_a_field() -> Result<(), SoaPushError<Point>> {
     let erased = Erased::new(cx.frame());
     { let alloc = erased.handle();
         let mut pairs = TupleSoa::<(u32, u64)>::new();
-        pairs.push((1, 2));
+        pairs.push((1, 2), alloc);
         assert_eq!(pairs.len(), 1);
         pairs.drop_in_bump();
 
         let mut plain_soa = Soa::<Point>::new();
-        let row = match plain_soa.try_push(Point { x: 3, y: 4 }) {
+        let row = match plain_soa.try_push(Point { x: 3, y: 4 }, alloc) {
             Ok(id) => id,
             Err(err) => {
                 plain_soa.drop_in_bump();
@@ -177,21 +177,21 @@ fn the_ordered_maps_say_which_they_are() {
     let erased = Erased::new(cx.frame());
     { let alloc = erased.handle();
         let mut flat = FlatMap::<u32, &str>::new();
-        assert_eq!(flat.insert(1u32, "one"), None);
-        assert_eq!(flat.insert(2u32, "two"), None);
+        assert_eq!(flat.insert(1u32, "one", alloc), None);
+        assert_eq!(flat.insert(2u32, "two", alloc), None);
         let mut tree = BTreeMap::new_in(cx.frame());
         tree.insert(3u32, "three");
         assert_eq!((flat.get(&2), tree.get(&3)), (Some(&"two"), Some(&"three")));
 
         let mut flat_set = FlatSet::<u32>::new();
-        assert!(flat_set.insert(1u32));
-        assert!(flat_set.insert(3u32));
-        assert!(flat_set.insert(5u32));
+        assert!(flat_set.insert(1u32, alloc));
+        assert!(flat_set.insert(3u32, alloc));
+        assert!(flat_set.insert(5u32, alloc));
         let mut tree_set = BTreeSet::new_in(cx.frame());
         tree_set.insert(8u32);
         assert!(flat_set.contains(&3) && tree_set.contains(&8));
-        flat.free();
-        flat_set.free();
+        flat.free(alloc);
+        flat_set.free(alloc);
     }
 }
 
@@ -233,58 +233,58 @@ fn canonical_containers_round_trip_with_an_allocator_capability() {
         let buckets = Buckets::<u32, 2>::from_tagged_slice(&[(1, 7), (0, 3)], alloc);
         assert_eq!(buckets.bucket(0), &[3]);
         assert_eq!(buckets.bucket(1), &[7]);
-        buckets.free();
+        buckets.free(alloc);
 
         let mut lists = Lists::new();
-        assert_eq!(lists.push_slice(&[3u32, 7]), 0);
+        assert_eq!(lists.push_slice(&[3u32, 7], alloc), 0);
         assert_eq!(lists.row(0), &[3, 7]);
-        lists.free();
+        lists.free(alloc);
 
         let mut bits = BitCol::new();
         let mut tags = SmallTagCol::<2>::new();
-        bits.push(true);
-        tags.push(3);
+        bits.push(true, alloc);
+        tags.push(3, alloc);
         assert_eq!((bits.count_ones(), tags.get(0)), (1, Some(3)));
-        bits.free();
-        tags.free();
+        bits.free(alloc);
+        tags.free(alloc);
 
         let mut flat_map = FlatMap::new();
         let mut flat_set = FlatSet::new();
-        assert_eq!(flat_map.insert(7u32, "seven"), None);
-        assert!(flat_set.insert(3u32));
+        assert_eq!(flat_map.insert(7u32, "seven", alloc), None);
+        assert!(flat_set.insert(3u32, alloc));
         assert_eq!(flat_map.get(&7), Some(&"seven"));
         assert!(flat_set.contains(&3));
-        flat_map.free();
-        flat_set.free();
+        flat_map.free(alloc);
+        flat_set.free(alloc);
 
         let mut soa = Soa::<(u32, u8)>::new();
         let mut vec = Vec::new();
-        let string = String::from_str("seven");
-        soa.push((7, 3));
-        vec.push(7u32);
+        let string = String::from_str("seven", alloc);
+        soa.push((7, 3), alloc);
+        vec.push(7u32, alloc);
         assert_eq!(soa.columns(), (&[7][..], &[3][..]));
         assert_eq!(vec.as_slice(), &[7]);
         assert_eq!(string.as_str(), "seven");
-        soa.free();
-        vec.free();
-        string.free();
+        soa.free(alloc);
+        vec.free(alloc);
+        string.free(alloc);
 
         let mut map = Map::new();
         let mut set = Set::new();
         let mut order_map = OrderMap::new();
         let mut order_set = OrderSet::new();
-        assert_eq!(map.insert(7u32, "seven"), None);
-        assert!(set.insert(3u32));
-        assert_eq!(order_map.insert(7u32, "seven"), None);
-        assert!(order_set.insert(3u32));
+        assert_eq!(map.insert(7u32, "seven", alloc), None);
+        assert!(set.insert(3u32, alloc));
+        assert_eq!(order_map.insert(7u32, "seven", alloc), None);
+        assert!(order_set.insert(3u32, alloc));
         assert_eq!(map.get(&7), Some(&"seven"));
         assert!(set.contains(&3));
         assert_eq!(order_map.get_index(0), Some((&7, &"seven")));
         assert_eq!(order_set.get_index(0), Some(&3));
-        map.free();
-        set.free();
-        order_map.free();
-        order_set.free();
+        map.free(alloc);
+        set.free(alloc);
+        order_map.free(alloc);
+        order_set.free(alloc);
     };
 }
 
@@ -661,8 +661,8 @@ fn unified_using_alloc_soa_table_and_columnar_primitives_round_trip() -> Result<
     let handle = erased.handle();
     { let alloc = handle;
         let mut tsoa = TupleSoa::<(u64, u32)>::new();
-        tsoa.push((100, 1));
-        tsoa.push((200, 2));
+        tsoa.push((100, 1), alloc);
+        tsoa.push((200, 2), alloc);
         let (a, b) = tsoa.columns();
         let sum = with_shared_len(tsoa.len(), |len| {
             let a = len.bind_slice(a).expect("a len");
@@ -677,7 +677,7 @@ fn unified_using_alloc_soa_table_and_columnar_primitives_round_trip() -> Result<
         tsoa.drop_with(handle);
 
         let mut plain_soa = Soa::<Point>::new();
-        let p0 = match plain_soa.try_push(Point { x: 10, y: 20 }) {
+        let p0 = match plain_soa.try_push(Point { x: 10, y: 20 }, alloc) {
             Ok(id) => id,
             Err(err) => {
                 plain_soa.drop_with(handle);
@@ -688,12 +688,12 @@ fn unified_using_alloc_soa_table_and_columnar_primitives_round_trip() -> Result<
         plain_soa.drop_with(handle);
 
         let mut table = Table::<Point>::new();
-        let r0 = table.push(Point { x: 7, y: 9 });
+        let r0 = table.push(Point { x: 7, y: 9 }, alloc);
         assert_eq!((table[r0].x, table[r0].y), (7, 9));
         table.drop_with(handle);
 
         let mut lists = Lists::<u16>::new();
-        lists.push_slice(&[4, 5, 6]);
+        lists.push_slice(&[4, 5, 6], alloc);
         assert_eq!(lists.row(0), &[4, 5, 6]);
         lists.drop_with(handle);
 
@@ -702,23 +702,23 @@ fn unified_using_alloc_soa_table_and_columnar_primitives_round_trip() -> Result<
         buckets.drop_with(handle);
 
         let mut bits = BitCol::new();
-        bits.push(true);
-        bits.push(false);
-        bits.push(true);
+        bits.push(true, alloc);
+        bits.push(false, alloc);
+        bits.push(true, alloc);
         assert_eq!(bits.count_ones(), 2);
         bits.drop_with(handle);
 
         let mut tags = SmallTagCol::<4>::new();
-        tags.push(15);
+        tags.push(15, alloc);
         assert_eq!(tags.get(0), Some(15));
         tags.drop_with(handle);
 
-        let s = String::from_str("ok=1");
+        let s = String::from_str("ok=1", alloc);
         assert_eq!(s.as_str(), "ok=1");
         let mut v = LinearGuard::new(Vec::<String>::new(), move |vec: Vec<String>| {
             vec.drop_with_alloc_elems(handle);
         });
-        v.push(s);
+        v.push(s, alloc);
         assert_eq!(v[0].as_str(), "ok=1");
         drop(v);
     }

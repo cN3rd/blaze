@@ -585,7 +585,7 @@ impl<'a> Layout<'a> {
         };
         self.by_path.insert(path.clone_in(self.alloc), id.0);
         { let alloc = self.alloc;
-            self.manifests.push((path, answer));
+            self.manifests.push((path, answer), alloc);
         }
         Ok(())
     }
@@ -605,7 +605,7 @@ impl<'a> Layout<'a> {
                 return;
             };
             let mut out = LinearGuard::new(
-                CapVec::with_capacity(entries.len().min(crate::MAX_INITIAL_CAPACITY)),
+                CapVec::with_capacity(entries.len().min(crate::MAX_INITIAL_CAPACITY), alloc),
                 |rows: CapVec<(Text<'a>, bool)>| rows.drop_with(alloc),
             );
             for entry in entries {
@@ -614,7 +614,7 @@ impl<'a> Layout<'a> {
                     self.invalid_listing = true;
                     break;
                 }
-                out.push((String::from_str_in(entry.name, self.alloc), entry.is_dir));
+                out.push((String::from_str_in(entry.name, self.alloc), entry.is_dir), alloc);
             }
             // glob reads a directory's entries in name order; so do members and binaries here.
             out.as_mut_slice().sort_unstable();

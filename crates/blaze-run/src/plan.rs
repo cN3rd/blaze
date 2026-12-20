@@ -656,7 +656,7 @@ impl<'a, 'r> Plan<'a, 'r> {
         let row = self.rows.get_mut(at).ok_or(PlanError::NotRunning { test })?;
         row.missed = missed;
         row.state = State::Queued;
-        { let alloc = self.queue.1; self.queue.0.push((Reverse(row.priority), at)); }
+        { let alloc = self.queue.1; self.queue.0.push((Reverse(row.priority), at), alloc); }
         Ok(())
     }
 
@@ -692,7 +692,7 @@ impl<'a, 'r> Plan<'a, 'r> {
             self.run_seq += 1;
             row.sim_rejection = None;
             row.state = State::Running { started: now, deadline, run_seq: self.run_seq };
-            { let alloc = self.deadlines.1; self.deadlines.0.insert((deadline, at)); }
+            { let alloc = self.deadlines.1; self.deadlines.0.insert((deadline, at), alloc); }
             self.running += 1;
             emit(Effect::Start { test: row.test, deadline });
         }
@@ -834,7 +834,7 @@ impl<'a, 'r> Plan<'a, 'r> {
         let row = self.rows.get_mut(at).ok_or(PlanError::NotRunning { test })?;
         match row.state {
             State::Running { deadline, .. } => {
-                { let alloc = self.deadlines.1; self.deadlines.0.remove(&(deadline, at)); }
+                { let alloc = self.deadlines.1; self.deadlines.0.remove(&(deadline, at), alloc); }
             }
             State::Killing { .. } => {}
             State::Looking { .. } | State::Queued | State::Done => return Err(PlanError::NotRunning { test }),
@@ -856,7 +856,7 @@ impl<'a, 'r> Plan<'a, 'r> {
             if deadline > now {
                 break;
             }
-            { let alloc = self.deadlines.1; self.deadlines.0.remove(&(deadline, at)); }
+            { let alloc = self.deadlines.1; self.deadlines.0.remove(&(deadline, at), alloc); }
             due.push(at);
         }
         due.sort_unstable();

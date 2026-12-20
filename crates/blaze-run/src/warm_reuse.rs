@@ -470,7 +470,8 @@ pub(crate) fn plan_warm_launch_planted<'id, A: Allocator>(
                 code_key: cur.code_key,
                 tier,
                 disposition,
-            }).map_err(|_| WarmReuseError::AllocFailure)?;
+            },
+            alloc).map_err(|_| WarmReuseError::AllocFailure)?;
         }
     }
 
@@ -492,7 +493,7 @@ fn sort_slots<T: Copy>(
     symbol: impl Fn(&T) -> [u8; 32],
     alloc: Alloc<'_>,
 ) -> Result<(), WarmReuseError> {
-    scratch.try_extend_from_slice(slots).map_err(|_| WarmReuseError::AllocFailure)?;
+    scratch.try_extend_from_slice(slots, alloc).map_err(|_| WarmReuseError::AllocFailure)?;
     scratch.sort_unstable_by_key(symbol);
     Ok(())
 }

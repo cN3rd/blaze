@@ -259,7 +259,7 @@ pub struct ServeLoop<'a, H: Handles, P: Planted<ServePlant> = NoPlant> {
 impl<'a, H: Handles> ServeLoop<'a, H, NoPlant> {
     /// A loop over `workers` code workers, its tables in `alloc`.
     pub fn new(workers: u32, alloc: Alloc<'a>) -> Result<ServeLoop<'a, H, NoPlant>, ServeError> {
-        ServeLoop::planted(workers, NoPlant)
+        ServeLoop::planted(workers, NoPlant, alloc)
     }
 }
 
@@ -270,9 +270,9 @@ impl<'a, H: Handles, P: Planted<ServePlant>> ServeLoop<'a, H, P> {
             return Err(ServeError::NoWorkers);
         }
         let count = idx(workers);
-        let mut held = GuardedVec::new();
+        let mut held = GuardedVec::new(alloc);
         held.try_reserve(count).map_err(|_| ServeError::Full { what: "workers' holds" })?;
-        let mut idle = GuardedVec::new();
+        let mut idle = GuardedVec::new(alloc);
         idle.try_reserve(count).map_err(|_| ServeError::Full { what: "idle workers" })?;
         // Worker 0 on top: the first ask goes to worker 0.
         for at in (0..workers).rev() {
@@ -281,12 +281,12 @@ impl<'a, H: Handles, P: Planted<ServePlant>> ServeLoop<'a, H, P> {
         }
         Ok(ServeLoop {
             state: State::Serving,
-            children: GuardedVec::new(),
+            children: GuardedVec::new(alloc),
             open: 0,
             held,
             idle,
             waiting: guard(VecDeque::new(), alloc),
-            deadlines: GuardedVec::new(),
+            deadlines: GuardedVec::new(alloc),
             last: Nanos(0),
             steps: 0,
             plant,
@@ -396,11 +396,11 @@ impl<'a, H: Handles, P: Planted<ServePlant>> ServeLoop<'a, H, P> {
             // Reserve both queues before publishing either half of an ask.
             let end = row.first.checked_add(u64::from(unanswered)).ok_or(ServeError::Full { what: "ask sequence" })?;
             { let alloc = self.waiting.1;
-                self.waiting.0.try_reserve(1).map_err(|_| ServeError::Full { what: "asks waiting for a worker" })?;
+                self.waiting.0.try_reserve(1, alloc).map_err(|_| ServeError::Full { what: "asks waiting for a worker" })?;
                 { let alloc = row.slots.1;
-                    row.slots.0.try_push_back(Slot::Waiting(ask)).map_err(|_| ServeError::Full { what: "a child's asks" })?;
+                    row.slots.0.try_push_back(Slot::Waiting(ask), alloc).map_err(|_| ServeError::Full { what: "a child's asks" })?;
                 }
-                self.waiting.0.push_back((child, Seq(end - 1)));
+                self.waiting.0.push_back((child, Seq(end - 1)), alloc);
             }
         }
         row.unanswered = unanswered;

@@ -551,11 +551,11 @@ fn send(cx: &Cx, line: &Line, request: &Request<'_>, url: &Url) -> Result<Conn, 
         // alloc: once per request, in the task's frame, its headers as the core takes them:
         // the user agent, then the request's.
         let alloc = Alloc::of(frame);
-        let headers = { cap::Vec::with_capacity(1 + request.headers.len()) };
+        let headers = { cap::Vec::with_capacity(1 + request.headers.len(), alloc) };
         let mut headers = LinearGuard::new(headers, move |v| v.drop_with(alloc));
         {
-            headers.push(("user-agent", wire.user_agent));
-            headers.extend_from_iter(request.headers.iter().map(|it| (it.name(), it.value())));
+            headers.push(("user-agent", wire.user_agent), alloc);
+            headers.extend_from_iter(request.headers.iter().map(|it| (it.name(), it.value())), alloc);
         }
         let body = crate::int::Cast::<usize, u64>::widen(request.body.len());
         let carries = matches!(request.method, Method::Post | Method::Put | Method::Patch);

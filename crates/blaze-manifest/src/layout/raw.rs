@@ -541,7 +541,7 @@ impl<'s, 'a> Reader<'s, 'a> {
                         return Err(self.expected(entry, field, "a nonempty path"));
                     }
                     if seen.insert(path, ()).is_none() {
-                        { let alloc = self.alloc; out.push((String::from_str_in(path, self.alloc), self.line(entry))); }
+                        { let alloc = self.alloc; out.push((String::from_str_in(path, self.alloc), self.line(entry)), alloc); }
                     }
                 }
             }
@@ -581,7 +581,7 @@ impl<'s, 'a> Reader<'s, 'a> {
                     let mut subtree = String::from_str_in(pattern, self.alloc);
                     subtree.push_str("/**");
                     { let alloc = self.alloc;
-                        workspace.globs.entry(base).or_insert_with(CapVec::new).push((subtree, at));
+                        workspace.globs.entry(base).or_insert_with(CapVec::new).push((subtree, at), alloc);
                     }
                 } else {
                     workspace.prefixes.insert(path, false);
@@ -728,7 +728,7 @@ impl<'s, 'a> Reader<'s, 'a> {
             }
             for bin in list.children() {
                 let target = self.target(bin, "bin")?;
-                { let alloc = self.alloc; bins.push(target); }
+                { let alloc = self.alloc; bins.push(target, alloc); }
             }
         }
         let autotests = self.opt_bool(package, "autotests")?;
@@ -743,7 +743,7 @@ impl<'s, 'a> Reader<'s, 'a> {
                 }
                 for table in list.children() {
                     let extra = self.extra(table, key, kind)?;
-                    { let alloc = self.alloc; extras.push(extra); }
+                    { let alloc = self.alloc; extras.push(extra, alloc); }
                 }
             }
         }
@@ -794,7 +794,7 @@ impl<'s, 'a> Reader<'s, 'a> {
                     enables,
                     span: self.line(feature),
                 };
-                { let alloc = self.alloc; features.push(row); }
+                { let alloc = self.alloc; features.push(row, alloc); }
             }
         }
         let build = match package.get("build") {
@@ -952,7 +952,7 @@ impl<'s, 'a> Reader<'s, 'a> {
         self.table(deps, key)?;
         for dep in deps.children() {
             let row = self.dep(dep, key, kind, target)?;
-            { let alloc = self.alloc; out.push(row); }
+            { let alloc = self.alloc; out.push(row, alloc); }
         }
         Ok(())
     }

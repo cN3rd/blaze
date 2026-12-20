@@ -531,10 +531,10 @@ impl Env {
     pub fn pairs_in(&self, alloc: blaze_own::Alloc<'_>) -> Result<blaze_own::cap::Vec<(&OsStr, &OsStr)>, Stopped>
 {
         let count = self.each_os().count();
-        let mut pairs = blaze_own::cap::Vec::try_with_capacity(count)
+        let mut pairs = blaze_own::cap::Vec::try_with_capacity(count, alloc)
             .map_err(|error| crate::mem::scratch_oom(error, "bstd::env pairs_in"))?;
         for pair in self.each_os() {
-            pairs.push(pair);
+            pairs.push(pair, alloc);
         }
         Ok(pairs)
     }
@@ -651,7 +651,7 @@ mod tests {
         assert_eq!(view.get_str(OsStr::from_text("HOME")).ok().flatten(), Some("/home/b"));
         assert!(view.get(OsStr::from_text("TOKEN")).is_none(), "a narrowed-away variable is not handed down");
         assert_eq!(pairs.len(), 2);
-        { let alloc = h.alloc(); pairs.free() }
+        { let alloc = h.alloc(); pairs.free(alloc) }
     }
 
     #[test]

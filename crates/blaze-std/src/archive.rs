@@ -1896,7 +1896,7 @@ impl ArchiveBuf {
     /// Releases the backing buffer into `alloc`.
     #[inline]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.bytes.free();
+        self.bytes.free(alloc);
     }
 }
 
@@ -1925,9 +1925,9 @@ impl ArchiveWriter {
     pub fn begin(with_digest: bool, alloc: Alloc<'_>) -> Result<Self, ArchiveError> {
         let mut bytes = LinearGuard::new(
             CapVec::<u8>::new(),
-            move |v: CapVec<u8>| { v.free() },
+            move |v: CapVec<u8>| { v.free(alloc) },
         );
-        bytes.try_resize(ARCHIVE_HEADER_LEN, 0u8)?;
+        bytes.try_resize(ARCHIVE_HEADER_LEN, 0u8, alloc)?;
         Ok(Self { bytes: LinearGuard::dismiss(bytes), with_digest })
     }
 
@@ -1947,7 +1947,7 @@ impl ArchiveWriter {
         if len % align != 0 {
             let pad = align - (len % align);
             let new_len = len.checked_add(pad).ok_or(ArchiveError::OffsetOverflow)?;
-            self.bytes.try_resize(new_len, 0u8)?;
+            self.bytes.try_resize(new_len, 0u8, alloc)?;
         }
         Ok(self.bytes.len())
     }
@@ -1959,16 +1959,16 @@ impl ArchiveWriter {
         align: usize,
         alloc: Alloc<'_>,
     ) -> Result<usize, ArchiveError> {
-        let start = self.align_to(align)?;
+        let start = self.align_to(align, alloc)?;
         let end = start.checked_add(size).ok_or(ArchiveError::OffsetOverflow)?;
-        self.bytes.try_resize(end, 0u8)?;
+        self.bytes.try_resize(end, 0u8, alloc)?;
         Ok(start)
     }
 
     /// Appends `src` verbatim and returns its starting byte offset.
     pub fn write_bytes(&mut self, src: &[u8], alloc: Alloc<'_>) -> Result<usize, ArchiveError> {
         let start = self.bytes.len();
-        self.bytes.try_extend_from_slice(src)?;
+        self.bytes.try_extend_from_slice(src, alloc)?;
         Ok(start)
     }
 
@@ -1995,7 +1995,7 @@ impl ArchiveWriter {
         if text.is_empty() {
             return Ok(RelStr::empty());
         }
-        let target = self.write_bytes(text.as_bytes())?;
+        let target = self.write_bytes(text.as_bytes(), alloc)?;
         let rel = checked_forward_rel(field_pos, target)?;
         let len = u32::try_from(text.len())?;
         Ok(RelStr::new(rel, len))
@@ -2050,7 +2050,7 @@ impl ArchiveWriter {
     {
         let mut bytes = LinearGuard::new(
             self.bytes,
-            move |v: CapVec<u8>| { v.free() },
+            move |v: CapVec<u8>| { v.free(alloc) },
         );
         let total_len = bytes.len();
         if total_len < ARCHIVE_HEADER_LEN {
@@ -2111,12 +2111,12 @@ pub fn to_archive<T: ArchiveWrite>(
     alloc: Alloc<'_>,
 ) -> Result<ArchiveBuf, ArchiveError> {
     let mut writer = LinearGuard::new(
-        ArchiveWriter::begin(with_digest)?,
+        ArchiveWriter::begin(with_digest, alloc)?,
         move |w: ArchiveWriter| w.drop_with(alloc),
     );
     let root_pos = writer.reserve_aligned(T::Archived::WIRE_SIZE, T::Archived::WIRE_ALIGN, alloc)?;
     value.write_archive(&mut writer, root_pos, alloc)?;
-    LinearGuard::dismiss(writer).finish(root_pos)
+    LinearGuard::dismiss(writer).finish(root_pos, alloc)
 }
 
 // ---------------------------------------------------------------------------
@@ -2524,19 +2524,19 @@ mod tests {
                 super::resolve_ptr_at::<ArchivedMeta>(bytes, bytes.len(), pos + META_OFF, pkt.meta)?;
 
             let host = LinearGuard::new(
-                CapString::try_from_str(host_s)?,
-                move |s: CapString| { s.free() },
+                CapString::try_from_str(host_s, alloc)?,
+                move |s: CapString| { s.free(alloc) },
             );
             let path = LinearGuard::new(
-                CapString::try_from_str(path_s)?,
-                move |s: CapString| { s.free() },
+                CapString::try_from_str(path_s, alloc)?,
+                move |s: CapString| { s.free(alloc) },
             );
             let mut ids = LinearGuard::new(
                 CapVec::<u32>::new(),
-                move |v: CapVec<u32>| { v.free() },
+                move |v: CapVec<u32>| { v.free(alloc) },
             );
             for item in ids_view.iter() {
-                ids.try_push(item.to_native()).map_err(|r| ArchiveError::from(r.why))?;
+                ids.try_push(item.to_native(), alloc).map_err(|r| ArchiveError::from(r.why))?;
             }
             let meta = ArchivedMeta::decode_at(bytes, meta_ref.pos(), alloc)?;
             Ok(OwnedPacket {
@@ -2597,7 +2597,7 @@ mod tests {
 
             // Opt-in owned materialization matches input bit-for-bit.
             let owned = LinearGuard::new(
-                verified.materialize().expect("materialize Packet"),
+                verified.materialize(alloc).expect("materialize Packet"),
                 move |p| p.drop_with(alloc),
             );
             assert_eq!(owned.host.as_str(), packet.host);
@@ -2630,8 +2630,8 @@ mod tests {
 
             // 1. Tampered out-of-bounds RelPtr -> rejected.
             let mut oob = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| { v.free() },
+                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                move |v: CapVec<u8>| { v.free(alloc) },
             );
             let meta_field_pos = ARCHIVE_HEADER_LEN + META_OFF;
             oob.as_mut_slice()[meta_field_pos..meta_field_pos + 4]
@@ -2643,8 +2643,8 @@ mod tests {
 
             // 2. Tampered negative RelPtr -> rejected as NegativeRelOffset.
             let mut neg = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| { v.free() },
+                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                move |v: CapVec<u8>| { v.free(alloc) },
             );
             neg.as_mut_slice()[meta_field_pos..meta_field_pos + 4]
                 .copy_from_slice(&(-16i32).to_le_bytes());
@@ -2655,8 +2655,8 @@ mod tests {
 
             // 3. Tampered zero/cyclic RelPtr -> rejected as CyclicPointer.
             let mut cyc = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| { v.free() },
+                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                move |v: CapVec<u8>| { v.free(alloc) },
             );
             cyc.as_mut_slice()[meta_field_pos..meta_field_pos + 4]
                 .copy_from_slice(&0i32.to_le_bytes());
@@ -2667,8 +2667,8 @@ mod tests {
 
             // 4. Tampered overlapping RelStr (`path` pointed into `host`'s byte range) -> rejected.
             let mut overlap = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| { v.free() },
+                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                move |v: CapVec<u8>| { v.free(alloc) },
             );
             let path_field_pos = ARCHIVE_HEADER_LEN + PATH_OFF;
             // `host` starts at ARCHIVE_HEADER_LEN + 32; offset from `path_field_pos` is 24.
@@ -2681,8 +2681,8 @@ mod tests {
 
             // 5. Tampered invalid UTF-8 bytes inside `RelStr` -> rejected as InvalidUtf8.
             let mut bad_utf8 = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| { v.free() },
+                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                move |v: CapVec<u8>| { v.free(alloc) },
             );
             let host_target = ARCHIVE_HEADER_LEN + ArchivedPacket::WIRE_SIZE;
             bad_utf8.as_mut_slice()[host_target] = 0xFF;
@@ -2694,8 +2694,8 @@ mod tests {
 
             // 6. Tampered enum discriminant byte -> rejected as InvalidDiscriminant.
             let mut bad_enum = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| { v.free() },
+                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                move |v: CapVec<u8>| { v.free(alloc) },
             );
             bad_enum.as_mut_slice()[ARCHIVE_HEADER_LEN + METHOD_OFF] = 99;
             assert!(matches!(
@@ -2709,10 +2709,10 @@ mod tests {
 
             // 7. Trailing unverified bytes past `payload_len` are truncated away on verify.
             let mut trailing = LinearGuard::new(
-                CapVec::<u8>::try_from_slice(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| { v.free() },
+                CapVec::<u8>::try_from_slice(clean.as_bytes(), alloc).expect("copy"),
+                move |v: CapVec<u8>| { v.free(alloc) },
             );
-            trailing.try_extend_from_slice(&[0xAA; 32]).expect("append trailing");
+            trailing.try_extend_from_slice(&[0xAA; 32], alloc).expect("append trailing");
             let verified_trimmed = access::<ArchivedPacket>(trailing.as_slice()).expect("trim");
             assert_eq!(verified_trimmed.as_bytes().len(), clean.len());
 

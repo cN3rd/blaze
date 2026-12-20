@@ -2141,7 +2141,7 @@ fn eval_block_terminator<A: Allocator + Copy>(
 
     let b_len = range.end.saturating_sub(range.start);
     local_buf.clear();
-    local_buf.resize(b_len, EvalVal::Unknown);
+    local_buf.resize(b_len, EvalVal::Unknown, alloc);
 
     let param_count = params.end.saturating_sub(params.start);
     if b != 0 && at(&cfg.plain_only, to_idx(b), false) {
@@ -2494,7 +2494,7 @@ fn eval_block_for_edge<A: Allocator + Copy>(
 
     let m_len = range.end.saturating_sub(range.start);
     local_buf.clear();
-    local_buf.resize(m_len, EvalVal::Unknown);
+    local_buf.resize(m_len, EvalVal::Unknown, alloc);
 
     // Derive facts along `edge` (`edge.pred -> m_block`) and its dominating unique-edge ancestors.
     let mut facts = EdgeFacts::empty();
@@ -2619,16 +2619,16 @@ impl<'a, A: Allocator + Copy> PostCfg<'a, A> {
         let q_nodes = scratch.local_to_block.len();
         let offsets = q_nodes.checked_add(1)?;
         let mut succ_start = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(offsets) },
-            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(offsets, alloc) },
+            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
         );
         let mut succs = blaze_own::LinearGuard::new(
             { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<(u32, bool)>| { let alloc = wave_alloc; v.free() },
+            move |v: blaze_own::cap::Vec<(u32, bool)>| { let alloc = wave_alloc; v.free(alloc) },
         );
 
         // Local node 0 (`ROOT`): edges entering `D` from reachable blocks outside `D`.
-        { let alloc = wave_alloc; succ_start.push(0) };
+        { let alloc = wave_alloc; succ_start.push(0, alloc) };
         let mut root_reaches_m = false;
         for &ie in cfg.incoming_of(m_block) {
             if at(&scratch.block_to_local, to_idx(ie.pred), NONE) == NONE
@@ -2650,13 +2650,13 @@ impl<'a, A: Allocator + Copy> PostCfg<'a, A> {
             }
         }
         if root_reaches_m {
-            { let alloc = wave_alloc; succs.push((1u32, false)) };
+            { let alloc = wave_alloc; succs.push((1u32, false), alloc) };
         }
         for te in threaded.iter() {
             if at(&scratch.block_to_local, to_idx(te.pred), NONE) == NONE {
                 let to_local = at(&scratch.block_to_local, to_idx(te.target.block), NONE);
                 if to_local != NONE {
-                    { let alloc = wave_alloc; succs.push((to_local, true)) };
+                    { let alloc = wave_alloc; succs.push((to_local, true), alloc) };
                 }
             }
         }
@@ -2664,7 +2664,7 @@ impl<'a, A: Allocator + Copy> PostCfg<'a, A> {
         // Local nodes `1..q_nodes`: blocks inside `D = OldDom(m_block)`.
         for local_id in 1..q_nodes {
             let b_u32 = at(&scratch.local_to_block, local_id, NONE);
-            { let alloc = wave_alloc; succ_start.push(to_u32(succs.len())) };
+            { let alloc = wave_alloc; succ_start.push(to_u32(succs.len()), alloc) };
             each(view, view.terminator(Block(b_u32)), |item| {
                 if let Item::Edge(edge) = item {
                     if edge.block == m_block && edge.args.is_some() {
@@ -2673,19 +2673,19 @@ impl<'a, A: Allocator + Copy> PostCfg<'a, A> {
                             .map_or(None, |idx| threaded.get(idx)) {
                             let to_local = at(&scratch.block_to_local, to_idx(te.target.block), NONE);
                             if to_local != NONE {
-                                { let alloc = wave_alloc; succs.push((to_local, true)) };
+                                { let alloc = wave_alloc; succs.push((to_local, true), alloc) };
                             }
                             return;
                         }
                     }
                     let to_local = at(&scratch.block_to_local, to_idx(edge.block), NONE);
                     if to_local != NONE {
-                        { let alloc = wave_alloc; succs.push((to_local, false)) };
+                        { let alloc = wave_alloc; succs.push((to_local, false), alloc) };
                     }
                 }
             });
         }
-        { let alloc = wave_alloc; succ_start.push(to_u32(succs.len())) };
+        { let alloc = wave_alloc; succ_start.push(to_u32(succs.len()), alloc) };
 
         let post_cfg = CfgAnalysis::build_from_edges(
             q_nodes,
@@ -2933,7 +2933,7 @@ fn plan_block_threading<'a, A: Allocator + Copy>(
         let mut args_ok = true;
         let mut local_hoist = blaze_own::LinearGuard::new(
             blaze_own::cap::Vec::new(),
-            move |v: blaze_own::cap::Vec<u32>| { v.free() },
+            move |v: blaze_own::cap::Vec<u32>| { v.free(alloc) },
         );
         if let Some(s_args) = view.extra.get(target.args_start..target.args_start + target.args_len) {
             for &sv in s_args {
@@ -2942,7 +2942,7 @@ fn plan_block_threading<'a, A: Allocator + Copy>(
                 let outside_m = at(&cfg.owner, sv_idx, NONE) != m_block;
                 if !is_m_param && !outside_m {
                     if is_hoistable_const(view, sv_idx) {
-                        local_hoist.push(sv);
+                        local_hoist.push(sv, alloc);
                     } else {
                         args_ok = false;
                         break;
@@ -3110,7 +3110,7 @@ fn plan_block_with_dom_post<'a, A: Allocator + Copy>(
             let u_local = at(&scratch.block_to_local, to_idx(ub), NONE);
             if u_local != NONE && post.reachable(u_local) && !at(in_need, to_idx(u_local), true) {
                 set_at(in_need, to_idx(u_local), true);
-                { let alloc = wave_alloc; need_list.push(u_local) };
+                { let alloc = wave_alloc; need_list.push(u_local, alloc) };
             }
         }
         if need_list.is_empty() {
@@ -3129,7 +3129,7 @@ fn plan_block_with_dom_post<'a, A: Allocator + Copy>(
                     let p_idx = to_idx(ie.pred);
                     if !at(in_need, p_idx, true) {
                         set_at(in_need, p_idx, true);
-                        { let alloc = wave_alloc; need_list.push(ie.pred) };
+                        { let alloc = wave_alloc; need_list.push(ie.pred, alloc) };
                     }
                 }
             }
@@ -3516,19 +3516,19 @@ fn emit_target<A: Allocator>(
         if view.op(idx) == Op::Uninit {
             // One freeze per argument position, never one per Uninit instruction.
             // The operand can be forward-numbered. The result is already an output ID.
-            { let alloc = wave_alloc; fixups.push(Fixup { place: func.ops.len(), in_data: true }) };
+            { let alloc = wave_alloc; fixups.push(Fixup { place: func.ops.len(), in_data: true }, alloc) };
             let ty = Ty(at(view.tys, idx, 0));
             let frozen = super::dce::push_raw_inst(func, Op::Freeze, Flags::NONE, ty, value);
             func.extra.push(frozen);
         } else {
             let arg = if params.contains(&idx) { incoming(idx - params.start) } else { value };
-            { let alloc = wave_alloc; fixups.push(Fixup { place: func.extra.len(), in_data: false }) };
+            { let alloc = wave_alloc; fixups.push(Fixup { place: func.extra.len(), in_data: false }, alloc) };
             func.extra.push(round.resolve(pred, arg, view.len()));
         }
     }
     for promo in promos {
         let arg = if found.is_some() { incoming(to_idx(promo.m_param_idx)) } else { promo.m_param_inst };
-        { let alloc = wave_alloc; fixups.push(Fixup { place: func.extra.len(), in_data: false }) };
+        { let alloc = wave_alloc; fixups.push(Fixup { place: func.extra.len(), in_data: false }, alloc) };
         func.extra.push(round.resolve(pred, arg, view.len()));
     }
     original.args_start + original.args_len
@@ -3591,7 +3591,7 @@ pub fn thread_jumps<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Fun
         let global_vals = compute_global_vals(&v, &cfg, wave_alloc);
         let mut local_buf = blaze_own::LinearGuard::new(
             { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<EvalVal>| { let alloc = wave_alloc; v.free() },
+            move |v: blaze_own::cap::Vec<EvalVal>| { let alloc = wave_alloc; v.free(alloc) },
         );
 
         // Phase 1: direct terminator folding for any reachable block whose `Br` or `Switch`
@@ -3625,7 +3625,7 @@ pub fn thread_jumps<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Fun
         // and unreachable trap blocks.
         let mut switch_rewrites = blaze_own::LinearGuard::new(
             { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<(usize, SwitchRewrite)>| { let alloc = wave_alloc; v.free() },
+            move |v: blaze_own::cap::Vec<(usize, SwitchRewrite)>| { let alloc = wave_alloc; v.free(alloc) },
         );
         for &b in cfg.inner.rpo.iter() {
             let term = v.terminator(Block(b));
@@ -3633,7 +3633,7 @@ pub fn thread_jumps<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Fun
                 continue;
             }
             if let Some(rew) = plan_two_valued_switch_rewrite(&v, term) {
-                { let alloc = wave_alloc; switch_rewrites.push((term, rew)) };
+                { let alloc = wave_alloc; switch_rewrites.push((term, rew), alloc) };
             }
         }
         if !switch_rewrites.is_empty() {
@@ -3650,15 +3650,15 @@ pub fn thread_jumps<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Fun
         let mut post_scratch = PostScratch::new(blocks, wave_alloc);
         let mut round_edges = blaze_own::LinearGuard::new(
             { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<ThreadedEdge>| { let alloc = wave_alloc; v.free() },
+            move |v: blaze_own::cap::Vec<ThreadedEdge>| { let alloc = wave_alloc; v.free(alloc) },
         );
         let mut round_promos = blaze_own::LinearGuard::new(
             { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<Promotion>| { let alloc = wave_alloc; v.free() },
+            move |v: blaze_own::cap::Vec<Promotion>| { let alloc = wave_alloc; v.free(alloc) },
         );
         let mut round_hoisted = blaze_own::LinearGuard::new(
             { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free() },
+            move |v: blaze_own::cap::Vec<u32>| { let alloc = wave_alloc; v.free(alloc) },
         );
         let mut round_renames = super::scratch_vec(0, wave_alloc);
         let analysis = ThreadAnalysis { view: &v, cfg: &cfg, cross: &cross, global_vals: &global_vals };
@@ -3690,9 +3690,9 @@ pub fn thread_jumps<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Fun
                     // Defer promotion/hoist-bearing block to next round so scopes stay disjoint.
                     continue;
                 }
-                { let alloc = wave_alloc; round_edges.extend_from_slice(&plan.edges) };
-                { let alloc = wave_alloc; round_promos.extend_from_slice(&plan.promotions) };
-                { let alloc = wave_alloc; round_hoisted.extend_from_slice(&plan.hoisted) };
+                { let alloc = wave_alloc; round_edges.extend_from_slice(&plan.edges, alloc) };
+                { let alloc = wave_alloc; round_promos.extend_from_slice(&plan.promotions, alloc) };
+                { let alloc = wave_alloc; round_hoisted.extend_from_slice(&plan.hoisted, alloc) };
                 round_renames = plan.renames;
                 break;
             }
@@ -3713,7 +3713,7 @@ pub fn thread_jumps<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Fun
                 set_at(&mut claimed_ep, to_idx(edge.pred), true);
                 set_at(&mut claimed_ep, to_idx(edge.target.block), true);
             }
-            { let alloc = wave_alloc; round_edges.extend_from_slice(&plan.edges) };
+            { let alloc = wave_alloc; round_edges.extend_from_slice(&plan.edges, alloc) };
         }
 
         if round_edges.is_empty() {
@@ -5731,98 +5731,98 @@ mod tests {
         let wave_allocator_fwds = blaze_own::Erased::new(alloc);
         let wave_alloc_fwds = wave_allocator_fwds.handle();
         let mut fwds = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_fwds; blaze_own::cap::Vec::with_capacity(PROMO_STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_fwds; v.free() },
+            { let alloc = wave_alloc_fwds; blaze_own::cap::Vec::with_capacity(PROMO_STAGES, alloc) },
+            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_fwds; v.free(alloc) },
         );
         let wave_allocator_checks = blaze_own::Erased::new(alloc);
         let wave_alloc_checks = wave_allocator_checks.handle();
         let mut checks = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_checks; blaze_own::cap::Vec::with_capacity(PROMO_STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_checks; v.free() },
+            { let alloc = wave_alloc_checks; blaze_own::cap::Vec::with_capacity(PROMO_STAGES, alloc) },
+            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_checks; v.free(alloc) },
         );
         let wave_allocator_somes = blaze_own::Erased::new(alloc);
         let wave_alloc_somes = wave_allocator_somes.handle();
         let mut somes = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_somes; blaze_own::cap::Vec::with_capacity(PROMO_STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_somes; v.free() },
+            { let alloc = wave_alloc_somes; blaze_own::cap::Vec::with_capacity(PROMO_STAGES, alloc) },
+            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_somes; v.free(alloc) },
         );
         let wave_allocator_nones = blaze_own::Erased::new(alloc);
         let wave_alloc_nones = wave_allocator_nones.handle();
         let mut nones = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_nones; blaze_own::cap::Vec::with_capacity(PROMO_STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_nones; v.free() },
+            { let alloc = wave_alloc_nones; blaze_own::cap::Vec::with_capacity(PROMO_STAGES, alloc) },
+            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_nones; v.free(alloc) },
         );
         let wave_allocator_merges = blaze_own::Erased::new(alloc);
         let wave_alloc_merges = wave_allocator_merges.handle();
         let mut merges = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_merges; blaze_own::cap::Vec::with_capacity(PROMO_STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_merges; v.free() },
+            { let alloc = wave_alloc_merges; blaze_own::cap::Vec::with_capacity(PROMO_STAGES, alloc) },
+            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_merges; v.free(alloc) },
         );
         let wave_allocator_traps = blaze_own::Erased::new(alloc);
         let wave_alloc_traps = wave_allocator_traps.handle();
         let mut traps = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_traps; blaze_own::cap::Vec::with_capacity(PROMO_STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_traps; v.free() },
+            { let alloc = wave_alloc_traps; blaze_own::cap::Vec::with_capacity(PROMO_STAGES, alloc) },
+            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_traps; v.free(alloc) },
         );
         let wave_allocator_bodies = blaze_own::Erased::new(alloc);
         let wave_alloc_bodies = wave_allocator_bodies.handle();
         let mut bodies = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_bodies; blaze_own::cap::Vec::with_capacity(PROMO_STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_bodies; v.free() },
+            { let alloc = wave_alloc_bodies; blaze_own::cap::Vec::with_capacity(PROMO_STAGES, alloc) },
+            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_bodies; v.free(alloc) },
         );
         for _ in 0..PROMO_STAGES {
-            { let alloc = wave_alloc_fwds; fwds.push(b.create_block(BlockKind::Normal)) };
-            { let alloc = wave_alloc_checks; checks.push(b.create_block(BlockKind::Normal)) };
-            { let alloc = wave_alloc_somes; somes.push(b.create_block(BlockKind::Normal)) };
-            { let alloc = wave_alloc_nones; nones.push(b.create_block(BlockKind::Normal)) };
-            { let alloc = wave_alloc_merges; merges.push(b.create_block(BlockKind::Normal)) };
-            { let alloc = wave_alloc_traps; traps.push(b.create_block(BlockKind::Normal)) };
-            { let alloc = wave_alloc_bodies; bodies.push(b.create_block(BlockKind::Normal)) };
+            { let alloc = wave_alloc_fwds; fwds.push(b.create_block(BlockKind::Normal), alloc) };
+            { let alloc = wave_alloc_checks; checks.push(b.create_block(BlockKind::Normal), alloc) };
+            { let alloc = wave_alloc_somes; somes.push(b.create_block(BlockKind::Normal), alloc) };
+            { let alloc = wave_alloc_nones; nones.push(b.create_block(BlockKind::Normal), alloc) };
+            { let alloc = wave_alloc_merges; merges.push(b.create_block(BlockKind::Normal), alloc) };
+            { let alloc = wave_alloc_traps; traps.push(b.create_block(BlockKind::Normal), alloc) };
+            { let alloc = wave_alloc_bodies; bodies.push(b.create_block(BlockKind::Normal), alloc) };
         }
 
         let wave_allocator_z_checks = blaze_own::Erased::new(alloc);
         let wave_alloc_z_checks = wave_allocator_z_checks.handle();
         let mut z_checks = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_z_checks; blaze_own::cap::Vec::with_capacity(ZERO_PROMO_STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_z_checks; v.free() },
+            { let alloc = wave_alloc_z_checks; blaze_own::cap::Vec::with_capacity(ZERO_PROMO_STAGES, alloc) },
+            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_z_checks; v.free(alloc) },
         );
         let wave_allocator_z_somes = blaze_own::Erased::new(alloc);
         let wave_alloc_z_somes = wave_allocator_z_somes.handle();
         let mut z_somes = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_z_somes; blaze_own::cap::Vec::with_capacity(ZERO_PROMO_STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_z_somes; v.free() },
+            { let alloc = wave_alloc_z_somes; blaze_own::cap::Vec::with_capacity(ZERO_PROMO_STAGES, alloc) },
+            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_z_somes; v.free(alloc) },
         );
         let wave_allocator_z_nones = blaze_own::Erased::new(alloc);
         let wave_alloc_z_nones = wave_allocator_z_nones.handle();
         let mut z_nones = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_z_nones; blaze_own::cap::Vec::with_capacity(ZERO_PROMO_STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_z_nones; v.free() },
+            { let alloc = wave_alloc_z_nones; blaze_own::cap::Vec::with_capacity(ZERO_PROMO_STAGES, alloc) },
+            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_z_nones; v.free(alloc) },
         );
         let wave_allocator_z_merges = blaze_own::Erased::new(alloc);
         let wave_alloc_z_merges = wave_allocator_z_merges.handle();
         let mut z_merges = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_z_merges; blaze_own::cap::Vec::with_capacity(ZERO_PROMO_STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_z_merges; v.free() },
+            { let alloc = wave_alloc_z_merges; blaze_own::cap::Vec::with_capacity(ZERO_PROMO_STAGES, alloc) },
+            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_z_merges; v.free(alloc) },
         );
         let wave_allocator_z_traps = blaze_own::Erased::new(alloc);
         let wave_alloc_z_traps = wave_allocator_z_traps.handle();
         let mut z_traps = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_z_traps; blaze_own::cap::Vec::with_capacity(ZERO_PROMO_STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_z_traps; v.free() },
+            { let alloc = wave_alloc_z_traps; blaze_own::cap::Vec::with_capacity(ZERO_PROMO_STAGES, alloc) },
+            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_z_traps; v.free(alloc) },
         );
         let wave_allocator_z_bodies = blaze_own::Erased::new(alloc);
         let wave_alloc_z_bodies = wave_allocator_z_bodies.handle();
         let mut z_bodies = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc_z_bodies; blaze_own::cap::Vec::with_capacity(ZERO_PROMO_STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_z_bodies; v.free() },
+            { let alloc = wave_alloc_z_bodies; blaze_own::cap::Vec::with_capacity(ZERO_PROMO_STAGES, alloc) },
+            move |v: blaze_own::cap::Vec<Block>| { let alloc = wave_alloc_z_bodies; v.free(alloc) },
         );
         for _ in 0..ZERO_PROMO_STAGES {
-            { let alloc = wave_alloc_z_checks; z_checks.push(b.create_block(BlockKind::Normal)) };
-            { let alloc = wave_alloc_z_somes; z_somes.push(b.create_block(BlockKind::Normal)) };
-            { let alloc = wave_alloc_z_nones; z_nones.push(b.create_block(BlockKind::Normal)) };
-            { let alloc = wave_alloc_z_merges; z_merges.push(b.create_block(BlockKind::Normal)) };
-            { let alloc = wave_alloc_z_traps; z_traps.push(b.create_block(BlockKind::Normal)) };
-            { let alloc = wave_alloc_z_bodies; z_bodies.push(b.create_block(BlockKind::Normal)) };
+            { let alloc = wave_alloc_z_checks; z_checks.push(b.create_block(BlockKind::Normal), alloc) };
+            { let alloc = wave_alloc_z_somes; z_somes.push(b.create_block(BlockKind::Normal), alloc) };
+            { let alloc = wave_alloc_z_nones; z_nones.push(b.create_block(BlockKind::Normal), alloc) };
+            { let alloc = wave_alloc_z_merges; z_merges.push(b.create_block(BlockKind::Normal), alloc) };
+            { let alloc = wave_alloc_z_traps; z_traps.push(b.create_block(BlockKind::Normal), alloc) };
+            { let alloc = wave_alloc_z_bodies; z_bodies.push(b.create_block(BlockKind::Normal), alloc) };
         }
 
         b.begin(entry);

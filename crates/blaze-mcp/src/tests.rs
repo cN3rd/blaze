@@ -38,19 +38,19 @@ fn initialize_notification_and_ping_lifecycle() {
         let mut core = McpCore::with_version("0.9.0-test");
         assert!(!core.is_initialized());
         assert_error_code(
-            core.step(br#"{"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":42}}"#),
+            core.step(br#"{"jsonrpc":"2.0","method":"initialize","id":1,"params":{"protocolVersion":42}}"#, alloc),
             ERR_INVALID_PARAMS,
             Some("protocolVersion"),
             alloc,
         );
         assert_error_code(
-            core.step(br#"{"jsonrpc":"2.0","method":"initialize","id":2,"params":{"capabilities":[]}}"#),
+            core.step(br#"{"jsonrpc":"2.0","method":"initialize","id":2,"params":{"capabilities":[]}}"#, alloc),
             ERR_INVALID_PARAMS,
             Some("capabilities"),
             alloc,
         );
         assert_error_code(
-            core.step(br#"{"jsonrpc":"2.0","method":"initialize","id":3,"params":{"clientInfo":{"name":"bad\u0000name"}}}"#),
+            core.step(br#"{"jsonrpc":"2.0","method":"initialize","id":3,"params":{"clientInfo":{"name":"bad\u0000name"}}}"#, alloc),
             ERR_INVALID_PARAMS,
             Some("clientInfo"),
             alloc,
@@ -59,13 +59,14 @@ fn initialize_notification_and_ping_lifecycle() {
 
         let step = core.step(
             br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"test"}}}"#,
+            alloc,
         );
         assert!(core.is_initialized());
         let Step::Reply(reply) = step else { panic!("expected Reply, got {step:?}") };
         let Ok(val) = read_in(reply.as_bytes(), JsonLimits::SHIPPED, &counting) else {
             panic!("invalid initialize reply: {}", reply.as_str());
         };
-        reply.free();
+        reply.free(alloc);
 
         let Value::Map(ref env) = val else { panic!("expected object") };
         assert_eq!(env.get("jsonrpc"), Some(&Value::Text(DataString::from_str_in("2.0", &counting))));
@@ -85,14 +86,14 @@ fn initialize_notification_and_ping_lifecycle() {
         );
 
         let step =
-            core.step(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\r\n");
+            core.step(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\r\n", alloc);
         assert!(matches!(step, Step::NoReply));
-        step.free();
+        step.free(alloc);
 
-        let step = core.step(b"{\"jsonrpc\":\"2.0\",\"id\":\"p-42\",\"method\":\"ping\"}\n");
+        let step = core.step(b"{\"jsonrpc\":\"2.0\",\"id\":\"p-42\",\"method\":\"ping\"}\n", alloc);
         let Step::Reply(ping_reply) = step else { panic!("expected Reply") };
         assert_eq!(ping_reply.as_str(), r#"{"id":"p-42","jsonrpc":"2.0","result":{}}"#);
-        ping_reply.free();
+        ping_reply.free(alloc);
     }
     counting.assert_empty();
 }
@@ -108,16 +109,17 @@ fn initialize_and_ping_reject_unexpected_params_before_dispatch() {
             r#"{"jsonrpc":"2.0","id":7,"method":"ping","params":{"_meta":{},"cursor":1}}"#,
             r#"{"jsonrpc":"2.0","id":7,"method":"ping","params":[]}"#,
         ] {
-            let step = core.step(frame.as_bytes());
+            let step = core.step(frame.as_bytes(), alloc);
             assert!(matches!(&step, Step::Reply(s) if s.as_str().contains(r#""id":7,"#)));
             assert_error_code(step, ERR_INVALID_PARAMS, None, alloc);
             assert!(!core.is_initialized());
         }
         let ping = core.step(
             br#"{"jsonrpc":"2.0","id":8,"method":"ping","params":{"_meta":{"client/custom":true}}}"#,
+            alloc,
         );
         assert!(matches!(&ping, Step::Reply(s) if s.as_str().contains(r#""result":{}"#)));
-        ping.free();
+        ping.free(alloc);
     }
     counting.assert_empty();
 }
@@ -134,14 +136,15 @@ fn malformed_frames_do_not_initialize_or_poison_the_next_request() {
             r#"{"jsonrpc":"2.0","id":1,"method":"ping","meth\u006fd":"initialize"}"#,
             r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"_meta":{},"_meta":{}}}"#,
         ] {
-            assert_error_code(core.step(frame.as_bytes()), ERR_PARSE, None, alloc);
+            assert_error_code(core.step(frame.as_bytes(), alloc), ERR_PARSE, None, alloc);
             assert!(!core.is_initialized());
         }
         let init = core.step(
             br#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"capabilities":{"experimental":{}},"_meta":{}}}"#,
+            alloc,
         );
         assert!(core.is_initialized());
-        init.free();
+        init.free(alloc);
     }
     counting.assert_empty();
 }
@@ -154,7 +157,7 @@ fn tools_list_exposes_exactly_two_tools() {
         let mut core = McpCore::new();
 
         let step =
-            core.step(br#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#);
+            core.step(br#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#, alloc);
         let Step::Reply(reply) = step else { panic!("expected Reply") };
         let Ok(parsed) = read_in(reply.as_bytes(), JsonLimits::SHIPPED, &counting) else {
             panic!("invalid tools/list reply: {}", reply.as_str());
@@ -162,7 +165,7 @@ fn tools_list_exposes_exactly_two_tools() {
         let Value::Map(ref env) = parsed else {
             panic!("expected map")
         };
-        reply.free();
+        reply.free(alloc);
 
         let Some(Value::Map(res)) = env.get("result") else { panic!("missing result") };
         let Some(Value::List(tools)) = res.get("tools") else { panic!("missing tools list") };
@@ -201,28 +204,30 @@ fn mcp_request_metadata_stays_out_of_tool_arguments() {
         let mut core = McpCore::new();
         let list = core.step(
             br#"{"jsonrpc":"2.0","id":"a\nb","method":"tools/list","params":{"_meta":{"progressToken":42,"client/custom":true},"cursor":"next"}}"#,
+            alloc,
         );
         assert!(matches!(&list, Step::Reply(s) if s.as_str().contains(r#""id":"a\nb","jsonrpc":"2.0","result":"#)));
-        list.free();
+        list.free(alloc);
         let call = core.step(
             br#"{"jsonrpc":"2.0","id":0,"method":"tools/call","params":{"_meta":{"progressToken":"tok"},"name":"blaze_eval","arguments":{"code":"42"}}}"#,
+            alloc,
         );
         assert!(matches!(&call, Step::CallEval { code, .. } if code.as_str() == "42"));
-        call.free();
+        call.free(alloc);
         assert_error_code(
-            core.step(br#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"progressToken":false}}}"#),
+            core.step(br#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"progressToken":false}}}"#, alloc),
             ERR_INVALID_PARAMS,
             Some("progressToken"),
             alloc,
         );
         assert_error_code(
-            core.step(br#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"_meta":null,"name":"blaze_eval","arguments":{"code":"42"}}}"#),
+            core.step(br#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"_meta":null,"name":"blaze_eval","arguments":{"code":"42"}}}"#, alloc),
             ERR_INVALID_PARAMS,
             Some("_meta"),
             alloc,
         );
         assert_error_code(
-            core.step(br#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"blaze_eval","arguments":{"code":"42","_meta":{}}}}"#),
+            core.step(br#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"blaze_eval","arguments":{"code":"42","_meta":{}}}}"#, alloc),
             ERR_INVALID_PARAMS,
             Some("_meta"),
             alloc,
@@ -239,24 +244,25 @@ fn tools_call_blaze_eval_happy_and_error_paths() {
         let mut core = McpCore::new();
 
         assert_error_code(
-            core.step(br#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"blaze_eval","arguments":{"code":"bad\u0000input","edition":"2024"}}}"#),
+            core.step(br#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"blaze_eval","arguments":{"code":"bad\u0000input","edition":"2024"}}}"#, alloc),
             ERR_INVALID_PARAMS,
             Some("control character"),
             alloc,
         );
         let step = core.step(
             br#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"blaze_eval","arguments":{"code":"(x\n  |> f(_, 2)).match { Some(v) => v, None => 0 }"}}}"#,
+            alloc,
         );
         match step {
             Step::CallEval { id, code, reset, edition } => {
                 let expected_id = RequestId::Int(Int::from_u64(10));
                 assert_eq!(id, expected_id);
-                expected_id.free();
+                expected_id.free(alloc);
                 assert_eq!(code.as_str(), "(x\n  |> f(_, 2)).match { Some(v) => v, None => 0 }");
                 assert!(!reset);
                 assert_eq!(edition, Some(ReplEdition::default()));
-                id.free();
-                code.free();
+                id.free(alloc);
+                code.free(alloc);
             }
             Step::NoReply | Step::Reply(_) | Step::CallRpc { .. } => {
                 panic!("expected CallEval, got {step:?}")
@@ -266,6 +272,7 @@ fn tools_call_blaze_eval_happy_and_error_paths() {
         let mut core = McpCore::with_version("test");
         let step = core.step(
             br#"{"jsonrpc":"2.0","id":"ev-2","method":"tools/call","params":{"name":"blaze_eval","arguments":{"code":"let x = 7;","reset":true,"edition":"2024"}}}"#,
+            alloc,
         );
         match step {
             Step::CallEval { id, code, reset, edition } => {
@@ -273,8 +280,8 @@ fn tools_call_blaze_eval_happy_and_error_paths() {
                 assert_eq!(code.as_str(), "let x = 7;");
                 assert!(reset);
                 assert_eq!(edition, Some(ReplEdition::Rust2024));
-                id.free();
-                code.free();
+                id.free(alloc);
+                code.free(alloc);
             }
             Step::NoReply | Step::Reply(_) | Step::CallRpc { .. } => {
                 panic!("expected CallEval, got {step:?}")
@@ -282,23 +289,26 @@ fn tools_call_blaze_eval_happy_and_error_paths() {
         }
 
         assert!(!core.is_initialized());
-        let initialized = core.step(br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+        let initialized = core.step(br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, alloc);
         assert!(matches!(&initialized, Step::NoReply));
-        initialized.free();
+        initialized.free(alloc);
         let next = core.step(
             br#"{"jsonrpc":"2.0","id":"ev-3","method":"tools/call","params":{"name":"blaze_eval","arguments":{"code":"x"}}}"#,
+            alloc,
         );
         assert!(matches!(&next, Step::CallEval { edition: None, .. }));
-        next.free();
+        next.free(alloc);
         assert!(core.is_initialized());
 
         let step = core.step(
             br#"{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"blaze_eval","arguments":{"code":"1","bogus":true}}}"#,
+            alloc,
         );
         assert_error_code(step, ERR_INVALID_PARAMS, None, alloc);
 
         let step = core.step(
             br#"{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"blaze_eval","arguments":{"code":"1","edition":"2015"}}}"#,
+            alloc,
         );
         assert_error_code(step, ERR_INVALID_PARAMS, None, alloc);
     }
@@ -314,12 +324,13 @@ fn tools_call_blaze_rpc_delegates_strictly_to_blaze_api() {
 
         let step = core.step(
             br#"{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"blaze_rpc","arguments":{"request":{"cmd":"build","target":{"kind":"package","name":"blaze-mcp"},"mode":{"kind":"jit","eager":true}}}}}"#,
+            alloc,
         );
         match step {
             Step::CallRpc { id, request } => {
                 let expected_id = RequestId::Int(Int::from_u64(20));
                 assert_eq!(id, expected_id);
-                expected_id.free();
+                expected_id.free(alloc);
                 match request {
                     Request::Build { target, mode, .. } => {
                         let Ok(expected) = Target::package("blaze-mcp", &counting) else {
@@ -331,7 +342,7 @@ fn tools_call_blaze_rpc_delegates_strictly_to_blaze_api() {
                     Request::Check { .. } | Request::Run { .. } | Request::Test { .. }
                     | Request::Why { .. } => panic!("expected Build, got {request:?}"),
                 }
-                id.free();
+                id.free(alloc);
             }
             Step::NoReply | Step::Reply(_) | Step::CallEval { .. } => {
                 panic!("expected CallRpc, got {step:?}")
@@ -340,11 +351,13 @@ fn tools_call_blaze_rpc_delegates_strictly_to_blaze_api() {
 
         let step = core.step(
             br#"{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"blaze_rpc","arguments":{"request":{"cmd":"build","mode":{"kind":"jit","opt_all":true}}}}}"#,
+            alloc,
         );
         assert_error_code(step, ERR_INVALID_PARAMS, Some("opt_all"), alloc);
 
         let step = core.step(
             br#"{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"blaze_rpc","arguments":{"request":{"cmd":"build"}}}}"#,
+            alloc,
         );
         assert_error_code(step, ERR_INVALID_PARAMS, Some("mode"), alloc);
     }
@@ -358,51 +371,51 @@ fn invalid_envelopes_unknown_methods_and_oversized_frames() {
     { let alloc = erased.handle();
         let mut core = McpCore::new();
 
-        assert_error_code(core.step(b"{not valid json"), ERR_PARSE, None, alloc);
-        assert_error_code(core.step(b"\"\xff\""), ERR_PARSE, None, alloc);
-        assert_error_code(core.step(b"\"raw\tcontrol\""), ERR_PARSE, None, alloc);
-        let step = core.step(br#"{"jsonrpc":"2.0","id":17,"method":"p\u0000ing"}"#);
+        assert_error_code(core.step(b"{not valid json", alloc), ERR_PARSE, None, alloc);
+        assert_error_code(core.step(b"\"\xff\"", alloc), ERR_PARSE, None, alloc);
+        assert_error_code(core.step(b"\"raw\tcontrol\"", alloc), ERR_PARSE, None, alloc);
+        let step = core.step(br#"{"jsonrpc":"2.0","id":17,"method":"p\u0000ing"}"#, alloc);
         assert!(matches!(&step, Step::Reply(s) if s.as_str().contains(r#""id":17,"#)));
         assert_error_code(step, ERR_INVALID_REQUEST, Some("method"), alloc);
-        let step = core.step(br#"{"jsonrpc":"2.0","method":"p\u0000ing"}"#);
+        let step = core.step(br#"{"jsonrpc":"2.0","method":"p\u0000ing"}"#, alloc);
         assert!(matches!(step, Step::NoReply));
-        step.free();
-        let step = core.step(br#"{"jsonrpc":"2.0","id":"bad\u0000id","method":"ping"}"#);
+        step.free(alloc);
+        let step = core.step(br#"{"jsonrpc":"2.0","id":"bad\u0000id","method":"ping"}"#, alloc);
         assert!(matches!(&step, Step::Reply(s) if s.as_str().contains(r#""id":null,"#)));
         assert_error_code(step, ERR_INVALID_REQUEST, Some("id"), alloc);
         assert_error_code(
-            core.step(br#"{"jsonrpc":"2.0","id":18,"method":"tools/list","params":{"cursor":"x\n"}}"#),
+            core.step(br#"{"jsonrpc":"2.0","id":18,"method":"tools/list","params":{"cursor":"x\n"}}"#, alloc),
             ERR_INVALID_PARAMS,
             Some("cursor"),
             alloc,
         );
         assert_error_code(
-            core.step(br#"{"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"blaze_eval","arguments":{"code":"a\u0000b","reset":true}}}"#),
+            core.step(br#"{"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"blaze_eval","arguments":{"code":"a\u0000b","reset":true}}}"#, alloc),
             ERR_INVALID_PARAMS,
             Some("control"),
             alloc,
         );
-        assert_error_code(core.step(b"[1, 2, 3]"), ERR_INVALID_REQUEST, None, alloc);
+        assert_error_code(core.step(b"[1, 2, 3]", alloc), ERR_INVALID_REQUEST, None, alloc);
         assert_error_code(
-            core.step(br#"{"jsonrpc":"1.0","id":1,"method":"ping"}"#),
+            core.step(br#"{"jsonrpc":"1.0","id":1,"method":"ping"}"#, alloc),
             ERR_INVALID_REQUEST,
             None,
             alloc,
         );
         assert_error_code(
-            core.step(br#"{"jsonrpc":"2.0","id":1,"method":"ping","extra":123}"#),
+            core.step(br#"{"jsonrpc":"2.0","id":1,"method":"ping","extra":123}"#, alloc),
             ERR_INVALID_REQUEST,
             None,
             alloc,
         );
         assert_error_code(
-            core.step(br#"{"jsonrpc":"2.0","id":true,"method":"ping"}"#),
+            core.step(br#"{"jsonrpc":"2.0","id":true,"method":"ping"}"#, alloc),
             ERR_INVALID_REQUEST,
             None,
             alloc,
         );
         assert_error_code(
-            core.step(br#"{"jsonrpc":"2.0","id":99,"method":"resources/list"}"#),
+            core.step(br#"{"jsonrpc":"2.0","id":99,"method":"resources/list"}"#, alloc),
             ERR_METHOD_NOT_FOUND,
             None,
             alloc,
@@ -410,13 +423,15 @@ fn invalid_envelopes_unknown_methods_and_oversized_frames() {
 
         let notif = core.step(
             br#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}"#,
+            alloc,
         );
         assert!(matches!(notif, Step::NoReply));
-        notif.free();
+        notif.free(alloc);
 
         assert_error_code(
             core.step(
                 br#"{"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"blaze_unknown","arguments":{}}}"#,
+                alloc,
             ),
             ERR_INVALID_PARAMS,
             None,
@@ -424,15 +439,15 @@ fn invalid_envelopes_unknown_methods_and_oversized_frames() {
         );
 
         assert_error_code(
-            core.step(br#"{"jsonrpc":"2.0","id":"list","method":"tools/list","params":{"cursor":42}}"#),
+            core.step(br#"{"jsonrpc":"2.0","id":"list","method":"tools/list","params":{"cursor":42}}"#, alloc),
             ERR_INVALID_PARAMS,
             Some("cursor"),
             alloc,
         );
 
-        let huge = CompactVec::from_elem(b' ', MAX_MESSAGE_BYTES + 1);
-        let step = core.step(huge.as_slice());
-        huge.free();
+        let huge = CompactVec::from_elem(b' ', MAX_MESSAGE_BYTES + 1, alloc);
+        let step = core.step(huge.as_slice(), alloc);
+        huge.free(alloc);
         assert_error_code(step, ERR_INVALID_REQUEST, Some("MAX_MESSAGE_BYTES"), alloc);
     }
     counting.assert_empty();
@@ -447,7 +462,7 @@ fn encode_tool_result_and_error_are_deterministic_compact_json() {
         let eval_resp = LinearGuard::new(
             EvalResponse::ok(
                 1,
-                Some(CompactString::from_str("42")),
+                Some(CompactString::from_str("42", alloc)),
                 CompactString::new(),
                 CompactString::new(),
                 2,
@@ -460,17 +475,17 @@ fn encode_tool_result_and_error_are_deterministic_compact_json() {
             encoded.as_str(),
             r#"{"id":7,"jsonrpc":"2.0","result":{"content":[{"text":"42","type":"text"}],"isError":false,"structuredContent":{"diagnostics":[],"ok":true,"stderr":"","stdout":"","turn":1,"value":"42","wall_ms":2}}}"#
         );
-        encoded.free();
-        id.free();
+        encoded.free(alloc);
+        id.free(alloc);
 
         let null_id = RequestId::Null;
         let err_line = encode_error_in(&null_id, ERR_PARSE, "bad json", alloc);
-        null_id.free();
+        null_id.free(alloc);
         assert_eq!(
             err_line.as_str(),
             r#"{"error":{"code":-32700,"message":"bad json"},"id":null,"jsonrpc":"2.0"}"#
         );
-        err_line.free();
+        err_line.free(alloc);
     }
     counting.assert_empty();
 }
@@ -550,9 +565,9 @@ fn driver_helpers_resolve_home_parse_diagnostics_and_format_summaries() {
         let err_eval = EvalResponse {
             ok: false,
             turn: 2,
-            value: Some(CompactString::from_str("partial")),
+            value: Some(CompactString::from_str("partial", alloc)),
             stdout: CompactString::new(),
-            stderr: CompactString::from_str(stderr),
+            stderr: CompactString::from_str(stderr, alloc),
             diagnostics: diags,
             wall_ms: 9,
         };
@@ -564,21 +579,21 @@ fn driver_helpers_resolve_home_parse_diagnostics_and_format_summaries() {
         assert!(result.as_str().contains(r#""code":"E0308""#));
         assert!(result.as_str().contains(r#""ok":false"#));
         assert!(result.as_str().contains(r#""value":"partial""#));
-        result.free();
-        id.free();
-        eval_text.free();
+        result.free(alloc);
+        id.free(alloc);
+        eval_text.free(alloc);
         err_eval.drop_with(erased.handle());
 
         let ok_eval = EvalResponse::ok(
             3,
-            Some(CompactString::from_str("84")),
-            CompactString::from_str("hi\n"),
+            Some(CompactString::from_str("84", alloc)),
+            CompactString::from_str("hi\n", alloc),
             CompactString::new(),
             5,
         );
         let ok_text = format_eval_summary_in(&ok_eval, alloc);
         assert_eq!(ok_text.as_str(), "hi\n84");
-        ok_text.free();
+        ok_text.free(alloc);
         ok_eval.drop_with(erased.handle());
 
         let rpc_err = Response::Err {
@@ -591,7 +606,7 @@ fn driver_helpers_resolve_home_parse_diagnostics_and_format_summaries() {
         };
         let rpc_text = format_rpc_summary_in(&rpc_err, alloc);
         assert_eq!(rpc_text.as_str(), "check_error: no Cargo.toml found");
-        rpc_text.free();
+        rpc_text.free(alloc);
 
         let rpc_failed = Response::Ok {
             exit_code: i32::MIN,
@@ -604,7 +619,7 @@ fn driver_helpers_resolve_home_parse_diagnostics_and_format_summaries() {
         };
         let summary = format_rpc_summary_in(&rpc_failed, alloc);
         assert_eq!(summary.as_str(), "failed (exit_code=-2147483648)");
-        summary.free();
+        summary.free(alloc);
     }
     counting.assert_empty();
 }
@@ -619,14 +634,14 @@ fn warning_only_eval_failure_keeps_the_driver_error() {
                 ok: false,
                 turn: 1,
                 value: None,
-                stdout: CompactString::from_str("partial"),
-                stderr: CompactString::from_str(stderr),
+                stdout: CompactString::from_str("partial", alloc),
+                stderr: CompactString::from_str(stderr, alloc),
                 diagnostics: parse_blaze_diagnostics("warning: unused variable", alloc),
                 wall_ms: 1,
             };
             let summary = format_eval_summary_in(&failed, alloc);
             assert_eq!(summary.as_str(), "partial\nworker exited\nwarning: unused variable");
-            summary.free();
+            summary.free(alloc);
             failed.drop_with(erased.handle());
         }
     }
@@ -646,7 +661,7 @@ fn rpc_failure_summary_surfaces_diagnostic_code_despite_stdout() {
         };
         let summary = format_rpc_summary_in(&response, alloc);
         assert_eq!(summary.as_str(), "failed (exit_code=1)\nerror[E0308]: mismatch");
-        summary.free();
+        summary.free(alloc);
     }
     counting.assert_empty();
 }
@@ -667,7 +682,7 @@ fn rpc_failure_without_error_keeps_output_before_diagnostics() {
             summary.as_str(),
             "failed (exit_code=2)\nlink failed\npartial\nwarning: unused\nnote: details",
         );
-        summary.free();
+        summary.free(alloc);
     }
     counting.assert_empty();
 }
@@ -764,29 +779,29 @@ fn only_notifications_can_skip_the_initialized_reply() {
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
         let mut core = McpCore::new();
-        let step = core.step(br#"{"jsonrpc":"2.0","method":"initialize"}"#);
+        let step = core.step(br#"{"jsonrpc":"2.0","method":"initialize"}"#, alloc);
         assert!(matches!(step, Step::NoReply));
-        step.free();
-        let step = core.step(br#"{"jsonrpc":"2.0","method":"notifications/initialized","params":1}"#);
+        step.free(alloc);
+        let step = core.step(br#"{"jsonrpc":"2.0","method":"notifications/initialized","params":1}"#, alloc);
         assert!(matches!(step, Step::NoReply));
-        step.free();
+        step.free(alloc);
         assert_error_code(
-            core.step(br#"{"jsonrpc":"2.0","method":"notifications/initialized","id":"x"}"#),
+            core.step(br#"{"jsonrpc":"2.0","method":"notifications/initialized","id":"x"}"#, alloc),
             ERR_METHOD_NOT_FOUND,
             Some("notifications/initialized"),
             alloc,
         );
         assert!(!core.is_initialized());
-        let step = core.step(br#"{"jsonrpc":"2.0","method":"notifications/initialized","params":{"_meta":{"progressToken":"x\t"}}}"#);
+        let step = core.step(br#"{"jsonrpc":"2.0","method":"notifications/initialized","params":{"_meta":{"progressToken":"x\t"}}}"#, alloc);
         assert!(matches!(step, Step::NoReply));
-        step.free();
-        let step = core.step(br#"{"jsonrpc":"2.0","method":"notifications/initialized","params":{"extra":true}}"#);
+        step.free(alloc);
+        let step = core.step(br#"{"jsonrpc":"2.0","method":"notifications/initialized","params":{"extra":true}}"#, alloc);
         assert!(matches!(step, Step::NoReply));
-        step.free();
+        step.free(alloc);
         assert!(!core.is_initialized());
-        let step = core.step(br#"{"jsonrpc":"2.0","method":"notifications/initialized","params":{"_meta":{}}}"#);
+        let step = core.step(br#"{"jsonrpc":"2.0","method":"notifications/initialized","params":{"_meta":{}}}"#, alloc);
         assert!(matches!(step, Step::NoReply));
-        step.free();
+        step.free(alloc);
         assert!(core.is_initialized());
     }
     counting.assert_empty();
@@ -799,22 +814,22 @@ fn frame_limit_requires_a_complete_terminator() {
     { let alloc = erased.handle();
         let mut core = McpCore::new();
         assert_error_code(
-            core.step(b"{\n\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}"),
+            core.step(b"{\n\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}", alloc),
             ERR_PARSE,
             None,
             alloc,
         );
-        let mut frame = CompactVec::from_elem(b' ', MAX_MESSAGE_BYTES);
+        let mut frame = CompactVec::from_elem(b' ', MAX_MESSAGE_BYTES, alloc);
         let ping = br#"{"jsonrpc":"2.0","method":"ping","id":1}"#;
         frame.as_mut_slice()[..ping.len()].copy_from_slice(ping);
-        frame.push(b'\r');
-        assert_error_code(core.step(frame.as_slice()), ERR_INVALID_REQUEST, Some("MAX_MESSAGE_BYTES"), alloc);
-        frame.push(b'\n');
-        let step = core.step(frame.as_slice());
+        frame.push(b'\r', alloc);
+        assert_error_code(core.step(frame.as_slice(), alloc), ERR_INVALID_REQUEST, Some("MAX_MESSAGE_BYTES"), alloc);
+        frame.push(b'\n', alloc);
+        let step = core.step(frame.as_slice(), alloc);
         let Step::Reply(reply) = step else { panic!("expected a ping reply") };
         assert_eq!(reply.as_str(), r#"{"id":1,"jsonrpc":"2.0","result":{}}"#);
-        reply.free();
-        frame.free();
+        reply.free(alloc);
+        frame.free(alloc);
     }
     counting.assert_empty();
 }
@@ -824,7 +839,7 @@ fn unwritable_result_leaves_return_an_error_with_the_original_id() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
-        let id = RequestId::Text(CompactString::from_str("a\nb"));
+        let id = RequestId::Text(CompactString::from_str("a\nb", alloc));
         let bytes = Value::Bytes(DataVec::new_in(&counting));
         let reply = encode_result_in(&id, &bytes, alloc);
         assert!(reply.as_str().contains(r#""id":"a\nb""#));
@@ -832,7 +847,7 @@ fn unwritable_result_leaves_return_an_error_with_the_original_id() {
         let invalid: Value<&Counting<TestHeap>> = Value::Float(f64::NAN);
         let reply = encode_tool_result_in(&id, "text", &invalid, false, alloc);
         assert_error_code(Step::Reply(reply), ERR_INTERNAL, Some("cannot encode result"), alloc);
-        id.free();
+        id.free(alloc);
     }
     counting.assert_empty();
 }
@@ -851,8 +866,8 @@ fn deeply_nested_results_use_the_iterative_json_writer() {
         let id = RequestId::Null;
         let reply = encode_result_in(&id, &body, alloc);
         assert_eq!(reply.as_str().len(), r#"{"id":null,"jsonrpc":"2.0","result":null}"#.len() + 8192);
-        reply.free();
-        id.free();
+        reply.free(alloc);
+        id.free(alloc);
     }
     counting.assert_empty();
 }

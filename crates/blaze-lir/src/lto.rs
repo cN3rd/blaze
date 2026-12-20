@@ -1547,7 +1547,7 @@ impl DagReadyHeap {
     pub fn with_capacity(cap: usize, alloc: Alloc<'_>) -> Self {
         // A caller's capacity hint alone must not trigger a huge allocation.
         let initial = cap.min(65536 / core::mem::size_of::<(u64, u32)>());
-        let entries = { cap::Vec::with_capacity(initial) };
+        let entries = { cap::Vec::with_capacity(initial, alloc) };
         Self { entries }
     }
 
@@ -1573,7 +1573,7 @@ impl DagReadyHeap {
 
     pub fn push(&mut self, priority: u64, id: u32, alloc: Alloc<'_>) {
         let mut idx = self.entries.len();
-        { self.entries.push((priority, id)) }
+        { self.entries.push((priority, id), alloc) }
         while idx > 0 {
             let parent = (idx - 1) / 2;
             if self.entries.get(parent).is_some_and(|&p| Self::higher((priority, id), p)) {
@@ -6359,7 +6359,7 @@ mod tests {
                 F: Fn(usize, &dyn DagOutputs<T>, Alloc<'_>) -> T + Sync,
             {
                 let scratch = out_alloc.local();
-                let mut remaining = guard_vec({ let alloc = scratch; cap::Vec::from_slice(deps_count) }, scratch);
+                let mut remaining = guard_vec({ let alloc = scratch; cap::Vec::from_slice(deps_count, alloc) }, scratch);
                 let mut ready = LinearGuard::new(
                     DagReadyHeap::with_capacity(node_count, scratch),
                     move |heap| heap.drop_with(scratch),

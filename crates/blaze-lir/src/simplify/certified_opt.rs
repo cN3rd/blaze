@@ -832,7 +832,7 @@ pub fn verify_optimizer_rewrite_suite_for_width<'a>(
     alloc: Alloc<'a>,
 ) -> Vec<RewriteRuleReport<'a>> {
     let opts = BvOpts::default_fast();
-    let mut reports = crate::guard_vec(Vec::with_capacity(27), alloc);
+    let mut reports = crate::guard_vec(Vec::with_capacity(27, alloc), alloc);
     push_width_rewrite_rules(ty, width_tag, opts, alloc, |r| {
         { reports.push(r) };
     });
@@ -847,7 +847,7 @@ pub fn verify_optimizer_rewrite_suite_for_width<'a>(
 /// width (`16` total planted controls that MUST be refuted with concrete counterexamples).
 pub fn verify_optimizer_rewrite_suite<'a>(alloc: Alloc<'a>) -> Vec<RewriteRuleReport<'a>> {
     let opts = BvOpts::default_fast();
-    let mut reports = crate::guard_vec(Vec::with_capacity(109), alloc);
+    let mut reports = crate::guard_vec(Vec::with_capacity(109, alloc), alloc);
 
     for ty in SCALAR_INT_TYS {
         push_width_rewrite_rules(ty, scalar_int_width_tag(ty), opts, alloc, |r| {
@@ -857,7 +857,7 @@ pub fn verify_optimizer_rewrite_suite<'a>(alloc: Alloc<'a>) -> Vec<RewriteRuleRe
 
     // 3-operand exact 2's-complement associativity: (x + y) + z -> x + (y + z)
     let r = check_rewrite_rule(
-        Guarded::from_str("add_assoc_i8"),
+        Guarded::from_str("add_assoc_i8", alloc),
         false,
         [Ty::I8, Ty::I8, Ty::I8],
         Ty::I8,

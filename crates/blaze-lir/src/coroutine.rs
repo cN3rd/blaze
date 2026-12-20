@@ -262,12 +262,12 @@ impl StateLayout {
             return Err(CoroutineError::StampStorage { points: self.points });
         }
         {
-            self.suspend_point_ids.try_reserve_exact(points).map_err(CoroutineError::Allocation)?;
+            self.suspend_point_ids.try_reserve_exact(points, alloc).map_err(CoroutineError::Allocation)?;
         }
         let layout_digest = self.layout_digest();
         {
             for ordinal in 0..self.points {
-                self.suspend_point_ids.push(SuspendPointId::derive(fn_identity, ordinal, layout_digest));
+                self.suspend_point_ids.push(SuspendPointId::derive(fn_identity, ordinal, layout_digest), alloc);
             }
         }
         Ok(())
@@ -784,7 +784,7 @@ pub(crate) fn matrix_words(len: usize, width: usize) -> Result<usize, CoroutineE
 }
 
 pub(super) fn try_scratch_vec<'s, T>(len: usize, alloc: Alloc<'s>) -> Result<GuardedVec<'s, T>, CoroutineError> {
-    let buffer = ({ cap::Vec::try_with_capacity(len) }).map_err(CoroutineError::Allocation)?;
+    let buffer = ({ cap::Vec::try_with_capacity(len, alloc) }).map_err(CoroutineError::Allocation)?;
     Ok(guard_vec(buffer, alloc))
 }
 

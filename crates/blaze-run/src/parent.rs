@@ -351,12 +351,12 @@ impl<'id, 'a> Parent<'id, 'a> {
         if functions.iter().zip(functions.iter().skip(1)).all(|(a, b)| a.instance < b.instance) {
             let mut ids = BTreeMap::new();
             for function in functions {
-                ids.insert(function.instance, function.code);
+                ids.insert(function.instance, function.code, alloc);
             }
             return Ok(ids);
         }
-        let mut pairs = LinearGuard::new(Vec::with_capacity(functions.len()), |v| v.drop_with(alloc));
-        pairs.extend_from_iter(functions.iter().map(|function| (function.instance, function.code)));
+        let mut pairs = LinearGuard::new(Vec::with_capacity(functions.len(), alloc), |v| v.drop_with(alloc));
+        pairs.extend_from_iter(functions.iter().map(|function| (function.instance, function.code)), alloc);
         pairs.sort_unstable_by_key(|(instance, _)| *instance);
         if let Some(at) = pairs.iter().zip(pairs.iter().skip(1)).position(|(a, b)| a.0 >= b.0) {
             return Err(Error::Config {
@@ -366,7 +366,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         }
         let mut ids = BTreeMap::new();
         for &(instance, code) in pairs.as_slice() {
-            ids.insert(instance, code);
+            ids.insert(instance, code, alloc);
         }
         Ok(ids)
     }
@@ -453,10 +453,10 @@ impl<'id, 'a> Parent<'id, 'a> {
         let new = state.deadline();
         if old != new {
             if let Some(deadline) = old {
-                { let alloc = self.alloc; self.deadlines.remove(&(deadline, slot)); }
+                { let alloc = self.alloc; self.deadlines.remove(&(deadline, slot), alloc); }
             }
             if let Some(deadline) = new {
-                { let alloc = self.alloc; self.deadlines.insert((deadline, slot)); }
+                { let alloc = self.alloc; self.deadlines.insert((deadline, slot), alloc); }
             }
         }
         *current = state;
@@ -550,7 +550,7 @@ impl<'id, 'a> Parent<'id, 'a> {
                 State::Unasked | State::Looking { .. } | State::Queued { .. }
                 | State::Compiling { .. } | State::Blocked { .. } => {}
             }
-            { startup.insert(*slot); }
+            { startup.insert(*slot, alloc); }
             if startup.len() > available {
                 return Err(Error::TooManyWaiters { most: self.config.most_waiters, slot: *slot });
             }
@@ -682,7 +682,7 @@ impl<'id, 'a> Parent<'id, 'a> {
             }
             State::Queued { priority: was, deadline } if priority < was => {
                 self.set(slot, State::Queued { priority, deadline });
-                { let alloc = self.alloc; self.queue(priority).push_back(slot); }
+                { let alloc = self.alloc; self.queue(priority).push_back(slot, alloc); }
             }
             State::Blocked { priority: was, deadline, left } if priority < was => {
                 self.set(slot, State::Blocked { priority, deadline, left });
@@ -727,7 +727,7 @@ impl<'id, 'a> Parent<'id, 'a> {
             }
             None => {
                 self.set(slot, State::Queued { priority, deadline: None });
-                { let alloc = self.alloc; self.queue(priority).push_back(slot); }
+                { let alloc = self.alloc; self.queue(priority).push_back(slot, alloc); }
             }
         }
         self.pump(out);
@@ -781,7 +781,7 @@ impl<'id, 'a> Parent<'id, 'a> {
                         None => {
                             let mut slots = GuardedVec::new_in(self.alloc);
                             slots.push(slot);
-                            { let alloc = self.alloc; self.making.insert(*key, slots); }
+                            { let alloc = self.alloc; self.making.insert(*key, slots, alloc); }
                             out.push(Effect::Make { key: *key, priority });
                         }
                     }
@@ -801,7 +801,7 @@ impl<'id, 'a> Parent<'id, 'a> {
     /// The record `key` was made (or could not be): each compile that lacked it is entered again
     /// once it lacks nothing, or fails with the record's error.
     pub fn made(&mut self, key: RecordKey, result: Result<(), Why>, out: &mut GuardedVec<'_, Effect>) -> Result<(), Error> {
-        let slots = { let alloc = self.alloc; self.making.remove(&key) };
+        let slots = { let alloc = self.alloc; self.making.remove(&key, alloc) };
         let Some(slots) = slots else {
             return Err(Error::NotNeeded { key });
         };
@@ -817,7 +817,7 @@ impl<'id, 'a> Parent<'id, 'a> {
                 }
                 Ok(()) => {
                     self.set(slot, State::Queued { priority, deadline: Some(deadline) });
-                    { let alloc = self.alloc; self.queue(priority).push_front(slot); }
+                    { let alloc = self.alloc; self.queue(priority).push_front(slot, alloc); }
                 }
             }
         }
@@ -895,7 +895,7 @@ impl<'id, 'a> Parent<'id, 'a> {
     /// Answers `slot`'s waiters in the order they asked, and the start if it waited.
     fn answer(&mut self, slot: SlotId, answer: Answer, out: &mut GuardedVec<'_, Effect>) {
         self.waiters.wake(slot, |thread| out.push(Effect::Answer { thread, slot, answer }));
-        let pending = { let alloc = self.alloc; self.startup.remove(&slot) };
+        let pending = { let alloc = self.alloc; self.startup.remove(&slot, alloc) };
         if !pending {
             return;
         }
@@ -915,7 +915,7 @@ impl<'id, 'a> Parent<'id, 'a> {
     fn refuse_start(&mut self, error: CompileError, out: &mut GuardedVec<'_, Effect>) {
         if self.start == Start::Waiting {
             self.start = Start::Refused;
-            { let alloc = self.alloc; self.startup.clear(); }
+            { let alloc = self.alloc; self.startup.clear(alloc); }
             out.push(Effect::NoStart(error));
         }
     }

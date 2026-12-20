@@ -150,8 +150,8 @@ fn canonical_prelude() -> Result<(), crate::fmt::FmtError> {
     { let alloc = handle;
         const SPEC: FmtSpec<1> = FmtSpec::new("{}");
         assert_eq!(<(u8,)>::ARITY, 1);
-        let mut text: String = format(SPEC, (7u8,))?;
-        let appended = format_into(&mut text, "!", ());
+        let mut text: String = format(SPEC, (7u8,), alloc)?;
+        let appended = format_into(&mut text, "!", (), alloc);
         let matches = text.as_str() == "7!";
         text.drop_with(handle);
         appended?;

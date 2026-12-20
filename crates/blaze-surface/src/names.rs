@@ -56,7 +56,7 @@ impl<'a> TextualEntry<'a> {
     pub fn push(&mut self, name: &str, def: ItemKey) -> Result<(), BuildError> {
         let name = self.staging.push(name, "TextualEntry strings")?;
         { let alloc = self.alloc;
-            self.rows.push(MacroRow { name, def: def.0 });
+            self.rows.push(MacroRow { name, def: def.0 }, alloc);
         }
         Ok(())
     }
@@ -167,7 +167,7 @@ impl<'a> ModuleFile<'a> {
     pub fn absent(&mut self, path: &str) -> Result<(), BuildError> {
         let path = self.staging.push(path, "ModuleFile strings")?;
         { let alloc = self.alloc;
-            self.absent.push(path);
+            self.absent.push(path, alloc);
         }
         Ok(())
     }

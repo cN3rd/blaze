@@ -764,7 +764,7 @@ fn block_id(b: usize) -> Result<u32> {
 
 /// The block of each instruction, by layout.
 fn block_of<'a>(view: &View<'_>, scratch: Alloc<'a>) -> Result<GuardedVec<'a, u32>> {
-    let mut of = guard_vec({ let alloc = scratch; Vec::from_elem(0u32, view.len()) }, scratch);
+    let mut of = guard_vec({ let alloc = scratch; Vec::from_elem(0u32, view.len(), alloc) }, scratch);
     for b in 0..view.blocks() {
         let id = block_id(b)?;
         of.get_mut(view.block(Block(id))).ok_or_else(|| block(b, "invalid block range"))?.fill(id);
@@ -865,7 +865,7 @@ fn semantics<A: Allocator>(view: &View<'_>, alloc: &A) -> Result {
         Ordinary,
         Return,
     }
-    let mut incoming = guard_vec({ let alloc = scratch; Vec::from_elem(Incoming::Empty, view.blocks()) }, scratch);
+    let mut incoming = guard_vec({ let alloc = scratch; Vec::from_elem(Incoming::Empty, view.blocks(), alloc) }, scratch);
     for b in 0..view.blocks() {
         let b_u32 = block_id(b)?;
         let mut bad = None;
@@ -967,7 +967,7 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
     let is_device_helper = own_conv == Some(Conv::GpuDevice);
     let arena = Erased::new(alloc);
     let scratch = arena.handle();
-    let mut val_level = guard_vec({ let alloc = scratch; Vec::from_elem(UNIFORM, view.len()) }, scratch);
+    let mut val_level = guard_vec({ let alloc = scratch; Vec::from_elem(UNIFORM, view.len(), alloc) }, scratch);
     let mut required = guard_vec(Vec::new(), scratch);
     // Classify stage legality, result uniformity floors and convergence in one exhaustive pass.
     for (at, level) in val_level.iter_mut().enumerate() {
@@ -1096,7 +1096,7 @@ pub(crate) fn verify_gpu_function<A: Allocator>(
     if skip_convergence_plant || required.is_empty() {
         return Ok(());
     }
-    let mut blk_level = guard_vec({ let alloc = scratch; Vec::from_elem(UNIFORM, view.blocks()) }, scratch);
+    let mut blk_level = guard_vec({ let alloc = scratch; Vec::from_elem(UNIFORM, view.blocks(), alloc) }, scratch);
     verify_gpu_convergence(view, cfg, of, alloc, &mut val_level, &mut blk_level)?;
     for &(at, req) in required.iter() {
         let b = *of.get(at).ok_or_else(|| func("missing instruction block"))?;
@@ -1141,7 +1141,7 @@ fn verify_gpu_convergence<A: Allocator>(
 ) -> Result {
     let arena = Erased::new(alloc);
     let scratch = arena.handle();
-    let mut first = guard_vec({ let alloc = scratch; Vec::from_elem(usize::MAX, view.len()) }, scratch);
+    let mut first = guard_vec({ let alloc = scratch; Vec::from_elem(usize::MAX, view.len(), alloc) }, scratch);
     let mut uses = guard_vec(Vec::new(), scratch);
     let mut invalid_link = false;
     let mut link = |def: usize, user: usize| {
@@ -1190,7 +1190,7 @@ fn verify_gpu_convergence<A: Allocator>(
     let Ok(exit) = u32::try_from(view.blocks()) else {
         return Err(func("GPU exit block overflow"));
     };
-    let mut next = guard_vec({ let alloc = scratch; Vec::with_capacity(postdom.blocks) }, scratch);
+    let mut next = guard_vec({ let alloc = scratch; Vec::with_capacity(postdom.blocks, alloc) }, scratch);
     for b in 0..postdom.blocks {
         let Ok(id) = u32::try_from(b) else {
             return Err(func("postdominator index overflow"));

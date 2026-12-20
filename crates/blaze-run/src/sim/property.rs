@@ -106,7 +106,7 @@ fn replay_rejects_extra_seeds_and_another_cases_progress_without_consuming_the_r
     };
     let alloc = blaze_own::testing::heap().alloc();
     let config = PropertyConfig { most_shrink_runs: 0 };
-    let mut property = { Property::new(TestId(key(1)), config) };
+    let mut property = { Property::new(TestId(key(1)), config, alloc) };
     let mut out = LinearGuard::new(CapVec::new(), |values: CapVec<PropAct>| values.drop_with(alloc));
     let (page, how) = must_ok(child(&spec, Fails::Returns), "initial failure");
     let board = must_ok(Board::open(&page), "first board");
@@ -130,13 +130,13 @@ fn replay_rejects_extra_seeds_and_another_cases_progress_without_consuming_the_r
     drop(writer);
     for page in [&extra, &wrong] {
         let board = must_ok(Board::open(page), "well-formed board");
-        let result = { property.ran(run.id, &board, how, &mut out) };
+        let result = { property.ran(run.id, &board, how, &mut out, alloc) };
         assert_eq!(result, Err(PropertyError::NotTheCandidate { id: run.id }));
         assert!(out.is_empty());
     }
     let (page, how) = must_ok(child(&replay, Fails::Returns), "correct replay");
     let board = must_ok(Board::open(&page), "replay board");
-    { must_ok(property.ran(run.id, &board, how, &mut out), "accepted"); }
+    { must_ok(property.ran(run.id, &board, how, &mut out, alloc), "accepted"); }
     assert!(matches!(out.as_slice(), [PropAct::Done(PropVerdict::Failed { .. })]));
 }
 
@@ -152,7 +152,7 @@ fn drive(given: &[&[u64]], fails: Fails, plant: PropPlant) -> Result<(), Broke> 
         coverage_bytes: 0,
     };
     let alloc = blaze_own::testing::heap().alloc();
-    let mut property = { Property::planted(TestId(key(1)), PropertyConfig::DEFAULT, plant) };
+    let mut property = { Property::planted(TestId(key(1)), PropertyConfig::DEFAULT, plant, alloc) };
     let mut out = LinearGuard::new(CapVec::new(), |values: CapVec<PropAct>| values.drop_with(alloc));
     let (page, how) = child(&spec, fails)?;
     let board = Board::open(&page).map_err(harness)?;
@@ -176,7 +176,7 @@ fn drive(given: &[&[u64]], fails: Fails, plant: PropPlant) -> Result<(), Broke> 
         let tapes = [property.tape()];
         let (page, how) = child(&rerun.spec(&tapes), fails)?;
         let board = Board::open(&page).map_err(harness)?;
-        { property.ran(rerun.id, &board, how, &mut out).map_err(harness)?; }
+        { property.ran(rerun.id, &board, how, &mut out, alloc).map_err(harness)?; }
     };
     let least = property.least();
     let mut line = String::new();

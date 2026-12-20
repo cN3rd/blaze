@@ -82,7 +82,7 @@ fn signature_precedence_and_plan_identity() {
 fn affected_dispatches_append_changed_and_unrecorded_entries_in_id_order() {
     let alloc = heap().alloc();
     {
-        let mut tests = Tests::new();
+        let mut tests = Tests::new(alloc);
         let new = UnifiedDispatch::from_facts(TEST, UNIT);
         let old = UnifiedDispatch::from_facts(TestId([2; 32]), TYPED);
         let changed = CodeId([3; 32]);
@@ -126,7 +126,7 @@ fn affected_dispatches_append_changed_and_unrecorded_entries_in_id_order() {
 fn legacy_record_cannot_settle_a_redeclared_simulation() {
     let alloc = heap().alloc();
     {
-        let mut suite = Tests::new();
+        let mut suite = Tests::new(alloc);
         let code = CodeId([3; 32]);
         suite.declare(TEST);
         suite.declare_unified(STRICT);
@@ -142,7 +142,7 @@ fn legacy_record_cannot_settle_a_redeclared_simulation() {
 fn stale_unit_completion_cannot_settle_a_redeclared_simulation() {
     let alloc = heap().alloc();
     {
-        let mut tests = Tests::new();
+        let mut tests = Tests::new(alloc);
         let unit = UnifiedDispatch::from_facts(TEST, UNIT);
         let strict = UnifiedDispatch::from_facts(TEST, SIM.with_error_union_variants(2))
             .with_require_full_recovery(true);
@@ -165,15 +165,15 @@ fn only_property_and_simulation_entries_get_a_shrinker() {
     { let alloc = heap().alloc();
         let config = PropertyConfig { most_shrink_runs: 23 };
         let typed = UnifiedDispatch::from_facts(TEST, TYPED).with_shrink_runs(23);
-        let direct = Property::new(TEST, config);
-        let unified = must_some(Property::for_unified(typed), "typed property");
+        let direct = Property::new(TEST, config, alloc);
+        let unified = must_some(Property::for_unified(typed, alloc), "typed property");
         assert_eq!(direct.dispatch(), typed);
         assert_eq!(unified.dispatch(), direct.dispatch());
         for facts in [UNIT, BENCH] {
             let dispatch = UnifiedDispatch::from_facts(TEST, facts);
             assert_eq!(dispatch.with_shrink_runs(23).shrink_runs(), 0);
             assert_eq!(PropertyConfig::for_unified(dispatch), None);
-            assert!(Property::for_unified(dispatch).is_none());
+            assert!(Property::for_unified(dispatch, alloc).is_none());
             assert!(sim_check_plan(dispatch).is_none());
         }
         for facts in [TYPED, SIM] {
@@ -181,7 +181,7 @@ fn only_property_and_simulation_entries_get_a_shrinker() {
             assert_eq!(PropertyConfig::for_unified(dispatch), Some(PropertyConfig::DEFAULT));
             let limited = dispatch.with_shrink_runs(23);
             assert_eq!(PropertyConfig::for_unified(limited), Some(config));
-            let property = must_some(Property::for_unified(limited), "shrinkable signature");
+            let property = must_some(Property::for_unified(limited, alloc), "shrinkable signature");
             assert_eq!(property.test(), TEST);
             assert_eq!(property.dispatch(), limited);
             assert_eq!(property.sim_check_plan(), sim_check_plan(limited));
@@ -198,7 +198,7 @@ fn simulation_dispatch_requires_recovery_for_each_error_variant() {
     let dispatch = UnifiedDispatch::from_facts(TEST, SIM.with_error_union_variants(2))
         .with_shrink_runs(17);
     let plan = { let alloc = heap().alloc();
-        let property = must_some(Property::for_unified(dispatch), "simulation property");
+        let property = must_some(Property::for_unified(dispatch, alloc), "simulation property");
         must_some(property.sim_check_plan(), "simulation plan").with_cases(1)
     };
     assert_eq!(plan.shrink_runs(), 17);

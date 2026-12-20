@@ -127,11 +127,12 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
         let erased = Erased::new(&alloc);
         let bytes = { let alloc = erased.handle();
             Self::build_in(keys, width, |len| {
-                match Vec::try_with_capacity(len) {
+                match Vec::try_with_capacity(len, alloc) {
                     Ok(bytes) => Some(bytes),
                     Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => None,
                 }
-            })?
+            },
+            alloc)?
         };
         Some(Self { bytes, alloc, starts, width: usize::from(width.bits()) })
     }
@@ -148,9 +149,9 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
         let mut frame = begin(len)?;
         let prefix = frame.len();
         let end = prefix.checked_add(len)?;
-        frame.extend_from_slice(&starts.to_le_bytes());
-        frame.push(BAND_TAG | width.bits());
-        frame.resize(end, 0);
+        frame.extend_from_slice(&starts.to_le_bytes(), alloc);
+        frame.push(BAND_TAG | width.bits(), alloc);
+        frame.resize(end, 0, alloc);
         let planes = frame.get_mut(prefix + HEADER..end)?;
         let mut pivots = match Vec::try_from_elem(0u128, slots, alloc) {
             Ok(pivots) => pivots,

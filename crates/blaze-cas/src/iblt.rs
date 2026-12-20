@@ -241,16 +241,16 @@ impl<'a> Schedule<'a> {
             next: Heap4::try_with_capacity_in(capacity, alloc).map_err(Error::Allocation)?,
         };
         {
-            schedule.items.try_reserve_exact(capacity).map_err(Error::Allocation)?;
-            schedule.mapping.try_reserve_exact(capacity).map_err(Error::Allocation)?;
+            schedule.items.try_reserve_exact(capacity, alloc).map_err(Error::Allocation)?;
+            schedule.mapping.try_reserve_exact(capacity, alloc).map_err(Error::Allocation)?;
         }
         Ok(schedule)
     }
 
     fn add(&mut self, symbol: CodedSymbol, mapping: RandomMapping) -> Result<(), Error> {
         let item = self.items.len();
-        ({ let alloc = self.alloc; self.items.try_push(symbol) }).map_err(|error| Error::Allocation(error.why))?;
-        ({ let alloc = self.alloc; self.mapping.try_push(mapping) }).map_err(|error| Error::Allocation(error.why))?;
+        ({ let alloc = self.alloc; self.items.try_push(symbol, alloc) }).map_err(|error| Error::Allocation(error.why))?;
+        ({ let alloc = self.alloc; self.mapping.try_push(mapping, alloc) }).map_err(|error| Error::Allocation(error.why))?;
         self.next.try_push((mapping.index(), item)).map_err(|error| Error::Allocation(error.why))
     }
 
@@ -279,7 +279,7 @@ pub struct Encoder<'a> {
 impl<'a> Encoder<'a> {
     pub fn new(keys: &[Digest], alloc: Alloc<'a>) -> Result<Self, Error> {
         {
-            let mut sorted = match cap::Vec::try_from_slice(keys) {
+            let mut sorted = match cap::Vec::try_from_slice(keys, alloc) {
                 Ok(sorted) => sorted,
                 Err(cause) => return Err(Error::Allocation(cause)),
             };
@@ -370,7 +370,7 @@ impl<'a> Decoder<'a> {
         if self.is_complete() && !cell.is_zero() {
             return Err(Error::Corrupt);
         }
-        ({ let alloc = self.local.alloc; self.cells.try_push(CodedSymbol::default()) }).map_err(|error| Error::Allocation(error.why))?;
+        ({ let alloc = self.local.alloc; self.cells.try_push(CodedSymbol::default(), alloc) }).map_err(|error| Error::Allocation(error.why))?;
         self.replace(index, cell)?;
         while let Some(index) = self.work.pop() {
             let pure = *self.cells.get(index).ok_or(Error::Corrupt)?;
@@ -393,7 +393,7 @@ impl<'a> Decoder<'a> {
         if !after.is_zero() {
             self.nonzero += 1;
             if after.pure() {
-                ({ let alloc = self.local.alloc; self.work.try_push(index) }).map_err(|error| Error::Allocation(error.why))?;
+                ({ let alloc = self.local.alloc; self.work.try_push(index, alloc) }).map_err(|error| Error::Allocation(error.why))?;
             }
         }
         *cell = after;

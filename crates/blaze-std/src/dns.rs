@@ -648,7 +648,7 @@ pub fn encode_query_into(
     let wire_name_len = validate_name_wire_len(name)?;
     let start_len = out.len();
     let total_add = HEADER_LEN + wire_name_len + 4;
-    out.try_reserve(total_add)?;
+    out.try_reserve(total_add, alloc)?;
 
     let header = Header {
         id,
@@ -677,8 +677,8 @@ fn encode_query_inner(
 ) -> Result<(), DnsError> {
     encode_header_into(header, 1, 0, 0, 0, out, alloc)?;
     encode_name_into(name, out, alloc)?;
-    out.try_extend_from_slice(&qtype.to_u16().to_be_bytes())?;
-    out.try_extend_from_slice(&RecordClass::In.to_u16().to_be_bytes())?;
+    out.try_extend_from_slice(&qtype.to_u16().to_be_bytes(), alloc)?;
+    out.try_extend_from_slice(&RecordClass::In.to_u16().to_be_bytes(), alloc)?;
     Ok(())
 }
 
@@ -728,8 +728,8 @@ fn encode_message_inner<A: Allocator>(
     encode_header_into(msg.header, qdcount, ancount, nscount, arcount, out, alloc)?;
     for question in msg.questions.as_slice() {
         encode_name_into(question.name.as_str(), out, alloc)?;
-        out.try_extend_from_slice(&question.qtype.to_u16().to_be_bytes())?;
-        out.try_extend_from_slice(&question.qclass.to_u16().to_be_bytes())?;
+        out.try_extend_from_slice(&question.qtype.to_u16().to_be_bytes(), alloc)?;
+        out.try_extend_from_slice(&question.qclass.to_u16().to_be_bytes(), alloc)?;
     }
     for record in msg.answers.as_slice() {
         encode_record_into(record, out, alloc)?;
@@ -1058,7 +1058,7 @@ fn encode_header_into(
     let [ns0, ns1] = nscount.to_be_bytes();
     let [ar0, ar1] = arcount.to_be_bytes();
 
-    out.try_extend_from_slice(&[id0, id1, b2, b3, qd0, qd1, an0, an1, ns0, ns1, ar0, ar1])?;
+    out.try_extend_from_slice(&[id0, id1, b2, b3, qd0, qd1, an0, an1, ns0, ns1, ar0, ar1], alloc)?;
     Ok(())
 }
 
@@ -1088,9 +1088,9 @@ fn validate_name_wire_len(name: &str) -> Result<usize, DnsError> {
 
 fn encode_name_into(name: &str, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), DnsError> {
     let wire_len = validate_name_wire_len(name)?;
-    out.try_reserve(wire_len)?;
+    out.try_reserve(wire_len, alloc)?;
     if name.is_empty() || name == "." {
-        if let Err(refused) = out.try_push(0) {
+        if let Err(refused) = out.try_push(0, alloc) {
             return Err(DnsError::Alloc(refused.why));
         }
         return Ok(());
@@ -1100,12 +1100,12 @@ fn encode_name_into(name: &str, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Res
         let Ok(len_byte) = u8::try_from(label.len()) else {
             return Err(DnsError::LabelTooLong { len: label.len() });
         };
-        if let Err(refused) = out.try_push(len_byte) {
+        if let Err(refused) = out.try_push(len_byte, alloc) {
             return Err(DnsError::Alloc(refused.why));
         }
-        out.try_extend_from_slice(label.as_bytes())?;
+        out.try_extend_from_slice(label.as_bytes(), alloc)?;
     }
-    if let Err(refused) = out.try_push(0) {
+    if let Err(refused) = out.try_push(0, alloc) {
         return Err(DnsError::Alloc(refused.why));
     }
     Ok(())
@@ -1118,26 +1118,26 @@ fn encode_record_into<A: Allocator>(
 ) -> Result<(), DnsError> {
     validate_rdata_matches_type(record.rtype, &record.rdata)?;
     encode_name_into(record.name.as_str(), out, alloc)?;
-    out.try_extend_from_slice(&record.rtype.to_u16().to_be_bytes())?;
-    out.try_extend_from_slice(&record.rclass.to_u16().to_be_bytes())?;
-    out.try_extend_from_slice(&record.ttl.to_be_bytes())?;
+    out.try_extend_from_slice(&record.rtype.to_u16().to_be_bytes(), alloc)?;
+    out.try_extend_from_slice(&record.rclass.to_u16().to_be_bytes(), alloc)?;
+    out.try_extend_from_slice(&record.ttl.to_be_bytes(), alloc)?;
 
     let rdlen_pos = out.len();
-    out.try_extend_from_slice(&[0, 0])?;
+    out.try_extend_from_slice(&[0, 0], alloc)?;
     let rdata_start = out.len();
 
     match &record.rdata {
         RData::A(ip) => {
-            out.try_extend_from_slice(&ip.octets())?;
+            out.try_extend_from_slice(&ip.octets(), alloc)?;
         }
         RData::Aaaa(ip) => {
-            out.try_extend_from_slice(&ip.octets())?;
+            out.try_extend_from_slice(&ip.octets(), alloc)?;
         }
         RData::Cname(name) | RData::Ns(name) | RData::Ptr(name) => {
             encode_name_into(name.as_str(), out, alloc)?;
         }
         RData::Mx { preference, exchange } => {
-            out.try_extend_from_slice(&preference.to_be_bytes())?;
+            out.try_extend_from_slice(&preference.to_be_bytes(), alloc)?;
             encode_name_into(exchange.as_str(), out, alloc)?;
         }
         RData::Txt(chunks) => {
@@ -1145,29 +1145,29 @@ fn encode_record_into<A: Allocator>(
                 let Ok(len_byte) = u8::try_from(chunk.len()) else {
                     return Err(DnsError::InvalidTxtChunkLen { len: chunk.len() });
                 };
-                if let Err(refused) = out.try_push(len_byte) {
+                if let Err(refused) = out.try_push(len_byte, alloc) {
                     return Err(DnsError::Alloc(refused.why));
                 }
-                out.try_extend_from_slice(chunk.as_slice())?;
+                out.try_extend_from_slice(chunk.as_slice(), alloc)?;
             }
         }
         RData::Srv { priority, weight, port, target } => {
-            out.try_extend_from_slice(&priority.to_be_bytes())?;
-            out.try_extend_from_slice(&weight.to_be_bytes())?;
-            out.try_extend_from_slice(&port.to_be_bytes())?;
+            out.try_extend_from_slice(&priority.to_be_bytes(), alloc)?;
+            out.try_extend_from_slice(&weight.to_be_bytes(), alloc)?;
+            out.try_extend_from_slice(&port.to_be_bytes(), alloc)?;
             encode_name_into(target.as_str(), out, alloc)?;
         }
         RData::Soa { mname, rname, serial, refresh, retry, expire, minimum } => {
             encode_name_into(mname.as_str(), out, alloc)?;
             encode_name_into(rname.as_str(), out, alloc)?;
-            out.try_extend_from_slice(&serial.to_be_bytes())?;
-            out.try_extend_from_slice(&refresh.to_be_bytes())?;
-            out.try_extend_from_slice(&retry.to_be_bytes())?;
-            out.try_extend_from_slice(&expire.to_be_bytes())?;
-            out.try_extend_from_slice(&minimum.to_be_bytes())?;
+            out.try_extend_from_slice(&serial.to_be_bytes(), alloc)?;
+            out.try_extend_from_slice(&refresh.to_be_bytes(), alloc)?;
+            out.try_extend_from_slice(&retry.to_be_bytes(), alloc)?;
+            out.try_extend_from_slice(&expire.to_be_bytes(), alloc)?;
+            out.try_extend_from_slice(&minimum.to_be_bytes(), alloc)?;
         }
         RData::Unknown { raw, .. } => {
-            out.try_extend_from_slice(raw.as_slice())?;
+            out.try_extend_from_slice(raw.as_slice(), alloc)?;
         }
     }
 
@@ -1257,7 +1257,7 @@ fn decode_name_in_planted<A: Allocator + Copy>(
                 {
                     return Err(DnsError::CompressionLoop { offset: target });
                 }
-                ({ let alloc = scratch; visited_segments.try_push((seg_start, cur_seg_end)) })
+                ({ let alloc = scratch; visited_segments.try_push((seg_start, cur_seg_end), alloc) })
                     .map_err(|r| DnsError::Alloc(r.why))?;
             }
 

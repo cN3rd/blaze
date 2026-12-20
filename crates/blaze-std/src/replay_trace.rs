@@ -273,7 +273,7 @@ impl CapabilityRecorder {
     /// Creates a recorder with pre-reserved body byte capacity.
     pub fn try_with_capacity(code_id: [u8; 32], body_bytes: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     {
-        let body = Vec::try_with_capacity(body_bytes)?;
+        let body = Vec::try_with_capacity(body_bytes, alloc)?;
         Ok(Self { code_id, event_count: 0, body })
     }
 
@@ -322,7 +322,7 @@ impl CapabilityRecorder {
                 max: MAX_EVENT_PAYLOAD_BYTES,
             });
         };
-        self.body.try_reserve(frame_len).map_err(RecordError::Alloc)?;
+        self.body.try_reserve(frame_len, alloc).map_err(RecordError::Alloc)?;
 
         let seq = self.event_count;
         let (tag, custom_id) = kind.encode_wire();
@@ -334,8 +334,8 @@ impl CapabilityRecorder {
         header[12..16].copy_from_slice(&payload_len_u32.to_le_bytes());
         header[16..48].copy_from_slice(&input_hash);
 
-        self.body.try_extend_from_slice(&header).map_err(RecordError::Alloc)?;
-        self.body.try_extend_from_slice(payload).map_err(RecordError::Alloc)?;
+        self.body.try_extend_from_slice(&header, alloc).map_err(RecordError::Alloc)?;
+        self.body.try_extend_from_slice(payload, alloc).map_err(RecordError::Alloc)?;
         self.event_count = next_count;
         Ok(seq)
     }
@@ -344,21 +344,21 @@ impl CapabilityRecorder {
     pub fn seal(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, AllocFailure> {
         let digest = compute_trace_blake3(&self.code_id, self.event_count, self.body.as_slice());
         let total = TRACE_HEADER_LEN.saturating_add(self.body.len());
-        let mut out = LinearGuard::new(Vec::try_with_capacity(total)?, |v: Vec<u8>| {
+        let mut out = LinearGuard::new(Vec::try_with_capacity(total, alloc)?, |v: Vec<u8>| {
             v.drop_with(alloc);
         });
-        out.try_extend_from_slice(&TRACE_MAGIC)?;
-        out.try_extend_from_slice(&self.code_id)?;
-        out.try_extend_from_slice(&self.event_count.to_le_bytes())?;
-        out.try_extend_from_slice(&digest)?;
-        out.try_extend_from_slice(self.body.as_slice())?;
+        out.try_extend_from_slice(&TRACE_MAGIC, alloc)?;
+        out.try_extend_from_slice(&self.code_id, alloc)?;
+        out.try_extend_from_slice(&self.event_count.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&digest, alloc)?;
+        out.try_extend_from_slice(self.body.as_slice(), alloc)?;
         Ok(LinearGuard::dismiss(out))
     }
 
     /// Seals the trace and frees this recorder's working buffer.
     pub fn into_sealed(self, alloc: Alloc<'_>) -> Result<Vec<u8>, AllocFailure> {
         let recorder = LinearGuard::new(self, |r: Self| r.drop_with(alloc));
-        recorder.seal()
+        recorder.seal(alloc)
     }
 }
 
@@ -469,7 +469,7 @@ impl<'a> CapabilityReplayer<'a> {
         }
 
         let mut index = LinearGuard::new(
-            Vec::try_with_capacity(event_count_usize).map_err(ReplayError::Alloc)?,
+            Vec::try_with_capacity(event_count_usize, alloc).map_err(ReplayError::Alloc)?,
             |v: Vec<IndexedEvent>| v.drop_with(alloc),
         );
 
@@ -532,7 +532,7 @@ impl<'a> CapabilityReplayer<'a> {
             }
 
             index
-                .try_push(IndexedEvent { kind, input_hash, payload_start, payload_end })
+                .try_push(IndexedEvent { kind, input_hash, payload_start, payload_end }, alloc)
                 .map_err(|r| ReplayError::Alloc(r.why))?;
             offset = payload_end;
         }
@@ -706,7 +706,7 @@ mod tests {
                     4
                 );
                 assert_eq!(rec.event_count(), 5);
-                rec.seal().expect("seal BZTR01")
+                rec.seal(alloc).expect("seal BZTR01")
             },
             |v: Vec<u8>| v.drop_with(alloc),
         );
@@ -817,7 +817,7 @@ mod tests {
         let last_idx = tampered_payload.len() - 1;
         tampered_payload.as_mut_slice()[last_idx] ^= 0x01;
         let payload_err = {
-            CapabilityReplayer::open(tampered_payload.as_slice()).unwrap_err()
+            CapabilityReplayer::open(tampered_payload.as_slice(), alloc).unwrap_err()
         };
         assert!(matches!(payload_err, ReplayError::DigestMismatch { .. }));
 
@@ -827,7 +827,7 @@ mod tests {
         );
         tampered_header.as_mut_slice()[8] ^= 0x80;
         let header_err = {
-            CapabilityReplayer::open(tampered_header.as_slice()).unwrap_err()
+            CapabilityReplayer::open(tampered_header.as_slice(), alloc).unwrap_err()
         };
         assert!(matches!(header_err, ReplayError::DigestMismatch { .. }));
 
@@ -837,7 +837,7 @@ mod tests {
         );
         bad_magic.as_mut_slice()[0] = b'X';
         let magic_err = {
-            CapabilityReplayer::open(bad_magic.as_slice()).unwrap_err()
+            CapabilityReplayer::open(bad_magic.as_slice(), alloc).unwrap_err()
         };
         assert!(matches!(magic_err, ReplayError::InvalidMagic { .. }));
 
@@ -851,7 +851,7 @@ mod tests {
         );
 
         let short_err = {
-            CapabilityReplayer::open(&sealed.as_slice()[..TRACE_HEADER_LEN - 1]).unwrap_err()
+            CapabilityReplayer::open(&sealed.as_slice()[..TRACE_HEADER_LEN - 1], alloc).unwrap_err()
         };
         assert_eq!(
             short_err,

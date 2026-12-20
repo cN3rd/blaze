@@ -1083,7 +1083,7 @@ where
     })?;
 
     let mut slots = LinearGuard::new(cap::Vec::<Option<T>>::new(), move |v| v.drop_with(alloc));
-    if let Err(error) = slots.try_reserve(count) {
+    if let Err(error) = slots.try_reserve(count, alloc) {
         return Err(TaskError {
             scope: cx.name(),
             task: "join_all",
@@ -1091,7 +1091,7 @@ where
         });
     }
     for _ in 0..count {
-        slots.push(None);
+        slots.push(None, alloc);
     }
 
     let scope = cx.scope();
@@ -1144,7 +1144,7 @@ where
     }
 
     let mut out = LinearGuard::new(cap::Vec::<T>::new(), move |v| v.drop_with(alloc));
-    if let Err(error) = out.try_reserve(count) {
+    if let Err(error) = out.try_reserve(count, alloc) {
         return Err(TaskError {
             scope: cx.name(),
             task: "join_all",
@@ -1159,7 +1159,7 @@ where
                 why: TaskWhy::Failed(String::from("join_all missing task output slot")),
             });
         };
-        out.push(val);
+        out.push(val, alloc);
     }
     Ok(LinearGuard::dismiss(out))
 }
@@ -1207,7 +1207,7 @@ where
         cap::Vec::<Option<(&'static str, Result<T, TaskError>)>>::new(),
         move |v| v.drop_with(scratch_alloc),
     );
-    let reserved = { let alloc = scratch_alloc; outcomes.try_reserve(count) };
+    let reserved = { let alloc = scratch_alloc; outcomes.try_reserve(count, alloc) };
     if let Err(error) = reserved {
         return Err(TaskError {
             scope: cx.name(),
@@ -1216,7 +1216,7 @@ where
         });
     }
     for _ in 0..count {
-        { let alloc = scratch_alloc; outcomes.push(None); }
+        { let alloc = scratch_alloc; outcomes.push(None, alloc); }
     }
 
     let winner = AtomicU32::new(u32::MAX);

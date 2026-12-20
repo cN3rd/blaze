@@ -1444,11 +1444,11 @@ mod tests {
         let default_blk = b.create_block(BlockKind::Normal);
         let merge = b.create_block(BlockKind::Normal);
         let mut case_blks = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(k) },
-            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(k, alloc) },
+            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
         );
         for _ in 0..k {
-            { let alloc = wave_alloc; case_blks.push(b.create_block(BlockKind::Normal)) };
+            { let alloc = wave_alloc; case_blks.push(b.create_block(BlockKind::Normal), alloc) };
         }
 
         b.begin(entry);
@@ -1456,11 +1456,11 @@ mod tests {
         let c1 = b.iconst(Ty::I32, 1);
         let c2 = b.iconst(Ty::I32, 2);
         let mut cases = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(k) },
-            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(k, alloc) },
+            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
         );
         for (i, &cb) in case_blks.iter().enumerate() {
-            { let alloc = wave_alloc; cases.push((must_ok(u128::try_from(i)), (cb, &[][..]))) };
+            { let alloc = wave_alloc; cases.push((must_ok(u128::try_from(i)), (cb, &[][..])), alloc) };
         }
         b.switch(scrut, (default_blk, &[]), &cases);
 
@@ -1499,23 +1499,23 @@ mod tests {
         let entry = b.create_block(BlockKind::Normal);
         let cold = b.create_block(BlockKind::Normal);
         let mut heads = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(depth + 1) },
-            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(depth + 1, alloc) },
+            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
         );
         let mut lefts = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(depth) },
-            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(depth, alloc) },
+            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
         );
         let mut rights = blaze_own::LinearGuard::new(
-            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(depth) },
-            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free() },
+            { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(depth, alloc) },
+            move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
         );
         for _ in 0..=depth {
-            { let alloc = wave_alloc; heads.push(b.create_block(BlockKind::Normal)) };
+            { let alloc = wave_alloc; heads.push(b.create_block(BlockKind::Normal), alloc) };
         }
         for _ in 0..depth {
-            { let alloc = wave_alloc; lefts.push(b.create_block(BlockKind::Normal)) };
-            { let alloc = wave_alloc; rights.push(b.create_block(BlockKind::Normal)) };
+            { let alloc = wave_alloc; lefts.push(b.create_block(BlockKind::Normal), alloc) };
+            { let alloc = wave_alloc; rights.push(b.create_block(BlockKind::Normal), alloc) };
         }
 
         b.begin(entry);

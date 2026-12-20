@@ -209,25 +209,25 @@ impl<'w> Walk<'_, '_, 'w> {
     fn add(&mut self, key: ItemKey, node: Node<'w>, alloc: Alloc<'_>) -> Option<u32> {
         let scratch = &mut *self.scratch;
         let slot = u32::try_from(scratch.keys.len()).ok()?;
-        scratch.keys.push(key);
+        scratch.keys.push(key, alloc);
         if scratch.keys.len() == LINEAR + 1 {
             // Past the linear scan's reach: index every key reached so far, once.
-            scratch.index.0.reserve(scratch.keys.len());
+            scratch.index.0.reserve(scratch.keys.len(), alloc);
             for (i, k) in scratch.keys.iter().enumerate() {
-                scratch.index.0.insert(*k, u32::try_from(i).ok()?);
+                scratch.index.0.insert(*k, u32::try_from(i).ok()?, alloc);
             }
         } else if scratch.keys.len() > LINEAR + 1 {
-            scratch.index.0.insert(key, slot);
+            scratch.index.0.insert(key, slot, alloc);
         }
         let first_edge = self.edges;
         match node {
-            Node::Value(v) => scratch.vals.push(v),
+            Node::Value(v) => scratch.vals.push(v, alloc),
             Node::Edges { edges, .. } => {
                 self.edges = self.edges.checked_add(u32::try_from(edges.len()).ok()?)?;
-                scratch.vals.push(None);
+                scratch.vals.push(None, alloc);
             }
         }
-        self.reached.push(Reached { node, first_edge, first_importer: 0, queued: false, queue_slot: 0 });
+        self.reached.push(Reached { node, first_edge, first_importer: 0, queued: false, queue_slot: 0 }, alloc);
         Some(slot)
     }
 }
@@ -262,7 +262,7 @@ fn walk_sources<'w, W: Sources<'w>>(
         return Ok(None);
     }
     let mut walk: Walk<'_, '_, 'w> = scratch.walk();
-    walk.add(source.key, first).ok_or(Through::Unbounded)?;
+    walk.add(source.key, first, alloc).ok_or(Through::Unbounded)?;
     // The first source that could not be read, when open nodes are allowed.
     let mut open: Option<W::Stop> = None;
     // Breadth first, as the old walk: node `at`'s edges are resolved to slots in order, a
@@ -272,7 +272,7 @@ fn walk_sources<'w, W: Sources<'w>>(
         if let Node::Edges { edges, .. } = walk.reached[at].node {
             for e in edges.iter() {
                 if let Some(slot) = walk.find(e.source.key) {
-                    walk.scratch.edge_slots.push(slot);
+                    walk.scratch.edge_slots.push(slot, alloc);
                     continue;
                 }
                 if walk.scratch.keys.len() >= MAX_REACHED {
@@ -288,8 +288,8 @@ fn walk_sources<'w, W: Sources<'w>>(
                     }
                     Err(stop) => return Err(Through::Stop(stop)),
                 };
-                let slot = walk.add(e.source.key, node).ok_or(Through::Unbounded)?;
-                walk.scratch.edge_slots.push(slot);
+                let slot = walk.add(e.source.key, node, alloc).ok_or(Through::Unbounded)?;
+                walk.scratch.edge_slots.push(slot, alloc);
             }
         }
         at += 1;
@@ -304,7 +304,7 @@ fn walk_sources<'w, W: Sources<'w>>(
 
     // Prefix sums give exclusive row ends. Fill backwards so the cursors finish
     // at row starts, without a second array of offsets. The total fits walk.edges.
-    rev_edges.resize(edge_slots.len(), 0);
+    rev_edges.resize(edge_slots.len(), 0, alloc);
     for &target in edge_slots.iter() {
         reached[wide(target)].first_importer += 1;
     }

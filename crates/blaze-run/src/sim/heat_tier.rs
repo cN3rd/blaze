@@ -42,7 +42,7 @@ fn give(hot: &mut GuardedVec<'_, SlotId>, tier: &mut tier::Tier<'_, '_>, effects
 fn heated(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let heap = blaze_own::testing::heap().alloc();
     BrandedAlloc::scope(heap, |alloc| {
-        let mut heat = { let alloc = heap; Heat::new(SLOTS, HeatConfig { bound: 40 }).map_err(harness)? };
+        let mut heat = { let alloc = heap; Heat::new(SLOTS, HeatConfig { bound: 40 }, alloc).map_err(harness)? };
         heat.plant = plant;
         let mut tier = LinearGuard::new(
             tier::Tier::new(SLOTS, 2, Snapshot(0), alloc).map_err(harness)?,
@@ -180,7 +180,7 @@ impl Optimizer for InlinesAll {
         callees: &[Callee],
         alloc: Alloc<'a>,
     ) -> Result<Made<'a, Optimized<'a>>, Why> {
-        let mut inlined = GuardedVec::with_capacity(callees.len());
+        let mut inlined = GuardedVec::with_capacity(callees.len(), alloc);
         inlined.extend(callees.iter().map(|callee| Inlined { instance: callee.instance, code: callee.code }));
         let mut code = instance.0;
         code[31] = 0xee;

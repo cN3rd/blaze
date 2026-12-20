@@ -3123,7 +3123,7 @@ mod tests {
         { let alloc = vstack.arena().alloc();
             let mut items = Vec::<u64>::new();
             for i in 0u64..128 {
-                items.push(i * 3);
+                items.push(i * 3, alloc);
             }
             assert_eq!(items.len(), 128);
             assert_eq!(items[127], 381);

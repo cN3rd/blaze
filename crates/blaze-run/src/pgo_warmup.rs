@@ -62,7 +62,7 @@ pub fn plan_pgo_warmup<'a>(
         #[cfg(test)]
         let planned = plan_pgo_warmup_impl(weights, already_placed, budget, WarmupPlant::None, alloc);
         #[cfg(not(test))]
-        let planned = plan_pgo_warmup_impl(weights, already_placed, budget);
+        let planned = plan_pgo_warmup_impl(weights, already_placed, budget, alloc);
         planned
     }
 }
@@ -96,7 +96,7 @@ fn plan_pgo_warmup_impl<'a>(
     let drop_sort = false;
 
     if (!ignore_cap && budget.max_jobs == 0) || weights.is_empty() {
-        return GuardedVec::new();
+        return GuardedVec::new(alloc);
     }
 
     // Every k arrivals, keep just the best k. A discarded candidate can never
@@ -107,7 +107,7 @@ fn plan_pgo_warmup_impl<'a>(
     let rank = |a: &WarmupCandidate, b: &WarmupCandidate| {
         b.weight.cmp(&a.weight).then_with(|| a.symbol.cmp(&b.symbol))
     };
-    let mut out = GuardedVec::with_capacity(weights.len().min(k));
+    let mut out = GuardedVec::with_capacity(weights.len().min(k), alloc);
     for &(symbol, weight) in weights {
         if weight < budget.min_weight || already_placed(&symbol) {
             continue;

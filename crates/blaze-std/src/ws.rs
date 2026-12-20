@@ -323,34 +323,34 @@ pub fn encode_frame_into(
     let needed = header_extra
         .saturating_add(mask_len)
         .saturating_add(payload.len());
-    out.try_reserve(needed).map_err(WsError::Alloc)?;
+    out.try_reserve(needed, alloc).map_err(WsError::Alloc)?;
 
-    out.try_push(b0).map_err(|r| WsError::Alloc(r.why))?;
+    out.try_push(b0, alloc).map_err(|r| WsError::Alloc(r.why))?;
 
     if payload.len() <= 125 {
         let len7 = u8::try_from(payload.len()).map_err(|_| WsError::InvalidPayloadLength)?;
-        out.try_push(mask_bit | len7)
+        out.try_push(mask_bit | len7, alloc)
             .map_err(|r| WsError::Alloc(r.why))?;
     } else if payload.len() <= usize::from(u16::MAX) {
         let len16 = u16::try_from(payload.len()).map_err(|_| WsError::InvalidPayloadLength)?;
-        out.try_push(mask_bit | 126)
+        out.try_push(mask_bit | 126, alloc)
             .map_err(|r| WsError::Alloc(r.why))?;
-        out.try_extend_from_slice(&len16.to_be_bytes())
+        out.try_extend_from_slice(&len16.to_be_bytes(), alloc)
             .map_err(WsError::Alloc)?;
     } else {
         let len64 = crate::int::Cast::<usize, u64>::widen(payload.len());
         if (len64 & (1u64 << 63)) != 0 {
             return Err(WsError::InvalidPayloadLength);
         }
-        out.try_push(mask_bit | 127)
+        out.try_push(mask_bit | 127, alloc)
             .map_err(|r| WsError::Alloc(r.why))?;
-        out.try_extend_from_slice(&len64.to_be_bytes())
+        out.try_extend_from_slice(&len64.to_be_bytes(), alloc)
             .map_err(WsError::Alloc)?;
     }
 
     match mask {
         Some([k0, k1, k2, k3]) => {
-            out.try_extend_from_slice(&[k0, k1, k2, k3])
+            out.try_extend_from_slice(&[k0, k1, k2, k3], alloc)
                 .map_err(WsError::Alloc)?;
             for (idx, &byte) in payload.iter().enumerate() {
                 let k = match idx & 3 {
@@ -359,12 +359,12 @@ pub fn encode_frame_into(
                     2 => k2,
                     _ => k3,
                 };
-                out.try_push(byte ^ k)
+                out.try_push(byte ^ k, alloc)
                     .map_err(|r| WsError::Alloc(r.why))?;
             }
         }
         None => {
-            out.try_extend_from_slice(payload)
+            out.try_extend_from_slice(payload, alloc)
                 .map_err(WsError::Alloc)?;
         }
     }

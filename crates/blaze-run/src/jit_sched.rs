@@ -586,13 +586,13 @@ impl<'a> JitScheduler<'a> {
         }
         #[cfg(not(test))]
         {
-            { JitScheduler::build(config) }
+            { JitScheduler::build(config, alloc) }
         }
     }
 
     #[cfg(test)]
     pub fn new_planted(config: JitConfig, plant: JitPlant, alloc: Alloc<'a>) -> Result<JitScheduler<'a>, JitSchedError> {
-        let mut sched = { JitScheduler::build(config) }?;
+        let mut sched = { JitScheduler::build(config, alloc) }?;
         sched.plant = plant;
         Ok(sched)
     }
@@ -619,15 +619,15 @@ impl<'a> JitScheduler<'a> {
                 count: limit,
             });
         }
-        let mut compile_idle = GuardedVec::with_capacity(cw);
-        let mut compile_busy = GuardedVec::with_capacity(cw);
+        let mut compile_idle = GuardedVec::with_capacity(cw, alloc);
+        let mut compile_busy = GuardedVec::with_capacity(cw, alloc);
         for w in (0..config.compile_workers).rev() {
             compile_idle.push(JitWorkerId(w));
             compile_busy.push(None);
         }
 
-        let mut tier_up_idle = GuardedVec::with_capacity(tw);
-        let mut tier_up_busy = GuardedVec::with_capacity(tw);
+        let mut tier_up_idle = GuardedVec::with_capacity(tw, alloc);
+        let mut tier_up_busy = GuardedVec::with_capacity(tw, alloc);
         for w in (0..config.tier_up_workers).rev() {
             tier_up_idle.push(TierUpWorkerId(w));
             tier_up_busy.push(None);
@@ -640,18 +640,18 @@ impl<'a> JitScheduler<'a> {
             compile_busy,
             jobs: OrderMap::new(OrderMapOpts { hasher: FixedState, alloc, capacity: None }),
             demand_queue: guard(VecDeque::new(), alloc),
-            spec_queue: GuardedVec::new(),
+            spec_queue: GuardedVec::new(alloc),
             blocked: OrderMap::new(OrderMapOpts { hasher: FixedState, alloc, capacity: None }),
             busy_demand_count: 0,
             busy_spec_count: 0,
             tier_up_idle,
             tier_up_busy,
             tier_up_jobs: OrderMap::new(OrderMapOpts { hasher: FixedState, alloc, capacity: None }),
-            tier_up_queue: GuardedVec::new(),
+            tier_up_queue: GuardedVec::new(alloc),
             tier_up_inflight: 0,
             osr_urgency: OrderMap::new(OrderMapOpts { hasher: FixedState, alloc, capacity: None }),
             osr_jobs: OrderMap::new(OrderMapOpts { hasher: FixedState, alloc, capacity: None }),
-            osr_deferred: GuardedVec::new(),
+            osr_deferred: GuardedVec::new(alloc),
             osr_inflight: 0,
             next_seq: 0,
             last_now: Nanos(0),
@@ -833,7 +833,7 @@ impl<'a> JitScheduler<'a> {
             }
             JitEvent::Tick { now } => {
                 self.observe_now(now);
-                { let alloc = self.alloc; self.on_tick(now, out); }
+                { let alloc = self.alloc; self.on_tick(now, out, alloc); }
             }
             JitEvent::RunEnded { run } => {
                 { let alloc = self.alloc; self.on_run_ended(run, out, alloc); }
@@ -921,7 +921,7 @@ impl<'a> JitScheduler<'a> {
                 match job.status {
                     CompileStatus::Queued => {
                         remove_from_vec(&mut self.spec_queue, key);
-                        { let alloc = self.alloc; self.demand_queue.0.push_back(key); }
+                        { let alloc = self.alloc; self.demand_queue.0.push_back(key, alloc); }
                     }
                     CompileStatus::Running { .. } => {
                         self.busy_spec_count = self.busy_spec_count.saturating_sub(1);
@@ -941,7 +941,7 @@ impl<'a> JitScheduler<'a> {
                 dependents: OrderSet::new(OrderSetOpts { hasher: FixedState, alloc: self.alloc, capacity: None }),
             };
             self.jobs.insert(key, state);
-            { let alloc = self.alloc; self.demand_queue.0.push_back(key); }
+            { let alloc = self.alloc; self.demand_queue.0.push_back(key, alloc); }
         }
         self.dispatch_compile(out);
     }
@@ -994,7 +994,7 @@ impl<'a> JitScheduler<'a> {
                 match job.status {
                     CompileStatus::Queued => {
                         remove_from_vec(&mut self.spec_queue, key);
-                        { let alloc = self.alloc; self.demand_queue.0.push_back(key); }
+                        { let alloc = self.alloc; self.demand_queue.0.push_back(key, alloc); }
                         self.dispatch_compile(out);
                     }
                     CompileStatus::Running { .. } => {
@@ -1022,7 +1022,7 @@ impl<'a> JitScheduler<'a> {
                 dependents: OrderSet::new(OrderSetOpts { hasher: FixedState, alloc: self.alloc, capacity: None }),
             },
         );
-        { let alloc = self.alloc; self.demand_queue.0.push_back(key); }
+        { let alloc = self.alloc; self.demand_queue.0.push_back(key, alloc); }
         self.dispatch_compile(out);
     }
 
@@ -1092,7 +1092,7 @@ impl<'a> JitScheduler<'a> {
                 match dep_job.status {
                     CompileStatus::Queued => {
                         remove_from_vec(&mut self.spec_queue, dep_key);
-                        { let alloc = self.alloc; self.demand_queue.0.push_back(dep_key); }
+                        { let alloc = self.alloc; self.demand_queue.0.push_back(dep_key, alloc); }
                         self.dispatch_compile(out);
                     }
                     CompileStatus::Running { .. } => {
@@ -1117,7 +1117,7 @@ impl<'a> JitScheduler<'a> {
                     dependents,
                 },
             );
-            { let alloc = self.alloc; self.demand_queue.0.push_back(dep_key); }
+            { let alloc = self.alloc; self.demand_queue.0.push_back(dep_key, alloc); }
             self.dispatch_compile(out);
         }
     }
@@ -1232,13 +1232,13 @@ impl<'a> JitScheduler<'a> {
                 continue;
             }
             let Some(worker) = self.take_idle_compile_worker(affinity) else {
-                { let alloc = self.alloc; self.demand_queue.0.push_front(key); }
+                { let alloc = self.alloc; self.demand_queue.0.push_front(key, alloc); }
                 break;
             };
             if let Some(job) = self.jobs.get_mut(&key) {
                 let Some(busy) = self.compile_busy.get_mut(blaze_int::idx(worker.0)) else {
                     self.compile_idle.push(worker);
-                    { let alloc = self.alloc; self.demand_queue.0.push_front(key); }
+                    { let alloc = self.alloc; self.demand_queue.0.push_front(key, alloc); }
                     break;
                 };
                 job.status = CompileStatus::Running { worker, started_at: self.last_now };
@@ -1761,7 +1761,7 @@ impl<'a> JitScheduler<'a> {
                 && job.waiters.is_empty()
                 && job.dependents.is_empty()
             {
-                keys.push(key);
+                keys.push(key, alloc);
             }
         }
 
@@ -1794,7 +1794,7 @@ impl<'a> JitScheduler<'a> {
                 now.0 < dl.0
             });
             if blk.waiters.is_empty() {
-                keys.push(key);
+                keys.push(key, alloc);
             }
         }
         for key in keys.as_slice().iter().copied() {
@@ -1829,7 +1829,7 @@ impl<'a> JitScheduler<'a> {
         let mut keys = LinearGuard::new(CapVec::<JobKey>::new(), |v| v.drop_with(alloc));
         self.spec_queue.retain(|&key| {
             if key.run == run {
-                keys.push(key);
+                keys.push(key, alloc);
             }
             key.run != run
         });
@@ -1858,7 +1858,7 @@ impl<'a> JitScheduler<'a> {
         keys.clear();
         for (&key, _) in self.blocked.iter() {
             if key.run == run {
-                keys.push(key);
+                keys.push(key, alloc);
             }
         }
         for key in keys.as_slice().iter().copied() {
@@ -1883,7 +1883,7 @@ impl<'a> JitScheduler<'a> {
                                 why: TierUpSkipWhy::RunClosed,
                             }]);
                         }
-                        keys.push(key);
+                        keys.push(key, alloc);
                     }
                     TierUpStatus::Running(worker) => {
                         entry.status = TierUpStatus::Closing(worker);
@@ -1898,7 +1898,7 @@ impl<'a> JitScheduler<'a> {
                         }
                     }
                     TierUpStatus::Done | TierUpStatus::Skipped => {
-                        keys.push(key);
+                        keys.push(key, alloc);
                     }
                     TierUpStatus::Closing(_) => {}
                 }
@@ -1913,7 +1913,7 @@ impl<'a> JitScheduler<'a> {
         keys.clear();
         for (&key, _) in self.osr_urgency.iter() {
             if key.run == run {
-                keys.push(key);
+                keys.push(key, alloc);
             }
         }
         for key in keys.as_slice().iter().copied() {
@@ -1925,7 +1925,7 @@ impl<'a> JitScheduler<'a> {
                 if entry.status == OsrJobStatus::InFlight {
                     self.osr_inflight = self.osr_inflight.saturating_sub(1);
                 }
-                dead_osr.push(key);
+                dead_osr.push(key, alloc);
             }
         }
         for key in dead_osr.as_slice().iter().copied() {
@@ -2048,9 +2048,9 @@ mod tests {
         let mut effects: GuardedVec<'_, JitEffect> = GuardedVec::new_in(alloc);
 
         let mut compile_busy: GuardedVec<'_, Option<(RunId, Symbol)>> =
-            { GuardedVec::from_elem(None, blaze_int::idx(compile_workers)) };
+            { GuardedVec::from_elem(None, blaze_int::idx(compile_workers), alloc) };
         let mut tier_up_busy: GuardedVec<'_, Option<(RunId, Symbol)>> =
-            { GuardedVec::from_elem(None, blaze_int::idx(tier_up_workers)) };
+            { GuardedVec::from_elem(None, blaze_int::idx(tier_up_workers), alloc) };
         // Active in-flight compiles per (run, sym) to catch DuplicateCompile.
         let mut active_compiles: BTreeMap<(u32, u8), usize> = BTreeMap::new();
         // Settled symbols (compiled OK once) per (run, sym).
@@ -2775,7 +2775,7 @@ mod tests {
         let mut effects: GuardedVec<'_, JitEffect> = GuardedVec::new_in(alloc);
 
         let run = RunId(0);
-        let mut compile_busy: GuardedVec<'_, Option<(Symbol, JobClass)>> = { GuardedVec::from_elem(None, cw) };
+        let mut compile_busy: GuardedVec<'_, Option<(Symbol, JobClass)>> = { GuardedVec::from_elem(None, cw, alloc) };
         let mut pending_waiters: BTreeMap<(u64, [u8; 32]), u64> = BTreeMap::new();
         let mut answered_waiters: BTreeSet<(u64, [u8; 32])> = BTreeSet::new();
         let mut spec_finished = 0usize;
@@ -3164,7 +3164,7 @@ mod tests {
             let alloc = blaze_own::testing::heap().alloc();
             let mut sched = JitScheduler::new(cfg, alloc).map_err(harness)?;
             let mut effects: GuardedVec<'_, JitEffect> = GuardedVec::new_in(alloc);
-            let mut busy: GuardedVec<'_, Option<Symbol>> = { GuardedVec::from_elem(None, blaze_int::idx(cw)) };
+            let mut busy: GuardedVec<'_, Option<Symbol>> = { GuardedVec::from_elem(None, blaze_int::idx(cw), alloc) };
             let mut pending_waiters: BTreeMap<(u64, [u8; 32]), ()> = BTreeMap::new();
             let run = RunId(0);
             let mut now = 0u64;

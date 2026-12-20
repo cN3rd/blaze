@@ -168,10 +168,10 @@ fn serve_case(tape: &Tape, plant: ServePlant) -> Result<(), Broken<ServeBroken>>
     let stop_after = if tape.one_in(6, "the command stops") { Some(tape.below(60, "stop after")) } else { None };
 
     let scratch = blaze_own::testing::heap().alloc();
-    let mut serve: ServeLoop<'_, Sim, ServePlant> = { let alloc = scratch; ServeLoop::planted(workers, plant).map_err(harness)? };
+    let mut serve: ServeLoop<'_, Sim, ServePlant> = { let alloc = scratch; ServeLoop::planted(workers, plant, alloc).map_err(harness)? };
     let mut effects: GuardedVec<'_, Effect<Sim>> = GuardedVec::new_in(scratch);
     let mut kids: GuardedVec<'static, Kid> = (0..n).map(|_| Kid::default()).collect();
-    let mut busy: GuardedVec<'static, Option<Token>> = { let alloc = scratch; GuardedVec::from_elem(None, idx(workers)) };
+    let mut busy: GuardedVec<'static, Option<Token>> = { let alloc = scratch; GuardedVec::from_elem(None, idx(workers), alloc) };
     let mut next = 0usize;
     let mut no_more = false;
     let mut stopped = false;
@@ -338,7 +338,7 @@ fn serving_answers_each_ask_once_in_order_and_ends() {
 #[test]
 fn simultaneous_exit_and_deadline_only_kill_the_still_live_child() {
     let scratch = blaze_own::testing::heap().alloc();
-    let mut serve: ServeLoop<'_, Sim> = { let alloc = scratch; must_ok(ServeLoop::new(1), "one worker") };
+    let mut serve: ServeLoop<'_, Sim> = { let alloc = scratch; must_ok(ServeLoop::new(1, alloc), "one worker") };
     let mut effects = GuardedVec::new_in(scratch);
     for child in [ChildId(0), ChildId(1)] {
         must_ok(serve.step(Nanos(0), Event::Started { child, deadline: Nanos(10) }, &mut effects), "start");
@@ -353,7 +353,7 @@ fn simultaneous_exit_and_deadline_only_kill_the_still_live_child() {
 #[test]
 fn answers_dropped_before_reap_still_count_as_unanswered() {
     let scratch = blaze_own::testing::heap().alloc();
-    let mut serve: ServeLoop<'_, Sim> = { let alloc = scratch; must_ok(ServeLoop::new(1), "one worker") };
+    let mut serve: ServeLoop<'_, Sim> = { let alloc = scratch; must_ok(ServeLoop::new(1, alloc), "one worker") };
     let mut effects = GuardedVec::new_in(scratch);
     let child = ChildId(0);
     let token = Token { child: 0, n: 0 };
@@ -377,7 +377,7 @@ fn answers_dropped_before_reap_still_count_as_unanswered() {
 #[test]
 fn the_next_wake_is_the_earliest_live_deadline() {
     let scratch = blaze_own::testing::heap().alloc();
-    let mut serve: ServeLoop<'_, Sim> = { let alloc = scratch; must_ok(ServeLoop::new(1), "one worker") };
+    let mut serve: ServeLoop<'_, Sim> = { let alloc = scratch; must_ok(ServeLoop::new(1, alloc), "one worker") };
     let mut effects: GuardedVec<'_, Effect<Sim>> = GuardedVec::new_in(scratch);
     assert_eq!(serve.next_wake(), None, "no child: nothing due");
     must_ok(serve.step(Nanos(0), Event::Started { child: ChildId(0), deadline: Nanos(500) }, &mut effects), "starts");

@@ -139,9 +139,9 @@ fn a_batch_of_events_reads_back_as_written() {
             })
             .collect();
         let alloc = blaze_own::testing::heap().alloc();
-        let bytes = { events::write(&events) };
+        let bytes = { events::write(&events, alloc) };
         // Equal events are equal bytes (rule 25).
-        let again = { events::write(&events) };
+        let again = { events::write(&events, alloc) };
         oracle(again.as_slice() == bytes.as_slice(), || "a batch written twice differs".into())?;
         let aligned = Aligned::copy_from(&bytes);
         let mut back = GuardedVec::new_in(alloc);

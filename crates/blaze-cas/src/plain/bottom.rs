@@ -473,8 +473,8 @@ impl<A: Allocator + Copy> BlockRows<A> {
     fn submit_op(&mut self, op: Op) {
         let owner = Erased::new(&self.alloc);
         { let alloc = owner.handle();
-            let _ = self.op_by_tag.insert(op.own, self.ops.len());
-            self.ops.push(op);
+            let _ = self.op_by_tag.insert(op.own, self.ops.len(), alloc);
+            self.ops.push(op, alloc);
         }
     }
 
@@ -588,14 +588,14 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
             }
             it.make()?;
             if it.plant.has(BottomPlant::FreeMapTrusted) {
-                { let alloc = owner.handle(); it.snapshot_free(alloc).free(); }
+                { let alloc = owner.handle(); it.snapshot_free(alloc).free(alloc); }
             }
             return Ok(it);
         }
         let half = it.limits.super_bytes.widen_to::<usize>();
         let read = [
-            slots.get(..half).and_then(|s| { let alloc = owner.handle(); it.decode(s) }),
-            slots.get(half..).and_then(|s| { let alloc = owner.handle(); it.decode(s) }),
+            slots.get(..half).and_then(|s| { let alloc = owner.handle(); it.decode(s, alloc) }),
+            slots.get(half..).and_then(|s| { let alloc = owner.handle(); it.decode(s, alloc) }),
         ];
         let newest = match read {
             [Some(a), Some(b)] => Some(if a.generation >= b.generation { (0u8, a) } else { (1u8, b) }),
@@ -609,7 +609,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
         it.next = head.generation.next();
         it.rows = head.rows;
         if it.plant.has(BottomPlant::FreeMapTrusted) {
-            { let alloc = owner.handle(); it.snapshot_free(alloc).free(); }
+            { let alloc = owner.handle(); it.snapshot_free(alloc).free(alloc); }
         }
         it.mark();
         Ok(it)
@@ -738,7 +738,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
         // The first generation that does not name it is the next a flip takes.
         let owner = Erased::new(self.rows.alloc);
         { let alloc = owner.handle();
-            self.rows.dropped.push(Dropped { run, after: if mapped { None } else { Some(self.next) } });
+            self.rows.dropped.push(Dropped { run, after: if mapped { None } else { Some(self.next) } }, alloc);
         }
     }
 
@@ -756,7 +756,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
                 self.add_dirs(&file);
                 let owner = Erased::new(self.rows.alloc);
                 { let alloc = owner.handle();
-                    self.rows.files.insert_shift(at, Placed { name: file, run, len, modified_ns, mapped: false });
+                    self.rows.files.insert_shift(at, Placed { name: file, run, len, modified_ns, mapped: false }, alloc);
                 }
             }
         }
@@ -799,7 +799,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
         match found {
             Some(run) => {
                 let owner = Erased::new(self.rows.alloc);
-                { let alloc = owner.handle(); self.rows.reserved.push(run); }
+                { let alloc = owner.handle(); self.rows.reserved.push(run, alloc); }
                 self.mark();
                 Ok(run)
             }
@@ -810,22 +810,22 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
 
     /// Every run no live, reserved or dropped extent covers, in order.
     fn free_runs(&self, alloc: Alloc<'_>) -> cap::Vec<Run> {
-        let mut used = cap::Vec::with_capacity(self.rows.files.len() + self.rows.reserved.len() + self.rows.dropped.len());
-        used.extend_from_iter(self.rows.files.iter().map(|it| it.run));
-        used.extend_from_slice(&self.rows.reserved);
-        used.extend_from_iter(self.rows.dropped.iter().map(|it| it.run));
+        let mut used = cap::Vec::with_capacity(self.rows.files.len() + self.rows.reserved.len() + self.rows.dropped.len(), alloc);
+        used.extend_from_iter(self.rows.files.iter().map(|it| it.run), alloc);
+        used.extend_from_slice(&self.rows.reserved, alloc);
+        used.extend_from_iter(self.rows.dropped.iter().map(|it| it.run), alloc);
         used.sort_unstable_by_key(|it| it.at);
         let mut free = cap::Vec::new();
         let mut at = self.limits.data_start();
         for &run in used.iter() {
             if run.at > at {
-                free.push(Run { at, cap: run.at.since(at) });
+                free.push(Run { at, cap: run.at.since(at) }, alloc);
             }
             at = at.max(run.end());
         }
         let end = self.limits.device_end();
         if end > at {
-            free.push(Run { at, cap: end.since(at) });
+            free.push(Run { at, cap: end.since(at) }, alloc);
         }
         free
     }
@@ -928,10 +928,10 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
         {
             return None;
         }
-        let mut runs = cap::Vec::with_capacity(files.widen_to::<usize>());
-        let trusted_free = if trusted { Some(cap::Vec::with_capacity(free.widen_to::<usize>())) } else { None };
+        let mut runs = cap::Vec::with_capacity(files.widen_to::<usize>(), alloc);
+        let trusted_free = if trusted { Some(cap::Vec::with_capacity(free.widen_to::<usize>(), alloc)) } else { None };
         let mut rows = BlockRows::new(self.rows.alloc, trusted_free);
-        rows.files.reserve_exact(files.widen_to::<usize>());
+        rows.files.reserve_exact(files.widen_to::<usize>(), alloc);
         for _ in 0..files {
             let name = r.name()?;
             let (at, cap, len, modified_ns) = (r.u64()?, r.u64()?, r.u64()?, r.u64()?);
@@ -943,8 +943,8 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
                 return None;
             }
             let run = Run { at: DeviceAt(at), cap };
-            runs.push(run);
-            rows.files.push(Placed { name, run, len, modified_ns, mapped: false });
+            runs.push(run, alloc);
+            rows.files.push(Placed { name, run, len, modified_ns, mapped: false }, alloc);
         }
         runs.sort_unstable_by_key(|run| run.at);
         if runs.iter().zip(runs.iter().skip(1)).any(|(a, b)| a.end() > b.at) {
@@ -964,7 +964,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
                 return None;
             }
             if let Some(stored) = &mut rows.trusted_free {
-                stored.push(Run { at: DeviceAt(at), cap });
+                stored.push(Run { at: DeviceAt(at), cap }, alloc);
             }
         }
         if r.bytes.get(r.at..)?.iter().any(|&byte| byte != 0) {
@@ -1265,7 +1265,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
         moved.modified_ns = self.inner.wall_ns();
         if let Err(slot) = self.find(&moved.name) {
             let owner = Erased::new(self.rows.alloc);
-            { let alloc = owner.handle(); self.rows.files.insert_shift(slot, moved); }
+            { let alloc = owner.handle(); self.rows.files.insert_shift(slot, moved, alloc); }
         }
         match durable {
             true => self.flip(tag, Done::Renamed),
@@ -1313,15 +1313,15 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
         { let alloc = owner.handle();
             if let Some(tail) = self.rows.flips.len().checked_sub(1) {
                 if let Some(Flip { stage: Stage::Queued, waiters, .. }) = self.rows.flips.get_mut_at(tail) {
-                    waiters.push((tag, done));
+                    waiters.push((tag, done), alloc);
                     return;
                 }
             }
-            self.rows.flips.reserve(1);
+            self.rows.flips.reserve(1, alloc);
             let mut waiters = cap::Vec::new();
-            waiters.push((tag, done));
+            waiters.push((tag, done), alloc);
             // Its generation and target slot are chosen when it starts, not now.
-            self.rows.flips.push(Flip { generation: Generation::EMPTY, slot_index: 0, stage: Stage::Queued, waiters });
+            self.rows.flips.push(Flip { generation: Generation::EMPTY, slot_index: 0, stage: Stage::Queued, waiters }, alloc);
         }
         if self.rows.flips.len() == 1 {
             self.start_flip();
@@ -1341,7 +1341,7 @@ impl<D: Driver, A: Allocator + Copy, P: Planted<BottomPlant>> OverBlock<D, A, P>
         // while `SyncData` is in flight is not covered by this sync and must wait for the next
         // flip instead of slipping into this superblock.
         let owner = Erased::new(self.rows.alloc);
-        let encoded = { let alloc = owner.handle(); self.encode(generation) };
+        let encoded = { let alloc = owner.handle(); self.encode(generation, alloc) };
         let slot = match encoded {
             Ok(slot) => slot,
             // The refusal handed on whole (`BottomError::into_io` consumes it), not dropped

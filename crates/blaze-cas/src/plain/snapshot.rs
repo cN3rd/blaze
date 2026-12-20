@@ -541,7 +541,7 @@ impl<A: Allocator> Snapshot<A> {
         let owner = Erased::new(&alloc);
         let (listed, extents) = { let alloc = owner.handle();
             let mut listed = Vec::new();
-            listed.try_reserve_exact(segments).map_err(|why| SnapshotError::allocation(segments, why))?;
+            listed.try_reserve_exact(segments, alloc).map_err(|why| SnapshotError::allocation(segments, why))?;
             for &space in reads {
                 for (manifest_row, at) in in_space(plain, space) {
                     let Some(at) = at else {
@@ -550,7 +550,7 @@ impl<A: Allocator> Snapshot<A> {
                         }
                         return Err(SnapshotError::NotWhole { generation });
                     };
-                    listed.try_push(Listed::mapped(plain, manifest_row, at, branded)?)
+                    listed.try_push(Listed::mapped(plain, manifest_row, at, branded)?, alloc)
                         .map_err(|err| SnapshotError::allocation(segments, err.why))?;
                 }
             }
@@ -614,10 +614,10 @@ impl<A: Allocator> Snapshot<A> {
         let owner = Erased::new(&alloc);
         let (listed, extents) = { let alloc = owner.handle();
             let mut listed = Vec::new();
-            listed.try_reserve_exact(segments).map_err(|why| SnapshotError::allocation(segments, why))?;
+            listed.try_reserve_exact(segments, alloc).map_err(|why| SnapshotError::allocation(segments, why))?;
             for &space in reads {
                 for (manifest_row, at) in plain.staged_rows_in(space) {
-                    listed.try_push(Listed::mapped(plain, manifest_row, at, branded)?)
+                    listed.try_push(Listed::mapped(plain, manifest_row, at, branded)?, alloc)
                         .map_err(|err| SnapshotError::allocation(segments, err.why))?;
                 }
                 for (row, seg) in local_rows(space) {
@@ -641,7 +641,7 @@ impl<A: Allocator> Snapshot<A> {
                             sidecar,
                         }
                     };
-                    listed.try_push(entry).map_err(|err| SnapshotError::allocation(segments, err.why))?;
+                    listed.try_push(entry, alloc).map_err(|err| SnapshotError::allocation(segments, err.why))?;
                 }
             }
             let extents = snapshot_extents(plain, &listed)?;

@@ -151,7 +151,7 @@ impl<'a> Promote<'a> {
             return Err(Error::Config { what: "a cluster maximum of no bytes", value: 0 });
         }
         let count = idx(slots);
-        let heat = Heat::new(slots, heat)?;
+        let heat = Heat::new(slots, heat, alloc)?;
         let mut samples = GuardedVec::new_in(alloc);
         let mut admitted = GuardedVec::new_in(alloc);
         samples.try_reserve(count).map_err(|cause| Error::Config {
@@ -175,7 +175,7 @@ impl<'a> Promote<'a> {
             heat,
             samples,
             edges: guard(BTreeMap::new(), alloc),
-            ready: GuardedVec::new(),
+            ready: GuardedVec::new(alloc),
             admitted,
             next: 0,
             #[cfg(test)]
@@ -228,7 +228,7 @@ impl<'a> Promote<'a> {
             if let Some(sum) = self.edges.0.get_mut(&key) {
                 *sum = sum.saturating_add(samples);
             } else {
-                { let alloc = self.edges.1; self.edges.0.insert(key, samples); }
+                { let alloc = self.edges.1; self.edges.0.insert(key, samples, alloc); }
             }
         }
         Ok(())
@@ -264,7 +264,7 @@ impl<'a> Promote<'a> {
             0 => return Ok(()),
             1 => &[0],
             _ => {
-                batch = { let alloc = self.edges.1; self.order().ok_or(invalid)? };
+                batch = { let alloc = self.edges.1; self.order(alloc).ok_or(invalid)? };
                 batch.as_slice()
             }
         };
@@ -311,7 +311,7 @@ impl<'a> Promote<'a> {
         let densest_first = |a: &Cluster, b: &Cluster| {
             denser((b.weight, b.bytes), (a.weight, a.bytes)).then(a.slot.cmp(&b.slot))
         };
-        let mut clusters = GuardedVec::with_capacity(count);
+        let mut clusters = GuardedVec::with_capacity(count, alloc);
         for (at, record) in self.ready.iter().enumerate() {
             let weight = self.samples(record.slot)?;
             clusters.push(Cluster { head: at, tail: at, slot: record.slot, weight, bytes: record.len });
@@ -319,21 +319,21 @@ impl<'a> Promote<'a> {
         // Without sampled calls each cluster stays a singleton.
         if self.edges.0.is_empty() {
             clusters.sort_unstable_by(densest_first);
-            let mut order = GuardedVec::with_capacity(count);
+            let mut order = GuardedVec::with_capacity(count, alloc);
             for cluster in clusters.iter() {
                 order.push(cluster.head);
             }
             return Some(order);
         }
         // The batch's slots, sorted: an edge's caller is found in the batch by a search.
-        let mut by_slot = LinearGuard::new(Vec::with_capacity(count), |v: Vec<(SlotId, usize)>| v.drop_with(alloc));
-        by_slot.extend_from_iter(self.ready.iter().enumerate().map(|(at, it)| (it.slot, at)));
+        let mut by_slot = LinearGuard::new(Vec::with_capacity(count, alloc), |v: Vec<(SlotId, usize)>| v.drop_with(alloc));
+        by_slot.extend_from_iter(self.ready.iter().enumerate().map(|(at, it)| (it.slot, at)), alloc);
         by_slot.sort_unstable();
-        let mut nodes = GuardedVec::from_slice(clusters.as_slice());
+        let mut nodes = GuardedVec::from_slice(clusters.as_slice(), alloc);
         nodes.sort_unstable_by(densest_first);
-        let mut leader = LinearGuard::new(Vec::with_capacity(count), |v: Vec<usize>| v.drop_with(alloc));
-        leader.extend_from_iter(0..count);
-        let mut next = LinearGuard::new(Vec::from_elem(None, count), |v: Vec<Option<usize>>| v.drop_with(alloc));
+        let mut leader = LinearGuard::new(Vec::with_capacity(count, alloc), |v: Vec<usize>| v.drop_with(alloc));
+        leader.extend_from_iter(0..count, alloc);
+        let mut next = LinearGuard::new(Vec::from_elem(None, count, alloc), |v: Vec<Option<usize>>| v.drop_with(alloc));
         for node in nodes.iter() {
             let callee = node.slot;
             // The heaviest caller in the batch; ties to the lower slot (the range is by caller).
@@ -386,7 +386,7 @@ impl<'a> Promote<'a> {
             }
         }
         nodes.sort_unstable_by(densest_first);
-        let mut order = GuardedVec::with_capacity(count);
+        let mut order = GuardedVec::with_capacity(count, alloc);
         for cluster in nodes.iter() {
             let mut at = Some(cluster.head);
             while let Some(member) = at {
@@ -429,12 +429,12 @@ fn saturated_profile_weights_cannot_wrap_the_density_comparison() {
     use crate::test_support::must_ok;
     let heap = blaze_own::testing::heap().alloc();
     let config = Config { hot_bytes: u64::MAX, align: 1, max_cluster: u64::MAX };
-    let mut promote = { let alloc = heap; must_ok(Promote::new(2, heat::Config { bound: 1 }, config), "promotion") };
+    let mut promote = { let alloc = heap; must_ok(Promote::new(2, heat::Config { bound: 1 }, config, alloc), "promotion") };
     let caller = SlotId(0);
     let callee = SlotId(1);
     promote.samples[0] = u64::MAX;
     promote.samples[1] = u64::MAX;
-    { let alloc = heap; promote.edges.0.insert((callee, caller), u64::MAX); }
+    { let alloc = heap; promote.edges.0.insert((callee, caller), u64::MAX, alloc); }
     must_ok(promote.ready(caller, CodeRef([1; 32]), u64::MAX - 1), "caller");
     must_ok(promote.ready(callee, CodeRef([2; 32]), 1), "callee");
     let mut out = GuardedVec::new_in(heap);

@@ -919,12 +919,12 @@ pub fn pack_lir(view: &View<'_>, arena: Alloc<'_>) -> Result<cap::Vec<u8>> {
     let mut size = 0usize;
     let measured = encode_columns(view, &mut size)?;
     let capacity = HEADER + size + DIGEST;
-    let bytes = ({ let alloc = arena; cap::Vec::<u8>::try_with_capacity(capacity) })
+    let bytes = ({ let alloc = arena; cap::Vec::<u8>::try_with_capacity(capacity, alloc) })
         .map_err(Error::Allocation)?;
     let mut bytes = LinearGuard::new(bytes, move |v: cap::Vec<u8>| {
-        { let alloc = arena; v.free() }
+        { let alloc = arena; v.free(alloc) }
     });
-    ({ let alloc = arena; bytes.try_resize(capacity, 0) }).map_err(Error::Allocation)?;
+    ({ let alloc = arena; bytes.try_resize(capacity, 0, alloc) }).map_err(Error::Allocation)?;
     let content = bytes.as_mut_slice().get_mut(..HEADER + size).ok_or(Error::CorruptStream)?;
     let mut out = Payload { bytes: content, cursor: 0 };
     out.write_bytes(MAGIC)?;
@@ -1271,7 +1271,7 @@ type PackedSample = LinearGuard<cap::Vec<u8>, fn(cap::Vec<u8>)>;
 #[cfg(test)]
 fn pack_sample(view: &View<'_>) -> Result<PackedSample> {
     fn release(bytes: cap::Vec<u8>) {
-        { let alloc = blaze_own::testing::heap().alloc(); bytes.free() }
+        { let alloc = blaze_own::testing::heap().alloc(); bytes.free(alloc) }
     }
     let bytes = pack_lir(view, blaze_own::testing::heap().alloc())?;
     Ok(LinearGuard::new(bytes, release))
@@ -1525,13 +1525,13 @@ mod codec_tests {
         let provider = blaze_own::Erased::new(&encoder);
         let arena = provider.handle();
         let encoded = LinearGuard::new(must_ok(pack_lir(&decoded.view(), arena)), |v: cap::Vec<u8>| {
-            { let alloc = arena; v.free() }
+            { let alloc = arena; v.free(alloc) }
         });
         assert_eq!(encoded.as_slice(), bytes.as_slice());
         assert_eq!(encoder.seen(), 1);
         encoder.fail_at(1);
         let refused = pack_lir(&decoded.view(), arena).map(|v| LinearGuard::new(v, |v: cap::Vec<u8>| {
-            { let alloc = arena; v.free() }
+            { let alloc = arena; v.free(alloc) }
         }));
         assert!(matches!(refused, Err(Error::Allocation(_))));
         for i in 0..columns {
@@ -1550,7 +1550,7 @@ mod codec_tests {
         for n in 0..bytes.len() {
             assert!(unpack_lir_in(&bytes[..n], TestHeap).is_err(), "accepted {n} bytes");
         }
-        { let alloc = blaze_own::testing::heap().alloc(); bytes.push(0) };
+        { let alloc = blaze_own::testing::heap().alloc(); bytes.push(0, alloc) };
         assert_eq!(reject(&bytes), Error::TrailingBytes);
         assert_eq!(bytes.pop(), Some(0));
         for (i, expected) in [

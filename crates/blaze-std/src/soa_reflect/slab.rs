@@ -68,8 +68,8 @@ impl<T: SoaRow> Soa<T> {
 
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
         let mut rows = Self::new();
-        if let Err(err) = rows.grow(capacity, true) {
-            rows.free();
+        if let Err(err) = rows.grow(capacity, true, alloc) {
+            rows.free(alloc);
             return Err(err);
         }
         Ok(rows)
@@ -77,7 +77,7 @@ impl<T: SoaRow> Soa<T> {
 
     /// Use the same live allocator for every growth and release.
     pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-        self.grow(additional, false)
+        self.grow(additional, false, alloc)
     }
 
     fn grow(&mut self, additional: usize, exact: bool, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
@@ -95,7 +95,7 @@ impl<T: SoaRow> Soa<T> {
             return Err(SoaPushError::IndexOverflow { value: row });
         };
         if self.slab.needs_to_grow(1) {
-            if let Err(why) = self.try_reserve(1) {
+            if let Err(why) = self.try_reserve(1, alloc) {
                 return Err(SoaPushError::Alloc { value: row, why });
             }
         }
@@ -343,7 +343,7 @@ impl<T: SoaRow> Soa<T> {
 impl<'a, T: SoaRow> DropWith<Alloc<'a>> for Soa<T> {
     #[blaze::consumes]
     fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
+        { let alloc = cx; self.free(alloc) }
     }
 }
 

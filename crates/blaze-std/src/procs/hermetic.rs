@@ -1353,8 +1353,8 @@ impl Outputs {
         }
         let at = self.text.len();
         let bytes = path.as_str().as_bytes();
-        self.text.try_extend_from_slice(bytes).map_err(|_| Fault::OutOfMemory)?;
-        self.rows.try_push((at, self.text.len(), digest, len)).map_err(|_| Fault::OutOfMemory)?;
+        self.text.try_extend_from_slice(bytes, alloc).map_err(|_| Fault::OutOfMemory)?;
+        self.rows.try_push((at, self.text.len(), digest, len), alloc).map_err(|_| Fault::OutOfMemory)?;
         Ok(())
     }
 
@@ -1685,7 +1685,7 @@ pub fn drive<'a, Pt: Port, P: blaze_own::planted::Planted<HermeticPlant>>(
                 {
                     let mut env = LinearGuard::new(Vec::new(), move |v: Vec<(&str, &str)>| v.drop_with(alloc));
                     for pair in machine.env() {
-                        ({ env.try_push(pair) }).map_err(|_| Fault::OutOfMemory)?;
+                        ({ env.try_push(pair, alloc) }).map_err(|_| Fault::OutOfMemory)?;
                     }
                     let confine = if machine.drops_confinement() { None } else { Some(plan) };
                     port.start(&StartView { spec, confine, env: &env })?;
@@ -1833,7 +1833,7 @@ pub fn confinement<'a, 's>(spec: &'s HermeticSpec<'s>, files: &'s dyn RootFiles,
         let plan = LinearGuard::new(plan, move |p| p.drop_with(alloc));
         let mut text = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
         let mut put = |bytes: &[u8]| {
-            ({ text.try_extend_from_slice(bytes) }).map_err(|_| Fault::OutOfMemory)
+            ({ text.try_extend_from_slice(bytes, alloc) }).map_err(|_| Fault::OutOfMemory)
         };
         for rule in plan.rules() {
             let access: &[u8] = match rule.access {

@@ -1002,7 +1002,7 @@ impl FileItems<'_> {
                     .and_then(|name| name.get(self.text))
                     .ok_or(BuildError::PastItem { index })?,
             };
-            rows.push(row_of(item, names.push(name, "FileItems names")?));
+            rows.push(row_of(item, names.push(name, "FileItems names")?), alloc);
         }
         check_attrs(self.file_attrs, self.items.iter().map(|item| (item.attrs, item.range)),
             self.attrs.len(), |i| self.attrs[i]).map_err(|index| Fault::Attrs.error(index))?;
@@ -1011,7 +1011,7 @@ impl FileItems<'_> {
         // every name, in the attributes' order (rule 25). A file with none makes no list.
         let mut bases: ScratchVec<'a, u32> = ScratchVec::new_in(alloc);
         if self.attrs.iter().any(|attr| keeps_text(attr.kind)) {
-            bases.resize(self.attrs.len(), u32::MAX);
+            bases.resize(self.attrs.len(), u32::MAX, alloc);
             for item in self.items.iter() {
                 bases[item.attrs.to_usize()].fill(item.range.start);
             }
@@ -1031,7 +1031,7 @@ impl FileItems<'_> {
                     Range::new(kept.at, end)
                 }
             };
-            attrs.push(attr_row_of(attr, text));
+            attrs.push(attr_row_of(attr, text), alloc);
         }
         let messages = core::str::from_utf8(self.messages)
             .map_err(|_| BuildError::BadIndex { table: "FileItems messages", index: 0 })?;
@@ -1041,7 +1041,7 @@ impl FileItems<'_> {
             if !forwards(error.range) || error.message.start != message_end || error.message.get(messages).is_none() {
                 return Err(BuildError::BadIndex { table: "FileItems errors", index: count(at, "FileItems errors")? });
             }
-            errors.push(error_row_of(error));
+            errors.push(error_row_of(error), alloc);
             message_end = error.message.end;
         }
         if wide(message_end) != messages.len() {
@@ -1117,7 +1117,8 @@ impl OwnedFileItems {
             let mut block = [0; 16];
             block.copy_from_slice(chunk);
             u128::from_ne_bytes(block)
-        }));
+        }),
+        alloc);
         let owned = Self(blocks);
         if let Err(error) = FileItemsView::read(owned.as_bytes()) {
             owned.drop_with(alloc);

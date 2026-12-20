@@ -248,7 +248,7 @@ pub fn for_each_weighted<D: Split + Send>(
         }
         let (head, tail) = rest.split(take);
         rest = tail;
-        { chunks.push((sum, Some(head))); }
+        { chunks.push((sum, Some(head)), alloc); }
         i += take;
     }
     // Longest processing time first; ties keep original order (deterministic).

@@ -309,7 +309,7 @@ impl<P: Planted<StoragePlant>> RingWal<P> {
                 core_error(BlockOp::Read, None, BlockKind::Corrupt { what: "WAL replay offset overflow" })
             })?;
             let payload_len = idx(len);
-            let resized = { let alloc = handle; scratch.try_resize(payload_len, 0) };
+            let resized = { let alloc = handle; scratch.try_resize(payload_len, 0, alloc) };
             resized.map_err(|error| {
                 core_error(BlockOp::Read, None, BlockKind::Stopped(scratch_oom(error, "WAL replay")))
             })?;
@@ -514,7 +514,7 @@ impl<P: Planted<StoragePlant>> RingWal<P> {
                 core_error(BlockOp::Read, None, BlockKind::Corrupt { what: "WAL compaction sequence overflow" })
             })?;
             let payload_len = idx(len);
-            scratch.try_resize(payload_len, 0).map_err(|error| {
+            scratch.try_resize(payload_len, 0, alloc).map_err(|error| {
                 core_error(BlockOp::Read, None, BlockKind::Stopped(scratch_oom(error, "WAL compaction")))
             })?;
             if payload_len > 0 {
@@ -528,7 +528,7 @@ impl<P: Planted<StoragePlant>> RingWal<P> {
             }
 
             let slab_offset = slab.append(io, scratch.as_slice())?;
-            entries.try_push(CompactedEntry { seq, slab_offset, len }).map_err(|refused| {
+            entries.try_push(CompactedEntry { seq, slab_offset, len }, alloc).map_err(|refused| {
                 core_error(BlockOp::Write, None, BlockKind::Stopped(scratch_oom(refused.why, "WAL entries")))
             })?;
 

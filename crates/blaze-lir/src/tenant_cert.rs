@@ -570,7 +570,7 @@ impl TenantCert {
     /// Appends the canonical 204-byte wire representation into `out`.
     pub fn encode_into(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
-        out.try_extend_from_slice(&self.encode_fixed())
+        out.try_extend_from_slice(&self.encode_fixed(), alloc)
     }
 
     /// Decodes canonical wire bytes and verifies magic, version, padding, BLAKE3 integrity digest,
@@ -1947,7 +1947,8 @@ mod tests {
                 size: 8,
                 align: 3,
                 ty: Ty::I64,
-            });
+            },
+            alloc);
         }
         must_ok_msg(
             layout.stamp_suspend_point_ids(clean_attestation().item_id, scratch),
@@ -2039,7 +2040,7 @@ mod tests {
         // Deterministic canonical wire encoding round-trips identically.
         let bytes_a = cert.encode_fixed();
         let mut bytes_b = crate::scratch_vec(0, owner.handle());
-        let encoded = { let alloc = owner.handle(); cert.encode_into(&mut bytes_b) };
+        let encoded = { let alloc = owner.handle(); cert.encode_into(&mut bytes_b, alloc) };
         must_ok_msg(encoded, "append certificate");
         assert_eq!(bytes_a.as_slice(), bytes_b.as_slice());
         let decoded = must_ok_msg(TenantCert::decode_and_verify(&bytes_a), "decode_and_verify");
@@ -2110,7 +2111,7 @@ mod tests {
         let actual = SuspendPointId(expected.0 ^ 1);
         assert_eq!(layout.suspend_point_ids.pop(), Some(expected));
         { let alloc = owner.handle();
-            layout.suspend_point_ids.push(actual);
+            layout.suspend_point_ids.push(actual, alloc);
         }
         assert_eq!(
             TenantProofCheck::certify(func.view(), &layout, att, policy, alloc),
@@ -2357,7 +2358,8 @@ mod tests {
                 size: 8,
                 align: 3,
                 ty: Ty::NONE,
-            });
+            },
+            alloc);
         }
         assert!(matches!(
             TenantProofCheck::certify(func.view(), &pinned, clean_attestation(), policy, alloc),

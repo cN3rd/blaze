@@ -103,15 +103,15 @@ impl<A: Allocator + Clone> PtrHash<A> {
         let erased = Erased::new(&alloc);
         let owner = Erased::new(alloc.clone());
         let (bytes, hashes, seed) = { let alloc = erased.handle();
-            let mut bytes = scratch(len, 0u8)?;
+            let mut bytes = scratch(len, 0u8, alloc)?;
             bytes.get_mut(..4)?.copy_from_slice(&n.to_le_bytes());
             // Hashes escape with their allocator, independently of the table.
             let hashes = { let alloc = owner.handle();
-                let mut hashes = match Vec::try_with_capacity(keys.len()) {
+                let mut hashes = match Vec::try_with_capacity(keys.len(), alloc) {
                     Ok(hashes) => hashes,
                     Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
                 };
-                hashes.extend_from_iter(keys.iter().map(key_hash));
+                hashes.extend_from_iter(keys.iter().map(key_hash), alloc);
                 hashes
             };
             let hashes = LinearGuard::new(hashes, move |v: Vec<(u64, u64)>| v.drop_with(owner.handle()));
@@ -134,12 +134,12 @@ impl<A: Allocator + Clone> PtrHash<A> {
         remap_width: usize,
         alloc: Alloc<'_>,
     ) -> Option<u32> {
-        let mut members = scratch(hashes.len(), (0usize, 0u64))?;
-        let mut offsets = scratch(buckets + 1, 0usize)?;
-        let mut order = scratch(buckets, 0usize)?;
-        let mut owner = scratch(slots, EMPTY)?;
+        let mut members = scratch(hashes.len(), (0usize, 0u64), alloc)?;
+        let mut offsets = scratch(buckets + 1, 0usize, alloc)?;
+        let mut order = scratch(buckets, 0usize, alloc)?;
+        let mut owner = scratch(slots, EMPTY, alloc)?;
         // A displaced bucket is either queued or placed, never both.
-        let mut pending = match Vec::try_with_capacity(buckets) {
+        let mut pending = match Vec::try_with_capacity(buckets, alloc) {
             Ok(pending) => pending,
             Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
         };
@@ -173,7 +173,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
             order.sort_unstable_by_key(|&b| offsets.get(b + 1).copied());
             for &b in order.iter() {
                 if *offsets.get(b + 1)? != 0 {
-                    pending.push(b);
+                    pending.push(b, alloc);
                 }
             }
             let mut total = 0;
@@ -241,7 +241,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
                         for &(_, old) in members_of(displaced)? {
                             *owner.get_mut(slot(old, old_salt, slots))? = EMPTY;
                         }
-                        pending.push(displaced);
+                        pending.push(displaced, alloc);
                         *recent.get_mut(recent_at)? = displaced;
                         recent_at = (recent_at + 1) % recent.len();
                     }

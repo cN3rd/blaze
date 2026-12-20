@@ -160,7 +160,7 @@ impl ValidationReport {
     pub fn free_with<A: Allocator>(self, alloc: A) {
         if let Some(ce) = self.counterexample {
             let owner = blaze_own::Erased::new(alloc);
-            { let alloc = owner.handle(); ce.args.free() }
+            { let alloc = owner.handle(); ce.args.free(alloc) }
         }
     }
 
@@ -184,7 +184,7 @@ impl ValidationReport {
             EvalOutcome::Inconclusive => self.inconclusive_cases += 1,
             EvalOutcome::Counterexample(ce) => {
                 if let Some(old) = blaze_own::replace_linear(&mut self.counterexample, Some(ce)) {
-                    { old.args.free() }
+                    { old.args.free(alloc) }
                 }
             }
         }
@@ -256,7 +256,7 @@ fn check_compatible_abi<'a>(
     }
 
     let mut param_bits = crate::guard_vec(
-        { Vec::try_with_capacity(b_params.len())? },
+        { Vec::try_with_capacity(b_params.len(), alloc)? },
         alloc,
     );
     for idx in 0..b_params.len() {
@@ -414,7 +414,7 @@ fn boundary_values_for_width(
 ) -> Result<crate::GuardedVec<'_, u64>, AllocFailure> {
     let m = mask_u64(bits);
     let mut out = crate::guard_vec(
-        { Vec::try_with_capacity(BOUNDARY_SEEDS.len() + 4)? },
+        { Vec::try_with_capacity(BOUNDARY_SEEDS.len() + 4, alloc)? },
         alloc,
     );
     let mut push_unique = |v: u64| {
@@ -520,7 +520,7 @@ pub fn validate_equivalence<A: Allocator + Copy>(
     {
         // Each domain contains at least 0 and 1. A 64th factor overflows cart_total.
         let mut domains = crate::guard_vec(
-            { let alloc = wave_alloc; Vec::try_with_capacity(n_params.min(63))? },
+            { let alloc = wave_alloc; Vec::try_with_capacity(n_params.min(63), alloc)? },
             wave_alloc,
         );
         let mut cart_total = 1u64;

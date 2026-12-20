@@ -501,16 +501,16 @@ fn write_summary(
     alloc: Alloc<'_>,
 ) -> Result<(), ReportError> {
     let not_run_count = u32::try_from(not_run.len()).map_err(|_| ReportError::TooMany { count: not_run.len() })?;
-    let mut not_run_order = LinearGuard::new(Vec::from_slice(not_run), |rows: Vec<NotRun<'_>>| rows.drop_with(alloc));
+    let mut not_run_order = LinearGuard::new(Vec::from_slice(not_run, alloc), |rows: Vec<NotRun<'_>>| rows.drop_with(alloc));
     not_run_order.sort_unstable_by_key(|row| row.test);
     for count in [entries.len(), flaky.len()] {
         u32::try_from(count).map_err(|_| ReportError::TooMany { count })?;
     }
 
     // Reuse the same borrowed rows for id lookup and final path order.
-    let mut ordered = LinearGuard::new(Vec::with_capacity(entries.len()), |rows: Vec<&Entry<'_>>| rows.drop_with(alloc));
+    let mut ordered = LinearGuard::new(Vec::with_capacity(entries.len(), alloc), |rows: Vec<&Entry<'_>>| rows.drop_with(alloc));
     for entry in entries {
-        ordered.push(entry);
+        ordered.push(entry, alloc);
     }
     ordered.sort_unstable_by_key(|row| row.test);
     for (a, b) in ordered.iter().zip(ordered.iter().skip(1)) {
@@ -519,9 +519,9 @@ fn write_summary(
         }
     }
 
-    let mut findings = LinearGuard::new(Vec::with_capacity(flaky.len()), |rows: Vec<&Finding>| rows.drop_with(alloc));
+    let mut findings = LinearGuard::new(Vec::with_capacity(flaky.len(), alloc), |rows: Vec<&Finding>| rows.drop_with(alloc));
     for finding in flaky {
-        findings.push(finding);
+        findings.push(finding, alloc);
     }
     findings.sort_unstable_by(|a, b| {
         let (a, b) = (&a.flaky, &b.flaky);
@@ -534,11 +534,11 @@ fn write_summary(
         ))
     });
     // Each finding's entry, by one binary search over the id order.
-    let mut paths = LinearGuard::new(Vec::with_capacity(flaky.len()), |rows: Vec<&str>| rows.drop_with(alloc));
+    let mut paths = LinearGuard::new(Vec::with_capacity(flaky.len(), alloc), |rows: Vec<&str>| rows.drop_with(alloc));
     for finding in findings.iter() {
         let test = finding.flaky.test;
         let row = ordered.binary_search_by_key(&test, |entry| entry.test).map_err(|_| ReportError::NoEntry { test })?;
-        paths.push(ordered.get(row).ok_or(ReportError::NoEntry { test })?.path);
+        paths.push(ordered.get(row).ok_or(ReportError::NoEntry { test })?.path, alloc);
     }
     // A test not run has no outcome: in both lists, or twice in one, is two outcomes.
     for (a, b) in not_run_order.iter().zip(not_run_order.iter().skip(1)) {

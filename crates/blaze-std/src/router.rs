@@ -684,7 +684,8 @@ impl<T, A: Allocator + Copy> Router<T, A> {
                 tail: initial_tail,
                 params_len: 0,
                 stage: BranchStage::First,
-            })
+            },
+            alloc)
         }).map_err(|r| r.why)?;
 
         loop {
@@ -757,7 +758,8 @@ impl<T, A: Allocator + Copy> Router<T, A> {
                                             tail: next_tail,
                                             params_len: params.len(),
                                             stage: BranchStage::First,
-                                        })
+                                        },
+                                        alloc)
                                     }).map_err(|r| r.why)?;
                                 }
                             }
@@ -774,7 +776,8 @@ impl<T, A: Allocator + Copy> Router<T, A> {
                                             tail: next_tail,
                                             params_len: params.len(),
                                             stage: BranchStage::First,
-                                        })
+                                        },
+                                        alloc)
                                     }).map_err(|r| r.why)?;
                                 }
                             }
@@ -912,17 +915,17 @@ fn parse_pattern<'a>(
             if name.is_empty() {
                 return Err(RouterError::EmptyParamName);
             }
-            out.try_push(PatternSeg::Param(name))
+            out.try_push(PatternSeg::Param(name), alloc)
                 .map_err(|r| RouterError::Alloc(r.why))?;
         } else if let Some(name) = raw.strip_prefix('*') {
             if name.is_empty() {
                 return Err(RouterError::EmptyWildcardName);
             }
             saw_wildcard = true;
-            out.try_push(PatternSeg::Wildcard(name))
+            out.try_push(PatternSeg::Wildcard(name), alloc)
                 .map_err(|r| RouterError::Alloc(r.why))?;
         } else {
-            out.try_push(PatternSeg::Static(raw))
+            out.try_push(PatternSeg::Static(raw), alloc)
                 .map_err(|r| RouterError::Alloc(r.why))?;
         }
     }

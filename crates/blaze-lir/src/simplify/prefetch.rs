@@ -263,7 +263,7 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
 
     let mut plans = blaze_own::LinearGuard::new(
         { let alloc = wave_alloc; blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<LoopPrefetchPlan<'_>>| { let alloc = wave_alloc; v.free() },
+        move |v: blaze_own::cap::Vec<LoopPrefetchPlan<'_>>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut planned_body = scratch_filled(blocks, usize::MAX, wave_alloc);
 
@@ -447,7 +447,8 @@ pub fn insert_software_prefetch<A: Allocator + Copy>(
             lookahead_delta: lookahead.saturating_mul(step),
             strided,
             links,
-        }) };
+        },
+        alloc) };
     }
 
     if plans.is_empty() {

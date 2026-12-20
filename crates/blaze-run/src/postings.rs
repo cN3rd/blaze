@@ -105,7 +105,7 @@ pub fn encode<'b>(pairs: &[(Ask, TestId)], alloc: Alloc<'b>) -> Result<GuardedVe
     let rows = if pairs.iter().zip(pairs.iter().skip(1)).all(|(a, b)| a < b) {
         pairs
     } else {
-        scratch = { GuardedVec::from_slice(pairs) };
+        scratch = { GuardedVec::from_slice(pairs, alloc) };
         scratch.sort_unstable();
         scratch.dedup();
         scratch.as_slice()
@@ -114,7 +114,7 @@ pub fn encode<'b>(pairs: &[(Ask, TestId)], alloc: Alloc<'b>) -> Result<GuardedVe
     let len = rows.len().checked_mul(ROW).and_then(|n| n.checked_add(HEADER))
         .filter(|&n| isize::try_from(n).is_ok())
         .ok_or(PostingsError::TooMany { rows: rows.len() })?;
-    let mut out = { GuardedVec::with_capacity(len) };
+    let mut out = { GuardedVec::with_capacity(len, alloc) };
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&count.to_le_bytes());

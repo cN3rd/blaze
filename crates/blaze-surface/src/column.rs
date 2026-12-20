@@ -202,7 +202,7 @@ impl<'a> Strings<'a> {
         let len = count(text.len(), table)?;
         at.checked_add(len).ok_or(BuildError::TooLarge { table })?;
         { let alloc = self.text.1;
-            self.text.0.push_str(text);
+            self.text.0.push_str(text, alloc);
         }
         Ok(Text { at, len })
     }

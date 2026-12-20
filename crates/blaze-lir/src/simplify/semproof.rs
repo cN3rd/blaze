@@ -227,7 +227,7 @@ fn seal_and_mint_bv_proof<'a>(
             let [a, b, c, d, e, f, g, h, ..] = env_hash;
             let fingerprint = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
             let cert = LirProofCert {
-                pass_name: Guarded::from_str(item_name),
+                pass_name: Guarded::from_str(item_name, alloc),
                 export_text: wire_text,
                 axioms: None,
                 proof_steps: verified.checked_steps(),
@@ -265,7 +265,7 @@ impl<'a> CertifiedParamProof<'a> {
     ) -> Result<Self, ProveVerdict<'a>> {
         let Ok(idx_u32) = u32::try_from(param_idx) else {
             return Err(ProveVerdict::Refused {
-                reason: { Guarded::from_str("param_idx overflows u32") },
+                reason: { Guarded::from_str("param_idx overflows u32", alloc) },
             });
         };
         match prove_param_refinement(func, idx_u32, ParamFactKind::NonZero, opts, alloc) {
@@ -290,12 +290,12 @@ impl<'a> CertifiedParamProof<'a> {
     ) -> Result<Self, ProveVerdict<'a>> {
         if lo > hi {
             return Err(ProveVerdict::Refused {
-                reason: { Guarded::from_str("invalid empty range lo > hi") },
+                reason: { Guarded::from_str("invalid empty range lo > hi", alloc) },
             });
         }
         let Ok(idx_u32) = u32::try_from(param_idx) else {
             return Err(ProveVerdict::Refused {
-                reason: { Guarded::from_str("param_idx overflows u32") },
+                reason: { Guarded::from_str("param_idx overflows u32", alloc) },
             });
         };
         match prove_param_refinement(func, idx_u32, ParamFactKind::InRange { lo, hi }, opts, alloc)
@@ -1092,11 +1092,11 @@ fn apply_proofs<A: Allocator + Copy>(
         { let alloc = wave_alloc; hoist_into.push(super::scratch_vec(0, wave_alloc)) };
     }
     let mut effective_block = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(len) },
-        move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free() },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(len, alloc) },
+        move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
     );
     for v in 0..len {
-        { let alloc = wave_alloc; effective_block.push(def_block_of(&view, &block_of, v)) };
+        { let alloc = wave_alloc; effective_block.push(def_block_of(&view, &block_of, v), alloc) };
     }
     let mut hoisted = super::scratch_filled(len, false, wave_alloc);
     let mut parent = super::scratch_filled(blocks, NONE, wave_alloc);

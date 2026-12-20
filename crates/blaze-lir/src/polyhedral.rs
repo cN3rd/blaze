@@ -258,12 +258,12 @@ impl LoopDomain {
 
     /// Decides whether the domain contains an integer point within the given solver budget.
     pub fn feasibility(&self, budget: SolverBudget, alloc: Alloc<'_>) -> Feasibility {
-        let mut rows = LinearGuard::new(Vec::from_slice(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
+        let mut rows = LinearGuard::new(Vec::from_slice(&[], alloc), |rows: Vec<Row>| rows.drop_with(alloc));
         let mut solver = Solver::new(budget, SolverPolicy::SOUND);
         if append_domain(&mut rows, self, 0, usize::from(self.depth), &mut solver, alloc).is_none() {
             return solver.failure();
         }
-        solver.run(&mut rows)
+        solver.run(&mut rows, alloc)
     }
 }
 
@@ -513,7 +513,7 @@ fn append_domain(
     alloc: Alloc<'_>,
 ) -> Option<()> {
     for constraint in domain.constraints() {
-        solver.push_row(rows, &Row::expression(&constraint.expr, domain, offset, params)?)?;
+        solver.push_row(rows, &Row::expression(&constraint.expr, domain, offset, params)?, alloc)?;
     }
     Some(())
 }
@@ -559,7 +559,7 @@ impl Solver {
         if rows.len() >= self.budget.max_constraints {
             return None;
         }
-        match rows.try_push(*row) {
+        match rows.try_push(*row, alloc) {
             Ok(()) => Some(()),
             Err(error) => {
                 self.allocation = Some(error.why);
@@ -569,7 +569,7 @@ impl Solver {
     }
 
     fn run(&mut self, rows: &mut Vec<Row>, alloc: Alloc<'_>) -> Feasibility {
-        self.solve(rows, 0).unwrap_or_else(|| self.failure())
+        self.solve(rows, 0, alloc).unwrap_or_else(|| self.failure())
     }
 
     fn solve(&mut self, rows: &mut Vec<Row>, depth: usize, alloc: Alloc<'_>) -> Option<Feasibility> {
@@ -735,7 +735,7 @@ impl Solver {
             if row.equality {
                 row.equality = false;
                 let opposite = Row::ZERO.difference(row)?;
-                self.push_row(rows, &opposite)?;
+                self.push_row(rows, &opposite, alloc)?;
                 changed = true;
             }
         }
@@ -821,10 +821,10 @@ impl Solver {
         depth: usize,
         alloc: Alloc<'_>,
     ) -> Option<Feasibility> {
-        let mut shadow = LinearGuard::new(Vec::from_slice(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
+        let mut shadow = LinearGuard::new(Vec::from_slice(&[], alloc), |rows: Vec<Row>| rows.drop_with(alloc));
         for row in rows {
             if *row.coeffs.get(column)? == 0 {
-                self.push_row(&mut shadow, row)?;
+                self.push_row(&mut shadow, row, alloc)?;
             }
         }
         for (lower, upper) in opposite_sign_pairs(rows, column) {
@@ -846,13 +846,13 @@ impl Solver {
                 let cut = (gap / divisor).checked_add(i128::from(gap % divisor != 0))?;
                 combined.rhs = combined.rhs.checked_sub(cut)?;
             }
-            self.push_row(&mut shadow, &combined)?;
+            self.push_row(&mut shadow, &combined, alloc)?;
         }
-        self.solve(&mut shadow, depth)
+        self.solve(&mut shadow, depth, alloc)
     }
 
     fn solve_gray(&mut self, rows: &[Row], column: usize, depth: usize, alloc: Alloc<'_>) -> Option<Feasibility> {
-        let mut splinter = LinearGuard::new(Vec::from_slice(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
+        let mut splinter = LinearGuard::new(Vec::from_slice(&[], alloc), |rows: Vec<Row>| rows.drop_with(alloc));
         for (lower, upper) in opposite_sign_pairs(rows, column) {
             let a = lower.coeffs.get(column)?.checked_neg()?;
             let b = *upper.coeffs.get(column)?;
@@ -869,13 +869,13 @@ impl Solver {
                 self.budget.max_splinters = self.budget.max_splinters.checked_sub(1)?;
                 splinter.clear();
                 for original in rows {
-                    self.push_row(&mut splinter, original)?;
+                    self.push_row(&mut splinter, original, alloc)?;
                 }
                 let mut equality = *row;
                 equality.rhs = equality.rhs.checked_sub(slack)?;
                 equality.equality = true;
-                self.push_row(&mut splinter, &equality)?;
-                match self.solve(&mut splinter, depth)? {
+                self.push_row(&mut splinter, &equality, alloc)?;
+                match self.solve(&mut splinter, depth, alloc)? {
                     Feasibility::Feasible => return Some(Feasibility::Feasible),
                     Feasibility::Allocation(cause) => return Some(Feasibility::Allocation(cause)),
                     Feasibility::Unknown => return None,
@@ -1122,7 +1122,7 @@ fn dependence(
     policy: SolverPolicy,
     alloc: Alloc<'_>,
 ) -> Result<Feasibility, PolyhedralError> {
-    let mut rows = LinearGuard::new(Vec::from_slice(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
+    let mut rows = LinearGuard::new(Vec::from_slice(&[], alloc), |rows: Vec<Row>| rows.drop_with(alloc));
     for (index, a) in accesses.iter().enumerate() {
         for (offset, b) in accesses.iter().skip(index).enumerate() {
             if a.array_id != b.array_id || (a.kind == AccessKind::Read && b.kind == AccessKind::Read) {
@@ -1160,7 +1160,7 @@ fn ordered_pair(
     if build_pair(rows, domain, left, right, direction, &mut solver, alloc).is_none() {
         return solver.failure();
     }
-    solver.run(rows)
+    solver.run(rows, alloc)
 }
 
 fn build_pair(
@@ -1183,7 +1183,7 @@ fn build_pair(
         *row.coeffs.get_mut(depth + dim)? = -1;
         row.equality = dim != level;
         row.rhs = if row.equality { 0 } else { -1 };
-        solver.push_row(rows, &row)?;
+        solver.push_row(rows, &row, alloc)?;
     }
     if let Some(q) = direction.backward {
         let q = usize::from(q);
@@ -1192,13 +1192,13 @@ fn build_pair(
         *row.coeffs.get_mut(q)? = -sign;
         *row.coeffs.get_mut(depth + q)? = sign;
         row.rhs = -1;
-        solver.push_row(rows, &row)?;
+        solver.push_row(rows, &row, alloc)?;
     }
     for (a, b) in left.subscripts().iter().zip(right.subscripts()) {
         let mut row = Row::expression(a, domain, 0, params)?
             .difference(&Row::expression(b, domain, depth, params)?)?;
         row.equality = true;
-        solver.push_row(rows, &row)?;
+        solver.push_row(rows, &row, alloc)?;
     }
     Some(())
 }
@@ -1261,18 +1261,18 @@ pub(crate) fn fusion_independent(
     // Keep the signed byte band in i128. Each row means x*i + y*j <= rhs.
     let budget = SolverBudget { max_constraints: 16, max_splinters: 8, max_eq_steps: 16 };
     let mut solver = Solver::new(budget, SolverPolicy::SOUND);
-    let mut rows = LinearGuard::new(Vec::from_slice(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
+    let mut rows = LinearGuard::new(Vec::from_slice(&[], alloc), |rows: Vec<Row>| rows.drop_with(alloc));
     for (x, y, rhs) in [(0, -1, 0), (-1, 1, -1), (1, 0, n), (-a, b, -lo), (a, -b, hi)] {
         let mut row = Row::ZERO;
         let [first, second, ..] = &mut row.coeffs;
         *first = x;
         *second = y;
         row.rhs = rhs;
-        if solver.push_row(&mut rows, &row).is_none() {
+        if solver.push_row(&mut rows, &row, alloc).is_none() {
             return false;
         }
     }
-    solver.run(&mut rows) == Feasibility::Unsat
+    solver.run(&mut rows, alloc) == Feasibility::Unsat
 }
 
 pub fn prove_bounds_in_range(
@@ -1298,7 +1298,7 @@ fn prove_bounds(
     let index = Row::expression(idx, domain, 0, params).ok_or(PolyhedralError::DimensionMismatch)?;
     let mut lower = index;
     lower.rhs = lower.rhs.checked_sub(1).ok_or(PolyhedralError::Overflow)?;
-    let mut rows = LinearGuard::new(Vec::from_slice(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
+    let mut rows = LinearGuard::new(Vec::from_slice(&[], alloc), |rows: Vec<Row>| rows.drop_with(alloc));
     require_unsat(
         bounds_violation(&mut rows, domain, &lower, policy, alloc),
         PolyhedralError::BoundsViolation { is_lower: true },
@@ -1324,11 +1324,11 @@ fn bounds_violation(
     rows.clear();
     let mut solver = Solver::new(SolverBudget::DEFAULT, policy);
     if append_domain(rows, domain, 0, usize::from(domain.depth), &mut solver, alloc).is_none()
-        || solver.push_row(rows, violation).is_none()
+        || solver.push_row(rows, violation, alloc).is_none()
     {
         return solver.failure();
     }
-    solver.run(rows)
+    solver.run(rows, alloc)
 }
 
 #[cfg(test)]
@@ -1557,14 +1557,14 @@ mod tests {
         policy: SolverPolicy,
         alloc: Alloc<'_>,
     ) -> Feasibility {
-        let mut rows = LinearGuard::new(Vec::from_slice(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
+        let mut rows = LinearGuard::new(Vec::from_slice(&[], alloc), |rows: Vec<Row>| rows.drop_with(alloc));
         let mut solver = Solver::new(budget, policy);
         for row in input {
-            if solver.push_row(&mut rows, row).is_none() {
+            if solver.push_row(&mut rows, row, alloc).is_none() {
                 return solver.failure();
             }
         }
-        solver.run(&mut rows)
+        solver.run(&mut rows, alloc)
     }
 
     #[test]

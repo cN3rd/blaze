@@ -303,9 +303,9 @@ impl<'a> Property<'a> {
             first: None,
             shrinker: None,
             record: Record::new(),
-            tape: GuardedVec::new(),
-            least: GuardedVec::new(),
-            text: GuardedString::new(),
+            tape: GuardedVec::new(alloc),
+            least: GuardedVec::new(alloc),
+            text: GuardedString::new(alloc),
             #[cfg(test)]
             plant: PropPlant::None,
         }
@@ -323,7 +323,7 @@ impl<'a> Property<'a> {
     /// `new` with a bug planted, for a control.
     #[cfg(test)]
     pub(crate) fn planted(test: TestId, config: PropertyConfig, plant: PropPlant, alloc: Alloc<'a>) -> Property<'a> {
-        let mut property = Property::new(test, config);
+        let mut property = Property::new(test, config, alloc);
         property.plant = plant;
         property
     }
@@ -354,8 +354,8 @@ impl<'a> Property<'a> {
         }
         let shape = board.shape();
         let (counts, case, fault) = match board.progress() {
-            Progress::Untouched => return self.done(PropVerdict::Opaque { how }, out),
-            Progress::Begun(_) => return self.done(PropVerdict::FailedOutside { how }, out),
+            Progress::Untouched => return self.done(PropVerdict::Opaque { how }, out, alloc),
+            Progress::Begun(_) => return self.done(PropVerdict::FailedOutside { how }, out, alloc),
             Progress::Running { counts, case, tape } => {
                 if how == ChildEnd::Exited(0) {
                     return Err(PropertyError::ExitedInCase { check: counts.check, case });
@@ -370,9 +370,9 @@ impl<'a> Property<'a> {
             }
             Progress::Ended { counts, case, end, .. } => match end {
                 End::Passed if how == ChildEnd::Exited(0) => {
-                    return self.done(PropVerdict::Passed { cases: counts.tally.passed }, out);
+                    return self.done(PropVerdict::Passed { cases: counts.tally.passed }, out, alloc);
                 }
-                End::Passed => return self.done(PropVerdict::FailedOutside { how }, out),
+                End::Passed => return self.done(PropVerdict::FailedOutside { how }, out, alloc),
                 End::Failed { origin, record, text, .. } => {
                     if record.cut {
                         return Err(PropertyError::RecordCut { check: counts.check, case, cap: shape.record_cap });
@@ -382,17 +382,17 @@ impl<'a> Property<'a> {
                     self.text.push_str(text);
                     (counts, case, Fault::Returned(origin))
                 }
-                End::DrewNothing => return self.done(PropVerdict::Vacuous(Vacuity::DrewNothing { cases: case }), out),
+                End::DrewNothing => return self.done(PropVerdict::Vacuous(Vacuity::DrewNothing { cases: case }), out, alloc),
                 End::AllDiscarded => {
-                    return self.done(PropVerdict::Vacuous(Vacuity::AllDiscarded { cases: case }), out);
+                    return self.done(PropVerdict::Vacuous(Vacuity::AllDiscarded { cases: case }), out, alloc);
                 }
                 End::Unreached { missing, .. } => {
                     self.text.clear();
                     self.text.push_str(missing);
-                    return self.done(PropVerdict::Vacuous(Vacuity::Unreached { cases: case }), out);
+                    return self.done(PropVerdict::Vacuous(Vacuity::Unreached { cases: case }), out, alloc);
                 }
                 End::Misfit { clamped, unused } => {
-                    return self.done(PropVerdict::Vacuous(Vacuity::Misfit { clamped, unused }), out);
+                    return self.done(PropVerdict::Vacuous(Vacuity::Misfit { clamped, unused }), out, alloc);
                 }
             },
         };
@@ -447,7 +447,7 @@ impl<'a> Property<'a> {
         } else {
             PropVerdict::CaseNotAFunction { check: first.check, case: first.case, fault: first.fault, replay: seen }
         };
-        self.done(verdict, out)
+        self.done(verdict, out, alloc)
     }
 
     /// The verdict's line, for the run report: `FAILED <path>: least tape <tape>` with the
@@ -507,17 +507,17 @@ impl<'a> Property<'a> {
         };
         if replay {
             self.phase = Phase::Replay(rerun);
-            out.push(PropAct::Replay(rerun));
+            out.push(PropAct::Replay(rerun), alloc);
         } else {
             self.phase = Phase::Shrinking(rerun);
-            out.push(PropAct::RunCandidate(rerun));
+            out.push(PropAct::RunCandidate(rerun), alloc);
         }
         Ok(())
     }
 
     fn done(&mut self, verdict: PropVerdict, out: &mut Vec<PropAct>, alloc: Alloc<'_>) -> Result<(), PropertyError> {
         self.phase = Phase::Done;
-        out.push(PropAct::Done(verdict));
+        out.push(PropAct::Done(verdict), alloc);
         Ok(())
     }
 

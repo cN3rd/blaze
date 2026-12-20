@@ -247,7 +247,7 @@ pub(crate) fn incoming<'a>(
         // build_csr requests a final resize to zero on failure. Preserve
         // the original refusal when it observes the missing storage.
         if allocation.is_ok() {
-            allocation = { v.try_resize(n, 0u32) };
+            allocation = { v.try_resize(n, 0u32, alloc) };
         }
     }, |emit| {
         for b in 0..blocks {
@@ -391,10 +391,10 @@ pub(super) fn rebuild<A: Allocator + Copy>(view: View<'_>, edit: &Edit<'_>, allo
     // Coalescing path: merge `A -> Jump(B, args)` chains into single blocks.
     let mut merged_into_pred = super::scratch_filled(blocks, false, wave_alloc);
     let mut resolved_stands = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(len) },
-        move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free() },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(len, alloc) },
+        move |v: blaze_own::cap::Vec<_>| { let alloc = wave_alloc; v.free(alloc) },
     );
-    { let alloc = wave_alloc; resolved_stands.extend_from_slice(&edit.stands) };
+    { let alloc = wave_alloc; resolved_stands.extend_from_slice(&edit.stands, alloc) };
 
     for a in 0..blocks {
         if !*edit.block_kept.get(a).ok_or(invalid)? {

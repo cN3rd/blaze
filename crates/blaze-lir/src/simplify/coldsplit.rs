@@ -63,7 +63,7 @@ impl<A: Allocator> RpoOrderOutput<A> {
     {
         {
             let arena = blaze_own::Erased::new(self.func.allocator());
-            { let alloc = arena.handle(); self.old_inst_of_new.clear_and_free() }
+            { let alloc = arena.handle(); self.old_inst_of_new.clear_and_free(alloc) }
         }
         let empty = Func::new_in(self.func.head, *self.func.allocator());
         core::mem::replace(&mut self.func, empty)
@@ -73,7 +73,7 @@ impl<A: Allocator> RpoOrderOutput<A> {
 impl<A: Allocator> Drop for RpoOrderOutput<A> {
     fn drop(&mut self) {
         let arena = blaze_own::Erased::new(self.func.allocator());
-        { let alloc = arena.handle(); self.old_inst_of_new.clear_and_free() }
+        { let alloc = arena.handle(); self.old_inst_of_new.clear_and_free(alloc) }
     }
 }
 
@@ -372,12 +372,12 @@ fn compute_hot_first_rpo<'a, A: Allocator + Copy>(
     let blocks = cfg.blocks;
     let mut visited = super::scratch_filled(blocks, false, wave_alloc);
     let mut post = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks) },
-        move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free() },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks, alloc) },
+        move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut stack = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks) },
-        move |v: blaze_own::cap::Vec<(usize, usize, bool)>| { let alloc = wave_alloc; v.free() },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks, alloc) },
+        move |v: blaze_own::cap::Vec<(usize, usize, bool)>| { let alloc = wave_alloc; v.free(alloc) },
     );
     let mut rpo = super::scratch_vec(blocks, wave_alloc);
 
@@ -390,20 +390,20 @@ fn compute_hot_first_rpo<'a, A: Allocator + Copy>(
         // Each frame resumes its reverse edge scan after the child finishes.
         // A pending sibling may itself be reachable through that child.
         let end = cfg.succs(u32_of(root)).len();
-        { let alloc = wave_alloc; stack.push((root, end, true)) };
+        { let alloc = wave_alloc; stack.push((root, end, true), alloc) };
         while let Some((b, end, cold_pass)) = stack.pop() {
             let succs = cfg.succs(u32_of(b));
             if let Some((&s, rest)) = succs.get(..end).and_then(|row| row.split_last()) {
-                { let alloc = wave_alloc; stack.push((b, rest.len(), cold_pass)) };
+                { let alloc = wave_alloc; stack.push((b, rest.len(), cold_pass), alloc) };
                 let si = to_idx(s);
                 if !at(&visited, si, true) && at(is_cold, si, false) == cold_pass {
                     set_at(&mut visited, si, true);
-                    { let alloc = wave_alloc; stack.push((si, cfg.succs(s).len(), true)) };
+                    { let alloc = wave_alloc; stack.push((si, cfg.succs(s).len(), true), alloc) };
                 }
             } else if cold_pass {
-                { let alloc = wave_alloc; stack.push((b, succs.len(), false)) };
+                { let alloc = wave_alloc; stack.push((b, succs.len(), false), alloc) };
             } else {
-                { let alloc = wave_alloc; post.push(b) };
+                { let alloc = wave_alloc; post.push(b, alloc) };
             }
         }
         for &b in post.iter().rev() {
@@ -433,11 +433,11 @@ pub fn reorder_blocks_rpo<A: Allocator + Copy>(
     let cfg = CfgAnalysis::build(&view, alloc);
     let mut is_cold = super::scratch_filled(blocks, false, wave_alloc);
     let mut identity = blaze_own::LinearGuard::new(
-        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks) },
-        move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free() },
+        { let alloc = wave_alloc; blaze_own::cap::Vec::with_capacity(blocks, alloc) },
+        move |v: blaze_own::cap::Vec<usize>| { let alloc = wave_alloc; v.free(alloc) },
     );
     for b in 0..blocks {
-        { let alloc = wave_alloc; identity.push(b) };
+        { let alloc = wave_alloc; identity.push(b, alloc) };
         let blk = Block(u32_of(b));
         if b > 0 && view.block_kind(blk) != BlockKind::Normal {
             set_at(&mut is_cold, b, true);

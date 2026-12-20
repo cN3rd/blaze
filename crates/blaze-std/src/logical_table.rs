@@ -419,26 +419,26 @@ impl<T> Table<T> {
     /// Creates an empty table with pre-reserved room for at least `capacity` rows.
     #[inline]
     pub fn try_with_capacity(capacity: usize, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        Ok(Self { rows: CapVec::try_with_capacity(capacity)? })
+        Ok(Self { rows: CapVec::try_with_capacity(capacity, alloc)? })
     }
 
     /// Creates an empty table with pre-reserved room for at least `capacity` rows.
     #[inline]
     #[must_use]
     pub fn with_capacity(capacity: usize, alloc: Alloc<'_>) -> Self {
-        Self { rows: CapVec::with_capacity(capacity) }
+        Self { rows: CapVec::with_capacity(capacity, alloc) }
     }
 
     /// Ensures room for at least `additional` more rows, returning [`AllocFailure`] on OOM.
     #[inline]
     pub fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-        self.rows.try_reserve(additional)
+        self.rows.try_reserve(additional, alloc)
     }
 
     /// Ensures room for at least `additional` more rows.
     #[inline]
     pub fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) {
-        self.rows.reserve(additional);
+        self.rows.reserve(additional, alloc);
     }
 
     /// Appends `row` and returns its branded [`RowId<T>`], returning ownership on failure.
@@ -449,7 +449,7 @@ impl<T> Table<T> {
             Ok(index) if index < u32::MAX => index,
             Ok(_) | Err(_) => return Err(TablePushError::IndexOverflow { value: row }),
         };
-        if let Err(refused) = self.rows.try_push(row) {
+        if let Err(refused) = self.rows.try_push(row, alloc) {
             return Err(TablePushError::Alloc { value: refused.value, why: refused.why });
         }
         Ok(RowId::from_raw(raw))
@@ -462,7 +462,7 @@ impl<T> Table<T> {
             .ok()
             .filter(|&r| r < u32::MAX)
             .expect("Table<T> exceeded maximum 2^32 - 1 rows");
-        self.rows.push(row);
+        self.rows.push(row, alloc);
         RowId::from_raw(raw)
     }
 
@@ -626,10 +626,10 @@ impl<T> Table<T> {
         lens: FieldLens<T, V>,
         alloc: Alloc<'_>,
     ) -> Result<CapVec<V>, AllocFailure> {
-        let mut out = CapVec::try_with_capacity(self.rows.len())?;
+        let mut out = CapVec::try_with_capacity(self.rows.len(), alloc)?;
         for row in self.rows.as_slice() {
-            if let Err(refused) = out.try_push(*lens.get(row)) {
-                out.free();
+            if let Err(refused) = out.try_push(*lens.get(row), alloc) {
+                out.free(alloc);
                 return Err(refused.why);
             }
         }
@@ -639,7 +639,7 @@ impl<T> Table<T> {
     /// Drops every row and deallocates the table's backing storage through `using alloc`.
     #[inline]
     pub fn free(self, alloc: Alloc<'_>) {
-        self.rows.free();
+        self.rows.free(alloc);
     }
 }
 
@@ -906,9 +906,9 @@ mod tests {
         let erased = Erased::new(&scratch);
         let handle = erased.handle();
         { let alloc = handle;
-            let mut tbl = Table::<Entity>::with_capacity(4);
-            let a = tbl.push(Entity { hp: 100, x: 1, y: 2, team: 0 });
-            let b = tbl.push(Entity { hp: 80, x: 5, y: 6, team: 1 });
+            let mut tbl = Table::<Entity>::with_capacity(4, alloc);
+            let a = tbl.push(Entity { hp: 100, x: 1, y: 2, team: 0 }, alloc);
+            let b = tbl.push(Entity { hp: 80, x: 5, y: 6, team: 1 }, alloc);
             assert_eq!(tbl.len(), 2);
             assert_eq!(tbl[a].hp, 100);
             assert_eq!(tbl.get_field(b, LENS_X), Some(&5));
@@ -923,7 +923,7 @@ mod tests {
 
             let xs = tbl.materialize_field(LENS_X, alloc).expect("materialize");
             assert_eq!(xs.as_slice(), &[1, 5]);
-            xs.free();
+            xs.free(alloc);
 
             let removed = tbl.remove_swap(a).expect("swap remove");
             assert_eq!(removed.hp, 110);

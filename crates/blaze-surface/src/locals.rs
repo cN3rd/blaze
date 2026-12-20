@@ -120,8 +120,8 @@ impl<'a, T> LocalTable<'a, T> {
             return Err(SurfaceError::LocalsFull);
         }
         { let alloc = self.keys.alloc();
-            self.keys.push(key);
-            self.locals.0.insert(key, index);
+            self.keys.push(key, alloc);
+            self.locals.0.insert(key, index, alloc);
         }
         Ok(Local { index, of: PhantomData })
     }

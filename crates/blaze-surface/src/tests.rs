@@ -127,7 +127,7 @@ fn a_key_index_answers_each_key_in_one_probe() {
             };
             let parent = tape.coin("has a parent").then(|| key(n.wrapping_add(100)));
             {
-                entries.push(KeyEntry { key: key(n), place, parent });
+                entries.push(KeyEntry { key: key(n), place, parent }, alloc);
             }
         }
         let turn = tape.index(25, "turn").min(entries.len());

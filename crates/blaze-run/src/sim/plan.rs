@@ -229,7 +229,7 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let specs: GuardedVec<'static, Spec> = (0..TESTS).map(|_| spec(tape)).collect();
     let mut world = World { fns: [0; FNS], reads: [0; READS] };
     let mut book = Book::default();
-    let mut head: GuardedVec<'static, Option<HeadRow>> = { let alloc = blaze_own::testing::heap().alloc(); GuardedVec::from_elem(None, TESTS) };
+    let mut head: GuardedVec<'static, Option<HeadRow>> = { let alloc = blaze_own::testing::heap().alloc(); GuardedVec::from_elem(None, TESTS, alloc) };
     for _ in 0..tape.range(1..8, "requests") {
         let before = world;
         for f in 0..FNS {

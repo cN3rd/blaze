@@ -248,10 +248,10 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
 
     fn push_env(&mut self, key: &str, value: &str, alloc: Alloc<'_>) -> Result<(), Fault> {
         let k = self.env_text.len();
-        self.env_text.try_extend_from_slice(key.as_bytes()).map_err(|_| Fault::OutOfMemory)?;
+        self.env_text.try_extend_from_slice(key.as_bytes(), alloc).map_err(|_| Fault::OutOfMemory)?;
         let v = self.env_text.len();
-        self.env_text.try_extend_from_slice(value.as_bytes()).map_err(|_| Fault::OutOfMemory)?;
-        self.env_rows.try_push((k, v, self.env_text.len())).map_err(|_| Fault::OutOfMemory)?;
+        self.env_text.try_extend_from_slice(value.as_bytes(), alloc).map_err(|_| Fault::OutOfMemory)?;
+        self.env_rows.try_push((k, v, self.env_text.len()), alloc).map_err(|_| Fault::OutOfMemory)?;
         Ok(())
     }
 
@@ -291,7 +291,7 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
         if let Some(fault) = &self.fault {
             return Err(fault.clone());
         }
-        let result = { let alloc = self.alloc; self.step_inner(now, event) };
+        let result = { let alloc = self.alloc; self.step_inner(now, event, alloc) };
         match result {
             Ok(()) => Ok(()),
             Err(fault) => self.end(fault),
@@ -327,7 +327,7 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
                     if buffer.len().checked_add(bytes.len()).map_or(true, |len| len > crate::int::idx(most)) {
                         over = Some(Stop::Stream { stream, most });
                     } else {
-                        buffer.try_extend_from_slice(bytes).map_err(|_| Fault::OutOfMemory)?;
+                        buffer.try_extend_from_slice(bytes, alloc).map_err(|_| Fault::OutOfMemory)?;
                     }
                 }
                 if let Some(stop) = over {
@@ -409,7 +409,7 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
                 Ok(())
             }
             (State::Collecting, Event::Output { path, digest, len }) if self.phase == Phase::Outputs => {
-                self.outputs.push(path, digest, len, Limits::SHIPPED.most_entries)
+                self.outputs.push(path, digest, len, Limits::SHIPPED.most_entries, alloc)
             }
             (State::Collecting, Event::OutputsEnd) if self.phase == Phase::Outputs => {
                 self.outputs.sort();
