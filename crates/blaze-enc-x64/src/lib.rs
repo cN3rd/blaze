@@ -10,4 +10,7 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 
+#[cfg(test)]
+extern crate alloc;
+
 pub mod enc_x64;
