@@ -4,7 +4,7 @@ use alloc::{format, vec::Vec};
 
 use blaze_sim::{Broke, Config, Tape};
 
-use crate::{memchr, memchr_iter, memchr2, memchr3, memmem, memrchr, memrchr2, memrchr3, paths};
+use memchr::{memchr, memchr_iter, memchr2, memchr3, memmem, memrchr, memrchr2, memrchr3};
 
 /// The bytes the haystacks are made of: few, so hits are common; the ones the tree searches for.
 const ALPHABET: &[u8] = b"ab\n\r\"\\*/";
@@ -56,8 +56,8 @@ fn case(tape: &Tape) -> Result<(), Broke> {
     let [a, b, c] = [byte(tape), byte(tape), byte(tape)];
     let first = naive_find(&[a], haystack);
     same("memchr", memchr(a, haystack), first)?;
-    same("portable_16", paths::portable_16(a, haystack), first)?;
-    same("portable_32", paths::portable_32(a, haystack), first)?;
+    same("native", crate::simd::find_byte(haystack, a), first)?;
+    same("swar", crate::simd::swar::find_byte(haystack, a), first)?;
     same("memchr2", memchr2(a, b, haystack), naive_find(&[a, b], haystack))?;
     same("memchr3", memchr3(a, b, c, haystack), naive_find(&[a, b, c], haystack))?;
     same("memrchr", memrchr(a, haystack), naive_rfind(&[a], haystack))?;
@@ -72,8 +72,7 @@ fn case(tape: &Tape) -> Result<(), Broke> {
         haystack[from..from + len].to_vec()
     };
     let want = naive_find_bytes(haystack, &needle);
-    same("memmem::find", memmem::find(haystack, &needle), want)?;
-    same("Two-Way", crate::find_two_way(haystack, &needle), want)
+    same("memmem::find", memmem::find(haystack, &needle), want)
 }
 
 #[test]

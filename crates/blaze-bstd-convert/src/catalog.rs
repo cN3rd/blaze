@@ -473,26 +473,6 @@ pub const CRATE_CATALOG: &[CrateMapping] = &[
         path_rewrites: &[("bitflags::bitflags", "blaze_bitflags::bitflags")],
     },
     CrateMapping {
-        package: "memchr",
-        rust_ident: "memchr",
-        disposition: DepDisposition::DirectBstd,
-        target: "blaze_memchr",
-        extra_blaze_crate: Some("blaze-memchr"),
-        bstd_feature: BstdFeature::Core,
-        summary: "Zero-dep SIMD/SWAR byte search lives in `blaze-memchr`.",
-        // Memchr lacks new(). Keep finder and iterator types together with
-        // their constructors so annotated results retain their original types.
-        path_rewrites: &[
-            ("memchr::memchr", "blaze_memchr::memchr"),
-            ("memchr::memchr2", "blaze_memchr::memchr2"),
-            ("memchr::memchr3", "blaze_memchr::memchr3"),
-            ("memchr::memrchr", "blaze_memchr::memrchr"),
-            ("memchr::memrchr2", "blaze_memchr::memrchr2"),
-            ("memchr::memrchr3", "blaze_memchr::memrchr3"),
-            ("memchr::memmem::find", "blaze_memchr::memmem::find"),
-        ],
-    },
-    CrateMapping {
         package: "semver",
         rust_ident: "semver",
         disposition: DepDisposition::DirectBstd,

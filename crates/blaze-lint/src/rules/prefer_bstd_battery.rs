@@ -1153,8 +1153,8 @@ mod tests {
                 == [("prefer-bstd-battery", "base64")]
         );
         assert!(
-            found(R, "fn f(buf: &[u8]) { let _ = memchr::memchr(b'x', buf); }", FILE)
-                == [("prefer-bstd-battery", "memchr")]
+            found(R, "fn f(buf: &[u8]) { let _ = crc32fast::hash(b'x', buf); }", FILE)
+                == [("prefer-bstd-battery", "crc32fast")]
         );
         assert!(
             found(R, "fn f() -> toml::Table { todo!() }", FILE)
@@ -1169,8 +1169,8 @@ mod tests {
         assert!(found(R, with_use, FILE) == [("prefer-bstd-battery", "serde_json")]);
 
         // Multiple bare qualified paths emit at most once per (file, external_crate).
-        let multi_qual = "fn f(b: &[u8]) { let _ = memchr::memchr(b'a', b); let _ = memchr::memrchr(b'b', b); }\nfn g(b: &[u8]) { let _ = memchr::memchr(b'c', b); }";
-        assert!(found(R, multi_qual, FILE) == [("prefer-bstd-battery", "memchr")]);
+        let multi_qual = "fn f(b: &[u8]) { let _ = crc32fast::hash(b'a', b); let _ = crc32fast::Hasher::new(b'b', b); }\nfn g(b: &[u8]) { let _ = crc32fast::hash(b'c', b); }";
+        assert!(found(R, multi_qual, FILE) == [("prefer-bstd-battery", "crc32fast")]);
 
         // Separate `use` sites each emit their own diagnostic.
         let multi_use = "use serde_json::Value;\nuse serde_json::Map;";
@@ -1236,15 +1236,15 @@ mod tests {
                 // Macro metavariables never trigger.
                 "macro_rules! m { ($url:ident) => { $url::parse() }; }",
                 // Comments and string literals never trigger.
-                "// use serde_json::Value;\n/* extern crate blake3; */\nfn f() { let _ = \"use serde_json::Value; memchr::memchr\"; }",
+                "// use serde_json::Value;\n/* extern crate blake3; */\nfn f() { let _ = \"use serde_json::Value; crc32fast::hash\"; }",
                 // Test blocks and test functions are exempt.
-                "#[cfg(test)]\nmod tests { use serde_json::Value; extern crate blake3; fn t() { let _ = memchr::memchr(b'x', b\"x\"); } }",
-                "#[test]\nfn t() { let _ = memchr::memchr(b'x', b\"x\"); }",
+                "#[cfg(test)]\nmod tests { use serde_json::Value; extern crate blake3; fn t() { let _ = crc32fast::hash(b'x', b\"x\"); } }",
+                "#[test]\nfn t() { let _ = crc32fast::hash(b'x', b\"x\"); }",
                 // Scoped allows & expects suppress cleanly.
                 "#[allow(blaze::prefer_bstd_battery)]\nuse serde_json::Value;",
                 "#[expect(blaze::prefer_bstd_battery, reason = \"wire interop\")]\nextern crate blake3;",
-                "#![allow(blaze::prefer_bstd_battery)]\nuse serde_json::Value;\nfn f() { let _ = memchr::memchr(b'x', b\"x\"); }",
-                "#[allow(blaze::prefer_bstd_battery)]\nfn f() { let _ = memchr::memchr(b'x', b\"x\"); }",
+                "#![allow(blaze::prefer_bstd_battery)]\nuse serde_json::Value;\nfn f() { let _ = crc32fast::hash(b'x', b\"x\"); }",
+                "#[allow(blaze::prefer_bstd_battery)]\nfn f() { let _ = crc32fast::hash(b'x', b\"x\"); }",
                 // Allowing a `use` suppresses subsequent bare qualified paths for that crate.
                 "#[allow(blaze::prefer_bstd_battery)]\nuse serde_json::Value;\nfn f(s: &str) { let _ = serde_json::from_str::<Value>(s); }",
             ],
@@ -1254,15 +1254,15 @@ mod tests {
         assert!(
             found(
                 R,
-                "use serde_json::Value;\nfn f() { let _ = memchr::memchr(b'x', b\"x\"); }",
+                "use serde_json::Value;\nfn f() { let _ = crc32fast::hash(b'x', b\"x\"); }",
                 Scope::file(TestBits::CFG, false, false),
             )
             .is_empty()
         );
 
         // Local allow on one statement does NOT suppress a later unallowed qualified path.
-        let partial = "fn f(b: &[u8]) { #[allow(blaze::prefer_bstd_battery)] let _ = memchr::memchr(b'a', b); let _ = memchr::memrchr(b'b', b); }";
-        assert!(found(R, partial, FILE) == [("prefer-bstd-battery", "memchr")]);
+        let partial = "fn f(b: &[u8]) { #[allow(blaze::prefer_bstd_battery)] let _ = crc32fast::hash(b'a', b); let _ = crc32fast::Hasher::new(b'b', b); }";
+        assert!(found(R, partial, FILE) == [("prefer-bstd-battery", "crc32fast")]);
     }
 
     #[test]

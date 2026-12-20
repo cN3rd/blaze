@@ -38,7 +38,7 @@ json string escaping	crates/blaze-text	blaze_text::escape::json
 key encoding (KeyPart, KeyWriter)	crates/blaze-ids	blaze_ids::key
 leb128	crates/blaze-leb128	blaze_leb128
 mach-o ad-hoc code signing	crates/blaze-codesign	blaze_codesign
-memchr	crates/blaze-memchr	blaze_memchr::memchr
+memchr	crates/blaze-std	bstd::search
 memo (claimed, published, shared)	crates/blaze-std	bstd::sync::Memo
 native relocatable objects (ELF and Mach-O)	crates/blaze-native-object	blaze_native_object
 phf	crates/blaze-phf	blaze_phf::Phf

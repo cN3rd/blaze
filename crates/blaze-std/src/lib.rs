@@ -913,13 +913,10 @@ pub mod tar {
     pub use blaze_tar::*;
 }
 
-/// SIMD/SWAR byte and substring search (`memchr`, `memchr2`, `memchr3`, `memrchr`, `memmem::Finder`; `blaze-memchr`)
+/// SIMD/SWAR byte and substring search (`memchr`, `memchr2`, `memchr3`, `memrchr`, `memmem::Finder`; the `memchr` crate)
 /// and Blaze's generic, multi-signal, cross-script search engine (`engine`; `blaze-search`).
 pub mod search {
-    pub use blaze_memchr::{
-        Memchr, blaze_int, memchr, memchr_iter, memchr2, memchr3, memmem, memrchr, memrchr2,
-        memrchr3, paths,
-    };
+    pub use memchr::{Memchr, memchr, memchr_iter, memchr2, memchr3, memmem, memrchr, memrchr2, memrchr3};
 
     /// Generic, multi-signal, cross-script search engine (`blaze-search`).
     #[cfg(feature = "batteries")]

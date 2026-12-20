@@ -14,7 +14,7 @@ doctest = false
 
 [dependencies]
 blaze-int = { path = "../../../../crates/blaze-int" }
-blaze-memchr = { path = "../../../../crates/blaze-memchr" }
+memchr = { version = "2.7", default-features = false }
 blaze-own = { path = "../../../../crates/blaze-own" }
 gpu = { path = "../../../../crates/gpu" }
 

@@ -10,7 +10,7 @@ use core::hint::black_box;
 use std::time::Instant;
 
 use blaze_memchr::blaze_int::Int;
-use blaze_memchr::{paths, simd};
+use blaze_memchr::simd;
 
 /// About this many haystack bytes per round.
 const ROUND_BYTES: usize = 256 << 20;
@@ -50,9 +50,10 @@ fn haystack<const N: usize>() -> [u8; N] {
 }
 
 fn main() {
-    let searches: [(&str, fn(u8, &[u8]) -> Option<usize>); 3] = [
-        (simd::simd_backend_name(), paths::native),
-        ("word (swar)", paths::word),
+    let searches: [(&str, fn(u8, &[u8]) -> Option<usize>); 4] = [
+        (simd::simd_backend_name(), |needle, haystack| simd::find_byte(haystack, needle)),
+        ("word (swar)", |needle, haystack| simd::swar::find_byte(haystack, needle)),
+        ("memchr crate", memchr::memchr),
         ("naive loop", naive),
     ];
     println!("{:<16} {:>12} {:>12} {:>12}   (bytes per ns, needle at the last byte)", "search", "16 B", "256 B", "64 KiB");
