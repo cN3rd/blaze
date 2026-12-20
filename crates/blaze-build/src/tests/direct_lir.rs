@@ -281,9 +281,8 @@ fn erased_tail_is_a_unit_value_with_no_operands() {
         };
         assert!(matches!(runtime.exprs[unit.ix()], Expr::Tuple { elems } if elems.len == 0));
         let facts = exec.checked();
-        let unit_ty = match facts.types.node(facts.expr_ty[unit.ix()]) {
-            Ok(ty) => ty,
-            Err(err) => panic!("unit type: {err:?}"),
+        let Some(&unit_ty) = facts.types.view().get(facts.expr_ty[unit.ix()]) else {
+            panic!("unit type: not interned");
         };
         assert_eq!(unit_ty, UNIT);
     }
