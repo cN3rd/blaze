@@ -1,0 +1,1486 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["tree-sitter==0.25.2", "tree-sitter-rust==0.24.0"]
+# ///
+"""Deterministic Blaze Rust++ -> Rust 2024 codemods.
+
+    uv run tools/rustify/rustify.py RULE [--apply] PATH...
+
+PATH may be a .rs file or a directory (walked for *.rs). Without --apply the
+unified diff is printed. Sites the rule cannot rewrite safely are reported on
+stderr as `path:line: rule: reason` and left unchanged.
+
+Rules, in the order they must run (each step relies on the ones before it):
+
+  1 using-params  `fn f(a: A) -> R using alloc: Alloc<'_> {` -> `fn f(a: A, alloc: Alloc<'_>) -> R {`.
+                  Every `using` binding (bare or parenthesized) becomes a trailing parameter.
+  2 with-scopes   `with alloc = X { body }` -> `{ let alloc = X; body }`; `with alloc = alloc`
+                  just drops the header. The binding carries X to the calls of step 4/5.
+  3 register-tool PATHs are crate roots using `#[blaze::...]`: adds `#![register_tool(blaze)]`
+                  and merges `register_tool`/`custom_inner_attributes` into `#![feature]`.
+  4 alloc-args    Appends `alloc` to calls whose callee takes a trailing `alloc: ...Alloc...`,
+                  decided from an index of every signature in the given files: only when the
+                  argument count fits an alloc-taking definition, no same-named workspace
+                  definition without it fits, no core/alloc/std/Cargo.lock definition of that
+                  kind and arity exists, and the name is not bound locally. The rest is rustc's.
+  5 rustc-args    PATHs are `cargo check --message-format=json` output. Applies, then loop
+                  `cargo check` -> rustc-args until it applies nothing:
+                  - E0061/E0057: add a missing `Alloc` argument as `alloc`; drop a surplus one;
+                  - E0425/E0308 on `alloc`: use the place value of the enclosing `with` in HEAD;
+                  - E0502/E0503/E0505/E0382 on a place argument: bind it at the block top;
+                  - rustc's machine-applicable fix for the lints in MACHINE_LINTS (braces,
+                    parens, imports unused under every cfg, `unreachable_pub`, ...).
+  6 inline-alloc  `{ let alloc = PLACE; .. f(x, alloc) .. }` -> `{ .. f(x, PLACE) .. }` for a
+                  local or field path; a call value keeps its `let` (evaluated once). Only
+                  after step 5's fixpoint for that code: an unused binding is kept. Skips
+                  bodies that rebind `alloc` or the place, macros, and closures over a field.
+  7 unwrap-blocks Inlines bare statement blocks `{ a; b; }` that declare nothing at their own
+                  level; skips macro bodies, operands and multi-line literals. Then step 5
+                  again (rustc-args also removes braces rustc calls unused).
+    with-restore  Each bare `alloc` inside a HEAD `with alloc = PLACE { .. }` scope -> `PLACE`
+                  (token-aligned to HEAD). Repairs bindings dropped before rustc added
+                  their arguments, in one pass instead of one rustc round per crate.
+    strip-pure    `pure fn` -> `fn` (items and fn-pointer types); syntax only, any time.
+  8 parse-semis   rustc's machine-applicable "expected `;`" fixes from a parse-only run of
+                  each file, so it also works outside buildable crates.
+"""
+
+import argparse
+import difflib
+from pathlib import Path
+import json
+import os
+import re
+import subprocess
+import sys
+
+from tree_sitter import Language, Parser
+import tree_sitter_rust
+
+PARSER = Parser(Language(tree_sitter_rust.language()))
+COMMENTS = {"block_comment", "line_comment"}
+OPAQUE = COMMENTS | {"string_literal", "raw_string_literal", "char_literal"}
+IDENT = re.compile(rb"(?:r#)?[A-Za-z_][A-Za-z0-9_]*")
+
+
+def walk(root, opaque=OPAQUE):
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        yield node
+        if node.type not in opaque:
+            stack.extend(reversed(node.children))
+
+
+class Tok:
+    __slots__ = ("type", "text", "start_byte", "end_byte")
+
+    def __init__(self, type_, text, start, end):
+        self.type, self.text, self.start_byte, self.end_byte = type_, text, start, end
+
+
+_LEAVES = {}
+
+
+def leaves(source):
+    """Memoized: the same file is re-tokenized for every diagnostic that touches it."""
+    key = hash(source), len(source)
+    if key not in _LEAVES:
+        _LEAVES[key] = _leaves(source)
+    return _LEAVES[key]
+
+
+def _leaves(source):
+    """Significant tokens: no comments, literals as one token, `->`/`=>` glued.
+
+    Inside error-recovery regions tree-sitter lexes `->` as `-` `>`; gluing keeps
+    the `>` from being counted as a closing angle bracket.
+    """
+    out = []
+    for n in walk(PARSER.parse(source).root_node):
+        if n.child_count and n.type not in OPAQUE or n.type in COMMENTS or n.is_missing:
+            continue
+        if n.end_byte == n.start_byte:
+            continue
+        prev = out[-1] if out else None
+        if n.text == b">" and prev and prev.text in (b"-", b"=") and prev.end_byte == n.start_byte:
+            out[-1] = Tok(prev.text.decode() + ">", prev.text + b">", prev.start_byte, n.end_byte)
+            continue
+        out.append(Tok(n.type, n.text, n.start_byte, n.end_byte))
+    return out
+
+
+def error_count(source):
+    return sum(1 for n in walk(PARSER.parse(source).root_node) if n.is_error or n.is_missing)
+
+
+def split_top(source, toks):
+    """Split a token run at depth-0 commas; returns (start, end) byte spans."""
+    parts, depth, first = [], 0, None
+    for t in toks:
+        text = t.text
+        if text in (b",",) and depth == 0:
+            if first is not None:
+                parts.append((first, prev))
+            first = None
+            continue
+        if first is None:
+            first = t.start_byte
+        prev = t.end_byte
+        if text in (b"(", b"[", b"{", b"<"):
+            depth += 1
+        elif text in (b")", b"]", b"}", b">"):
+            depth -= 1
+        elif text == b">>":
+            depth -= 2
+    if first is not None:
+        parts.append((first, prev))
+    return parts
+
+
+# ---------------------------------------------------------------- using-params
+
+def find_using_clauses(source, toks):
+    """Yield (using_index, end_index_exclusive, binding_spans | None)."""
+    texts = [t.text for t in toks]
+    i = 0
+    while i < len(toks):
+        if texts[i] != b"using":
+            i += 1
+            continue
+        nxt = texts[i + 1:i + 3]
+        if nxt[:1] == [b"("]:
+            depth, j = 0, i + 1
+            while j < len(toks):
+                if texts[j] in (b"(", b"[", b"{"):
+                    depth += 1
+                elif texts[j] in (b")", b"]", b"}"):
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            inner = toks[i + 2:j]
+            yield i, j + 1, split_top(source, inner)
+            i = j + 1
+        elif len(nxt) == 2 and nxt[1] == b":":
+            depth, j = 0, i + 1
+            while j < len(toks):
+                text = texts[j]
+                if depth == 0 and text in (b"{", b";", b"where", b"="):
+                    break
+                if text in (b"(", b"[", b"<"):
+                    depth += 1
+                elif text in (b")", b"]", b">"):
+                    depth -= 1
+                elif text == b">>":
+                    depth -= 2
+                if depth < 0:
+                    break
+                j += 1
+            yield i, j, split_top(source, toks[i + 1:j])
+            i = j
+        else:
+            i += 1
+
+
+def signature_params(toks, i):
+    """Token indices (fn, open, close) of the parameter list owning the clause at `i`.
+
+    Walks back from `using` to the nearest `fn NAME` at bracket depth 0 without
+    crossing a body or statement boundary. Token-based on purpose: tree-sitter's
+    error recovery around other Blaze syntax often loses the enclosing item.
+    """
+    texts = [t.text for t in toks]
+    depth, k = 0, i - 1
+    while k >= 0:
+        text = texts[k]
+        if text in (b")", b"]", b">"):
+            depth += 1
+        elif text == b">>":
+            depth += 2
+        elif text in (b"(", b"[", b"<"):
+            depth -= 1
+        elif depth == 0 and text in (b"{", b"}", b";"):
+            return None
+        elif depth == 0 and text == b"fn" and k + 1 < i and IDENT.fullmatch(texts[k + 1]):
+            j = k + 2
+            if j < i and texts[j] == b"<":
+                angle = 0
+                while j < i:
+                    angle += {b"<": 1, b">": -1, b">>": -2}.get(texts[j], 0)
+                    j += 1
+                    if angle <= 0:
+                        break
+            if j >= i or texts[j] != b"(":
+                return None
+            parens, c = 0, j
+            while c < i:
+                parens += {b"(": 1, b"[": 1, b"{": 1, b")": -1, b"]": -1, b"}": -1}.get(texts[c], 0)
+                if parens == 0:
+                    return k, j, c
+                c += 1
+            return None
+        if depth < 0:
+            return None
+        k -= 1
+    return None
+
+
+def insert_params(source, toks, open_i, close_i, bindings):
+    """Text edit appending `bindings` to the parameter list, matching its layout."""
+    inner = toks[open_i + 1:close_i]
+    if not inner:
+        at = toks[close_i].start_byte
+        return at, at, ", ".join(bindings)
+    trailing = inner[-1].text == b","
+    last = inner[-2] if trailing else inner[-1]
+    if b"\n" not in source[toks[open_i].start_byte:toks[close_i].end_byte]:
+        return last.end_byte, last.end_byte, "".join(f", {b}" for b in bindings)
+    line_start = source.rfind(b"\n", 0, last.start_byte) + 1
+    indent = source[line_start:last.start_byte].decode()
+    if indent.strip():
+        indent = " " * (len(indent) - len(indent.lstrip()))
+    lines = [f"\n{indent}{b}" for b in bindings]
+    if trailing:
+        return inner[-1].end_byte, inner[-1].end_byte, ",".join(lines) + ","
+    return last.end_byte, last.end_byte, "," + ",".join(lines)
+
+
+def using_params(source):
+    toks = leaves(source)
+    edits, problems = [], []
+    for i, end, spans in find_using_clauses(source, toks):
+        start, stop = toks[i].start_byte, toks[end - 1].end_byte
+        owner = signature_params(toks, i)
+        if owner is None:
+            problems.append((start, "not in a fn signature (closure, fn type, macro body?)"))
+            continue
+        bindings = [source[a:b].decode() for a, b in spans]
+        if any(":" not in b for b in bindings):
+            problems.append((start, "binding without a type: " + ", ".join(bindings)))
+            continue
+        # Drop the clause together with the whitespace separating it from the signature;
+        # a clause alone on its line takes its line with it.
+        cut = start
+        while cut > 0 and source[cut - 1] in b" \t":
+            cut -= 1
+        rest = stop
+        while rest < len(source) and source[rest] in b" \t\r":
+            rest += 1
+        at_line_start = cut == 0 or source[cut - 1] == 0x0A
+        if at_line_start and source[rest:rest + 1] == b"\n":
+            stop = rest + 1
+        elif at_line_start:
+            stop = rest
+        fn_i, open_i, close_i = owner
+        site = [(cut, stop, "")]
+        if bindings:
+            site.append(insert_params(source, toks, open_i, close_i, bindings))
+        # Guard per site: the signature alone must parse at least as well after the move.
+        sig = toks[fn_i].start_byte
+        before = source[sig:start] + b" " * (toks[end - 1].end_byte - start) + b" {}"
+        after = apply_edits(source[sig:stop], [(a - sig, b - sig, t) for a, b, t in site]) + b" {}"
+        if error_count(after) > error_count(before):
+            problems.append((start, "moved parameters do not parse; left unchanged"))
+            continue
+        edits += site
+    return apply_edits(source, edits), problems
+
+
+# ---------------------------------------------------------------- with-scopes
+
+BRACE_OWNERS = {b"unsafe", b"match", b"if", b"loop", b"while", b"for", b"async", b"const", b"move", b"|", b"||"}
+POSTFIX = {b".", b"?", b"[", b"as"}
+
+
+def matching(texts, i):
+    """Index of the delimiter closing the one opened at `i`."""
+    depth = 0
+    for k in range(i, len(texts)):
+        if texts[k] in (b"(", b"[", b"{"):
+            depth += 1
+        elif texts[k] in (b")", b"]", b"}"):
+            depth -= 1
+            if depth == 0:
+                return k
+    return None
+
+
+def with_scopes(source):
+    """`with a = x, b = y { body }` (or `with (a = x) { .. }`) -> `{ let a = x; let b = y; body }`."""
+    toks = leaves(source)
+    texts = [t.text for t in toks]
+    edits, problems = [], []
+    for i, text in enumerate(texts):
+        if text != b"with" or i + 2 >= len(toks) or (i and texts[i - 1] in (b".", b"::", b"fn")):
+            continue
+        paren = texts[i + 1] == b"("
+        first = i + 2 if paren else i + 1
+        name = first + 1 if texts[first] == b"mut" else first
+        if not IDENT.fullmatch(texts[name]) or texts[name + 1:name + 2] != [b"="]:
+            continue
+        start = toks[i].start_byte
+        if paren:
+            bind_end = matching(texts, i + 1)
+            k = bind_end + 1 if bind_end is not None else len(toks)
+        else:
+            depth, k = 0, i + 1
+            while k < len(toks) and not (depth == 0 and texts[k] in (b"{", b";", b"}")):
+                depth += {b"(": 1, b"[": 1, b")": -1, b"]": -1}.get(texts[k], 0)
+                k += 1
+            bind_end = k
+        if k >= len(toks) or texts[k] != b"{":
+            problems.append((start, "no body block after the bindings"))
+            continue
+        if not paren and any(t in BRACE_OWNERS for t in texts[i + 1:k]):
+            problems.append((start, "binding value may own the `{`; rewrite by hand"))
+            continue
+        close = matching(texts, k)
+        if close is None:
+            problems.append((start, "unbalanced body block"))
+            continue
+        lets = []
+        for a, b in split_top(source, toks[first:bind_end]):
+            binding = source[a:b].decode()
+            if "=" not in binding:
+                break
+            lhs, rhs = (part.strip() for part in binding.split("=", 1))
+            if lhs != rhs:
+                lets.append(f"let {binding};")
+        else:
+            statement = i == 0 or texts[i - 1] in (b";", b"{", b"}")
+            wrap = statement and close + 1 < len(texts) and texts[close + 1] in POSTFIX
+            body_open = toks[k].end_byte
+            spacing = "" if source[body_open:body_open + 1] in (b" ", b"\n", b"\r") else " "
+            edits.append((start, body_open, ("({" if wrap else "{") + "".join(" " + l for l in lets) + spacing))
+            if wrap:
+                edits.append((toks[close].end_byte, toks[close].end_byte, ")"))
+            continue
+        problems.append((start, "binding without `=`"))
+    return apply_edits(source, edits), problems
+
+
+# ---------------------------------------------------------------- alloc-args
+
+ALLOC_PARAM = "alloc"
+
+
+def external_names(repo):
+    """Every `fn` name defined outside the workspace: core/alloc/std and Cargo.lock registry crates.
+
+    A call whose name is also defined there may target that definition; only
+    type information can tell, so `alloc-args` leaves it to rustc.
+    """
+    sysroot = subprocess.run(["rustc", "+nightly", "--print", "sysroot"], capture_output=True,
+                             text=True, check=True).stdout.strip()
+    library = Path(sysroot, "lib/rustlib/src/rust/library")
+    roots = [library / crate / "src" for crate in ("core", "alloc", "std")]
+    lock = (repo / "Cargo.lock").read_text()
+    registries = list(Path.home().glob(".cargo/registry/src/*"))
+    for name, version in re.findall(
+            r'\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"\nsource = "registry', lock):
+        found = [r / f"{name}-{version}" for r in registries if (r / f"{name}-{version}").is_dir()]
+        if not found:
+            sys.exit(f"alloc-args: source of {name} {version} not in ~/.cargo/registry; run `cargo fetch`")
+        roots.append(found[0])
+    missing = [r for r in roots if not r.is_dir()]
+    if missing:
+        sys.exit(f"alloc-args: missing {missing[0]}; run `rustup +nightly component add rust-src`")
+    index = {}
+    for root in roots:
+        for path in root.rglob("*.rs"):
+            for name, has_self, arity in rough_signatures(path.read_bytes()):
+                index.setdefault(name, set()).add((has_self, arity))
+    return index
+
+
+FN_HEAD = re.compile(rb"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*")
+
+
+def rough_signatures(source):
+    """(name, has_self, arity) by bracket counting; fast enough for all of std.
+
+    Over-approximates (doc examples count too), which only defers more calls to rustc.
+    """
+    for m in FN_HEAD.finditer(source):
+        i = m.end()
+        if source[i:i + 1] == b"<":
+            depth = 0
+            while i < len(source):
+                depth += {60: 1, 62: -1}.get(source[i], 0)
+                i += 1
+                if depth == 0:
+                    break
+        if source[i:i + 1] != b"(":
+            continue
+        depth, commas, j, start = 0, 0, i, i + 1
+        while j < len(source):
+            c = source[j]
+            if c in b"([{<":
+                depth += 1
+            elif c in b")]}>" and not (c == 62 and source[j - 1:j] in (b"-", b"=")):
+                depth -= 1
+                if depth == 0:
+                    break
+            elif c == 44 and depth == 1:
+                commas += 1
+            j += 1
+        params = source[start:j].strip()
+        if not params:
+            yield m.group(1).decode(), False, 0
+            continue
+        count = commas + (0 if params.endswith(b",") else 1)
+        has_self = re.match(rb"(?:&\s*(?:'\w+\s+)?)?(?:mut\s+)?self\b", params) is not None
+        yield m.group(1).decode(), has_self, count - has_self
+
+
+def signatures(source, toks=None):
+    """(name, has_self, arity_without_self, takes_alloc) for every `fn NAME(...)`."""
+    toks = toks or leaves(source)
+    texts = [t.text for t in toks]
+    for k, text in enumerate(texts):
+        if text != b"fn" or k + 2 >= len(toks) or not IDENT.fullmatch(texts[k + 1]):
+            continue
+        j = k + 2
+        if texts[j] == b"<":
+            angle = 0
+            while j < len(toks):
+                angle += {b"<": 1, b">": -1, b">>": -2}.get(texts[j], 0)
+                j += 1
+                if angle <= 0:
+                    break
+        if j >= len(toks) or texts[j] != b"(":
+            continue
+        close = matching(texts, j)
+        if close is None:
+            continue
+        params = split_top(source, toks[j + 1:close])
+        texts_of = [source[a:b] for a, b in params]
+        has_self = bool(texts_of) and re.search(rb"\bself\b", texts_of[0].split(b":")[0]) is not None
+        takes_alloc = bool(texts_of) and re.fullmatch(
+            rb"(?:mut\s+)?" + ALLOC_PARAM.encode() + rb"\s*:\s*[^,]*\bAlloc\b[^,]*", texts_of[-1].strip()) is not None
+        yield texts[k + 1].decode(), has_self, len(params) - has_self, takes_alloc
+
+
+def build_index(paths):
+    index = {}
+    for path in paths:
+        source = path.read_bytes()
+        if b"fn " not in source:
+            continue
+        for name, has_self, arity, takes_alloc in signatures(source):
+            index.setdefault(name, set()).add((has_self, arity, takes_alloc))
+    return index
+
+
+def call_needs_alloc(index, external, name, method, nargs, bare=False, imported=()):
+    """True / False / None (ambiguous: leave to rustc)."""
+    defs = index.get(name)
+    if not defs:
+        return False
+    takes, plain = set(), set()
+    for has_self, arity, takes_alloc in defs:
+        if method and not has_self:
+            continue
+        total = arity + (has_self and not method)
+        (takes if takes_alloc else plain).add(total)
+    if nargs + 1 not in takes:
+        return False
+    if nargs in plain or nargs in takes:
+        return None
+    if bare and name not in imported:
+        return True  # an unqualified call reaches an external fn only through a `use`
+    for has_self, arity in external.get(name, ()):
+        if (has_self and method and arity == nargs) or (not method and arity + has_self == nargs):
+            return None
+    return True
+
+
+def alloc_args(source, index, external):
+    toks = leaves(source)
+    texts = [t.text for t in toks]
+    edits, problems = [], []
+    imported, in_use = set(), False
+    for t in texts:
+        in_use = (in_use or t == b"use") and t != b";"
+        if in_use and IDENT.fullmatch(t):
+            imported.add(t.decode())
+    # Names bound locally (`let NAME`, parameters `NAME:`) may be closures or fn values
+    # that shadow a same-named workspace fn. Over-approximated per file; those go to rustc.
+    local = set()
+    for k in range(1, len(texts) - 1):
+        if IDENT.fullmatch(texts[k]) and (
+                texts[k - 1] == b"let" or (texts[k - 1] == b"mut" and texts[k - 2:k - 1] == [b"let"])
+                or (texts[k + 1] == b":" and texts[k - 1] in (b"(", b",", b"|"))):
+            local.add(texts[k])
+    for k in range(1, len(toks) - 1):
+        if texts[k + 1] != b"(" or not IDENT.fullmatch(texts[k]) or texts[k - 1] == b"fn":
+            continue
+        close = matching(texts, k + 1)
+        if close is None:
+            continue
+        method = texts[k - 1] == b"." and (k < 2 or texts[k - 2] != b".")
+        nargs = len(split_top(source, toks[k + 2:close]))
+        bare = texts[k - 1] not in (b".", b"::")
+        if bare and texts[k] in local:
+            continue
+        if call_needs_alloc(index, external, texts[k].decode(), method, nargs, bare, imported):
+            edits.append(insert_params(source, toks, k + 1, close, [ALLOC_PARAM]))
+    return apply_edits(source, edits), problems
+
+
+# ---------------------------------------------------------------- inline-alloc
+
+EXPR_START = {b"=", b"(", b",", b"{", b"}", b";", b"=>", b"|", b"||", b"[", b":", b"&", b"!", b"return", b"in"}
+KEYWORDS = {b"let", b"mut", b"fn", b"if", b"else", b"match", b"loop", b"while", b"for", b"return", b"move",
+            b"unsafe", b"as", b"in", b"ref", b"const", b"static", b"struct", b"enum", b"impl", b"crate", b"super"}
+
+
+def place_value(texts, a, b):
+    """True when texts[a:b] is `ident(.ident|.N)*`: a place, so reading it twice is reading it once."""
+    if b <= a or not IDENT.fullmatch(texts[a]) or texts[a] in KEYWORDS:
+        return False
+    k = a + 1
+    while k < b:
+        if texts[k] != b"." or k + 1 >= b or not (IDENT.fullmatch(texts[k + 1]) or texts[k + 1].isdigit()):
+            return False
+        k += 2
+    return True
+
+
+def inline_alloc(source):
+    """`{ let alloc = PLACE; ... f(x, alloc) ... }` -> `{ ... f(x, PLACE) ... }`."""
+    toks = leaves(source)
+    texts = [t.text for t in toks]
+    edits, problems, busy = [], [], []
+    for i in range(1, len(toks) - 4):
+        if texts[i] != b"{" or texts[i + 1:i + 4] != [b"let", b"alloc", b"="] or texts[i - 1] not in EXPR_START:
+            continue
+        semi = i + 4
+        while semi < len(toks) and texts[semi] not in (b";", b"{", b"}"):
+            semi += 1
+        close = matching(texts, i)
+        if close is None or semi >= close or texts[semi] != b";" or not place_value(texts, i + 4, semi):
+            continue
+        if any(a < i < b for a, b in busy):
+            continue  # nested inside a block being rewritten in this pass; next pass gets it
+        body = range(semi + 1, close)
+        root, field_path = texts[i + 4], semi - (i + 4) > 1
+        reason = None
+        for k in body:
+            t, prev, nxt = texts[k], texts[k - 1], texts[k + 1]
+            if t == b"$":
+                reason = "macro metavariable in body"
+            elif t == b"alloc" and (prev in (b"let", b"mut", b"|", b"fn") or (nxt == b":" and prev in (b"(", b"|"))):
+                reason = "body rebinds `alloc`"
+            elif t == b"alloc" and nxt == b"=" :
+                reason = "body assigns `alloc`"
+            elif t == root and (prev in (b"let", b"mut", b"|") or nxt == b"=" or (prev == b"&" and nxt == b"mut")):
+                reason = f"body rebinds or mutates `{root.decode()}`"
+            elif field_path and t in (b"|", b"||", b"move"):
+                reason = "closure would capture the field path by reference"
+            elif field_path and t == root and prev != b"." and not (
+                    nxt == b"." and IDENT.fullmatch(texts[k + 2]) and texts[k + 2] != texts[i + 6]
+                    and texts[k + 3] != b"("):
+                # Only sibling fields of the root are disjoint for the borrow checker;
+                # `self.x.0.f(.., self.x.1)` or `self.consume(self.a)` are not.
+                reason = "body uses the place's root other than through a sibling field"
+            if reason:
+                break
+        if not reason and not any(texts[k] == b"alloc" and texts[k - 1] not in (b".", b"::") for k in body):
+            # No call takes the allocator yet; `rustc-args` may still add some. Keep the binding.
+            reason = "binding not used yet"
+        if reason:
+            problems.append((toks[i].start_byte, reason))
+            continue
+        value = source[toks[i + 4].start_byte:toks[semi - 1].end_byte].decode()
+        stack = []  # enclosing delimiter for struct-literal shorthand / field names
+        site = []
+        for k in range(i + 1, close):
+            t = texts[k]
+            if t in (b"(", b"[", b"{"):
+                stack.append(t)
+            elif t in (b")", b"]", b"}"):
+                stack.pop() if stack else None
+            if k <= semi or t != b"alloc":
+                continue
+            prev, nxt = texts[k - 1], texts[k + 1]
+            if prev in (b".", b"::") or nxt in (b"::", b"!"):
+                continue  # field access, path segment or macro
+            if nxt == b":":
+                continue  # field or argument label
+            shorthand = stack[-1:] == [b"{"] and prev in (b"{", b",") and nxt in (b"}", b",")
+            text = f"alloc: {value}" if shorthand else value
+            site.append((toks[k].start_byte, toks[k].end_byte, text))
+        cut = toks[i + 1].start_byte
+        while source[cut - 1:cut] == b" " and cut - 1 > toks[i].start_byte:
+            cut -= 1
+        end = toks[semi].end_byte
+        while source[end:end + 1] == b" ":
+            end += 1
+        site.append((cut, end, " " if source[end:end + 1] not in (b"\n", b"\r") else ""))
+        edits += site
+        busy.append((i, close))
+    return apply_edits(source, edits), problems
+
+
+# ---------------------------------------------------------------- unwrap-blocks
+
+ITEM_WORDS = {b"let", b"fn", b"struct", b"enum", b"union", b"impl", b"trait", b"use", b"mod", b"const",
+              b"static", b"type", b"macro_rules", b"extern"}
+
+
+def macro_regions(texts):
+    """Token ranges inside `name!(...)`/`name! {...}` (including `macro_rules!` bodies)."""
+    regions = []
+    for k in range(1, len(texts) - 2):
+        if texts[k] == b"!" and IDENT.fullmatch(texts[k - 1]):
+            open_k = k + 1 if texts[k + 1] in (b"(", b"[", b"{") else k + 2  # `macro_rules! name {`
+            if open_k < len(texts) and texts[open_k] in (b"(", b"[", b"{"):
+                close = matching(texts, open_k)
+                if close is not None:
+                    regions.append((open_k, close))
+    return regions
+
+
+def line_start(source, at):
+    return source.rfind(b"\n", 0, at) + 1
+
+
+def unwrap_blocks(source):
+    """Inline a bare statement block `{ a; b; }` that declares nothing at its own level.
+
+    Equivalent: each statement's temporaries drop at its `;` either way, and without
+    `let`/items/labels the braces scope nothing.
+    """
+    toks = leaves(source)
+    texts = [t.text for t in toks]
+    macros = macro_regions(texts)
+    edits, busy = [], []
+    for i in range(1, len(toks) - 1):
+        if texts[i] != b"{" or texts[i - 1] not in (b";", b"{", b"}") or toks[i].type != "{":
+            continue
+        if texts[i - 1] == b"}":
+            # A `}` can end an expression (`if x != const { .. } {`, a struct literal in a
+            # condition); only a bare block statement before us proves statement position.
+            opener = next((k for k in range(i - 2, -1, -1) if texts[k] == b"{" and matching(texts, k) == i - 1), None)
+            if opener is None or opener == 0 or texts[opener - 1] not in (b";", b"{"):
+                continue
+        if any(a < i < b for a, b in macros) or any(a <= i <= b for a, b in busy):
+            continue
+        close = matching(texts, i)
+        if close is None or close == i + 1:
+            continue
+        nxt = texts[close + 1] if close + 1 < len(toks) else b""
+        newline_after = close + 1 >= len(toks) or b"\n" in source[toks[close].end_byte:toks[close + 1].start_byte]
+        if nxt not in (b";", b"}") and not newline_after:
+            continue  # the block is an operand: `{ .. }.map(..)`, `{ .. } + 1`
+        depth, ok = 0, True
+        for k in range(i + 1, close):
+            t = texts[k]
+            if t in (b"(", b"[", b"{"):
+                depth += 1
+            elif t in (b")", b"]", b"}"):
+                depth -= 1
+            elif depth == 0 and (t in ITEM_WORDS or (t == b"'" and texts[k + 2:k + 3] == [b":"])
+                                 or (t == b"#" and texts[k + 1:k + 2] == [b"!"])):
+                ok = False
+                break
+        if not ok:
+            continue
+        inner_start, inner_end = toks[i + 1].start_byte, toks[close - 1].end_byte
+        if any(t.type in OPAQUE and b"\n" in t.text for t in toks[i + 1:close]):
+            continue  # a multi-line literal cannot be re-indented
+        double_semi = nxt == b";" and texts[close - 1] == b";"
+        stop = toks[close + 1].end_byte if double_semi else toks[close].end_byte
+        # `{ v.push(x) }` is a complete statement; unwrapped, `v.push(x)` needs a `;`
+        # unless it was the enclosing block's tail value.
+        tail_semi = "" if texts[close - 1] in (b";", b"}") or nxt in (b";", b"}") else ";"
+        open_line, close_line = line_start(source, toks[i].start_byte), line_start(source, toks[close].start_byte)
+        if open_line == close_line:
+            edits.append((toks[i].start_byte, inner_start, ""))
+            edits.append((inner_end, stop, tail_semi))
+        else:
+            outer = source[open_line:toks[i].start_byte]
+            first_body_line = line_start(source, inner_start)
+            body_indent = source[first_body_line:inner_start]
+            if outer.strip() or body_indent.strip() or not body_indent.startswith(outer):
+                continue  # only the plain layout rustfmt writes
+            delta = len(body_indent) - len(outer)
+            head_alone = first_body_line > toks[i].start_byte
+            tail_alone = not source[close_line:toks[close].start_byte].strip()
+            if not (head_alone and tail_alone):
+                continue
+            edits.append((open_line, first_body_line, ""))  # the `{` line
+            pos = first_body_line
+            while pos < close_line:
+                end = source.find(b"\n", pos, close_line)
+                end = close_line if end < 0 else end + 1
+                line = source[pos:end]
+                if line.strip() and not line.startswith(b" " * delta):
+                    break
+                if line.strip():
+                    edits.append((pos, pos + delta, ""))
+                pos = end
+            else:
+                tail_end = source.find(b"\n", stop)
+                if tail_semi:
+                    edits.append((inner_end, inner_end, tail_semi))
+                edits.append((close_line, len(source) if tail_end < 0 else tail_end + 1, ""))
+                busy.append((i, close))
+                continue
+            edits = [e for e in edits if not (open_line <= e[0] < close_line + 1)]
+            continue
+        busy.append((i, close))
+    return apply_edits(source, edits), []
+
+
+# ---------------------------------------------------------------- parse-semis
+
+def parse_semis(source):
+    """Apply rustc's machine-applicable "expected `;`" fixes from a parse of this file alone.
+
+    `-Zparse-crate-root-only` stops after parsing, so it runs on any file, in or out of a
+    buildable crate. Other syntax errors (remaining Blaze syntax) are ignored here.
+    """
+    run = subprocess.run(["rustc", "+nightly", "--edition", "2024", "-Zparse-crate-root-only",
+                          "--error-format=json", "--crate-type", "lib", "-o", "/dev/null", "-"],
+                         input=source, capture_output=True)
+    edits = set()
+    for line in run.stderr.decode(errors="replace").splitlines():
+        if not line.startswith("{"):
+            continue
+        msg = json.loads(line)
+        if not msg.get("message", "").startswith("expected `;`"):
+            continue
+        for child in msg.get("children", []):
+            for span in child.get("spans", []):
+                if span.get("suggestion_applicability") == "MachineApplicable" and span.get(
+                        "suggested_replacement") == ";" and span["byte_start"] == span["byte_end"]:
+                    edits.add((span["byte_start"], span["byte_end"], ";"))
+    return apply_edits(source, sorted(edits)), []
+
+
+# ---------------------------------------------------------------- strip-pure
+
+FN_QUALIFIERS = {b"fn", b"comptime", b"unsafe", b"const", b"extern", b"async"}
+
+
+def strip_pure(source):
+    """`pure fn` / `pure fn(..) -> T` -> `fn`: Blaze's no-effects qualifier has no Rust form."""
+    toks = leaves(source)
+    texts = [t.text for t in toks]
+    edits = []
+    for k in range(len(toks) - 1):
+        if texts[k] == b"pure" and texts[k + 1] in FN_QUALIFIERS and (k == 0 or texts[k - 1] not in (b".", b"::", b"fn", b"let", b"mut")):
+            edits.append((toks[k].start_byte, toks[k + 1].start_byte, ""))
+    return apply_edits(source, edits), []
+
+
+# ---------------------------------------------------------------- register-tool
+
+TOOL_FEATURES = ("register_tool", "custom_inner_attributes")
+
+
+def register_tool(source):
+    """Give a crate root `#![register_tool(blaze)]` and the features it needs."""
+    toks = leaves(source)
+    texts = [t.text for t in toks]
+    attrs, k = [], 0
+    while texts[k:k + 3] == [b"#", b"!", b"["]:
+        close = matching(texts, k + 2)
+        if close is None:
+            return source, [(toks[k].start_byte, "unbalanced inner attribute")]
+        attrs.append((k, close))
+        k = close + 1
+    registered = any(texts[a + 3:a + 7] == [b"register_tool", b"(", b"blaze", b")"] for a, _ in attrs)
+    edits = []
+    feature = next(((a, c) for a, c in attrs if texts[a + 3] == b"feature"), None)
+    have = {t.decode() for a, c in attrs if texts[a + 3] == b"feature" for t in texts[a + 4:c]}
+    missing = [f for f in TOOL_FEATURES if f not in have]
+    if feature and missing:
+        at = toks[feature[1] - 1].start_byte  # the `)` closing `feature(...)`
+        edits.append((at, at, "".join(", " + f for f in missing)))
+    lines = ([] if feature or not missing else [f"#![feature({', '.join(missing)})]"])
+    lines += [] if registered else ["#![register_tool(blaze)]"]
+    if lines and attrs:
+        at = toks[attrs[-1][1]].end_byte
+        edits.append((at, at, "".join("\n" + l for l in lines)))
+    elif lines:
+        at = toks[0].start_byte if toks else len(source)
+        edits.append((at, at, "".join(l + "\n" for l in lines) + "\n"))
+    return apply_edits(source, edits), []
+
+
+# ---------------------------------------------------------------- rustc-args
+
+PLACEHOLDER = re.compile(r"/\*\s*([^*]*?)\s*\*/")
+
+
+def minimal_edit(old, new):
+    """Shrink a span replacement to the differing middle: (offset, removed_len, inserted)."""
+    p = 0
+    while p < min(len(old), len(new)) and old[p] == new[p]:
+        p += 1
+    q = 0
+    while q < min(len(old), len(new)) - p and old[-1 - q] == new[-1 - q]:
+        q += 1
+    return p, len(old) - p - q, new[p:len(new) - q]
+
+
+BORROW_CODES = {"E0502", "E0503", "E0505", "E0382"}
+PLACE = re.compile(r"(?:[A-Za-z_]\w*)(?:\.(?:[A-Za-z_]\w*|\d+))+")
+
+
+def statement_start(toks, texts, at):
+    """Index of the first token of the statement (of the innermost block) holding token `at`.
+
+    Walks back over balanced groups as units, outward through enclosing `(`/`[` (a call or
+    index the token sits in), and stops after a `;` or at the `{` opening the block.
+    """
+    k = at - 1
+    while k >= 0:
+        t = texts[k]
+        if t in (b")", b"]", b"}"):
+            opener = {b")": b"(", b"]": b"[", b"}": b"{"}[t]
+            depth = 0
+            while k >= 0:
+                depth += 1 if texts[k] == t else -1 if texts[k] == opener else 0
+                if depth == 0:
+                    break
+                k -= 1
+            if k < 0:
+                return None
+        elif t == b"{":
+            return k + 1
+        elif t == b";":
+            return k + 1
+        k -= 1
+    return 0
+
+
+def hoist_edits(path, spans):
+    """Bind each conflicting place once, just before the statement that conflicts on it.
+
+    `spans` are (place_start, place_end, anchor_byte): the place to read, and a byte in the
+    statement it must be read before (the conflicting call itself, or the closure that
+    captured the place). Undoes `inline-alloc`/`with-restore` exactly where rustc proves a
+    direct read conflicts with another borrow of the same root.
+    """
+    source = path.read_bytes()
+    toks = leaves(source)
+    texts = [t.text for t in toks]
+    index = {t.start_byte: k for k, t in enumerate(toks)}
+    stmts = {}
+    for start, end, anchor in spans:
+        if start not in index:
+            continue
+        k = index[start]
+        while (k + 2 < len(toks) and texts[k + 1] == b"." and (IDENT.fullmatch(texts[k + 2]) or texts[k + 2].isdigit())
+               and texts[k + 3:k + 4] != [b"("]):
+            k += 2
+        end = toks[k].end_byte
+        place = source[start:end].decode()
+        if not PLACE.fullmatch(place):
+            continue  # a whole binding (`self`), not a field argument: not ours to hoist
+        a = next((j for j, t in enumerate(toks) if t.start_byte >= anchor), None)
+        first = statement_start(toks, texts, a) if a is not None else None
+        if first is None or texts[first] == b"let" and texts[first + 1:first + 3] in ([b"held_alloc", b"="],):
+            continue
+        stmts.setdefault(first, {}).setdefault(place, []).append((start, end))
+    edits = []
+    for first, places in stmts.items():
+        lo = first
+        while lo > 0 and texts[lo - 1] not in (b"{",):
+            lo -= 1
+        used = set(texts[lo:])
+        line = source.rfind(b"\n", 0, toks[first].start_byte) + 1
+        indent = source[line:toks[first].start_byte]
+        own_line = not indent.strip()
+        for n, (place, sites) in enumerate(sorted(places.items())):
+            name = next(c for c in ("held_alloc", f"held_alloc{n}", f"held_alloc_{n}_") if c.encode() not in used)
+            used.add(name.encode())
+            at = toks[first].start_byte
+            text = f"let {name} = {place};" + ("\n" + indent.decode() if own_line else " ")
+            edits.append((at, at, text))
+            edits += [(a2, b2, name) for a2, b2 in sites]
+    return edits
+
+
+def head_with_scopes(head):
+    """[(brace, close, value)] token spans of every place-valued `with alloc = X {` in `head`."""
+    toks = leaves(head)
+    texts = [t.text for t in toks]
+    scopes = []
+    for k in range(len(toks) - 3):
+        if texts[k] != b"with" or (k and texts[k - 1] in (b".", b"::", b"fn")):
+            continue
+        paren = texts[k + 1] == b"("
+        first = k + 2 if paren else k + 1
+        if texts[first:first + 2] != [b"alloc", b"="]:
+            continue
+        end = matching(texts, k + 1) if paren else None
+        brace = end + 1 if end is not None else first + 2
+        while end is None and brace < len(toks) and texts[brace] not in (b"{", b";", b","):
+            brace += 1
+        value_end = end if end is not None else brace
+        if brace >= len(toks) or texts[brace] != b"{" or not place_value(texts, first + 2, value_end):
+            continue
+        close = matching(texts, brace)
+        value = head[toks[first + 2].start_byte:toks[value_end - 1].end_byte].decode()
+        if close is not None:
+            scopes.append((brace, close, value))  # `alloc` itself: a scope meaning "unchanged"
+    return toks, scopes
+
+
+def binds_alloc(texts, a, b):
+    """Whether texts[a:b] binds a new `alloc` (let, closure or fn parameter, pattern)."""
+    for k in range(max(a, 1), min(b, len(texts) - 1)):
+        if texts[k] != b"alloc":
+            continue
+        prev, nxt = texts[k - 1], texts[k + 1]
+        if prev in (b"let", b"mut", b"|", b"ref", b"@") or (nxt == b":" and prev in (b"(", b",", b"|")):
+            return True
+    return False
+
+
+def current_binding(texts, k):
+    """What a bare `alloc` at token `k` resolves to now: ("let", value tokens) / ("param",) / None.
+
+    Walks back over earlier statements of each enclosing block, then out of the block.
+    """
+    depth = 0
+    j = k - 1
+    while j >= 0:
+        t = texts[j]
+        if t in (b")", b"]", b"}"):
+            depth += 1
+        elif t in (b"(", b"[", b"{"):
+            if depth == 0:
+                j -= 1
+                continue  # leaving a group outward: everything before it is still in scope
+            depth -= 1
+        elif depth == 0 and t == b"alloc":
+            prev, nxt = texts[j - 1] if j else b"", texts[j + 1] if j + 1 < len(texts) else b""
+            if prev in (b"let", b"mut") and nxt == b"=":
+                end = j + 2
+                while end < len(texts) and texts[end] != b";":
+                    end += 1
+                return ("let", j)
+            if nxt == b":" and prev in (b"(", b","):
+                return ("param", j)
+            if prev in (b"|",) or (nxt == b":" and prev == b"|"):
+                return ("closure", j)
+        elif depth == 0 and t == b"fn":
+            return None  # reached the enclosing item boundary without a binding
+        j -= 1
+    return None
+
+
+def with_restore(source, path):
+    """Each bare `alloc` inside a HEAD `with alloc = PLACE { .. }` scope -> `PLACE`, unless it
+    already resolves to `let alloc = PLACE;`.
+
+    That is the scope's meaning: the allocator passed to the calls in its body. Repairs bodies
+    whose binding was dropped before rustc added their arguments, including uses that silently
+    resolve to an outer `alloc` parameter (a different allocator) instead of failing.
+    """
+    if b"alloc" not in source:
+        return source, []
+    m = head_map(path)
+    if m is None or not m[1]:
+        return source, []
+    toks = leaves(source)
+    texts = [t.text for t in toks]
+    edits, stack = [], []
+    for k, t in enumerate(texts):
+        if t in (b"(", b"[", b"{"):
+            stack.append(t)
+        elif t in (b")", b"]", b"}"):
+            stack.pop() if stack else None
+        if t != b"alloc" or k == 0 or k + 1 >= len(texts):
+            continue
+        prev, nxt = texts[k - 1], texts[k + 1]
+        if prev in (b".", b"::", b"let", b"mut", b"|", b"ref", b"@", b"fn") or nxt in (b"::", b"!", b"=") \
+                or (nxt == b":" and prev in (b"(", b",", b"|", b"{")):
+            continue
+        at = toks[k].start_byte
+        line_start = source.rfind(b"\n", 0, at) + 1
+        if source[line_start:at].lstrip().startswith(b"}"):
+            # After a block that closes on this line (`}, alloc)` after a closure): attribute
+            # the site to the enclosing code, which continues on the next line.
+            nl = source.find(b"\n", at)
+            at = len(source) - 1 if nl < 0 else nl + 1
+        value = head_with_value(path, at)
+        if value is None or value == "alloc":
+            continue
+        # A current `let alloc` or closure parameter is a deliberate binding (an inner `with`
+        # of a non-place value, or a callback's own allocator). Only an `alloc` that reaches a
+        # function parameter, or nothing, lost its scope.
+        bound = current_binding(texts, k)
+        if bound and bound[0] == "closure":
+            continue
+        # A `let alloc` within the same HEAD scope is deliberate (an inner `with` of a
+        # non-place value); one from outside the scope is the stale binding to replace.
+        if bound and bound[0] == "let" and head_with_value(path, toks[bound[1]].start_byte) == value:
+            continue
+        shorthand = stack[-1:] == [b"{"] and prev in (b"{", b",") and nxt in (b"}", b",")
+        edits.append((toks[k].start_byte, toks[k].end_byte, f"alloc: {value}" if shorthand else value))
+    return apply_edits(source, edits), []
+
+
+_HEAD_MAPS = {}
+# The revision holding the Blaze Rust++ source (`--base`); HEAD until the migration is committed.
+BASE = "HEAD"
+
+
+def line_map(path):
+    """Current line -> HEAD line for unchanged lines, from `git diff -U0` (Myers, fast)."""
+    run = subprocess.run(["git", "diff", "--no-ext-diff", "-U0", BASE, "--", str(path)],
+                         capture_output=True, text=True)
+    hunks = [tuple(int(x or 1) for x in m) for m in re.findall(
+        r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", run.stdout, re.M)]
+    def to_head(line, exact=False):
+        """1-based current line -> 1-based HEAD line, or None if the line was changed.
+
+        With `exact`, a changed line inside a hunk that replaced as many lines as it removed
+        (an in-place edit) maps to its counterpart in HEAD.
+        """
+        shift = 0
+        for old, old_n, new, new_n in hunks:
+            old_n = old_n if old_n is not None else 1
+            if line < new:
+                break
+            if line < new + new_n:
+                return old + (line - new) if exact and old_n == new_n else None
+            shift = (old + old_n) - (new + new_n)
+        return line + shift
+    return to_head
+
+
+def head_map(path):
+    """(line mapper, HEAD scopes as (first_line, last_line, value)), once per file."""
+    if path not in _HEAD_MAPS:
+        run = subprocess.run(["git", "show", f"{BASE}:{path}"], capture_output=True)
+        if run.returncode:
+            _HEAD_MAPS[path] = None
+            return None
+        head = run.stdout
+        htoks, scopes = head_with_scopes(head)
+        line = lambda k: head.count(b"\n", 0, htoks[k].start_byte) + 1
+        spans = [(line(a), line(b), v) for a, b, v in scopes]
+        _HEAD_MAPS[path] = (line_map(path), spans)
+    return _HEAD_MAPS[path]
+
+
+def head_with_value(path, byte):
+    """The `X` of the innermost HEAD `with alloc = X {` around `byte` (a place value), or None.
+
+    The line holding `byte` was edited (an `alloc` was added), so it is anchored on the
+    nearest unchanged line above it; a scope must span that line and still be open.
+    """
+    m = head_map(path)
+    if m is None:
+        return None
+    to_head, spans = m
+    source = path.read_bytes()
+    line = source.count(b"\n", 0, byte) + 1
+    total = source.count(b"\n") + 2
+    exact = to_head(line, exact=True)
+    if exact is not None and to_head(line) is None:
+        # An in-place edit: the scopes on or around that very HEAD line decide.
+        here = sorted((last - first, first, last, v) for first, last, v in spans if first <= exact <= last)
+        if here:
+            _, first, last, value = here[0]
+            if any(not (f <= first and last <= l) and v != value for _, f, l, v in here[1:]):
+                return None
+            if sum(1 for _, f, l, v in here if (f, l) == (first, last) and v != value):
+                return None
+            return value
+    # The site lies strictly between the nearest unchanged lines around it; its own `with`
+    # header may be among the changed lines, so a scope only has to overlap that gap.
+    before = next((h for l in range(line, 0, -1) if (h := to_head(l)) is not None), 0)
+    after = next((h for l in range(line, total) if (h := to_head(l)) is not None), 1 << 30)
+    found = [(last - first, first, last, v) for first, last, v in spans if first < after and last > before]
+    if not found:
+        return None
+    found.sort()
+    _, first, last, value = found[0]
+    # The innermost must sit inside every other candidate; otherwise siblings are ambiguous.
+    if any(not (f <= first and last <= l) and v != value for _, f, l, v in found[1:]):
+        return None
+    return value
+
+
+def feature_removal(source, start, end):
+    """Edit deleting the feature name at start..end from its `#![feature(..)]` list."""
+    open_at = source.rfind(b"#![feature(", 0, start)
+    close_at = source.find(b")]", end)
+    if open_at < 0 or close_at < 0:
+        return None
+    inner = source[open_at + len(b"#![feature("):close_at]
+    names = [n.strip() for n in inner.split(b",") if n.strip()]
+    if names == [source[start:end]]:
+        line_end = source.find(b"\n", close_at)
+        return (open_at, line_end + 1 if line_end >= 0 else close_at + 2, "")
+    after = re.match(rb"\s*,\s*", source[end:close_at])
+    if after:
+        return (start, end + after.end(), "")
+    before = re.search(rb",\s*$", source[:start])
+    return (before.start(), end, "") if before else None
+
+
+# Lints whose fix reads the same under every cfg (a rename, a redundant token): no consensus.
+CFG_FREE = {
+    "deprecated", "elided_lifetimes_in_paths", "unused_parens", "unused_braces",
+    "explicit_outlives_requirements", "dropping_copy_types",
+}
+
+# Lints whose MachineApplicable suggestion is taken as is.
+MACHINE_LINTS = {
+    "unused_braces", "unused_parens", "unused_imports", "unused_mut", "unreachable_pub",
+    "elided_lifetimes_in_paths", "explicit_outlives_requirements", "deprecated",
+}
+
+
+def import_unused_everywhere(msg):
+    """An unused import is removed only when no imported name occurs elsewhere in its file.
+
+    rustc sees one cfg; a name used under another (`cfg(blaze)`, another target) is kept.
+    """
+    names = re.findall(r"`(?:[\w:]+::)?(\w+)`", msg.get("message", ""))
+    files = {s["file_name"] for s in msg.get("spans", [])}
+    if not names or len(files) != 1:
+        return False
+    text = Path(next(iter(files))).read_text()
+    return all(len(re.findall(rf"\b{re.escape(n)}\b", text)) == 1 for n in names)
+
+
+def primary_key(code, msg):
+    span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+    return span and (code, os.path.normpath(span["file_name"]), span["byte_start"], span["byte_end"])
+
+
+def dep_files(artifact):
+    """Absolute source paths one compiled unit read, from rustc's dep-info beside its output."""
+    for out in artifact.get("filenames") or []:
+        stem = os.path.basename(out).split(".")[0].removeprefix("lib")
+        info = os.path.join(os.path.dirname(out), stem + ".d")
+        if os.path.exists(info):
+            text = Path(info).read_text().replace("\\ ", "\0")
+            return {os.path.abspath(dep.replace("\0", " ")) for line in text.splitlines()
+                    if ": " in line for dep in line.split(": ", 1)[1].split()}
+    return None
+
+
+def lint_consensus(records):
+    """Lint sites every unit that compiled their file reports (lib and lib-test, ...).
+
+    One `cfg` sees an import, feature or binding unused that another (`cfg(test)`) uses, so
+    a lint fix is taken only when each unit whose dep-info lists the file agrees, and no
+    unit of that target failed (a failed build reports no lints).
+    """
+    units, failed, reports = {}, set(), {}
+    for record in records:
+        target = record.get("target") or {}
+        unit = (record.get("package_id"), target.get("name"), tuple(target.get("kind") or ()))
+        if record.get("reason") == "compiler-artifact":
+            units.setdefault(unit, []).append(dep_files(record))
+        elif record.get("reason") == "compiler-message":
+            msg = record["message"]
+            code = (msg.get("code") or {}).get("code")
+            if msg["level"] == "error":
+                failed.add(unit)
+            elif code and not code.startswith("E") and (key := primary_key(code, msg)):
+                reports.setdefault(key, {}).setdefault(unit, 0)
+                reports[key][unit] += 1
+    agreed = set()
+    for key, by_unit in reports.items():
+        path = os.path.abspath(key[1])
+        ok = True
+        for unit, n in by_unit.items():
+            read = [files for files in units.get(unit, []) if files is None or path in files]
+            if unit in failed or not read or n < len(read):
+                ok = False
+        if ok:
+            agreed.add(key)
+    return agreed
+
+
+def rustc_edits(diagnostics):
+    """{path: [(start, end, text)]} from cargo `--message-format=json` diagnostics.
+
+    Errors: missing arguments whose placeholders are all `Alloc` types (filled with
+    `alloc`), removal of a surplus `alloc`, unbound `alloc` and borrow-conflict hoists.
+    Lints: only sites every compiled variant of the crate reports (`lint_consensus`).
+    """
+    edits, seen, conflicts = {}, set(), {}
+    records = [json.loads(line) for line in diagnostics.read_text().splitlines() if line.startswith("{")]
+    agreed = lint_consensus(records)
+    for record in records:
+        msg = record.get("message") or {}
+        code = (msg.get("code") or {}).get("code")
+        if code and not code.startswith("E") and code not in CFG_FREE and primary_key(code, msg) not in agreed:
+            continue
+        if code == "dropping_copy_types":
+            # `drop(E)` of a `Copy` value does nothing; `let _ = E;` says the same plainly.
+            span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+            if span is None or span.get("expansion"):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            start, end = span["byte_start"], span["byte_end"]
+            call = re.fullmatch(rb"(?:core::mem::|std::mem::|mem::)?drop\((.*)\)", source[start:end], re.S)
+            if not call:
+                continue
+            inner = call[1].decode()
+            if source[end:end + 1] == b";":
+                edit = (start, end, f"let _ = {inner}")
+            elif re.search(rb"(?:\|[^|]*\||=>)\s*$", source[:start]):
+                edit = (start, end, f"{{ let _ = {inner}; }}")
+            else:
+                continue
+            if (path, start) not in seen:
+                seen.add((path, start))
+                edits.setdefault(path, []).append(edit)
+            continue
+        # E0423 when a crate named `alloc` is also visible; E0434 inside a nested fn item.
+        unbound = (code in ("E0425", "E0423") and msg.get("message") == "cannot find value `alloc` in this scope") or (
+            code == "E0434" and any(s.get("is_primary") and Path(os.path.normpath(s["file_name"])).read_bytes()[
+                s["byte_start"]:s["byte_end"]] == b"alloc" for s in msg.get("spans", [])))
+        shadowed = code == "E0308" and any(
+            s.get("is_primary") and re.match(r"expected `(?:[\w:]+::)?Alloc<", s.get("label") or "")
+            and Path(os.path.normpath(s["file_name"])).read_bytes()[s["byte_start"]:s["byte_end"]] == b"alloc"
+            for s in msg.get("spans", []))
+        if unbound or shadowed:
+            span = next(s for s in msg["spans"] if s.get("is_primary"))
+            path = Path(os.path.normpath(span["file_name"]))
+            value = head_with_value(path, span["byte_start"])
+            value = None if value == "alloc" else value
+            key = (path, span["byte_start"], span["byte_end"], value)
+            if value and key not in seen:
+                seen.add(key)
+                edits.setdefault(path, []).append(key[1:])
+            continue
+        if code == "unused_variables":
+            # A leftover `let alloc = PLACE;` (or a getter: `x.handle()`) from a `with` scope
+            # whose calls now name the place directly: evaluating it has no effect, so drop it.
+            span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+            if span is None or span.get("expansion"):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            start, end = span["byte_start"], span["byte_end"]
+            tail = re.match(rb"\s*=\s*\*?[A-Za-z_]\w*(?:\.\w+(?:\(\))?)*\s*;[ \t]*", source[end:])
+            if source[start:end] in (b"alloc", b"held_alloc") and source[start - 4:start] == b"let " and tail:
+                if (path, start - 4) not in seen:
+                    seen.add((path, start - 4))
+                    edits.setdefault(path, []).append((start - 4, end + tail.end(), ""))
+                continue
+            # Anything else (a parameter the signature keeps): rustc's `_name`.
+        if code in ("stable_features", "unused_features", "duplicate_features"):
+            span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+            if span is None or span.get("expansion"):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            start, end = span["byte_start"], span["byte_end"]
+            succeeded = re.search(r"succeeded by the feature `(\w+)`", msg["message"])
+            enabled = b",".join(re.findall(rb"#!\[feature\(([^)]*)\)", path.read_bytes()))
+            if succeeded and succeeded[1].encode() not in {n.strip() for n in enabled.split(b",")}:
+                edit = (start, end, succeeded[1])
+            elif succeeded or code != "stable_features" or "no longer requires an attribute" in msg["message"]:
+                edit = feature_removal(path.read_bytes(), start, end)
+            else:
+                continue
+            if edit and (path, edit[0]) not in seen:
+                seen.add((path, edit[0]))
+                edits.setdefault(path, []).append(edit)
+            continue
+        if code in MACHINE_LINTS or code == "unused_variables":
+            # rustc's own machine-applicable fix, never inside a macro expansion (one edit
+            # there changes every expansion, including ones the lint did not see).
+            if any(s.get("expansion") for s in msg.get("spans", [])):
+                continue
+            if code == "unused_imports" and not import_unused_everywhere(msg):
+                continue
+            for child in msg.get("children", []):
+                for span in child.get("spans", []):
+                    if span.get("suggestion_applicability") == "MachineApplicable" and not span.get("expansion"):
+                        key = (Path(os.path.normpath(span["file_name"])), span["byte_start"], span["byte_end"],
+                               span["suggested_replacement"])
+                        if key not in seen:
+                            seen.add(key)
+                            edits.setdefault(key[0], []).append(key[1:])
+            continue
+        if code in BORROW_CODES:
+            spans = msg.get("spans", [])
+            # A place captured by a closure: read it before the statement making the closure.
+            closure = next((sp for sp in spans if re.search(r"borrow occurs here", sp.get("label") or "")
+                            and Path(os.path.normpath(sp["file_name"])).read_bytes()[sp["byte_start"]:sp["byte_start"] + 1] in (b"|", b"m")), None)
+            for span in spans:
+                label = span.get("label") or ""
+                path = Path(os.path.normpath(span["file_name"]))
+                captured = re.match(r"first borrow occurs due to use of `([^`]+)` in closure", label)
+                if captured and closure:
+                    conflicts.setdefault(path, set()).add((span["byte_start"], span["byte_end"], closure["byte_start"]))
+                    continue
+                if not re.search(r"immutable borrow occurs here|borrowed here after move|use of borrowed|"
+                                 r"value used here|value borrowed here", label):
+                    continue
+                text = path.read_bytes()[span["byte_start"]:span["byte_end"]].decode()
+                if PLACE.fullmatch(text) or IDENT.fullmatch(text.encode()):
+                    conflicts.setdefault(path, set()).add((span["byte_start"], span["byte_end"], span["byte_start"]))
+            continue
+        if code not in ("E0061", "E0057"):
+            continue
+        for child in msg.get("children", []):
+            for span in child.get("spans", []):
+                new = span.get("suggested_replacement")
+                if new is None:
+                    continue
+                path = Path(os.path.normpath(span["file_name"]))
+                source = path.read_bytes()
+                start, end = span["byte_start"], span["byte_end"]
+                old = source[start:end].decode()
+                # `/* .. */` already in the call (a string literal's text) is not a hole.
+                present = PLACEHOLDER.findall(old)
+                holes = PLACEHOLDER.findall(new)
+                for text in present:
+                    if text in holes:
+                        holes.remove(text)
+                if holes:
+                    if not all(re.fullmatch(r"(?:[\w:]+::)?Alloc(?:<'\w+>)?", h) for h in holes):
+                        continue
+                    flat_old = re.sub(r"\s+", "", old)
+                    head = flat_old[:-1].rstrip(",")
+                    tail = ",".join("/*" + h.replace(" ", "") + "*/" for h in holes) + ")"
+                    takes = re.match(r"this (?:function|method) takes (\d+) arguments? but (\d+)", msg["message"])
+                    last = takes and len(holes) == 1 and int(takes[1]) == int(takes[2]) + 1 and any(
+                        re.fullmatch(rf"argument #{takes[1]} of type `(?:[\w:]+::)?Alloc(?:<'\w+>)?` is missing",
+                                     s.get("label") or "") for s in msg.get("spans", []))
+                    if old.startswith("(") and old.endswith(")") and (last or (
+                            re.sub(r"\s+", "", new).replace(",)", ")") == head + ("," if head != "(" else "") + tail)):
+                        # Every missing argument is trailing: insert in the original layout
+                        # instead of taking rustc's reflowed line.
+                        toks = leaves(source)
+                        open_i = next(i for i, t in enumerate(toks) if t.start_byte == start)
+                        close_i = matching([t.text for t in toks], open_i)
+                        key = (path,) + insert_params(source, toks, open_i, close_i, ["alloc"] * len(holes))
+                        if key not in seen:
+                            seen.add(key)
+                            edits.setdefault(path, []).append(key[1:])
+                        continue
+                    if present:
+                        continue
+                    new = PLACEHOLDER.sub("alloc", new)
+                offset, removed, inserted = minimal_edit(old, new)
+                removed_text = old[offset:offset + removed]
+                if holes and removed:
+                    continue
+                if not holes and (inserted or removed_text.strip(" ,\n") != "alloc"):
+                    continue
+                key = (path, start + offset, start + offset + removed, inserted)
+                if key not in seen:
+                    seen.add(key)
+                    edits.setdefault(path, []).append(key[1:])
+    for path, spans in conflicts.items():
+        edits.setdefault(path, []).extend(hoist_edits(path, sorted(spans)))
+    return edits
+
+
+# ---------------------------------------------------------------- driver
+
+def apply_edits(source, edits):
+    parts, cursor = [], 0
+    for start, end, text in sorted(edits, key=lambda e: (e[0], e[1])):
+        if start < cursor:
+            raise ValueError(f"overlapping edits at byte {start}")
+        parts += [source[cursor:start], text.encode()]
+        cursor = end
+    parts.append(source[cursor:])
+    return b"".join(parts)
+
+
+RULES = {"using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None}
+
+
+def rust_files(paths):
+    for name in paths:
+        path = Path(name)
+        if path.is_dir():
+            yield from sorted(p for p in path.rglob("*.rs") if "target" not in p.parts)
+        else:
+            yield path
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("rule", choices=sorted(RULES))
+    ap.add_argument("--apply", action="store_true", help="write files instead of printing a diff")
+    ap.add_argument("--files-from", type=Path, help="NUL-separated path list (e.g. from `git ls-files -z`)")
+    ap.add_argument("--base", default="HEAD",
+                    help="revision with the Blaze Rust++ source that `with` scopes are read from")
+    ap.add_argument("paths", nargs="*")
+    args = ap.parse_args()
+    global BASE
+    BASE = args.base
+    names = list(args.paths)
+    if args.files_from:
+        names += [n for n in args.files_from.read_bytes().decode().split("\0") if n]
+    if not names:
+        ap.error("no paths given")
+    if args.rule == "rustc-args":
+        total = 0
+        for diag in names:
+            for path, path_edits in rustc_edits(Path(diag)).items():
+                source = path.read_bytes()
+                # Two diagnostics may touch one span (two names of one list); the later edit
+                # waits for the next `cargo check` round, which reports it against the new text.
+                kept, cursor = [], -1
+                for edit in sorted(set(path_edits)):
+                    if edit[0] >= cursor:
+                        kept.append(edit)
+                        cursor = edit[1]
+                path_edits = kept
+                rewritten = apply_edits(source, path_edits)
+                total += len(path_edits)
+                if args.apply:
+                    path.write_bytes(rewritten)
+                else:
+                    sys.stdout.buffer.writelines(difflib.diff_bytes(
+                        difflib.unified_diff, source.splitlines(keepends=True),
+                        rewritten.splitlines(keepends=True), f"a/{path}".encode(), f"b/{path}".encode()))
+        print(f"rustc-args: {total} edits {'applied' if args.apply else 'proposed'}", file=sys.stderr)
+        return
+    files = list(rust_files(names))
+    rule = RULES[args.rule]
+    if args.rule == "with-restore":
+        rule = None
+    if args.rule == "alloc-args":
+        index, external = build_index(files), external_names(Path.cwd())
+        rule = lambda source: alloc_args(source, index, external)
+    changed = flagged = 0
+    for path in files:
+        source = path.read_bytes()
+        rewritten, problems = with_restore(source, path) if args.rule == "with-restore" else rule(source)
+        for offset, why in problems:
+            print(f"{path}:{source.count(b'\n', 0, offset) + 1}: {args.rule}: {why}", file=sys.stderr)
+        flagged += len(problems)
+        if rewritten == source:
+            continue
+        changed += 1
+        if args.apply:
+            path.write_bytes(rewritten)
+            continue
+        for line in difflib.diff_bytes(
+            difflib.unified_diff, source.splitlines(keepends=True), rewritten.splitlines(keepends=True),
+            f"a/{path}".encode(), f"b/{path}".encode(),
+        ):
+            sys.stdout.buffer.write(line if line.endswith(b"\n") else line + b"\n\\ No newline at end of file\n")
+    print(f"{args.rule}: {changed} files {'rewritten' if args.apply else 'would change'}, {flagged} sites flagged",
+          file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
