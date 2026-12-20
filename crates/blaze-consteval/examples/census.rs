@@ -268,7 +268,7 @@ fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc
             match expand.expand_body(call, &mut Host, &mut out, alloc) {
                 Expansion::Expanded => {
                     let mut rendered = guarded(String::new(), alloc);
-                    for word in &out.words.words {
+                    for word in out.words.words.as_ref().iter() {
                         if word.space_before && !rendered.is_empty() {
                             rendered.push(' ', alloc);
                         }

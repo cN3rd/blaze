@@ -315,6 +315,8 @@ fn printed_cfg_values_round_trip_even_without_a_raw_delimiter() {
         let space = builder.build(arena).unwrap();
         let mut printed = FixedString::<2048>::new();
         crate::isop::write_atom(&space, Var::new(0), "pkg", &mut printed).unwrap();
+        // Parses borrow their text for the arena's `'static`: copy it into the same bump.
+        let printed: &str = blaze_own::testing::bump().alloc_str(&printed);
         assert_eq!(cfg::parse_cfg(arena, &printed).unwrap().ops, &[cfg::Op::Atom(atom)]);
         if borrowable {
             assert_eq!(cfg::parse(arena, &printed).unwrap().ops, &[cfg::Op::Atom(atom)]);

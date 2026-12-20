@@ -601,7 +601,9 @@ fn descending_literals_fit_a_linear_node_budget() {
         let mut bdd = Bdd::new_in(arena, 10, Limits { nodes: 20, cache_bits: 4 }).unwrap();
         let mut text = FixedString::<64>::new();
         write!(text, "{fun}(v09,v08,v07,v06,v05,v04,v03,v02,v01,v00)").unwrap();
-        let expr = cfg::parse(arena, &text).unwrap();
+        // The parse borrows its text for the arena's `'static`: copy it into the same bump.
+        let text = blaze_own::testing::bump().alloc_str(&text);
+        let expr = cfg::parse(arena, text).unwrap();
         let mut absent = output::<VarKey>(alloc);
         let result = {
             cfg::lower(arena, &expr, &space, "pkg", &mut bdd, &mut absent, alloc).unwrap()

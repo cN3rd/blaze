@@ -211,7 +211,7 @@ fn measure(cx: &Cx, out: &Out, clock: &Clock, src: &Dir<ReadOnly>, path: &str, m
     { let alloc = arena.alloc(); measure_in(cx, out, clock, path, text, arena, alloc) }
 }
 
-fn measure_in(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &str, arena: Arena<'_>, alloc: Alloc<'_>) -> Result<(), Error>
+fn measure_in<'a>(cx: &Cx, out: &Out, clock: &Clock, path: &str, text: &'a str, arena: Arena<'a>, alloc: Alloc<'_>) -> Result<(), Error>
 {
     let short = path.rsplit("/src/").nth(1).map_or(path, |p| p.rsplit('/').next().unwrap_or(p));
     let mut exprs = guarded(CompactVec::<Expr<'_, '_>>::new(), alloc);
