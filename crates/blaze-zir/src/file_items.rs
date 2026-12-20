@@ -66,7 +66,7 @@ pub fn outline<'a>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Outline<'a
 /// [`outline`], each entry's text fed to its digests as `F` says: [`ByTokens`] is [`outline`];
 /// [`ByBytes`], every entry by its bytes, is the control that puts trivia back in the keys.
 pub fn outline_fed_by<'a, F: Feed>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Outline<'a> {
-    source_outline::<SideBySide, F>(text, edition, Bodies::Skipped, Extensions::NONE, detect_verification_enabled(text))
+    source_outline::<SideBySide, F>(text, edition, Bodies::Skipped, Extensions::NONE, detect_verification_enabled(text), alloc)
 }
 
 pub use walk::OutlineScratch;
@@ -227,7 +227,7 @@ pub fn outline_tokens<'a>(
         parser_edition(edition),
         &mut scratch,
     )?;
-    { Ok(scratch.into_outline()) }
+    { Ok(scratch.into_outline(alloc)) }
 }
 
 pub use walk::rows::{DelimToken, LitToken, TokenColumns, TokensRefused};
@@ -279,7 +279,7 @@ pub fn outline_with_syntax<'a>(
     alloc: Alloc<'a>,
 ) -> Outline<'a> {
     {
-        source_outline::<SideBySide, ByTokens>(text, edition, bodies, extensions, verification)
+        source_outline::<SideBySide, ByTokens>(text, edition, bodies, extensions, verification, alloc)
     }
 }
 
@@ -314,7 +314,7 @@ pub fn outline_hashed_by<'a, C: Compress>(
     bodies: Bodies,
     alloc: Alloc<'a>,
 ) -> Outline<'a> {
-    source_outline::<C, ByTokens>(text, edition, bodies, Extensions::NONE, detect_verification_enabled(text))
+    source_outline::<C, ByTokens>(text, edition, bodies, Extensions::NONE, detect_verification_enabled(text), alloc)
 }
 
 fn source_outline<'a, C: Compress, F: Feed>(
@@ -327,7 +327,7 @@ fn source_outline<'a, C: Compress, F: Feed>(
 ) -> Outline<'a> {
     let mut scratch = OutlineScratch::new_in(alloc);
     walk::rows::outline::<C, F>(text, parser_edition(edition), bodies, extensions, verification, &mut scratch);
-    scratch.into_outline()
+    scratch.into_outline(alloc)
 }
 
 pub use digest::{ByBytes, ByTokens, Feed};
@@ -400,14 +400,14 @@ impl Outline<'_> {
 
     fn copy_rows<'b>(&self, alloc: Alloc<'b>) -> Outline<'b> {
         Outline {
-            items: guard(Vec::from_slice(&self.items), alloc),
+            items: guard(Vec::from_slice(&self.items, alloc), alloc),
             topology: None,
-            attrs: guard(Vec::from_slice(&self.attrs), alloc),
+            attrs: guard(Vec::from_slice(&self.attrs, alloc), alloc),
             file_attrs: self.file_attrs,
-            errors: guard(Vec::from_slice(&self.errors), alloc),
-            messages: guard(Vec::from_slice(&self.messages), alloc),
-            keys: guard(Vec::from_slice(&self.keys), alloc),
-            names: guard(Vec::from_slice(&self.names), alloc),
+            errors: guard(Vec::from_slice(&self.errors, alloc), alloc),
+            messages: guard(Vec::from_slice(&self.messages, alloc), alloc),
+            keys: guard(Vec::from_slice(&self.keys, alloc), alloc),
+            names: guard(Vec::from_slice(&self.names, alloc), alloc),
             file_names: self.file_names,
             own_flags: self.own_flags,
             flags: self.flags,
@@ -646,7 +646,7 @@ mod extensions_tests {
         let exact = outline(text, Edition::E2024, alloc);
         assert!(!exact.errors().is_empty());
         let file = guard(
-            { crate::outline(text, parser_edition(Edition::E2024)) }?,
+            { crate::outline(text, parser_edition(Edition::E2024), alloc) }?,
             alloc,
         );
         let zir = file.view().outline();
@@ -678,7 +678,7 @@ mod extensions_tests {
         let left = outline(first, Edition::E2024, alloc);
         let right = outline(second, Edition::E2024, alloc);
         let parts = [(0, &left), (u32::try_from(first.len())?, &right)];
-        let placed = { Assembled::new(parts.into_iter()) };
+        let placed = { Assembled::new(parts.into_iter(), alloc) };
         for (index, item) in placed.items().enumerate() {
             assert_eq!(placed.item(ItemIndex(u32::try_from(index)?)), item);
         }

@@ -776,12 +776,12 @@ fn context_digests<'a>(view: ZirView<'_>, alloc: Alloc<'a>) -> Guarded<'a, Vec<[
     }
     let roots = blaze_surface::Edition::ALL;
     let capacity = roots.len().saturating_add(view.hygiene.len()).min(INITIAL_ROWS);
-    let mut digests = guard(Vec::<[u8; 32]>::with_capacity(capacity), alloc);
+    let mut digests = guard(Vec::<[u8; 32]>::with_capacity(capacity, alloc), alloc);
     let key = blaze_blake3::context_key("blaze ZIR expansion context 1");
     for edition in roots {
         let mut hash = Hasher::new_from_context_key(&key);
         hash.update(&[0, edition.byte()]);
-        digests.push(hash.finalize());
+        digests.push(hash.finalize(), alloc);
     }
     for row in view.hygiene {
         let crate::CtxNode { parent, mark } = row.node();
@@ -798,7 +798,7 @@ fn context_digests<'a>(view: ZirView<'_>, alloc: Alloc<'a>) -> Guarded<'a, Vec<[
             None => hash.update(&[0]),
             Some(module) => hash.update(&[1]).update(&module.0.0),
         };
-        digests.push(hash.finalize());
+        digests.push(hash.finalize(), alloc);
     }
     digests
 }
@@ -812,11 +812,11 @@ struct HashKeys<'a> {
 
 impl<'a> HashKeys<'a> {
     fn new(view: ZirView<'_>, alloc: Alloc<'a>) -> Self {
-        let mut owner_generic = guard(Vec::<u8>::with_capacity(view.item_kind.len()), alloc);
+        let mut owner_generic = guard(Vec::<u8>::with_capacity(view.item_kind.len(), alloc), alloc);
         for item in 0..view.item_kind.len() {
             let generic = matches!(kind(view, item), ItemKind::Impl | ItemKind::Trait)
                 && declares_generics(view, item);
-            owner_generic.push(u8::from(generic));
+            owner_generic.push(u8::from(generic), alloc);
         }
         let (signature, body) = if view.token_contexts.is_empty() {
             (FINGERPRINT_SIG_DOMAIN, FINGERPRINT_BODY_DOMAIN)
@@ -884,19 +884,19 @@ pub(crate) fn item_fingerprint(view: ZirView<'_>, item: usize) -> ItemFingerprin
 pub fn compute_file_fingerprints_with<P: FingerprintPolicy>(file: &mut ZirFile, alloc: Alloc<'_>) {
     let item_count = file.item_count();
     // Keep the previous columns intact until all fallible growth has finished.
-    file.item_sig_hash.reserve(item_count.saturating_sub(file.item_sig_hash.len()));
-    file.item_body_hash.reserve(item_count.saturating_sub(file.item_body_hash.len()));
-    let mut order = guard(Vec::<usize>::with_capacity(item_count), alloc);
+    file.item_sig_hash.reserve(item_count.saturating_sub(file.item_sig_hash.len()), alloc);
+    file.item_body_hash.reserve(item_count.saturating_sub(file.item_body_hash.len()), alloc);
+    let mut order = guard(Vec::<usize>::with_capacity(item_count, alloc), alloc);
     for item in 0..item_count {
-        order.push(item);
+        order.push(item, alloc);
     }
-    let keys = HashKeys::new(file.view());
+    let keys = HashKeys::new(file.view(), alloc);
     file.item_sig_hash.clear();
     file.item_body_hash.clear();
     for item in 0..item_count {
         let (sig, body) = hash_item::<P>(file.view(), item, &keys);
-        file.item_sig_hash.push(sig.0);
-        file.item_body_hash.push(body.0);
+        file.item_sig_hash.push(sig.0, alloc);
+        file.item_body_hash.push(body.0, alloc);
     }
     drop(keys);
     // Reopen the surface and topology once for the entire sort.
@@ -1041,14 +1041,15 @@ impl SpanMap {
             source_len: spans.source_len,
         }, alloc);
         let count = spans.item_file_starts.len();
-        map.item_file_starts.reserve_exact(count);
-        map.item_file_starts.extend_from_slice(spans.item_file_starts);
-        map.item_byte_ranges.reserve_exact(count);
+        map.item_file_starts.reserve_exact(count, alloc);
+        map.item_file_starts.extend_from_slice(spans.item_file_starts, alloc);
+        map.item_byte_ranges.reserve_exact(count, alloc);
         map.item_byte_ranges.extend_from_iter((0..count).map(|index| {
             u32::try_from(index).ok().and_then(|i| spans.item_byte_range(ItemIdx(i))).unwrap_or_default()
-        }));
-        map.line_starts.reserve_exact(spans.line_starts.len());
-        map.line_starts.extend_from_slice(spans.line_starts);
+        }),
+        alloc);
+        map.line_starts.reserve_exact(spans.line_starts.len(), alloc);
+        map.line_starts.extend_from_slice(spans.line_starts, alloc);
         map.into_inner()
     }
 
@@ -1221,18 +1222,18 @@ fn join_cutoff(old: &mut [CutoffRow], new: &mut [CutoffRow], mut emit: impl FnMu
 }
 
 pub fn verify_early_cutoff(old: ZirView<'_>, new: ZirView<'_>, alloc: Alloc<'_>) -> CutoffPlan {
-    verify_early_cutoff_with::<CanonicalPolicy>(old, new)
+    verify_early_cutoff_with::<CanonicalPolicy>(old, new, alloc)
 }
 
 pub fn verify_early_cutoff_with<P: FingerprintPolicy>(
     old: ZirView<'_>, new: ZirView<'_>,
     alloc: Alloc<'_>,
 ) -> CutoffPlan {
-    let mut before = cutoff_rows::<P>(old);
-    let mut after = cutoff_rows::<P>(new);
+    let mut before = cutoff_rows::<P>(old, alloc);
+    let mut after = cutoff_rows::<P>(new, alloc);
     let mut stats = EarlyCutoffStats::default();
     let capacity = before.len().max(after.len()).min(INITIAL_ROWS);
-    let mut decisions = guard(Vec::<ItemDecision>::with_capacity(capacity), alloc);
+    let mut decisions = guard(Vec::<ItemDecision>::with_capacity(capacity, alloc), alloc);
     join_cutoff(&mut before, &mut after, |mut decision| {
         // Plant the position-sensitive verdict only in the oracle. Even callers
         // selecting the planted policy cannot persist a file offset in a hash.
@@ -1247,7 +1248,7 @@ pub fn verify_early_cutoff_with<P: FingerprintPolicy>(
             }
         }
         stats.record(decision.verdict);
-        { decisions.push(decision) }
+        { decisions.push(decision, alloc) }
     });
     CutoffPlan { stats, decisions: decisions.into_inner() }
 }
@@ -1256,11 +1257,11 @@ fn cutoff_rows<'a, P: FingerprintPolicy>(view: ZirView<'_>, alloc: Alloc<'a>) ->
 {
     // Only planted policies rehash. The canonical join needs no exports-body query.
     let keys = if P::OMIT_EXPORTED_BODY_FROM_SIG {
-        Some(HashKeys::new(view))
+        Some(HashKeys::new(view, alloc))
     } else {
         None
     };
-    let mut rows = guard(Vec::<CutoffRow>::with_capacity(view.item_kind.len()), alloc);
+    let mut rows = guard(Vec::<CutoffRow>::with_capacity(view.item_kind.len(), alloc), alloc);
     for item in 0..view.item_kind.len() {
         let (sig, body) = match &keys {
             Some(keys) => {
@@ -1269,7 +1270,7 @@ fn cutoff_rows<'a, P: FingerprintPolicy>(view: ZirView<'_>, alloc: Alloc<'a>) ->
             }
             None => (view.item_sig_hash_typed(item).0, view.item_body_hash_typed(item).0),
         };
-        rows.push(CutoffRow { identity: item_identity_key(view, item), idx: ItemIdx(u32::try_from(item).unwrap_or(NONE)), sig, body });
+        rows.push(CutoffRow { identity: item_identity_key(view, item), idx: ItemIdx(u32::try_from(item).unwrap_or(NONE)), sig, body }, alloc);
     }
     rows
 }
@@ -1710,9 +1711,9 @@ mod tests {
             let a = "#[repr(C, align(16))] fn f() {}";
             let b = "#[repr ( C , align (16) )] fn f() {}";
             let c = "#[repr(C, align(16))]fn f() {}";
-            let first = guard(ZirFile::parse(a)?, alloc);
-            let second = guard(ZirFile::parse(b)?, alloc);
-            let adjacent = guard(ZirFile::parse(c)?, alloc);
+            let first = guard(ZirFile::parse(a, alloc)?, alloc);
+            let second = guard(ZirFile::parse(b, alloc)?, alloc);
+            let adjacent = guard(ZirFile::parse(c, alloc)?, alloc);
             assert_eq!(first.item_sig_hash[0], second.item_sig_hash[0]);
             let hash = |text: &str| normalized_token_hash(text, Edition::CURRENT, "test");
             assert_eq!(hash(a), hash(b));
@@ -1735,8 +1736,8 @@ mod tests {
                 expanded(first.view(), first.item_sig_tokens[0]),
                 expanded(adjacent.view(), adjacent.item_sig_tokens[0]),
             );
-            let tight = guard(ZirFile::parse("fn f() { stringify!(a+b); }")?, alloc);
-            let spaced = guard(ZirFile::parse("fn f() { stringify!(a + b); }")?, alloc);
+            let tight = guard(ZirFile::parse("fn f() { stringify!(a+b); }", alloc)?, alloc);
+            let spaced = guard(ZirFile::parse("fn f() { stringify!(a + b); }", alloc)?, alloc);
             assert_ne!(tight.item_body_hash[0], spaced.item_body_hash[0]);
             assert_ne!(
                 expanded(tight.view(), tight.item_tokens[0]),
@@ -1752,8 +1753,8 @@ mod tests {
         {
             let a = "fn f() -> &'static str { stringify!(a+b) }";
             let b = "fn f() -> &'static str { stringify!(a + b) }";
-            let first = guard(ZirFile::parse(a)?, alloc);
-            let second = guard(ZirFile::parse(b)?, alloc);
+            let first = guard(ZirFile::parse(a, alloc)?, alloc);
+            let second = guard(ZirFile::parse(b, alloc)?, alloc);
             assert_ne!(first.item_body_hash[0], second.item_body_hash[0]);
             assert_eq!(first.item_sig_hash[0], second.item_sig_hash[0]);
             let hash = |text: &str| normalized_token_hash(text, Edition::CURRENT, "test");
@@ -1915,8 +1916,8 @@ mod tests {
                 ("gen unsafe fn f() -> u8 { yield 1; }", "gen unsafe fn f() -> u8 { yield 2; }"),
                 ("async gen fn f() -> u8 { yield 1; }", "async gen fn f() -> u8 { yield 2; }"),
             ] {
-                let old = guard(ZirFile::parse(before)?, alloc);
-                let new = guard(ZirFile::parse(after)?, alloc);
+                let old = guard(ZirFile::parse(before, alloc)?, alloc);
+                let new = guard(ZirFile::parse(after, alloc)?, alloc);
                 let plan = guard(verify_early_cutoff(old.view(), new.view(), alloc), alloc);
                 assert_eq!(plan.decisions[0].verdict, ItemCutoff::SignatureChanged, "{before}");
                 assert!(plan.decisions[0].propagates_to_dependents, "{before}");
@@ -1929,10 +1930,10 @@ mod tests {
     fn cutoff_reuses_generic_owner_for_sibling_methods() -> Result<(), crate::ParseError> {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let file = guard(ZirFile::parse("impl<T> S<T> { fn a() {} fn b() {} }")?, alloc);
+            let file = guard(ZirFile::parse("impl<T> S<T> { fn a() {} fn b() {} }", alloc)?, alloc);
             let view = file.view();
-            let canonical = cutoff_rows::<CanonicalPolicy>(view);
-            let omitted = cutoff_rows::<OmitInlineBodyFromSigPolicy>(view);
+            let canonical = cutoff_rows::<CanonicalPolicy>(view, alloc);
+            let omitted = cutoff_rows::<OmitInlineBodyFromSigPolicy>(view, alloc);
             for method in [1usize, 2] {
                 assert_eq!(canonical[method].sig, view.item_sig_hash[method]);
                 assert_ne!(canonical[method].sig, omitted[method].sig);

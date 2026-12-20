@@ -105,7 +105,7 @@ impl Settings {
                     let list = value.as_list().ok_or_else(|| refuse(key, "is not a list of package names"))?;
                     for name in list {
                         let name = name.as_str().ok_or_else(|| refuse(key, "has an item that is not a package name"))?;
-                        settings.allow_unpinned_paths.try_push(name.to_owned())
+                        settings.allow_unpinned_paths.try_push(name.to_owned(), alloc)
                             .map_err(|e| refuse(key, &e.why.to_string()))?;
                     }
                     settings.allow_unpinned_paths.sort_unstable();
@@ -114,7 +114,7 @@ impl Settings {
                 "accept" => {
                     let list = value.as_list().ok_or_else(|| refuse(key, "is not a list of `{ id, reason, until }`"))?;
                     for (at, item) in list.iter().enumerate() {
-                        settings.accept.try_push(accept(at, item)?)
+                        settings.accept.try_push(accept(at, item)?, alloc)
                             .map_err(|e| refuse(key, &e.why.to_string()))?;
                     }
                     settings.accept.sort_by(|a, b| a.id.cmp(&b.id));

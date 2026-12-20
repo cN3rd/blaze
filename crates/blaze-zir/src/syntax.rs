@@ -150,9 +150,9 @@ pub(crate) fn metatype_tokens<'t>(
                 if scratch.is_empty() {
                     // Token records omit the parser padding from their public word slice.
                     { let alloc = scratch.alloc();
-                        scratch.reserve(words.len() + parser::Tokens::PAD);
-                        scratch.extend_from_slice(words);
-                        scratch.extend_from_slice(&[parser::Tokens::EOF_WORD; parser::Tokens::PAD]);
+                        scratch.reserve(words.len() + parser::Tokens::PAD, alloc);
+                        scratch.extend_from_slice(words, alloc);
+                        scratch.extend_from_slice(&[parser::Tokens::EOF_WORD; parser::Tokens::PAD], alloc);
                     }
                 }
                 let (_, contextual, edition, _, _) = tokens.token(i);
@@ -390,7 +390,7 @@ mod tests {
             "comptime fn generic<T = u8>(x: T) -> type where T: Copy { type }",
         ] {
             {
-                let eager = guard(ZirFile::parse(source).map_err(|_| "parse comptime function")?, alloc);
+                let eager = guard(ZirFile::parse(source, alloc).map_err(|_| "parse comptime function")?, alloc);
                 assert_eq!(eager.item_count(), 1, "{source}");
                 let outline = guard(lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::NONE, alloc)
                     .map_err(|_| "outline comptime function")?, alloc);
@@ -434,7 +434,7 @@ mod tests {
             "fn f(_: [u8; { let _ = |comptime x: u32| x; 1 }]) { let _ = type::make(); }",
         ] {
             {
-                let eager = guard(ZirFile::parse(source), alloc);
+                let eager = guard(ZirFile::parse(source, alloc), alloc);
                 assert!(matches!(&*eager, Err(ParseError::Syntax { .. })), "{source}");
                 let outline = guard(lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::NONE, alloc)
                     .map_err(|_| "outline function with closure in array length")?, alloc);
@@ -454,7 +454,7 @@ mod tests {
             "comptime fn broken() -> type Next = u8;",
         ] {
             {
-                let eager = guard(ZirFile::parse(source), alloc);
+                let eager = guard(ZirFile::parse(source, alloc), alloc);
                 assert!(matches!(&*eager, Err(ParseError::Syntax { .. })), "{source}");
                 let outline = guard(lower_file(source.as_bytes(), parser::Edition::CURRENT, Extensions::NONE, alloc)
                     .map_err(|_| "recover after missing return type")?, alloc);

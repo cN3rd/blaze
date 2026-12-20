@@ -243,7 +243,8 @@ pub fn extract_trait_laws<'a>(
             params_text,
             expr_text: expr_raw.trim(),
             token_range: toks,
-        });
+        },
+        alloc);
     }
     out.into_inner()
 }
@@ -327,7 +328,8 @@ pub fn extract_impl_proofs<'a>(
             law_name,
             kind,
             token_range: toks,
-        });
+        },
+        alloc);
     }
     out.into_inner()
 }

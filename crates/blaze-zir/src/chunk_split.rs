@@ -190,7 +190,7 @@ fn to_u32_offset(at: usize) -> Result<u32, ChunkSplitError> {
 
 fn fast_whole_file<'a>(end: u32, alloc: Alloc<'a>) -> Result<ChunkPlan<'a>, ChunkSplitError>
 {
-    let Ok(ranges) = Vec::try_from_slice(&[Range::new(0, end)]) else {
+    let Ok(ranges) = Vec::try_from_slice(&[Range::new(0, end)], alloc) else {
         return Err(ChunkSplitError::AllocFailed);
     };
     let chunks = guard(ranges, alloc);
@@ -211,7 +211,7 @@ fn scan_mega_file<'a>(
     // A tiny target on one large item must not reserve one range per byte.
     let est_chunks = (bytes.len() / target_chunk_bytes + usize::from(bytes.len() % target_chunk_bytes != 0))
         .clamp(1, 4096);
-    let Ok(ranges) = Vec::<Range>::try_with_capacity(est_chunks) else {
+    let Ok(ranges) = Vec::<Range>::try_with_capacity(est_chunks, alloc) else {
         return Err(ChunkSplitError::AllocFailed);
     };
     let mut chunks = guard(ranges, alloc);
@@ -222,7 +222,7 @@ fn scan_mega_file<'a>(
     let outcome = scan(text, 0, options, |cut| {
         let size = cut.saturating_sub(chunk_start);
         if cut <= end && usize::try_from(size).is_ok_and(|n| n >= target_chunk_bytes) {
-            let pushed = { chunks.try_push(Range::new(chunk_start, cut)) };
+            let pushed = { chunks.try_push(Range::new(chunk_start, cut), alloc) };
             if pushed.is_err() {
                 return false;
             }
@@ -230,7 +230,7 @@ fn scan_mega_file<'a>(
         }
         true
     });
-    if outcome == End::Stopped || chunks.try_push(Range::new(chunk_start, end)).is_err() {
+    if outcome == End::Stopped || chunks.try_push(Range::new(chunk_start, end), alloc).is_err() {
         return Err(ChunkSplitError::AllocFailed);
     }
 
@@ -303,9 +303,9 @@ mod tests {
 
         // Just under 64 KiB threshold -> O(1) fast path, 0 scan, even on raw bytes.
         let small = {
-            let mut small = guard(String::with_capacity(MEGA_FILE_THRESHOLD_BYTES - 1), alloc);
+            let mut small = guard(String::with_capacity(MEGA_FILE_THRESHOLD_BYTES - 1, alloc), alloc);
             while small.len() + 24 < MEGA_FILE_THRESHOLD_BYTES {
-                small.push_str("pub fn f() -> u32 { 1 }\n");
+                small.push_str("pub fn f() -> u32 { 1 }\n", alloc);
             }
             small
         };
@@ -329,9 +329,9 @@ mod tests {
         min_bytes: usize,
         alloc: Alloc<'a>,
     ) -> Result<Guarded<'a, String>, core::fmt::Error> {
-        let mut src = guard(String::with_capacity(min_bytes + 4096), alloc);
-        src.push_str("//! Module inner doc comment stays in chunk 0.\n");
-        src.push_str("#![doc = \"synthetic 192 KiB mega-file\"]\n\n");
+        let mut src = guard(String::with_capacity(min_bytes + 4096, alloc), alloc);
+        src.push_str("//! Module inner doc comment stays in chunk 0.\n", alloc);
+        src.push_str("#![doc = \"synthetic 192 KiB mega-file\"]\n\n", alloc);
 
         let mut idx: u32 = 0;
         while src.len() < min_bytes {
@@ -412,7 +412,7 @@ mod tests {
 
         // Independent per-chunk outlining + assembly (exact Partition Invariance check).
         let mut chunk_outlines = {
-            guard(Vec::<(u32, Outline<'_>)>::with_capacity(plan.len()), alloc)
+            guard(Vec::<(u32, Outline<'_>)>::with_capacity(plan.len(), alloc), alloc)
         };
         for &range in plan.chunks() {
             let chunk_text = &mega[range.to_usize()];
@@ -423,11 +423,11 @@ mod tests {
                 range.start,
                 range.end
             );
-            { chunk_outlines.push((range.start, part_outline)); }
+            { chunk_outlines.push((range.start, part_outline), alloc); }
         }
 
         let merged = {
-            Assembled::new(chunk_outlines.iter().map(|(base, out)| (*base, out))).to_outline(alloc)
+            Assembled::new(chunk_outlines.iter().map(|(base, out)| (*base, out)), alloc).to_outline(alloc)
         };
 
         // Exact item sequence, item-relative spans, attributes, surface digest, and record bytes!
@@ -463,12 +463,12 @@ mod tests {
     fn mega_file_single_giant_item_never_splits_mid_item() -> Result<(), std::string::String> {
         let alloc = heap().alloc();
         let src = {
-            let mut src = guard(String::with_capacity(96 * 1024), alloc);
-            src.push_str("pub fn giant_single_fn() -> u64 {\n    let mut acc: u64 = 0;\n");
+            let mut src = guard(String::with_capacity(96 * 1024, alloc), alloc);
+            src.push_str("pub fn giant_single_fn() -> u64 {\n    let mut acc: u64 = 0;\n", alloc);
             while src.len() < 80 * 1024 {
-                src.push_str("    acc = acc.wrapping_add(1); /* { } */ let _ = \"fn fake() {}\";\n");
+                src.push_str("    acc = acc.wrapping_add(1); /* { } */ let _ = \"fn fake() {}\";\n", alloc);
             }
-            src.push_str("    acc\n}\n");
+            src.push_str("    acc\n}\n", alloc);
             src
         };
         let plan = { split_source_chunks(&src, alloc) };
@@ -495,10 +495,10 @@ mod tests {
         }
 
         let bad_bytes = {
-            let mut bad_bytes = guard(Vec::<u8>::with_capacity(MEGA_FILE_THRESHOLD_BYTES + 16), alloc);
-            bad_bytes.resize(MEGA_FILE_THRESHOLD_BYTES, b' ');
-            bad_bytes.push(0xFF);
-            bad_bytes.push(0xFE);
+            let mut bad_bytes = guard(Vec::<u8>::with_capacity(MEGA_FILE_THRESHOLD_BYTES + 16, alloc), alloc);
+            bad_bytes.resize(MEGA_FILE_THRESHOLD_BYTES, b' ', alloc);
+            bad_bytes.push(0xFF, alloc);
+            bad_bytes.push(0xFE, alloc);
             bad_bytes
         };
         let utf8_res = { split_bytes_chunks(&bad_bytes, alloc) };

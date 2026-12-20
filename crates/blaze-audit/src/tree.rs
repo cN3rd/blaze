@@ -146,7 +146,7 @@ fn resolves_outside(path: &str, target: &str, links: &[(&str, &str)], alloc: All
             return true;
         }
         if parents.peek().is_some() {
-            offsets.push(resolved.len());
+            offsets.push(resolved.len(), alloc);
             if !resolved.is_empty() {
                 resolved.push('/');
             }
@@ -156,7 +156,7 @@ fn resolves_outside(path: &str, target: &str, links: &[(&str, &str)], alloc: All
 
     let mut hops = 1;
     let mut pending = crate::scratch(alloc);
-    pending.push((path, target.split('/')));
+    pending.push((path, target.split('/')), alloc);
     while let Some((_, parts)) = pending.last_mut() {
         match parts.next() {
             None => {
@@ -192,9 +192,9 @@ fn resolves_outside(path: &str, target: &str, links: &[(&str, &str)], alloc: All
                         if pending.iter().any(|(active, _)| *active == key) {
                             return true;
                         }
-                        pending.push((key, next.split('/')));
+                        pending.push((key, next.split('/')), alloc);
                     }
-                    Err(_) => offsets.push(offset),
+                    Err(_) => offsets.push(offset, alloc),
                 }
             }
         }
@@ -234,9 +234,9 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
         let len = u64::try_from(file.bytes.len()).unwrap_or(u64::MAX);
         bytes = bytes.saturating_add(len);
         {
-            included.push((file, len));
+            included.push((file, len), alloc);
             if file.kind == Kind::Link {
-                targets.push((file.path, file.bytes));
+                targets.push((file.path, file.bytes), alloc);
             }
         }
     }
@@ -249,7 +249,7 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
     }
     targets.sort_unstable_by(|a, b| link_order(a.0, b.0).then_with(|| a.cmp(b)));
     let mut links = crate::scratch(alloc);
-    { links.reserve_exact(targets.len()); }
+    { links.reserve_exact(targets.len(), alloc); }
     for &(path, raw) in targets.iter() {
         let target = core::str::from_utf8(raw).map_err(|why| TreeRefused::Escapes {
             path: path.to_owned(),
@@ -258,7 +258,7 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
         if bad_target(target) {
             return Err(TreeRefused::Escapes { path: path.to_owned(), target: target.to_owned() });
         }
-        { links.push((path, target)); }
+        { links.push((path, target), alloc); }
     }
     drop(targets);
     let mut entries = crate::scratch(alloc);
@@ -268,7 +268,8 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
             kind: file.kind,
             blake3: Blake3::of(file.bytes),
             len,
-        }));
+        }),
+        alloc);
     }
     drop(included);
     let listed = listing(&mut entries).map_err(|it| TreeRefused::Listing(it.to_string()))?;

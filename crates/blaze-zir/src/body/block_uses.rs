@@ -120,12 +120,13 @@ pub fn in_scope<'a, 'b>(
                     scope: s,
                     shown: v.site(item.range)?,
                     range: item.range,
-                });
+                },
+                alloc);
             } else if let Some(n) = item.name {
                 if own_item && v.name(n)? == name {
                     declares |= resolve_local::value(v, item, n)?.is_some();
                 }
-                found.locals.value_mut().push(v.name_text(n)?);
+                found.locals.value_mut().push(v.name_text(n)?, alloc);
             }
         }
         if own_item && declares {
@@ -185,7 +186,7 @@ impl<'a, 'b> Lookup<'a, 'b> {
         alloc: Alloc<'a>,
     ) -> Result<(Option<ValueName>, Asked), TextAt> {
         let hash = v.name(name)?;
-        let (owner, uses) = self.items.lookup(v, scope, hash)?;
+        let (owner, uses) = self.items.lookup(v, scope, hash, alloc)?;
         let local = owner.map(|(_, answer)| answer);
         if !uses {
             return Ok((local, Asked::NoUses));
@@ -193,7 +194,7 @@ impl<'a, 'b> Lookup<'a, 'b> {
         let key = (scope.0, owner.map(|(s, _)| s.0));
         if !self.lists.contains_key(&key) {
             let found = in_scope(v, scope, hash, owner.is_some(), alloc)?;
-            self.lists.insert(key, found);
+            self.lists.insert(key, found, alloc);
         }
         let found = self.lists.get(&key).ok_or(TextAt::Row(BadRow { column: "scopes", tag: u16::MAX }))?;
         Ok((local, ask_found(v, name, found, names)?))
@@ -238,7 +239,7 @@ pub fn reads_hold(
             continue;
         }
         let was = if row.flags & UNBOUND != 0 { Asked::Unbound } else { Asked::Bound(answer) };
-        let (local, asked) = blocks.resolve(view, ScopeId(row.b), name, names)?;
+        let (local, asked) = blocks.resolve(view, ScopeId(row.b), name, names, alloc)?;
         if local.is_some() != (row.flags & OWN_ITEM != 0) || asked != was {
             return Ok(false);
         }
@@ -283,7 +284,7 @@ mod tests {
         for row in view.value_reads {
             assert_eq!(row.flags, BY_USES | OWN_ITEM | UNBOUND);
             let (local, asked) = {
-                blocks.resolve(&view, ScopeId(row.b), NameIdx(row.a), &mut NoModule)
+                blocks.resolve(&view, ScopeId(row.b), NameIdx(row.a), &mut NoModule, alloc)
             }.map_err(|_| "resolve block import")?;
             assert_eq!(local, Some(ValueName::Const));
             assert_eq!(asked, Asked::Unbound);

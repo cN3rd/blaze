@@ -245,7 +245,7 @@ impl<'a, 'd, 't, 'id> Fields<'a, 'd, 't, 'id> {
             let text = item.as_str().ok_or_else(|| {
                 self.bad(format!("has `{}.{key}` with an item that is not a string{}", self.part, place(&item)))
             })?;
-            out.try_push(text.to_owned()).map_err(|e| AdvisoryRefused::Allocation(e.why))?;
+            out.try_push(text.to_owned(), alloc).map_err(|e| AdvisoryRefused::Allocation(e.why))?;
         }
         Ok(())
     }
@@ -265,7 +265,7 @@ fn reqs(file: &str, part: &str, ranges: &[String], mut out: Option<&mut Vec<Vers
             });
         }
         if let Some(ref mut parsed) = out {
-            parsed.try_push(req).map_err(|e| AdvisoryRefused::Allocation(e.why))?;
+            parsed.try_push(req, alloc).map_err(|e| AdvisoryRefused::Allocation(e.why))?;
         }
     }
     Ok(())
@@ -391,8 +391,8 @@ impl Advisory {
             if let Some(affected) = table_of(doc, "affected", file)? {
                 let affected = Fields { file, table: affected, part: "affected" };
                 affected.only(&["functions", "arch", "os"])?;
-                affected.list("arch", &mut item.arch)?;
-                affected.list("os", &mut item.os)?;
+                affected.list("arch", &mut item.arch, alloc)?;
+                affected.list("os", &mut item.os, alloc)?;
                 if let Some(found) = table_of(affected.table, "functions", file)? {
                     let found = Fields { file, table: found, part: "affected.functions" };
                     for function in found.table.children() {
@@ -400,8 +400,8 @@ impl Advisory {
                         let mut ranges = crate::scratch(grant);
                         found.read_list(function, &mut ranges, alloc)?;
                         reqs(file, &format!("affected.functions.{path}"), &ranges, None, alloc)?;
-                        item.functions.try_reserve(1).map_err(AdvisoryRefused::Allocation)?;
-                        item.functions.push((path.to_owned(), LinearGuard::dismiss(ranges)));
+                        item.functions.try_reserve(1, alloc).map_err(AdvisoryRefused::Allocation)?;
+                        item.functions.push((path.to_owned(), LinearGuard::dismiss(ranges)), alloc);
                     }
                     // Sorted by path, whatever order the file names them in.
                     item.functions.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -410,8 +410,8 @@ impl Advisory {
             if let Some(versions) = table_of(doc, "versions", file)? {
                 let versions = Fields { file, table: versions, part: "versions" };
                 versions.only(&["patched", "unaffected"])?;
-                versions.list("patched", &mut item.patched)?;
-                versions.list("unaffected", &mut item.unaffected)?;
+                versions.list("patched", &mut item.patched, alloc)?;
+                versions.list("unaffected", &mut item.unaffected, alloc)?;
             } else if item.informational.is_none() {
                 return Err(bad("has no `[versions]`, which an advisory that is not informational needs".to_owned()));
             }
@@ -431,11 +431,11 @@ impl Advisory {
             item.title = title;
             item.description = description;
             item.url = head.text("url")?;
-            head.list("references", &mut item.references)?;
-            head.list("categories", &mut item.categories)?;
-            head.list("keywords", &mut item.keywords)?;
-            head.list("aliases", &mut item.aliases)?;
-            head.list("related", &mut item.related)?;
+            head.list("references", &mut item.references, alloc)?;
+            head.list("categories", &mut item.categories, alloc)?;
+            head.list("keywords", &mut item.keywords, alloc)?;
+            head.list("aliases", &mut item.aliases, alloc)?;
+            head.list("related", &mut item.related, alloc)?;
             item.cvss = head.text("cvss")?;
             item.license = head.text("license")?;
             item.source = head.text("source")?;
@@ -557,8 +557,8 @@ impl Database {
             return Err(AdvisoryRefused::TooMany { files: count });
         }
         let mut ours = crate::scratch(alloc);
-        ours.try_reserve_exact(count).map_err(AdvisoryRefused::Allocation)?;
-        ours.try_extend_from_iter(matching).map_err(AdvisoryRefused::Allocation)?;
+        ours.try_reserve_exact(count, alloc).map_err(AdvisoryRefused::Allocation)?;
+        ours.try_extend_from_iter(matching, alloc).map_err(AdvisoryRefused::Allocation)?;
         let bytes = ours
             .iter()
             .try_fold(0usize, |acc, (_, it)| acc.checked_add(it.len()))
@@ -582,29 +582,29 @@ impl Database {
                 why: "appears more than once in the database".to_owned(),
             });
         }
-        let rows = Vec::try_with_capacity(ours.len()).map_err(AdvisoryRefused::Allocation)?;
+        let rows = Vec::try_with_capacity(ours.len(), alloc).map_err(AdvisoryRefused::Allocation)?;
         let mut advisories = LinearGuard::new(rows, |v: Vec<Advisory>| {
             v.drop_with_alloc_elems(alloc);
         });
         let mut withdrawn_entries = crate::scratch(alloc);
         let mut newest = None;
         for &(path, bytes) in ours.iter().copied() {
-            let mut advisory = LinearGuard::new(Advisory::parse(path, bytes)?, |it: Advisory| it.drop_with(alloc));
+            let mut advisory = LinearGuard::new(Advisory::parse(path, bytes, alloc)?, |it: Advisory| it.drop_with(alloc));
             newest = newest.max(Some(advisory.date));
             if advisory.withdrawn.is_some() {
                 let id = core::mem::take(&mut advisory.id);
                 let package = core::mem::take(&mut advisory.package);
-                withdrawn_entries.try_push((id, package)).map_err(|e| AdvisoryRefused::Allocation(e.why))?;
+                withdrawn_entries.try_push((id, package), alloc).map_err(|e| AdvisoryRefused::Allocation(e.why))?;
             } else {
-                advisories.push(LinearGuard::dismiss(advisory));
+                advisories.push(LinearGuard::dismiss(advisory), alloc);
             }
         }
         drop(ours);
         advisories.sort_by(|a, b| package_order(&a.package, &b.package).then_with(|| a.id.cmp(&b.id)));
         let mut ids = crate::scratch(alloc);
-        ids.try_reserve_exact(count).map_err(AdvisoryRefused::Allocation)?;
-        ids.extend_from_iter(advisories.iter().map(|it| (it.id.as_str(), it.package.as_str())));
-        ids.extend_from_iter(withdrawn_entries.iter().map(|(id, package)| (id.as_str(), package.as_str())));
+        ids.try_reserve_exact(count, alloc).map_err(AdvisoryRefused::Allocation)?;
+        ids.extend_from_iter(advisories.iter().map(|it| (it.id.as_str(), it.package.as_str())), alloc);
+        ids.extend_from_iter(withdrawn_entries.iter().map(|(id, package)| (id.as_str(), package.as_str())), alloc);
         ids.sort_unstable();
         if let Some((a, b)) = ids.iter().zip(ids.iter().skip(1)).find(|(a, b)| a.0 == b.0) {
             return Err(AdvisoryRefused::Bad {
@@ -614,9 +614,9 @@ impl Database {
         }
         drop(ids);
         let mut withdrawn = crate::scratch(alloc);
-        withdrawn.try_reserve_exact(withdrawn_entries.len()).map_err(AdvisoryRefused::Allocation)?;
+        withdrawn.try_reserve_exact(withdrawn_entries.len(), alloc).map_err(AdvisoryRefused::Allocation)?;
         while let Some((id, _)) = withdrawn_entries.pop() {
-            withdrawn.push(id);
+            withdrawn.push(id, alloc);
         }
         withdrawn.sort_unstable();
         Ok(Database {
@@ -643,7 +643,8 @@ fn advisory_index_uses_sparse_package_identity() {
     let db = { Database::parse(&[
         ("crates/foo-bar/RUSTSEC-2024-0002.md", second),
         ("crates/Foo-Bar/RUSTSEC-2024-0001.md", first),
-    ]).unwrap() };
+    ],
+    alloc).unwrap() };
     let db = LinearGuard::new(db, |db: Database| db.drop_with(alloc));
     assert_eq!(db.of("FOO-BAR").len(), 2);
     assert_eq!(db.of("foo-bar")[0].package, "Foo-Bar");

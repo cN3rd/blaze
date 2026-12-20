@@ -515,7 +515,7 @@ fn placeholder(
 fn push_text(pieces: &mut Vec<(Node, Range)>, from: u32, to: u32, cooked: bool, alloc: Alloc<'_>) {
     if to > from {
         let r = Range::new(from, to);
-        pieces.push((AsmPiece::Text { text: BodyRange::building(r), cooked }.encode(), r));
+        pieces.push((AsmPiece::Text { text: BodyRange::building(r), cooked }.encode(), r), alloc);
     }
 }
 
@@ -543,7 +543,7 @@ fn template_pieces(
     };
     let limit = offset(s.len())?;
     if raw {
-        push_text(pieces, at, limit, cooked);
+        push_text(pieces, at, limit, cooked, alloc);
         return Ok(());
     }
     // Parse the literal's value, but emit ranges into the original spelling. Text
@@ -576,12 +576,12 @@ fn template_pieces(
         let after = i + 1;
         match byte {
             b'{' | b'}' if bytes.peek().is_some_and(|&(_, b)| b == byte) => {
-                push_text(pieces, abs(from)?, end(after)?, cooked);
+                push_text(pieces, abs(from)?, end(after)?, cooked, alloc);
                 let (second, _) = bytes.next().ok_or(malformed)?;
                 from = second + 1;
             }
             b'{' => {
-                push_text(pieces, abs(from)?, end(i)?, cooked);
+                push_text(pieces, abs(from)?, end(i)?, cooked, alloc);
                 let Some((j, b'}')) = bytes.find(|&(_, b)| matches!(b, b'}' | b'{')) else {
                     return Err(Refusal::Rule(AsmRule::UnclosedPlaceholder, Range::new(abs(i)?, end(s.len())?)));
                 };
@@ -591,14 +591,14 @@ fn template_pieces(
                 let slot = crate::wide(index);
                 *used.get_mut(slot).ok_or(malformed)? = true;
                 let piece = AsmPiece::Operand { index, modifier, at: BodyRange::building(place) };
-                pieces.push((piece.encode(), place));
+                pieces.push((piece.encode(), place), alloc);
                 from = j + 1;
             }
             b'}' => return Err(Refusal::Rule(AsmRule::UnmatchedClose, Range::new(abs(i)?, end(after)?))),
             _ => {}
         }
     }
-    push_text(pieces, abs(from)?, end(s.len())?, cooked);
+    push_text(pieces, abs(from)?, end(s.len())?, cooked, alloc);
     Ok(())
 }
 
@@ -651,7 +651,7 @@ impl Machine<'_, '_, '_, '_> {
                 let mut rule = None;
                 for v in values {
                     if v.v == V::Tok(STRING) {
-                        strings.push(v.range);
+                        strings.push(v.range, alloc);
                     } else if v.v == V::Row(ROW_ATTR) {
                         rule = rule.or(Some(AsmRule::AttributeNotCfg));
                     } else if !matches!(v.v, V::Tok(CLOBBER_ABI_KW | L_PAREN | R_PAREN | COMMA)) {
@@ -785,7 +785,7 @@ impl Machine<'_, '_, '_, '_> {
             self.diag(DiagKind::Asm(rule), r);
             node.e = BROKEN;
         }
-        { let alloc = self.scratch_allocator(); self.vals.0.push(Val { v: V::Row(node.tag), id: NONE, node, range: r }) };
+        { let alloc = self.scratch_allocator(); self.vals.0.push(Val { v: V::Row(node.tag), id: NONE, node, range: r }, alloc) };
     }
 
     /// The name of a string token's contents (an explicit register, an ABI).
@@ -819,12 +819,12 @@ impl Machine<'_, '_, '_, '_> {
             match v.v {
                 V::Tok(k @ (ASM_KW | GLOBAL_ASM_KW | NAKED_ASM_KW)) => keyword = Some(k),
                 V::Tok(BUILTIN_KW | POUND | L_PAREN | R_PAREN | COMMA) => {}
-                V::Expr => templates.push((ExprId(v.id), v.range)),
+                V::Expr => templates.push((ExprId(v.id), v.range), alloc),
                 V::Row(ROW_ASM_OPERAND | ROW_ASM_OPTIONS | ROW_ASM_CLOBBER) if v.node.e == BROKEN => broken = true,
-                V::Row(ROW_ASM_OPERAND) => operands.push((v.node, v.range)),
+                V::Row(ROW_ASM_OPERAND) => operands.push((v.node, v.range), alloc),
                 V::Row(ROW_ASM_OPTIONS) if options & v.node.flags == 0 => options |= v.node.flags,
                 V::Row(ROW_ASM_OPTIONS) => malformed = true,
-                V::Row(ROW_ASM_CLOBBER) => clobbers.push(v.node.a),
+                V::Row(ROW_ASM_CLOBBER) => clobbers.push(v.node.a, alloc),
                 V::Tok(_) | V::Name | V::NameRef(_) | V::Path | V::Row(_) | V::Pat | V::Type
                 | V::Stmt | V::Lifetime | V::Lit | V::Seg | V::List(_) | V::Skipped(_)
                 | V::CfgFalse | V::Pred(_) | V::CfgStr | V::CfgBad | V::Ret | V::Abi | V::Vis
@@ -851,7 +851,7 @@ impl Machine<'_, '_, '_, '_> {
             } else {
                 TemplateKind::Other
             };
-            kinds.push(kind);
+            kinds.push(kind, alloc);
             *slot = Expr::Missing.encode();
         }
         let naked = match keyword {
@@ -935,7 +935,7 @@ impl Machine<'_, '_, '_, '_> {
                     let name = crate::wide(n.0);
                     let hash = *self.out.buffers.0.names.get(name).ok_or(malformed)?;
                     let Ok(index) = u32::try_from(i) else { return Err(malformed) };
-                    if named.insert(hash, index).is_some() {
+                    if named.insert(hash, index, alloc).is_some() {
                         return Err(Refusal::Rule(AsmRule::DuplicateName, range));
                     }
                     past_positional = true;
@@ -949,7 +949,7 @@ impl Machine<'_, '_, '_, '_> {
                 }
             }
             // An explicit register is used by its name in the text, never by a placeholder.
-            used.push(explicit);
+            used.push(explicit, alloc);
             if op.kind.is_output() {
                 outputs = true;
                 if !clobbers.is_empty() && !explicit {
@@ -1012,7 +1012,7 @@ impl Machine<'_, '_, '_, '_> {
             let at = tr.start.checked_add(offset).ok_or(malformed)?;
             let contents = tok.get(cs..ce).ok_or(malformed)?;
             if k > 0 {
-                pieces.push((AsmPiece::Line.encode(), Range::new(at, at)));
+                pieces.push((AsmPiece::Line.encode(), Range::new(at, at)), alloc);
             }
             let cooked = !is_raw;
             let raw = has(AsmForm::RAW);

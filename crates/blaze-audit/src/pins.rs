@@ -112,7 +112,7 @@ impl SourcePins {
                     *existing = pin;
                 }
             }
-            Err(at) => self.git.try_insert_shift(at, pin).map_err(|failure| failure.why)?,
+            Err(at) => self.git.try_insert_shift(at, pin, alloc).map_err(|failure| failure.why)?,
         }
         Ok(())
     }
@@ -223,9 +223,9 @@ impl SourcePins {
         let mut said = crate::scratch(alloc);
         for pin in self.git.iter() {
             match old.git(&pin.url, &pin.commit) {
-                None => said.try_push(format!("+ git {}#{:.12} {}", pin.url, pin.commit, pin.tree)).map_err(|e| e.why)?,
+                None => said.try_push(format!("+ git {}#{:.12} {}", pin.url, pin.commit, pin.tree), alloc).map_err(|e| e.why)?,
                 Some(was) if was.tree != pin.tree => {
-                    said.try_push(format!("~ git {}#{:.12} {} → {}", pin.url, pin.commit, was.tree, pin.tree))
+                    said.try_push(format!("~ git {}#{:.12} {} → {}", pin.url, pin.commit, was.tree, pin.tree), alloc)
                         .map_err(|e| e.why)?;
                 }
                 Some(_) => {}
@@ -233,7 +233,7 @@ impl SourcePins {
         }
         for pin in old.git.iter() {
             if self.git(&pin.url, &pin.commit).is_none() {
-                said.try_push(format!("- git {}#{:.12}", pin.url, pin.commit)).map_err(|e| e.why)?;
+                said.try_push(format!("- git {}#{:.12}", pin.url, pin.commit), alloc).map_err(|e| e.why)?;
             }
         }
         let change = match (&old.advisories, &self.advisories) {
@@ -243,7 +243,7 @@ impl SourcePins {
             (None, None) | (Some(_), Some(_)) => None,
         };
         if let Some(line) = change {
-            said.try_push(line).map_err(|e| e.why)?;
+            said.try_push(line, alloc).map_err(|e| e.why)?;
         }
         Ok(LinearGuard::dismiss(said))
     }

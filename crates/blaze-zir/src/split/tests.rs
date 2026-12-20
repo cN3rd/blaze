@@ -87,10 +87,10 @@ fn appending_to_a_token_can_invalidate_the_preceding_cut() {
             ("fn a() {} re", r##"fn a() {} re#"}"#"##),
             ("fn a() {} els", "fn a() {} else"),
         ] {
-            let prev = parts(old);
+            let prev = parts(old, alloc);
             assert_eq!(prev.len(), 2, "{old}");
             let edited = resplit_with(old, &prev, new, SkipOptions::CURRENT, alloc);
-            let want = parts(new);
+            let want = parts(new, alloc);
             assert_eq!(want.len(), 1, "{new}");
             assert_eq!(&edited.parts[..], &want[..], "{new}");
         }
@@ -119,7 +119,7 @@ fn incremental_and_speculative_rescans_keep_legacy_rules() -> Result<(), &'stati
     { let alloc = heap().alloc();
         let want = split_top_level_with(text, options, alloc);
         assert_eq!(want.len(), 3);
-        let prev = parts("fn a() {} fn b() {}");
+        let prev = parts("fn a() {} fn b() {}", alloc);
         let edited = resplit_with("fn a() {} fn b() {}", &prev, text, options, alloc);
         assert!(edited.parts.iter().map(|part| part.range).eq(want.iter().copied()));
 
@@ -274,7 +274,7 @@ fn file<'a>(tape: &Tape, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, Broke>
     for snippet in
         tape.vec(0..=12, "snippets", |tape| tape.pick(&SNIPPETS, "snippet").copied())
     {
-        text.push_str(snippet.ok_or_else(|| Broke::oracle("missing snippet"))?);
+        text.push_str(snippet.ok_or_else(|| Broke::oracle("missing snippet"))?, alloc);
     }
     Ok(text)
 }
@@ -297,11 +297,11 @@ fn place(tape: &Tape, text: &str, alloc: Alloc<'_>) -> usize {
     let mut choices = vector::<usize>(alloc);
     if kind == 0 {
         super::serial_ranges(text, SkipOptions::CURRENT, |range| {
-            choices.push(range.to_usize().start);
+            choices.push(range.to_usize().start, alloc);
         });
     } else {
         let needle = ["\"", "/*", "//"][kind - 1];
-        choices.extend_from_iter(text.match_indices(needle).map(|(at, _)| at + needle.len()));
+        choices.extend_from_iter(text.match_indices(needle).map(|(at, _)| at + needle.len()), alloc);
     }
     let at = match tape.pick(&choices, "at") {
         Some(&at) => at,
@@ -311,17 +311,17 @@ fn place(tape: &Tape, text: &str, alloc: Alloc<'_>) -> usize {
 }
 
 fn edit<'a>(tape: &Tape, text: &str, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, Broke> {
-    let at = place(tape, text);
+    let at = place(tape, text, alloc);
     let fragment = *tape.pick(&FRAGMENTS, "fragment").ok_or_else(|| Broke::oracle("missing fragment"))?;
     let cut_to = boundary(text, at + tape.index(8, "length"));
     let mut out = string(alloc);
     let kind = tape.below(3, "edit");
-    out.push_str(&text[..at]);
+    out.push_str(&text[..at], alloc);
     if kind != 1 {
-        out.push_str(fragment);
+        out.push_str(fragment, alloc);
     }
     let suffix = if kind == 0 { at } else { cut_to };
-    out.push_str(&text[suffix..]);
+    out.push_str(&text[suffix..], alloc);
     Ok(out)
 }
 
@@ -331,7 +331,8 @@ fn parts<'a>(text: &str, alloc: Alloc<'a>) -> Guarded<'a, Vec<Part>> {
         parts.push(Part {
             range,
             digest: part_digest(&text.as_bytes()[range.to_usize()]),
-        });
+        },
+        alloc);
     });
     parts
 }
@@ -341,14 +342,14 @@ fn resplit_equals_split(tape: &Tape, plant: Plant) -> Result<(), Broke> {
 }
 
 fn check_resplit(tape: &Tape, plant: Plant, alloc: Alloc<'_>) -> Result<(), Broke> {
-    let before = file(tape)?;
-    let mut after = edit(tape, &before)?;
+    let before = file(tape, alloc)?;
+    let mut after = edit(tape, &before, alloc)?;
     if tape.coin("two edits") {
-        after = edit(tape, &after)?;
+        after = edit(tape, &after, alloc)?;
     }
-    let prev = parts(&before);
+    let prev = parts(&before, alloc);
     let made = resplit_in(&before, &prev, &after, SkipOptions::CURRENT, plant, alloc);
-    let want = parts(&after);
+    let want = parts(&after, alloc);
     if made.parts[..] != want[..] {
         let mut why = string(alloc);
         write!(
@@ -387,11 +388,11 @@ fn the_oracle_catches_a_suffix_kept_unsynced() {
 fn joined_equals_split(text: &str, starts: &[u32], alloc: Alloc<'_>) -> Result<(), Broke> {
     let len = u32::try_from(text.len()).map_err(|_| Broke::oracle("source exceeds u32"))?;
     let mut chunks = vector::<super::Speculated<'_>>(alloc);
-    chunks.reserve(starts.len());
+    chunks.reserve(starts.len(), alloc);
     for (at, &start) in starts.iter().enumerate() {
-        chunks.push(speculate(text, start, starts.get(at + 1).copied().unwrap_or(len), alloc));
+        chunks.push(speculate(text, start, starts.get(at + 1).copied().unwrap_or(len), alloc), alloc);
     }
-    let (joined, _) = join(text, &chunks);
+    let (joined, _) = join(text, &chunks, alloc);
     let want = split_top_level(text, alloc);
     if joined[..] != want[..] {
         let mut why = string(alloc);
@@ -415,7 +416,7 @@ fn join_counts_rescans_across_seams_and_the_tail() {
             speculate(text, 2, 5, alloc),
             speculate(text, 5, 8, alloc),
         ];
-        let (joined, again) = join(text, &chunks);
+        let (joined, again) = join(text, &chunks, alloc);
         assert_eq!(&joined[..], &split_top_level(text, alloc)[..]);
         // The scan resumes at 2, syncs at 5, then scans the remaining tail.
         assert_eq!(again, 6);
@@ -426,13 +427,14 @@ fn join_counts_rescans_across_seams_and_the_tail() {
 fn join_equals_split_from_any_starts() {
     let alloc = heap().alloc();
     blaze_sim::check(Config::cases(2000), |tape| {
-        let text = file(tape)?;
+        let text = file(tape, alloc)?;
         let mut starts = vector::<u32>(alloc);
-        starts.push(0u32);
+        starts.push(0u32, alloc);
         for _ in 0..tape.below(6, "chunks") {
             starts.push(
                 u32::try_from(boundary(&text, tape.index(text.len() + 1, "start")))
                     .map_err(|_| Broke::oracle("source exceeds u32"))?,
+                    alloc,
             );
         }
         starts.sort_unstable();

@@ -191,7 +191,7 @@ pub(crate) fn package_order<'a>(a: &LockPackage<'a>, b: &LockPackage<'a>) -> cor
 pub(crate) fn ordered_packages<'s, 'a>(lock: &'s Lock<'a>, alloc: Alloc<'_>) -> Vec<(usize, &'s LockPackage<'a>)>
 {
     let mut packages = crate::scratch(alloc);
-    packages.extend_from_iter(lock.packages.iter().enumerate());
+    packages.extend_from_iter(lock.packages.iter().enumerate(), alloc);
     packages.sort_by(|(_, a), (_, b)| package_order(a, b));
     LinearGuard::dismiss(packages)
 }
@@ -235,7 +235,8 @@ pub(crate) fn check_packages(
                         version: package.version.to_string(),
                         // The registry as `Cargo.lock` names it: its `source`, prefix and all.
                         registry: package.source_text.as_str().to_owned(),
-                    });
+                    },
+                    alloc);
                 }
             }
             Source::Git { url, commit, .. } => {
@@ -243,7 +244,7 @@ pub(crate) fn check_packages(
                 let recorded = match require_git(pins, name, url, commit) {
                     Ok(it) => it,
                     Err(why) => {
-                        refused.push(why);
+                        refused.push(why, alloc);
                         continue;
                     }
                 };
@@ -255,26 +256,27 @@ pub(crate) fn check_packages(
                     verified,
                 };
                 match trees.tree(url, commit, recorded.algo()) {
-                    Ok(None) => passed.push(pinned(false)),
+                    Ok(None) => passed.push(pinned(false), alloc),
                     Ok(Some(found)) => match verify_git(recorded, &found, name, url, commit) {
-                        Ok(()) => passed.push(pinned(true)),
-                        Err(why) => refused.push(why),
+                        Ok(()) => passed.push(pinned(true), alloc),
+                        Err(why) => refused.push(why, alloc),
                     },
                     Err(why) => refused.push(PinRefused::Tree {
                         package: name.to_owned(),
                         url: url.clone(),
                         commit: commit.clone(),
                         why,
-                    }),
+                    },
+                    alloc),
                 }
             }
         }
     }
     for path in outside {
         if settings.allows_unpinned_path(&path.package) {
-            passed.push(Pinned::AllowedPath { package: path.package.clone(), path: path.path.clone() });
+            passed.push(Pinned::AllowedPath { package: path.package.clone(), path: path.path.clone() }, alloc);
         } else {
-            refused.push(PinRefused::OutsidePath { package: path.package.clone(), path: path.path.clone() });
+            refused.push(PinRefused::OutsidePath { package: path.package.clone(), path: path.path.clone() }, alloc);
         }
     }
     refused.sort_by(|a, b| (a.package(), a.to_string()).cmp(&(b.package(), b.to_string())));

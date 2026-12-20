@@ -246,7 +246,7 @@ impl DropWith<Alloc<'_>> for ExpandedFileItemFors {
             Self::Expanded(boxed) => {
                 // The public box leaves the expansion scope. Its caller must retain
                 // the original grant for both the box and the returned slab.
-                let payload = { boxed.into_inner() };
+                let payload = { boxed.into_inner(alloc) };
                 let _payload = scratch::guard(payload, alloc);
             }
         }
@@ -426,7 +426,8 @@ fn try_extract_item_for_blocks<'a>(
             outer_attrs,
             full_byte_range,
             token_range: toks,
-        }).map_err(|refused| refused.why)?;
+        },
+        alloc).map_err(|refused| refused.why)?;
     }
     Ok(out.into_inner())
 }
@@ -558,7 +559,7 @@ pub fn expand_file_item_comptime_fors(
     }
 
     let mut out = scratch::guard(
-        CapString::try_with_capacity(source.len().min(MAX_ITEM_FOR_BYTES))?,
+        CapString::try_with_capacity(source.len().min(MAX_ITEM_FOR_BYTES), alloc)?,
         alloc,
     );
     let mut cursor = 0usize;
@@ -568,7 +569,7 @@ pub fn expand_file_item_comptime_fors(
 
     for &block in blocks.as_slice() {
         let (before, hi) = before_block(source, cursor, block.full_byte_range)?;
-        out.try_push_str(before)?;
+        out.try_push_str(before, alloc)?;
 
         // Expand and validate each block directly through `expand_item_comptime_for_to_slab` so
         // `expanded_item_count` counts strictly the emitted items and respects `MAX_ITEM_FOR_EXPANDED`.
@@ -584,10 +585,10 @@ pub fn expand_file_item_comptime_fors(
             });
         }
         generated_bytes = expanded_len(generated_bytes, block_expanded.source.len())?;
-        out.try_push_str(block_expanded.source.as_str())?;
+        out.try_push_str(block_expanded.source.as_str(), alloc)?;
         cursor = hi;
     }
-    out.try_push_str(source.get(cursor..).ok_or_else(invalid_block_range)?)?;
+    out.try_push_str(source.get(cursor..).ok_or_else(invalid_block_range)?, alloc)?;
 
     let mut slab = lower_and_validate_expanded_slab(out.as_str(), edition, extensions, initial.verification, alloc)?;
 
@@ -601,7 +602,7 @@ pub fn expand_file_item_comptime_fors(
         expanded_item_count,
         digest,
     };
-    let mut boxed = match CapBox::try_new(payload) {
+    let mut boxed = match CapBox::try_new(payload, alloc) {
         Ok(b) => b,
         Err(refused) => {
             refused.value.drop_with(alloc);
@@ -630,7 +631,7 @@ fn expanded_len(current: usize, additional: usize) -> Result<usize, ItemComptime
 fn append_expansion(out: &mut CapString, text: &str, alloc: Alloc<'_>) -> Result<(), ItemComptimeForError>
 {
     expanded_len(out.len(), text.len())?;
-    out.try_push_str(text)?;
+    out.try_push_str(text, alloc)?;
     Ok(())
 }
 
@@ -730,7 +731,7 @@ fn expand_block_into(
             let nested_blocks = scratch::guard(try_extract_item_for_blocks(nested_file.view(), alloc)?, alloc);
             if !nested_blocks.is_empty() {
                 let mut nested_out = scratch::guard(
-                    CapString::try_with_capacity(substituted.len().min(MAX_ITEM_FOR_BYTES))?,
+                    CapString::try_with_capacity(substituted.len().min(MAX_ITEM_FOR_BYTES), alloc)?,
                     alloc,
                 );
                 let src = substituted.as_str();
@@ -1171,7 +1172,7 @@ fn resolve_type_rows<'id, 'a>(
             return Err(ItemComptimeForError::EmptyTypeList);
         }
         let raw_elems = scratch::guard(
-            split_top_level_commas(cx, inner, edition, None)?,
+            split_top_level_commas(cx, inner, edition, None, alloc)?,
             cx,
         );
         if raw_elems.is_empty() {
@@ -1201,7 +1202,7 @@ fn resolve_type_rows<'id, 'a>(
                         });
                     }
                     let parts = scratch::guard(
-                        split_top_level_commas(cx, tup_inner, edition, Some((expected_arity, elem)))?,
+                        split_top_level_commas(cx, tup_inner, edition, Some((expected_arity, elem)), alloc)?,
                         cx,
                     );
                     let mut elems = [""; MAX_ITEM_FOR_TUPLE_ARITY];
@@ -1652,11 +1653,11 @@ mod tests {
         {
             let mut src = string(alloc);
             for _ in 0..=MAX_ITEM_FOR_NESTING {
-                src.try_push_str("comptime for _ in [u8] { ").map_err(|_| "loop header")?;
+                src.try_push_str("comptime for _ in [u8] { ", alloc).map_err(|_| "loop header")?;
             }
-            src.try_push_str("type X = u8;").map_err(|_| "loop body")?;
+            src.try_push_str("type X = u8;", alloc).map_err(|_| "loop body")?;
             for _ in 0..=MAX_ITEM_FOR_NESTING {
-                src.try_push_str(" }").map_err(|_| "loop close")?;
+                src.try_push_str(" }", alloc).map_err(|_| "loop close")?;
             }
             let err = expect_expand_err(
                 expand_file_item_comptime_fors(src.as_str(), Edition::Edition2024, ext, alloc), alloc,
@@ -1801,8 +1802,8 @@ mod tests {
             let erased = blaze_own::Erased::new(allocator);
             let alloc = erased.handle();
             {
-                let mut out = guard(CapString::try_with_capacity(16)?, alloc);
-                out.try_push_str("prefix ")?;
+                let mut out = guard(CapString::try_with_capacity(16, alloc)?, alloc);
+                out.try_push_str("prefix ", alloc)?;
                 let result = substitute_type_bindings(
                     "x: T", &[("T", "VeryLongConcreteType")], Edition::Edition2024, &mut out,
                     alloc,
@@ -1877,8 +1878,8 @@ mod tests {
             // Causal Rule-21 check: shifting source lines/comments outside the block keeps the
             // exact same expansion digest and item-relative hashes.
             let mut shifted_src = string(alloc);
-            shifted_src.push_str("\n\n// leading comment\n");
-            shifted_src.push_str(src);
+            shifted_src.push_str("\n\n// leading comment\n", alloc);
+            shifted_src.push_str(src, alloc);
             let shifted_file = guard(
                 lower_file(shifted_src.as_bytes(), Edition::Edition2024, ext, alloc).map_err(|_| "lower shifted")?,
                 alloc,

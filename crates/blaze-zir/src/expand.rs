@@ -76,13 +76,13 @@ fn append_metadata(
                 return Err(ParseError::BadExpansion("invalid expansion literal suffix"));
             }
         }
-        file.token_contexts.try_push(token.ctx.raw()).map_err(ParseError::refused)?;
+        file.token_contexts.try_push(token.ctx.raw(), alloc).map_err(ParseError::refused)?;
     }
     for (index, node) in stream.contexts().iter().enumerate() {
         let row = node.record(index).ok_or(ParseError::BadExpansion("invalid expansion context parent"))?;
-        file.hygiene.try_push(row).map_err(ParseError::refused)?;
+        file.hygiene.try_push(row, alloc).map_err(ParseError::refused)?;
     }
-    file.origin_map.try_extend_from_iter(expansion.origins.iter().copied().map(Origin::from_token_origin)).map_err(ParseError::allocation)?;
+    file.origin_map.try_extend_from_iter(expansion.origins.iter().copied().map(Origin::from_token_origin), alloc).map_err(ParseError::allocation)?;
     Ok(())
 }
 
@@ -107,7 +107,7 @@ fn append_expansion_tokens(
         let source = tokens.get(range.clone()).ok_or_else(invalid_range)?;
         let first = source.first().ok_or_else(invalid_range)?;
         if previous.is_some_and(|kind| !blaze_expand::glued_in_text(kind, first.kind)) {
-            file.strings.try_push(b' ').map_err(ParseError::refused)?;
+            file.strings.try_push(b' ', alloc).map_err(ParseError::refused)?;
         }
         let spelling_start = file.strings.len();
         let lo = u32::try_from(spelling_start).map_err(ParseError::size_limit)?;
@@ -120,13 +120,13 @@ fn append_expansion_tokens(
             let edition = crate::parser_edition(stream.edition_of(tokens.get(keyword.start).ok_or_else(invalid_range)?.ctx));
             let fragment = (word | word_before(keyword.end)?) & parser::FRAGMENT;
             word = parser::word(K::IDENT, K::IDENT, edition) | fragment;
-            file.strings.try_extend_from_slice(b"$crate").map_err(ParseError::allocation)?;
+            file.strings.try_extend_from_slice(b"$crate", alloc).map_err(ParseError::allocation)?;
         } else {
             for token in source {
                 let mut written = Ok(());
                 spell_token(stream, token, &mut |piece| {
                     if written.is_ok() {
-                        written = file.strings.try_extend_from_slice(piece.as_bytes());
+                        written = file.strings.try_extend_from_slice(piece.as_bytes(), alloc);
                     }
                 });
                 written.map_err(ParseError::allocation)?;
@@ -152,14 +152,14 @@ fn append_expansion_tokens(
             // reads the unary minus separately, with the same origin as the number.
             let edition = crate::parser_edition(stream.edition_of(first.ctx));
             let minus = parser::word(K::MINUS, K::EOF, edition) | (word & parser::FRAGMENT);
-            file.raw_tokens.try_push(minus).map_err(ParseError::refused)?;
-            file.token_ranges.try_push(RangeU32 { start: lo, end: start }).map_err(ParseError::refused)?;
-            file.token_inputs.try_push(input).map_err(ParseError::refused)?;
+            file.raw_tokens.try_push(minus, alloc).map_err(ParseError::refused)?;
+            file.token_ranges.try_push(RangeU32 { start: lo, end: start }, alloc).map_err(ParseError::refused)?;
+            file.token_inputs.try_push(input, alloc).map_err(ParseError::refused)?;
             word &= !parser::FRAGMENT;
         }
-        file.raw_tokens.try_push(word).map_err(ParseError::refused)?;
-        file.token_ranges.try_push(RangeU32 { start, end: hi }).map_err(ParseError::refused)?;
-        file.token_inputs.try_push(input).map_err(ParseError::refused)?;
+        file.raw_tokens.try_push(word, alloc).map_err(ParseError::refused)?;
+        file.token_ranges.try_push(RangeU32 { start, end: hi }, alloc).map_err(ParseError::refused)?;
+        file.token_inputs.try_push(input, alloc).map_err(ParseError::refused)?;
         previous = Some(tokens.get(range.clone()).and_then(|slice| slice.last()).ok_or_else(invalid_range)?.kind);
         end = range.end;
     }
@@ -180,7 +180,7 @@ fn parse_rendered_items(
     let file = lower::fill_file(file, |file| {
         file.rendered_expansion = true;
         file.source_len = u32::try_from(items.text.len()).map_err(ParseError::size_limit)?;
-        file.strings.try_extend_from_slice(items.text.as_bytes()).map_err(ParseError::allocation)?;
+        file.strings.try_extend_from_slice(items.text.as_bytes(), alloc).map_err(ParseError::allocation)?;
         lexed = match items.columns {
             Some(columns) => {
                 file_items::copy_rendered_tokens(file, items.text, columns, &mut items.scratch.surface, alloc)
@@ -210,6 +210,7 @@ fn parse_rendered_items(
     alloc)?;
     lower::lower_tokens_in::<SideBySide, ByTokens>(
         file, parser::TopEntryPoint::SourceFile, true, true, lexed.as_ref(), false, items.scratch,
+        alloc,
     )
 }
 
@@ -266,7 +267,7 @@ fn map_rendered_inputs(
         let folded_root = stream.dollar_crate_len(index(last_token)?) == Some(2)
             && places.get(last + 1).map_or(true, |&(_, _, token)| token != next_token);
         let end = next_token.checked_add(u32::from(folded_root)).ok_or(ParseError::TooLarge)?;
-        file.token_inputs.try_push(RangeU32 { start, end }).map_err(ParseError::refused)?;
+        file.token_inputs.try_push(RangeU32 { start, end }, alloc).map_err(ParseError::refused)?;
 
         // Match ZirView::token_context even for a lifetime or folded `$crate`.
         // Both the renderer and the source lexer can have used the call's edition.
@@ -327,7 +328,7 @@ fn finish_input_map(file: &mut ZirFile, expansion: &Expansion<'_>, alloc: Alloc<
         {
             return Err(invalid());
         }
-        file.holes.try_push(Hole::new(u32::try_from(word).map_err(ParseError::size_limit)?, hole.of)).map_err(ParseError::refused)?;
+        file.holes.try_push(Hole::new(u32::try_from(word).map_err(ParseError::size_limit)?, hole.of), alloc).map_err(ParseError::refused)?;
     }
     // Both token hashing and deferred body lookup consume this ordered, unique map.
     if file.holes.windows(2).any(|pair| matches!(pair, [a, b] if a.token > b.token)) {
@@ -341,7 +342,7 @@ fn finish_input_map(file: &mut ZirFile, expansion: &Expansion<'_>, alloc: Alloc<
             usize::try_from(range.start) == Ok(word) && range.len() == 1
         })
     {
-        file.token_inputs.clear_and_free();
+        file.token_inputs.clear_and_free(alloc);
     }
     Ok(())
 }
@@ -367,12 +368,12 @@ pub(crate) fn test_expansion<'a>(
 
     let mut expansion = Expansion {
         tokens,
-        origins: GuardedVec::empty(),
-        holes: GuardedVec::empty(),
-        nested: GuardedVec::empty(),
+        origins: GuardedVec::empty(alloc),
+        holes: GuardedVec::empty(alloc),
+        nested: GuardedVec::empty(alloc),
         reads: blaze_expand::Reads::new_in(alloc),
-        diagnostics: GuardedVec::empty(),
-        notes: GuardedVec::empty(),
+        diagnostics: GuardedVec::empty(alloc),
+        notes: GuardedVec::empty(alloc),
         arm: None,
     };
     for origin in origins {
@@ -431,7 +432,7 @@ mod tests {
             let places = [(0, 2, 0), (3, 6, 1), (6, 7, 2), (7, 8, 3), (9, 10, 4), (10, 11, 5)];
             let origins = places.iter().map(|&(_, _, at)| TokenOrigin::Def(at));
             let expansion = test_expansion(tokens, origins, None, alloc);
-            let mut columns = file_items::TokenColumns::new();
+            let mut columns = file_items::TokenColumns::new(alloc);
             let kinds = [K::FN_KW, K::GEN_KW, K::L_PAREN, K::R_PAREN, K::L_CURLY, K::R_CURLY];
             for (&(start, end, _), kind) in places.iter().zip(kinds) {
                 let word = parser::word(kind, K::EOF, Edition::Edition2024);
@@ -560,11 +561,11 @@ mod tests {
                     TokenKind::Punct { .. } | TokenKind::Open(_) | TokenKind::Close(_) => "",
                 };
                 if piece != "a" && piece != ">" && !text.is_empty() {
-                    text.push(' ');
+                    text.push(' ', alloc);
                 }
                 let start = u32::try_from(text.len()).map_err(|_| "text too long")?;
-                text.push_str(piece);
-                places.push((start, u32::try_from(text.len()).map_err(|_| "text too long")?, at));
+                text.push_str(piece, alloc);
+                places.push((start, u32::try_from(text.len()).map_err(|_| "text too long")?, at), alloc);
                 tokens.push(kind, spelling, if piece == "$crate" { marked } else { root }).map_err(|_| "invalid token")?;
                 if piece == "0u32" {
                     line = Some(at);

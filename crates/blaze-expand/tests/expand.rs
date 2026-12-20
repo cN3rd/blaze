@@ -94,10 +94,10 @@ fn proc_output<'a>(tokens: TokenStream<'a>, alloc: Alloc<'a>) -> Produced<'a> {
     {
         Produced {
             tokens,
-            origins: GuardedVec::empty(),
+            origins: GuardedVec::empty(alloc),
             reads: Reads::new_in(alloc),
-            diagnostics: GuardedVec::empty(),
-            text: GuardedVec::empty(),
+            diagnostics: GuardedVec::empty(alloc),
+            text: GuardedVec::empty(alloc),
         }
     }
 }
@@ -303,8 +303,8 @@ fn same_encoding(one: &Expansion<'_>, two: &Expansion<'_>) -> bool {
     }
 
     let alloc = blaze_own::testing::heap().alloc();
-    let mut left = { Encoding(GuardedVec::empty()) };
-    let mut right = { Encoding(GuardedVec::empty()) };
+    let mut left = { Encoding(GuardedVec::empty(alloc)) };
+    let mut right = { Encoding(GuardedVec::empty(alloc)) };
     one.encode(&mut left);
     two.encode(&mut right);
     left.0 == right.0
@@ -992,7 +992,8 @@ fn a_cfg_attr_leaves_its_attributes_when_its_predicate_holds() {
         let got = { let alloc = t.allocator();
             blaze_expand::cfg_attr_metas(&t, &mut |name, value| -> Result<bool, ()> {
                 Ok(matches!((name, value), ("unix", None) | ("feature", Some("serde"))))
-            })
+            },
+            alloc)
         };
         got.map(|ranges| ranges.iter().map(|r| attribute_words(&t, r)).collect::<Vec<String>>())
     };
@@ -1008,7 +1009,7 @@ fn a_cfg_attr_leaves_its_attributes_when_its_predicate_holds() {
     // The derive it leaves, read in place.
     let t = tokens("#[cfg_attr(unix, derive(Debug, ::core::hash::Hash))]");
     let (constness, paths) = { let alloc = t.allocator();
-        let ranges = ok(blaze_expand::cfg_attr_metas(&t, &mut |_, _| -> Result<bool, ()> { Ok(true) }), "the predicate holds");
+        let ranges = ok(blaze_expand::cfg_attr_metas(&t, &mut |_, _| -> Result<bool, ()> { Ok(true) }, alloc), "the predicate holds");
         some(blaze_expand::derive_meta(&t, ranges[0].clone(), alloc), "a derive")
     };
     assert_eq!(constness, Constness::NotConst);
@@ -1340,7 +1341,8 @@ fn a_cfg_predicate_unwraps_none_delim_groups_from_macro_captures() {
     let metas = { let alloc = attr_exp.tokens.allocator();
         ok(blaze_expand::cfg_attr_metas(&attr_exp.tokens, &mut |name, value| -> Result<bool, ()> {
             Ok(matches!((name, value), ("feature", Some("gzip"))))
-        }), "cfg_attr with :expr capture parses")
+        },
+        alloc), "cfg_attr with :expr capture parses")
     };
     assert_eq!(metas.len(), 1);
 }
@@ -3073,7 +3075,7 @@ fn doc_comment_desugars_to_str_raw_with_minimal_hashes() {
         }
         let mut value = ScratchText::new(alloc);
         let valid = {
-            blaze_expand::decode_str_literal(decoded.0.as_str(), |ch| value.0.push(ch))
+            blaze_expand::decode_str_literal(decoded.0.as_str(), |ch| value.0.push(ch, alloc))
         };
         assert!(valid, "rendered literal decodes");
         assert_eq!(value.0.as_str(), want, "rendered literal preserves the {n}-hash body");

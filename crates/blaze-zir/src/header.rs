@@ -319,7 +319,7 @@ pub fn impl_header<'t, 'a>(
         let start = offset;
         offset = offset.checked_add(lexed.text_len(i)).ok_or(HeaderError::Lex)?;
         let kind = lexed.kind(i);
-        if !kind.is_trivia() && toks.try_push(Tok { kind, start, end: offset }).is_err() {
+        if !kind.is_trivia() && toks.try_push(Tok { kind, start, end: offset }, alloc).is_err() {
             return Err(HeaderError::Lex);
         }
     }
@@ -362,7 +362,7 @@ pub fn impl_header<'t, 'a>(
                         (tok.kind == IDENT).then(|| word(&tok))
                     };
                     if let Some(name) = name {
-                        if params.try_push(name).is_err() {
+                        if params.try_push(name, alloc).is_err() {
                             return Err(HeaderError::Lex);
                         }
                     }
@@ -925,7 +925,7 @@ mod tests {
             ("impl <u8 is 1 as Tr>::Assoc {}", "<u8 is 1 as Tr>::Assoc"),
             ("impl <u8 is ::m::LIMIT as Tr>::Assoc {}", "<u8 is ::m::LIMIT as Tr>::Assoc"),
         ] {
-            let header = { impl_header(src, Edition::E2024)? };
+            let header = { impl_header(src, Edition::E2024, alloc)? };
             assert!(header.params.is_empty(), "{src}");
             assert_eq!(header.self_ty, ty, "{src}");
             assert_eq!(impl_may_dangle_params(src, Edition::E2024), Ok(0), "{src}");
@@ -940,7 +940,7 @@ mod tests {
             ("impl<T> ::m::Holder<T> {}", None, "::m::Holder<T>", 0),
             ("unsafe impl<#[may_dangle] T> ::m::Drop for S<T>", Some("::m::Drop"), "S<T>", 1),
         ] {
-            let header = { impl_header(src, Edition::E2024)? };
+            let header = { impl_header(src, Edition::E2024, alloc)? };
             assert_eq!(header.params.as_slice(), &["T"], "{src}");
             assert_eq!(header.trait_, trait_path, "{src}");
             assert_eq!(header.self_ty, self_ty, "{src}");
@@ -953,7 +953,7 @@ mod tests {
     fn generic_bound_can_start_with_an_absolute_path() -> Result<(), HeaderError> {
         let alloc = blaze_own::testing::heap().alloc();
         for src in ["impl<T: ::m::Tr> Holder<T>", "impl<out T: ::m::Tr> Holder<T>"] {
-            let header = { impl_header(src, Edition::E2024)? };
+            let header = { impl_header(src, Edition::E2024, alloc)? };
             assert_eq!(header.params.as_slice(), &["T"], "{src}");
             assert_eq!(header.self_ty, "Holder<T>", "{src}");
         }
@@ -964,7 +964,7 @@ mod tests {
     fn impl_readers_reject_truncated_generic_lists() {
         let alloc = blaze_own::testing::heap().alloc();
         for src in ["impl<", "impl<T", "impl<'a", "impl<out T"] {
-            let header = { impl_header(src, Edition::E2024) };
+            let header = { impl_header(src, Edition::E2024, alloc) };
             assert_eq!(header.err(), Some(HeaderError::Unclosed), "{src}");
             assert_eq!(
                 impl_may_dangle_params(src, Edition::E2024),
@@ -995,7 +995,7 @@ mod tests {
             "unsafe impl<#[may_dangle] T, mut U> Drop for S<T, U>",
             "unsafe impl<#[may_dangle] T, 'a foo U> Drop for S<T, U>",
         ] {
-            let header = { impl_header(src, Edition::E2024) };
+            let header = { impl_header(src, Edition::E2024, alloc) };
             assert_eq!(header.err(), Some(HeaderError::Lex), "{src}");
             assert_eq!(impl_may_dangle_params(src, Edition::E2024), Err(GenericsError::Lex), "{src}");
         }
@@ -1005,7 +1005,7 @@ mod tests {
             "unsafe impl<#[may_dangle] T: ::m::Bound> Drop for S<T>",
             "unsafe impl<#[may_dangle] out T: ::m::Bound> Drop for S<T>",
         ] {
-            let header = { impl_header(src, Edition::E2024) };
+            let header = { impl_header(src, Edition::E2024, alloc) };
             assert!(header.is_ok(), "{src}");
             assert_eq!(impl_may_dangle_params(src, Edition::E2024), Ok(1), "{src}");
         }
@@ -1051,7 +1051,7 @@ mod tests {
             "impl Tr for S by self.get::<fn() -> T;",
             "impl Tr for S by self.inner unexpected {}",
         ] {
-            let result = { impl_header(src, Edition::E2024) };
+            let result = { impl_header(src, Edition::E2024, alloc) };
             assert_eq!(result.err(), Some(HeaderError::Unclosed), "{src}");
             assert_eq!(impl_delegate_expr(src, Edition::E2024), None, "{src}");
         }
@@ -1065,7 +1065,7 @@ mod tests {
             ("impl Tr for for<'a> fn(&'a str) {}", Some("Tr"), "for<'a> fn(&'a str)"),
             ("impl Tr for dyn for<'a> Trait<'a> {}", Some("Tr"), "dyn for<'a> Trait<'a>"),
         ] {
-            let header = { impl_header(src, Edition::E2024)? };
+            let header = { impl_header(src, Edition::E2024, alloc)? };
             assert_eq!(header.trait_, trait_, "{src}");
             assert_eq!(header.self_ty, ty, "{src}");
         }
@@ -1138,7 +1138,7 @@ mod tests {
                 Some("if self.n < 2 { self.x } else { self.y }"),
             ),
         ] {
-            let header = { impl_header(src, Edition::E2024)? };
+            let header = { impl_header(src, Edition::E2024, alloc)? };
             assert_eq!(header.self_ty, ty, "{src}");
             assert_eq!(header.delegate_expr, target, "{src}");
             assert_eq!(impl_delegate_expr(src, Edition::E2024), target, "{src}");

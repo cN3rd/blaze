@@ -32,12 +32,13 @@ mod tests {
              #[macro_export] macro_rules! mr { () => {}; }\nmacro md() {}\nmr!();\n\
              #[tokio::main] fn attr_macro() {}\n#[rustfmt::skip] fn tool() {}\n#[cfg_attr(a, b)] fn held() {}\n\
              fn holds() { struct Inner; }\n/// docs\n#[inline] fn docs() {}\n",
+            alloc,
         );
-        text.push_str("#[doc(alias = \"");
+        text.push_str("#[doc(alias = \"", alloc);
         for _ in 0..BATCH_BYTES + 7 {
-            text.push('x');
+            text.push('x', alloc);
         }
-        text.push_str("\")] fn long() {}\n");
+        text.push_str("\")] fn long() {}\n", alloc);
         for at in 0..3 * BATCH + 5 {
             blaze_own::format_into!(&mut text, "pub fn f{at}(a: u8) -> u8 {{ a }}\n");
         }
@@ -51,7 +52,7 @@ mod tests {
     #[test]
     fn side_by_side_is_one_hasher_an_entry() -> Result<(), core::num::TryFromIntError> {
         let alloc = blaze_own::testing::heap().alloc();
-        let text = { fixture() };
+        let text = { fixture(alloc) };
         let outline = outline(&text, alloc);
         assert!(outline.items().len() > 3 * BATCH + 40, "{} entries", outline.items().len());
         assert!(outline.errors().is_empty(), "{:?}", outline.errors());
@@ -323,13 +324,13 @@ mod tests {
         //    ordinary statements without hitting any fixed block cap.
         let make_many_blocks = |val: &str| {
             let mut s = string(alloc);
-            s.push_str("pub fn big() {\n");
+            s.push_str("pub fn big() {\n", alloc);
             for _ in 0..140 {
-                s.push_str("    if true { let _ = ");
-                s.push_str(val);
-                s.push_str("; }\n");
+                s.push_str("    if true { let _ = ", alloc);
+                s.push_str(val, alloc);
+                s.push_str("; }\n", alloc);
             }
-            s.push_str("    my_macro!(keep);\n}\n");
+            s.push_str("    my_macro!(keep);\n}\n", alloc);
             s
         };
         let big_before = make_many_blocks("1");

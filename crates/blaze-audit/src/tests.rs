@@ -289,12 +289,12 @@ Its author archived it.
 "#;
 
 fn read_advisory(file: &str, bytes: &[u8]) -> Result<Guarded<Advisory>, AdvisoryRefused> {
-    let item = { let alloc = heap().alloc(); Advisory::parse(file, bytes)? };
+    let item = { let alloc = heap().alloc(); Advisory::parse(file, bytes, alloc)? };
     Ok(guarded(item))
 }
 
 fn read_database(files: &[(&str, &[u8])]) -> Result<Guarded<Database>, AdvisoryRefused> {
-    let db = { let alloc = heap().alloc(); Database::parse(files)? };
+    let db = { let alloc = heap().alloc(); Database::parse(files, alloc)? };
     Ok(guarded(db))
 }
 
@@ -534,18 +534,18 @@ impl Index for NoYanks {
             "bar" => "{\"name\":\"bar\",\"vers\":\"0.3.1\",\"yanked\":true}\n",
             _ => return false,
         };
-        out.extend_from_slice(line.as_bytes());
+        out.extend_from_slice(line.as_bytes(), alloc);
         true
     }
 }
 
 fn settings(accept: &str) -> Guarded<Settings> {
     let table = toml_value(&format!("accept = [{accept}]\n"));
-    guarded({ let alloc = heap().alloc(); Settings::parse(Some(&table)).unwrap() })
+    guarded({ let alloc = heap().alloc(); Settings::parse(Some(&table), alloc).unwrap() })
 }
 
 fn audit(input: Input<'_>) -> Guarded<Report> {
-    let report = { let alloc = heap().alloc(); crate::audit(input) };
+    let report = { let alloc = heap().alloc(); crate::audit(input, alloc) };
     guarded(report)
 }
 
@@ -624,7 +624,8 @@ fn registry_checksum_conflicts_and_yanks_are_independent() {
                 r#"{{"name":"foo","vers":"1.2.0+a","cksum":"{SUM}","yanked":true}}
 {{"name":"foo","vers":"1.2.0+b","cksum":"{}"}}
 {{"name":"foo","vers":"1.2.0+c","cksum":null,"yanked":true}}"#, "A".repeat(64)
-            ).as_bytes());
+            ).as_bytes(),
+            alloc);
             true
         }
     }
@@ -732,7 +733,7 @@ fn an_acceptance_needs_a_reason_and_an_expiry() {
     let parse = |accept: &str| {
         let table = toml_value(&format!("accept = [{accept}]\n"));
         { let alloc = heap().alloc();
-            Settings::parse(Some(&table)).map(|it| it.drop_with(heap().alloc())).map_err(|it| it.to_string())
+            Settings::parse(Some(&table), alloc).map(|it| it.drop_with(heap().alloc())).map_err(|it| it.to_string())
         }
     };
     let said = parse("{ id = \"RUSTSEC-2026-0101\", reason = \" \", until = \"2027-01-01\" }").unwrap_err();
@@ -756,7 +757,7 @@ fn check(
     trees: &mut dyn Trees,
 ) -> Guarded<SourceResults> {
     let results = { let alloc = heap().alloc();
-        crate::source::check(lock, outside, pins, settings, trees)
+        crate::source::check(lock, outside, pins, settings, trees, alloc)
     };
     guarded(results)
 }
@@ -962,7 +963,7 @@ fn refused_pin_and_advisory_allocations_keep_the_cause() {
     assert!(pins.is_empty());
 
     let failing = blaze_own::Erased::new(blaze_own::testing::FailAt::at(heap().alloc(), 0));
-    let result = { let alloc = failing.handle(); Database::parse(&[("crates/foo/example.md", b"")]) };
+    let result = { let alloc = failing.handle(); Database::parse(&[("crates/foo/example.md", b"")], alloc) };
     match result {
         Err(AdvisoryRefused::Allocation(blaze_own::AllocFailure::Refused { .. })) => {}
         Err(other) => panic!("unexpected advisory refusal: {other}"),
@@ -1013,7 +1014,7 @@ fn an_outside_path_is_refused_unless_allowed() {
     let (refused, _) = &*check(&lock, &outside, &pins, &guarded(Settings::default()), &mut fork_on_disk(Ok(None)));
     assert!(matches!(&refused[..], [PinRefused::OutsidePath { package, .. }] if package == "local"), "{refused:?}");
     let table = toml_value("allow-unpinned-paths = [\"local\"]");
-    let allowed = guarded({ let alloc = heap().alloc(); Settings::parse(Some(&table)).unwrap() });
+    let allowed = guarded({ let alloc = heap().alloc(); Settings::parse(Some(&table), alloc).unwrap() });
     let (refused, _) = &*check(&lock, &outside, &pins, &allowed, &mut fork_on_disk(Ok(None)));
     assert!(refused.is_empty());
 }

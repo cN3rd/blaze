@@ -725,12 +725,12 @@ impl<'b> ZirBodyView<'b> {
             return Err(bad);
         }
         let count = past.checked_sub(first).ok_or(bad)?;
-        let mut out = guard(cap::Vec::with_capacity(count.min(1024)), alloc);
+        let mut out = guard(cap::Vec::with_capacity(count.min(1024), alloc), alloc);
         for i in first..past {
             let bytes = self.mark_bytes.chunks_exact(MARK).nth(i).ok_or(bad)?;
             let mark = crate::body::mark_site::TextMark::from_bytes(bytes).ok_or(bad)?;
             let start = self.mark_starts.get(i).ok_or(bad)?.checked_sub(raw.start).ok_or(bad)?;
-            out.push((start, mark));
+            out.push((start, mark), alloc);
         }
         Ok(out.freeze())
     }
@@ -753,13 +753,13 @@ impl<'b> ZirBodyView<'b> {
         if first == self.mark_starts.len() { return Ok(None); }
         if self.mark_starts.len() > self.mark_bytes.len() / MARK { return Err(bad); }
         let count = self.mark_starts.len() - first;
-        let mut out = guard(cap::Vec::<(u32, TextMark)>::with_capacity(count.min(1024)), alloc);
+        let mut out = guard(cap::Vec::<(u32, TextMark)>::with_capacity(count.min(1024), alloc), alloc);
         for (i, &start) in self.mark_starts.iter().enumerate().skip(first) {
             let rel = start.checked_sub(item_len).ok_or(bad)?;
             if rel >= self.lens.expanded_len { return Err(bad); }
             let bytes = self.mark_bytes.chunks_exact(MARK).nth(i).ok_or(bad)?;
             let mark = TextMark::from_bytes(bytes).ok_or(bad)?;
-            out.push((rel, mark));
+            out.push((rel, mark), alloc);
         }
         if out.is_empty() { Ok(None) } else { Ok(Some((exp_str, out.freeze()))) }
     }

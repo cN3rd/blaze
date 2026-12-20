@@ -312,8 +312,8 @@ pub(super) fn input_columns<'a>(
     // Trivia has no input row. Grow beyond the initial reservation only for
     // tokens the lexer actually sends to the parser.
     let initial = lexed.len().min(1024);
-    let mut words = guard(Vec::<u32>::with_capacity(initial + parser::Tokens::PAD), alloc);
-    let mut ranges = guard(Vec::<Range>::with_capacity(initial), alloc);
+    let mut words = guard(Vec::<u32>::with_capacity(initial + parser::Tokens::PAD, alloc), alloc);
+    let mut ranges = guard(Vec::<Range>::with_capacity(initial, alloc), alloc);
     lexed.each_input_token(pe, &mut parser::Joiner::new(), |word, bytes, joins| {
         if joins {
             if let Some(last) = words.last_mut() {
@@ -321,15 +321,16 @@ pub(super) fn input_columns<'a>(
             }
         }
         {
-            words.push(word);
+            words.push(word, alloc);
             // The text is under 4 GiB ([`lower_signature`]).
             ranges.push(Range::new(
                 u32::try_from(bytes.start).unwrap_or(u32::MAX),
                 u32::try_from(bytes.end).unwrap_or(u32::MAX),
-            ));
+            ),
+            alloc);
         }
     });
-    words.extend_from_slice(&[parser::Tokens::EOF_WORD; parser::Tokens::PAD]);
+    words.extend_from_slice(&[parser::Tokens::EOF_WORD; parser::Tokens::PAD], alloc);
     (words, ranges)
 }
 
@@ -473,10 +474,10 @@ fn spelled_words<'a>(text: &str, edition: Edition, alloc: Alloc<'a>) -> Option<S
     }
     let pw = blaze_expand::parser_words(&folded, alloc);
     let n = pw.words.len().checked_sub(parser::Tokens::PAD)?;
-    let mut ranges = guard(Vec::<Range>::with_capacity(n), alloc);
+    let mut ranges = guard(Vec::<Range>::with_capacity(n, alloc), alloc);
     for source in pw.source_tokens(&folded) {
         let span = places.get(..folded.len())?.get(source.start..source.end)?;
-        ranges.push(Range::new(span.first()?.0, span.last()?.1));
+        ranges.push(Range::new(span.first()?.0, span.last()?.1), alloc);
     }
     if ranges.len() != n {
         return None;

@@ -151,12 +151,12 @@ fn trailing_trivia_at_a_part_boundary_allows_assembly() -> Result<(), std::strin
 }
 
 fn huge_function<'a>(alloc: Alloc<'a>) -> Guarded<'a, String> {
-    let mut text = guard(String::from_str("fn huge() {\n"), alloc);
+    let mut text = guard(String::from_str("fn huge() {\n", alloc), alloc);
     // Unindented lines deliberately attract speculative starts inside the body.
     for _ in 0..10_000 {
-        text.push_str("let café = r##\"} ; fn decoy() {} 🦀\"##;\n");
+        text.push_str("let café = r##\"} ; fn decoy() {} 🦀\"##;\n", alloc);
     }
-    text.push_str("}\n");
+    text.push_str("}\n", alloc);
     text
 }
 
@@ -170,7 +170,8 @@ fn large_file<'a>(alloc: Alloc<'a>) -> Guarded<'a, String> {
         "impl Packet { pub fn new() -> Self { Self { value: 0 } } }\n",
         "mod outer { #![allow(unused)] mod inner { pub fn 同名() {} }\n",
         "fn duplicate() {} fn duplicate() {} }\n",
-    )), alloc);
+    ),
+    alloc), alloc);
     for _ in 0..600 {
         // Same sibling key on both sides of every possible assembly boundary.
         text.push_str(concat!(
@@ -179,12 +180,13 @@ fn large_file<'a>(alloc: Alloc<'a>) -> Guarded<'a, String> {
             "pub fn duplicate() { let s = r###\"\n",
             "fn fake() {} /* not a comment */ ; 🦀\n",
             "\"###; let _ = s; }\n",
-        ));
+        ),
+        alloc);
     }
     let huge = huge_function(alloc);
-    text.push_str(huge.as_str());
+    text.push_str(huge.as_str(), alloc);
 
-    text.push_str("mod tail { pub use super::Packet; fn duplicate() {} }\n");
+    text.push_str("mod tail { pub use super::Packet; fn duplicate() {} }\n", alloc);
     text
 }
 
@@ -249,12 +251,12 @@ fn speculative_starts_inside_tokens_preserve_utf8_and_real_cuts() -> Result<(), 
         ("/* outer block comment\n", "fn decoy_λ() { /* nested */ } ; 🦀\n", "*/\n"),
         ("const COOKED: &str = \"\n", "fn decoy_λ() {} ; 🦀\n", "\";\n"),
     ] {
-        let mut text = { guard(String::from_str(open), alloc) };
+        let mut text = { guard(String::from_str(open, alloc), alloc) };
         {
-            for _ in 0..128 { text.push_str(line); }
+            for _ in 0..128 { text.push_str(line, alloc); }
         }
         let token_end = text.len();
-        { text.push_str(close); text.push_str("fn real_é() {}\n"); }
+        { text.push_str(close, alloc); text.push_str("fn real_é() {}\n", alloc); }
         let starts = { crate::chunk_starts(&text, 16, alloc) };
         let mut inside = false;
         for &start in starts.iter() {

@@ -100,7 +100,7 @@ pub(crate) fn names_digests<C: Compress>(
     // The outline can outlive the scratch that batches its messages.
     let output = out.alloc();
     let additional = items.len().saturating_sub(out.len());
-    { let alloc = output; out.reserve(additional) }
+    { let alloc = output; out.reserve(additional, alloc) }
     out.clear();
     scratch.clear();
     let mut ends = [0usize; BATCH + 1];
@@ -108,9 +108,9 @@ pub(crate) fn names_digests<C: Compress>(
     for (at, item) in items.iter().enumerate() {
         let calls_macros =
             item.parent.map_or(true, |parent| items.get(parent.at()).map_or(true, |owner| lowered_one_by_one(owner.detail)));
-        let mut sink = Message(|bytes: &[u8]| { scratch.extend_from_slice(bytes) });
+        let mut sink = Message(|bytes: &[u8]| { scratch.extend_from_slice(bytes, alloc) });
         if let Some(attrs) = attrs.get(item.attrs.to_usize()) {
-            message(&mut sink, text, edition, item, attrs, calls_macros);
+            message(&mut sink, text, edition, item, attrs, calls_macros, alloc);
         } else {
             sink.part(b"invalid attribute span").id(&item.hash);
             if let Some(source) = item.range.get(text) {
@@ -133,7 +133,7 @@ pub(crate) fn names_digests<C: Compress>(
             let Some(digests) = digests.get_mut(..count) else { return };
             C::derive_many(NAMES.context_key(), inputs, digests);
             { let alloc = output;
-                out.extend_from_iter(digests.iter().map(|digest| ContentId(*digest)));
+                out.extend_from_iter(digests.iter().map(|digest| ContentId(*digest)), alloc);
             }
             scratch.clear();
             count = 0;
@@ -186,7 +186,7 @@ pub fn names_digest(
     let mut sink = Message(|bytes: &[u8]| {
         hasher.update(bytes);
     });
-    message(&mut sink, text, edition, item, attrs, calls_macros);
+    message(&mut sink, text, edition, item, attrs, calls_macros, alloc);
     hasher.finish()
 }
 

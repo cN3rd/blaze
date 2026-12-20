@@ -886,19 +886,20 @@ impl ZirFile {
                     return Err(invalid());
                 }
                 previous = local.end;
-                file.token_ranges.try_push(local).map_err(ParseError::refused)?;
+                file.token_ranges.try_push(local, alloc).map_err(ParseError::refused)?;
             }
-            file.strings.try_extend_from_slice(bytes).map_err(ParseError::allocation)?;
-            file.raw_tokens.try_extend_from_slice(words).map_err(ParseError::allocation)?;
+            file.strings.try_extend_from_slice(bytes, alloc).map_err(ParseError::allocation)?;
+            file.raw_tokens.try_extend_from_slice(words, alloc).map_err(ParseError::allocation)?;
             if self.rendered_expansion {
-                file.hygiene.try_extend_from_slice(&self.hygiene).map_err(ParseError::allocation)?;
+                file.hygiene.try_extend_from_slice(&self.hygiene, alloc).map_err(ParseError::allocation)?;
                 // These indexes are relative to the original expansion stream. Keep that coordinate
                 // space even though the body owns only its slice of parser words.
-                file.token_contexts.try_extend_from_slice(&self.token_contexts).map_err(ParseError::allocation)?;
-                file.origin_map.try_extend_from_slice(&self.origin_map).map_err(ParseError::allocation)?;
+                file.token_contexts.try_extend_from_slice(&self.token_contexts, alloc).map_err(ParseError::allocation)?;
+                file.origin_map.try_extend_from_slice(&self.origin_map, alloc).map_err(ParseError::allocation)?;
                 for token in tokens.start..tokens.end {
                     file.token_inputs.try_push(parent.token_input(token)
-                        .ok_or(ParseError::BadExpansion("missing body token provenance"))?)
+                        .ok_or(ParseError::BadExpansion("missing body token provenance"))?,
+                        alloc)
                         .map_err(ParseError::refused)?;
                 }
                 let first = self.holes.partition_point(|hole| hole.token < tokens.start);
@@ -906,7 +907,7 @@ impl ZirFile {
                 for hole in self.holes.get(first..end).ok_or_else(invalid)? {
                     if hole.token >= tokens.end { return Err(invalid()); }
                     let token = hole.token.checked_sub(tokens.start).ok_or_else(invalid)?;
-                    file.holes.try_push(Hole { token, ..*hole }).map_err(ParseError::refused)?;
+                    file.holes.try_push(Hole { token, ..*hole }, alloc).map_err(ParseError::refused)?;
                 }
             }
             Ok(())

@@ -122,7 +122,7 @@ fn batches<'r, 'a>(
     let cap = (len / count + usize::from(len % count != 0)).max(1);
     let weight = |range: Range| range.to_usize().len().clamp(1, cap);
     let mut remaining = ranges.iter().copied().map(weight).try_fold(0usize, usize::checked_add)?;
-    let mut jobs = guard(Vec::<Job<'r, 'a>>::with_capacity(count.min(super::INITIAL_ROWS)), alloc);
+    let mut jobs = guard(Vec::<Job<'r, 'a>>::with_capacity(count.min(super::INITIAL_ROWS), alloc), alloc);
     for jobs_left in (1..=count).rev() {
         let target = remaining / jobs_left + usize::from(remaining % jobs_left != 0);
         let mut end = 1;
@@ -141,7 +141,7 @@ fn batches<'r, 'a>(
         }
         let (batch, rest) = ranges.split_at(end);
         let (slots, tail) = rows.split_at_mut(end);
-        jobs.push(Job { ranges: batch, rows: slots });
+        jobs.push(Job { ranges: batch, rows: slots }, alloc);
         rows = tail;
         ranges = rest;
         remaining = remaining.checked_sub(bytes)?;
@@ -183,7 +183,7 @@ fn try_outline_parts<'a>(
     let shared = par.shared_alloc();
     let mut rows = vector::<Option<SharedRows<'_>>>(shared.local());
     let mut jobs = { let alloc = shared.local();
-        rows.extend_from_iter(ranges.iter().map(|_| None));
+        rows.extend_from_iter(ranges.iter().map(|_| None), alloc);
         batches(ranges, rows.as_mut_slice(), text.len(), count, alloc)?
     };
     let edition = parser_edition(edition);
@@ -227,15 +227,15 @@ fn try_outline_parts<'a>(
     drop(jobs);
     let mut outlines = vector::<Outline<'_>>(shared.local());
     { let alloc = shared.local();
-        outlines.reserve_exact(rows.len().min(super::INITIAL_ROWS));
+        outlines.reserve_exact(rows.len().min(super::INITIAL_ROWS), alloc);
         for slot in rows.iter_mut() {
             let part = blaze_own::take_option(slot)?;
-            outlines.push(part.into_outline());
+            outlines.push(part.into_outline(), alloc);
         }
     }
     drop(rows);
     let parts = ranges.iter().zip(outlines.iter()).map(|(range, out)| (range.start, out));
-    let assembled = { let alloc = shared.local(); Assembled::new(parts) };
+    let assembled = { let alloc = shared.local(); Assembled::new(parts, alloc) };
     Some(assembled.to_outline(alloc))
 }
 

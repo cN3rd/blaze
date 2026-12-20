@@ -182,8 +182,8 @@ fn run_events<'s>(
     let mut bytes = vector::<u8>(scratch);
     if expand.is_some() && !m.out.buffers.0.mark_starts.is_empty() {
         { let alloc = scratch;
-            starts.extend_from_slice(&m.out.buffers.0.mark_starts);
-            bytes.extend_from_slice(&m.out.buffers.0.mark_bytes);
+            starts.extend_from_slice(&m.out.buffers.0.mark_starts, alloc);
+            bytes.extend_from_slice(&m.out.buffers.0.mark_bytes, alloc);
         }
     }
     let generated = guard(blaze_own::cap::SharedSegs::new(), scratch);
@@ -228,7 +228,7 @@ fn run_events<'s>(
         let cfg = m.lend_cfg();
         while locals.len() < m.local_macro_count() {
             let added = m.local_macro(locals.len(), &generated, &starts, &bytes);
-            { let alloc = scratch; locals.push(added) };
+            { let alloc = scratch; locals.push(added, alloc) };
         }
         let Some(path) = request.path_range.get(m.text()) else {
             m.return_cfg(cfg);
@@ -284,9 +284,9 @@ fn run_events<'s>(
                     return;
                 };
                 { let alloc = scratch;
-                    levels.reserve(1);
+                    levels.reserve(1, alloc);
                     let toks = Toks::Input { ranges, marked, pos: 0, end };
-                    levels.push(Level { caller_end: m.last_end, output, steps: BindingStream::default(), toks });
+                    levels.push(Level { caller_end: m.last_end, output, steps: BindingStream::default(), toks }, alloc);
                 }
             }
             Expansion::Unsupported => m.unexpanded(request, Why::NotExpanded),
@@ -628,9 +628,9 @@ impl<'z> ZirFeed<'z, '_> {
                     let capacity = tokens.raw.len().checked_add(Tokens::PAD)?;
                     core::alloc::Layout::array::<u32>(capacity).ok()?;
                     let words = { let alloc = scratch;
-                        let mut words = guard(Vec::<u32>::with_capacity(capacity.min(1024)), scratch);
-                        words.extend_from_slice(tokens.raw);
-                        words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]);
+                        let mut words = guard(Vec::<u32>::with_capacity(capacity.min(1024), alloc), scratch);
+                        words.extend_from_slice(tokens.raw, alloc);
+                        words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD], alloc);
                         words
                     };
                     let mut adapted = crate::scratch::vector::<u32>(scratch);
@@ -650,7 +650,7 @@ impl<'z> ZirFeed<'z, '_> {
                 m.lazy(kind, range);
             } else {
                 { let alloc = self.closes.alloc();
-                    self.closes.push(Close { at: end, token_end: span.end, kind });
+                    self.closes.push(Close { at: end, token_end: span.end, kind }, alloc);
                 }
                 m.enter(kind);
             }
@@ -714,7 +714,7 @@ fn valid_item_events(zir: ZirView<'_>, start: usize, end: usize, ends: &mut Vec<
                 if ends.len() >= super::machine::MAX_FRAME_DEPTH {
                     return false;
                 }
-                ends.push(Close { at: close, token_end: tokens.end, kind });
+                ends.push(Close { at: close, token_end: tokens.end, kind }, alloc);
             }
         }
     }
@@ -883,7 +883,7 @@ impl ZirFile {
 #[test]
 fn item_preflight_rejects_unknown_tags_and_conflicting_token_flags() -> Result<(), &'static str> {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut file = guard({ ZirFile::parse("fn f() {}") }.map_err(|_| "parse failed")?, alloc);
+    let mut file = guard({ ZirFile::parse("fn f() {}", alloc) }.map_err(|_| "parse failed")?, alloc);
     let root = file.item_sig_range.first().ok_or("missing item")?.start;
     let start = usize::try_from(root).map_err(|_| "invalid item index")?;
     let size = usize::try_from(*file.data.get(start).ok_or("missing item data")? >> 32)

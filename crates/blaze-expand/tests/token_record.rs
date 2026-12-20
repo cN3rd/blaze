@@ -119,9 +119,9 @@ fn render(stream: &TokenStream<'_>, out: &mut CapString, alloc: Alloc<'_>) {
             continue;
         }
         if prev.is_some_and(|prev| !glued_in_text(prev, token.kind)) {
-            out.push(' ');
+            out.push(' ', alloc);
         }
-        spell_token(stream, token, &mut |part| out.push_str(part));
+        spell_token(stream, token, &mut |part| out.push_str(part, alloc));
         prev = Some(token.kind);
     }
 }
@@ -136,7 +136,7 @@ fn same_as_rendered(def: &MacroDefinition<'static>, input: &str) -> usize {
     let alloc = blaze_own::testing::heap().alloc();
     let mut rendered = ScratchText::new(alloc);
     {
-        render(&expansion.tokens, &mut rendered.0);
+        render(&expansion.tokens, &mut rendered.0, alloc);
     }
     let stream = ok(lex(rendered.0.as_str(), Edition::E2021, alloc), "the rendered expansion lexes");
     let origins = vec![TokenOrigin::Made(Transparency::Transparent); stream.len()];

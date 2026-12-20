@@ -138,7 +138,7 @@ pub fn split_top_level_with<'a>(
     alloc: Alloc<'a>,
 ) -> crate::Guarded<'a, Vec<Range>> {
     let mut parts = vector::<Range>(alloc);
-    serial_ranges(text, options, |range| { parts.push(range) });
+    serial_ranges(text, options, |range| { parts.push(range, alloc) });
     parts.freeze()
 }
 
@@ -204,7 +204,8 @@ fn parallel_cuts<'a>(
             start,
             until: starts.get(i + 1).copied().unwrap_or(end),
             scan: None,
-        }));
+        }),
+        alloc);
     }
     par.for_each_mut(jobs.as_mut_slice(), |job, _| {
         let mut cuts = SharedVec::copy_from(&[], shared);
@@ -213,10 +214,10 @@ fn parallel_cuts<'a>(
     });
     { let alloc = shared.local();
         let mut scans = vector::<Speculated<'a>>(shared.local());
-        scans.reserve(jobs.len());
+        scans.reserve(jobs.len(), alloc);
         for job in jobs.iter_mut() {
             let (cuts, end) = blaze_own::take_option(&mut job.scan)?;
-            scans.push(Speculated { start: job.start, cuts: cuts.into_local(), end, options });
+            scans.push(Speculated { start: job.start, cuts: cuts.into_local(), end, options }, alloc);
         }
         Some(join_cuts(text, &scans, options, alloc).0)
     }
@@ -235,8 +236,8 @@ fn ranges(cuts: &[u32], len: usize) -> impl Iterator<Item = Range> + '_ {
 fn collect_ranges<'a>(cuts: &[u32], len: usize, alloc: Alloc<'a>) -> crate::Guarded<'a, Vec<Range>> {
     let mut parts = vector::<Range>(alloc);
     if u32::try_from(len).is_err() { return parts.freeze(); }
-    parts.reserve_exact(cuts.len().saturating_add(1));
-    parts.extend_from_iter(ranges(cuts, len));
+    parts.reserve_exact(cuts.len().saturating_add(1), alloc);
+    parts.extend_from_iter(ranges(cuts, len), alloc);
     parts.freeze()
 }
 
@@ -488,7 +489,7 @@ fn resplit_in<'a>(
     if !valid || u32::try_from(text.len()).is_err() {
         serial_ranges(text, options, |range| {
             if let Some(bytes) = text.as_bytes().get(range.to_usize()) {
-                { parts.push(Part { range, digest: part_digest(bytes) }); }
+                { parts.push(Part { range, digest: part_digest(bytes) }, alloc); }
             }
         });
         return Resplit { parts: parts.freeze(), rescanned: Range::new(0, u32::try_from(text.len()).unwrap_or(0)), synced: false };
@@ -504,8 +505,8 @@ fn resplit_in<'a>(
     let from = prev.get(before.saturating_sub(1)).map_or(0, |part| part.range.start);
     // A deletion can leave very few parts. Reserve for the retained prefix
     // and a small edit, then for the suffix only once we know it's reusable.
-    parts.reserve(before.saturating_add(4));
-    parts.extend_from_slice(prev.get(..before.saturating_sub(1)).unwrap_or_default());
+    parts.reserve(before.saturating_add(4), alloc);
+    parts.extend_from_slice(prev.get(..before.saturating_sub(1)).unwrap_or_default(), alloc);
     let retained = parts.len();
     let mut start = from;
     let mut synced = None;
@@ -522,7 +523,7 @@ fn resplit_in<'a>(
             }
         }
         {
-            parts.push(Part { range: Range::new(start, cut), digest: ContentId([0; 32]) });
+            parts.push(Part { range: Range::new(start, cut), digest: ContentId([0; 32]) }, alloc);
         }
         start = cut;
         true
@@ -539,7 +540,7 @@ fn resplit_in<'a>(
         parts.truncate(end);
         start = parts.last().map_or(from, |part| part.range.end);
     }
-    parts.push(Part { range: Range::new(start, rescanned_end), digest: ContentId([0; 32]) });
+    parts.push(Part { range: Range::new(start, rescanned_end), digest: ContentId([0; 32]) }, alloc);
     for batch in parts.get_mut(retained..).unwrap_or_default().chunks_mut(BATCH) {
         let digests = digest_batch::<SideBySide>(new, batch.iter().map(|part| part.range));
         for (part, digest) in batch.iter_mut().zip(digests) {
@@ -548,10 +549,10 @@ fn resplit_in<'a>(
     }
     if let Some(at) = kept {
         let suffix = prev.get(at..).unwrap_or_default();
-        parts.reserve_exact(suffix.len());
+        parts.reserve_exact(suffix.len(), alloc);
         for part in suffix {
             let range = Range::new(shift(part.range.start), shift(part.range.end));
-            parts.push(Part { range, digest: part.digest });
+            parts.push(Part { range, digest: part.digest }, alloc);
         }
     }
     Resplit { parts: parts.freeze(), rescanned: Range::new(from, rescanned_end), synced: synced.is_some() }
@@ -567,7 +568,7 @@ pub fn chunk_starts<'a>(text: &str, chunks: usize, alloc: Alloc<'a>) -> crate::G
     let chunks = chunks.clamp(1, bytes.len().clamp(1, 256));
     let mut starts = vector::<u32>(alloc);
     if u32::try_from(text.len()).is_err() { return starts.freeze(); }
-    starts.push(0);
+    starts.push(0, alloc);
     for share in 1..chunks {
         let from = bytes.len() / chunks * share;
         if starts.last().is_some_and(|&last| from < wide(last)) {
@@ -587,7 +588,7 @@ pub fn chunk_starts<'a>(text: &str, chunks: usize, alloc: Alloc<'a>) -> crate::G
             }
         });
         match next {
-            Err(at) => starts.push(offset(at)),
+            Err(at) => starts.push(offset(at), alloc),
             Ok(()) => break,
         }
     }
@@ -620,7 +621,7 @@ pub fn speculate_with<'a>(
 ) -> Speculated<'a> {
     let mut cuts = vector::<u32>(alloc);
     let end = scan_chunk(text, start, until, options, |cut| {
-        { cuts.push(cut) }
+        { cuts.push(cut, alloc) }
     });
     Speculated { start, cuts, end, options }
 }
@@ -679,12 +680,12 @@ fn join_cuts<'a>(
     });
     let Some(first) = chunks.first().filter(|chunk| valid && chunk.start == 0) else {
         scan(text, 0, options, |cut| {
-            { cuts.push(cut) }
+            { cuts.push(cut, alloc) }
             true
         });
         return (cuts, text.len());
     };
-    cuts.extend_from_slice(&first.cuts);
+    cuts.extend_from_slice(&first.cuts, alloc);
     let mut end = first.end;
     let mut next = 1;
     while end == End::Stopped && next < chunks.len() {
@@ -704,7 +705,7 @@ fn join_cuts<'a>(
             let resumed = wide(last);
             let before = again;
             end = scan(text, resumed, options, |cut| {
-                { cuts.push(cut) }
+                { cuts.push(cut, alloc) }
                 again = before.saturating_add(wide(cut).saturating_sub(resumed));
                 while chunks.get(look).is_some_and(|chunk| chunk.end == End::Stopped
                     && chunk.cuts.last().is_some_and(|last| *last < cut))
@@ -727,7 +728,7 @@ fn join_cuts<'a>(
         let Some((chunk, at)) = synced else { break };
         let Some(scan) = chunks.get(chunk) else { break };
         let Some(tail) = scan.cuts.get(at.saturating_add(1)..) else { break };
-        cuts.extend_from_slice(tail);
+        cuts.extend_from_slice(tail, alloc);
         end = scan.end;
         next = chunk.saturating_add(1);
     }
@@ -735,7 +736,7 @@ fn join_cuts<'a>(
     if end == End::Stopped && next >= chunks.len() {
         let resumed = wide(cuts.last().copied().unwrap_or(0));
         scan(text, resumed, options, |cut| {
-            { cuts.push(cut) }
+            { cuts.push(cut, alloc) }
             true
         });
         again = again.saturating_add(text.len().saturating_sub(resumed));

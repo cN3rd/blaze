@@ -104,12 +104,12 @@ impl<'a> Items<'a> {
                         if let Some(answer) = value(v, item, n)? {
                             let key = (s.0, v.name(n)?);
                             if !self.values.contains_key(&key) {
-                                self.values.insert(key, answer);
+                                self.values.insert(key, answer, alloc);
                             }
                         }
                     }
                 }
-                self.imports.insert(s.0, found);
+                self.imports.insert(s.0, found, alloc);
                 found
             };
             if let Some(&answer) = self.values.get(&(s.0, name)) {
