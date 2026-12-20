@@ -1651,7 +1651,9 @@ impl_container_drop!([T] Box<T>);
 #[blaze::holds]
 pub struct BrandedBox<'id, T> {
     inner: Box<T>,
-    _brand: Brand<'id>,
+    // Invariant in `'id`, like `Brand<'id>`. Stored as `PhantomData` because a foreign
+    // type with private fields is not allowed beside the field of a transparent struct.
+    _brand: PhantomData<fn(&'id ()) -> &'id ()>,
 }
 
 const _: () = assert!(size_of::<Option<BrandedBox<'static, u64>>>() == size_of::<usize>());
@@ -1663,7 +1665,7 @@ impl<'id, T> BrandedBox<'id, T> {
         #[blaze::consumes] value: T,
     ) -> Result<Self, Refused<T>> {
         let inner = Box::try_new_in(alloc.alloc(), value)?;
-        Ok(Self { inner, _brand: alloc.brand() })
+        Ok(Self { inner, _brand: PhantomData })
     }
 
     #[track_caller]
