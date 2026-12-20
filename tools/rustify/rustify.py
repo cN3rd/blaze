@@ -29,6 +29,7 @@ Rules, in the order they must run (each step relies on the ones before it):
                   - E0061/E0057: add a missing `Alloc` argument as `alloc`; drop a surplus one;
                   - E0425/E0308 on `alloc`: use the place value of the enclosing `with` in HEAD;
                   - E0502/E0503/E0505/E0382 on a place argument: bind it at the block top;
+                  - E0609/E0599 on a `Guarded<..>` receiver: reach it through `.as_ref()`;
                   - rustc's machine-applicable fix for the lints in MACHINE_LINTS (braces,
                     parens, imports unused under every cfg, `unreachable_pub`, ...).
   6 inline-alloc  `{ let alloc = PLACE; .. f(x, alloc) .. }` -> `{ .. f(x, PLACE) .. }` for a
@@ -1312,6 +1313,19 @@ def rustc_edits(diagnostics):
                         if key not in seen:
                             seen.add(key)
                             edits.setdefault(key[0], []).append(key[1:])
+            continue
+        if code in ("E0609", "E0599") and re.search(r"on type `&?(?:[\w:]+::)?(?:Guarded)<|for struct `(?:[\w:]+::)?(?:Guarded)<", msg.get("message", "")):
+            # `blaze_scope::Guarded` derefs to its private pair; outside its crate the value
+            # is reached through `AsRef`: `x.field` -> `x.as_ref().field`.
+            span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
+            if span is None or span.get("expansion"):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            dot = source.rfind(b".", 0, span["byte_start"])
+            if dot >= 0 and not source[dot + 1:span["byte_start"]].strip() and (path, dot) not in seen:
+                seen.add((path, dot))
+                edits.setdefault(path, []).append((dot, dot, ".as_ref()"))
             continue
         if code in BORROW_CODES:
             spans = msg.get("spans", [])
