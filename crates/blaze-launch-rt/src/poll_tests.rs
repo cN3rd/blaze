@@ -77,16 +77,14 @@ fn place_of(i: u32) -> Place {
 fn record(rows: u32) -> RecordBytes<'static> {
     let alloc = blaze_own::testing::heap().alloc();
     let mut e = Emitted::new_in(alloc);
-    {
-        e.code.extend_from_slice(&[0u8; 24], alloc);
-        e.frame = 256;
-        e.unwind_frame = Some(Frame { x_pairs: 1, d_pairs: 0 });
-        for i in 0..rows {
-            e.live.push(Live { value: 3 * i, place: place_of(i) }, alloc);
-        }
-        e.loops.push(LoopHeader { at: 0, first: 0, count: rows }, alloc);
-        e.polls.push(Poll { at: 8, header: 0 }, alloc);
+    e.code.extend_from_slice(&[0u8; 24], alloc);
+    e.frame = 256;
+    e.unwind_frame = Some(Frame { x_pairs: 1, d_pairs: 0 });
+    for i in 0..rows {
+        e.live.push(Live { value: 3 * i, place: place_of(i) }, alloc);
     }
+    e.loops.push(LoopHeader { at: 0, first: 0, count: rows }, alloc);
+    e.polls.push(Poll { at: 8, header: 0 }, alloc);
     let sealed = seal(e).expect("the record seals");
     encoded(&sealed, alloc)
 }

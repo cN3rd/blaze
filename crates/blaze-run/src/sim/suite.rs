@@ -123,7 +123,7 @@ fn entered_reads_the_bitmaps_and_what_optimized_bodies_inlined() {
             .collect();
         let alloc = blaze_own::testing::heap().alloc();
         let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<CodeId>| ids.drop_with(alloc));
-        { entered(&marked, &ids, |slot: SlotId| inlined[slot.index()].as_slice(), &mut got, alloc); }
+        entered(&marked, &ids, |slot: SlotId| inlined[slot.index()].as_slice(), &mut got, alloc);
         let mut want = BTreeSet::new();
         for at in 0..slots {
             if bitmaps.iter().any(|bitmap| bitmap[at] != 0) {
@@ -142,13 +142,11 @@ fn threads_marking_the_same_slot_expand_its_inlined_bodies_once() {
     let mut got = LinearGuard::new(CapVec::new(), |ids: CapVec<CodeId>| ids.drop_with(alloc));
     let calls = core::cell::Cell::new(0);
     let inlined = [body(1), body(2)];
-    {
-        entered(&[SlotId(0); 128], &[body(0)], |_| {
-            calls.set(calls.get() + 1);
-            inlined.as_slice()
-        }, &mut got,
-        alloc);
-    }
+    entered(&[SlotId(0); 128], &[body(0)], |_| {
+        calls.set(calls.get() + 1);
+        inlined.as_slice()
+    }, &mut got,
+    alloc);
     assert_eq!(calls.get(), 1);
     assert_eq!(got.as_slice(), &[body(0), body(1), body(2)]);
 }

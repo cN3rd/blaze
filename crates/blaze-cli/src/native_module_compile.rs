@@ -5263,7 +5263,7 @@ fn compile_unit_in<'a, 'tc: 'a>(
             cfg: cfg.into_bump_slice(),
             script: script_ref,
         };
-        { crates.push(input, alloc); }
+        crates.push(input, alloc);
         origins.push(origin);
         env_facts.push(Some(facts));
         editions.push(unit_edition);
@@ -5301,7 +5301,7 @@ fn compile_unit_in<'a, 'tc: 'a>(
             cfg: shim_cfg.into_bump_slice(),
             script: None,
         };
-        { crates.push(input, alloc); }
+        crates.push(input, alloc);
         origins.push(CrateOrigin::Virtual { root: shim_root, text: NATIVE_PROC_MACRO_SHIM });
         env_facts.push(Some(toolchain_env_facts("blaze_native_pm_shim", "/virtual/shim/")));
         editions.push(Edition::E2024);
@@ -5326,7 +5326,7 @@ fn compile_unit_in<'a, 'tc: 'a>(
             cfg: u.cfg,
             script: None,
         };
-        { crates.push(input, alloc); }
+        crates.push(input, alloc);
         let view = *tc_packs.get(tc_idx).ok_or_else(|| static_compile_err("missing native toolchain pack"))?;
         origins.push(CrateOrigin::Toolchain { view, prefix: u.shown_from });
         env_facts.push(Some(toolchain_env_facts(u.name, u.shown_from)));
@@ -5809,7 +5809,7 @@ fn compile_unit_in<'a, 'tc: 'a>(
             for dep in u.deps.iter() {
                 let Some(&dep_pos) = unit_to_pos.get(&dep.unit) else { continue };
                 if shareable_deps.get(dep_pos) == Some(&true) {
-                    { shareable_dep_edges.push((pos, dep_pos), alloc); }
+                    shareable_dep_edges.push((pos, dep_pos), alloc);
                 }
             }
         }
@@ -7709,9 +7709,7 @@ fn emit_native_from_records<'a, 'p>(
             let init_item = checker_of(init_lib_item);
             walk.root_static::<RunError>(init_item, WALK_MOST)
                 .map_err(|e| SelfCompileError::Failed(std::format!("native module init static root: {e}")))?;
-            {
-                rust_inits.push(blaze_export::InitStatic { symbol: static_symbol(init_item), priority }, alloc);
-            }
+            rust_inits.push(blaze_export::InitStatic { symbol: static_symbol(init_item), priority }, alloc);
         }
     }
 
@@ -7777,7 +7775,7 @@ fn emit_native_from_records<'a, 'p>(
     for &dep_key in ids.shareable_keys.iter() {
         let path = native_dep_code_cache_path(store, &ids.producers_digest, mode, keys, toolchain_crates, dep_key);
         overlay.load_shard_from_disk_once(CodeShard::Dep(dep_key), &path)?;
-        { dep_shard_paths.push((dep_key, path), alloc); }
+        dep_shard_paths.push((dep_key, path), alloc);
     }
 
     let total_workers = usize::try_from(cx.workers())
@@ -7845,7 +7843,7 @@ fn emit_native_from_records<'a, 'p>(
     };
     if is_verified_safe {
         for (idx, key) in keys.iter().take(untrusted_count).enumerate() {
-            { untrusted_prefixes.push((key.prefix(), idx), alloc); }
+            untrusted_prefixes.push((key.prefix(), idx), alloc);
         }
         untrusted_prefixes.sort_unstable_by_key(|&(prefix, _)| prefix);
     }
@@ -7935,7 +7933,7 @@ fn emit_native_from_records<'a, 'p>(
                 NativeAssembledRecord::Materialized(bytes) => read_record(bytes.as_slice())
                     .map_err(|why| compile_err_display(shared_alloc, "materialize code record read back: ", &why))?,
             };
-            { functions.push(RecordFunction { symbol: *symbol, record: view, tier: Tier::Fast }, alloc); }
+            functions.push(RecordFunction { symbol: *symbol, record: view, tier: Tier::Fast }, alloc);
         }
         for d in &assembled.datums {
             if seen_data.insert(d.target) {
@@ -7962,7 +7960,7 @@ fn emit_native_from_records<'a, 'p>(
             let copy: &'a [u8] = bump.alloc_slice_copy(bytes.as_slice());
             let rec = statics::entry_record(copy).map_err(|why| std::format!("decode TLS {name} entry: {why}"))?;
             let record = read_record(rec).map_err(|why| std::format!("decode TLS {name} record: {why}"))?;
-            { functions.push(RecordFunction { symbol, record, tier: Tier::Fast }, alloc); }
+            functions.push(RecordFunction { symbol, record, tier: Tier::Fast }, alloc);
         }
         Some(TlsRuntime { descriptor: tls_desc_sym, ender: tls_ender_sym })
     } else {
@@ -8486,10 +8484,8 @@ mod tests {
 
     fn make_plain_code_record<'a>(alloc: Alloc<'a>) -> OwnVec<u8, Alloc<'a>> {
         let mut rec = Emitted::new_in(alloc);
-        {
-            for inst in [0xD503_201Fu32, 0xD503_201F, 0xD503_201F, 0xD65F_03C0] {
-                rec.code.extend_from_slice(&inst.to_le_bytes(), alloc);
-            }
+        for inst in [0xD503_201Fu32, 0xD503_201F, 0xD503_201F, 0xD65F_03C0] {
+            rec.code.extend_from_slice(&inst.to_le_bytes(), alloc);
         }
         let mut bytes = OwnVec::new_in(alloc);
         encode_record(&seal(rec).must("valid plain record"), &mut bytes);
@@ -8762,7 +8758,7 @@ mod tests {
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
         let mut emitted = Emitted::new_in(alloc);
-        { emitted.code.push(0xc3, alloc); } // ret
+        emitted.code.push(0xc3, alloc); // ret
         let sealed = blaze_tier::record::seal_x86_64(emitted).must("seal x86-64 record");
         let mut bytes = OwnVec::new_in(alloc);
         encode_record(&sealed, &mut bytes);
@@ -9612,10 +9608,8 @@ mod tests {
                 let site = u32::try_from((row % unique_keys) * 3 + 5).must("site fits u32");
                 (make_pos_entry(item, site), RowKind::Instance, true)
             };
-            {
-                backing.push(entry, alloc);
-                metas.push((sym, item, kind, has_positions), alloc);
-            }
+            backing.push(entry, alloc);
+            metas.push((sym, item, kind, has_positions), alloc);
         }
 
         let mut inputs: OwnVec<NativeAssembleInput<'_, '_>, Alloc<'_>> =

@@ -61,10 +61,8 @@ impl Drop for RawWorkspace<'_> {
     fn drop(&mut self) {
         let alloc = *self.globs.allocator();
         take_option(&mut self.members).drop_with(alloc);
-        {
-            for patterns in self.globs.values_mut() {
-                replace_linear(patterns, CapVec::new()).drop_with(alloc);
-            }
+        for patterns in self.globs.values_mut() {
+            replace_linear(patterns, CapVec::new()).drop_with(alloc);
         }
         replace_linear(&mut self.dependencies, CapVec::new()).drop_with(alloc);
     }

@@ -400,7 +400,7 @@ impl UtterancePlan {
 impl<'a> DropWith<Alloc<'a>> for UtterancePlan {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        { self.free(alloc) }
+        self.free(alloc)
     }
 }
 

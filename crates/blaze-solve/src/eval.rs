@@ -866,7 +866,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         // MAX is terminal: no further public IDs can be issued.
         self.congruence_generation = self.congruence_generation.saturating_add(1);
         let alloc = self.alloc;
-        { self.congruence.clear(alloc) }
+        self.congruence.clear(alloc);
         self.congruence_inputs.clear();
         self.congruence_keys.clear();
         self.congruence_reads.clear();
@@ -1847,7 +1847,7 @@ impl<'a, E: Emit> Solver<'a, E> {
         let mut words = guard(replace_linear(&mut self.share_key, CapVec::new()), self.alloc);
         let alloc = self.alloc;
         let id = self.key_words(input, &mut words.0).ok().and_then(|()| {
-            { self.congruence.intern_canon_goal_key(&words.0, alloc).ok().map(|(id, _)| id) }
+            self.congruence.intern_canon_goal_key(&words.0, alloc).ok().map(|(id, _)| id)
         });
         swap_linear(&mut self.share_key, &mut words.0);
         if let Some(id) = id {

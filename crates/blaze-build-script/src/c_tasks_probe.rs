@@ -1472,13 +1472,13 @@ impl<'a> Table<'a> {
                 3 => {
                     parse.want_map()?;
                     while parse.key()?.is_some() {
-                        { parse.text(alloc)?; }
+                        parse.text(alloc)?;
                     }
                 }
                 4 => {
                     parse.want(Event::StartList, "a list of rows")?;
                     while let Some(row) = ({ parse.row(alloc) })? {
-                        { rows.push(row, alloc); }
+                        rows.push(row, alloc);
                     }
                     // Sort references so rows() retains source order and diagnostics
                     // still identify the first repeated row in the input.
@@ -1493,7 +1493,7 @@ impl<'a> Table<'a> {
                     }
                 }
                 _ => {
-                    { parse.text(alloc)?; }
+                    parse.text(alloc)?;
                 }
             }
         }
@@ -1576,7 +1576,7 @@ impl<'b> Asked<'b, '_> {
     /// placeholder, longest first (`$IN10` before `$IN1`), then the folders.
     fn unspell(&self, text: &str, spawn: &Spawn<'_>, alloc: Alloc<'b>) -> GuardedString<'b> {
         let pairs = { spellings(&self.paths, spawn, alloc) };
-        { replaced(text, &pairs, alloc) }
+        replaced(text, &pairs, alloc)
     }
 }
 

@@ -370,9 +370,7 @@ impl Format {
                         discarded += 1;
                         tail |= c != b'0';
                     } else if !(d.is_zero() && c == b'0') {
-                        {
-                            d.mul_add_small(10, u32::from(c - b'0'), alloc)?;
-                        }
+                        d.mul_add_small(10, u32::from(c - b'0'), alloc)?;
                         digits += 1;
                     }
                 }

@@ -226,15 +226,11 @@ const MAX_INITIAL_CAPACITY: usize = 4096;
 fn scratch_capacity<'a, T>(capacity: usize, alloc: Alloc<'a>) -> Scratch<'a, T> {
     // Manifest and lock lengths are hints. Grow beyond the initial reservation
     // only as entries are inserted.
-    {
-        Scratch { values: CapVec::with_capacity(capacity.min(MAX_INITIAL_CAPACITY), alloc), alloc }
-    }
+    Scratch { values: CapVec::with_capacity(capacity.min(MAX_INITIAL_CAPACITY), alloc), alloc }
 }
 
 fn try_scratch_capacity<'a, T>(capacity: usize, alloc: Alloc<'a>) -> Result<Scratch<'a, T>, blaze_own::AllocFailure> {
-    {
-        Ok(Scratch { values: CapVec::try_with_capacity(capacity, alloc)?, alloc })
-    }
+    Ok(Scratch { values: CapVec::try_with_capacity(capacity, alloc)?, alloc })
 }
 
 impl<'a, T> Scratch<'a, T> {
@@ -648,18 +644,14 @@ pub(crate) fn cycle(units: &[Unit<'_>], alloc: Alloc<'_>) -> Result<Option<UnitI
         Done,
     }
     let mut visits = try_scratch_capacity(units.len(), alloc)?;
-    {
-        visits.values_mut().try_resize(units.len(), Cell::new(Visit::Unseen), alloc)?;
-    }
+    visits.values_mut().try_resize(units.len(), Cell::new(Visit::Unseen), alloc)?;
     let mut stack = scratch(alloc);
     for (unit, root) in units.iter().zip(visits.iter()) {
         if matches!(root.get(), Visit::Done) {
             continue;
         }
         root.set(Visit::Active);
-        {
-            stack.values_mut().try_push((root, unit.deps.iter(), unit.build_script), alloc).map_err(|refused| refused.why)?;
-        }
+        stack.values_mut().try_push((root, unit.deps.iter(), unit.build_script), alloc).map_err(|refused| refused.why)?;
         while let Some((visit, deps, script)) = stack.as_mut_slice().last_mut() {
             let edge = deps.next().map(|dep| dep.unit).or_else(|| script.take());
             let Some(child) = edge else {
@@ -677,9 +669,7 @@ pub(crate) fn cycle(units: &[Unit<'_>], alloc: Alloc<'_>) -> Result<Option<UnitI
                 Visit::Done => {}
                 Visit::Unseen => {
                     state.set(Visit::Active);
-                    {
-                        stack.values_mut().try_push((state, unit.deps.iter(), unit.build_script), alloc).map_err(|refused| refused.why)?;
-                    }
+                    stack.values_mut().try_push((state, unit.deps.iter(), unit.build_script), alloc).map_err(|refused| refused.why)?;
                 }
             }
         }

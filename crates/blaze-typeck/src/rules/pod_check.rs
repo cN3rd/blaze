@@ -1261,9 +1261,7 @@ fn apply_pat_ranges<'a, 'w>(
             if let Some(br) = ByteRange::new(lo8, hi8) {
                 ({ parsed.try_push(br, alloc) }).map_err(|r| r.why)
             } else {
-                {
-                    parsed.try_extend_from_slice(&[ByteRange { lo: lo8, hi: u8::MAX }, ByteRange { lo: 0, hi: hi8 }], alloc)
-                }
+                parsed.try_extend_from_slice(&[ByteRange { lo: lo8, hi: u8::MAX }, ByteRange { lo: 0, hi: hi8 }], alloc)
             }.map_err(|cause| PodCheckError::Allocation(cause.into()))?;
             idx += 2;
         }

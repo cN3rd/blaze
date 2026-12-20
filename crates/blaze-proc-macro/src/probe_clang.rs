@@ -2066,7 +2066,7 @@ mod tests {
     #[test]
     fn selective_c_probe_invalidation_and_active_identity_checks() {
         let alloc = blaze_own::testing::heap().alloc();
-        { selective_c_probe_invalidation_and_active_identity_checks_inner(alloc); }
+        selective_c_probe_invalidation_and_active_identity_checks_inner(alloc);
     }
 
     fn selective_c_probe_invalidation_and_active_identity_checks_inner(alloc: blaze_own::Alloc<'_>) {
@@ -2963,9 +2963,7 @@ mod tests {
             // Recover any items queued during earlier transient spawn failures once OS thread
             // spawn succeeds again (`take_spawnable`).
             while let Some(item) = core.take_spawnable() {
-                {
-                    workers.push(item, alloc);
-                }
+                workers.push(item, alloc);
             }
             // Drain all remaining non-wedged workers and verify every non-wedged item was reaped
             // even while permanently wedged mounts remain blocked in their own workers.

@@ -252,11 +252,9 @@ fn speculative_starts_inside_tokens_preserve_utf8_and_real_cuts() -> Result<(), 
         ("const COOKED: &str = \"\n", "fn decoy_λ() {} ; 🦀\n", "\";\n"),
     ] {
         let mut text = { guard(String::from_str(open, alloc), alloc) };
-        {
-            for _ in 0..128 { text.push_str(line, alloc); }
-        }
+        for _ in 0..128 { text.push_str(line, alloc); }
         let token_end = text.len();
-        { text.push_str(close, alloc); text.push_str("fn real_é() {}\n", alloc); }
+        text.push_str(close, alloc); text.push_str("fn real_é() {}\n", alloc);
         let starts = { crate::chunk_starts(&text, 16, alloc) };
         let mut inside = false;
         for &start in starts.iter() {

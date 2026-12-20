@@ -1532,9 +1532,7 @@ pub fn outputs_viewing_on<'a>(
     let target = graph.units.get(serves.index()).ok_or_else(|| UnitScriptError::ServesNothing { package: package(unit) })?;
     let target_cfg = side_cfg.unwrap_or(target.cfg.as_slice());
     let placement = NativePlacement { script, serves, because: script, target_cfg };
-    {
-        native_outputs_in(setting, graph, placement, tree, root, deps, producers, alloc).map_err(UnitScriptError::Native)
-    }
+    native_outputs_in(setting, graph, placement, tree, root, deps, producers, alloc).map_err(UnitScriptError::Native)
 }
 
 /// One run a reading script is served of: a script of its `links` closure ([`links_closure`]),
@@ -2589,11 +2587,11 @@ mod tests {
     }
 
     fn new_lock_scratch<'a>(alloc: blaze_own::Alloc<'a>) -> crate::guarded::Scratch<'a, LockId> {
-        { crate::guarded::Scratch::new(alloc) }
+        crate::guarded::Scratch::new(alloc)
     }
 
     fn push_lock_id(out: &mut crate::guarded::Scratch<'_, LockId>, id: LockId, alloc: blaze_own::Alloc<'_>) {
-        { out.push(id, alloc); }
+        out.push(id, alloc);
     }
 
     #[test]

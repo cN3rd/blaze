@@ -3133,7 +3133,7 @@ impl<'s> NamesReadiness<'s> {
                 *flags &= !(NR_IN_FLIGHT | NR_SELF_UNSETTLED);
                 if (*flags & NR_UNSETTLED) != 0 && *left == 0 {
                     *flags &= !NR_UNSETTLED;
-                    { self.cascade.push(u, alloc); }
+                    self.cascade.push(u, alloc);
                 }
             }
         }
@@ -3149,7 +3149,7 @@ impl<'s> NamesReadiness<'s> {
                                 self.ready_pending = self.ready_pending.saturating_add(1);
                             }
                         } else {
-                            { self.need_check.push(v, alloc); }
+                            self.need_check.push(v, alloc);
                         }
                     }
                 }
@@ -3174,7 +3174,7 @@ impl<'s> NamesReadiness<'s> {
         let alloc = self.frame.arena().alloc();
         if !self.initialized {
             let count = dag.len();
-            { self.states.resize(count, (0, 0), alloc); }
+            self.states.resize(count, (0, 0), alloc);
             self.script_blocked.clear();
             self.ready_pending = 0;
             for u in 0..count {
@@ -3259,7 +3259,7 @@ impl<'s> NamesReadiness<'s> {
                                     self.ready_pending = self.ready_pending.saturating_add(1);
                                 }
                             } else {
-                                { self.need_check.push(w, alloc); }
+                                self.need_check.push(w, alloc);
                             }
                         }
                     }

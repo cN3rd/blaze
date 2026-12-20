@@ -469,7 +469,7 @@ pub(crate) fn parts_of_subjects<'s>(graph_source: ContentId, subjects: impl Iter
             let proof = seal_part_source(snap, coarse_graph, subject);
             let source = proof.key();
             proof.discard();
-            { parts.push((Name::new(Kind::MacroModule, subject), source), alloc); }
+            parts.push((Name::new(Kind::MacroModule, subject), source), alloc);
         }
     });
     parts.sort_unstable_by_key(|(name, _)| name.subject);

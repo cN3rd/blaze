@@ -1921,7 +1921,7 @@ impl<'a> FactCache<'a> {
                 }).into());
             }
             for &p in c.t.list(l)?.iter().rev() {
-                { work.push(RegWork::Visit { t: p, depth: child_depth }, alloc); }
+                work.push(RegWork::Visit { t: p, depth: child_depth }, alloc);
             }
             Ok(())
         };

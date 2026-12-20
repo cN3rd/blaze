@@ -3085,9 +3085,7 @@ pub(crate) fn admit_reads_with_probes<'a>(
             let mut rebased = crate::guarded::Scratch::new(alloc);
             for (subject, digest) in tree_reads {
                 let text = rebase_read_subject(prefix, subject, alloc).unwrap_or_else(|| {
-                    {
-                        crate::guarded::guard(blaze_own::cap::String::from_str(subject, alloc), alloc)
-                    }
+                    crate::guarded::guard(blaze_own::cap::String::from_str(subject, alloc), alloc)
                 });
                 rebased.push((text, digest), alloc);
             }

@@ -253,15 +253,13 @@ fn cursor<'a>(
     wrong_arm: bool, tys: &mut PortableTys<'_>, alloc: Alloc<'a>,
 ) -> Result<zir::Guarded<'a, TypeckBody>, Failure> {
     let result = if domain == Domain::Macro {
-        {
-            lower_zir_item_to_typeck_expanding(
-                view, index, owner, &mut TestCfg, &mut NoModule, &mut Expander::new(wrong_arm, alloc),
-                tys, &mut WrittenTypes,
-                alloc,
-            )
-        }
+        lower_zir_item_to_typeck_expanding(
+            view, index, owner, &mut TestCfg, &mut NoModule, &mut Expander::new(wrong_arm, alloc),
+            tys, &mut WrittenTypes,
+            alloc,
+        )
     } else {
-        { lower_zir_item_to_typeck(view, index, owner, &mut TestCfg, &mut NoModule, tys, &mut WrittenTypes, alloc) }
+        lower_zir_item_to_typeck(view, index, owner, &mut TestCfg, &mut NoModule, tys, &mut WrittenTypes, alloc)
     };
     match result {
         Ok(body) => Ok(body),

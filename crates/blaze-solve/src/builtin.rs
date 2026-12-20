@@ -1022,7 +1022,7 @@ impl<'a, K: Eq + core::hash::Hash, T> ProbeBuckets<'a, K, T> {
     fn push(&mut self, key: K, value: T) {
         let alloc = *self.table.allocator();
         let bucket = self.table.entry(key).or_insert_with(CapVec::new);
-        { bucket.push(value, alloc) };
+        bucket.push(value, alloc);
     }
 
     fn get(&self, key: &K) -> Option<&[T]> {
@@ -1858,7 +1858,7 @@ pub(crate) fn replace_projections<T: Tys, F: Facts>(
             return Err(SolveError::Malformed(crate::error::bad_pred()));
         }
         let shifted = fold::land(tys, scratch, term, depth)?;
-        { found.push((x, args), alloc) };
+        found.push((x, args), alloc);
         Ok(Some(shifted))
     })?)
 }
@@ -2222,11 +2222,9 @@ goal <?f0 as Pointee>::Metadata == () => yes
         };
         let alloc = blaze_own::testing::heap().alloc();
         let mut decls = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        {
-            decls.0.reserve(file.decls.len(), alloc);
-            for (line, decl) in &file.decls {
-                decls.0.push((*line, decl), alloc);
-            }
+        decls.0.reserve(file.decls.len(), alloc);
+        for (line, decl) in &file.decls {
+            decls.0.push((*line, decl), alloc);
         }
         let world = match World::build(&decls.0) {
             Ok(value) => value,

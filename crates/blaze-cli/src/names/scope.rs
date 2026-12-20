@@ -660,7 +660,7 @@ impl Par for FilePar<'_> {
                             }
                             Ok::<_, core::convert::Infallible>(local)
                         });
-                        { jobs.push(job, alloc); }
+                        jobs.push(job, alloc);
                     }
                     let mut miss_slots = blaze_scope::GuardedVec::from_iter_in(
                         (0..miss_count).map(|_| None), heap.local(),
@@ -752,7 +752,7 @@ impl Par for FilePar<'_> {
                 }
                 Ok::<_, core::convert::Infallible>(local)
             });
-            { jobs.push(job, alloc); }
+            jobs.push(job, alloc);
         }
         // Caller participates immediately via atomic index stealing (zero per-file spawn wait).
         let mut slots = blaze_scope::GuardedVec::from_iter_in((0..n).map(|_| None), heap.local());

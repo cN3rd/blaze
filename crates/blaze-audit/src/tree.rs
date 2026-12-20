@@ -233,11 +233,9 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
         // Saturate individual lengths like the total. Either overflow exceeds MOST_BYTES.
         let len = u64::try_from(file.bytes.len()).unwrap_or(u64::MAX);
         bytes = bytes.saturating_add(len);
-        {
-            included.push((file, len), alloc);
-            if file.kind == Kind::Link {
-                targets.push((file.path, file.bytes), alloc);
-            }
+        included.push((file, len), alloc);
+        if file.kind == Kind::Link {
+            targets.push((file.path, file.bytes), alloc);
         }
     }
     if bytes > MOST_BYTES {
@@ -249,7 +247,7 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
     }
     targets.sort_unstable_by(|a, b| link_order(a.0, b.0).then_with(|| a.cmp(b)));
     let mut links = crate::scratch(alloc);
-    { links.reserve_exact(targets.len(), alloc); }
+    links.reserve_exact(targets.len(), alloc);
     for &(path, raw) in targets.iter() {
         let target = core::str::from_utf8(raw).map_err(|why| TreeRefused::Escapes {
             path: path.to_owned(),
@@ -262,22 +260,18 @@ pub fn digest(files: &[TreeFile<'_>], algo: Algo) -> Result<Digest, TreeRefused>
     }
     drop(targets);
     let mut entries = crate::scratch(alloc);
-    {
-        entries.extend_from_iter(included.iter().map(|&(file, len)| Entry {
-            path: file.path.to_owned(),
-            kind: file.kind,
-            blake3: Blake3::of(file.bytes),
-            len,
-        }),
-        alloc);
-    }
+    entries.extend_from_iter(included.iter().map(|&(file, len)| Entry {
+        path: file.path.to_owned(),
+        kind: file.kind,
+        blake3: Blake3::of(file.bytes),
+        len,
+    }),
+    alloc);
     drop(included);
     let listed = listing(&mut entries).map_err(|it| TreeRefused::Listing(it.to_string()))?;
-    {
-        for &(path, target) in links.iter() {
-            if resolves_outside(path, target, &links, alloc) {
-                return Err(TreeRefused::Escapes { path: path.to_owned(), target: target.to_owned() });
-            }
+    for &(path, target) in links.iter() {
+        if resolves_outside(path, target, &links, alloc) {
+            return Err(TreeRefused::Escapes { path: path.to_owned(), target: target.to_owned() });
         }
     }
     Ok(Digest::of(algo, &listed))

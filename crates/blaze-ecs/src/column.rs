@@ -148,7 +148,7 @@ pub(crate) fn snapshot_codec_vtable<T: SnapshotCodec>() -> BinaryCodec<T> {
         out: &mut cap::Vec<u8>,
         alloc: Alloc<'a>,
     ) -> Result<(), EcsError> {
-        { val.encode_snapshot(out, alloc) }
+        val.encode_snapshot(out, alloc)
     }
     BinaryCodec { encode: enc::<T>, decode: T::decode_snapshot }
 }
@@ -257,20 +257,20 @@ pub(crate) fn reflect_vtable<T: ReflectComponent>() -> ReflectVtable<T> {
         v: &T,
         alloc: Alloc<'a>,
     ) -> Result<Value<Alloc<'a>>, ReflectError> {
-        { v.reflect_to_value(alloc) }
+        v.reflect_to_value(alloc)
     }
     fn patch_val<'a, T: ReflectComponent>(
         v: &mut T,
         patch: &Value<Alloc<'a>>,
         alloc: Alloc<'a>,
     ) -> Result<(), ReflectError> {
-        { v.patch_value(patch, alloc) }
+        v.patch_value(patch, alloc)
     }
     fn from_val<'a, T: ReflectComponent>(
         val: &Value<Alloc<'a>>,
         alloc: Alloc<'a>,
     ) -> Result<T, ReflectError> {
-        { T::from_patch_value(val, alloc) }
+        T::from_patch_value(val, alloc)
     }
     ReflectVtable {
         to_value: to_val::<T>,
@@ -846,9 +846,7 @@ impl<'a, T: 'static> AnyColumn for GuardedColumn<'a, T> {
             return Err(ReflectError::NotReflected(cid));
         };
         let item = (vtable.from_value)(val, alloc)?;
-        {
-            self.inner.0.push(item, alloc).map_err(ReflectError::from)
-        }
+        self.inner.0.push(item, alloc).map_err(ReflectError::from)
     }
 
     fn encode_row(
@@ -875,7 +873,7 @@ impl<'a, T: 'static> AnyColumn for GuardedColumn<'a, T> {
 {
         let col = &mut self.inner.0;
         Storage::Dense.decode(bytes, col.codec, col.reflect, |item| {
-            { col.push_full(item, tick, enabled, alloc) }
+            col.push_full(item, tick, enabled, alloc)
         },
         alloc)
     }
@@ -1235,7 +1233,7 @@ impl<'a, T: 'static> AnySparseColumn for GuardedSparseColumn<'a, T> {
 {
         let col = &mut self.inner.0;
         Storage::Sparse.decode(bytes, col.codec, col.reflect, |item| {
-            { col.set_full(entity, item, tick, enabled, alloc).map(|_| ()) }
+            col.set_full(entity, item, tick, enabled, alloc).map(|_| ())
         },
         alloc)
     }

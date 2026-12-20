@@ -891,7 +891,7 @@ fn item_preflight_rejects_unknown_tags_and_conflicting_token_flags() -> Result<(
     let end = start.checked_add(size).ok_or("invalid item extent")?;
     let valid = |file: &ZirFile| {
         let mut ends = vector::<Close>(alloc);
-        { valid_item_events(file.view(), start, end, &mut ends, alloc) }
+        valid_item_events(file.view(), start, end, &mut ends, alloc)
     };
     assert!(valid(&file));
     *file.flags.get_mut(start).ok_or("missing flags")? |= inst_flags::TOKEN;

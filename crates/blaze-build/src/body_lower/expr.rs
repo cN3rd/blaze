@@ -4866,10 +4866,8 @@ mod record_multi_spread_tests {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let mut fields = crate::guarded::scratch(CapVec::new(), alloc);
-        {
-            for i in (0..65).rev() {
-                fields.push(StructField::new(blaze_typeck::Name::of_index(i)), alloc);
-            }
+        for i in (0..65).rev() {
+            fields.push(StructField::new(blaze_typeck::Name::of_index(i)), alloc);
         }
         let names = StructField::index(&fields, alloc)?;
         for (i, field) in fields.iter().enumerate() {

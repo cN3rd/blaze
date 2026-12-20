@@ -132,7 +132,7 @@ fn patch_cancels_queued_osr_before_copy_and_blocks_requests_for_retired_layout()
     let (local, _) = mode.declare_pair(WireSymbol(F.0), Slot(7)).unwrap();
     assert!(!mode.request_osr(local, 0, 1, 1).unwrap());
     mode.observe.publish(Slot(local.0), AREA, &mut writes);
-    { mode.fast_code_at.get_mut().0.push(super::FastBody::Pinned(AREA), alloc); }
+    mode.fast_code_at.get_mut().0.push(super::FastBody::Pinned(AREA), alloc);
     assert!(mode.request_osr(local, 0, 1, 1).unwrap());
     mode.queue_install_osr(local, 0, source.id, &[], &mut acts);
     mode.observe.publish(Slot(local.0), AREA + 64, &mut writes);
@@ -160,7 +160,7 @@ fn record(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
     }
     declare(&mut r, &BasicDeclares).expect("the record declares");
     let sealed = seal(r).expect("the record seals");
-    { encoded_record(&sealed, alloc) }
+    encoded_record(&sealed, alloc)
 }
 
 /// The store: one record.
@@ -206,11 +206,9 @@ impl Sim {
     fn grow(&mut self, slot: SlotId) {
         if self.stubbed.get().0.len() <= slot.index() {
             let alloc = self.stubbed.get().1;
-            {
-                self.stubbed.get_mut().0.resize(slot.index() + 1, false, alloc);
-                self.stored.get_mut().0.resize(slot.index() + 1, false, alloc);
-                self.registered.get_mut().0.resize(slot.index() + 1, false, alloc);
-            }
+            self.stubbed.get_mut().0.resize(slot.index() + 1, false, alloc);
+            self.stored.get_mut().0.resize(slot.index() + 1, false, alloc);
+            self.registered.get_mut().0.resize(slot.index() + 1, false, alloc);
         }
     }
 }
@@ -362,7 +360,7 @@ fn scenario(plant: Plant) -> Seen {
     let mut up = mode.outbox();
     while let Some((item, took)) = split(up).expect("a frame") {
         let (_, Up::Need { need, thread }) = Up::decode(item).expect("a run-wire message") else { panic!("the outbox holds a fault report, and nothing crashed") };
-        { needs.get_mut().0.push((need, thread), alloc); }
+        needs.get_mut().0.push((need, thread), alloc);
         up = &up[took..];
     }
     assert!(up.is_empty(), "the outbox holds whole frames");

@@ -46,18 +46,16 @@ pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result
     check(h.self_ty, h.generics, 0)?;
     let mut kinds = Guarded::new(Vec::new(), alloc);
     let mut type_params = crate::scratch_vec(alloc);
-    {
-        kinds.value_mut().try_resize(idx(h.generics), VarKind::Ty, alloc).map_err(crate::error::table_alloc)?;
-        type_params.try_resize(idx(h.generics), false, alloc).map_err(crate::error::table_alloc)?;
-    }
+    kinds.value_mut().try_resize(idx(h.generics), VarKind::Ty, alloc).map_err(crate::error::table_alloc)?;
+    type_params.try_resize(idx(h.generics), false, alloc).map_err(crate::error::table_alloc)?;
     let mut work = crate::scratch_vec(alloc);
     let push = |work: &mut blaze_own::cap::Vec<PTy>, t| {
-        { work.try_push(t, alloc).map_err(|r| crate::error::table_alloc(r.why)) }
+        work.try_push(t, alloc).map_err(|r| crate::error::table_alloc(r.why))
     };
     push(&mut work, h.self_ty)?;
     let args = h.types.list(h.trait_args.list())?;
     check(h.self_ty, 1, args.len())?;
-    { work.try_extend_from_slice(args, alloc).map_err(crate::error::table_alloc)?; }
+    work.try_extend_from_slice(args, alloc).map_err(crate::error::table_alloc)?;
     // The self type and trait arguments first, then the associated types' values: a value is
     // over the impl's generics THEN the associated type's own (a generic associated type, or
     // a trait fn's `impl Trait` whose fn has its own const parameter), so there a
@@ -82,7 +80,7 @@ pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result
         }
         let extend = |work: &mut blaze_own::cap::Vec<PTy>, args: &[PTy]| -> Result<(), CheckError> {
             check(t, steps, work.len().saturating_add(args.len()))?;
-            { work.try_extend_from_slice(args, alloc).map_err(crate::error::table_alloc)?; }
+            work.try_extend_from_slice(args, alloc).map_err(crate::error::table_alloc)?;
             Ok(())
         };
         match h.types.node(t)? {

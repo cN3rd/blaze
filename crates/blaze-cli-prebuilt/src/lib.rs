@@ -1137,9 +1137,7 @@ fn encode_monorepo_index<'a>(
                   bytes: &[u8]|
      -> Result<(), StreamDriverError> {
         h.update(bytes);
-        {
-            dst.try_extend_from_slice(bytes, alloc).map_err(|_| StreamDriverError::AllocFailure)
-        }
+        dst.try_extend_from_slice(bytes, alloc).map_err(|_| StreamDriverError::AllocFailure)
     };
 
     push_h(&mut out.0, &mut hasher, &MONOREPO_INDEX_MAGIC)?;
@@ -2829,33 +2827,29 @@ pub fn emit_stream_bundle_to_dir(
         let mut slots = { Scratch::new(alloc) };
         let mut profiles = { Scratch::new(alloc) };
         let mut weights = { Scratch::new(alloc) };
-        {
-            slots.try_reserve_exact(slot_count, alloc).map_err(|_| StreamDriverError::AllocFailure)?;
-            if !pgo_weights_hint.is_empty() {
-                weights.try_resize(slot_count, 0u64, alloc).map_err(|_| StreamDriverError::AllocFailure)?;
-                for hint in pgo_weights_hint {
-                    let index = usize::try_from(hint.slot_id).map_err(|_| StreamDriverError::BundleIoFailed)?;
-                    if let Some(weight) = weights.as_mut_slice().get_mut(index) {
-                        *weight = (*weight).max(hint.weight);
-                    }
+        slots.try_reserve_exact(slot_count, alloc).map_err(|_| StreamDriverError::AllocFailure)?;
+        if !pgo_weights_hint.is_empty() {
+            weights.try_resize(slot_count, 0u64, alloc).map_err(|_| StreamDriverError::AllocFailure)?;
+            for hint in pgo_weights_hint {
+                let index = usize::try_from(hint.slot_id).map_err(|_| StreamDriverError::BundleIoFailed)?;
+                if let Some(weight) = weights.as_mut_slice().get_mut(index) {
+                    *weight = (*weight).max(hint.weight);
                 }
             }
         }
         for (idx, slice) in chunks.enumerate() {
             let sid = u32::try_from(idx).map_err(|_| StreamDriverError::BundleIoFailed)?;
             let hot_entry_count = weights.as_slice().get(idx).copied().unwrap_or(0);
-            {
-                if idx < 2 || hot_entry_count != 0 {
-                    profiles.try_push(PgoStartupProfile {
-                        slot_id: sid,
-                        startup_rank: (idx < 2).then_some(sid),
-                        hot_entry_count,
-                    },
-                    alloc).map_err(|_| StreamDriverError::AllocFailure)?;
-                }
-                slots.try_push(SlotPayload { slot_id: sid, bytes: slice, shared_dep: false }, alloc)
-                    .map_err(|_| StreamDriverError::AllocFailure)?;
+            if idx < 2 || hot_entry_count != 0 {
+                profiles.try_push(PgoStartupProfile {
+                    slot_id: sid,
+                    startup_rank: (idx < 2).then_some(sid),
+                    hot_entry_count,
+                },
+                alloc).map_err(|_| StreamDriverError::AllocFailure)?;
             }
+            slots.try_push(SlotPayload { slot_id: sid, bytes: slice, shared_dep: false }, alloc)
+                .map_err(|_| StreamDriverError::AllocFailure)?;
         }
 
         let bundle = LinearGuard::new(

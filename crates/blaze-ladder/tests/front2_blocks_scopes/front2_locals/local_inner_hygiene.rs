@@ -511,9 +511,7 @@ fn local_inner_macros_token_hygiene_positives_and_negative_controls() {
             let id = blaze_zir::body::ExprId(i);
             if matches!(view.expr(id), Ok(blaze_zir::body::Expr::Lit(blaze_zir::body::Lit::Str))) {
                 let r = crate::must_ok(view.expr_range(id), "expr range");
-                {
-                    lits.push(crate::must_ok(view.text_at(r), "str lit text"), alloc);
-                }
+                lits.push(crate::must_ok(view.text_at(r), "str lit text"), alloc);
             }
         }
         assert_eq!(lits.as_slice(), ["\"opts! (1)\""], "stringify! must yield \"opts! (1)\" (not $crate::opts!(1) or crate::opts!(1))");

@@ -94,7 +94,7 @@ fn collect_source_langs<'n, 'a, S: super::source::NamesSource<'n>>(
             }
             Some(_) => {}
             None => {
-                { langs.insert(name, (key, krate), alloc) };
+                langs.insert(name, (key, krate), alloc);
             }
         });
         if let Some(twice) = twice {
@@ -386,7 +386,7 @@ impl<'n> Index<'n> {
                     }
                     Some(_) => {}
                     None => {
-                        { langs.insert(l.name, (l.key, krate), alloc) };
+                        langs.insert(l.name, (l.key, krate), alloc);
                     }
                 }
             }

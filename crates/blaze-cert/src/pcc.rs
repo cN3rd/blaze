@@ -1190,7 +1190,7 @@ pub fn verify_k_induction_envelope<'a>(
         ));
     }
     let bases = env.base_proofs.as_slice();
-    { checked_k_induction_count(env.k, bases.len(), alloc)? };
+    checked_k_induction_count(env.k, bases.len(), alloc)?;
     for (depth, base) in (0..env.k).zip(bases) {
         if base.depth != depth {
             return Err(format_scratch(

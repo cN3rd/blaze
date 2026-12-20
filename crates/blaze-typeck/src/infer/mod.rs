@@ -550,11 +550,9 @@ fn fill_const_holds<'a, 'f, W: World>(
         return Err(CheckError::Limit(crate::error::Limit::Solver).into());
     }
     let mut args = crate::scratch_vec(alloc);
-    {
-        args.reserve_exact(crate::u32_to_usize(list.len).min(INITIAL_ARGS), alloc);
-        for i in 0..list.len {
-            args.push(terms.list_get(list, i), alloc);
-        }
+    args.reserve_exact(crate::u32_to_usize(list.len).min(INITIAL_ARGS), alloc);
+    for i in 0..list.len {
+        args.push(terms.list_get(list, i), alloc);
     }
     if facts.const_holds_known(cond, &args) {
         return Ok(());
@@ -1859,18 +1857,16 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             let r = self.pulled(reads, |solver, terms, src, sr| {
                 let why = solver.why_no(&mut *terms, src, mode, g, sr)?;
                 let mut rows = crate::scratch_vec(alloc);
-                {
-                    rows.reserve_exact(why.steps.len().min(INITIAL_ARGS), alloc);
-                    for st in why.steps.iter() {
-                        let goal = if let Some((_, SGoal { pred: Pred::Trait { trait_, args, polarity: Polarity::Positive }, .. }))
-                            = solver.why_goal(&mut *terms, st.input)?
-                        {
-                            Some((trait_, args))
-                        } else {
-                            None
-                        };
-                        rows.push((st.reached, goal), alloc);
-                    }
+                rows.reserve_exact(why.steps.len().min(INITIAL_ARGS), alloc);
+                for st in why.steps.iter() {
+                    let goal = if let Some((_, SGoal { pred: Pred::Trait { trait_, args, polarity: Polarity::Positive }, .. }))
+                        = solver.why_goal(&mut *terms, st.input)?
+                    {
+                        Some((trait_, args))
+                    } else {
+                        None
+                    };
+                    rows.push((st.reached, goal), alloc);
                 }
                 Ok((why.leaf, rows))
             });
@@ -2065,18 +2061,16 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             let r = self.pulled(reads, |solver, terms, src, sr| {
                 let why = solver.why_maybe(&mut *terms, src, mode, g, sr)?;
                 let mut rows = crate::scratch_vec(alloc);
-                {
-                    rows.reserve_exact(why.steps.len().min(INITIAL_ARGS), alloc);
-                    for st in why.steps.iter() {
-                        let goal = if let Some((_, SGoal { pred: Pred::Trait { trait_, args, polarity: Polarity::Positive }, .. }))
-                            = solver.why_goal(&mut *terms, st.input)?
-                        {
-                            Some((trait_, args))
-                        } else {
-                            None
-                        };
-                        rows.push((st.reached, goal), alloc);
-                    }
+                rows.reserve_exact(why.steps.len().min(INITIAL_ARGS), alloc);
+                for st in why.steps.iter() {
+                    let goal = if let Some((_, SGoal { pred: Pred::Trait { trait_, args, polarity: Polarity::Positive }, .. }))
+                        = solver.why_goal(&mut *terms, st.input)?
+                    {
+                        Some((trait_, args))
+                    } else {
+                        None
+                    };
+                    rows.push((st.reached, goal), alloc);
                 }
                 Ok((why.leaf, rows))
             });
@@ -3059,7 +3053,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
     fn pending_goals(&self, out: &mut blaze_own::cap::Vec<Goal>, alloc: blaze_own::Alloc<'_>) -> Result<(), CheckError> {
         for (ob, &st) in self.buffers.obs.iter().zip(self.buffers.state.iter()).skip(self.first_pending_ob) {
             if st == State::Pending {
-                { out.try_push(ob.goal, alloc).map_err(|r| crate::error::table_alloc(r.why))?; }
+                out.try_push(ob.goal, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }
         Ok(())
@@ -3068,7 +3062,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
     fn pending_obligations(&self, out: &mut blaze_own::cap::Vec<Obligation>, alloc: blaze_own::Alloc<'_>) -> Result<(), CheckError> {
         for (ob, &st) in self.buffers.obs.iter().zip(self.buffers.state.iter()).skip(self.first_pending_ob) {
             if st == State::Pending {
-                { out.try_push(*ob, alloc).map_err(|r| crate::error::table_alloc(r.why))?; }
+                out.try_push(*ob, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
             }
         }
         Ok(())
@@ -3458,9 +3452,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         out: &mut blaze_own::cap::Vec<crate::world::AssocItem>,
         alloc: blaze_own::Alloc<'_>,
     ) -> Result<(), Stop> {
-        {
-            out.try_extend_from_slice(self.facts.inherent(shape, name, reads)?, alloc).map_err(crate::error::table_alloc)?;
-        }
+        out.try_extend_from_slice(self.facts.inherent(shape, name, reads)?, alloc).map_err(crate::error::table_alloc)?;
         Ok(())
     }
 }

@@ -1075,7 +1075,7 @@ pub fn analyze_adt_fields<'a>(
         return Err(PolyError::TooManyParams { count: input.param_count });
     }
     let mut out = Covariant::new({ CapVec::with_capacity(u32_idx(input.param_count), alloc) }, alloc);
-    { out.resize(u32_idx(input.param_count), AdtParamUse::Unused, alloc) }
+    out.resize(u32_idx(input.param_count), AdtParamUse::Unused, alloc);
     if facts.phantom_data() == Some(input.key) {
         return Ok(out);
     }
@@ -2662,7 +2662,7 @@ fn witness_text_usage<'a>(
     let mut usage = Covariant::new({ CapVec::with_capacity(param_count, alloc) }, alloc);
     let fill_concrete = |u: &mut Covariant<'a, CapVec<ParamUse>>, flag: ParamUse| {
         u.clear();
-        { u.resize(param_count, flag, alloc) }
+        u.resize(param_count, flag, alloc)
     };
 
     if abi != blaze_build::Abi::Rust || sig.c_variadic || !sig.legacy_const_generics.is_empty() {
@@ -2678,7 +2678,7 @@ fn witness_text_usage<'a>(
         // Parent generic parameter names live on the enclosing `impl<...>` header, not in the
         // method's `item_text`, so keep parent params conservatively concrete.
         let init = if i < parent_count { ParamUse::UNANALYZED_CALLEE } else { ParamUse::NONE };
-        { usage.push(init, alloc) }
+        usage.push(init, alloc)
     }
 
     // 1. Walk resolved `FnSig` inputs and output strictly without reading any worker-loaded ADTs.
@@ -3039,7 +3039,7 @@ pub fn analyze_witness_free_plan<'a>(
 
     let concrete_plan = |flag: ParamUse| -> WitnessFreePlan<'a> {
         let mut u = Covariant::new({ CapVec::with_capacity(param_count, alloc) }, alloc);
-        { u.resize(param_count, flag, alloc) }
+        u.resize(param_count, flag, alloc);
         WitnessFreePlan::Usage {
             usage: u,
             adt_deps: Covariant::new(CapVec::new(), alloc),
@@ -3906,7 +3906,7 @@ fn analyze_witness_free_pure_layout<'a>(
 
     let mut usage = Covariant::new({ CapVec::with_capacity(param_count.min(4096), alloc) }, alloc);
     for i in 0..param_count {
-        { usage.push(if i < parent_count { ParamUse::UNANALYZED_CALLEE } else { ParamUse::NONE }, alloc) }
+        usage.push(if i < parent_count { ParamUse::UNANALYZED_CALLEE } else { ParamUse::NONE }, alloc)
     }
 
     // Index each spelling once, keeping the first matching input for tuple checks.
@@ -4206,11 +4206,11 @@ fn analyze_witness_free_impl_and_adts<'a>(
         };
         { let alloc = scratch; param_names.push(param.and_then(|param| param.name), alloc) }
         let Some(param) = param else {
-            { usage.push(ParamUse::UNANALYZED_CALLEE, alloc) }
+            usage.push(ParamUse::UNANALYZED_CALLEE, alloc);
             continue;
         };
         let Some(name) = param.name else {
-            { usage.push(ParamUse::CONST_PARAM, alloc) }
+            usage.push(ParamUse::CONST_PARAM, alloc);
             continue;
         };
         let mut flag = if !trivial_generic(param, span, toks, impl_where, fn_where) {
@@ -5743,7 +5743,7 @@ pub fn analyze_checked_body<'a>(
         return Err(PolyError::TooManyParams { count: param_count });
     }
     let mut local_use = Covariant::new({ CapVec::with_capacity(u32_idx(param_count), alloc) }, alloc);
-    { local_use.resize(u32_idx(param_count), ParamUse::NONE, alloc) }
+    local_use.resize(u32_idx(param_count), ParamUse::NONE, alloc);
     let mut call_edges = Covariant::new(CapVec::new(), alloc);
     let mut edge_args = Covariant::new(CapVec::new(), alloc);
 
@@ -6718,7 +6718,7 @@ pub fn analyze_witness_plan<'a>(
     }
 
     let mut local_use = Covariant::new({ CapVec::with_capacity(u32_idx(param_count), alloc) }, alloc);
-    { local_use.resize(u32_idx(param_count), ParamUse::NONE, alloc) }
+    local_use.resize(u32_idx(param_count), ParamUse::NONE, alloc);
     let mut call_edges = Covariant::new(CapVec::new(), alloc);
     let mut edge_args = Covariant::new(CapVec::new(), alloc);
     let mut embed_stack = Covariant::new(CapVec::new(), alloc);
@@ -6985,9 +6985,9 @@ pub fn analyze_witness_plan<'a>(
         let lvl = u.level();
         if matches!(lvl, CanonLevel::WitnessRef | CanonLevel::WitnessByVal) {
             has_witness_param = true;
-            { levels.push(lvl, alloc) }
+            levels.push(lvl, alloc)
         } else {
-            { levels.push(CanonLevel::Concrete, alloc) }
+            levels.push(CanonLevel::Concrete, alloc)
         }
     }
     if !has_witness_param {
@@ -6996,7 +6996,7 @@ pub fn analyze_witness_plan<'a>(
 
     let mut bounds = raw_bounds;
     let mut has_bound = Covariant::new(CapVec::new(), alloc);
-    { has_bound.resize(levels.len(), false, alloc) }
+    has_bound.resize(levels.len(), false, alloc);
     let mut kept = 0;
     for read in 0..bounds.len() {
         let bound = *bounds.as_slice().get(read).ok_or(PolyError::TableFull)?;
@@ -7013,16 +7013,14 @@ pub fn analyze_witness_plan<'a>(
     bounds.truncate(kept);
     for (param_index, (&level, &bound)) in levels.iter().zip(has_bound.iter()).enumerate() {
         if level == CanonLevel::WitnessByVal && !bound {
-            {
-                bounds.push(WitnessBoundSpec {
-                    param_index: u32::try_from(param_index).map_err(|_| PolyError::TableFull)?,
-                    trait_: blaze_build::vtable::WITNESS_LAYOUT_PRINCIPAL,
-                    args_start: 0,
-                    args_len: 0,
-                    slot_mask: 0,
-                },
-                alloc);
-            }
+            bounds.push(WitnessBoundSpec {
+                param_index: u32::try_from(param_index).map_err(|_| PolyError::TableFull)?,
+                trait_: blaze_build::vtable::WITNESS_LAYOUT_PRINCIPAL,
+                args_start: 0,
+                args_len: 0,
+                slot_mask: 0,
+            },
+            alloc);
         }
     }
     if bounds.is_empty() || bounds.len() > blaze_build::vtable::MAX_WITNESS_BOUNDS {
@@ -8074,12 +8072,12 @@ mod tests {
         alloc: Alloc<'a>,
     ) -> FnAnalysis<'a> {
         let mut local_use = Covariant::new(CapVec::new(), alloc);
-        { local_use.push(usage, alloc) }
+        local_use.push(usage, alloc);
         let mut call_edges = Covariant::new(CapVec::new(), alloc);
         let mut edge_args = Covariant::new(CapVec::new(), alloc);
         if let Some((callee, ty, is_drop_edge)) = edge {
-            { call_edges.push(CallEdge { callee, args_start: 0, args_len: 1, is_drop_edge }, alloc) }
-            { edge_args.push(ty, alloc) }
+            call_edges.push(CallEdge { callee, args_start: 0, args_len: 1, is_drop_edge }, alloc);
+            edge_args.push(ty, alloc)
         }
         FnAnalysis { item, param_count: 1, local_use, call_edges, edge_args }
     }
@@ -8157,9 +8155,7 @@ mod tests {
             let scratch_alloc = blaze_own::Erased::new(&scratch);
             crate::must_ok(encode_canonical_instance(fn_key, c1.as_slice(), g1.view(), scratch_alloc.handle(), &mut bytes1), "encode canonical instance");
         }
-        {
-            crate::must_ok(encode_canonical_instance_in(fn_key, c2.as_slice(), g2.view(), &mut bytes2, alloc), "encode canonical instance in");
-        }
+        crate::must_ok(encode_canonical_instance_in(fn_key, c2.as_slice(), g2.view(), &mut bytes2, alloc), "encode canonical instance in");
         assert_eq!(bytes1.as_slice(), bytes2.as_slice());
         assert_eq!(canonical_symbol_of_bytes(&bytes1), canonical_symbol_of_bytes(&bytes2));
 
@@ -8354,9 +8350,7 @@ mod tests {
                 stack: &mut stack,
                 record_edges: true,
             };
-            {
-                crate::must_ok(cx.visit_callee_item(ItemKey(1), args, alloc), "visit callee item");
-            }
+            crate::must_ok(cx.visit_callee_item(ItemKey(1), args, alloc), "visit callee item");
             assert_eq!(local_use, [usage], "{which:?}");
         }
         assert!(call_edges.is_empty());
@@ -8394,10 +8388,8 @@ mod tests {
         let fn_key = ItemKey(0x8301);
         let mut out_a = Covariant::new(CapVec::new(), alloc);
         let mut out_b = Covariant::new(CapVec::new(), alloc);
-        {
-            crate::must_ok(encode_canonical_instance_in(fn_key, &[CanonTy::Concrete(d40_a)], g1.view(), &mut out_a, alloc), "encode canonical instance in");
-            crate::must_ok(encode_canonical_instance_in(fn_key, &[CanonTy::Concrete(d40_b)], g2.view(), &mut out_b, alloc), "encode canonical instance in");
-        }
+        crate::must_ok(encode_canonical_instance_in(fn_key, &[CanonTy::Concrete(d40_a)], g1.view(), &mut out_a, alloc), "encode canonical instance in");
+        crate::must_ok(encode_canonical_instance_in(fn_key, &[CanonTy::Concrete(d40_b)], g2.view(), &mut out_b, alloc), "encode canonical instance in");
 
         assert_eq!(out_a.as_slice(), out_b.as_slice());
         assert_eq!(canonical_symbol_of_bytes(&out_a), canonical_symbol_of_bytes(&out_b));
@@ -8663,9 +8655,7 @@ mod tests {
             stack: &mut stack,
             record_edges: false,
         };
-        {
-            crate::must_ok(cx.walk_drop_ty(weak_ty, alloc), "walk drop ty");
-        }
+        crate::must_ok(cx.walk_drop_ty(weak_ty, alloc), "walk drop ty");
         assert_eq!(local_use[0].level(), CanonLevel::Concrete, "T in Weak<T, &A> must stay Concrete");
         assert_eq!(
             local_use[1].level(),
@@ -9990,7 +9980,7 @@ mod tests {
                 if seen.contains(&ci.symbol) {
                     canonical_hits += 1;
                 } else {
-                    { seen.push(ci.symbol, alloc) }
+                    seen.push(ci.symbol, alloc)
                 }
             }
             (seen.len(), canonical_hits)

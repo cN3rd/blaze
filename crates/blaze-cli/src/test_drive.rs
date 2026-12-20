@@ -3207,7 +3207,7 @@ fn format_test_provider<'a>(test: LibKey, alloc: Alloc<'a>) -> Covariant<'a, cap
 #[cfg(any(target_os = "macos", test))]
 fn base_profile<'a, 's>(temp: &'s str, control: Option<&'s str>, alloc: Alloc<'a>) -> Result<Covariant<'a, cap::String>, blaze_run::child::ChildError<'s>> {
     let profile = blaze_run::child::seatbelt(temp, control, alloc)?;
-    { Ok(Covariant::new(cap::String::from_str(profile.as_str(), alloc), alloc)) }
+    Ok(Covariant::new(cap::String::from_str(profile.as_str(), alloc), alloc))
 }
 
 /// The test profile with the one grant a native image needs: `dlopen` maps `<store>/<64 hex>`
@@ -3361,7 +3361,7 @@ impl StderrCapture<'_> {
         let mut buf = { Scratch::with_capacity(want, alloc) };
         if !self.spilled {
             let start = self.prefix.len().checked_sub(want).ok_or_else(|| OneError::CaptureBounds)?;
-            { buf.extend_from_slice(self.prefix.get(start..).ok_or_else(|| OneError::CaptureBounds)?, alloc); }
+            buf.extend_from_slice(self.prefix.get(start..).ok_or_else(|| OneError::CaptureBounds)?, alloc);
             return Ok(buf);
         }
         let prefix_len_u64 = self.prefix.len().widen_to::<u64>();
@@ -3369,7 +3369,7 @@ impl StderrCapture<'_> {
         let mut file_off = 0u64;
         if start < prefix_len_u64 {
             let prefix_start = usize::try_from(start).map_err(|_| OneError::CaptureBounds)?;
-            { buf.extend_from_slice(self.prefix.get(prefix_start..).ok_or_else(|| OneError::CaptureBounds)?, alloc); }
+            buf.extend_from_slice(self.prefix.get(prefix_start..).ok_or_else(|| OneError::CaptureBounds)?, alloc);
         } else {
             file_off = start - prefix_len_u64;
         }
@@ -3670,8 +3670,8 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
                 #[cfg(target_os = "macos")]
                 {
                     bin_socket_text = Some(String::from_str_in(bins_ref.socket_path(), frame));
-                    { bin_natives.extend_from_slice(bins_ref.bin_natives()); }
-                    { bin_boot_images.extend_from_slice(prepared.boot_images.as_slice()); }
+                    bin_natives.extend_from_slice(bins_ref.bin_natives());
+                    bin_boot_images.extend_from_slice(prepared.boot_images.as_slice());
                 }
                 _row_stubs = Some(prepared.guard);
             }
@@ -3707,7 +3707,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
             vars.push((blaze_launch::WARM_BOOT_IMAGE_DIGEST_ENV, digest.as_str()));
             #[cfg(target_os = "macos")]
             {
-                { bin_boot_images.push(path.as_str()); }
+                bin_boot_images.push(path.as_str());
             }
         }
         // D177: give every harnessed test a deterministic provider seed derived solely from its
@@ -4178,12 +4178,10 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
                             let elapsed = run.now().saturating_sub(serving);
                             service_time += elapsed;
                             signals.add_host_nanos(elapsed);
-                            {
-                                calls.push(FirstCall {
-                                    symbol, elapsed, made: counts.made, found: counts.found, unkeyed: counts.unkeyed,
-                                },
-                                alloc);
-                            }
+                            calls.push(FirstCall {
+                                symbol, elapsed, made: counts.made, found: counts.found, unkeyed: counts.unkeyed,
+                            },
+                            alloc);
                         }
                         Some(ChildAnswer::Waiting(need)) => {
                             match need {
@@ -4318,12 +4316,10 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
             let mut lossy = Covariant::new(cap::String::new(), alloc);
             if matches!(completion, ChildCompletion::LegacyPanic) {
                 let tail = stderr.tail_bytes(cx, alloc)?;
-                {
-                    for chunk in tail.utf8_chunks() {
-                        lossy.push_str(chunk.valid(), alloc);
-                        if !chunk.invalid().is_empty() {
-                            lossy.push('\u{FFFD}', alloc);
-                        }
+                for chunk in tail.utf8_chunks() {
+                    lossy.push_str(chunk.valid(), alloc);
+                    if !chunk.invalid().is_empty() {
+                        lossy.push('\u{FFFD}', alloc);
                     }
                 }
             }
@@ -4368,9 +4364,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         codes_guard.finish()?;
         if let Some((key, geom)) = probe.filter(|_| !boot_image_hit && !calls.is_empty()) {
             let mut symbols = { Scratch::with_capacity(calls.len().min(suite_cache::WARM_CAP), alloc) };
-            {
-                symbols.extend_from_iter(calls.iter().take(suite_cache::WARM_CAP).map(|call| call.symbol), alloc);
-            }
+            symbols.extend_from_iter(calls.iter().take(suite_cache::WARM_CAP).map(|call| call.symbol), alloc);
             let mut image = { Scratch::new(alloc) };
             let mut frontier = { Scratch::new(alloc) };
             let bound = self.suite_cache.borrow().build_warm_boot_image(
@@ -5352,10 +5346,8 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
                 row.path = path.into_bump_str();
             }
             suite_selected = suite_selected.saturating_add(1);
-            {
-                row_meta.push((row.test, suite_id, row.ignore.is_some(), row.bench), alloc);
-                rows.push(row, alloc);
-            }
+            row_meta.push((row.test, suite_id, row.ignore.is_some(), row.bench), alloc);
+            rows.push(row, alloc);
             owners_bump.push(suite_id);
             prior_not_kept.push(heads.get(index).and_then(|head| head.row(row.test))
                 .map_or(false, |prior| matches!(prior.kept.last, blaze_run::plan::Last::NotKept(_))));
@@ -6045,7 +6037,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
     }
     let spawner = host.spawner().map_err(DriveError::Missing)?;
     let mut vars = { Scratch::new(alloc) };
-    { vars.extend_from_iter(env.each(), alloc); }
+    vars.extend_from_iter(env.each(), alloc);
     let sock_nonce = u64::try_from(clock.now().since_start().as_nanos()).unwrap_or(0)
         ^ (u64::from(host.pid()).rotate_left(32));
     let bin_fronts = fronts.get(suites.len()..).unwrap_or(&[]);
@@ -6088,9 +6080,9 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
         if suite.is_some() {
             let dir = LazySuiteDir::new(&mine, index);
             let temp = blaze_own::text::format(frame, core::format_args!("{}/{}/{index}", temps_root.as_str(), command.as_str()));
-            { dirs.push(Some((dir, temp)), alloc); }
+            dirs.push(Some((dir, temp)), alloc);
         } else {
-            { dirs.push(None, alloc); }
+            dirs.push(None, alloc);
         }
     }
     // 3. Lazy per-suite `SuiteCache` shells (`load_verified` deferred until a suite runs a test),
@@ -6106,16 +6098,12 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
             Some(suite) => {
                 let sf = share_front.then(|| fronts.get(index).map(SuiteFront::handle)).flatten();
                 let sc = suite_cache::SuiteCache::new(suite.names, suite.builder, typed, tables, make_watch, sf);
-                {
-                    suite_caches.push(Some(RefCell::new(sc)), alloc);
-                    roots_caches.push(Some(RefCell::new(RootsCache::new(alloc))), alloc);
-                }
+                suite_caches.push(Some(RefCell::new(sc)), alloc);
+                roots_caches.push(Some(RefCell::new(RootsCache::new(alloc))), alloc);
             }
             None => {
-                {
-                    suite_caches.push(None, alloc);
-                    roots_caches.push(None, alloc);
-                }
+                suite_caches.push(None, alloc);
+                roots_caches.push(None, alloc);
             }
         }
     }
@@ -6127,10 +6115,8 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
     let pool_clock = PoolClock::Bstd(clock);
     for (index, ((suite, suite_cache), roots_cache)) in suites.iter().zip(suite_caches.iter()).zip(roots_caches.iter()).enumerate() {
         let Some(suite) = suite else {
-            {
-                launches.push(None, alloc);
-                checks.push(None, alloc);
-            }
+            launches.push(None, alloc);
+            checks.push(None, alloc);
             continue;
         };
         let unit = suite.unit;
@@ -6145,44 +6131,40 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
         let Some(roots_cache) = roots_cache.as_ref() else {
             return Err(DriveError::NoSuite { suite: suite_id });
         };
-        {
-            launches.push(Some(Launched {
-                err, package: unit.package, target: unit.target,
-                cx, clock: pool_clock, spawner: &spawner, launcher: launcher.as_str(), store: store.as_str(),
-                temps: dir, temp: temp.as_str(), env: vars.as_slice(), place: suite.place, tests, names: suite.names, ids,
-                builder: suite.builder, lent, tables, shared_alloc, watch,
-                boot: &boot,
-                suite_cert: cache.suite_cert(suite_id).ok_or_else(|| DriveError::NoSuite { suite: suite_id })?,
-                args: if tests.harnessed() { &[] } else { args },
-                native: suite.native.ok().flatten(),
-                codes: pool.map(|(p, ..)| p),
-                prefetch: &prefetch,
-                suite: suite_id,
-                child_base,
-                entered_sink: &entered_sink,
-                cache_alloc: alloc,
-                suite_cache,
-                bins: bin_server.as_ref(),
-                expose_bins: unit.expose_bins,
-                roots_cache,
-                grants_wire,
-            }),
-            alloc);
-        }
+        launches.push(Some(Launched {
+            err, package: unit.package, target: unit.target,
+            cx, clock: pool_clock, spawner: &spawner, launcher: launcher.as_str(), store: store.as_str(),
+            temps: dir, temp: temp.as_str(), env: vars.as_slice(), place: suite.place, tests, names: suite.names, ids,
+            builder: suite.builder, lent, tables, shared_alloc, watch,
+            boot: &boot,
+            suite_cert: cache.suite_cert(suite_id).ok_or_else(|| DriveError::NoSuite { suite: suite_id })?,
+            args: if tests.harnessed() { &[] } else { args },
+            native: suite.native.ok().flatten(),
+            codes: pool.map(|(p, ..)| p),
+            prefetch: &prefetch,
+            suite: suite_id,
+            child_base,
+            entered_sink: &entered_sink,
+            cache_alloc: alloc,
+            suite_cache,
+            bins: bin_server.as_ref(),
+            expose_bins: unit.expose_bins,
+            roots_cache,
+            grants_wire,
+        }),
+        alloc);
         child_base += tests.len();
-        {
-            checks.push(Some(EntryCheck {
-                tests,
-                names: suite.names,
-                builder: suite.builder,
-                tables,
-                image: suite.native.map(|native| native.map_or(&[][..], |send| send.items)),
-                roots_cache,
-                roots_alloc: alloc,
-                said: Covariant::new(cap::String::new(), alloc),
-            }),
-            alloc);
-        }
+        checks.push(Some(EntryCheck {
+            tests,
+            names: suite.names,
+            builder: suite.builder,
+            tables,
+            image: suite.native.map(|native| native.map_or(&[][..], |send| send.items)),
+            roots_cache,
+            roots_alloc: alloc,
+            said: Covariant::new(cap::String::new(), alloc),
+        }),
+        alloc);
     }
     let now = || Nanos(u64::try_from(clock.now().since_start().as_nanos()).unwrap_or(u64::MAX));
     let launched = Selected { suites: launches.as_mut_slice(), rows: locations };

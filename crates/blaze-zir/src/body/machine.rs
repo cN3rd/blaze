@@ -1222,7 +1222,7 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
         };
         if matches!(mode, Mode::Body | Mode::AnonConst) {
             // The body's outermost scope: its parameters' and its module's.
-            { m.out.buffers.0.scopes.push(Scope { parent: None, items: List { start: 0, len: 0 } }.encode(), alloc) };
+            m.out.buffers.0.scopes.push(Scope { parent: None, items: List { start: 0, len: 0 } }.encode(), alloc);
             { let alloc = m.scratch; m.buffers.0.scopes.push(0, alloc) };
         }
         m
@@ -1484,19 +1484,17 @@ impl<'t, 'c, 'a, 's> Machine<'t, 'c, 'a, 's> {
             self.buffers.0.words.reserve(word_count, alloc);
             self.buffers.0.template_sites.reserve(sites, alloc);
         }
-        {
-            self.out.buffers.0.expansion_calls.push(request.range, alloc);
-            self.out.buffers.0.expansion_keys.push(out.key, alloc);
-            self.out.buffers.0.expansion_starts.push(offset, alloc);
-        }
+        self.out.buffers.0.expansion_calls.push(request.range, alloc);
+        self.out.buffers.0.expansion_keys.push(out.key, alloc);
+        self.out.buffers.0.expansion_starts.push(offset, alloc);
         for w in out.words.words.iter() {
             // A space before each word that may take one: two words lex again as they were
             // (`a b` stays two, `::` stays one), as `format_args!` reads its input's text.
             if w.space_before {
-                { grown.push(' ', alloc) };
+                grown.push(' ', alloc);
             }
             let start = idx(grown.len());
-            { grown.push_str(out.words.text.get(u32_to_usize(w.text.0)..u32_to_usize(w.text.1)).unwrap_or(""), alloc) };
+            grown.push_str(out.words.text.get(u32_to_usize(w.text.0)..u32_to_usize(w.text.1)).unwrap_or(""), alloc);
             let end = idx(grown.len());
             let text = Range::new(start, end);
             { let alloc = self.scratch; ranges.push(text, alloc) };

@@ -157,9 +157,7 @@ impl<'a> DiskFacts<'a> {
         let mut memo = self.memo.try_lock_for(LOCK_MOST).ok_or(BUSY)?;
         if let Err(at) = memo.0.binary_search_by(|(k, _)| k.0.cmp(&key.0)) {
             let alloc = memo.1;
-            {
-                memo.0.insert_shift(at, (key, fact), alloc);
-            }
+            memo.0.insert_shift(at, (key, fact), alloc);
         }
         Ok(())
     }
@@ -661,7 +659,7 @@ impl CCompiler for ShelfClang<'_> {
     const KIND: CompilerKind = CompilerKind::ShelfClang;
 
     fn compile<'a>(&mut self, unit: &Compile<'_, '_>, alloc: Alloc<'a>) -> Result<Compiled<'a>, Refused<'a>> {
-        { self.compile_in(unit, alloc) }
+        self.compile_in(unit, alloc)
     }
 }
 
@@ -968,25 +966,23 @@ mod tests {
         let path = &root.join(blaze_hex::Hex(&file.sha256).to_string());
         let alloc = blaze_own::testing::heap().alloc();
         let mut bytes = super::guard(super::CapVec::new(), alloc);
+        area.read(file, &mut bytes.0, alloc).required("read object");
+        assert_eq!(bytes.0.as_slice(), b"object");
+        fs::write(path, b"broken").required("corrupt object");
+        assert!(!area.has(file));
+        assert!(area.read(file, &mut bytes.0, alloc).is_err());
+        assert_eq!(area.put(b"object").required("repair object"), file);
+        assert!(area.has(file));
+        fs::remove_file(path).required("remove object");
+        #[cfg(unix)]
         {
-            area.read(file, &mut bytes.0, alloc).required("read object");
-            assert_eq!(bytes.0.as_slice(), b"object");
-            fs::write(path, b"broken").required("corrupt object");
+            let target = root.join("target");
+            fs::write(&target, b"object").required("write link target");
+            std::os::unix::fs::symlink(&target, path).required("link object");
             assert!(!area.has(file));
             assert!(area.read(file, &mut bytes.0, alloc).is_err());
-            assert_eq!(area.put(b"object").required("repair object"), file);
-            assert!(area.has(file));
-            fs::remove_file(path).required("remove object");
-            #[cfg(unix)]
-            {
-                let target = root.join("target");
-                fs::write(&target, b"object").required("write link target");
-                std::os::unix::fs::symlink(&target, path).required("link object");
-                assert!(!area.has(file));
-                assert!(area.read(file, &mut bytes.0, alloc).is_err());
-                fs::remove_file(path).required("remove link");
-                fs::remove_file(target).required("remove target");
-            }
+            fs::remove_file(path).required("remove link");
+            fs::remove_file(target).required("remove target");
         }
         fs::create_dir(path).required("create conflicting directory");
         assert!(area.put(b"object").is_err());

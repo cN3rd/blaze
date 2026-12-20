@@ -175,35 +175,31 @@ mod live {
             |race: SpeculativeRaceCoordinator| race.drop_with(alloc),
         );
         let mut by_id = blaze_own::BTreeMap::new_in(shared);
-        {
-            race.register_source(ORIGIN, RaceTransport::CloudflareR2Http3, PeerStats::default_origin_cdn(), alloc)
-                .map_err(race_error)?;
-            for peer in peers.iter().filter(|peer| eligible_lan_peer(peer)) {
-                by_id.entry(peer.id.0).or_insert(peer);
-                race.register_source(
-                    SourceId(peer.id.0),
-                    RaceTransport::LanIxtp01UdpFec,
-                    peer.initial_stats,
-                    alloc,
-                )
-                .map_err(race_error)?;
-            }
+        race.register_source(ORIGIN, RaceTransport::CloudflareR2Http3, PeerStats::default_origin_cdn(), alloc)
+            .map_err(race_error)?;
+        for peer in peers.iter().filter(|peer| eligible_lan_peer(peer)) {
+            by_id.entry(peer.id.0).or_insert(peer);
+            race.register_source(
+                SourceId(peer.id.0),
+                RaceTransport::LanIxtp01UdpFec,
+                peer.initial_stats,
+                alloc,
+            )
+            .map_err(race_error)?;
         }
         let started = clock.now();
         let elapsed = || clock.now().since(started).unwrap_or_default();
         let now_us = || u64::try_from(elapsed().as_micros()).unwrap_or(u64::MAX);
         let byte_len = u32::try_from(entry.wire_len).map_err(|_| StreamDriverError::TransportFailed)?;
-        {
-            race.race_fetch(RaceFetchSpec {
-                digest: entry.digest.0,
-                kind: RaceTargetKind::StoreBundleSegment,
-                byte_offset: entry.wire_offset,
-                byte_len,
-                now_us: now_us(),
-            },
-            alloc)
-            .map_err(race_error)?;
-        }
+        race.race_fetch(RaceFetchSpec {
+            digest: entry.digest.0,
+            kind: RaceTargetKind::StoreBundleSegment,
+            byte_offset: entry.wire_offset,
+            byte_len,
+            now_us: now_us(),
+        },
+        alloc)
+        .map_err(race_error)?;
 
         let mut last_error = StreamDriverError::TransportFailed;
         let deadline = STREAM_HTTP_TIMEOUT.saturating_add(STREAM_HTTP_WAIT_SLACK);
@@ -264,9 +260,7 @@ mod live {
                 Ok(bytes) => bytes,
                 Err(err) => {
                     last_error = err;
-                    {
-                        race.on_leg_failed(source, req, now_us(), true, alloc).map_err(race_error)?;
-                    }
+                    race.on_leg_failed(source, req, now_us(), true, alloc).map_err(race_error)?;
                     continue;
                 }
             };

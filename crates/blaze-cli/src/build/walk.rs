@@ -3096,7 +3096,7 @@ fn promote_pareto_rows<D: blaze_core::Driver>(
         for i in 0..built.funcs.len() {
             let place = u32::try_from(i).map_err(|why| error(format_args!("callee index overflow at {i}: {why}")))?;
             let callee = built.callee_at(place).ok_or_else(|| error(format_args!("invalid callee {i}")))?;
-            { funcs.push(callee, alloc); }
+            funcs.push(callee, alloc);
         }
         let mut c_statics = Vec::with_capacity_in(built.c_statics.len(), alloc);
         for cs in built.c_statics.iter() {

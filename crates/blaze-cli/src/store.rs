@@ -1612,7 +1612,7 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
                 let alloc = *self.place.lent().alloc();
                 let mut bytes = { Scratch::new(alloc) };
                 for part in parts {
-                    { bytes.extend_from_slice(part, alloc); }
+                    bytes.extend_from_slice(part, alloc);
                 }
                 let clash = Clash::of(held.map(|held| held.bytes), bytes.as_slice());
                 Err(CliError::Store(StoreFailure::TwoValues { key, lent, clash }))
@@ -1776,7 +1776,7 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
         let mut missing = { Scratch::with_capacity(keys.len(), alloc) };
         for &key in keys {
             if !self.place.contains(key)? {
-                { missing.push(key.0, alloc); }
+                missing.push(key.0, alloc);
             }
         }
         if missing.is_empty() {
@@ -1832,7 +1832,7 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
             let mut cas_keys = { Scratch::with_capacity(missing.len(), alloc) };
             for &id in missing.as_slice().iter() {
                 if !self.place.contains(Key(id))? {
-                    { cas_keys.push(id.0, alloc); }
+                    cas_keys.push(id.0, alloc);
                 }
             }
             if !cas_keys.is_empty() {
@@ -1877,18 +1877,18 @@ impl<'m, 'r, D: Driver, S: Sharing> CommandStore<'m, 'r, D, S> {
     pub fn keep_toolchain(&mut self, toolchain: blaze_toolchain::ToolchainId, records: &[Key]) -> Result<(), CliError> {
         let alloc = *self.place.lent().alloc();
         let mut made = { Scratch::with_capacity(records.len() + self.toolchain_records.len(), alloc) };
-        { made.extend_from_iter(records.iter().map(|key| blaze_cas::Key(key.0)), alloc); }
+        made.extend_from_iter(records.iter().map(|key| blaze_cas::Key(key.0)), alloc);
         // The records of the toolchain alone this command read or put (`keep_with_toolchain`):
         // sorted and once each, so an equal set is an equal index (rule 25).
         let mut alone = { Scratch::with_capacity(self.toolchain_records.len(), alloc) };
-        { alone.extend_from_iter(self.toolchain_records.as_slice().iter().map(|key| blaze_cas::Key(key.0)), alloc); }
+        alone.extend_from_iter(self.toolchain_records.as_slice().iter().map(|key| blaze_cas::Key(key.0)), alloc);
         alone.as_mut_slice().sort_unstable();
         alone.dedup();
-        { made.extend_from_slice(alone.as_slice(), alloc); }
+        made.extend_from_slice(alone.as_slice(), alloc);
         let mut beside = { Scratch::new(alloc) };
         for record in records {
             if let Some(index) = self.place.beside(*record)? {
-                { beside.push(index, alloc); }
+                beside.push(index, alloc);
             }
         }
         roots::keep_toolchain(self.place.lent(), toolchain, made.as_slice(), beside.as_slice()).map_err(|why| CliError::Store(StoreFailure::Root(why)))?;
@@ -1973,7 +1973,7 @@ impl<'m, D: Driver, S: Sharing> Store<'m> for CommandStore<'m, '_, D, S> {
 
     fn toolchain_crates(&mut self, subjects: &[ContentId]) {
         let alloc = *self.place.lent().alloc();
-        { self.toolchain.extend_from_slice(subjects, alloc); }
+        self.toolchain.extend_from_slice(subjects, alloc);
         self.toolchain.as_mut_slice().sort_unstable();
         self.toolchain.dedup();
     }
@@ -1983,7 +1983,7 @@ impl<'m, D: Driver, S: Sharing> Store<'m> for CommandStore<'m, '_, D, S> {
         let had = self.toolchain_records.len();
         let alloc = *self.place.lent().alloc();
         ({ self.toolchain_records.try_reserve(1, alloc) }).map_err(|_| CliError::EngineCheck(crate::engine_check::EngineCheckError::Grow { what: "the store's records of the toolchain alone", had }))?;
-        { self.toolchain_records.push(key, alloc); }
+        self.toolchain_records.push(key, alloc);
         Ok(())
     }
 
@@ -2067,7 +2067,7 @@ impl<'m, D: Driver, S: Sharing> Store<'m> for CommandStore<'m, '_, D, S> {
         let alloc = *self.place.lent().alloc();
         let mut batch = { Scratch::with_capacity(items.len(), alloc) };
         for &(key, tag, bytes, crc) in items {
-            { batch.push((blaze_cas::Key(key.0), tag, bytes, crc), alloc); }
+            batch.push((blaze_cas::Key(key.0), tag, bytes, crc), alloc);
         }
         match PlainPlace::put_local_batch_with_crc_par(self.place.lent(), batch.as_slice(), &par) {
             Ok(_) => {

@@ -178,7 +178,7 @@ impl Table {
     /// Row `row`'s answer in the loose form ([`answer_pieces`]'s bytes): what a run's answer is
     /// compared with.
     fn loose_answer<'a>(&self, row: usize, alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, Corrupt> {
-        { loosen(&self.atoms()?, self.row(row).checked()?.answer, alloc) }
+        loosen(&self.atoms()?, self.row(row).checked()?.answer, alloc)
     }
 
     /// `whole`'s body as a table, or what in it is not one.
@@ -492,7 +492,7 @@ fn loosen<'a>(atoms: &Atoms<'_>, answer: &[u8], alloc: Alloc<'a>) -> Result<Scra
     }
     read_runs(&mut c, count, runs, |len, tag, first, stride| {
         for at in 0..len {
-            { out.extend_from_slice(&origin_piece(run_origin(tag, first, stride, at)?), alloc); }
+            out.extend_from_slice(&origin_piece(run_origin(tag, first, stride, at)?), alloc);
         }
         Ok(())
     })?;
@@ -1018,11 +1018,11 @@ impl CrateResults {
         let mut list = self.sized(base, list_len)?;
         let alloc = self.alloc.local();
         list_pieces(&produced.reads, |piece| {
-            { list.0.extend_from_slice(piece, alloc) }
+            list.0.extend_from_slice(piece, alloc)
         }).map_err(|read| RecordError::Unkeepable { base, read })?;
         let mut answer = self.sized(base, answer_len)?;
         answer_pieces(produced, |piece| {
-            { answer.0.extend_from_slice(piece, alloc) }
+            answer.0.extend_from_slice(piece, alloc)
         });
         self.insert_bytes(store, base, list, answer)
     }
@@ -1083,17 +1083,15 @@ impl CrateResults {
         let alloc = self.alloc.local();
         let mut rows: Scratch<'_, (&[u8], &[u8], Answer<'_>)> = { Scratch::new(alloc) };
         let count = self.table.rows.checked_add(pending.rows.0.len()).ok_or(RecordError::Table { krate: self.krate, what: Corrupt::Shape("row count") })?;
-        {
-            rows.try_reserve_exact(count, alloc).map_err(|cause| RecordError::NoRoom { base: self.krate, cause })?;
-        }
+        rows.try_reserve_exact(count, alloc).map_err(|cause| RecordError::NoRoom { base: self.krate, cause })?;
         for at in 0..self.table.rows {
             let row = self.table.row(at).checked().map_err(|what| RecordError::Table { krate: self.krate, what })?;
             if verdict(row.list, CURRENT) || !verdict(row.list, STALE) {
-                { rows.push((row.key, self.table.list(row.list), Answer::Kept(row.answer)), alloc); }
+                rows.push((row.key, self.table.list(row.list), Answer::Kept(row.answer)), alloc);
             }
         }
         for row in pending.rows.0.iter() {
-            { rows.push((&row.key.0, row.list.0.as_slice(), Answer::Loose(row.answer.0.as_slice())), alloc); }
+            rows.push((&row.key.0, row.list.0.as_slice(), Answer::Loose(row.answer.0.as_slice())), alloc);
         }
         file_of(&self.krate, Some(&self.table.atoms()), &mut rows, self.alloc.local()).map(Some)
     }

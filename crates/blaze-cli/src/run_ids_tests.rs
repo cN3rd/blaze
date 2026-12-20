@@ -1579,9 +1579,7 @@ fn target_and_macro_side_member_units_get_distinct_views_and_walk_without_clash(
             let mut put_str = |s: &str| -> [u8; 8] {
                 let off = u32::try_from(str_heap.len()).unwrap();
                 let len = u32::try_from(s.len()).unwrap();
-                {
-                    str_heap.extend_from_slice(s.as_bytes(), alloc);
-                }
+                str_heap.extend_from_slice(s.as_bytes(), alloc);
                 let mut out = [0u8; 8];
                 out[..4].copy_from_slice(&off.to_le_bytes());
                 out[4..].copy_from_slice(&len.to_le_bytes());

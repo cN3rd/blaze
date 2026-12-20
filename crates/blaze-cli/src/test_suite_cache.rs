@@ -773,7 +773,7 @@ impl<'h> SuiteCache<'h> {
                 if matches!(self.walk.kind(callee), RowKind::Static | RowKind::ThreadLocal) {
                     let csym = self.walk.symbol(callee).0;
                     if !self.datums.contains_key(&csym) {
-                        { static_work.push(callee, alloc); }
+                        static_work.push(callee, alloc);
                     }
                 }
             }
@@ -975,7 +975,7 @@ impl<'h> SuiteCache<'h> {
             let sym = self.walk.symbol(child).0;
             let tabled = self.walk.tabled(child);
             if !crate::code_pool::Locality::cold(tabled, self.shared_front.as_ref(), || self.name_of(sym)) {
-                { callees.push((child, sym, tabled), alloc); }
+                callees.push((child, sym, tabled), alloc);
             }
         }
         callees
@@ -2445,15 +2445,15 @@ mod preflight_tests {
         let d2_rec = RecordId([0x31; 32]);
 
         let mut fn_bytes = { CapScratch::with_capacity(512, alloc) };
-        { fn_bytes.resize(512, 0xAA, alloc); }
+        fn_bytes.resize(512, 0xAA, alloc);
         let mut d1_bytes = { CapScratch::with_capacity(256 * 1024, alloc) };
-        { d1_bytes.resize(256 * 1024, 0xBB, alloc); }
+        d1_bytes.resize(256 * 1024, 0xBB, alloc);
         // Second transitive datum spans two `BYTES_PART_MOST` (4 MiB) wire chunks.
         let mut d2_bytes = { CapScratch::with_capacity((4 << 20) + 128 * 1024, alloc) };
-        { d2_bytes.resize((4 << 20) + 128 * 1024, 0xCC, alloc); }
+        d2_bytes.resize((4 << 20) + 128 * 1024, 0xCC, alloc);
 
         let mut d1_named = { CapScratch::new(alloc) };
-        { d1_named.push(d2_sym, alloc); }
+        d1_named.push(d2_sym, alloc);
         let mut datums: Map<[u8; 32], CachedDatum, BuildKeyHasher, Alloc<'static>> =
             Map::new(MapOpts { hasher: BuildKeyHasher::default(), alloc, capacity: None });
         datums.insert(
@@ -2484,9 +2484,9 @@ mod preflight_tests {
         );
 
         let mut fn_named = { CapScratch::new(alloc) };
-        { fn_named.push(d1_sym, alloc); }
+        fn_named.push(d1_sym, alloc);
         let mut fn_declares = { CapScratch::new(alloc) };
-        { fn_declares.push(Symbol([0x40; 32]), alloc); }
+        fn_declares.push(Symbol([0x40; 32]), alloc);
         let entry = CachedPub {
             key: CodeKey(blaze_ids::ContentId([0x01; 32])),
             record: fn_rec,

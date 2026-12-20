@@ -1389,9 +1389,7 @@ pub(super) fn assemble_export_rows<'p, 'n, D: blaze_core::Driver>(
                 ));
             }
         };
-        {
-            assemble_inputs.push(AssembleRowInput { symbol, tabled, kind, payload }, alloc);
-        }
+        assemble_inputs.push(AssembleRowInput { symbol, tabled, kind, payload }, alloc);
     }
 
     let assemble_workers = usize::try_from(workers.get().min(cx.workers())).unwrap_or(1);

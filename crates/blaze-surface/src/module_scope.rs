@@ -1004,9 +1004,7 @@ impl<N: AsRef<str> + Copy> ScopeBuilder<'_, N> {
             let idx = u16::try_from(vis_keys.len()).ok().filter(|&n| n < NO_VIS_KEY)
                 .ok_or(BuildError::TooLarge { table: "ModuleScope vis_keys" })?;
             vis_keys.push(cx, key);
-            {
-                vis_index.0.insert(key, idx, alloc);
-            }
+            vis_index.0.insert(key, idx, alloc);
             Ok((tag, idx))
         };
 

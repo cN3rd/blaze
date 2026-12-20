@@ -646,9 +646,7 @@ fn write_records_opt<'a: 'b, 'b, P: Par>(
     opts: &ResolveOpts<'a>,
     alloc: Alloc<'b>,
 ) -> Result<Records<'b>, BuildError> {
-    {
-        write_records_in(names, built, leak_private, par, opts, alloc)
-    }
+    write_records_in(names, built, leak_private, par, opts, alloc)
 }
 
 fn write_records_in<'a: 'b, 'b, P: Par>(

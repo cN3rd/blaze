@@ -396,55 +396,53 @@ pub fn compute_block_layout_with_pgo<'a>(
 ) -> BlockLayout<'a> {
     let blocks = view.blocks();
     let mut layout = BlockLayout::new(alloc);
-    {
-        if blocks == 0 {
-            layout.freq.edge_off.push(0, alloc);
-            return layout;
-        }
-
-        // Stage 1: Exact RPO, cold/exit classification, natural loop headers & depths.
-        BrandedAlloc::scope(alloc, |balloc| {
-            let mut cfg = LinearGuard::new(
-                analyze_cfg(view, balloc, alloc),
-                |c| {
-                    c.data.drop_with(balloc);
-                    c.rpo.free(balloc);
-                },
-            );
-
-            // Stage 2: Principled BlockFreq & flat CSR edge-weight solver.
-            let freq = &mut layout.freq;
-            solve_frequencies_and_edges(view, &cfg, branch_weights, freq, alloc);
-
-            // Stage 3: Newell–Pupyrev Ext-TSP basic-block chain merging (with O(V log V + E) fallback).
-            let order = &mut layout.order;
-            order.reserve(blocks, alloc);
-            if cfg.hot_reachable_count <= MAX_EXT_TSP_BLOCKS
-                // Each merge candidate rescans its chains' edges. Bound dense switches
-                // by the same edge budget as a full graph of binary branches.
-                && freq.edge_dst.len() <= 2 * MAX_EXT_TSP_BLOCKS
-            {
-                ext_tsp_order(&cfg, freq, order, alloc)
-            } else {
-                greedy_trace_order(&cfg, freq, order, alloc)
-            };
-
-            // Post-condition: mark any multi-pred (`>= 3` preds) bottom-tested `Op::Br` loop latch that
-            // Ext-TSP rotated immediately before its header (`pos(l) + 1 == pos(h)` with strictly shallower
-            // predecessor) in `is_loop_hdr` so the emitter 16B-aligns the rotated latch cleanly.
-            mark_rotated_multi_pred_latches(order, &mut cfg);
-
-            layout.loop_depth.extend_from_slice(cfg.data.loop_depth(), alloc);
-            layout.is_loop_hdr.reserve(blocks, alloc);
-            layout.is_cold.reserve(blocks, alloc);
-            layout.is_terminal_exit.reserve(blocks, alloc);
-            for &fl in cfg.data.flags() {
-                layout.is_loop_hdr.push((fl & CFG_IS_LOOP_HDR) != 0, alloc);
-                layout.is_cold.push((fl & CFG_IS_COLD) != 0, alloc);
-                layout.is_terminal_exit.push((fl & CFG_IS_TERMINAL_EXIT) != 0, alloc);
-            }
-        });
+    if blocks == 0 {
+        layout.freq.edge_off.push(0, alloc);
+        return layout;
     }
+
+    // Stage 1: Exact RPO, cold/exit classification, natural loop headers & depths.
+    BrandedAlloc::scope(alloc, |balloc| {
+        let mut cfg = LinearGuard::new(
+            analyze_cfg(view, balloc, alloc),
+            |c| {
+                c.data.drop_with(balloc);
+                c.rpo.free(balloc);
+            },
+        );
+
+        // Stage 2: Principled BlockFreq & flat CSR edge-weight solver.
+        let freq = &mut layout.freq;
+        solve_frequencies_and_edges(view, &cfg, branch_weights, freq, alloc);
+
+        // Stage 3: Newell–Pupyrev Ext-TSP basic-block chain merging (with O(V log V + E) fallback).
+        let order = &mut layout.order;
+        order.reserve(blocks, alloc);
+        if cfg.hot_reachable_count <= MAX_EXT_TSP_BLOCKS
+            // Each merge candidate rescans its chains' edges. Bound dense switches
+            // by the same edge budget as a full graph of binary branches.
+            && freq.edge_dst.len() <= 2 * MAX_EXT_TSP_BLOCKS
+        {
+            ext_tsp_order(&cfg, freq, order, alloc)
+        } else {
+            greedy_trace_order(&cfg, freq, order, alloc)
+        };
+
+        // Post-condition: mark any multi-pred (`>= 3` preds) bottom-tested `Op::Br` loop latch that
+        // Ext-TSP rotated immediately before its header (`pos(l) + 1 == pos(h)` with strictly shallower
+        // predecessor) in `is_loop_hdr` so the emitter 16B-aligns the rotated latch cleanly.
+        mark_rotated_multi_pred_latches(order, &mut cfg);
+
+        layout.loop_depth.extend_from_slice(cfg.data.loop_depth(), alloc);
+        layout.is_loop_hdr.reserve(blocks, alloc);
+        layout.is_cold.reserve(blocks, alloc);
+        layout.is_terminal_exit.reserve(blocks, alloc);
+        for &fl in cfg.data.flags() {
+            layout.is_loop_hdr.push((fl & CFG_IS_LOOP_HDR) != 0, alloc);
+            layout.is_cold.push((fl & CFG_IS_COLD) != 0, alloc);
+            layout.is_terminal_exit.push((fl & CFG_IS_TERMINAL_EXIT) != 0, alloc);
+        }
+    });
     layout
 }
 

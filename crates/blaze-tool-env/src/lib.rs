@@ -388,9 +388,7 @@ fn lock_repo_env<'a>(
     let mut verified_pkgs = { Scratch::new(alloc) };
     for spec in manifest.packages.as_slice() {
         let art = local_artifact(cx, home, &pins, *spec, arena)?;
-        {
-            verified_pkgs.try_push(art, alloc).map_err(|refused| alloc_err(refused.why))?;
-        }
+        verified_pkgs.try_push(art, alloc).map_err(|refused| alloc_err(refused.why))?;
     }
 
     let plan = plan_env_update(

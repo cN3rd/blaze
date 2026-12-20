@@ -96,12 +96,12 @@ pub(crate) fn freeze_field_regions<'n, 'a, S: NamesSource<'n>>(
     if kind == tc::AdtKind::Enum {
         for (vi, &row) in rows.iter().enumerate() {
             for (fi, &f) in v.rows(lf::Variant::decode(row)?.fields)?.iter().enumerate() {
-                { written.push((key(vi)?, key(fi)?, lf::Field::decode(f)?.ty), alloc) };
+                written.push((key(vi)?, key(fi)?, lf::Field::decode(f)?.ty), alloc);
             }
         }
     } else {
         for (fi, &f) in rows.iter().enumerate() {
-            { written.push((0, key(fi)?, lf::Field::decode(f)?.ty), alloc) };
+            written.push((0, key(fi)?, lf::Field::decode(f)?.ty), alloc);
         }
     }
     if written.len() != fields.len() {
@@ -117,7 +117,7 @@ pub(crate) fn freeze_field_regions<'n, 'a, S: NamesSource<'n>>(
     for (field, &(variant, index, written_ty)) in fields.iter().zip(written.iter()) {
         let start = list.len();
         let Ok(col) = reader.field(adt, variant, index) else {
-            { at.push(NO_ROW, alloc) };
+            at.push(NO_ROW, alloc);
             continue;
         };
         if col.ty() != field.ty {
@@ -135,7 +135,7 @@ pub(crate) fn freeze_field_regions<'n, 'a, S: NamesSource<'n>>(
             }
             Err(Unlaid::Unnamed) => {
                 list.truncate(start);
-                { at.push(NO_ROW, alloc) };
+                at.push(NO_ROW, alloc);
             }
             // A head the counter needs and the store has not made: ask for it (the head is
             // made again after it), as for any head a head names.
@@ -674,10 +674,8 @@ fn is_uncond_copy<'n, 'a, S: NamesSource<'n>>(
     alloc: Alloc<'a>,
 ) -> Result<bool, FactUnread> {
     scratch.clear();
-    {
-        Ok(copy_requirements(r, langs, adt, copy_answered, scratch, alloc)?
-            && scratch.iter().all(|&needs_copy| !needs_copy))
-    }
+    Ok(copy_requirements(r, langs, adt, copy_answered, scratch, alloc)?
+        && scratch.iter().all(|&needs_copy| !needs_copy))
 }
 
 /// Structural drop summary for an ADT ([`drop_facts_of`]).
@@ -981,20 +979,18 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
 
     // Discover reachable ADTs in dropping positions (BFS, bounded by MOST_DROP_ADTS).
     let mut nodes = Covariant::new(Vec::new(), alloc);
-    {
-        nodes.push(DropNode {
-            key: adt,
-            fixed: None,
-            generics: root_generics,
-            lifetimes: root_lifetimes,
-            uncond: false,
-            params: 0,
-            has_drop_impl: false,
-            strict_params: 0,
-            drop_lts: 0,
-        },
-        alloc);
-    }
+    nodes.push(DropNode {
+        key: adt,
+        fixed: None,
+        generics: root_generics,
+        lifetimes: root_lifetimes,
+        uncond: false,
+        params: 0,
+        has_drop_impl: false,
+        strict_params: 0,
+        drop_lts: 0,
+    },
+    alloc);
     let mut cursor = 0usize;
     let mut capped = false;
     let mut field_tys = Covariant::new(Vec::new(), alloc);
@@ -1074,11 +1070,9 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                 for (fi, f) in fields.iter().enumerate() {
                     let v_idx = u32::try_from(vi).unwrap_or(u32::MAX);
                     let f_idx = u32::try_from(fi).unwrap_or(u32::MAX);
-                    { field_tys.push((f.ty, v_idx, f_idx), alloc) };
+                    field_tys.push((f.ty, v_idx, f_idx), alloc);
                     let mut hb = MOST_DROP_NODES;
-                    {
-                        hash_pty_for_drop(tys, f.ty, &mut fhash, &mut hb, &mut ty_stack, alloc);
-                    }
+                    hash_pty_for_drop(tys, f.ty, &mut fhash, &mut hb, &mut ty_stack, alloc);
                     if lifetimes > 0 {
                         match reader.field(key, v_idx, f_idx) {
                             Ok(col) if col.ty() == f.ty => {
@@ -1106,7 +1100,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
             }
         }
         let fields_end = field_tys.len();
-        { field_spans.push((fields_start, fields_end), alloc) };
+        field_spans.push((fields_start, fields_end), alloc);
         if !is_root {
             { let alloc = reads.get().1; reads.push(drop_adt_read(key.0, made, union, inert, uncond_copy, drop_impl, generics, fhash.finish()), alloc) };
         }
@@ -1131,7 +1125,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
             ty_stack.clear();
             if let Some(slice) = field_tys.as_slice().get(fields_start..fields_end) {
                 for &(fty, _, _) in slice {
-                    { ty_stack.push(fty, alloc) };
+                    ty_stack.push(fty, alloc);
                 }
             }
             let mut steps = 0u32;
@@ -1144,7 +1138,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                 match tys.node(t) {
                     Ok(tc::PNode::Tuple(l)) => {
                         if let Ok(es) = tys.list(l) {
-                            { ty_stack.extend_from_slice(es, alloc) };
+                            ty_stack.extend_from_slice(es, alloc);
                         }
                     }
                     Ok(tc::PNode::Array(elem, _) | tc::PNode::Pat(elem, _)) => { ty_stack.push(elem, alloc) },
@@ -1170,7 +1164,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                             }
                         }
                         if let Ok(es) = tys.list(args) {
-                            { ty_stack.extend_from_slice(es, alloc) };
+                            ty_stack.extend_from_slice(es, alloc);
                         }
                     }
                     Ok(tc::PNode::Bool | tc::PNode::Char | tc::PNode::Int(..) | tc::PNode::Uint(..) | tc::PNode::Float(..)
@@ -1227,7 +1221,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
             ty_stack.clear();
             if let Some(slice) = field_tys.as_slice().get(fs..fe) {
                 for &(fty, _, _) in slice {
-                    { ty_stack.push(fty, alloc) };
+                    ty_stack.push(fty, alloc);
                 }
             }
             let mut steps = 0u32;
@@ -1275,9 +1269,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                     Ok(tc::PNode::Adt(nested, args)) => {
                         let Some(target) = nodes.iter().find(|n| n.key == nested) else {
                             uncond = true;
-                            {
-                                collect_strict_params(tys, t, generics, &mut strict_params, &mut strict_stack, alloc);
-                            }
+                            collect_strict_params(tys, t, generics, &mut strict_params, &mut strict_stack, alloc);
                             continue;
                         };
                         let target_uncond = target.uncond;
@@ -1299,12 +1291,10 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                         for (j, &arg) in es.iter().enumerate() {
                             let is_strict = j >= 64 || (target_strict & (1u64 << j)) != 0;
                             if is_strict {
-                                {
-                                    collect_strict_params(tys, arg, generics, &mut strict_params, &mut strict_stack, alloc);
-                                }
+                                collect_strict_params(tys, arg, generics, &mut strict_params, &mut strict_stack, alloc);
                             } else if target_has_drop || target_uncond || (target_params & (1u64 << j)) != 0 {
                                 // `#[may_dangle]` on `Drop` or structural glue: recurse into `arg`.
-                                { ty_stack.push(arg, alloc) };
+                                ty_stack.push(arg, alloc);
                             }
                         }
                     }
@@ -1314,9 +1304,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                     | tc::PNode::Dynamic(..) | tc::PNode::ExTrait(..) | tc::PNode::ExProj { .. }
                     | tc::PNode::ExAuto(..) | tc::PNode::Foreign(..)) | Err(_) => {
                         uncond = true;
-                        {
-                            collect_strict_params(tys, t, generics, &mut strict_params, &mut strict_stack, alloc);
-                        }
+                        collect_strict_params(tys, t, generics, &mut strict_params, &mut strict_stack, alloc);
                     }
                 }
             }
@@ -1337,7 +1325,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                     }
                     let regs = col.as_slice();
                     lt_stack.clear();
-                    { lt_stack.push((fty, 0, regs.len()), alloc) };
+                    lt_stack.push((fty, 0, regs.len()), alloc);
                     let mut lt_steps = 0u32;
                     while let Some((t, c_start, c_len)) = lt_stack.pop() {
                         lt_steps += 1;
@@ -1366,7 +1354,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                                 | tc::PNode::Param(_),
                             ) => {}
                             Ok(tc::PNode::Array(elem, _) | tc::PNode::Pat(elem, _)) => {
-                                { lt_stack.push((elem, c_start, c_len), alloc) };
+                                lt_stack.push((elem, c_start, c_len), alloc);
                             }
                             Ok(tc::PNode::Tuple(l)) => {
                                 let es = match tys.list(l) {
@@ -1442,7 +1430,7 @@ pub(super) fn drop_facts_of<'n, 'a, S: NamesSource<'n>>(
                                             mark_region_params(arg_regs, lifetimes, &mut drop_lts);
                                         }
                                     } else if target.has_drop_impl || target.uncond || (target.params & (1u64 << j)) != 0 {
-                                        { lt_stack.push((arg, cur, n), alloc) };
+                                        lt_stack.push((arg, cur, n), alloc);
                                     }
                                     cur += n;
                                 }
@@ -6583,14 +6571,12 @@ mod field_row_tests {
     fn row(t: &PortableTys<'_>, ty: tc::PTy, col: &[Region], lifetimes: u32) -> Result<std::vec::Vec<FieldRegion>, Unlaid> {
         let alloc = a();
         let mut out = Covariant::new(Vec::new(), alloc);
-        {
-            field_row(t.view(), ty, &Toy, col, lifetimes, |region| {
-                {
-                    out.push(region, alloc);
-                }
-            },
-            alloc)?;
-        }
+        field_row(t.view(), ty, &Toy, col, lifetimes, |region| {
+            {
+                out.push(region, alloc);
+            }
+        },
+        alloc)?;
         Ok(out.iter().copied().collect())
     }
 

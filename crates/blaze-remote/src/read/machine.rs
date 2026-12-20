@@ -516,18 +516,18 @@ impl<'a> Reader<'a> {
             }
         }
         let mut ranked = LinearGuard::new(cap::Vec::<(usize, &mut Slot)>::new(), |v| v.drop_with(alloc));
-        { ranked.try_reserve(ids.len().min(self.slots.len()), alloc)?; }
+        ranked.try_reserve(ids.len().min(self.slots.len()), alloc)?;
         let mut remaining = self.slots.as_mut_slice();
         while let [slot, rest @ ..] = remaining {
             remaining = rest;
             if let Some(&Some(rank)) = ranks.get(&slot.ask.id) {
-                { ranked.push((rank, slot), alloc); }
+                ranked.push((rank, slot), alloc);
             }
         }
         // Pop in ascending rank to match the outcome slots in origin::fetch.
         ranked.sort_unstable_by_key(|pair| core::cmp::Reverse(pair.0));
         let mut batch = LinearGuard::new(cap::Vec::<super::origin::BatchRead<'_>>::new(), |v| v.drop_with(alloc));
-        { batch.try_reserve(ranked.len(), alloc)?; }
+        batch.try_reserve(ranked.len(), alloc)?;
         while let Some((_, slot)) = ranked.pop() {
             let read = super::origin::BatchRead {
                 id: slot.ask.id,
@@ -536,7 +536,7 @@ impl<'a> Reader<'a> {
                 into: slot.buf.as_mut_slice(),
                 deadline_ns: slot.ask.deadline_ns,
             };
-            { batch.push(read, alloc); }
+            batch.push(read, alloc);
         }
         Ok(f(batch.as_mut_slice()))
     }
@@ -677,10 +677,8 @@ impl<'a> Reader<'a> {
                 let most = u64::from(self.limits.prefix_most);
                 match outcome.and_then(|()| form::decode_prefix(&bytes, most, self.namespace, self.check, self.alloc).map_err(Unfetched::Refused)) {
                     Ok(mut prefixed) => {
-                        {
-                            self.rows.try_reserve(prefixed.rows.len().saturating_sub(self.rows.len()), alloc)?;
-                            self.summaries.try_reserve(prefixed.summaries.len().saturating_sub(self.summaries.len()), alloc)?;
-                        }
+                        self.rows.try_reserve(prefixed.rows.len().saturating_sub(self.rows.len()), alloc)?;
+                        self.summaries.try_reserve(prefixed.summaries.len().saturating_sub(self.summaries.len()), alloc)?;
                         self.head = Held::Yes(prefixed.head);
                         self.manifest = Held::Yes(());
                         {
@@ -703,13 +701,11 @@ impl<'a> Reader<'a> {
                 let head = *head;
                 let mut rows = LinearGuard::new(cap::Vec::<Row>::new(), |v| v.drop_with(alloc));
                 self.manifest = match outcome.and_then(|()| form::decode_manifest(&bytes, &head, |row| {
-                    { rows.try_push(row, alloc).map_err(|error| error.why) }
+                    rows.try_push(row, alloc).map_err(|error| error.why)
                 }).map_err(Unfetched::Refused)) {
                     Ok(()) => {
                         self.summaries.clear();
-                        {
-                            self.summaries.try_extend_from_iter((0..rows.len()).map(|_| Held::No), alloc)?;
-                        }
+                        self.summaries.try_extend_from_iter((0..rows.len()).map(|_| Held::No), alloc)?;
                         replace_linear(&mut self.rows, LinearGuard::dismiss(rows)).drop_with(alloc);
                         Held::Yes(())
                     }
@@ -960,10 +956,10 @@ impl<'a> Reader<'a> {
         // Each page once, in segment and page order.
         let alloc = self.alloc;
         let mut wanted = LinearGuard::new(cap::Vec::<(u32, u32)>::new(), |v| v.drop_with(alloc));
-        { wanted.try_reserve(self.probes.len(), alloc)?; }
+        wanted.try_reserve(self.probes.len(), alloc)?;
         for probe in self.probes.iter() {
             if self.pages.binary_search_by_key(&(probe.row, probe.page), |page| (page.row, page.page)).is_err() {
-                { wanted.push((probe.row, probe.page), alloc); }
+                wanted.push((probe.row, probe.page), alloc);
             }
         }
         wanted.sort_unstable();

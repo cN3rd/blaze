@@ -932,9 +932,7 @@ fn read_tokens<'a>(
     r: &mut Reader<'_>,
     alloc: Alloc<'a>,
 ) -> Result<TokenStream<'a>, RecordError> {
-    {
-        read_tokens_in(r, alloc)
-    }
+    read_tokens_in(r, alloc)
 }
 
 fn read_tokens_in<'a>(

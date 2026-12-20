@@ -393,7 +393,7 @@ pub(crate) fn verify_projection(
         let stored = record.origin(k);
         let mut observe = |at: u32, word: u32| {
             // Group by the low three source bits of TokenOrigin::to_word.
-            { observed.0.push((source.to_word() & 7, at, word), alloc); }
+            observed.0.push((source.to_word() & 7, at, word), alloc);
             at < u32::MAX && word <= at
         };
         let agrees = match maps {

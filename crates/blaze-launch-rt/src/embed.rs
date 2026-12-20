@@ -125,7 +125,7 @@ impl<'a> BootImage<'a> {
                     .ok_or_else(|| invalid(lo, len))?;
                 code.copy_raw(lo, bytes)?;
                 if lo < exec_end {
-                    { dirty.get_mut().0.push(lo..hi.min(exec_end), alloc); }
+                    dirty.get_mut().0.push(lo..hi.min(exec_end), alloc);
                 }
             }
             Ok(())
@@ -1002,7 +1002,7 @@ impl EmbeddedRuntime {
                 .map_err(|_| EmbedError::Bzex(BzexError::Overflow { what: "outside index" }))?;
             let word_off = usize::from_ne_bytes(geom.outside_word_off(index).to_ne_bytes());
             driver.code_mut().store(word_off, addr).map_err(EmbedError::Sys)?;
-            { outside_addrs.get_mut().0.push(addr, alloc); }
+            outside_addrs.get_mut().0.push(addr, alloc);
         }
 
         image.rebase(driver.code_mut(), data_base, outside_addrs.as_slice(), |off, delta| {
@@ -1042,7 +1042,7 @@ impl EmbeddedRuntime {
 
         let mut by_symbol = BTreeMap::new();
         let mut placed_slots = SharedBuffer::new(opts.alloc);
-        { placed_slots.get_mut().reserve(slot_count, alloc); }
+        placed_slots.get_mut().reserve(slot_count, alloc);
         for i in 0..slot_count_u32 {
             let slot = Slot(i);
             let entry = view.slot(idx(i));
@@ -1473,7 +1473,7 @@ impl EmbeddedRuntime {
                     }
                 }
             };
-            { prepared.get_mut().0.push(row, alloc); }
+            prepared.get_mut().0.push(row, alloc);
         }
 
         // Assign one slot per symbol before declaring any. A failed edit leaves
@@ -1500,7 +1500,7 @@ impl EmbeddedRuntime {
                 })?;
                 slot
             };
-            { target_slots.get_mut().0.push(slot, alloc); }
+            target_slots.get_mut().0.push(slot, alloc);
         }
         let declared = driver.declared_slots();
         if next > declared {
@@ -1549,7 +1549,7 @@ impl EmbeddedRuntime {
                 align: p.align,
                 refs,
             };
-            { binds.get_mut().0.push(bind, alloc); }
+            binds.get_mut().0.push(bind, alloc);
         }
 
         let txn = Txn(self.next_txn);
@@ -1577,10 +1577,8 @@ impl EmbeddedRuntime {
             if let Some(placed) = slots.get_mut_at(idx) {
                 *placed = true;
             } else {
-                {
-                    slots.resize(idx, false, alloc);
-                    slots.push(true, alloc);
-                }
+                slots.resize(idx, false, alloc);
+                slots.push(true, alloc);
             }
             if let Some(ref name) = p.name {
                 self.by_name.insert(name.clone(), slot);

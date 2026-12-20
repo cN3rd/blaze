@@ -125,9 +125,7 @@ fn the_impl_table_is_the_same_under_both_strategies() {
                 let again = body_scope(c_bod, &deps, &crates[0], 0, *held, texts, prepares, bump).unwrap_or_else(|e| panic!("body_scope again: {e}"));
                 let (one, two) = (scope.write(alloc).unwrap_or_else(|e| panic!("write: {e:?}")), again.write(alloc).unwrap_or_else(|e| panic!("write again: {e:?}")));
                 deterministic &= one.as_slice() == two.as_slice() && scope.key == again.key;
-                {
-                    scopes.push(scope, alloc);
-                }
+                scopes.push(scope, alloc);
             }
             Err(e) => refused.push(format!("{e}")),
         }
@@ -323,9 +321,7 @@ fn a_body_s_globs_reach_modules_an_expansion_wrote_enums_and_its_own_modules() {
         match body_scope(c_bod, &deps, &crates[0], 0, *held, texts, prepares, bump) {
             Ok(scope) => {
                 solved_marks.extend(marks.iter().copied().filter(|m| held.src.text.contains(m)));
-                {
-                    scopes.push(scope, alloc);
-                }
+                scopes.push(scope, alloc);
             }
             Err(e) => refused.push(format!("{e}")),
         }

@@ -921,7 +921,7 @@ fn finding_about<'f>(cx: &Cx, l: &Listed<'f>, text: &[u8], file: Option<&str>, s
                     .map_err(|_| CliError::Text { what: "could not render a fileless finding" })?;
             } else {
                 let plain = Plain { id: l.id.as_str(), severity, code: l.code(), path: about.as_str(), text: None, start: 0, end: 0, message, fix: None };
-                { written(&mut line.0, &plain, shown.view, alloc)?; }
+                written(&mut line.0, &plain, shown.view, alloc)?;
             }
             Ok(line)
         });

@@ -1331,7 +1331,7 @@ impl NodeIndex {
 
     fn clear(&mut self, alloc: Alloc<'_>) {
         if self.slots.capacity() > 2048 {
-            { self.slots.clear_and_free(alloc); }
+            self.slots.clear_and_free(alloc);
         } else {
             self.slots.as_mut_slice().fill(Self::EMPTY);
         }
@@ -2092,10 +2092,8 @@ impl<'a> PortableTys<'a> {
         ({ index.list_rows.try_reserve_exact(list_rows, alloc) }).map_err(table_alloc)?;
         let mut node_column = scratch_vec(alloc);
         let mut list_column = scratch_vec(alloc);
-        {
-            node_column.try_reserve_exact(nodes, alloc).map_err(table_alloc)?;
-            list_column.try_reserve_exact(lists, alloc).map_err(table_alloc)?;
-        }
+        node_column.try_reserve_exact(nodes, alloc).map_err(table_alloc)?;
+        list_column.try_reserve_exact(lists, alloc).map_err(table_alloc)?;
         Ok(PortableTys {
             base: None,
             lease: None,

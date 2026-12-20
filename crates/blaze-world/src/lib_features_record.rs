@@ -173,12 +173,12 @@ pub fn phases<'a>(world: &World<'_>, side: Side, alloc: Alloc<'a>) -> GuardedVec
     let mut out = GuardedVec::new_in(alloc);
     let mut seen = crate::Scoped::new(Vec::new(), alloc);
     let mut stack = crate::Scoped::new(Vec::new(), alloc);
-    { seen.resize(world.crates.len(), false, alloc); }
+    seen.resize(world.crates.len(), false, alloc);
     for needs in [Needs::Core, Needs::Std] {
         let Some(root) = world.crates.iter().position(|krate| toolchain_of(krate, side) && krate.input.name == needs.krate()) else { continue };
         let mut crates = GuardedVec::new_in(alloc);
         stack.clear();
-        { stack.push(root, alloc); }
+        stack.push(root, alloc);
         while let Some(at) = stack.pop() {
             let (Some(mark), Some(krate)) = (seen.get_mut(at), world.crates.get(at)) else {
                 // Preserve the broken edge for features_key to refuse before scanning.
@@ -189,7 +189,7 @@ pub fn phases<'a>(world: &World<'_>, side: Side, alloc: Alloc<'a>) -> GuardedVec
                 continue;
             }
             crates.push(at);
-            { stack.extend_from_iter(krate.input.deps.iter().map(|(_, dep)| *dep), alloc); }
+            stack.extend_from_iter(krate.input.deps.iter().map(|(_, dep)| *dep), alloc);
         }
         out.push(Phase { needs, crates });
     }
@@ -286,7 +286,7 @@ impl core::error::Error for FeatureKeyError<'_> {}
 /// see the module's words for what it covers. Made from the world alone: no file is read.
 pub fn features_key<'w>(world: &World<'w>, phases: &[Phase<'_>], triple: &str, tool: ContentId, alloc: Alloc<'_>) -> Result<ContentId, FeatureKeyError<'w>> {
     let mut bytes = crate::Scoped::new(Vec::new(), alloc);
-    { write_features_key(world, phases, triple, tool, &mut bytes, alloc) }
+    write_features_key(world, phases, triple, tool, &mut bytes, alloc)
 }
 
 fn write_features_key<'w>(

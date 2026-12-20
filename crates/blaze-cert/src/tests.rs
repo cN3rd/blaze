@@ -195,9 +195,7 @@ pub(crate) fn bytes<E: Emit>(fx: &mut Fx<E>, rows: &[(usize, Row)], closes: &[(u
         b.close_cycle(StepId(s), StepId(t)).unwrap_or_else(|e| panic!("{e}"));
     }
     let mut out = guard(CapVec::new(), alloc);
-    {
-        b.finish(out.get_mut(), alloc).unwrap_or_else(|e| panic!("{e}"));
-    }
+    b.finish(out.get_mut(), alloc).unwrap_or_else(|e| panic!("{e}"));
     out
 }
 

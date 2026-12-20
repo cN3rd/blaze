@@ -1751,20 +1751,18 @@ pub fn git_answer(tree: &Tree, folder: &str, words: &[&str], alloc: Alloc<'_>) -
 /// A .git directory without a readable HEAD does not bind the question.
 pub fn status_scope<'f>(tree: &Tree, mut folder: &'f str, alloc: Alloc<'_>) -> &'f str {
     let mut marker = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
-    {
-        while !folder.is_empty() {
-            marker.0.clear();
-            marker.0.push_str(folder, alloc);
-            marker.0.push_str("/.git", alloc);
-            if !matches!(tree.file_bytes(&marker.0), Ok(None)) {
-                break;
-            }
-            marker.0.push_str("/HEAD", alloc);
-            if !matches!(tree.file_bytes(&marker.0), Ok(None)) {
-                break;
-            }
-            folder = folder.rsplit_once('/').map_or("", |(parent, _)| parent);
+    while !folder.is_empty() {
+        marker.0.clear();
+        marker.0.push_str(folder, alloc);
+        marker.0.push_str("/.git", alloc);
+        if !matches!(tree.file_bytes(&marker.0), Ok(None)) {
+            break;
         }
+        marker.0.push_str("/HEAD", alloc);
+        if !matches!(tree.file_bytes(&marker.0), Ok(None)) {
+            break;
+        }
+        folder = folder.rsplit_once('/').map_or("", |(parent, _)| parent);
     }
     folder
 }

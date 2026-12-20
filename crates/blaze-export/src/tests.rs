@@ -233,20 +233,18 @@ fn func(name: &str) -> Target {
 fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)]) -> RecordBytes<'static> {
     let alloc = blaze_own::testing::heap().alloc();
     let mut r = Emitted::new_in(alloc);
-    {
-        for &inst in code {
-            r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
-        }
-        for &(at, target) in sites {
-            let index = r.target(target);
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
-        }
-        for &(at, name) in outside {
-            let index = r.outside(name);
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
-        }
+    for &inst in code {
+        r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+    }
+    for &(at, target) in sites {
+        let index = r.target(target);
+        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
+        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
+    }
+    for &(at, name) in outside {
+        let index = r.outside(name);
+        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
+        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
     }
     assert_eq!(declare(&mut r, &TestDeclares), Ok(()));
     encoded(&seal(r).unwrap_or_else(|error| panic!("fixture: {error:?}")), alloc)
@@ -2272,25 +2270,23 @@ fn par_blake3_seeded_matches_sequential_exact_boundaries() -> TestResult {
 #[test]
 fn par_prefix_sum_matches_sequential_exact() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
-    {
-        for len in [0usize, 1, 7, 511, 512, 513, 1024, 2500, 4099] {
-            let mut values = guard(blaze_own::cap::Vec::with_capacity(len, alloc));
-            for i in 0..len {
-                values.push(((crate::par::usize_to_u64(i) * 37 + 16) % 4096) & !15u64, alloc);
-            }
-            let mut expected = guard(blaze_own::cap::Vec::with_capacity(len, alloc));
-            let mut acc = 0u64;
-            for &v in values.iter() {
-                expected.push(acc, alloc);
-                acc += v;
-            }
-            for workers in [1usize, 4, 8] {
-                let runner = ThreadExportRunner::new_forced(workers);
-                let mut got = guard(blaze_own::cap::Vec::from_elem(0u64, len, alloc));
-                let total = crate::par::parallel_prefix_sum_u64(values.as_slice(), got.as_mut_slice(), &runner, alloc)?;
-                assert_eq!(total, acc, "prefix sum total mismatch at len={len}, workers={workers}");
-                assert_eq!(got.as_slice(), expected.as_slice(), "prefix sum offsets mismatch at len={len}, workers={workers}");
-            }
+    for len in [0usize, 1, 7, 511, 512, 513, 1024, 2500, 4099] {
+        let mut values = guard(blaze_own::cap::Vec::with_capacity(len, alloc));
+        for i in 0..len {
+            values.push(((crate::par::usize_to_u64(i) * 37 + 16) % 4096) & !15u64, alloc);
+        }
+        let mut expected = guard(blaze_own::cap::Vec::with_capacity(len, alloc));
+        let mut acc = 0u64;
+        for &v in values.iter() {
+            expected.push(acc, alloc);
+            acc += v;
+        }
+        for workers in [1usize, 4, 8] {
+            let runner = ThreadExportRunner::new_forced(workers);
+            let mut got = guard(blaze_own::cap::Vec::from_elem(0u64, len, alloc));
+            let total = crate::par::parallel_prefix_sum_u64(values.as_slice(), got.as_mut_slice(), &runner, alloc)?;
+            assert_eq!(total, acc, "prefix sum total mismatch at len={len}, workers={workers}");
+            assert_eq!(got.as_slice(), expected.as_slice(), "prefix sum offsets mismatch at len={len}, workers={workers}");
         }
     }
     Ok(())
@@ -2424,29 +2420,27 @@ fn assert_padded_sink_determinism(program: &RecordsProgramIn<'_>, platform: Plat
 #[test]
 fn padded_sink_and_slots_are_deterministic_across_workers_and_input_orders() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
-    {
-        for platform in [Platform::MacosArm64, Platform::LinuxArm64, Platform::LinuxX86_64] {
-            let (records, names) = if platform.is_x86_64() {
-                make_synthetic_x86_64_records(128, 16, alloc)?
-            } else {
-                make_synthetic_export_records(128, 16, alloc)?
-            };
-            let mut functions = LinearGuard::new(CapVec::with_capacity(records.len(), alloc), move |v| v.drop_with(alloc));
-            for (symbol, bytes) in records.iter() {
-                functions.push(RecordFunction { symbol: *symbol, record: read_v2(bytes), tier: Tier::Optimized }, alloc);
-            }
-            let mut symbol_names = LinearGuard::new(CapVec::with_capacity(names.len(), alloc), move |v| v.drop_with(alloc));
-            for (symbol, name) in names.iter() {
-                symbol_names.push((*symbol, name.as_str()), alloc);
-            }
-            let program = RecordsProgramIn {
-                name: "padded-determinism", functions: &functions, data: &[],
-                entry: Entry::CMain { main: sym("main") }, panic: Panic::Abort,
-                personality: None, tls: None, profile: None, natives: None, exports: &[],
-                inits: &[], bootstrap_init: None, symbol_names: &symbol_names, producer: None,
-            };
-            assert_padded_sink_determinism(&program, platform)?;
+    for platform in [Platform::MacosArm64, Platform::LinuxArm64, Platform::LinuxX86_64] {
+        let (records, names) = if platform.is_x86_64() {
+            make_synthetic_x86_64_records(128, 16, alloc)?
+        } else {
+            make_synthetic_export_records(128, 16, alloc)?
+        };
+        let mut functions = LinearGuard::new(CapVec::with_capacity(records.len(), alloc), move |v| v.drop_with(alloc));
+        for (symbol, bytes) in records.iter() {
+            functions.push(RecordFunction { symbol: *symbol, record: read_v2(bytes), tier: Tier::Optimized }, alloc);
         }
+        let mut symbol_names = LinearGuard::new(CapVec::with_capacity(names.len(), alloc), move |v| v.drop_with(alloc));
+        for (symbol, name) in names.iter() {
+            symbol_names.push((*symbol, name.as_str()), alloc);
+        }
+        let program = RecordsProgramIn {
+            name: "padded-determinism", functions: &functions, data: &[],
+            entry: Entry::CMain { main: sym("main") }, panic: Panic::Abort,
+            personality: None, tls: None, profile: None, natives: None, exports: &[],
+            inits: &[], bootstrap_init: None, symbol_names: &symbol_names, producer: None,
+        };
+        assert_padded_sink_determinism(&program, platform)?;
     }
     Ok(())
 }
@@ -5315,12 +5309,10 @@ fn elf_static_pie_x86_64_structural_and_encoding_verified() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     let make_x64_rec = |code: &[u8], relocs: &[(u32, RelocKind, Target, i64)]| -> RecordBytes<'static> {
         let mut r = Emitted::new_in(alloc);
-        {
-            r.code.extend_from_slice(code, alloc);
-            for &(at, kind, target, addend) in relocs {
-                let idx = r.target(target);
-                r.relocs.push(Reloc { at, in_relro: false, kind, target: idx, addend }, alloc);
-            }
+        r.code.extend_from_slice(code, alloc);
+        for &(at, kind, target, addend) in relocs {
+            let idx = r.target(target);
+            r.relocs.push(Reloc { at, in_relro: false, kind, target: idx, addend }, alloc);
         }
         if let Err(err) = declare(&mut r, &TestDeclares) {
             panic!("declare x64 test record: {err}");

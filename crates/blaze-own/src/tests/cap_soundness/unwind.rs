@@ -16,13 +16,11 @@ fn vec_keeps_the_initialized_prefix_and_unvisited_suffix() {
     let cx = erased.handle();
     let mut values = cap::SmallVec::new();
     require_success(panics(|| {
-        {
-            values.extend_from_iter((0..10).map(|i| {
-                assert_ne!(i, 8, "iterator panic");
-                Token::new(i)
-            }),
-            cx);
-        }
+        values.extend_from_iter((0..10).map(|i| {
+            assert_ne!(i, 8, "iterator panic");
+            Token::new(i)
+        }),
+        cx);
     }));
     assert!(values.iter().map(|t| t.value).eq(0u64..8));
     require_success(tokens::check(8));
@@ -63,35 +61,27 @@ fn clone_unwind_commits_only_successful_clones() {
     let mut values = { cap::Vec::from_slice(&source, cx) };
     tokens::panic_on_clone(3);
     require_success(panics(|| {
-        {
-            values.clone_in(cx).free(cx);
-        }
+        values.clone_in(cx).free(cx);
     }));
     assert_eq!(counting.live(), 1);
     require_success(tokens::check(6));
 
     tokens::panic_on_clone(3);
     require_success(panics(|| {
-        {
-            require_success(values.try_extend_from_slice(&source, cx));
-        }
+        require_success(values.try_extend_from_slice(&source, cx));
     }));
     assert!(values.iter().map(|t| t.value).eq([1u64, 2, 3, 1, 2]));
     require_success(tokens::check(8));
     tokens::panic_on_clone(4);
     require_success(panics(|| {
-        {
-            values.resize(10, Token::new(4), cx);
-        }
+        values.resize(10, Token::new(4), cx);
     }));
     assert_eq!(values.len(), 5);
     require_success(tokens::check(8));
     values.drop_with(cx);
     tokens::panic_on_clone(5);
     require_success(panics(|| {
-        {
-            cap::Vec::from_elem(Token::new(5), 4, cx).free(cx);
-        }
+        cap::Vec::from_elem(Token::new(5), 4, cx).free(cx);
     }));
     require_success(tokens::check(3));
     counting.assert_empty();
@@ -120,29 +110,23 @@ fn soa_unwind_drops_partial_rows_and_restores_the_compacted_tail() {
     // Two complete rows and the first field of the third have been cloned.
     tokens::panic_on_clone(12);
     require_success(panics(|| {
-        {
-            rows.clone_in(cx).free(cx);
-        }
+        rows.clone_in(cx).free(cx);
     }));
     require_success(tokens::check(10));
     assert_eq!(counting.live(), 1);
     require_success(panics(|| {
-        {
-            rows.retain(|_, i| {
-                assert_ne!(i, 3, "predicate panic");
-                i % 2 == 1
-            },
-            cx);
-        }
+        rows.retain(|_, i| {
+            assert_ne!(i, 3, "predicate panic");
+            i % 2 == 1
+        },
+        cx);
     }));
     assert_eq!(rows.column::<1>(), &[0, 1, 2, 3, 4]);
     assert_eq!(counting.live(), 1);
 
     tokens::panic_on_drop(2);
     require_success(panics(|| {
-        {
-            rows.retain(|_, i| i % 2 == 1, cx);
-        }
+        rows.retain(|_, i| i % 2 == 1, cx);
     }));
     assert_eq!(rows.column::<1>(), &[1, 3, 4]);
     require_success(tokens::check(6));
@@ -166,13 +150,11 @@ fn row_rollback_and_scatter_abort_drop_only_written_items() {
         lists
     };
     require_success(panics(|| {
-        {
-            lists.push_row((1..6).map(|i| {
-                assert_ne!(i, 4, "iterator panic");
-                Token::new(i)
-            }),
-            cx);
-        }
+        lists.push_row((1..6).map(|i| {
+            assert_ne!(i, 4, "iterator panic");
+            Token::new(i)
+        }),
+        cx);
     }));
     assert_eq!(lists.ends(), &[1]);
     require_success(tokens::check(1));
@@ -207,9 +189,7 @@ fn row_rollback_and_scatter_abort_drop_only_written_items() {
     let pairs = [(2, Token::new(0)), (0, Token::new(1)), (1, Token::new(2))];
     tokens::panic_on_clone(2);
     require_success(panics(|| {
-        {
-            cap::Buckets::<Token, 3>::from_tagged_slice(&pairs, cx).free(cx);
-        }
+        cap::Buckets::<Token, 3>::from_tagged_slice(&pairs, cx).free(cx);
     }));
     require_success(tokens::check(3));
     drop(pairs);
@@ -236,11 +216,9 @@ fn linear_guard_disarms_once_and_nested_drop_with_resumes() {
     counting.assert_empty();
 
     let mut pairs = cap::Vec::new();
-    {
-        for i in 0..4 {
-            pairs.push((cap::Box::new(Token::new(i), cx), cap::Box::new(Token::new(10 + i), cx)), cx);
-        }
-    };
+    for i in 0..4 {
+        pairs.push((cap::Box::new(Token::new(i), cx), cap::Box::new(Token::new(10 + i), cx)), cx);
+    }
     tokens::panic_on_drop(2);
     require_success(panics(|| pairs.drop_with_alloc_elems(cx)));
     require_success(tokens::check(0));

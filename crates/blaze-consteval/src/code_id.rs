@@ -379,7 +379,7 @@ impl<'a> DeferredReads<'a> {
         self.callers.try_reserve(1).ok()?;
         let alloc = *self.callers.allocator();
         let aliases = self.callers.entry(original).or_insert_with(Vec::new);
-        { aliases.try_push(alias, alloc).ok() }
+        aliases.try_push(alias, alloc).ok()
     }
 
     /// Merge only units in the requested closure. Imported templates can
@@ -609,7 +609,7 @@ pub fn macro_inputs<'t, 'a>(
         } else {
             MacroInput::Env(value)
         };
-        { reads.0.push(input, alloc) }
+        reads.0.push(input, alloc)
     }
     source.next().is_none().then_some(reads)
 }

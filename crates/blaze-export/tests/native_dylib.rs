@@ -203,7 +203,7 @@ fn writes_loadable_shape() -> TestResult<()> {
     assert_eq!(id, Some(IDENT.as_bytes()), "LC_ID_DYLIB is the identifier");
     let want: [&[u8]; 2] = [b"/usr/lib/libSystem.B.dylib", b"/usr/lib/libz.1.dylib"];
     assert_eq!(&loads[..], &want[..], "libSystem first, each install name once");
-    { loads.free(alloc) };
+    loads.free(alloc);
 
     let (f, _) = fixups.ok_or("LC_DYLD_CHAINED_FIXUPS")?;
     assert_eq!(u32_at(&file, f + 20), 3, "imports_format DYLD_CHAINED_IMPORT_ADDEND64");
@@ -308,7 +308,7 @@ fn long_install_names_read_back_by_walking_and_past_the_room_is_refused_by_type(
         let (cmd, size) = (u32_at(&file, at), offset(u32_at(&file, at + 4)));
         assert!(size > 0 && size % 8 == 0, "cmdsize {size} at {at:#x}");
         if cmd == 0xc {
-            { loads.push(cstr(&file, at + offset(u32_at(&file, at + 8))), alloc) };
+            loads.push(cstr(&file, at + offset(u32_at(&file, at + 8))), alloc);
         }
         if cmd == 0x1d {
             signature = Some(offset(u32_at(&file, at + 8)));

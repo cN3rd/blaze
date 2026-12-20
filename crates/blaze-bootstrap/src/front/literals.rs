@@ -137,17 +137,17 @@ pub(super) fn template<'a>(
             Piece::Text(r) => {
                 let value = text(view.text_at(r).ok()?, raw, braces, bump)?;
                 if !value.is_empty() {
-                    { pieces.push(FmtPiece::Text(value), alloc); }
+                    pieces.push(FmtPiece::Text(value), alloc);
                 }
             }
             Piece::Arg { spec, .. } => {
                 let spec = text(view.text_at(spec).ok()?, raw, BraceMode::None, bump)?;
-                { pieces.push(FmtPiece::Arg { spec }, alloc); }
+                pieces.push(FmtPiece::Arg { spec }, alloc);
             }
         }
     }
     if fmt.newline {
-        { pieces.push(FmtPiece::Text("\n"), alloc); }
+        pieces.push(FmtPiece::Text("\n"), alloc);
     }
     Some(bump.alloc_slice_copy(pieces.as_slice()))
 }

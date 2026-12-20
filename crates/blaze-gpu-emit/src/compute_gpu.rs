@@ -4672,28 +4672,26 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        {
-            for (shape, supported) in [
-                (Shape::d2(32, 64), true),
-                (Shape::d2(64, 64), false),
-                (Shape::d3(64, 64, 2), true),
-            ] {
-                let mut graph = ComputeGraph::new();
-                let policy = NumericPolicy::STRICT;
-                let input = graph.input(0, shape, ScalarTy::F32, policy, alloc);
-                let fft = graph.fft2d(input, false, policy, alloc);
-                graph.set_output(fft, alloc);
-                let mut src = String::new();
-                let msl = emit_compute_msl(&graph, None, "fft", &mut Sink(&mut src, alloc));
-                assert_eq!(msl.is_ok(), supported);
-                assert_eq!(src.as_str().is_empty(), !supported);
-                src.clear();
-                let wgsl = emit_compute_wgsl(&graph, None, "fft", &mut Sink(&mut src, alloc));
-                assert_eq!(wgsl.is_ok(), supported);
-                assert_eq!(src.as_str().is_empty(), !supported);
-                src.free(alloc);
-                graph.free(alloc);
-            }
+        for (shape, supported) in [
+            (Shape::d2(32, 64), true),
+            (Shape::d2(64, 64), false),
+            (Shape::d3(64, 64, 2), true),
+        ] {
+            let mut graph = ComputeGraph::new();
+            let policy = NumericPolicy::STRICT;
+            let input = graph.input(0, shape, ScalarTy::F32, policy, alloc);
+            let fft = graph.fft2d(input, false, policy, alloc);
+            graph.set_output(fft, alloc);
+            let mut src = String::new();
+            let msl = emit_compute_msl(&graph, None, "fft", &mut Sink(&mut src, alloc));
+            assert_eq!(msl.is_ok(), supported);
+            assert_eq!(src.as_str().is_empty(), !supported);
+            src.clear();
+            let wgsl = emit_compute_wgsl(&graph, None, "fft", &mut Sink(&mut src, alloc));
+            assert_eq!(wgsl.is_ok(), supported);
+            assert_eq!(src.as_str().is_empty(), !supported);
+            src.free(alloc);
+            graph.free(alloc);
         }
         counting.assert_empty();
     }

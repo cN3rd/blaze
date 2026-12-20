@@ -274,7 +274,7 @@ fn fact_now_pinned(subject: &str, pins: Option<&FactPins>, alloc: Alloc<'_>) -> 
 /// `subject` answered now with `pins` (no C probe store: `cc-probe` subjects return
 /// [`FactNow::NoPins`]).
 pub fn fact_now(subject: &str, pins: Option<&FactPins>, alloc: Alloc<'_>) -> FactNow {
-    { fact_now_pinned(subject, pins, alloc) }
+    fact_now_pinned(subject, pins, alloc)
 }
 
 /// What the read `subject` is now for a record's lookup: a fact answered with `pins`

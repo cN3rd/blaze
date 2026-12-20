@@ -170,11 +170,9 @@ fn a_byval_call_passes_a_copy() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut value = crate::guard_scratch(Vec::new(), alloc);
         let mut before = crate::guard_scratch(Vec::new(), alloc);
-        {
-            for i in 1..=u64::from(size) / 8 {
-                value.0.push(i);
-                before.0.push(i);
-            }
+        for i in 1..=u64::from(size) / 8 {
+            value.0.push(i);
+            before.0.push(i);
         }
         let got = run::call(&exec, [crate::tests::addr_u64(value.as_mut_slice().as_mut_ptr()), 0, 0, 0]);
         let want: u64 = match size {

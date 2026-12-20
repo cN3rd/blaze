@@ -896,15 +896,13 @@ impl BodyNeeds {
         let added = if self.index.is_empty() {
             !self.order.contains(&key)
         } else {
-            { self.index.insert(key, alloc) }
+            self.index.insert(key, alloc)
         };
         if added {
-            {
-                self.order.push(key, alloc);
-                if self.order.len() == 17 {
-                    for &old in self.order.iter() {
-                        self.index.insert(old, alloc);
-                    }
+            self.order.push(key, alloc);
+            if self.order.len() == 17 {
+                for &old in self.order.iter() {
+                    self.index.insert(old, alloc);
                 }
             }
         }
@@ -1397,12 +1395,10 @@ fn written_region_kinds<'a>(
     };
     let mut counts = Covariant::new(Map::new(), alloc);
     if !whole_record && slots.len() > 1 {
-        {
-            for slot in slots {
-                if let Some(key) = group(slot.kind) {
-                    let count = counts.entry(key, alloc).or_insert(0u8);
-                    *count = (*count + 1).min(2);
-                }
+        for slot in slots {
+            if let Some(key) = group(slot.kind) {
+                let count = counts.entry(key, alloc).or_insert(0u8);
+                *count = (*count + 1).min(2);
             }
         }
     }
@@ -3680,7 +3676,7 @@ mod closure_param_regions_tests {
             .items(0)
             .find(|(k, _, _)| names.item_text(*k).and_then(|t| t.name) == Some(fn_name)), "target fn");
         let body = crate::must_ok(lower_fn(&names, &prepared, &mut front.keys, &mut store, item), "lower_fn");
-        { region_rows(&body.typeck, alloc) }
+        region_rows(&body.typeck, alloc)
     }
 
     fn lower_member_regions<'a>(source: &str, method_name: &str, alloc: blaze_own::Alloc<'a>) -> Covariant<'a, CapVec<RegionRow>> {
@@ -3719,7 +3715,7 @@ mod closure_param_regions_tests {
         }
         let key = crate::must_some(target, "target member fn");
         let body = crate::must_ok(lower_member(&names, &prepared, &mut front.keys, &mut store, key), "lower_member");
-        { region_rows(&body.typeck, alloc) }
+        region_rows(&body.typeck, alloc)
     }
 
     #[test]
@@ -3962,7 +3958,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: Pool<'a>> Machine<'w, 'l, 'g, 't, 'wk, 'a, W> {
             }
             let key = crate::must_some(target, "target member");
             let body = crate::must_ok(lower_member(&names, &prepared, &mut front.keys, &mut store, key), "lower_member");
-            { region_rows(&body.typeck, alloc) }
+            region_rows(&body.typeck, alloc)
         };
 
         let step = |p: u64, c: u32| crate::must_some(ClosureParamRegion::push_step(p, c), "step");

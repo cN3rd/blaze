@@ -166,7 +166,7 @@ impl core::error::Error for HeadError {}
 /// equal bytes. A test given twice, a read given two digests or a read asked and not given is
 /// refused. The buffers are in `alloc`.
 pub fn encode<'b>(rows: &[HeadRow<'_>], reads: &[(ReadName, ReadDigest)], alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, HeadError> {
-    { encode_rows(rows, reads, alloc) }
+    encode_rows(rows, reads, alloc)
 }
 
 fn encode_rows<'b>(

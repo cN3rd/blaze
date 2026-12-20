@@ -869,7 +869,7 @@ fn is_break_target(body: &BodyView<'_>, block: ExprId) -> bool {
 fn collect_expr_children(body: &BodyView<'_>, expr: Expr, out: &mut CapVec<ExprId>, alloc: Alloc<'_>)
 {
     let result = visit_expr_children(body, expr, |child| {
-        { out.push(child, alloc); }
+        out.push(child, alloc);
         Ok::<(), core::convert::Infallible>(())
     });
     match result {

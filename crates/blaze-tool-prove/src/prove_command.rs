@@ -193,9 +193,7 @@ fn copy_axioms<'a>(
 
 /// Copies text across a legacy API boundary into guarded capability storage.
 fn copy_text<'a>(text: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
-    {
-        guard(CapString::from_str(text, alloc), alloc)
-    }
+    guard(CapString::from_str(text, alloc), alloc)
 }
 
 /// Parsed CLI options for `blaze prove`.
@@ -1263,9 +1261,9 @@ impl<'r, 's, 'a> CicToBvLowerer<'r, 's, 'a> {
                 let shared = add_bv_param(&mut self.b, param.name, param.ty)?;
                 (shared, shared)
             };
-            { self.param_vals.push(first, alloc) };
+            self.param_vals.push(first, alloc);
             if secrets.is_some() {
-                { second.push(other, alloc) };
+                second.push(other, alloc);
             }
         }
         Ok(second)
@@ -1490,9 +1488,9 @@ fn bv_refutation<'a>(
     let mut signed = { Scratch::with_capacity(ce.bv_values.len().min(MAX_INITIAL_ITEMS), alloc) };
     for (i, param) in func.params.as_slice().iter().enumerate() {
         if param.ty.bit_width().is_some() {
-            { signed.push(param.ty.is_signed(), alloc) };
+            signed.push(param.ty.is_signed(), alloc);
             if secrets.is_some_and(|mask| mask.get(i) == Some(&true)) {
-                { signed.push(param.ty.is_signed(), alloc) };
+                signed.push(param.ty.is_signed(), alloc);
             }
         }
     }
@@ -3230,7 +3228,7 @@ fn lower_fn_node_with_options<'s, 'a>(
                     any_unsigned = true;
                 }
                 let idx = cic_fn.add_param(pname, pty);
-                { params.push((pname, idx, pty), alloc) };
+                params.push((pname, idx, pty), alloc);
                 { param_infos.push(ParamInfo {
                     idx,
                     ty: pty,
@@ -3482,7 +3480,7 @@ fn collect_unsafe_callees<'s, 'a>(
                     .first_child_of_kind(c, SyntaxKind::IDENT_PAT)
                     .and_then(|pat| tree.find_token(pat, SyntaxKind::IDENT, 0))
                     .unwrap_or("_");
-                { param_names.push(pname, alloc) };
+                param_names.push(pname, alloc);
                 for pc in tree.children(c) {
                     let Some(pn) = tree.get(pc) else { continue };
                     if pn.kind == SyntaxKind::SPEC_CLAUSE {
@@ -3490,7 +3488,7 @@ fn collect_unsafe_callees<'s, 'a>(
                             if tree.get(expr_node).is_some_and(|nd| is_expr_kind(nd.kind)) {
                                 let src = node_source(tree, expr_node);
                                 if !src.is_empty() {
-                                    { requires_srcs.push(copy_text(src, alloc), alloc) };
+                                    requires_srcs.push(copy_text(src, alloc), alloc);
                                 }
                             }
                         }
@@ -3515,16 +3513,14 @@ fn collect_unsafe_callees<'s, 'a>(
                     if tree.get(expr_node).is_some_and(|nd| is_expr_kind(nd.kind)) {
                         let src = node_source(tree, expr_node);
                         if !src.is_empty() {
-                            { requires_srcs.push(copy_text(src, alloc), alloc) };
+                            requires_srcs.push(copy_text(src, alloc), alloc);
                         }
                     }
                 }
             }
         }
         let spec_digest = SpecDigest::from_bytes(spec_buf.0.as_bytes());
-        {
-            out.push(UnsafeCalleeEntry { name, param_names, requires_srcs, spec_digest }, alloc)
-        };
+        out.push(UnsafeCalleeEntry { name, param_names, requires_srcs, spec_digest }, alloc)
     }
     // callee_index returns the first match so discharge can detect ambiguous names.
     out.sort_unstable_by_key(|entry| entry.name);
@@ -3714,7 +3710,7 @@ fn extract_unsafe_ops_rec<'s, 'a>(
     if matches!(nd.kind, SyntaxKind::MACRO_CALL | SyntaxKind::ASM_EXPR | SyntaxKind::FIELD_EXPR)
         || (nd.kind == SyntaxKind::BIN_EXPR && tree.first_child_of_kind(node, SyntaxKind::EQ).is_some())
     {
-        { out.push(ExtractedUnsafeOp::Unsupported("unsupported macro, assembly, field access or assignment in unsafe block"), alloc) };
+        out.push(ExtractedUnsafeOp::Unsupported("unsupported macro, assembly, field access or assignment in unsafe block"), alloc);
     }
     if nd.kind == SyntaxKind::CALL_EXPR {
         if let Some(callee_expr) = tree.first_expr(node)
@@ -3737,60 +3733,50 @@ fn extract_unsafe_ops_rec<'s, 'a>(
                     _ => usize::MAX,
                 };
                 if args.len() != arity {
-                    { out.push(ExtractedUnsafeOp::Unsupported("unknown or malformed call inside unsafe block"), alloc) };
+                    out.push(ExtractedUnsafeOp::Unsupported("unknown or malformed call inside unsafe block"), alloc);
                 }
             }
             if let Some(callee_idx) = local {
-                {
-                    out.push(ExtractedUnsafeOp::CalleeRequires {
-                        callee_idx,
-                        args,
-                        span_offset,
-                    },
-                    alloc)
-                };
+                out.push(ExtractedUnsafeOp::CalleeRequires {
+                    callee_idx,
+                    args,
+                    span_offset,
+                },
+                alloc)
             } else if callee_seg == "transmute" {
-                { out.push(ExtractedUnsafeOp::Transmute { span_offset }, alloc) };
+                out.push(ExtractedUnsafeOp::Transmute { span_offset }, alloc);
             } else if callee_seg == "assume" {
                 let cond_expr = args.as_slice().first().copied();
-                {
-                    out.push(ExtractedUnsafeOp::Assume { cond_expr, span_offset }, alloc)
-                };
+                out.push(ExtractedUnsafeOp::Assume { cond_expr, span_offset }, alloc)
             } else if callee_seg == "unreachable_unchecked" {
-                {
-                    out.push(ExtractedUnsafeOp::Assume { cond_expr: None, span_offset }, alloc)
-                };
+                out.push(ExtractedUnsafeOp::Assume { cond_expr: None, span_offset }, alloc)
             } else if callee_seg == "from_raw_parts" || callee_seg == "from_raw_parts_mut" {
                 if let (Some(&ptr_expr), Some(&len_expr)) =
                     (args.as_slice().first(), args.as_slice().get(1))
                 {
-                    {
-                        out.push(ExtractedUnsafeOp::SliceFromRawParts {
-                            ptr_expr,
-                            len_expr,
-                            is_mut: callee_seg == "from_raw_parts_mut",
-                            span_offset,
-                        },
-                        alloc)
-                    };
+                    out.push(ExtractedUnsafeOp::SliceFromRawParts {
+                        ptr_expr,
+                        len_expr,
+                        is_mut: callee_seg == "from_raw_parts_mut",
+                        span_offset,
+                    },
+                    alloc)
                 }
             } else if callee_seg == "from_ptr" && callee_raw.contains("Atomic") {
                 if let Some(&ptr_expr) = args.as_slice().first() {
-                    {
-                        out.push(ExtractedUnsafeOp::PtrOp {
-                            op_name: "Atomic::from_ptr",
-                            ptr_expr,
-                            offset_expr: None,
-                            dst_expr: None,
-                            needs_non_null: true,
-                            needs_aligned: true,
-                            needs_in_bounds: true,
-                            needs_valid_bits: false,
-                            needs_no_mut_alias: false,
-                            span_offset,
-                        },
-                        alloc)
-                    };
+                    out.push(ExtractedUnsafeOp::PtrOp {
+                        op_name: "Atomic::from_ptr",
+                        ptr_expr,
+                        offset_expr: None,
+                        dst_expr: None,
+                        needs_non_null: true,
+                        needs_aligned: true,
+                        needs_in_bounds: true,
+                        needs_valid_bits: false,
+                        needs_no_mut_alias: false,
+                        span_offset,
+                    },
+                    alloc)
                 }
             } else if matches!(
                 callee_seg,
@@ -3806,21 +3792,19 @@ fn extract_unsafe_ops_rec<'s, 'a>(
                     let is_unaligned = matches!(callee_seg, "read_unaligned" | "write_unaligned");
                     let dst_expr = if is_copy { args.as_slice().get(1).copied() } else { None };
                     let offset_expr = if is_copy { args.as_slice().get(2).copied() } else { None };
-                    {
-                        out.push(ExtractedUnsafeOp::PtrOp {
-                            op_name: callee_seg,
-                            ptr_expr,
-                            offset_expr,
-                            dst_expr,
-                            needs_non_null: true,
-                            needs_aligned: !is_unaligned,
-                            needs_in_bounds: true,
-                            needs_valid_bits: !is_write && !is_copy,
-                            needs_no_mut_alias: is_write || is_copy,
-                            span_offset,
-                        },
-                        alloc)
-                    };
+                    out.push(ExtractedUnsafeOp::PtrOp {
+                        op_name: callee_seg,
+                        ptr_expr,
+                        offset_expr,
+                        dst_expr,
+                        needs_non_null: true,
+                        needs_aligned: !is_unaligned,
+                        needs_in_bounds: true,
+                        needs_valid_bits: !is_write && !is_copy,
+                        needs_no_mut_alias: is_write || is_copy,
+                        span_offset,
+                    },
+                    alloc)
                 }
             }
         } else {
@@ -3845,94 +3829,84 @@ fn extract_unsafe_ops_rec<'s, 'a>(
             _ => usize::MAX,
         };
         if recv_expr.is_empty() || args.len() != arity {
-            { out.push(ExtractedUnsafeOp::Unsupported("unknown or malformed method inside unsafe block"), alloc) };
+            out.push(ExtractedUnsafeOp::Unsupported("unknown or malformed method inside unsafe block"), alloc);
         }
         if !recv_expr.is_empty() {
             match method {
                 "get_unchecked" | "get_unchecked_mut" => {
                     if let Some(&idx_expr) = args.as_slice().first() {
-                        {
-                            out.push(ExtractedUnsafeOp::SliceUnchecked {
-                                recv_expr,
-                                idx_expr,
-                                is_mut: method == "get_unchecked_mut",
-                                span_offset,
-                            },
-                            alloc)
-                        };
+                        out.push(ExtractedUnsafeOp::SliceUnchecked {
+                            recv_expr,
+                            idx_expr,
+                            is_mut: method == "get_unchecked_mut",
+                            span_offset,
+                        },
+                        alloc)
                     }
                 }
                 "read" | "read_unaligned" | "read_volatile" | "as_ref" => {
-                    {
+                    out.push(ExtractedUnsafeOp::PtrOp {
+                        op_name: method,
+                        ptr_expr: recv_expr,
+                        offset_expr: None,
+                        dst_expr: None,
+                        needs_non_null: true,
+                        needs_aligned: method != "read_unaligned",
+                        needs_in_bounds: true,
+                        needs_valid_bits: true,
+                        needs_no_mut_alias: false,
+                        span_offset,
+                    },
+                    alloc)
+                }
+                "write" | "write_unaligned" | "write_volatile" | "as_mut" => {
+                    out.push(ExtractedUnsafeOp::PtrOp {
+                        op_name: method,
+                        ptr_expr: recv_expr,
+                        offset_expr: None,
+                        dst_expr: None,
+                        needs_non_null: true,
+                        needs_aligned: method != "write_unaligned",
+                        needs_in_bounds: true,
+                        needs_valid_bits: false,
+                        needs_no_mut_alias: true,
+                        span_offset,
+                    },
+                    alloc)
+                }
+                "add" | "offset" | "sub" => {
+                    if let Some(&offset_expr) = args.as_slice().first() {
                         out.push(ExtractedUnsafeOp::PtrOp {
                             op_name: method,
                             ptr_expr: recv_expr,
-                            offset_expr: None,
+                            offset_expr: Some(offset_expr),
                             dst_expr: None,
                             needs_non_null: true,
-                            needs_aligned: method != "read_unaligned",
+                            needs_aligned: false,
                             needs_in_bounds: true,
-                            needs_valid_bits: true,
+                            needs_valid_bits: false,
                             needs_no_mut_alias: false,
                             span_offset,
                         },
                         alloc)
-                    };
-                }
-                "write" | "write_unaligned" | "write_volatile" | "as_mut" => {
-                    {
-                        out.push(ExtractedUnsafeOp::PtrOp {
-                            op_name: method,
-                            ptr_expr: recv_expr,
-                            offset_expr: None,
-                            dst_expr: None,
-                            needs_non_null: true,
-                            needs_aligned: method != "write_unaligned",
-                            needs_in_bounds: true,
-                            needs_valid_bits: false,
-                            needs_no_mut_alias: true,
-                            span_offset,
-                        },
-                        alloc)
-                    };
-                }
-                "add" | "offset" | "sub" => {
-                    if let Some(&offset_expr) = args.as_slice().first() {
-                        {
-                            out.push(ExtractedUnsafeOp::PtrOp {
-                                op_name: method,
-                                ptr_expr: recv_expr,
-                                offset_expr: Some(offset_expr),
-                                dst_expr: None,
-                                needs_non_null: true,
-                                needs_aligned: false,
-                                needs_in_bounds: true,
-                                needs_valid_bits: false,
-                                needs_no_mut_alias: false,
-                                span_offset,
-                            },
-                            alloc)
-                        };
                     }
                 }
                 "copy_to" | "copy_to_nonoverlapping" | "copy_from" | "copy_from_nonoverlapping" => {
                     let dst_expr = args.as_slice().first().copied();
                     let count_expr = args.as_slice().get(1).copied();
-                    {
-                        out.push(ExtractedUnsafeOp::PtrOp {
-                            op_name: method,
-                            ptr_expr: recv_expr,
-                            offset_expr: count_expr,
-                            dst_expr,
-                            needs_non_null: true,
-                            needs_aligned: true,
-                            needs_in_bounds: true,
-                            needs_valid_bits: false,
-                            needs_no_mut_alias: true,
-                            span_offset,
-                        },
-                        alloc)
-                    };
+                    out.push(ExtractedUnsafeOp::PtrOp {
+                        op_name: method,
+                        ptr_expr: recv_expr,
+                        offset_expr: count_expr,
+                        dst_expr,
+                        needs_non_null: true,
+                        needs_aligned: true,
+                        needs_in_bounds: true,
+                        needs_valid_bits: false,
+                        needs_no_mut_alias: true,
+                        span_offset,
+                    },
+                    alloc)
                 }
                 _ => {}
             }
@@ -3945,9 +3919,7 @@ fn extract_unsafe_ops_rec<'s, 'a>(
         {
             let ptr_expr = node_source(tree, inner);
             if !ptr_expr.is_empty() {
-                {
-                    out.push(ExtractedUnsafeOp::RawDeref { ptr_expr, span_offset }, alloc)
-                };
+                out.push(ExtractedUnsafeOp::RawDeref { ptr_expr, span_offset }, alloc)
             }
         }
     }
@@ -3956,7 +3928,7 @@ fn extract_unsafe_ops_rec<'s, 'a>(
         if tree.get(c).is_some_and(|child| child.kind == SyntaxKind::BLOCK_EXPR)
             && tree.first_child_of_kind(c, SyntaxKind::UNSAFE_KW).is_some()
         {
-            { out.push(ExtractedUnsafeOp::Unsupported("nested unsafe block"), alloc) };
+            out.push(ExtractedUnsafeOp::Unsupported("nested unsafe block"), alloc);
         }
         extract_unsafe_ops_rec(tree, c, fn_start, callees, depth + 1, alloc, out)?;
     }
@@ -4005,7 +3977,7 @@ fn collect_unsafe_blocks_rec<'s, 'a>(
             )?;
             let saved_g = guards.len();
             if !cond_src.is_empty() {
-                { guards.push(PathGuard { cond_src, negated: false }, alloc) };
+                guards.push(PathGuard { cond_src, negated: false }, alloc);
             }
             collect_unsafe_blocks_rec(
                 tree, then_branch, Some(node), fn_start, callees, guards, locals, depth + 1, alloc, out,
@@ -4014,7 +3986,7 @@ fn collect_unsafe_blocks_rec<'s, 'a>(
             if let Some(otherwise) = else_branch {
                 let saved_else = guards.len();
                 if !cond_src.is_empty() {
-                    { guards.push(PathGuard { cond_src, negated: true }, alloc) };
+                    guards.push(PathGuard { cond_src, negated: true }, alloc);
                 }
                 collect_unsafe_blocks_rec(
                     tree, otherwise, Some(node), fn_start, callees, guards, locals, depth + 1, alloc, out,
@@ -4048,26 +4020,22 @@ fn collect_unsafe_blocks_rec<'s, 'a>(
         }
         let mut snapped_guards = { Scratch::new(alloc) };
         let mut snapped_locals = { Scratch::new(alloc) };
-        {
-            snapped_guards.extend_from_slice(guards.as_slice(), alloc);
-            snapped_locals.extend_from_slice(locals.as_slice(), alloc);
-        };
+        snapped_guards.extend_from_slice(guards.as_slice(), alloc);
+        snapped_locals.extend_from_slice(locals.as_slice(), alloc);
         let mut ops: Scratch<'a, ExtractedUnsafeOp<'s, 'a>> = { Scratch::new(alloc) };
         if !has_trust {
             extract_unsafe_ops_rec(tree, node, fn_start, callees, depth + 1, alloc, &mut ops)?;
         }
         let span_offset = n.start.saturating_sub(fn_start);
-        {
-            out.push(DiscoveredUnsafe {
-                span_offset,
-                proof_pred,
-                has_trust,
-                path_guards: snapped_guards,
-                locals: snapped_locals,
-                ops,
-            },
-            alloc)
-        };
+        out.push(DiscoveredUnsafe {
+            span_offset,
+            proof_pred,
+            has_trust,
+            path_guards: snapped_guards,
+            locals: snapped_locals,
+            ops,
+        },
+        alloc)
         return Ok(());
     }
 
@@ -4096,7 +4064,7 @@ fn collect_unsafe_blocks_rec<'s, 'a>(
                 }
                 if let (Some(name), Some(init_src)) = (bname, init_src.filter(|s| !s.is_empty()))
                 {
-                    { locals.push(LocalBinding { name, init_src }, alloc) };
+                    locals.push(LocalBinding { name, init_src }, alloc);
                 }
             }
             // Record early-return guard `if cond { return ...; }` as `!cond` for subsequent stmts.
@@ -4113,7 +4081,7 @@ fn collect_unsafe_blocks_rec<'s, 'a>(
                 if let (Some(cond), Some(then_branch), None) = (exprs.next(), exprs.next(), exprs.next()) {
                     let cond_src = node_source(tree, cond);
                     if !cond_src.is_empty() && block_unconditionally_diverges(tree, then_branch) {
-                        { guards.push(PathGuard { cond_src, negated: true }, alloc) };
+                        guards.push(PathGuard { cond_src, negated: true }, alloc);
                     }
                 }
             }
@@ -4246,15 +4214,13 @@ fn build_fn_verify_params<'id, 's, 'a>(
                 EntryParamKind::Scalar => {
                     let sort = opt_sort?;
                     let val_var = ir.add_var(pname, sort, branded).ok()?;
-                    {
-                        models.push(FnParamModel {
-                            name: pname,
-                            node: c,
-                            val_var: Some(val_var),
-                            entry_facts: None,
-                        },
-                        alloc)
-                    };
+                    models.push(FnParamModel {
+                        name: pname,
+                        node: c,
+                        val_var: Some(val_var),
+                        entry_facts: None,
+                    },
+                    alloc)
                 }
                 EntryParamKind::SharedRef { .. }
                 | EntryParamKind::MutRef { .. }
@@ -4291,16 +4257,14 @@ fn build_fn_verify_params<'id, 's, 'a>(
                         no_mut_alias: Some(nma),
                         slice_len: slen,
                     };
-                    {
-                        facts.push(entry_facts, alloc);
-                        models.push(FnParamModel {
-                            name: pname,
-                            node: c,
-                            val_var: None,
-                            entry_facts: Some(entry_facts),
-                        },
-                        alloc)
-                    };
+                    facts.push(entry_facts, alloc);
+                    models.push(FnParamModel {
+                        name: pname,
+                        node: c,
+                        val_var: None,
+                        entry_facts: Some(entry_facts),
+                    },
+                    alloc)
                 }
             }
         }
@@ -4896,7 +4860,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
     use UnsafeObligationKind::CustomInvariant;
     let mut pending: Scratch<'a, PendingObligation<'a>> = { Scratch::new(alloc) };
     let mut push = |obligation| {
-        { pending.push(obligation, alloc) };
+        pending.push(obligation, alloc);
     };
 
     // Vacuous `#[blaze::proof(true)]` never suppresses extracted obligations.
@@ -4957,7 +4921,7 @@ fn discharge_extracted_unsafe_ops<'id, 'a, 's>(
                 let mut subst = { Scratch::new(alloc) };
                 let pairs = callee.param_names.as_slice().iter().zip(args.as_slice());
                 for (index, (&param, &arg)) in pairs.enumerate() {
-                    { subst.push((param, index, arg), alloc) };
+                    subst.push((param, index, arg), alloc);
                 }
                 subst.sort_unstable_by_key(|&(param, index, _)| (param, index));
                 for req in callee.requires_srcs.as_slice() {
@@ -5234,7 +5198,7 @@ fn lower_unsafe_proof_obligation<'s, 'a>(
             any_unsigned = true;
         }
         let pidx = thm.add_param(param.name, param.ty);
-        { params.push((param.name, pidx, param.ty), alloc) };
+        params.push((param.name, pidx, param.ty), alloc);
     }
     // Copy existing expression pool & requires from `base_fn` into `thm`.
     for &expr in base_fn.exprs.as_slice() {
@@ -5401,24 +5365,22 @@ fn prove_unsafe_blocks_in_fn<'id, 'a, 's>(
                 proof_db,
                 telemetry,
             );
-            { reports.push(rep, alloc) };
+            reports.push(rep, alloc);
             continue;
         }
 
         if let Some(pred_src) = blk.proof_pred {
             if is_vacuous_proof_pred(pred_src) {
-                {
-                    reports.push(report_refused(
-                        item_name.0.as_str(),
-                        ObligationKind::UnsafeProof,
-                        copy_text(
-                            "vacuous #[blaze::proof(true)] is refused: state a concrete safety invariant or mark an irreducible boundary with #[blaze::trust(unsafe, reason = \"..\")]",
-                            alloc,
-                        ),
+                reports.push(report_refused(
+                    item_name.0.as_str(),
+                    ObligationKind::UnsafeProof,
+                    copy_text(
+                        "vacuous #[blaze::proof(true)] is refused: state a concrete safety invariant or mark an irreducible boundary with #[blaze::trust(unsafe, reason = \"..\")]",
                         alloc,
                     ),
-                    alloc)
-                };
+                    alloc,
+                ),
+                alloc)
                 continue;
             }
             match lower_unsafe_proof_obligation(
@@ -5902,7 +5864,7 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
                     alloc) };
                 }
                 Err(reason) => {
-                    { reports.push(report_refused(qual.0.as_str(), kind, reason, alloc), alloc) };
+                    reports.push(report_refused(qual.0.as_str(), kind, reason, alloc), alloc);
                 }
             }
         }
@@ -5955,7 +5917,7 @@ pub(crate) fn prove_source_text_with_db<'id, 'a, 's>(
             );
             match lowered {
                 Ok(cic_fn) => {
-                    { reports.push(prove_cic_fn_overflow(ovf_item.0.as_str(), &cic_fn, opts, alloc), alloc) };
+                    reports.push(prove_cic_fn_overflow(ovf_item.0.as_str(), &cic_fn, opts, alloc), alloc);
                 }
                 Err(reason) => {
                     { reports.push(report_refused(
@@ -6056,7 +6018,7 @@ fn record_lir_pair<'a>(
     let (source, target) = match fixtures {
         (Ok(b), Ok(a)) => (b, a),
         (Err(e), Ok(_)) | (Err(e), Err(_)) | (Ok(_), Err(e)) => {
-            { reports.push(report_refused(pass_name, kind, e, alloc), alloc) };
+            reports.push(report_refused(pass_name, kind, e, alloc), alloc);
             return;
         }
     };
@@ -6136,7 +6098,7 @@ fn record_lir_pair<'a>(
             BvTranslationVerdict::Refused { reason } => refused(reason.as_str()),
         },
     };
-    { reports.push(report, alloc) };
+    reports.push(report, alloc);
 }
 
 /// Runs Blaze's built-in live symbolic LIR translation validation suite (`--validate-lir`).
@@ -6590,7 +6552,7 @@ pub(crate) fn run_synthesis_suite<'a>(
         (DoubleU16Spec.name(), synthesize_verified_impl(&DoubleU16Spec, opts, alloc)),
         (XorSwapCancelU16Spec.name(), synthesize_verified_impl(&XorSwapCancelU16Spec, opts, alloc)),
     ] {
-        { reports.push(report_from_synth_verdict(name, verdict, settings.budget, alloc), alloc) };
+        reports.push(report_from_synth_verdict(name, verdict, settings.budget, alloc), alloc);
     }
 }
 
@@ -6803,7 +6765,7 @@ pub fn verify_pcc_file_text<'a>(
         },
         Err(err) => report_refused(label, ObligationKind::PccAudit, copy_text(err.as_str(), alloc), alloc),
     };
-    { reports.push(report, alloc) };
+    reports.push(report, alloc);
 }
 
 // ============================================================================
@@ -7339,17 +7301,15 @@ impl<'a> TcbAudit<'_, 'a> {
         let blake3_hex = tcb_entry_digest(
             self.file, item.0.as_str(), kind, reason.0.as_str(), span_text, alloc,
         );
-        {
-            self.out.push(TcbAuditEntry {
-                file: copy_text(self.file, alloc),
-                item,
-                kind,
-                reason,
-                blake3_hex,
-                byte_offset,
-            },
-            alloc)
-        };
+        self.out.push(TcbAuditEntry {
+            file: copy_text(self.file, alloc),
+            item,
+            kind,
+            reason,
+            blake3_hex,
+            byte_offset,
+        },
+        alloc)
     }
 
     fn unsafe_site(

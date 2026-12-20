@@ -69,7 +69,7 @@ fn union_remap<'a>(src: &[PTy], dst: &[PTy], alloc: Alloc<'a>) -> Result<Guarded
     let mut tags = { guard(CapVec::with_capacity(src.len(), alloc), alloc) };
     for &ty in src {
         let tag = index.get(ty).ok_or(BuildError::Malformed { what: "a remapped union missing a source member" })?;
-        { tags.0.push(tag, alloc); }
+        tags.0.push(tag, alloc);
     }
     Ok(tags)
 }

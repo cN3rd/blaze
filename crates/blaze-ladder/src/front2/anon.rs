@@ -103,39 +103,37 @@ pub(super) fn compose_edits(
     let mut inner = first.iter().copied().peekable();
     let (mut mid_first, mut orig) = (0u32, 0u32);
     let (mut mid_second, mut final_pos) = (0u32, 0u32);
-    {
-        for &outer in second {
-            while let Some(&edit) = inner.peek() {
-                if edit.sub_end > outer.orig_start {
-                    break;
-                }
-                let sub_start = final_pos.checked_add(edit.sub_start.checked_sub(mid_second)?)?;
-                let sub_end = final_pos.checked_add(edit.sub_end.checked_sub(mid_second)?)?;
-                merged.push(TextEdit { sub_start, sub_end, ..edit }, alloc);
-                (mid_first, orig) = (edit.sub_end, edit.orig_end);
-                inner.next();
+    for &outer in second {
+        while let Some(&edit) = inner.peek() {
+            if edit.sub_end > outer.orig_start {
+                break;
             }
-            let orig_start = orig.checked_add(outer.orig_start.checked_sub(mid_first)?)?;
-            while let Some(&edit) = inner.peek() {
-                if edit.sub_start >= outer.orig_end {
-                    break;
-                }
-                // Partial overlap would silently change bytes outside the mapped range.
-                if edit.sub_start < outer.orig_start || edit.sub_end > outer.orig_end {
-                    return None;
-                }
-                (mid_first, orig) = (edit.sub_end, edit.orig_end);
-                inner.next();
-            }
-            let orig_end = orig.checked_add(outer.orig_end.checked_sub(mid_first)?)?;
-            merged.push(TextEdit { orig_start, orig_end, ..outer }, alloc);
-            (mid_second, final_pos) = (outer.orig_end, outer.sub_end);
-        }
-        for edit in inner {
             let sub_start = final_pos.checked_add(edit.sub_start.checked_sub(mid_second)?)?;
             let sub_end = final_pos.checked_add(edit.sub_end.checked_sub(mid_second)?)?;
             merged.push(TextEdit { sub_start, sub_end, ..edit }, alloc);
+            (mid_first, orig) = (edit.sub_end, edit.orig_end);
+            inner.next();
         }
+        let orig_start = orig.checked_add(outer.orig_start.checked_sub(mid_first)?)?;
+        while let Some(&edit) = inner.peek() {
+            if edit.sub_start >= outer.orig_end {
+                break;
+            }
+            // Partial overlap would silently change bytes outside the mapped range.
+            if edit.sub_start < outer.orig_start || edit.sub_end > outer.orig_end {
+                return None;
+            }
+            (mid_first, orig) = (edit.sub_end, edit.orig_end);
+            inner.next();
+        }
+        let orig_end = orig.checked_add(outer.orig_end.checked_sub(mid_first)?)?;
+        merged.push(TextEdit { orig_start, orig_end, ..outer }, alloc);
+        (mid_second, final_pos) = (outer.orig_end, outer.sub_end);
+    }
+    for edit in inner {
+        let sub_start = final_pos.checked_add(edit.sub_start.checked_sub(mid_second)?)?;
+        let sub_end = final_pos.checked_add(edit.sub_end.checked_sub(mid_second)?)?;
+        merged.push(TextEdit { sub_start, sub_end, ..edit }, alloc);
     }
     Some(merged)
 }
@@ -566,9 +564,7 @@ impl Ask {
             }
         }
         let mut member = Covariant::new(CapString::new(), alloc);
-        {
-            format_into(&mut member, format_args!("head {:x}", hash.finish()), alloc);
-        }
+        format_into(&mut member, format_args!("head {:x}", hash.finish()), alloc);
         let key = anon_const_key(checker_of(self.module), member.as_str());
         self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
         let exp_text = {
@@ -700,9 +696,7 @@ pub(super) fn file_parts_marks<'n>(
         let Ok(slice_marks) = blaze_zir::body::mark_site::ItemMarks::of(part, marks) else { continue };
         for (offset, mark) in slice_marks.marked() {
             let at = prefix_u32.checked_add(offset).ok_or(ColumnError::TooLarge { at: usize::MAX })?;
-            {
-                rows.0.push((at, mark), alloc);
-            }
+            rows.0.push((at, mark), alloc);
         }
     }
     if rows.0.is_empty() {
@@ -842,9 +836,7 @@ pub(super) fn head_marks_with_edits(
             }
             marked.next();
             if s >= from {
-                {
-                    rows.push((at(s - from + out)?, mark), alloc);
-                }
+                rows.push((at(s - from + out)?, mark), alloc);
             }
         }
         Ok(out + seg.len())
@@ -931,10 +923,8 @@ pub fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<Vec<LibK
         let alloc = store.tys.alloc();
         let mut declaration = crate::format_covariant(alloc, format_args!("const _: {prim} = {{ "));
         let prefix = declaration.len();
-        {
-            declaration.push_str(&a.text, alloc);
-            declaration.push_str(" };", alloc);
-        }
+        declaration.push_str(&a.text, alloc);
+        declaration.push_str(" };", alloc);
         let text = store.locals.keep_text(&declaration);
         if let Some(marked) = &a.marked {
             file_marks(&mut store.anon_marks, key, text, prefix, marked, alloc)

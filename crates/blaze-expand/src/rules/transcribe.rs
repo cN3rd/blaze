@@ -161,10 +161,8 @@ fn memo_ctx(
     let memo = &mut scratch.memo.0;
     if memo.is_empty() {
         let ctx = out.ctx_for(origin)?;
-        {
-            memo.try_push(Memo { key, ctx, at: out.exp.tokens.len() }, alloc)
-                .map_err(|_| StreamError::TooLarge { table: Table::Contexts })?;
-        }
+        memo.try_push(Memo { key, ctx, at: out.exp.tokens.len() }, alloc)
+            .map_err(|_| StreamError::TooLarge { table: Table::Contexts })?;
         return Ok(ctx);
     }
     if let Some(entry) = memo.get(scratch.last) {
@@ -185,11 +183,9 @@ fn memo_ctx(
     }
     let ctx = out.ctx_for(origin)?;
     scratch.last = memo.len();
-    {
-        crate::limit::check_table::<Memo>(memo.len(), 1, Table::Contexts)?;
-        memo.try_push(Memo { key, ctx, at: out.exp.tokens.len() }, alloc)
-            .map_err(|_| StreamError::TooLarge { table: Table::Contexts })?;
-    }
+    crate::limit::check_table::<Memo>(memo.len(), 1, Table::Contexts)?;
+    memo.try_push(Memo { key, ctx, at: out.exp.tokens.len() }, alloc)
+        .map_err(|_| StreamError::TooLarge { table: Table::Contexts })?;
     *cell = index(memo.len());
     Ok(ctx)
 }

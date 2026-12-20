@@ -688,11 +688,9 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             first_unreaped: 0,
             buffers: LinearGuard::new((buffers, alloc), release),
         };
-        {
-            for (at, stream) in [(0, None), (1, Some(Stream::Out)), (2, Some(Stream::Err))] {
-                sys.buffers.0.opens.push(Some(Open { desc: Desc::Std(stream), refs: 1 }), alloc);
-                sys.buffers.0.fds.push(Some(at), alloc);
-            }
+        for (at, stream) in [(0, None), (1, Some(Stream::Out)), (2, Some(Stream::Err))] {
+            sys.buffers.0.opens.push(Some(Open { desc: Desc::Std(stream), refs: 1 }), alloc);
+            sys.buffers.0.fds.push(Some(at), alloc);
         }
         // Even Hello can exceed a caller-supplied frame limit.
         if let Err(error) = sys.guest.call(&Call::Hello { protocol: blaze_comptime::PROTOCOL }) {
@@ -1352,10 +1350,10 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         open.refs -= 1;
         if open.refs == 0 {
             let open = take_option(&mut self.buffers.0.opens[at]).ok_or(Errno::BadF)?;
-            { self.buffers.0.free_opens.push(slot, alloc); }
+            self.buffers.0.free_opens.push(slot, alloc);
             match &open.desc {
                 Desc::File { file, .. } => {
-                    { self.held -= self.buffers.0.files.release(*file, alloc); }
+                    self.held -= self.buffers.0.files.release(*file, alloc);
                 }
                 Desc::Dir { names: bytes, .. } => {
                     self.held -= byte_count(bytes.len());
@@ -1365,7 +1363,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     p.readers -= 1;
                     if p.readers == 0 {
                         self.held -= byte_count(p.bytes.len() - p.at);
-                        { p.bytes.clear_and_free(alloc); }
+                        p.bytes.clear_and_free(alloc);
                         p.at = 0;
                     }
                 }
@@ -1374,7 +1372,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     p.writers -= 1;
                     if p.writers == 0 && p.readers == 0 {
                         self.held -= byte_count(p.bytes.len() - p.at);
-                        { p.bytes.clear_and_free(alloc); }
+                        p.bytes.clear_and_free(alloc);
                         p.at = 0;
                     }
                 }
@@ -1404,9 +1402,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 let file = *file;
                 let desc = Desc::File { file, at: *offset, append: *append, access: *access };
                 self.buffers.0.files.slots[file].refs += 1;
-                {
-                    self.buffers.0.opens.push(Some(Open { desc, refs: 1 }), alloc);
-                }
+                self.buffers.0.opens.push(Some(Open { desc, refs: 1 }), alloc);
                 self.bind(number, fresh);
                 return Ok(duplicate);
             }
@@ -1880,7 +1876,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 }
                 // The bytes are kept for the shadow until the host says done.
                 buffers.path2.clear();
-                { buffers.path2.extend_from_slice(bytes, alloc); }
+                buffers.path2.extend_from_slice(bytes, alloc);
                 let pending = Pending::WriteOut { open, len, at: data_at, moves: at.is_none() };
                 if path.is_empty() {
                     self.pending = pending;
@@ -2284,7 +2280,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         }
         let alloc = self.buffers.1;
         let action = self.buffers.0.actions.get_mut_at(native(actions)).and_then(Option::as_mut).ok_or(Errno::Inval)?;
-        { action.dup2.push((fd, to), alloc); }
+        action.dup2.push((fd, to), alloc);
         Ok(())
     }
 
@@ -2355,7 +2351,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         let dir = actions.and_then(|at| buffers.actions[native(at)].as_ref()).and_then(|action| action.chdir.as_ref());
         let cwd = if let Some(path) = dir {
             buffers.scratch.clear();
-            { buffers.scratch.extend_from_slice(path, alloc); }
+            buffers.scratch.extend_from_slice(path, alloc);
             let raw = self.scratch_owned();
             let res = { self.resolve_into_path(consts(self.os).at_fdcwd, &raw, alloc) };
             replace_linear(&mut self.buffers.0.scratch, raw).drop_with(alloc);

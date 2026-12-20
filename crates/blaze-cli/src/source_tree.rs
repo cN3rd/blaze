@@ -1741,7 +1741,7 @@ mod tests {
             }).expect("root tree");
             let root = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("store root");
             let author = Signature { name: "Blaze", email: "blaze@ix.dev", timestamp: 1_700_000_000, tz: "+0000" };
-            { encode_commit_into(root, &[], author, author, "remote links", &mut scratch, alloc); }
+            encode_commit_into(root, &[], author, author, "remote links", &mut scratch, alloc);
             let commit = store.write_object(ObjectKind::Commit, scratch.as_slice()).expect("commit");
             let oids = [commit, root, pkg, brew, formula, file_link, dir_link];
             let mut pack = blaze_own::Vec::new_in(alloc);
@@ -1816,7 +1816,7 @@ panic = "abort"
         }).expect("root tree");
         let root_oid = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("store root tree");
         let author = Signature { name: "Blaze", email: "blaze@ix.dev", timestamp: 1_700_000_000, tz: "+0000" };
-        { encode_commit_into(root_oid, &[], author, author, "remote commit", &mut scratch, alloc); }
+        encode_commit_into(root_oid, &[], author, author, "remote commit", &mut scratch, alloc);
         let commit_oid = store.write_object(ObjectKind::Commit, scratch.as_slice()).expect("store commit");
         let oids = [commit_oid, root_oid, src, manifest, lib, helper];
         let mut pack_bytes = blaze_own::Vec::new_in(alloc);

@@ -123,12 +123,10 @@ pub struct Rows<'r, 'a> {
 
 impl<'r, 'a> Rows<'r, 'a> {
     pub fn new(alloc: Alloc<'a>) -> Rows<'r, 'a> {
-        {
-            Rows {
-                heads: Covariant::new(CapVec::new(), alloc),
-                unlisted: Covariant::new(CapVec::new(), alloc),
-                calls: Scratch::new(alloc),
-            }
+        Rows {
+            heads: Covariant::new(CapVec::new(), alloc),
+            unlisted: Covariant::new(CapVec::new(), alloc),
+            calls: Scratch::new(alloc),
         }
     }
 
@@ -722,7 +720,7 @@ pub fn open_join<'r, 'a>(bytes: &'r [u8], check: Check, alloc: Alloc<'a>) -> Res
     let n = c.count(4, "head-name index rows")?;
     let mut by_sig = { Scratch::with_capacity(n, alloc) };
     for _ in 0..n {
-        { by_sig.push(c.read_u32("head-name index row")?, alloc); }
+        by_sig.push(c.read_u32("head-name index row")?, alloc);
     }
     let digest = c.id("digest")?;
     c.end()?;

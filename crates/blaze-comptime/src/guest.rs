@@ -244,7 +244,7 @@ mod tests {
     fn reply(guest: &mut Guest<'_>, answer: Answer<'_>) -> Result<(), GuestError> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut frame = guard(Vec::new(), alloc);
-        { write_answer(&answer, &mut frame.0, guest.wire, alloc).unwrap(); }
+        write_answer(&answer, &mut frame.0, guest.wire, alloc).unwrap();
         let (body, _) = split_frame(&frame.0, guest.wire).unwrap().unwrap();
         guest.step(Nanos(0), GuestEvent::Frame(body))
     }

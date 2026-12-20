@@ -1532,17 +1532,15 @@ fn u32_depth_does_not_saturate_at_u16_max() {
 
     let mut decls = guard(crate::DeclsBuilder::new(), alloc);
     let call_key = ItemKey(blaze_id::ContentId([9; 32]));
-    {
-        decls.0.calls.push(crate::MacroCallDecl {
-            call: call_key,
-            path: crate::Path::from_segments(crate::PathKind::Plain, ["m"], alloc),
-            kind: crate::CallShape::FnLike,
-            role: blaze_surface::CallRole::Call,
-            item: None,
-            pos: 0,
-        },
-        alloc);
-    }
+    decls.0.calls.push(crate::MacroCallDecl {
+        call: call_key,
+        path: crate::Path::from_segments(crate::PathKind::Plain, ["m"], alloc),
+        kind: crate::CallShape::FnLike,
+        role: blaze_surface::CallRole::Call,
+        item: None,
+        pos: 0,
+    },
+    alloc);
 
     // At parent depth 65_535, the new fragment's depth is 65_536 -> deep under limit 65_536.
     let deep_frag = c.read_fragment(c.root, &decls.0, Some((parent, 0))).expect("read_fragment at 65536");

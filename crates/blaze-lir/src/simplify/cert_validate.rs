@@ -551,7 +551,7 @@ pub fn lower_lir_to_cic<'a>(
         )
     };
     for _ in 0..view.len() {
-        { val_env.push(None, alloc) };
+        val_env.push(None, alloc);
     }
     for (inst, name) in entry_params.zip(PARAM_NAMES) {
         let ty = lower_ty(cert_ty(view, inst)?)?;
@@ -571,7 +571,7 @@ pub fn lower_lir_to_cic<'a>(
         )
     };
     for _ in 0..view.blocks() {
-        { tails.push(Tail::Fresh, alloc) };
+        tails.push(Tail::Fresh, alloc);
     }
     let mut undo = {
         let scratch_alloc = alloc;
@@ -1594,7 +1594,7 @@ fn lower_view_into_bv<'a>(
         )
     };
     for _ in 0..view.len() {
-        { val_env.push(None, alloc) };
+        val_env.push(None, alloc);
     }
     for (p_inst, &param_val) in view.params(Block(0)).zip(shared_params.iter()) {
         *val_env.as_mut_slice().get_mut(p_inst).ok_or(CertLowerError::MalformedIr {
@@ -1610,7 +1610,7 @@ fn lower_view_into_bv<'a>(
         )
     };
     for _ in 0..view.blocks() {
-        { tails.push(Tail::Fresh, alloc) };
+        tails.push(Tail::Fresh, alloc);
     }
     let mut undo = {
         let scratch_alloc = alloc;
@@ -3063,7 +3063,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
             ));
             return BvTranslationVerdict::Refused { reason };
         };
-        { init_eqs.push(eq, alloc) };
+        init_eqs.push(eq, alloc);
     }
     let base_body = pred_and_all(&mut base_bv, init_eqs.as_slice());
     let base_goal = build_trap_ub_guarded_goal(
@@ -3123,7 +3123,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
                 return BvTranslationVerdict::Refused { reason };
             }
         };
-        { sym_phis.push(pval, alloc) };
+        sym_phis.push(pval, alloc);
     }
 
     let mut after_sym_phis = {
@@ -3134,12 +3134,12 @@ fn validate_canonical_loop_bv_lrat<'a>(
         )
     };
     for &p in sym_phis.as_slice() {
-        { after_sym_phis.push(p, alloc) };
+        after_sym_phis.push(p, alloc);
     }
     let aux_sym = if let Some(spec) = osr_spec {
         let id = step_bv.add_bv_var("aux_phi", spec.width);
         let val = BvVal::Bv { id, width: spec.width, known_const: None };
-        { after_sym_phis.push(val, alloc) };
+        after_sym_phis.push(val, alloc);
         Some(val)
     } else {
         None
@@ -3216,7 +3216,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
             ));
             return BvTranslationVerdict::Refused { reason };
         };
-        { next_eqs.push(eq, alloc) };
+        next_eqs.push(eq, alloc);
     }
 
     if let (Some(spec), Some(aux_cur), Some(delta_val)) = (osr_spec, aux_sym, a_step.extra_val) {
@@ -3260,7 +3260,7 @@ fn validate_canonical_loop_bv_lrat<'a>(
             ));
             return BvTranslationVerdict::Refused { reason };
         };
-        { next_eqs.push(inv_next, alloc) };
+        next_eqs.push(inv_next, alloc);
     }
 
     let cond_eq = step_bv.pred_iff(b_step.back_cond, a_step.back_cond);
@@ -3538,7 +3538,7 @@ mod tests {
         let alloc = allocator.handle();
         let mut sig_params = crate::simplify::scratch_vec(params.len(), alloc);
         for &ty in params {
-            { sig_params.push(Param::of(ty)) };
+            sig_params.push(Param::of(ty));
         }
         let sig = b.sig(Conv::C, Variadic::No, &sig_params, &[Param::of(ret)]);
         b.set_signature(sig);
@@ -3546,7 +3546,7 @@ mod tests {
         b.begin(entry);
         let mut pvals = crate::simplify::scratch_vec(params.len(), alloc);
         for &ty in params {
-            { pvals.push(b.param(ty)) };
+            pvals.push(b.param(ty));
         }
         body(&mut b, &pvals);
         must_ok_msg(b.finish_checked(), "valid LIR test function")

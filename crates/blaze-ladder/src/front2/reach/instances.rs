@@ -150,9 +150,7 @@ impl Coerced {
                 continue;
             };
             pairs.clear();
-            {
-                pairs.push((source, ty), alloc);
-            }
+            pairs.push((source, ty), alloc);
             let mut steps = 0;
             while let Some((from, to)) = pairs.pop() {
                 steps += 1;
@@ -185,9 +183,7 @@ impl Coerced {
                         { pairs.push((*x, *y), alloc) },
                     (PNode::Adt(ka, la), PNode::Adt(kb, lb)) if ka == kb => match (t.list(*la), t.list(*lb)) {
                         (Ok(xs), Ok(ys)) if xs.len() == ys.len() => {
-                            {
-                                pairs.extend_from_iter(xs.iter().copied().zip(ys.iter().copied()), alloc);
-                            }
+                            pairs.extend_from_iter(xs.iter().copied().zip(ys.iter().copied()), alloc);
                         }
                         (Ok(_), Ok(_)) | (Err(_), _) | (Ok(_), Err(_)) => {
                             self.open_all = true;
@@ -323,20 +319,16 @@ impl Instances {
     pub(super) fn round(&mut self, r: &mut Records<'_, '_>, firsts: &[&Checked<'_>], census: &mut Census<'_>, needs: &BackNeeds, inits: &Coerced, queue: &mut Vec<(ItemKey, Option<Reached>), Global>) -> bool {
         let alloc = Alloc::global();
         let add = |tys: tc::PTys<'_>, shapes: &mut Set<Shape>| {
-            {
-                for i in (0..=u32::MAX).take(tys.len()) {
-                    if let Some(s) = shape_of(tys, PTy(i)) {
-                        shapes.insert(s, alloc);
-                    }
+            for i in (0..=u32::MAX).take(tys.len()) {
+                if let Some(s) = shape_of(tys, PTy(i)) {
+                    shapes.insert(s, alloc);
                 }
             }
         };
         if !self.first_read {
             self.first_read = true;
             // A type parameter's question is answered by the blanket impls alone.
-            {
-                self.shapes.insert(Shape::Param, alloc);
-            }
+            self.shapes.insert(Shape::Param, alloc);
             for first in firsts {
                 add(first.types.view(), &mut self.shapes);
                 self.coerced.read(first);
@@ -367,10 +359,8 @@ impl Instances {
         });
         open.0.sort_unstable();
         let mut coerced = guard(CapVec::new(), alloc);
-        {
-            coerced.0.extend_from_iter(self.coerced.shapes.iter().copied(), alloc);
-            coerced.0.extend_from_iter(inits.shapes.iter().copied(), alloc);
-        }
+        coerced.0.extend_from_iter(self.coerced.shapes.iter().copied(), alloc);
+        coerced.0.extend_from_iter(inits.shapes.iter().copied(), alloc);
         coerced.0.sort_unstable();
         dedup_sorted(&mut coerced.0);
         let mut met_sorted = guard(CapVec::new(), alloc);
@@ -380,30 +370,28 @@ impl Instances {
         for m in fns.iter() {
             let wide = m.how & (AT_INSTANCE | BY_BUILDER) != 0 || open_all || open.0.binary_search(&m.trait_).is_ok();
             shapes.clear();
-            {
-                if wide {
-                    shapes.push(Shape::Param, alloc);
-                    if self.every_met_shape(r, m.trait_) {
-                        if met_sorted.0.is_empty() {
-                            met_sorted.0.extend_from_iter(self.shapes.iter().copied(), alloc);
-                            met_sorted.0.sort_unstable();
-                        }
-                        shapes.extend_from_slice(met_sorted.0.as_slice(), alloc);
-                    } else {
-                        let met = &self.shapes;
-                        let filed: &[Shape] = (*self.by_trait).get(&m.trait_).map_or(&[], |v| v.as_slice());
-                        let lowered = match (*self.at_param).get(&m.trait_) {
-                            Some(AtParam::Lowered(v)) => v.as_slice(),
-                            Some(AtParam::Gap) | None => &[],
-                        };
-                        shapes.extend_from_iter(filed.iter().chain(self.unread_shapes.iter()).chain(lowered.iter()).copied().filter(|s| met.contains(s)), alloc);
+            if wide {
+                shapes.push(Shape::Param, alloc);
+                if self.every_met_shape(r, m.trait_) {
+                    if met_sorted.0.is_empty() {
+                        met_sorted.0.extend_from_iter(self.shapes.iter().copied(), alloc);
+                        met_sorted.0.sort_unstable();
                     }
-                } else if m.how & AT_OBJECT != 0 {
-                    shapes.extend_from_slice(coerced.0.as_slice(), alloc);
+                    shapes.extend_from_slice(met_sorted.0.as_slice(), alloc);
                 } else {
-                    // A slot fn no call names: the shapes coerced to a principal whose table holds it.
-                    shapes.extend_from_slice(self.tables.shapes_of(m.f), alloc);
+                    let met = &self.shapes;
+                    let filed: &[Shape] = (*self.by_trait).get(&m.trait_).map_or(&[], |v| v.as_slice());
+                    let lowered = match (*self.at_param).get(&m.trait_) {
+                        Some(AtParam::Lowered(v)) => v.as_slice(),
+                        Some(AtParam::Gap) | None => &[],
+                    };
+                    shapes.extend_from_iter(filed.iter().chain(self.unread_shapes.iter()).chain(lowered.iter()).copied().filter(|s| met.contains(s)), alloc);
                 }
+            } else if m.how & AT_OBJECT != 0 {
+                shapes.extend_from_slice(coerced.0.as_slice(), alloc);
+            } else {
+                // A slot fn no call names: the shapes coerced to a principal whose table holds it.
+                shapes.extend_from_slice(self.tables.shapes_of(m.f), alloc);
             }
             shapes.sort_unstable();
             dedup_sorted(shapes);
@@ -602,9 +590,7 @@ impl Instances {
                     }
                 }
             };
-            {
-                self.at_param.insert(trait_, state, alloc);
-            }
+            self.at_param.insert(trait_, state, alloc);
         }
         if matches!((*self.at_param).get(&trait_), Some(AtParam::Gap)) {
             return true;
@@ -618,14 +604,12 @@ impl Instances {
             self.by_trait.clear();
             let by_trait = &mut *self.by_trait;
             b.each_trait_bucket(|t, s| {
-                {
-                    match by_trait.get_mut(&t) {
-                        Some(v) => v.push(s, alloc),
-                        None => {
-                            let mut v = Covariant::new(CapVec::new(), alloc);
-                            v.push(s, alloc);
-                            by_trait.insert(t, v, alloc);
-                        }
+                match by_trait.get_mut(&t) {
+                    Some(v) => v.push(s, alloc),
+                    None => {
+                        let mut v = Covariant::new(CapVec::new(), alloc);
+                        v.push(s, alloc);
+                        by_trait.insert(t, v, alloc);
                     }
                 }
             });

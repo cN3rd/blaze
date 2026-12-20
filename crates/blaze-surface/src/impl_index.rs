@@ -1552,9 +1552,7 @@ mod reuse_tests {
 
     fn reuse_matches_full(tape: &Tape, plant: DeltaPlant) -> Result<(), Broke> {
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            check_reuse(tape, plant, alloc)
-        }
+        check_reuse(tape, plant, alloc)
     }
 
     fn check_reuse(tape: &Tape, plant: DeltaPlant, alloc: Alloc<'_>) -> Result<(), Broke> {

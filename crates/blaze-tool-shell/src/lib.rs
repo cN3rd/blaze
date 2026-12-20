@@ -685,15 +685,13 @@ fn complete(
     let mut rendered = render_text(alloc, "cannot format completion candidates", |out| {
         // Keep provider priority and the first description without rescanning the output.
         let mut seen = guard(BTreeSet::new(), alloc);
-        {
-            for candidate in plan.static_candidates.as_slice().iter().chain(dynamic.as_slice()) {
-                let value = candidate.value.as_str();
-                if safe_completion_word(value) && seen.0.try_insert(value, alloc).map_err(|refused| {
-                    out.failure = Some(refused.why);
-                    core::fmt::Error
-                })? {
-                    format_candidates_into(shell, core::slice::from_ref(candidate), out)?;
-                }
+        for candidate in plan.static_candidates.as_slice().iter().chain(dynamic.as_slice()) {
+            let value = candidate.value.as_str();
+            if safe_completion_word(value) && seen.0.try_insert(value, alloc).map_err(|refused| {
+                out.failure = Some(refused.why);
+                core::fmt::Error
+            })? {
+                format_candidates_into(shell, core::slice::from_ref(candidate), out)?;
             }
         }
         Ok(())
@@ -932,7 +930,7 @@ fn resolve_github_repos<'a>(
             if entry.key.as_str().strip_prefix("github-repo:") == Some(query) {
                 match entry.freshness(now_secs, GITHUB_CACHE_STALE_GRACE_SECS) {
                     CacheFreshness::Fresh => {
-                        { out.extend_from_iter(entry.candidates, alloc); }
+                        out.extend_from_iter(entry.candidates, alloc);
                         return;
                     }
                     CacheFreshness::StaleUsable => stale_entry = Some(entry),
@@ -948,7 +946,7 @@ fn resolve_github_repos<'a>(
         alloc,
     ) else {
         if let Some(entry) = stale_entry {
-            { out.extend_from_iter(entry.candidates, alloc); }
+            out.extend_from_iter(entry.candidates, alloc);
         }
         return;
     };
@@ -977,7 +975,7 @@ fn resolve_github_repos<'a>(
 
     // Timeout, offline, or simulated world: serve stale cache gracefully if available.
     if let Some(entry) = stale_entry {
-        { out.extend_from_iter(entry.candidates, alloc); }
+        out.extend_from_iter(entry.candidates, alloc);
     }
 }
 
@@ -1120,7 +1118,7 @@ fn collect_cached_github_prefix<'a>(
             }
             if starts_with_ignore_ascii_case(cand.value.as_str(), prefix.as_str()) {
                 if !out.as_slice().iter().rev().take(added).any(|prior| prior.value.as_str() == cand.value.as_str()) {
-                    { out.push(cand, alloc); }
+                    out.push(cand, alloc);
                     added += 1;
                 }
             }
@@ -1248,7 +1246,7 @@ fn fetch_github_candidates_live<'a>(
             let sep = if desc.is_empty() { "" } else { " · " };
             let room = MAX_DESC_BYTES.saturating_sub(desc.0.len()).saturating_sub(sep.len());
             if !item.doc.is_empty() && room >= '…'.len_utf8() {
-                { desc.0.push_str(sep, alloc); }
+                desc.0.push_str(sep, alloc);
                 push_truncated_str(&mut desc, item.doc.as_str(), room);
             }
             match Candidate::with_group_in(value.as_str(), desc.as_str(), "github", alloc) {
@@ -1377,7 +1375,7 @@ fn collect_member_dirs<'a>(
     let mut patterns = { Scratch::new(alloc) };
     for pattern in members.children().filter_map(normalize) {
         if !pattern.is_empty() {
-            { patterns.push(pattern, alloc); }
+            patterns.push(pattern, alloc);
         }
     }
     patterns.as_mut_slice().sort_unstable();
@@ -1385,7 +1383,7 @@ fn collect_member_dirs<'a>(
     let mut excluded = { Scratch::new(alloc) };
     if let Some(exclude) = workspace.get("exclude").filter(|v| v.is_array()) {
         for path in exclude.children().filter_map(normalize) {
-            { excluded.push(path, alloc); }
+            excluded.push(path, alloc);
         }
         excluded.as_mut_slice().sort_unstable();
     }
@@ -1410,11 +1408,11 @@ fn collect_member_dirs<'a>(
                 let sep = if parent.is_empty() { "" } else { "/" };
                 let member = format_scratch(alloc, format_args!("{parent}{sep}{}", entries.name(i)));
                 if excluded.as_slice().binary_search(&member.as_str()).is_err() {
-                    { dirs.push(member, alloc); }
+                    dirs.push(member, alloc);
                 }
             }
         } else if !pattern.contains(['*', '?', '[']) && excluded.as_slice().binary_search(&pattern).is_err() {
-            { dirs.push(format_scratch(alloc, format_args!("{pattern}")), alloc); }
+            dirs.push(format_scratch(alloc, format_args!("{pattern}")), alloc);
         }
     }
     dirs.as_mut_slice().sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
@@ -1466,7 +1464,7 @@ fn push_grouped<'a>(
 ) {
     match Candidate::with_group_in(name, description, group, alloc) {
         Ok(candidate) => {
-            { out.push(candidate, alloc); }
+            out.push(candidate, alloc);
         }
         Err(err) => bstd::error::ignored(err, Ignore::WorkspaceScanIo),
     }
@@ -1798,10 +1796,8 @@ mod tests {
         ] {
             let alloc = heap.alloc();
             let mut line = guard(Text::new(), alloc);
-            {
-                for _ in 0..count {
-                    line.0.push_str(chunk, alloc);
-                }
+            for _ in 0..count {
+                line.0.push_str(chunk, alloc);
             }
             let io = sim_with(&["blaze", "__complete", "--line", line.as_str()], &[]);
             drop(line);
@@ -1815,14 +1811,12 @@ mod tests {
         }
         let alloc = heap.alloc();
         let mut path = guard(Text::new(), alloc);
-        {
-            path.0.push_str("a", alloc);
-            for _ in 1..super::MAX_PATH_DEPTH {
-                path.0.push_str("/a", alloc);
-            }
+        path.0.push_str("a", alloc);
+        for _ in 1..super::MAX_PATH_DEPTH {
+            path.0.push_str("/a", alloc);
         }
         let at_limit = super::bounded_path(path.as_str());
-        { path.0.push_str("/a", alloc); }
+        path.0.push_str("/a", alloc);
         let past_limit = super::bounded_path(path.as_str());
         drop(path);
         assert!(at_limit);

@@ -43,12 +43,10 @@ pub struct OwnedLits<'a> {
 impl Drop for OwnedLits<'_> {
     fn drop(&mut self) {
         blaze_own::replace_linear(&mut self.text, String::new()).drop_with(self.alloc);
-        {
-            self.expr_ids.clear_and_free(self.alloc);
-            self.expr_ranges.clear_and_free(self.alloc);
-            self.pat_ids.clear_and_free(self.alloc);
-            self.pat_ranges.clear_and_free(self.alloc);
-        }
+        self.expr_ids.clear_and_free(self.alloc);
+        self.expr_ranges.clear_and_free(self.alloc);
+        self.pat_ids.clear_and_free(self.alloc);
+        self.pat_ranges.clear_and_free(self.alloc);
     }
 }
 
@@ -173,18 +171,15 @@ impl<'a> CheckedBodyEntry<'a> {
         // bytes survive in the body arena, including for sparse literal tables.
         let rows = { OwnedLits::from_body(&zir, &tc_body, scratch) }?;
         let mut lits = OwnedLits::empty(alloc);
-        {
-            // Keep completed columns guarded even if a later allocation fails.
-            blaze_own::replace_linear(&mut lits.text, String::from_str(rows.text.as_str(), alloc)).drop_with(alloc);
-            lits.expr_ids.reserve_exact(rows.expr_ids.len(), alloc);
-            lits.expr_ids.extend_from_slice(&rows.expr_ids, alloc);
-            lits.expr_ranges.reserve_exact(rows.expr_ranges.len(), alloc);
-            lits.expr_ranges.extend_from_slice(&rows.expr_ranges, alloc);
-            lits.pat_ids.reserve_exact(rows.pat_ids.len(), alloc);
-            lits.pat_ids.extend_from_slice(&rows.pat_ids, alloc);
-            lits.pat_ranges.reserve_exact(rows.pat_ranges.len(), alloc);
-            lits.pat_ranges.extend_from_slice(&rows.pat_ranges, alloc);
-        }
+        blaze_own::replace_linear(&mut lits.text, String::from_str(rows.text.as_str(), alloc)).drop_with(alloc);
+        lits.expr_ids.reserve_exact(rows.expr_ids.len(), alloc);
+        lits.expr_ids.extend_from_slice(&rows.expr_ids, alloc);
+        lits.expr_ranges.reserve_exact(rows.expr_ranges.len(), alloc);
+        lits.expr_ranges.extend_from_slice(&rows.expr_ranges, alloc);
+        lits.pat_ids.reserve_exact(rows.pat_ids.len(), alloc);
+        lits.pat_ids.extend_from_slice(&rows.pat_ids, alloc);
+        lits.pat_ranges.reserve_exact(rows.pat_ranges.len(), alloc);
+        lits.pat_ranges.extend_from_slice(&rows.pat_ranges, alloc);
 
         let closure_count = checked.closures.len();
         let mut build_closures = Buffer::with_capacity_in(closure_count, alloc);

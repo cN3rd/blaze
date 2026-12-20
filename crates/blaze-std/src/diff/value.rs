@@ -409,7 +409,7 @@ pub fn apply_value_patch<A: Allocator + Copy>(
                     root = value.copy_in(alloc);
                     edits.clear();
                     let entry = PatchEdits::new(alloc);
-                    { edits.push(entry, grant) };
+                    edits.push(entry, grant);
                 }
                 ValuePatchOp::Remove { .. } => {
                     return Err(ValuePatchError::TargetNotFound { op_index });

@@ -601,18 +601,16 @@ mod tests {
 
         // Unresolved `PositionPart::Code` slot mutates `.text` bytes per instantiation -> rejected.
         let mut e = Emitted::new_in(alloc);
-        {
-            e.code.extend_from_slice(&RET.to_le_bytes(), alloc);
-            e.code.extend_from_slice(&[0u8; 4], alloc);
-            e.position_slots.push(PositionRow {
-                part: PositionPart::Code,
-                at: 4,
-                item: 0x42,
-                site: 1,
-                field: PositionField::Line,
-            },
-            alloc);
-        }
+        e.code.extend_from_slice(&RET.to_le_bytes(), alloc);
+        e.code.extend_from_slice(&[0u8; 4], alloc);
+        e.position_slots.push(PositionRow {
+            part: PositionPart::Code,
+            at: 4,
+            item: 0x42,
+            site: 1,
+            field: PositionField::Line,
+        },
+        alloc);
         let sealed = must_ok(seal(e));
         let pos_bytes = encoded(&sealed, alloc);
         let pos_view = must_ok(read(pos_bytes.as_slice()));

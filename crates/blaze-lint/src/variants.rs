@@ -113,11 +113,9 @@ type TablesGuard<'a> = LinearGuard<(VariantTables, Alloc<'a>), fn((VariantTables
 impl VariantTables {
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (Self { enums, names, sites }, alloc) = owned;
-        {
-            enums.free(alloc);
-            names.free(alloc);
-            sites.free(alloc);
-        }
+        enums.free(alloc);
+        names.free(alloc);
+        sites.free(alloc);
     }
 }
 
@@ -249,9 +247,7 @@ impl<'a> Variants<'a> {
     /// The fact of the whole file `text`: one lex of it, its tables and scratch in `alloc`. A
     /// file without the bytes `enum` has no enum to count, so it is not lexed.
     pub fn gather(text: &str, alloc: Alloc<'a>) -> Result<Variants<'a>, LintError> {
-        {
-            Self::gather_in(text, alloc)
-        }
+        Self::gather_in(text, alloc)
     }
 
     fn gather_in(text: &str, alloc: Alloc<'a>) -> Result<Self, LintError> {

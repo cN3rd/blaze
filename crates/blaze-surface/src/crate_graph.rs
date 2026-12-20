@@ -340,9 +340,7 @@ pub fn build_crate_graph<'a>(
     crates: &[CrateInput<'_>],
     alloc: Alloc<'a>,
 ) -> Result<RecordBytes<'a>, GraphError> {
-    {
-        build_graph(crates, alloc)
-    }
+    build_graph(crates, alloc)
 }
 
 fn build_graph<'a>(crates: &[CrateInput<'_>], alloc: Alloc<'a>) -> Result<RecordBytes<'a>, GraphError>

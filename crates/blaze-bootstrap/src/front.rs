@@ -8918,7 +8918,7 @@ fn reused_pointer_body_keeps_distinct_bindings_until_the_escape_scan() {
             instance_key(item_symbol_id(item), args, ground.view(), alloc),
             "compute instance key",
         );
-        { seen.queue.push((key, Instance { item, args }), alloc); }
+        seen.queue.push((key, Instance { item, args }), alloc);
     }
     let mut builder = Builder::<_, Full>::new_in(64, alloc);
     let params = [Param::of(Ty::PTR)];
@@ -8996,14 +8996,12 @@ struct Reachability<'s, 'a> {
 
 impl Drop for Reachability<'_, '_> {
     fn drop(&mut self) {
-        {
-            self.queue.clear_and_free(self.storage);
-            self.bindings.clear_and_free(self.storage);
-            self.refs.clear_and_free(self.storage);
-            self.ends.clear_and_free(self.storage);
-            self.paths.clear_and_free(self.storage);
-            self.nodes.clear_and_free(self.storage);
-        }
+        self.queue.clear_and_free(self.storage);
+        self.bindings.clear_and_free(self.storage);
+        self.refs.clear_and_free(self.storage);
+        self.ends.clear_and_free(self.storage);
+        self.paths.clear_and_free(self.storage);
+        self.nodes.clear_and_free(self.storage);
     }
 }
 
@@ -9142,10 +9140,8 @@ impl<'s, 'a> Reachability<'s, 'a> {
 
         let index = queue.len();
         self.by_key.insert(key, index);
-        {
-            self.paths.push(path, self.storage);
-            queue.push((key, instance), self.storage);
-        }
+        self.paths.push(path, self.storage);
+        queue.push((key, instance), self.storage);
 
         let item = instance.item;
         let count = if let Some(total) = self.counts.get_mut(&item) {
@@ -11507,7 +11503,7 @@ impl<'s, 'a> Reachability<'s, 'a> {
             format_args!("reference index overflow in {name}"), bump.alloc(),
         ));
         let size = start.checked_add(count).ok_or_else(overflow)?;
-        { self.refs.resize(size, 0, self.storage); }
+        self.refs.resize(size, 0, self.storage);
         let places = self.refs.get_mut(start..).ok_or_else(overflow)?;
         let prepared = prepare_inline_body(original, traps, name, &mut self.scratch, bump, places)?;
         let mut end = start;
@@ -11527,10 +11523,8 @@ impl<'s, 'a> Reachability<'s, 'a> {
         let id = u32::try_from(functions.len()).map_err(|_| BootstrapError::Build(fmt_msg(
             format_args!("function index overflow for {}", function.display_name), alloc,
         )))?;
-        {
-            self.ends.push(self.refs.len(), self.storage);
-            self.bindings.push(Binding::Local(WorldFnId(id)), self.storage);
-        }
+        self.ends.push(self.refs.len(), self.storage);
+        self.bindings.push(Binding::Local(WorldFnId(id)), self.storage);
         functions.push(function);
         Ok(())
     }

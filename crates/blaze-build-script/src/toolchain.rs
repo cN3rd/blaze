@@ -737,7 +737,7 @@ pub fn format_pinned_cross_clang_cfg<'a>(
     shelf: Shelf<'_>,
     alloc: Alloc<'a>,
 ) -> GuardedString<'a> {
-    { pinned_cross_clang_cfg(verified, shown, shelf, alloc) }
+    pinned_cross_clang_cfg(verified, shown, shelf, alloc)
 }
 
 fn pinned_cross_clang_cfg<'a>(
@@ -801,7 +801,7 @@ impl<'s> Shelf<'s> {
     /// what the shelf's `clang -print-resource-dir` prints. The shelf's clang binary finds it
     /// itself; libclang loaded in a script's process (bindgen) does not, so it is named.
     pub fn resource_dir<'a>(&self, alloc: Alloc<'a>) -> GuardedString<'a> {
-        { join_output(&[self.dir, "/lib/clang/", self.clang_major], alloc) }
+        join_output(&[self.dir, "/lib/clang/", self.clang_major], alloc)
     }
 }
 
@@ -907,7 +907,7 @@ pub fn format_linux_clang_cfg<'a>(
     shelf: Shelf<'_>,
     alloc: Alloc<'a>,
 ) -> GuardedString<'a> {
-    { linux_clang_cfg(sdk, link, shown, shelf, alloc) }
+    linux_clang_cfg(sdk, link, shown, shelf, alloc)
 }
 
 fn linux_clang_cfg<'a>(

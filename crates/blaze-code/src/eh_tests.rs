@@ -56,7 +56,7 @@ fn rows_round_trip_and_every_break_is_refused() {
     let rows = [row(24, 60, Action::Cleanup), row(40, 0, Action::Continue), row(48, 64, Action::Catch)];
     let pads = rows.map(Row::pad);
     let mut raw_bytes = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
-    { encode_raw_pads(&pads, &mut raw_bytes, alloc) }
+    encode_raw_pads(&pads, &mut raw_bytes, alloc);
     let read = must_ok(unwind::from_raw_rows(Some(frame), &raw_bytes, 24 * 4, false), "decode raw unwind rows");
     assert_eq!(read.frame(), Some(frame));
     assert!((0..read.rows()).map(|i| read.row(i)).eq(rows));
@@ -79,7 +79,7 @@ fn rows_round_trip_and_every_break_is_refused() {
         (Some(Frame::PLAIN), &[pad(8, 4, 16, 0)], UnwindError::PadLanding { start: 8, landing: 16, action: Action::Continue }),
     ];
     for (frame, pads, want) in &cases {
-        { encode_raw_pads(pads, &mut raw_bytes, alloc) }
+        encode_raw_pads(pads, &mut raw_bytes, alloc);
         let got = unwind::from_raw_rows(*frame, &raw_bytes, 8 * 4, false).err();
         assert_eq!(got, Some(*want), "rows {pads:?}");
     }

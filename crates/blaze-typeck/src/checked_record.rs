@@ -1998,7 +1998,7 @@ impl<'r> CheckedRecord<'r> {
             .map_err(|cause| E::Allocation { column: Col::TyRecordNames.name(), cause })?;
         self.each(Col::TyRecordNames, |g| {
             let name = Name(g.u64()?);
-            { record_names.push(name, alloc) };
+            record_names.push(name, alloc);
             Ok(())
         })?;
         let n_record_names = u64::from(self.rows(Col::TyRecordNames));

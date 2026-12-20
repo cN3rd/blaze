@@ -677,19 +677,17 @@ pub fn encode_tickets(tickets: &[h3::Ticket<'_>], out: &mut cap::Vec<u8>, alloc:
     let len = selected.clone().fold(TICKETS_MAGIC.len() + 2, |len, (ticket, _, _)| {
         len + 2 + ticket.server_name.len() + 8 + 4 + 4 + ticket.bytes.len()
     });
-    {
-        out.try_reserve(len, alloc)?;
-        out.try_extend_from_slice(TICKETS_MAGIC, alloc)?;
-        out.try_extend_from_slice(&[TICKETS_LAYOUT, kept], alloc)?;
-        for (ticket, name_len, bytes_len) in selected {
-            out.try_extend_from_slice(&name_len.to_le_bytes(), alloc)?;
-            out.try_extend_from_slice(ticket.server_name.as_bytes(), alloc)?;
-            out.try_extend_from_slice(&ticket.issued_unix_s.to_le_bytes(), alloc)?;
-            out.try_extend_from_slice(&ticket.lifetime_s.to_le_bytes(), alloc)?;
-            out.try_extend_from_slice(&bytes_len.to_le_bytes(), alloc)?;
-            out.try_extend_from_slice(&ticket.bytes, alloc)?;
-        }
-    };
+    out.try_reserve(len, alloc)?;
+    out.try_extend_from_slice(TICKETS_MAGIC, alloc)?;
+    out.try_extend_from_slice(&[TICKETS_LAYOUT, kept], alloc)?;
+    for (ticket, name_len, bytes_len) in selected {
+        out.try_extend_from_slice(&name_len.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(ticket.server_name.as_bytes(), alloc)?;
+        out.try_extend_from_slice(&ticket.issued_unix_s.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&ticket.lifetime_s.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&bytes_len.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&ticket.bytes, alloc)?;
+    }
     Ok(())
 }
 

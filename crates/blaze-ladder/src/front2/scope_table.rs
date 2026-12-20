@@ -635,7 +635,7 @@ pub(super) fn expanded<'a, E: ExpansionTexts + ?Sized>(
     let modules: Covariant<'a, Vec<Option<LibKey>>> = if let Some(k) = written {
         let block_count = blocks.nested.blocks.len();
         let mut modules = Covariant::new({ Vec::with_capacity(block_count.min(4096), alloc) }, alloc);
-        { modules.resize(block_count, None, alloc) };
+        modules.resize(block_count, None, alloc);
         for (b, block) in blocks.nested.blocks.iter().enumerate() {
             let Some(ordinal) = blocks.ordinals.get(b).copied().flatten() else { continue };
             // A written block's parent is written (or is block 0) and comes first.
@@ -699,9 +699,7 @@ pub fn build<'a>(
         let s_u32 = u32::try_from(s).map_err(|_| ScopeRefused::Record(TextAt::Row(blaze_zir::body::BadRow { column: "scopes", tag: u16::MAX })))?;
         let ScopeOrigin::Expansion { expansion, .. } = view.scope_origin(ScopeId(s_u32))? else { continue };
         if needed.is_empty() && expansions > 0 {
-            {
-                needed.resize(expansions, false, alloc);
-            }
+            needed.resize(expansions, false, alloc);
         }
         let mut e = expansion;
         // Each step goes to an earlier expansion (`ZirBodyView::expansion_call_at`): at most one step
@@ -728,12 +726,12 @@ pub fn build<'a>(
     let mut made = Covariant::new({ Vec::with_capacity(made_len.min(4096), alloc) }, alloc);
     for j in 0..made_len {
         if !needed.as_slice().get(j).copied().unwrap_or(false) {
-            { made.push(None, alloc) };
+            made.push(None, alloc);
             continue;
         }
         let j_u32 = u32::try_from(j).map_err(|_| ScopeRefused::Record(TextAt::Row(blaze_zir::body::BadRow { column: "expansion_keys", tag: u16::MAX })))?;
         let one = expanded(krate, nested, hand, view, j_u32, &made, alloc)?;
-        { made.push(Some(one), alloc) };
+        made.push(Some(one), alloc);
     }
     let mut table = ScopeTable {
         scopes: Covariant::new({ Vec::with_capacity(scopes.min(4096), alloc) }, alloc),
@@ -781,10 +779,8 @@ pub fn build<'a>(
                 (at, None)
             }
         };
-        {
-            table.scopes.push(at, alloc);
-            table.hand_blocks.push(hand_block, alloc);
-        }
+        table.scopes.push(at, alloc);
+        table.hand_blocks.push(hand_block, alloc);
     }
     Ok(table)
 }

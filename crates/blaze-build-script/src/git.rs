@@ -510,7 +510,7 @@ pub const NOT_A_REPOSITORY: &str = "fatal: not a git repository (or any of the p
 /// relative form names the same folder from the script's folder and holds nothing of the
 /// machine (rule 25), so it is the answer in every folder.
 pub fn relative_to<'a>(folder: &str, target: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
-    { relative_path(folder, target, alloc) }
+    relative_path(folder, target, alloc)
 }
 
 fn relative_path<'a>(folder: &str, target: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
@@ -569,7 +569,7 @@ pub fn index_paths<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<GuardedVec<'a, 
 /// read. `None` for anything else (or a command over [`MOST_SHELL_COMMAND`] bytes), which the
 /// sandbox refuses as the shell it is.
 pub fn shell_git<'a>(command: &str, alloc: Alloc<'a>) -> Option<GuardedVec<'a, GuardedString<'a>>> {
-    { shell_words(command, alloc) }
+    shell_words(command, alloc)
 }
 
 fn shell_words<'a>(command: &str, alloc: Alloc<'a>) -> Option<GuardedVec<'a, GuardedString<'a>>> {
@@ -1116,7 +1116,7 @@ pub fn status_after<'a, F: GitFiles>(
             } else {
                 None
             };
-            { rebased.extend_from_iter(rel, alloc) }
+            rebased.extend_from_iter(rel, alloc)
         }
         // The ignored folder (if any) is rebased with the paths: a proof made anew here would
         // drop it, and the walk under blaze's own folder would run every command.
@@ -1124,9 +1124,7 @@ pub fn status_after<'a, F: GitFiles>(
     }
     // HEAD's tree is read only for a whole computation (git_objects.rs `status_after`).
     let tree = |files: &mut F, alloc: Alloc<'a>| { head_tree(&repo, files, alloc) };
-    {
-        crate::git_objects::status_after(previous, proof.as_ref(), untracked, all, &repo.gitdir.0, &repo.common.0, work, tree, now, files, plant, alloc)
-    }
+    crate::git_objects::status_after(previous, proof.as_ref(), untracked, all, &repo.gitdir.0, &repo.common.0, work, tree, now, files, plant, alloc)
 }
 
 /// A repository: its own git folder (HEAD, index), the common one (refs, objects), and its

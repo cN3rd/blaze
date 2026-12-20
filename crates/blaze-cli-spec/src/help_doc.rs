@@ -386,7 +386,7 @@ pub fn parse_help_doc_in<'a>(
     raw_lines: &[&str],
     alloc: Alloc<'a>,
 ) -> Option<HelpDoc<'a>> {
-    { parse_help_doc(cmd_source, raw_lines, alloc) }
+    parse_help_doc(cmd_source, raw_lines, alloc)
 }
 
 fn last_mut<T>(#[blaze::consumes] items: &mut Vec<T>) -> Option<&mut T> {

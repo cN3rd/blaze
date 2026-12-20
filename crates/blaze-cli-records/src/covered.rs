@@ -370,7 +370,7 @@ pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, list
             Ok(Up::Stopped(_)) => continue,
             Err(why) => Err(why),
         };
-        { out.push(WrittenBy { listed: l, call, by, top }, alloc); }
+        out.push(WrittenBy { listed: l, call, by, top }, alloc);
     }
     out
 }
@@ -514,9 +514,7 @@ pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, liste
                 .and_then(|m| NamesSource::module_path(records, m))
                 .map_or(false, |path| path.split("::").any(|seg| seg.starts_with(blaze_scope::expanded_blocks::EXPANSION_BLOCK)));
         let skip_self = is_free_value_or_fn && (call == block || in_stmt_block);
-        {
-            links.push((key, owner_of_block, *l, skip_self, in_stmt_block, is_free_inside), alloc);
-        }
+        links.push((key, owner_of_block, *l, skip_self, in_stmt_block, is_free_inside), alloc);
     }
     links.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     let mut kept = 0;

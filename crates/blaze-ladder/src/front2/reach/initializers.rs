@@ -112,15 +112,11 @@ impl Initializers {
         if !self.firsts_read {
             self.firsts_read = true;
             for c in firsts {
-                {
-                    self.note(AMBIENT, c, todo, alloc);
-                }
+                self.note(AMBIENT, c, todo, alloc);
             }
         }
         for (body, c) in bodies.get(self.bodies_read..).unwrap_or(&[]) {
-            {
-                self.note(body.owner, c, todo, alloc);
-            }
+            self.note(body.owner, c, todo, alloc);
         }
         self.bodies_read = bodies.len();
         let before = queue.len();

@@ -265,13 +265,11 @@ impl<'a> CompactImplTable<'a> {
             return Err(BuildError::TooLarge { table });
         }
         let mut rows = ScratchVec::with_capacity_in(headers.len(), alloc);
-        {
-            for (i, header) in headers.iter().enumerate() {
-                let flags = header.flags.intersect(ImplFlags::HEADER);
-                let offset = count(i, table)?;
-                let row = CompactImplRow::new(0, 0, 0, offset, flags).ok_or(BuildError::TooLarge { table })?;
-                rows.push(row, alloc);
-            }
+        for (i, header) in headers.iter().enumerate() {
+            let flags = header.flags.intersect(ImplFlags::HEADER);
+            let offset = count(i, table)?;
+            let row = CompactImplRow::new(0, 0, 0, offset, flags).ok_or(BuildError::TooLarge { table })?;
+            rows.push(row, alloc);
         }
 
         // Assign collision-free IDs in place. Never sort or copy the large cold rows.

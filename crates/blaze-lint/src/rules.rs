@@ -2698,7 +2698,7 @@ pub(crate) mod tests {
         }
         let Ok(fixed) = crate::apply_all(text, &out, alloc) else { panic!("invalid fix for {text:?}") };
         assert_eq!(fixed.as_str(), expected);
-        { fixed.free(alloc); }
+        fixed.free(alloc);
     }
 
     /// The kind names `rule` finds in `text` (a file's root scope).

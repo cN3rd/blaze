@@ -414,11 +414,9 @@ impl Space<'_> {
     pub fn valid_in<'b>(&self, arena: Arena<'b>, bdd: &mut PlantedBdd<'b, impl Planted<CondPlant>>) -> Result<Cond, CondError> {
         let alloc = arena.alloc();
         let mut atoms = LinearGuard::new(CompactVec::<u16>::new(), move |v: CompactVec<u16>| v.drop_with(alloc));
-        {
-            for (i, v) in self.vars.iter().enumerate() {
-                if v.kind == VarKind::TargetAtom {
-                    atoms.try_push(i.narrow_or_stop::<u16>(), alloc).map_err(|r| CondError::Alloc(r.why))?;
-                }
+        for (i, v) in self.vars.iter().enumerate() {
+            if v.kind == VarKind::TargetAtom {
+                atoms.try_push(i.narrow_or_stop::<u16>(), alloc).map_err(|r| CondError::Alloc(r.why))?;
             }
         }
         let mut targets = if self.targets.is_empty() { Cond::TRUE } else { Cond::FALSE };

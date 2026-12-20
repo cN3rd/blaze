@@ -868,9 +868,7 @@ impl MerkleVfs {
             }
             Some(_) | None => &[],
         };
-        {
-            write_signed_or_unsigned_commit(store, tip_tree, parents, author, committer, message, signing_key, alloc)
-        }
+        write_signed_or_unsigned_commit(store, tip_tree, parents, author, committer, message, signing_key, alloc)
     }
 }
 

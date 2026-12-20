@@ -533,7 +533,7 @@ impl GotPageRwGuard {
             let ptr = NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(page_addr)).ok_or(
                 StartupOverlayError::MprotectFailed { addr: page_addr, len: page_size, errno: 14 },
             )?;
-            { addrs.push(ptr, alloc); }
+            addrs.push(ptr, alloc);
         }
         // Swaps are in symbol order. Avoid scanning all prior pages for each slot.
         addrs.sort_unstable();
@@ -681,16 +681,14 @@ mod tests {
     fn make_const_fn(platform: Platform, val: u16) -> blaze_tier::record::RecordBytes<'static> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut rec = Emitted::new_in(alloc);
-        {
-            if platform.is_x86_64() {
-                rec.code.push(0xB8, alloc); // mov eax, imm32
-                rec.code.extend_from_slice(&u32::from(val).to_le_bytes(), alloc);
-                rec.code.push(0xC3, alloc); // ret
-            } else {
-                let mov = 0x5280_0000u32 | (u32::from(val) << 5); // mov w0, #imm16
-                rec.code.extend_from_slice(&mov.to_le_bytes(), alloc);
-                rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
-            }
+        if platform.is_x86_64() {
+            rec.code.push(0xB8, alloc); // mov eax, imm32
+            rec.code.extend_from_slice(&u32::from(val).to_le_bytes(), alloc);
+            rec.code.push(0xC3, alloc); // ret
+        } else {
+            let mov = 0x5280_0000u32 | (u32::from(val) << 5); // mov w0, #imm16
+            rec.code.extend_from_slice(&mov.to_le_bytes(), alloc);
+            rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
         }
         declare(&mut rec, &BasicDeclares).expect("declare");
         let sealed = if platform.is_x86_64() { seal_x86_64(rec) } else { seal(rec) }.expect("seal");
@@ -864,9 +862,7 @@ mod tests {
         let slots = baseline(symbol);
         let slot = slots.slot_of(symbol).expect("slot");
         let mut rec = Emitted::new_in(alloc);
-        {
-            rec.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xe5, 0x57, 0x56, 0x5e, 0x5f, 0x5d, 0xc3], alloc);
-        }
+        rec.code.extend_from_slice(&[0x55, 0x48, 0x89, 0xe5, 0x57, 0x56, 0x5e, 0x5f, 0x5d, 0xc3], alloc);
         rec.frame = 16;
         rec.unwind_frame = Some(blaze_code::unwind::Frame { x_pairs: 0, d_pairs: 3 });
         let sealed = seal_x86_64(rec).expect("exportable Windows frame");

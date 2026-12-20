@@ -507,28 +507,26 @@ mod tests {
         let mut root_places = CapVec::new();
         let mut ground_types = Vec::new_in(alloc);
         let mut air_types = crate::instance::PtyMap::new_in(alloc);
-        {
-            for (ground, portable, kind) in [
-                (unit, PortableTy::Unit, LocalKind::Return),
-                (param, ty, LocalKind::Param(0)),
-            ] {
-                let ty = body.tys.push(portable, alloc);
-                let Ok(index) = u32::try_from(body.locals.len()) else {
-                    panic!("local index exceeds u32");
-                };
-                let local = Local(index);
-                body.locals.push(LocalDecl {
-                    ty, kind, mutable: false, drop_context: None, region_alloc: false,
-                },
-                alloc);
-                root_places.push(Some(push_place(
-                    &mut body, Place { local, parent: None, projection: None, ty },
-                    alloc,
-                )),
-                alloc);
-                ground_types.push(ground);
-                air_types.set(ground, ty);
-            }
+        for (ground, portable, kind) in [
+            (unit, PortableTy::Unit, LocalKind::Return),
+            (param, ty, LocalKind::Param(0)),
+        ] {
+            let ty = body.tys.push(portable, alloc);
+            let Ok(index) = u32::try_from(body.locals.len()) else {
+                panic!("local index exceeds u32");
+            };
+            let local = Local(index);
+            body.locals.push(LocalDecl {
+                ty, kind, mutable: false, drop_context: None, region_alloc: false,
+            },
+            alloc);
+            root_places.push(Some(push_place(
+                &mut body, Place { local, parent: None, projection: None, ty },
+                alloc,
+            )),
+            alloc);
+            ground_types.push(ground);
+            air_types.set(ground, ty);
         }
         DirectAirLowering {
             builder: body,
@@ -650,10 +648,8 @@ mod tests {
         assert!(air.facts.has_drop && air.facts.has_suspend && !air.facts.has_landing);
         assert_eq!(air.facts.first_suspend_span, Some(span));
         let mut expected = crate::guarded::scratch(CapVec::new(), alloc);
-        {
-            for index in 0..view.stmt_len() {
-                expected.push(*view.statement_at(index), alloc);
-            }
+        for index in 0..view.stmt_len() {
+            expected.push(*view.statement_at(index), alloc);
         }
         let owned = match LinearGuard::dismiss(air).into_owned(alloc) {
             Ok(body) => crate::guarded::guard(body, alloc),

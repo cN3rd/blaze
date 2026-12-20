@@ -208,7 +208,7 @@ pub fn encode_pack_index(
     for (i, seg) in segments.iter().enumerate() {
         validate_segment(seg)
             .map_err(|what| PackEncodeError::InvalidSegment { index: i, what })?;
-        { seg_order.push((seg.segment, i), alloc) };
+        seg_order.push((seg.segment, i), alloc);
     }
     seg_order.sort_unstable_by_key(|(id, _)| *id);
     for (a, b) in seg_order.iter().zip(seg_order.iter().skip(1)) {
@@ -220,7 +220,7 @@ pub fn encode_pack_index(
         { CapVec::<u16>::try_with_capacity(segments.len(), alloc) }.map_err(PackEncodeError::Allocation)?,
         |v| v.drop_with(alloc),
     );
-    { remap.resize(segments.len(), 0, alloc) };
+    remap.resize(segments.len(), 0, alloc);
     for (new_idx, &(_, old_idx)) in seg_order.iter().enumerate() {
         let Ok(new_u16) = u16::try_from(new_idx) else { return Err(too_many_segments) };
         *remap.as_mut_slice().get_mut(old_idx).ok_or(PackEncodeError::InvalidSegment {
@@ -258,7 +258,7 @@ pub fn encode_pack_index(
             })?,
             ..*rec
         };
-        { sorted_recs.push(row, alloc) };
+        sorted_recs.push(row, alloc);
     }
     sorted_recs.sort_unstable_by_key(|r| r.key);
     for (a, b) in sorted_recs.iter().zip(sorted_recs.iter().skip(1)) {
@@ -985,7 +985,7 @@ impl<'a> PackFetchMachine<'a> {
             ({ records.try_reserve(1, alloc) }).map_err(PackFetchError::Allocation)?;
             self.record_slots.try_insert(row.key, (slot, records.len()))
                 .map_err(|error| PackFetchError::Allocation(error.why))?;
-            { records.push(row, alloc) };
+            records.push(row, alloc);
             Ok(())
         });
         if let Err(error) = commit {
@@ -1157,10 +1157,8 @@ impl<'a> PackFetchMachine<'a> {
                 summary.planned_wire_bytes =
                     summary.planned_wire_bytes.saturating_add(coalesced_bytes);
                 let rec_base = self.range_records.len();
-                {
-                    self.range_records.try_extend_from_slice(by_off.as_slice(), alloc).map_err(PackFetchError::Allocation)?;
-                    self.ranges.try_reserve(seg_ranges.len(), alloc).map_err(PackFetchError::Allocation)?;
-                }
+                self.range_records.try_extend_from_slice(by_off.as_slice(), alloc).map_err(PackFetchError::Allocation)?;
+                self.ranges.try_reserve(seg_ranges.len(), alloc).map_err(PackFetchError::Allocation)?;
                 for &(at, len, rel_lo, count) in seg_ranges.iter() {
                     if u64::from(len) > range_most {
                         return Err(PackFetchError::RangeTooLarge {

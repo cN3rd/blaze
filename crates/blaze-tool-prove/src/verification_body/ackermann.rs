@@ -333,10 +333,8 @@ pub fn prove_verify_pred_bv_lrat<'id, 'a>(
                 );
             }
             let mut signed = { Scratch::with_capacity(ce.bv_values.len().min(4096), alloc) };
-            {
-                for _ in ce.bv_values.as_slice() {
-                    signed.push(width.signed, alloc);
-                }
+            for _ in ce.bv_values.as_slice() {
+                signed.push(width.signed, alloc);
             }
             ObligationReport {
                 counterexample: Some(format_bv_counterexample(&ce, Some(signed.as_slice()), alloc)),

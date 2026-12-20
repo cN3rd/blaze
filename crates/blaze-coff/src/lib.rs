@@ -2580,12 +2580,10 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        {
-            for field in [8usize, COFF_HEADER_LEN + 20, COFF_HEADER_LEN + 24] {
-                let mut obj = build_arm64_coff(alloc)?;
-                obj[field..field + 4].copy_from_slice(&1u32.to_le_bytes());
-                assert!(matches!(VerifiedCoff::verify(&obj), Err(CoffError::Malformed { at, .. }) if at == at32(field)));
-            }
+        for field in [8usize, COFF_HEADER_LEN + 20, COFF_HEADER_LEN + 24] {
+            let mut obj = build_arm64_coff(alloc)?;
+            obj[field..field + 4].copy_from_slice(&1u32.to_le_bytes());
+            assert!(matches!(VerifiedCoff::verify(&obj), Err(CoffError::Malformed { at, .. }) if at == at32(field)));
         }
         counting.assert_empty();
         Ok(())

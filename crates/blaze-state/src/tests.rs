@@ -1490,26 +1490,22 @@ fn run_state_dst(tape: &Tape, plant: StatePlant) -> Result<(), Broken<StateBroke
     let mut submitted_events = crate::scratch(alloc);
     let mut executed_events = crate::scratch(alloc);
     // No growth can unwind between receiving a linear permit and guarding it.
-    {
-        active_permits.reserve(in_flight_count.max(queued_count), alloc);
-        executed_events.reserve(in_flight_count + queued_count, alloc);
-    }
+    active_permits.reserve(in_flight_count.max(queued_count), alloc);
+    executed_events.reserve(in_flight_count + queued_count, alloc);
     let mut next_ev_id = 1u32;
 
     for _ in 0..in_flight_count {
         let ev_id = next_ev_id;
         next_ev_id += 1;
-        { submitted_events.push(ev_id, alloc) };
+        submitted_events.push(ev_id, alloc);
         let effs = host
             .step_planted(ReloadEvent::AppEvent(ev_id), plant)
             .map_err(|e| reload_harness_err("app event", e))?;
         for eff in effs {
             match eff {
                 ReloadEffect::RunTurn { permit, event } => {
-                    {
-                        executed_events.push(event, alloc);
-                        active_permits.push(permit, alloc);
-                    }
+                    executed_events.push(event, alloc);
+                    active_permits.push(permit, alloc);
                 }
                 other => other.discard(),
             }
@@ -1553,7 +1549,7 @@ fn run_state_dst(tape: &Tape, plant: StatePlant) -> Result<(), Broken<StateBroke
     for _ in 0..queued_count {
         let ev_id = next_ev_id;
         next_ev_id += 1;
-        { submitted_events.push(ev_id, alloc) };
+        submitted_events.push(ev_id, alloc);
         let effs = host
             .step_planted(ReloadEvent::AppEvent(ev_id), plant)
             .map_err(|e| reload_harness_err("queued app event", e))?;
@@ -2484,10 +2480,8 @@ fn build_model_layout<'a>(
     alloc: Alloc<'a>,
 ) -> RawStructLayout<Alloc<'a>> {
     let mut specs = crate::scratch(alloc);
-    {
-        for mf in fields {
-            specs.push((DST_FIELD_NAMES[mf.name_idx], mf.type_id, mf.size, mf.align, mf.flags), alloc);
-        }
+    for mf in fields {
+        specs.push((DST_FIELD_NAMES[mf.name_idx], mf.type_id, mf.size, mf.align, mf.flags), alloc);
     }
     pack_raw_layout(name, LayoutFlags::NONE, specs.as_slice(), alloc)
 }
@@ -2551,7 +2545,7 @@ fn run_hot_patch_dst(tape: &Tape, plant: HotPatchPlant) -> Result<(), Broken<Hot
                     removed_needs_drop += 1;
                 }
             } else {
-                { next_model.push(*mf, alloc) };
+                next_model.push(*mf, alloc);
             }
         }
 
@@ -2593,7 +2587,7 @@ fn run_hot_patch_dst(tape: &Tape, plant: HotPatchPlant) -> Result<(), Broken<Hot
                 flags,
                 bytes: [0u8; 8],
             };
-            { next_model.push(field, alloc) };
+            next_model.push(field, alloc);
         }
 
         // Shuffle field declaration order to exercise arbitrary reorderings & padding shifts!
@@ -2835,12 +2829,12 @@ fn run_hot_patch_dst(tape: &Tape, plant: HotPatchPlant) -> Result<(), Broken<Hot
     );
     let (session, held_frames) = &mut *pinned;
     // Reserve before acquiring any pins so a failed growth cannot strand a token.
-    { held_frames.reserve(active_frames_to_hold, alloc) };
+    held_frames.reserve(active_frames_to_hold, alloc);
     for _ in 0..active_frames_to_hold {
         let tok = session
             .enter_slot_frame(SlotId(1))
             .map_err(|e| Broken::Oracle(HotPatchBroken::HarnessError { context: "enter", error: Some(e) }))?;
-        { held_frames.push(tok, alloc) };
+        held_frames.push(tok, alloc);
     }
 
     let mut ok_delta = ReloadDelta::new_in(alloc);

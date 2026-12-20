@@ -384,9 +384,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
     let mut collected = { Scratch::new(alloc) };
 
     let (sealed_root, root_tag, root_ns) = fetch_checked("workspace base BER7 root", root_key)?;
-    {
-        collected.push(Walked { key: root_key.0, tag: root_tag, namespace: root_ns, bytes: sealed_root.bytes() }, alloc);
-    }
+    collected.push(Walked { key: root_key.0, tag: root_tag, namespace: root_ns, bytes: sealed_root.bytes() }, alloc);
 
     // Decode the BER7 root while recording every radix directory sub-record (`BEF1`/`BEPL`/`BES1`).
     let mut dir_err: Option<PublishedError> = None;
@@ -398,15 +396,13 @@ pub fn walk_workspace_base<'l, D: Driver>(
             match lent.get(&cas) {
                 Ok(Some(rec)) => match PageSealed::hashed(sub_key, rec.bytes) {
                     Ok(sealed) => {
-                        {
-                            dir_records.push(Walked {
-                                key: sub_key.0,
-                                tag: rec.tag,
-                                namespace: rec.namespace,
-                                bytes: rec.bytes,
-                            },
-                            alloc);
-                        }
+                        dir_records.push(Walked {
+                            key: sub_key.0,
+                            tag: rec.tag,
+                            namespace: rec.namespace,
+                            bytes: rec.bytes,
+                        },
+                        alloc);
                         Some(Ok(sealed))
                     }
                     Err(torn) => Some(Err(torn)),
@@ -441,18 +437,14 @@ pub fn walk_workspace_base<'l, D: Driver>(
         return Err(err);
     }
     for rec in dir_records.iter() {
-        {
-            collected.push(*rec, alloc);
-        }
+        collected.push(*rec, alloc);
         summary.tree_records = summary.tree_records.saturating_add(1);
     }
 
     // Walk every BEXT TaskTable chunk.
     for &chunk_key in root.task_chunks.iter() {
         let (sealed, tag, namespace) = fetch_checked("workspace base BEXT task chunk", chunk_key)?;
-        {
-            collected.push(Walked { key: chunk_key.0, tag, namespace, bytes: sealed.bytes() }, alloc);
-        }
+        collected.push(Walked { key: chunk_key.0, tag, namespace, bytes: sealed.bytes() }, alloc);
         summary.task_chunks = summary.task_chunks.saturating_add(1);
     }
     let tasks: Option<TaskTable<'_>> = if root.is_compact() && !root.task_chunks.is_empty() {
@@ -504,9 +496,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
             if key != DriveKey::default()
                 && let Ok(page_idx) = u32::try_from(idx)
             {
-                {
-                    page_keys.push((page_idx, key), alloc);
-                }
+                page_keys.push((page_idx, key), alloc);
             }
         }
     } else {
@@ -515,9 +505,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
                 continue;
             }
             let (sealed_shard, tag, namespace) = fetch_checked("workspace base BEX1 radix shard", shard_key)?;
-            {
-                collected.push(Walked { key: shard_key.0, tag, namespace, bytes: sealed_shard.bytes() }, alloc);
-            }
+            collected.push(Walked { key: shard_key.0, tag, namespace, bytes: sealed_shard.bytes() }, alloc);
             summary.tree_records = summary.tree_records.saturating_add(1);
             let shard_u32 = u32::try_from(shard_idx).unwrap_or(u32::MAX);
             let decoded_shard = engine_pages::decode_radix_shard(sealed_shard, shard_u32, root.bits, shared)
@@ -527,9 +515,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
                 if key != DriveKey::default()
                     && let Ok(page_idx) = u32::try_from(base.saturating_add(slot))
                 {
-                    {
-                        page_keys.push((page_idx, key), alloc);
-                    }
+                    page_keys.push((page_idx, key), alloc);
                 }
             }
         }
@@ -540,9 +526,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
     let mut task_keys = { Scratch::new(alloc) };
     for &(page_idx, page_key) in page_keys.iter() {
         let (sealed_page, tag, namespace) = fetch_checked("workspace base BEP7 page", page_key)?;
-        {
-            collected.push(Walked { key: page_key.0, tag, namespace, bytes: sealed_page.bytes() }, alloc);
-        }
+        collected.push(Walked { key: page_key.0, tag, namespace, bytes: sealed_page.bytes() }, alloc);
         summary.pages = summary.pages.saturating_add(1);
         if page_idx >= half {
             continue;
@@ -559,18 +543,14 @@ pub fn walk_workspace_base<'l, D: Driver>(
                     if let Some(rec_key) = page.record_with_tasks(name, table)
                         && rec_key != DriveKey::default()
                     {
-                        {
-                            task_keys.push((name.kind, CasKey(rec_key.0)), alloc);
-                        }
+                        task_keys.push((name.kind, CasKey(rec_key.0)), alloc);
                     }
                 }
             }
         } else {
             for (name, rec_key) in page.records() {
                 if is_workspace_base_task_kind(name.kind) && rec_key != DriveKey::default() {
-                    {
-                        task_keys.push((name.kind, CasKey(rec_key.0)), alloc);
-                    }
+                    task_keys.push((name.kind, CasKey(rec_key.0)), alloc);
                 }
             }
         }
@@ -616,9 +596,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
         else {
             return Err(PublishedError::MissingRecord { what: "workspace base task record", key });
         };
-        {
-            collected.push(Walked { key: key.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes }, alloc);
-        }
+        collected.push(Walked { key: key.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes }, alloc);
         summary.task_records = summary.task_records.saturating_add(1);
         // A group names its backing frame even in answers predating the index.
         // Ordinary Signature sources are input digests, not CAS references.
@@ -640,14 +618,10 @@ pub fn walk_workspace_base<'l, D: Driver>(
                 .map_err(|why| PublishedError::RecordStore { what: "CrateScope beside index", key: bkey, why })?
                 && ReservedTag::Index.is(b_rec.tag)
             {
-                {
-                    collected.push(Walked { key: bkey.0, tag: b_rec.tag, namespace: b_rec.namespace, bytes: b_rec.bytes }, alloc);
-                }
+                collected.push(Walked { key: bkey.0, tag: b_rec.tag, namespace: b_rec.namespace, bytes: b_rec.bytes }, alloc);
                 summary.expansion_records = summary.expansion_records.saturating_add(1);
                 for exp_key in b_rec.bytes.chunks_exact(32).map(key_of) {
-                    {
-                        beside_expansion_keys.push(exp_key, alloc);
-                    }
+                    beside_expansion_keys.push(exp_key, alloc);
                 }
             }
         }
@@ -682,9 +656,7 @@ pub fn walk_workspace_base<'l, D: Driver>(
         else {
             return Err(PublishedError::MissingRecord { what: "CrateScope expansion record", key: exp_key });
         };
-        {
-            collected.push(Walked { key: exp_key.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes }, alloc);
-        }
+        collected.push(Walked { key: exp_key.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes }, alloc);
         summary.expansion_records = summary.expansion_records.saturating_add(1);
     }
 
@@ -815,9 +787,7 @@ pub fn walk_test_receipts_from_state<'l, D: Driver>(
         match row.kept.last {
             TestLast::Passed { address } => {
                 // Only ever query `Slot::Pass` — NEVER `Slot::Failure`.
-                {
-                    pass_keys.push(crate::test_cache::result_slot_key(address, TestSlot::Pass), alloc);
-                }
+                pass_keys.push(crate::test_cache::result_slot_key(address, TestSlot::Pass), alloc);
             }
             TestLast::Unsettled { .. } | TestLast::Failed | TestLast::NotKept(_) => {
                 skipped_non_pass = skipped_non_pass.saturating_add(1);
@@ -828,12 +798,8 @@ pub fn walk_test_receipts_from_state<'l, D: Driver>(
     dedup_sorted(&mut pass_keys);
 
     let mut collected = { Scratch::with_capacity(3usize.saturating_add(pass_keys.len()), alloc) };
-    {
-        collected.push(Walked { key: state_key.0, tag: state_rec.tag, namespace: state_rec.namespace, bytes: state_rec.bytes }, alloc);
-    }
-    {
-        collected.push(Walked { key: head_key.0, tag: head_rec.tag, namespace: head_rec.namespace, bytes: head_rec.bytes }, alloc);
-    }
+    collected.push(Walked { key: state_key.0, tag: state_rec.tag, namespace: state_rec.namespace, bytes: state_rec.bytes }, alloc);
+    collected.push(Walked { key: head_key.0, tag: head_rec.tag, namespace: head_rec.namespace, bytes: head_rec.bytes }, alloc);
     {
         collected.push(Walked { key: postings_key.0, tag: postings_rec.tag, namespace: postings_rec.namespace, bytes: postings_rec.bytes }, alloc);
     }
@@ -854,9 +820,7 @@ pub fn walk_test_receipts_from_state<'l, D: Driver>(
         }
         match test_result::open(rec.bytes) {
             Ok(TestVerdict::Pass(passed)) if passed.kept.is_ok() => {
-                {
-                    collected.push(Walked { key: pass_key.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes }, alloc);
-                }
+                collected.push(Walked { key: pass_key.0, tag: rec.tag, namespace: rec.namespace, bytes: rec.bytes }, alloc);
                 passes = passes.saturating_add(1);
             }
             _ => {
@@ -1664,7 +1628,7 @@ mod tests {
         lir_bytes.extend_from_slice(b"std-bstd-lir-payload");
 
         let mut opt_rec = blaze_tier::record::Emitted::new_in(alloc);
-        { opt_rec.code.extend_from_slice(&[0xc0, 0x03, 0x5f, 0xd6], alloc); } // ret
+        opt_rec.code.extend_from_slice(&[0xc0, 0x03, 0x5f, 0xd6], alloc); // ret
         let mut opt_buf: OwnVec<u8, _> = OwnVec::new_in(alloc);
         blaze_tier::record::encode(&blaze_tier::record::seal(opt_rec).expect("seal opt code record"), &mut opt_buf);
 

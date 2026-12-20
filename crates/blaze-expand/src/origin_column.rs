@@ -358,9 +358,7 @@ pub struct OriginColumn<'a> {
 impl Clone for OriginColumn<'_> {
     fn clone(&self) -> Self {
         let alloc = self.rows.1;
-        {
-            Self { rows: guard(Vec::from_slice(self.rows(), alloc), alloc) }
-        }
+        Self { rows: guard(Vec::from_slice(self.rows(), alloc), alloc) }
     }
 }
 

@@ -688,10 +688,8 @@ fn define_with<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: ItemK
 fn define_work<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: ItemKey, allow_alias: bool) -> Result<(), MakeFail> {
     let alloc = r.store.hidden.alloc;
     let mut stack = guard(CapVec::new(), alloc);
-    {
-        stack.0.push(opaque, alloc);
-        run(r, &mut stack.0, allow_alias, alloc)
-    }
+    stack.0.push(opaque, alloc);
+    run(r, &mut stack.0, allow_alias, alloc)
 }
 
 fn definer_of<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, opaque: ItemKey, allow_alias: bool) -> Result<(ItemKey, ItemKey), HiddenFail> {

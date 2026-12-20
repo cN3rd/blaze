@@ -399,7 +399,7 @@ pub(crate) fn write_pack_bounded<'a, S: ObjectStore<'a> + ?Sized, P: Planted<Git
     plant: P,
     most_pack_bytes: u64,
 ) -> Result<Scratch<'a, WrittenPackEntry>, GitError> {
-    { write_pack(store, oids, opts, out, plant, most_pack_bytes.min(MAX_PACK.most_total), alloc) }
+    write_pack(store, oids, opts, out, plant, most_pack_bytes.min(MAX_PACK.most_total), alloc)
 }
 
 fn write_pack<'a, S: ObjectStore<'a> + ?Sized, P: Planted<GitEnginePlant>>(
@@ -943,7 +943,7 @@ fn unpack_entries<'a>(
                 { by_offset.0.insert(entry_offset - back, i, alloc) }
             }
             Base::Ref { base } => {
-                { by_ref.0.insert(base, i, alloc) }
+                by_ref.0.insert(base, i, alloc)
             }
         };
         // Only resolved bodies count toward most_total. When scratch cache space

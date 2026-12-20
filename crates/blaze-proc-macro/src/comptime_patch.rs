@@ -2112,7 +2112,7 @@ fn serde_borrowed_lifetimes<'a, 'alloc, 'scratch>(
             .then_some(g.arg.as_str())
     }));
     let Some(explicit) = attrs.borrow.as_deref() else {
-        return Some(if implied { available } else { { GuardedVec::empty(alloc) } });
+        return Some(if implied { available } else { GuardedVec::empty(alloc) });
     };
     if explicit.is_empty() {
         return (!available.is_empty()).then_some(available);

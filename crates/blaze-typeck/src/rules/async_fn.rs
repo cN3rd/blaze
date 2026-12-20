@@ -46,7 +46,7 @@ const MOST_TYPE_NODES: usize = 65_536;
 pub(super) fn bounded_portable_children(
     table: PTys<'_>, node: PNode, out: &mut Vec<PTy>, remaining: usize, limit: Limit, alloc: Alloc<'_>,
 ) -> Result<(), CheckError> {
-    { table.collect_bounded(node, out, remaining, limit, alloc) }
+    table.collect_bounded(node, out, remaining, limit, alloc)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

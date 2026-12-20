@@ -27,7 +27,7 @@ fn scoped_unsafe_bounds_requires_a_checked_index_proof() {
     body.blaze_edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
     let xs = body.bind("xs");
     let i = body.bind("i");
-    { body.params.0.extend_from_slice(&[xs, i], alloc); }
+    body.params.0.extend_from_slice(&[xs, i], alloc);
     let base = body.local(xs);
     let offset = body.local(i);
     let index = body.index(base, offset);

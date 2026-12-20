@@ -834,7 +834,7 @@ pub fn verify_optimizer_rewrite_suite_for_width<'a>(
     let opts = BvOpts::default_fast();
     let mut reports = crate::guard_vec(Vec::with_capacity(27, alloc), alloc);
     push_width_rewrite_rules(ty, width_tag, opts, alloc, |r| {
-        { reports.push(r) };
+        reports.push(r);
     });
     reports.into_inner()
 }
@@ -851,7 +851,7 @@ pub fn verify_optimizer_rewrite_suite<'a>(alloc: Alloc<'a>) -> Vec<RewriteRuleRe
 
     for ty in SCALAR_INT_TYS {
         push_width_rewrite_rules(ty, scalar_int_width_tag(ty), opts, alloc, |r| {
-            { reports.push(r) };
+            reports.push(r);
         });
     }
 

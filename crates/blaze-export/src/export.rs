@@ -206,18 +206,16 @@ fn sealed_positions_reuse_storage_and_resolve_each_adjacent_site_once() {
 
     let alloc = blaze_own::testing::heap().alloc();
     let mut record = Emitted::new_in(alloc);
-    {
-        record.code.extend_from_slice(&[0x90, 0x90, 0x90, 0xb8, 0, 0, 0, 0, 0xc3], alloc);
-        record.relro.resize(8, 0, alloc);
-        record.position_slots.push(PositionRow {
-            part: PositionPart::Code, at: 4, item: 17, site: 3, field: PositionField::Line,
-        },
-        alloc);
-        record.position_slots.push(PositionRow {
-            part: PositionPart::Relro, at: 0, item: 17, site: 3, field: PositionField::Col,
-        },
-        alloc);
-    }
+    record.code.extend_from_slice(&[0x90, 0x90, 0x90, 0xb8, 0, 0, 0, 0, 0xc3], alloc);
+    record.relro.resize(8, 0, alloc);
+    record.position_slots.push(PositionRow {
+        part: PositionPart::Code, at: 4, item: 17, site: 3, field: PositionField::Line,
+    },
+    alloc);
+    record.position_slots.push(PositionRow {
+        part: PositionPart::Relro, at: 0, item: 17, site: 3, field: PositionField::Col,
+    },
+    alloc);
     let Ok(sealed) = seal_x86_64(record) else {
         panic!("failed to seal x86-64 test record");
     };
@@ -585,15 +583,13 @@ pub fn export_records_par_into_sink_with_slots_and_link_mode<'a, R: ExportRunner
     runner: &R,
 ) -> Result<Result<(Exported, ExportLinkTimes, Option<SlotTable<'a>>), ExportError>, S::Error>
 where S::Error: Send {
-    {
-        match export_records_par_inner(
-            program, sections, None, platform, link_mode, incremental, &mut ContiguousSink(sink), true, runner, NoPlant,
-            alloc,
-        ) {
-            Ok(export) => Ok(Ok(export)),
-            Err(EmitError::Export(error)) => Ok(Err(error)),
-            Err(EmitError::Storage(error)) => Err(error),
-        }
+    match export_records_par_inner(
+        program, sections, None, platform, link_mode, incremental, &mut ContiguousSink(sink), true, runner, NoPlant,
+        alloc,
+    ) {
+        Ok(export) => Ok(Ok(export)),
+        Err(EmitError::Export(error)) => Ok(Err(error)),
+        Err(EmitError::Storage(error)) => Err(error),
     }
 }
 
@@ -623,15 +619,13 @@ pub fn export_records_par_into_slices_with_slots_and_link_mode<'a, R: ExportRunn
     alloc: Alloc<'a>,
     runner: &R,
 ) -> Result<Result<(Exported, ExportLinkTimes, Option<SlotTable<'a>>), ExportError>, S::Error> {
-    {
-        match export_records_par_inner(
-            program, sections, None, platform, link_mode, incremental, &mut OffsetSink(sink), true, runner, NoPlant,
-            alloc,
-        ) {
-            Ok(export) => Ok(Ok(export)),
-            Err(EmitError::Export(error)) => Ok(Err(error)),
-            Err(EmitError::Storage(error)) => Err(error),
-        }
+    match export_records_par_inner(
+        program, sections, None, platform, link_mode, incremental, &mut OffsetSink(sink), true, runner, NoPlant,
+        alloc,
+    ) {
+        Ok(export) => Ok(Ok(export)),
+        Err(EmitError::Export(error)) => Ok(Err(error)),
+        Err(EmitError::Storage(error)) => Err(error),
     }
 }
 
@@ -754,7 +748,7 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
         return Err(ExportError::TlsEnderNotPlaced { ender: tls.ender }.into());
     }
     let start = LinearGuard::new(start_with_mode(program.entry, program.tls, platform, link_mode, alloc)?, move |s| {
-        { s.free(alloc) }
+        s.free(alloc)
     });
     let pinned_exports = LinearGuard::new(
         sorted_export_symbols(program.exports, &[], alloc)?, move |v| v.drop_with(alloc),
@@ -913,7 +907,7 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
                 Some((image, libraries)) => Some(native_merge::merge(&laid, image, program.exports, libraries, alloc).map_err(ExportError::Native)?),
             }, move |merged| {
                 if let Some(merged) = merged {
-                    { merged.free(alloc) }
+                    merged.free(alloc)
                 }
             });
             #[cfg(feature = "native")]
@@ -983,7 +977,7 @@ fn export_records_par_inner<'a, R: ExportRunner, S: EmitSink>(
                 Some((image, libraries)) => Some(native_merge::merge_elf(&laid, image, program.exports, libraries, alloc).map_err(ExportError::Native)?),
             }, move |merged| {
                 if let Some(merged) = merged {
-                    { merged.free(alloc) }
+                    merged.free(alloc)
                 }
             });
             #[cfg(feature = "native")]
@@ -1304,7 +1298,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
                 Some((image, libraries)) => Some(native_merge::merge(&laid, image, program.exports, libraries, alloc).map_err(ExportError::Native)?),
             }, move |merged| {
                 if let Some(merged) = merged {
-                    { merged.free(alloc) }
+                    merged.free(alloc)
                 }
             });
             #[cfg(feature = "native")]
@@ -1388,7 +1382,7 @@ pub(crate) fn export_records_dylib_inner<'a, R: ExportRunner>(
                 Some((image, libraries)) => Some(native_merge::merge_elf(&laid, image, program.exports, libraries, alloc).map_err(ExportError::Native)?),
             }, move |merged| {
                 if let Some(merged) = merged {
-                    { merged.free(alloc) }
+                    merged.free(alloc)
                 }
             });
             #[cfg(feature = "native")]
@@ -1759,7 +1753,7 @@ pub fn raw_record_digest(bytes: &[u8]) -> [u8; 32] {
 
 /// Computes the deterministic non-function-body inputs digest for a unified [`RecordsProgramIn`].
 pub fn records_delta_inputs_digest(program: &RecordsProgramIn<'_>, alloc: Alloc<'_>) -> [u8; 32] {
-    { records_delta_inputs_digest_using(program, alloc) }
+    records_delta_inputs_digest_using(program, alloc)
 }
 
 fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>, alloc: Alloc<'_>) -> [u8; 32] {

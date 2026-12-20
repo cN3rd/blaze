@@ -534,7 +534,7 @@ pub fn lay_with_manifest<'f, 'l>(
                         if !paths.iter().any(|known| known == path) {
                             paths.try_push(&arena, path).map_err(|_| CliError::Text { what: "cannot store workspace manifest paths in the 32-bit text slab" })?;
                             texts.try_push(&arena, text.unwrap_or("")).map_err(|_| CliError::Text { what: "cannot store workspace manifests in the 32-bit text slab" })?;
-                            { present.push(found, alloc); }
+                            present.push(found, alloc);
                         }
                         if let Err(error) = layout.manifest(path, text) {
                             return Ok(Err(error));
@@ -545,7 +545,7 @@ pub fn lay_with_manifest<'f, 'l>(
                         let listing = sweep::read_listing(&cx, root, stamps, dir, rows, frame)?;
                         let entries: Option<Scratch<'_, Entry<'_>>> = listing.as_ref().map(|listing| {
                             let mut entries = { Scratch::with_capacity(listing.len(), alloc) };
-                            { entries.extend_from_iter(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }), alloc); }
+                            entries.extend_from_iter(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }), alloc);
                             entries
                         });
                         layout.listing(dir, entries.as_ref().map(|items| items.as_slice()));
@@ -596,9 +596,9 @@ pub fn lay_with_manifest<'f, 'l>(
             // the units of each member it depends on, at the source the root lists them by, so
             // they are made dependencies first ([`deps_first`]).
             let mut listed: Scratch<'_, Option<(Name, ContentId)>> = { Scratch::with_capacity(units.members.len(), alloc) };
-            { listed.extend_from_iter(units.members.iter().map(|_| None), alloc); }
+            listed.extend_from_iter(units.members.iter().map(|_| None), alloc);
             let mut made_of: Scratch<'_, Option<Made<'f>>> = { Scratch::with_capacity(units.members.len(), alloc) };
-            { made_of.extend_from_iter(units.members.iter().map(|_| None), alloc); }
+            made_of.extend_from_iter(units.members.iter().map(|_| None), alloc);
             let below = below_bstd(&units.members, alloc)?;
             for k in deps_first(&units.members, alloc)?.iter().copied() {
                 let invalid = || CliError::Text { what: "invalid member index in the layout's dependency order" };
@@ -821,7 +821,7 @@ fn reachable_for_selected_packages<'a, 'f>(
     let mut lock_stack: Scratch<'_, blaze_manifest::lock::LockId> = { Scratch::new(alloc) };
     if let (Some(lockfile), Some(parts)) = (lock, parts) {
         let pkg_count = lockfile.lock.packages.len();
-        { dir_of_lock.resize(pkg_count, None, alloc); }
+        dir_of_lock.resize(pkg_count, None, alloc);
         for entry in parts.member_dirs().iter() {
             if let Some(slot) = dir_of_lock.get_mut(entry.id.index()) {
                 *slot = Some(entry.dir.as_str());
@@ -834,7 +834,7 @@ fn reachable_for_selected_packages<'a, 'f>(
         let slot = if is_path { reach_p.get_mut(idx) } else { reach_m.get_mut(idx) };
         if let Some(slot) = slot.filter(|slot| !**slot) {
             *slot = true;
-            { stk.push((is_path, idx, false), alloc); }
+            stk.push((is_path, idx, false), alloc);
         }
     };
 
@@ -871,7 +871,7 @@ fn reachable_for_selected_packages<'a, 'f>(
                                         continue;
                                     }
                                     *slot = true;
-                                    { lock_stack.push(child, alloc); }
+                                    lock_stack.push(child, alloc);
                                 }
                             }
                         }
@@ -895,7 +895,7 @@ fn reachable_for_selected_packages<'a, 'f>(
                 for &dep in pkg.deps.iter() {
                     if let Some(slot) = seen_lock.get_mut(dep.index()).filter(|slot| !**slot) {
                         *slot = true;
-                        { lock_stack.push(dep, alloc); }
+                        lock_stack.push(dep, alloc);
                     }
                 }
             }
@@ -941,7 +941,7 @@ fn emit_macro_files<'a>(
     let mut seen_pkgs: blaze_own::BTreeSet<(bool, usize), &Frame> = blaze_own::BTreeSet::new_in(frame);
     let push_pkg = |is_path: bool, idx: usize, seen: &mut blaze_own::BTreeSet<(bool, usize), &Frame>, stack: &mut Scratch<'_, (bool, usize)>| {
         if seen.insert((is_path, idx)) {
-            { stack.push((is_path, idx), alloc); }
+            stack.push((is_path, idx), alloc);
         }
     };
     let push_dep_target = |dep: &blaze_manifest::layout::Dependency<'_>, units: &layout::Units<'_>, seen: &mut blaze_own::BTreeSet<(bool, usize), &Frame>, stack: &mut Scratch<'_, (bool, usize)>| {
@@ -1007,19 +1007,19 @@ fn emit_macro_files<'a>(
         let checkout_dirs = parts.member_dirs();
         let pkg_count = lock.packages.len();
         let mut dir_of_lock: Scratch<'_, Option<&'a str>> = { Scratch::with_capacity(pkg_count, alloc) };
-        { dir_of_lock.resize(pkg_count, None, alloc); }
+        dir_of_lock.resize(pkg_count, None, alloc);
         for entry in checkout_dirs.iter() {
             if let Some(slot) = dir_of_lock.get_mut(entry.id.index()) {
                 *slot = Some(entry.dir.as_str());
             }
         }
         let mut seen_lock: Scratch<'_, bool> = { Scratch::with_capacity(pkg_count, alloc) };
-        { seen_lock.resize(pkg_count, false, alloc); }
+        seen_lock.resize(pkg_count, false, alloc);
         let mut lock_stack: Scratch<'_, blaze_manifest::lock::LockId> = { Scratch::new(alloc) };
         let push_lock = |id: blaze_manifest::lock::LockId, seen: &mut [bool], stack: &mut Scratch<'_, blaze_manifest::lock::LockId>| {
             if let Some(slot) = seen.get_mut(id.index()).filter(|slot| !**slot) {
                 *slot = true;
-                { stack.push(id, alloc); }
+                stack.push(id, alloc);
             }
         };
         // Seed every in-scope checkout proc-macro crate (member or external path package) so its
@@ -1060,7 +1060,7 @@ fn emit_macro_files<'a>(
         // (`dep_stack`) so member `[dev-dependencies]` in `Cargo.lock` never enter `units_source`
         // (rule 60).
         let mut build_seen: Scratch<'_, bool> = { Scratch::with_capacity(pkg_count, alloc) };
-        { build_seen.resize(pkg_count, false, alloc); }
+        build_seen.resize(pkg_count, false, alloc);
         let mut build_lock_stack: Scratch<'_, blaze_manifest::lock::LockId> = { Scratch::new(alloc) };
         let scoped_pkgs = units
             .members
@@ -1334,7 +1334,7 @@ fn build_dep_package_names<'f>(
                 let Some(deps) = table.get(spelling) else { continue };
                 for dep in deps.children() {
                     if dep.get("workspace").and_then(|w| w.as_bool()) == Some(true) {
-                        { workspace_keys.push(&*frame.alloc_str(dep.key()), alloc); }
+                        workspace_keys.push(&*frame.alloc_str(dep.key()), alloc);
                     } else {
                         let package = dep.get("package").and_then(|p| p.as_str()).unwrap_or(dep.key());
                         names.insert(&*frame.alloc_str(package));
@@ -1405,14 +1405,14 @@ fn closure_digests<'a, 'f>(
     let pkg_count = lock.packages.len();
     let alloc = frame.arena().alloc();
     let mut dir_of_lock: Scratch<'_, Option<&crate::graph::CheckoutDir>> = { Scratch::with_capacity(pkg_count, alloc) };
-    { dir_of_lock.resize(pkg_count, None, alloc); }
+    dir_of_lock.resize(pkg_count, None, alloc);
     for entry in checkout_dirs.iter() {
         if let Some(slot) = dir_of_lock.get_mut(entry.id.index()) {
             *slot = Some(entry);
         }
     }
     let mut seen_gen: Scratch<'_, u32> = { Scratch::with_capacity(pkg_count, alloc) };
-    { seen_gen.resize(pkg_count, 0, alloc); }
+    seen_gen.resize(pkg_count, 0, alloc);
     let mut epoch = 0u32;
     // The generation stamp admits each package at most once per root. Reuse
     // the workspace and retain only each root's actual directory slice.
@@ -1464,19 +1464,19 @@ fn closure_digests<'a, 'f>(
                         let slot = seen_gen.get_mut(dep.index()).ok_or_else(|| CliError::Text { what: "invalid build dependency index" })?;
                         if *slot != epoch && filter.contains(dep_pkg.name.as_str()) {
                             *slot = epoch;
-                            { lock_stack.push(dep, alloc); }
+                            lock_stack.push(dep, alloc);
                         }
                     }
                 }
             } else {
-                { lock_stack.push(root_id, alloc); }
+                lock_stack.push(root_id, alloc);
             }
             while let Some(id) = lock_stack.pop() {
                 let kept = own == OwnDir::In || id != root_id;
                 let dir = dir_of_lock.get(id.index()).copied().ok_or_else(|| CliError::Text { what: "invalid lock package index" })?;
                 if let Some(entry) = dir.filter(|_| kept) {
                     let dir = entry.dir.as_str();
-                    { closure_dirs.push(dir, alloc); }
+                    closure_dirs.push(dir, alloc);
                     needed_dirs.insert(dir);
                 }
                 if let Some(pkg) = lock.packages.get(id.index()) {
@@ -1484,7 +1484,7 @@ fn closure_digests<'a, 'f>(
                         let Some(slot) = seen_gen.get_mut(dep.index()) else { continue };
                         if *slot != epoch {
                             *slot = epoch;
-                            { lock_stack.push(dep, alloc); }
+                            lock_stack.push(dep, alloc);
                         }
                     }
                 }
@@ -1591,7 +1591,7 @@ fn deps_first<'f>(members: &[layout::Member<'_>], alloc: Alloc<'f>) -> Result<Sc
     let mut order: Scratch<'_, usize> = { Scratch::with_capacity(members.len(), alloc) };
     // 0: not met, 1: being walked, 2: placed.
     let mut state: Scratch<'_, u8> = { Scratch::with_capacity(members.len(), alloc) };
-    { state.extend_from_iter(members.iter().map(|_| 0u8), alloc); }
+    state.extend_from_iter(members.iter().map(|_| 0u8), alloc);
     // Each member being walked, with how many of its dependencies were looked at.
     let mut stack: Scratch<'_, (usize, usize)> = { Scratch::new(alloc) };
     for start in 0..members.len() {
@@ -1600,7 +1600,7 @@ fn deps_first<'f>(members: &[layout::Member<'_>], alloc: Alloc<'f>) -> Result<Sc
             continue;
         }
         *slot = 1;
-        { stack.push((start, 0), alloc); }
+        stack.push((start, 0), alloc);
         while let Some((at, next)) = stack.last().copied() {
             match member_deps(members.get(at).ok_or_else(invalid)?).nth(next) {
                 Some((to, _)) => {
@@ -1609,13 +1609,13 @@ fn deps_first<'f>(members: &[layout::Member<'_>], alloc: Alloc<'f>) -> Result<Sc
                     }
                     if let Some(slot) = state.get_mut(to).filter(|slot| **slot == 0) {
                         *slot = 1;
-                        { stack.push((to, 0), alloc); }
+                        stack.push((to, 0), alloc);
                     }
                 }
                 None => {
                     stack.pop();
                     *state.get_mut(at).ok_or_else(invalid)? = 2;
-                    { order.push(at, alloc); }
+                    order.push(at, alloc);
                 }
             }
         }
@@ -1845,16 +1845,16 @@ fn shipped_std_use_allow(root: &str) -> bool {
 /// under a blaze edition). bstd itself is not below itself. All `false` when no member is bstd.
 fn below_bstd<'f>(members: &[layout::Member<'_>], alloc: Alloc<'f>) -> Result<Scratch<'f, bool>, CliError> {
     let mut below: Scratch<'_, bool> = { Scratch::with_capacity(members.len(), alloc) };
-    { below.extend_from_iter(members.iter().map(|_| false), alloc); }
+    below.extend_from_iter(members.iter().map(|_| false), alloc);
     let mut stack: Scratch<'_, usize> = { Scratch::new(alloc) };
-    { stack.extend_from_iter(members.iter().enumerate().filter(|(_, member)| member.name.as_str() == BSTD_PACKAGE).map(|(at, _)| at), alloc); }
+    stack.extend_from_iter(members.iter().enumerate().filter(|(_, member)| member.name.as_str() == BSTD_PACKAGE).map(|(at, _)| at), alloc);
     // Bounded: a member is pushed only when it is marked, and marked once.
     while let Some(at) = stack.pop() {
         let member = members.get(at).ok_or_else(|| CliError::Text { what: "invalid member index below bstd" })?;
         for (to, _) in member_deps(member) {
             if let Some(slot) = below.get_mut(to).filter(|slot| !**slot) {
                 *slot = true;
-                { stack.push(to, alloc); }
+                stack.push(to, alloc);
             }
         }
     }

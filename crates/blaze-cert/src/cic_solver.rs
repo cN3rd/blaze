@@ -335,9 +335,7 @@ pub fn prove_refinement<'a>(
                 };
             }
         };
-        {
-            req_props.push(req_p, alloc);
-        }
+        req_props.push(req_p, alloc);
     }
     // Compare interned propositions in the same environment and parameter
     // context. Local expression IDs from separate functions are unrelated.

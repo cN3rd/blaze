@@ -717,7 +717,7 @@ impl<'r> ProcMacros<'r> {
         let keyed = |finding: Finding| (finding.to_string(), finding);
         self.findings.drain_into(|finding| { findings.push(keyed(finding), alloc) });
         for finding in self.runtime.take_findings() {
-            { findings.push(keyed(Finding::Compiled(finding)), alloc); }
+            findings.push(keyed(Finding::Compiled(finding)), alloc);
         }
         // Consumers report the first finding per kind. Worker completion order
         // must not decide which diagnostic is shown.

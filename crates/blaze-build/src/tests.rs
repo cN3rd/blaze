@@ -1202,7 +1202,7 @@ fn conditional_drop_case() -> (TestWorld, BodyBuf, ExprId) {
     world.func(MAIN.0, "main", &[PNode::Bool], UNIT);
     let mut body = BodyBuf::new();
     let cond = body.bind("cond");
-    { body.params.0.push(cond, alloc); }
+    body.params.0.push(cond, alloc);
     let local = body.bind("g");
     let ty = fixture_ok(body.types.intern(g), "fixture type");
     let lhs = body.local(local);
@@ -1267,7 +1267,7 @@ fn lossless_integer_widening_at_let_return_and_call() -> Result<(), BuildError> 
         let mut body = BodyBuf::new();
         body.blaze_edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
         let x = body.bind("x");
-        { body.params.0.push(x, alloc); }
+        body.params.0.push(x, alloc);
         let y = body.bind("y");
         let input = body.local(x);
         let half = fixture_ok(body.types.intern(PNode::Uint(UintTy::U16)), "u16");
@@ -1317,7 +1317,7 @@ fn let_else_widens_before_testing_integer_pattern() -> Result<(), String> {
         let mut body = BodyBuf::new();
         body.blaze_edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
         let x = body.bind("x");
-        { body.params.0.push(x, alloc); }
+        body.params.0.push(x, alloc);
         let input = body.local(x);
         let pat = body.pat_int(literal);
         let half = fixture_ok(body.types.intern(PNode::Uint(UintTy::U16)), "u16");
@@ -1348,7 +1348,7 @@ fn refined_integer_widens_at_return_and_call() -> Result<(), String> {
     let mut body = BodyBuf::new();
     body.blaze_edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
     let (x, y) = (body.bind("x"), body.bind("y"));
-    { body.params.0.extend_from_slice(&[x, y], alloc); }
+    body.params.0.extend_from_slice(&[x, y], alloc);
     let value = body.local(y);
     let built = build(&world, &body, value)?;
     assert_eq!(one(&built, &[Val::Int(0), Val::Int(7)]), 7);
@@ -1373,10 +1373,8 @@ fn recursive_call_widens_without_fn_call_sig() -> Result<(), String> {
     let mut body = BodyBuf::new();
     body.blaze_edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
     let (x, y) = (body.bind("x"), body.bind("y"));
-    {
-        body.params.0.push(x, alloc);
-        body.params.0.push(y, alloc);
-    }
+    body.params.0.push(x, alloc);
+    body.params.0.push(y, alloc);
     let (first, second) = (body.local(y), body.local(y));
     let call = body.call("main", &[first, second]);
     assert!(test_adts(&world, &body).fn_call_sig(MAIN).is_none());
@@ -1396,7 +1394,7 @@ fn closure_argument_widens_after_the_implicit_receiver() -> Result<(), BuildErro
     let mut body = BodyBuf::new();
     body.blaze_edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
     let a = body.bind("a");
-    { body.params.0.push(a, alloc); }
+    body.params.0.push(a, alloc);
     let x = body.bind("x");
     let params = body.pats_list(&[x]);
     let result = body.local(x);
@@ -1514,7 +1512,7 @@ fn union_case(reversed_source: bool) -> (TestWorld, BodyBuf, ExprId) {
 
     let mut body = BodyBuf::new();
     let cond_pat = body.bind("cond");
-    { body.params.0.push(cond_pat, alloc); }
+    body.params.0.push(cond_pat, alloc);
     let b_u32 = fixture_ok(body.types.intern(PNode::Uint(UintTy::U32)), "b u32");
     let b_u8 = fixture_ok(body.types.intern(PNode::Uint(UintTy::U8)), "b u8");
     let src_members = if reversed_source { [b_u8, b_u32] } else { [b_u32, b_u8] };

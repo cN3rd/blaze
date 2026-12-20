@@ -326,11 +326,9 @@ pub fn cfg_predicate_at_with_version<E>(
     alloc: Alloc<'_>,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
 ) -> Result<bool, CfgPredicateError<E>> {
-    {
-        predicate_in::<bool, E>(tokens, range, TrailingComma::Allow, cfg_version,
-            &mut |name, _, value| atom(name, value), &mut || {},
-            alloc)
-    }
+    predicate_in::<bool, E>(tokens, range, TrailingComma::Allow, cfg_version,
+        &mut |name, _, value| atom(name, value), &mut || {},
+        alloc)
 }
 
 /// Only an argument list owns an optional comma after the complete predicate.
@@ -350,9 +348,7 @@ pub(crate) fn cfg_predicate_with_version_hook<E>(
     atom: &mut dyn FnMut(&str, Raw, Option<&str>) -> Result<bool, E>,
     on_cfg_version: &mut dyn FnMut(),
 ) -> Result<bool, CfgPredicateError<E>> {
-    {
-        predicate_in::<bool, E>(tokens, range, trailing, cfg_version, atom, on_cfg_version, alloc)
-    }
+    predicate_in::<bool, E>(tokens, range, trailing, cfg_version, atom, on_cfg_version, alloc)
 }
 
 /// [`cfg_predicate_at`] in Kleene's three values: `atom` answers [`Tri::Unknown`] for an atom not
@@ -365,11 +361,9 @@ pub fn cfg_predicate_tri(
     alloc: Alloc<'_>,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Tri,
 ) -> Result<Tri, CfgPredicateError<core::convert::Infallible>> {
-    {
-        predicate_in::<Tri, core::convert::Infallible>(tokens, range, TrailingComma::Allow, false,
-            &mut |name, _, value| Ok(atom(name, value)), &mut || {},
-            alloc)
-    }
+    predicate_in::<Tri, core::convert::Infallible>(tokens, range, TrailingComma::Allow, false,
+        &mut |name, _, value| Ok(atom(name, value)), &mut || {},
+        alloc)
 }
 
 /// THE ONE READING of a cfg predicate (the module doc), folded in `V`.
@@ -561,9 +555,7 @@ pub fn cfg_attr_metas_with_version<'a, E>(
     alloc: Alloc<'a>,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
 ) -> Result<GuardedVec<'a, Range<u32>>, CfgAttrError<E>> {
-    {
-        cfg_attr_ranges(attr, cfg_version, atom, alloc).map(GuardedVec::new)
-    }
+    cfg_attr_ranges(attr, cfg_version, atom, alloc).map(GuardedVec::new)
 }
 
 fn cfg_attr_metas_in<E>(

@@ -1140,7 +1140,7 @@ pub(crate) mod tests {
             seed[0..8].copy_from_slice(&crate::wide(i).to_le_bytes());
             seed[8..10].copy_from_slice(&tag.0.to_le_bytes());
             let key = ContentId::of("wire segment test key", &seed);
-            { refs.push((RecordRef { key, tag }, payload), alloc); }
+            refs.push((RecordRef { key, tag }, payload), alloc);
         }
         let mut raw = std::vec::Vec::new_in(alloc);
         seal_segment(Namespace::PUBLIC, refs.as_slice(), &mut raw).expect("seal segment");

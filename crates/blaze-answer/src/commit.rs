@@ -593,10 +593,8 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
         }
         let refs = &mut effects.buffers.segments;
         let replaced = refs.iter().filter(|one| one.kind.is_whole()).fold(0u16, |mask, one| mask | (1 << one.kind.as_u8()));
-        {
-            refs.reserve(self.last.segments().len().min(MAX_SEGMENTS), alloc);
-            refs.extend_from_iter(self.last.segments().iter().filter(|one| replaced & (1 << one.kind.as_u8()) == 0).copied(), alloc);
-        }
+        refs.reserve(self.last.segments().len().min(MAX_SEGMENTS), alloc);
+        refs.extend_from_iter(self.last.segments().iter().filter(|one| replaced & (1 << one.kind.as_u8()) == 0).copied(), alloc);
         let runs = refs.iter().filter(|one| one.kind.is_run()).count();
         if runs > MAX_RUNS {
             return Err(AnswerError::CompactionOwed { what: "runs", count: runs, cap: MAX_RUNS });

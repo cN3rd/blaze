@@ -2897,11 +2897,9 @@ impl<'a> VerifiedLowering<'a> {
         let mut guard = blaze_own::LinearGuard::new(PortableTys::new(), |tys: PortableTys| {
             tys.drop_with(scratch);
         });
-        {
-            guard.nodes.extend_from_slice(self.0.tys.nodes, scratch);
-            guard.lists.extend_from_slice(self.0.tys.lists, scratch);
-            guard.const_bits.extend_from_slice(self.0.tys.const_bits, scratch);
-        }
+        guard.nodes.extend_from_slice(self.0.tys.nodes, scratch);
+        guard.lists.extend_from_slice(self.0.tys.lists, scratch);
+        guard.const_bits.extend_from_slice(self.0.tys.const_bits, scratch);
         f(&guard)
     }
 }
@@ -4211,45 +4209,43 @@ mod tests {
     #[test]
     fn check_rejects_invalid_reference_kinds_and_tls_addresses() {
         let alloc = heap().alloc();
-        {
-            for (kind, flags, tls, expected) in [
-                (ref_kind::STATIC, ref_flags::IS_THREAD_LOCAL, true, Ok(())),
-                (ref_kind::STATIC, 0, false, Ok(())),
-                (u16::MAX, 0, false, Err(bad_row(BodyColumn::Refs, 0))),
-                (ref_kind::FN, ref_flags::IS_THREAD_LOCAL, true, Err(bad_row(BodyColumn::Refs, 0))),
-                (ref_kind::FN, 0, false, Err(bad_row(BodyColumn::Constants, 0))),
-                (ref_kind::STATIC, 0, true, Err(bad_row(BodyColumn::Statements, 0))),
-            ] {
-                let mut types = PortableTys::new();
-                let unit = types.push(PortableTy::Unit, alloc);
-                let ptr = types.push(PortableTy::RawConst(unit), alloc);
-                let mut builder = AirBodyBuilder::new(types);
-                builder.refs.push(RefEntry::new(
-                    blaze_ids::Fingerprint(0), Range { start: 0, end: 0 }, 0, kind, flags,
-                ),
-                alloc);
-                builder.locals.push(LocalDecl {
-                    ty: ptr, kind: LocalKind::Return, mutable: false, drop_context: None,
-                    region_alloc: false,
-                },
-                alloc);
-                builder.places.push(Place { local: Local(0), parent: None, projection: None, ty: ptr }, alloc);
-                builder.consts.push(ConstDecl { ty: ptr, kind: ConstKind::StaticAddr(ItemId(0)) }, alloc);
-                let value = if tls {
-                    Value::ThreadLocalAddr(ConstId(0))
-                } else {
-                    Value::Use(Operand::Const(ConstId(0)))
-                };
-                let span = Span { lo: 0, hi: 0 };
-                builder.statements.push(Statement {
-                    kind: StmtKind::Assign { dest: PlaceId(0), value }, span,
-                },
-                alloc);
-                builder.statements.push(Statement { kind: StmtKind::Return, span }, alloc);
-                builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 2 }, kind: BlockKind::Normal }, alloc);
-                let mut body = LinearGuard::new(builder.finish(), |body: AirBody| body.drop_with(alloc));
-                assert_eq!(body.check(), expected);
-            }
+        for (kind, flags, tls, expected) in [
+            (ref_kind::STATIC, ref_flags::IS_THREAD_LOCAL, true, Ok(())),
+            (ref_kind::STATIC, 0, false, Ok(())),
+            (u16::MAX, 0, false, Err(bad_row(BodyColumn::Refs, 0))),
+            (ref_kind::FN, ref_flags::IS_THREAD_LOCAL, true, Err(bad_row(BodyColumn::Refs, 0))),
+            (ref_kind::FN, 0, false, Err(bad_row(BodyColumn::Constants, 0))),
+            (ref_kind::STATIC, 0, true, Err(bad_row(BodyColumn::Statements, 0))),
+        ] {
+            let mut types = PortableTys::new();
+            let unit = types.push(PortableTy::Unit, alloc);
+            let ptr = types.push(PortableTy::RawConst(unit), alloc);
+            let mut builder = AirBodyBuilder::new(types);
+            builder.refs.push(RefEntry::new(
+                blaze_ids::Fingerprint(0), Range { start: 0, end: 0 }, 0, kind, flags,
+            ),
+            alloc);
+            builder.locals.push(LocalDecl {
+                ty: ptr, kind: LocalKind::Return, mutable: false, drop_context: None,
+                region_alloc: false,
+            },
+            alloc);
+            builder.places.push(Place { local: Local(0), parent: None, projection: None, ty: ptr }, alloc);
+            builder.consts.push(ConstDecl { ty: ptr, kind: ConstKind::StaticAddr(ItemId(0)) }, alloc);
+            let value = if tls {
+                Value::ThreadLocalAddr(ConstId(0))
+            } else {
+                Value::Use(Operand::Const(ConstId(0)))
+            };
+            let span = Span { lo: 0, hi: 0 };
+            builder.statements.push(Statement {
+                kind: StmtKind::Assign { dest: PlaceId(0), value }, span,
+            },
+            alloc);
+            builder.statements.push(Statement { kind: StmtKind::Return, span }, alloc);
+            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 2 }, kind: BlockKind::Normal }, alloc);
+            let mut body = LinearGuard::new(builder.finish(), |body: AirBody| body.drop_with(alloc));
+            assert_eq!(body.check(), expected);
         }
     }
 

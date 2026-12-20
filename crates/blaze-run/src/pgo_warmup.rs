@@ -75,7 +75,7 @@ pub fn plan_pgo_warmup_planted<'a>(
     alloc: Alloc<'a>,
     plant: WarmupPlant,
 ) -> GuardedVec<'a, WarmupCandidate> {
-    { plan_pgo_warmup_impl(weights, already_placed, budget, plant, alloc) }
+    plan_pgo_warmup_impl(weights, already_placed, budget, plant, alloc)
 }
 
 fn plan_pgo_warmup_impl<'a>(

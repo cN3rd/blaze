@@ -669,7 +669,7 @@ mod tests {
         let symbols = 256;
         let mut source = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         for _ in 0..symbols {
-            { source.push(iblt.next_symbol().unwrap(), alloc) };
+            source.push(iblt.next_symbol().unwrap(), alloc);
         }
         let mut batch = Vec::new_in(alloc);
         encode_batch(&source, &mut batch).unwrap();

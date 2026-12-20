@@ -93,9 +93,7 @@ pub fn args_equal(
                     return false;
                 }
                 for (&x, &y) in xs.iter().zip(ys.iter()) {
-                    {
-                        st.push((x, y), alloc);
-                    }
+                    st.push((x, y), alloc);
                 }
                 true
             };
@@ -298,13 +296,11 @@ pub fn copy_ty_into(
                 usize::try_from(c.0).ok().and_then(|at| mp.get(at).copied().flatten())
             };
             let mut l = |list: List, mp: &[Option<PTy>], out: &mut PortableTys<'static>| -> Option<List> {
-                {
-                    kids.clear();
-                    for &c in from.list(list).ok()? {
-                        kids.push(m(c, mp)?, alloc);
-                    }
-                    out.intern_list(&kids).ok()
+                kids.clear();
+                for &c in from.list(list).ok()? {
+                    kids.push(m(c, mp)?, alloc);
                 }
+                out.intern_list(&kids).ok()
             };
             if let PNode::Param(pi) | PNode::ConstParam(pi) = node {
                 if let Some(sub) = subst {
@@ -847,47 +843,45 @@ fn head_spelling<'n, S: NamesSource<'n>>(
         Covariant::new(Map::new(), alloc)
     });
     let alloc = by_head.get().1;
-    {
-        match by_head.entry(item, alloc) {
-            blaze_hash::cap::Entry::Occupied(entry) => {
-                // Replay the crate-wide reads made by signature lowering for this body.
-                if let Some(krate) = r.names.crate_of(lib) {
-                    let _ = r.names.cfg_atoms(krate);
-                    let _ = r.names.has_feature(krate, "cfg_version");
-                    let _ = r.names.edition_of(krate);
-                    let _ = r.names.blaze_extensions(krate);
-                }
-                #[cfg(test)]
-                tests::count(tests::Work::HeadHit);
-                Ok(entry.get().clone())
+    match by_head.entry(item, alloc) {
+        blaze_hash::cap::Entry::Occupied(entry) => {
+            // Replay the crate-wide reads made by signature lowering for this body.
+            if let Some(krate) = r.names.crate_of(lib) {
+                let _ = r.names.cfg_atoms(krate);
+                let _ = r.names.has_feature(krate, "cfg_version");
+                let _ = r.names.edition_of(krate);
+                let _ = r.names.blaze_extensions(krate);
             }
-            blaze_hash::cap::Entry::Vacant(entry) => {
-                #[cfg(test)]
-                tests::count(tests::Work::Head);
-                let spelling = super::heads::with_lowered(r.names, lib, text, |view| -> Result<SharedSpelling, HeadError> {
-                    let spell = Spelling::of_in_typed(view, r.store.work_alloc(), lib)
-                        .map_err(|why| HeadError::item(lib, why))?;
-                    let mut names = Covariant::new(Map::with_capacity(view.names.len(), alloc), alloc);
-                    for &hash in view.names.iter() {
-                        let name = tc::Name(hash);
-                        if let Ok(text) = spell.get(name) {
-                            names.insert(name, Covariant::new(String::from_str(text, alloc), alloc), alloc);
-                        }
+            #[cfg(test)]
+            tests::count(tests::Work::HeadHit);
+            Ok(entry.get().clone())
+        }
+        blaze_hash::cap::Entry::Vacant(entry) => {
+            #[cfg(test)]
+            tests::count(tests::Work::Head);
+            let spelling = super::heads::with_lowered(r.names, lib, text, |view| -> Result<SharedSpelling, HeadError> {
+                let spell = Spelling::of_in_typed(view, r.store.work_alloc(), lib)
+                    .map_err(|why| HeadError::item(lib, why))?;
+                let mut names = Covariant::new(Map::with_capacity(view.names.len(), alloc), alloc);
+                for &hash in view.names.iter() {
+                    let name = tc::Name(hash);
+                    if let Ok(text) = spell.get(name) {
+                        names.insert(name, Covariant::new(String::from_str(text, alloc), alloc), alloc);
                     }
-                    let mut tags = Covariant::new(Vec::new(), alloc);
-                    if is_enum {
-                        for &v_node in view.rows(view.list(blaze_zir::body::head::FIELDS)).unwrap_or(&[]) {
-                            let mut tag = None;
-                            if let Ok(variant) = blaze_zir::body::Variant::decode(v_node) {
-                                if let Ok(attrs) = view.rows(variant.attrs) {
-                                    for &attr_node in attrs {
-                                        if let Ok(attr) = view.attr(attr_node) {
-                                            if let Ok(path) = view.text_at(attr.path) {
-                                                if matches!(path.trim(), "blaze::tag" | "::blaze::tag") {
-                                                    if let Ok(args) = view.text_at(attr.args) {
-                                                        if let Some(parsed) = parse_tag_attr_str(args, alloc) {
-                                                            tag = Some(parsed);
-                                                        }
+                }
+                let mut tags = Covariant::new(Vec::new(), alloc);
+                if is_enum {
+                    for &v_node in view.rows(view.list(blaze_zir::body::head::FIELDS)).unwrap_or(&[]) {
+                        let mut tag = None;
+                        if let Ok(variant) = blaze_zir::body::Variant::decode(v_node) {
+                            if let Ok(attrs) = view.rows(variant.attrs) {
+                                for &attr_node in attrs {
+                                    if let Ok(attr) = view.attr(attr_node) {
+                                        if let Ok(path) = view.text_at(attr.path) {
+                                            if matches!(path.trim(), "blaze::tag" | "::blaze::tag") {
+                                                if let Ok(args) = view.text_at(attr.args) {
+                                                    if let Some(parsed) = parse_tag_attr_str(args, alloc) {
+                                                        tag = Some(parsed);
                                                     }
                                                 }
                                             }
@@ -895,14 +889,14 @@ fn head_spelling<'n, S: NamesSource<'n>>(
                                     }
                                 }
                             }
-                            tags.push(tag, alloc);
                         }
+                        tags.push(tag, alloc);
                     }
-                    Ok(Rc::new_in(AdtSpelling { names, tags }, alloc))
-                })??;
-                entry.insert(spelling.clone());
-                Ok(spelling)
-            }
+                }
+                Ok(Rc::new_in(AdtSpelling { names, tags }, alloc))
+            })??;
+            entry.insert(spelling.clone());
+            Ok(spelling)
         }
     }
 }
@@ -4531,9 +4525,7 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
                             .tys
                             .subst(item_ty, concrete_args)
                             .map_err(|error| CheckFail::Check { owner: orig_key, error })?;
-                        {
-                            out_tr.push(s, alloc);
-                        }
+                        out_tr.push(s, alloc);
                     }
                     let interned = r
                         .store
@@ -4971,15 +4963,13 @@ mod tests {
     }
 
     fn make_field<'a>(name: &str, alloc: Alloc<'a>) -> FieldSpec<'a> {
-        {
-            FieldSpec {
-                name: Covariant::new(String::from_str(name, alloc), alloc),
-                access: Covariant::new(String::from_str(name, alloc), alloc),
-                ty_name: Covariant::new(String::from_str("u32", alloc), alloc),
-                size: 4,
-                align: 4,
-                type_tag: "u32",
-            }
+        FieldSpec {
+            name: Covariant::new(String::from_str(name, alloc), alloc),
+            access: Covariant::new(String::from_str(name, alloc), alloc),
+            ty_name: Covariant::new(String::from_str("u32", alloc), alloc),
+            size: 4,
+            align: 4,
+            type_tag: "u32",
         }
     }
 

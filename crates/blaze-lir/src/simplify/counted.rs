@@ -76,7 +76,7 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
         let mut unique = true;
         for &pred in self.graph.preds(header) {
             if self.dominates(header, pred) {
-                { latches.push(pred, alloc) };
+                latches.push(pred, alloc);
             } else {
                 unique = outside.is_none();
                 outside = Some(pred);
@@ -95,11 +95,11 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
         let mut inside = super::scratch_filled(self.graph.blocks, false, alloc);
         let mut members = super::scratch_vec(0, alloc);
         set_at(&mut inside, to_idx(header), true);
-        { members.push(header) };
+        members.push(header);
         for &latch in latches {
             if !at(&inside, to_idx(latch)) {
                 set_at(&mut inside, to_idx(latch), true);
-                { members.push(latch) };
+                members.push(latch);
             }
         }
         for i in 1..self.graph.blocks {
@@ -112,7 +112,7 @@ impl<'a, A: Allocator + Copy> CfgInfo<'a, A> {
                 }
                 if !at(&inside, to_idx(pred)) {
                     set_at(&mut inside, to_idx(pred), true);
-                    { members.push(pred) };
+                    members.push(pred);
                 }
             }
         }

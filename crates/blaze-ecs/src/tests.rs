@@ -1613,20 +1613,16 @@ fn typed_queries_chunks_3_and_4_components_filters_and_aliasing_rejection() -> R
 }
 
 fn sys_typed_move<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), EcsError> {
-    {
-        world.each::<(&mut Pos, &Vel)>(|(p, v)| {
-            p.x += v.dx;
-            p.y += v.dy;
-        })
-    }
+    world.each::<(&mut Pos, &Vel)>(|(p, v)| {
+        p.x += v.dx;
+        p.y += v.dy;
+    })
 }
 
 fn sys_typed_heal<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), EcsError> {
-    {
-        world.each::<&mut Health>(|hp| {
-            hp.0 += 5;
-        })
-    }
+    world.each::<&mut Health>(|hp| {
+        hp.0 += 5;
+    })
 }
 
 fn sys_typed_audit<'w>(world: &mut World<'w>, alloc: Alloc<'w>) -> Result<(), EcsError> {

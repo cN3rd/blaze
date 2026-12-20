@@ -105,9 +105,7 @@ fn with_programs(files: &[SourceFile<'_>], compare: impl for<'n> FnOnce(&'n Name
 
 fn walk_equal(new: &mut Side<'_>, old: &mut Side<'_>, entry: ItemKey, limit: usize, alloc: Alloc<'static>) -> HashSet<(ItemKey, Vec<u8>)> {
     let mut main_name = EntryBuffer::new(blaze_own::cap::Vec::new(), alloc);
-    {
-        must_ok(encode_instance_into(entry, List::EMPTY, PTys::EMPTY, &mut main_name, alloc), "encode entry");
-    }
+    must_ok(encode_instance_into(entry, List::EMPTY, PTys::EMPTY, &mut main_name, alloc), "encode entry");
     let mut todo = vec![(entry, main_name.to_vec())];
     let mut seen = HashSet::new();
     while let Some((item, name)) = todo.pop() {

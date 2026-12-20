@@ -493,7 +493,7 @@ impl Tape {
         let elements = if order == ALL_ONE { Elements::AllLikeFirst } else { Elements::Free };
         let mut list = LinearGuard::new(CapVec::<T>::new(), move |v| v.drop_with(alloc));
         let result = try_shaped(self, sizes, label, element, elements, Repetition::On, |item| {
-            { list.push(item); }
+            list.push(item);
             Ok::<(), core::convert::Infallible>(())
         });
         match result {

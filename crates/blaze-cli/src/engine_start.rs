@@ -988,7 +988,7 @@ pub(crate) fn workspace_anchor_id(list: &blaze_world::crate_list::CrateList<'_>,
     let mut members = { crate::guarded::Scratch::new(alloc) };
     for at in 0..list.len() {
         if list.member(at) {
-            { members.push((list.name(at), list.root(at)), alloc); }
+            members.push((list.name(at), list.root(at)), alloc);
         }
     }
     if members.is_empty() {
@@ -1159,12 +1159,12 @@ impl PageReuseOracle<'_> {
         let mut diff = { crate::guarded::Scratch::new(alloc) };
         for (&file, place) in curr.places.iter() {
             if skipped(Some(place)) != skipped(prev.places.get(&file)) {
-                { diff.push(file, alloc); }
+                diff.push(file, alloc);
             }
         }
         for (&file, place) in prev.places.iter() {
             if skipped(Some(place)) && !curr.places.contains_key(&file) {
-                { diff.push(file, alloc); }
+                diff.push(file, alloc);
             }
         }
         diff.sort_unstable();
@@ -3597,7 +3597,7 @@ pub(crate) fn run_tests_status(
         let bin_panic = blaze_ladder::panic_strategy::of_profile(profile);
         let mut bin_digests = { crate::guarded::Scratch::new(alloc) };
         if let Some(ctx) = digest_ctx.as_ref().filter(|_| expose_bins) {
-            { bin_digests.reserve(inventory.bins.len(), alloc); }
+            bin_digests.reserve(inventory.bins.len(), alloc);
             for (_, bin_unit) in inventory.bins.iter() {
                 let bin_builder = crate::run_parent::builder_for(bin_unit.edition.name(), overflow, bin_panic, producer, isa).map_err(parent)?;
                 let bin_digest = crate::test_cache::compute_unit_closure_digest(
@@ -3612,7 +3612,7 @@ pub(crate) fn run_tests_status(
                     ctx,
                     alloc,
                 );
-                { bin_digests.push((bin_unit.bin_name, bin_digest.suite_cert), alloc); }
+                bin_digests.push((bin_unit.bin_name, bin_digest.suite_cert), alloc);
             }
         }
         drop(digest_ctx);
@@ -3637,7 +3637,7 @@ pub(crate) fn run_tests_status(
                 continue;
             }
             let changed = suite_item_delta(cx, &mut standing, &ids, ids_snap.as_deref(), ContentId(prior), ids_bump)?;
-            { suite_changes.0.insert(prior, changed, alloc); }
+            suite_changes.0.insert(prior, changed, alloc);
         }
         let changed_items = |prior| {
             suite_changes.0.get(&prior).and_then(|items| items.as_ref().map(|v| v.as_slice()))
@@ -3953,7 +3953,7 @@ mod tests {
         }
 
         let mut skipped = { crate::guarded::Scratch::new(alloc) };
-        { skipped.push(skipped_file, alloc); }
+        skipped.push(skipped_file, alloc);
         let oracle = super::PageReuseOracle::from_flat_pages(bits, &prev, &curr, skipped, alloc);
         assert!(oracle.is_some(), "oracle must construct when UnitGraph page is unchanged");
         if let Some(oracle) = oracle {

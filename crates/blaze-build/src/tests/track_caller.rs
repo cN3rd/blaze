@@ -305,9 +305,7 @@ fn a_reify_shim_passes_its_fns_own_definition_site() {
     let Ok(data_count) = u32::try_from(view.datas.len()) else { panic!("fixture index") };
     for d in (0..data_count).map(blaze_lir::func::DataId) {
         if !view.data_positions_of(d).is_empty() {
-            {
-                rows.0.push(d, alloc);
-            }
+            rows.0.push(d, alloc);
         }
     }
     assert_eq!(rows.0.len(), 1, "one `Location` row: {text}");
@@ -489,9 +487,7 @@ fn drop_glue_passes_def_site_to_tracked_drop_impl() {
     let Ok(data_count) = u32::try_from(view.datas.len()) else { panic!("fixture index") };
     for d in (0..data_count).map(blaze_lir::func::DataId) {
         if !view.data_positions_of(d).is_empty() {
-            {
-                rows.0.push(d, alloc);
-            }
+            rows.0.push(d, alloc);
         }
     }
     assert_eq!(rows.0.len(), 1, "one `Location` row: {text}");

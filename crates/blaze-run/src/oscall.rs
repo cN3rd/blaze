@@ -200,10 +200,8 @@ pub fn resolve_path<'a>(
                     out.clear();
                 }
             } else {
-                {
-                    out.push('/', alloc);
-                    out.push_str(seg, alloc);
-                }
+                out.push('/', alloc);
+                out.push_str(seg, alloc);
             }
         }
     };

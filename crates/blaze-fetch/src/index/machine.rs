@@ -406,10 +406,8 @@ impl<'a> Index<'a> {
             rebuilt: 0,
             alloc,
         };
-        {
-            index.asks.try_reserve_exact(asks.len(), alloc).map_err(Refused::Alloc)?;
-            index.ask_files.try_reserve_exact(asks.len(), alloc).map_err(Refused::Alloc)?;
-        }
+        index.asks.try_reserve_exact(asks.len(), alloc).map_err(Refused::Alloc)?;
+        index.ask_files.try_reserve_exact(asks.len(), alloc).map_err(Refused::Alloc)?;
         // The lower-case spelling is the final path component and determines the prefix.
         let mut by_spelling: BTreeMap<String<Alloc<'a>>, u32, Alloc<'a>> = BTreeMap::new_in(alloc);
         let mut spelling = String::new_in(alloc);

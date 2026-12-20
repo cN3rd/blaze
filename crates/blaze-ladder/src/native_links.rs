@@ -65,9 +65,7 @@ where
         Ok(links) => { write_table(&links, &mut out, alloc) }?,
         Err(refused) => {
             let mut words = guard(String::new(), alloc);
-            {
-                write_words(&mut words.0, refused, alloc).map_err(|_| TableError::Alloc)?;
-            }
+            write_words(&mut words.0, refused, alloc).map_err(|_| TableError::Alloc)?;
             let mut append = |bytes: &[u8]| { push_all(&mut out, bytes, alloc) };
             head(&mut append, 1)?;
             put_str(&mut append, words.0.as_str())?;
@@ -261,11 +259,9 @@ pub fn program_layout<'a>(
 
 fn as_natives<'a>(crates: &'a [ProgramCrate<'a>], alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<CrateNative<'a>>>, NativeError<'a>> {
     let mut natives = Covariant::new(Vec::new(), alloc);
-    {
-        natives.try_reserve_exact(crates.len(), alloc).map_err(|_| NativeError::Alloc)?;
-        for c in crates.iter() {
-            natives.try_push(CrateNative { package: c.package, outputs: c.outputs, links: c.links }, alloc).map_err(|_| NativeError::Alloc)?;
-        }
+    natives.try_reserve_exact(crates.len(), alloc).map_err(|_| NativeError::Alloc)?;
+    for c in crates.iter() {
+        natives.try_push(CrateNative { package: c.package, outputs: c.outputs, links: c.links }, alloc).map_err(|_| NativeError::Alloc)?;
     }
     Ok(natives)
 }

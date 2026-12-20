@@ -627,32 +627,30 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             in_flight: 0,
             in_flight_peak: 0,
         };
-        {
-            machine.buffers.states.reserve(initial, alloc);
-            machine.buffers.outcomes.reserve(initial, alloc);
-            machine.buffers.crate_origins.reserve(initial, alloc);
-            machine.buffers.unauthorized.reserve(initial, alloc);
-            machine.buffers.tried.reserve(initial, alloc);
-            machine.buffers.wan_deferred.reserve(initial, alloc);
-            for _ in units {
-                machine.buffers.states.push(State {
-                    phase: Phase::Idle,
-                    seq: 0,
-                    down: 0,
-                    most: 0,
-                    held: 0,
-                    adopted: false,
-                    pending_peer: None,
-                    token_sent: false,
-                    peer: None,
-                },
-                alloc);
-                machine.buffers.outcomes.push(Outcome::Pending, alloc);
-                machine.buffers.crate_origins.push(None, alloc);
-                machine.buffers.unauthorized.push(None, alloc);
-                machine.buffers.tried.push(None, alloc);
-                machine.buffers.wan_deferred.push(None, alloc);
-            }
+        machine.buffers.states.reserve(initial, alloc);
+        machine.buffers.outcomes.reserve(initial, alloc);
+        machine.buffers.crate_origins.reserve(initial, alloc);
+        machine.buffers.unauthorized.reserve(initial, alloc);
+        machine.buffers.tried.reserve(initial, alloc);
+        machine.buffers.wan_deferred.reserve(initial, alloc);
+        for _ in units {
+            machine.buffers.states.push(State {
+                phase: Phase::Idle,
+                seq: 0,
+                down: 0,
+                most: 0,
+                held: 0,
+                adopted: false,
+                pending_peer: None,
+                token_sent: false,
+                peer: None,
+            },
+            alloc);
+            machine.buffers.outcomes.push(Outcome::Pending, alloc);
+            machine.buffers.crate_origins.push(None, alloc);
+            machine.buffers.unauthorized.push(None, alloc);
+            machine.buffers.tried.push(None, alloc);
+            machine.buffers.wan_deferred.push(None, alloc);
         }
         machine
     }

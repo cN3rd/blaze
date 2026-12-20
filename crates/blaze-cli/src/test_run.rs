@@ -650,9 +650,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
             self.begin_suite(suite)?;
         }
         if let Phase::Cannot(why) = self.phase {
-            {
-                self.owed.push((test, why), alloc);
-            }
+            self.owed.push((test, why), alloc);
             return Ok(());
         }
         if self.closed {
@@ -668,16 +666,12 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
             // held out so the death, decided at the channel's end ([`Runner::take`]) or past
             // [`CHANNEL_GRACE`] ([`Runner::watch`]), counts it as not answered.
             let asked = self.zygotes.now();
-            {
-                self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false }, alloc);
-            }
+            self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false }, alloc);
             return Ok(());
         }
         self.zygotes.ask(row, test, self.budget)?;
         let asked = self.zygotes.now();
-        {
-            self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false }, alloc);
-        }
+        self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false }, alloc);
         Ok(())
     }
 
@@ -842,14 +836,12 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
                     }
                     flight.expired = true;
                     let alloc = self.alloc;
-                    {
-                        self.timeouts.push(Timeout {
-                            row: end.row, test: end.test, deadline: flight.deadline, after, keep: end.keep,
-                            micros: end.micros, digest: end.output.digest, total: end.output.total,
-                            tail: guard(CapVec::from_slice(end.output.tail, alloc), alloc),
-                        },
-                        alloc);
-                    }
+                    self.timeouts.push(Timeout {
+                        row: end.row, test: end.test, deadline: flight.deadline, after, keep: end.keep,
+                        micros: end.micros, digest: end.output.digest, total: end.output.total,
+                        tail: guard(CapVec::from_slice(end.output.tail, alloc), alloc),
+                    },
+                    alloc);
                 }
                 Heard::Ended(end) => {
                     ended(&end, &mut self.flights, &mut self.asks, &mut self.digests, suite, machine, answers, out, now, self.alloc)?;
@@ -1037,10 +1029,8 @@ fn ended<'a, 'r>(
     asks.clear();
     digests.clear();
     if !killed && matches!(end.how, How::Reported(_)) {
-        {
-            asks.extend_from_iter(end.entered.iter().copied().map(Ask::Fn), alloc);
-            asks.extend_from_iter(end.reads.iter().copied().map(Ask::Read), alloc);
-        }
+        asks.extend_from_iter(end.entered.iter().copied().map(Ask::Fn), alloc);
+        asks.extend_from_iter(end.reads.iter().copied().map(Ask::Read), alloc);
         let (address, held) = {
             answers.answer(suite, end.test, end.entered, end.reads, digests, alloc)?
         };

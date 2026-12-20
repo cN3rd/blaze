@@ -739,7 +739,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     .filter(|path| !path.is_empty()).ok_or(Refused::Unknown(NoMacro::NotAPath))?;
                 let (path_start, path_end) = (path.start, path.end);
                 let mut child_path = string(alloc);
-                { push_path_text(&current.input, path_start, path_end, &mut child_path, alloc) };
+                push_path_text(&current.input, path_start, path_end, &mut child_path, alloc);
                 let inner = token_range(&current.input, crate::wide(n.args.start), crate::wide(n.args.end), true)
                     .ok_or(Refused::Failed(Failure::NoDelimiters))?;
                 let mut args = current
@@ -763,10 +763,8 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     &scope,
                     current.written,
                 )?;
-                {
-                    parents.reserve(1, alloc);
-                    parents.push(current, alloc);
-                }
+                parents.reserve(1, alloc);
+                parents.push(current, alloc);
                 current = child;
                 continue;
             }
@@ -778,10 +776,8 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     Resolved::Failed { error, .. } => return Err(Refused::Failed(Failure::Expand(*error))),
                 };
                 let mut refs = vector::<&TokenStream<'a>>(alloc);
-                {
-                    for answer in current.answers.iter() {
-                        refs.push(answer, alloc);
-                    }
+                for answer in current.answers.iter() {
+                    refs.push(answer, alloc);
                 }
                 let call = Call {
                     kind: blaze_expand::CallKind::FnLike { args: &current.input },
@@ -826,7 +822,7 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                                 return Err(Refused::Failed(Failure::EagerAgain { depth: current.depth }));
                             }
                             let mut next_path = string(alloc);
-                            { push_path_text(&tokens, next_call.path.0, next_call.path.1, &mut next_path, alloc) };
+                            push_path_text(&tokens, next_call.path.0, next_call.path.1, &mut next_path, alloc);
                             let mut next_args = tokens
                                 .copy_in(next_call.open + 1..next_call.close, self.alloc)
                                 .map_err(|e| Refused::Failed(Failure::Stream(e)))?;
@@ -850,10 +846,8 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                             continue;
                         }
                         if let Some(mut parent) = parents.pop() {
-                            {
-                                parent.answers.reserve(1, alloc);
-                                parent.answers.push(tokens, alloc);
-                            }
+                            parent.answers.reserve(1, alloc);
+                            parent.answers.push(tokens, alloc);
                             current = parent;
                         }
                     } else {

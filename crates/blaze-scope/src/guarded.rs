@@ -407,9 +407,7 @@ mod tests {
         let drops = Cell::new(0);
         let alloc = Alloc::global();
         let mut original = guard(Vec::new(), alloc);
-        {
-            original.0.push(Counted(0, &drops), alloc);
-        }
+        original.0.push(Counted(0, &drops), alloc);
         let values = GuardedVec::from_guard(original);
         assert_eq!(drops.get(), 0);
         assert_eq!(values.first().map(|item| item.0), Some(0));
@@ -417,9 +415,7 @@ mod tests {
         assert_eq!(drops.get(), 1);
 
         let mut direct = guard(Vec::new(), alloc);
-        {
-            direct.0.push(Counted(1, &drops), alloc);
-        }
+        direct.0.push(Counted(1, &drops), alloc);
         drop(direct);
         assert_eq!(drops.get(), 2);
     }

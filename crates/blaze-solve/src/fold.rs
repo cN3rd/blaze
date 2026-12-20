@@ -1126,7 +1126,7 @@ fn visit_charges_pending_siblings_and_preserves_occurrences() -> Result<(), Solv
     let root = tys.mk(TyKind::Tuple(roots))?;
     let alloc = blaze_own::testing::heap().alloc();
     let mut work = guard(cap::Vec::new(), alloc);
-    { work.0.push((leaf, 17), alloc); }
+    work.0.push((leaf, 17), alloc);
     let mut visits = 0;
     let failed = {
         visit_with_fuel(&tys, &mut work.0, root, &mut WalkFuel(4), |_, _, _| {
@@ -1139,13 +1139,11 @@ fn visit_charges_pending_siblings_and_preserves_occurrences() -> Result<(), Solv
     assert_eq!(visits, 2);
     assert_eq!(work.0.as_slice(), &[(leaf, 17)]);
     let mut order = guard(cap::Vec::new(), alloc);
-    {
-        visit_with_fuel(&tys, &mut work.0, root, &mut WalkFuel(5), |t, _, _| {
-            order.0.push(t, alloc);
-            Ok(true)
-        },
-        alloc)?;
-    }
+    visit_with_fuel(&tys, &mut work.0, root, &mut WalkFuel(5), |t, _, _| {
+        order.0.push(t, alloc);
+        Ok(true)
+    },
+    alloc)?;
     assert_eq!(order.0.as_slice(), &[root, child, leaf, leaf, leaf]);
     assert_eq!(work.0.as_slice(), &[(leaf, 17)]);
     let mut dag = VisitDag::new_in(blaze_own::testing::heap().alloc());

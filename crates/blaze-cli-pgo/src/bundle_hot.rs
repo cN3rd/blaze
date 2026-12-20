@@ -313,7 +313,7 @@ pub(crate) fn plan_hot_closure<'a>(
     for &root in root_indices {
         if root < nodes.len() && !visited[root] {
             visited[root] = true;
-            { queue.push((root, 0u32), alloc); }
+            queue.push((root, 0u32), alloc);
         }
     }
 
@@ -359,7 +359,7 @@ pub(crate) fn plan_hot_closure<'a>(
         for &callee in node.callees {
             if callee < nodes.len() && !visited[callee] {
                 visited[callee] = true;
-                { queue.push((callee, depth.saturating_add(1)), alloc); }
+                queue.push((callee, depth.saturating_add(1)), alloc);
             }
         }
     }

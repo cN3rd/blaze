@@ -188,7 +188,7 @@ fn crate_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize, alloc: A
     let mut containers = Covariant::new(CapVec::new(), alloc);
     let listed = catalog.catalog_each_item_kind(krate, &mut |lib, kind, ctor| {
         if matches!(kind, ItemKind::Trait | ItemKind::Impl) || (kind == ItemKind::Struct && ctor) {
-            { containers.push((lib, kind), alloc) }
+            containers.push((lib, kind), alloc)
         }
     });
     listed.then_some(containers)
@@ -646,7 +646,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                         return;
                     }
                     if let Some(name) = m.name {
-                        { matching_names.push((m.kind, name), alloc); }
+                        matching_names.push((m.kind, name), alloc);
                     }
                 },
             );
@@ -664,7 +664,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                     if let (Some(mkind @ (MemberKind::Fn | MemberKind::Const)), Some(name)) = (member_kind(m.kind), m.name) {
                         let mk = member_key_of(checker_of(container), mkind, name);
                         names.read_member_body(m.key, m.written_by);
-                        { tops.push(Searched { lib: m.key, member: Some((container, mk, mkind)), text: m.text, name }, alloc); }
+                        tops.push(Searched { lib: m.key, member: Some((container, mk, mkind)), text: m.text, name }, alloc);
                     }
                 },
             );

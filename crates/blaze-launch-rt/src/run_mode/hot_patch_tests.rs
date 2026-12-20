@@ -54,10 +54,8 @@ const CHECKPOINT_NAME: &str = "blaze_test_hot_checkpoint";
 
 fn encode_const_fn(val: u16, alloc: Alloc<'static>) -> (RecordId, Guarded<'static, cap::Vec<u8>>) {
     let mut r = Emitted::new_in(alloc);
-    {
-        for inst in [movz_w0(val), RET] {
-            r.code.extend_from_slice(&inst.to_le_bytes());
-        }
+    for inst in [movz_w0(val), RET] {
+        r.code.extend_from_slice(&inst.to_le_bytes());
     }
     let sealed = seal(r).expect("seal const fn");
     let bytes = { encoded_record(&sealed, alloc) };
@@ -213,7 +211,7 @@ fn recv_one_frame<'a>(fd: i32, inbox: &mut Guarded<'a, cap::Vec<u8>>) -> Guarded
         assert!(ready > 0, "timed out waiting for child wire frame");
         let n = blaze_sys::posix::io::read(f, &mut tmp).expect("read parent");
         assert!(n > 0, "child closed socket unexpectedly");
-        { inbox.get_mut().0.extend_from_slice(&tmp[..n]); }
+        inbox.get_mut().0.extend_from_slice(&tmp[..n]);
     }
 }
 

@@ -423,7 +423,7 @@ mod tests {
                 range.start,
                 range.end
             );
-            { chunk_outlines.push((range.start, part_outline), alloc); }
+            chunk_outlines.push((range.start, part_outline), alloc);
         }
 
         let merged = {

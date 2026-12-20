@@ -183,10 +183,8 @@ fn checked_synthesized_struct_and_enum_reach_verified_lir() {
     let n = body.bind("n");
     let present = variant_pat(&mut body, "Present", &[n]);
     let result = body.local(n);
-    {
-        body.arms.0.push(Arm { pat: empty, guard: None, body: zero }, alloc);
-        body.arms.0.push(Arm { pat: present, guard: None, body: result }, alloc);
-    }
+    body.arms.0.push(Arm { pat: empty, guard: None, body: zero }, alloc);
+    body.arms.0.push(Arm { pat: present, guard: None, body: result }, alloc);
     let read = body.e(Expr::Match { scrutinee, arms: List { start: 0, len: 2 } });
     let root = body.block(&[Stmt::Let { pat: p, ty: None, init: Some(init), else_: None }], Some(read));
     let view = body.view(MAIN, root);

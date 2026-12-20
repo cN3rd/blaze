@@ -7526,35 +7526,33 @@ impl<A: Allocator + Clone> Plain<A> {
             let mut matching_other_roots = CapVec::<usize>::new();
             let mut unfiltered_other_roots = CapVec::<usize>::new();
             round_keys.clear();
-            {
-                for &idx in other_roots.iter() {
-                    self.count_reach_work();
-                    let Some(root) = self.manifest.roots.get(idx) else { continue };
-                    let sidecar_id = self.sidecar.root_digest(&root.key);
-                    match self.sidecar.may_contain_any_digest(
-                        &sidecar_id,
-                        still_pending.iter().chain(self.replaced_index_hints.iter().map(|hint| &hint.0.0)),
-                        trust_corrupt,
-                    ) {
-                        Some(false) => continue,
-                        Some(true) => {
-                            if matching_other_roots.len() < Self::MAX_MATCHING_OTHER_ROOTS {
-                                matching_other_roots.push(idx, alloc);
-                                if self.find_in(&[Namespace::LOCAL], &Key(root.key)).is_none() {
-                                    round_keys.push((Namespace::LOCAL, root.key.0), alloc);
-                                }
+            for &idx in other_roots.iter() {
+                self.count_reach_work();
+                let Some(root) = self.manifest.roots.get(idx) else { continue };
+                let sidecar_id = self.sidecar.root_digest(&root.key);
+                match self.sidecar.may_contain_any_digest(
+                    &sidecar_id,
+                    still_pending.iter().chain(self.replaced_index_hints.iter().map(|hint| &hint.0.0)),
+                    trust_corrupt,
+                ) {
+                    Some(false) => continue,
+                    Some(true) => {
+                        if matching_other_roots.len() < Self::MAX_MATCHING_OTHER_ROOTS {
+                            matching_other_roots.push(idx, alloc);
+                            if self.find_in(&[Namespace::LOCAL], &Key(root.key)).is_none() {
+                                round_keys.push((Namespace::LOCAL, root.key.0), alloc);
                             }
                         }
-                        None => unfiltered_other_roots.push(idx, alloc),
                     }
+                    None => unfiltered_other_roots.push(idx, alloc),
                 }
-                if unfiltered_other_roots.len() <= Self::MAX_UNFILTERED_OTHER_ROOTS {
-                    for &idx in unfiltered_other_roots.iter() {
-                        self.count_reach_work();
-                        let Some(root) = self.manifest.roots.get(idx) else { continue };
-                        if self.find_in(&[Namespace::LOCAL], &Key(root.key)).is_none() {
-                            round_keys.push((Namespace::LOCAL, root.key.0), alloc);
-                        }
+            }
+            if unfiltered_other_roots.len() <= Self::MAX_UNFILTERED_OTHER_ROOTS {
+                for &idx in unfiltered_other_roots.iter() {
+                    self.count_reach_work();
+                    let Some(root) = self.manifest.roots.get(idx) else { continue };
+                    if self.find_in(&[Namespace::LOCAL], &Key(root.key)).is_none() {
+                        round_keys.push((Namespace::LOCAL, root.key.0), alloc);
                     }
                 }
             }
@@ -8296,26 +8294,20 @@ impl<A: Allocator + Clone> Plain<A> {
                     let payloads = (0..entries.len()).map(payload_at).map(|(bytes, pad)| (bytes, usize::from(pad)));
                     let plan = self.plan_whole(namespace, temperature, index_at, entries.as_slice(), payloads, par)?;
                     validate()?;
-                    {
-                        out.push(plan, alloc);
-                    }
+                    out.push(plan, alloc);
                     return Ok(());
                 }
                 if let LayoutSink::Owned = sink {
                     let plan = self.plan_owned(namespace, temperature, index_at, entries.as_slice(), payload_at, par)?;
                     validate()?;
-                    {
-                        out.push(plan, alloc);
-                    }
+                    out.push(plan, alloc);
                     return Ok(());
                 }
                 let sealed = format::seal_entries_par(namespace, temperature, entries.as_slice(), index_at, payload_at, par, &self.alloc);
                 validate()?;
                 let sidecar = Self::entry_sidecar(entries.as_slice(), &sealed.described.digest, par)?;
                 let payload = PlannedPayload::Stream(rows);
-                {
-                    out.push(NextCommit::Planned(PlannedSegment { sealed, sidecar, payload }), alloc);
-                }
+                out.push(NextCommit::Planned(PlannedSegment { sealed, sidecar, payload }), alloc);
                 Ok(())
             };
             let mut payload_bytes: u64 = 0;

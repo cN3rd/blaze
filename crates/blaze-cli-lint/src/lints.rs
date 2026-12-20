@@ -1267,9 +1267,7 @@ fn prepare_units<'a>(
                 let mut tok_buf = { Scratch::new(alloc) };
                 lone.iter().any(|&(_, one)| {
                     let unit_holes = blaze_lint::holes_in(one.plan, holes.as_slice());
-                    {
-                        may_have_variant_count_site(text, one.plan, unit_holes, &mut tok_buf, alloc)
-                    }
+                    may_have_variant_count_site(text, one.plan, unit_holes, &mut tok_buf, alloc)
                 })
             } else {
                 true
@@ -1319,7 +1317,7 @@ fn prepare_units<'a>(
                 import_bytes.extend_from_slice(msg.as_bytes(), alloc);
                 let middle = import_bytes.len();
                 let range = encode_finding(&found, finding, Span::new(base, end), |chunk| {
-                    { import_bytes.extend_from_slice(chunk, alloc); }
+                    import_bytes.extend_from_slice(chunk, alloc);
                 }).map_err(SparseLintError::Payload)?;
                 imports.push(ImportRow { range, words: start..middle, fixes: middle..import_bytes.len() }, alloc);
             }
@@ -1555,10 +1553,8 @@ pub fn lint_units_sparse<S: Split, A: Allocator + Copy + Send + Sync>(
         }
     }
     counts.units_linted += u64::try_from(linted).unwrap_or(u64::MAX);
-    {
-        for answer in answers.iter_mut() {
-            did.push(answer.take().ok_or(Why::Refused { what: "a `Lint` part whose file holds no unit of its name at its place", rule: "blaze-cli lints.rs, lint_units_sparse" }), alloc);
-        }
+    for answer in answers.iter_mut() {
+        did.push(answer.take().ok_or(Why::Refused { what: "a `Lint` part whose file holds no unit of its name at its place", rule: "blaze-cli lints.rs, lint_units_sparse" }), alloc);
     }
     Ok(())
 }
@@ -1608,7 +1604,7 @@ fn lint_batch_sparse<A: Allocator + Copy>(
         }
         fix_tmp.clear();
         payload(&findings, list, imports, |bytes| {
-            { fix_tmp.extend_from_slice(bytes, alloc); }
+            fix_tmp.extend_from_slice(bytes, alloc);
         }).map_err(SparseLintError::Payload)?;
         let mut fixes = Vec::with_capacity_in(fix_tmp.len(), out_alloc);
         fixes.extend_from_slice(&fix_tmp);

@@ -707,11 +707,9 @@ struct Places<'a> {
 
 impl Drop for Places<'_> {
     fn drop(&mut self) {
-        {
-            self.addresses.clear_and_free(self.alloc);
-            self.classes.clear_and_free(self.alloc);
-            self.bounds.clear_and_free(self.alloc);
-        }
+        self.addresses.clear_and_free(self.alloc);
+        self.classes.clear_and_free(self.alloc);
+        self.bounds.clear_and_free(self.alloc);
     }
 }
 
@@ -830,10 +828,8 @@ impl<'c> Layer<'_, '_, 'c> {
                     (Bound::At(at), Class::Outside(outside))
                 }
             };
-            {
-                tables.bounds.push(bound, self.alloc);
-                tables.classes.push(class, self.alloc);
-            }
+            tables.bounds.push(bound, self.alloc);
+            tables.classes.push(class, self.alloc);
         }
         self.data_of(record, &mut tables)?;
         Ok(tables)
@@ -872,14 +868,12 @@ impl<'c> Layer<'_, '_, 'c> {
     /// Place any missing data and record every datum's address.
     fn data_of<'r>(&mut self, record: &Record<'r>, tables: &mut Places<'_>) -> Result<(), ImageError<'r>> {
         let Places { bounds, classes, addresses, .. } = tables;
-        {
-            if addresses.try_reserve_exact(record.data.len(), self.alloc).is_err() {
-                return Err(ImageError::Count { what: "data", count: wide(record.data.len()) });
-            }
+        if addresses.try_reserve_exact(record.data.len(), self.alloc).is_err() {
+            return Err(ImageError::Count { what: "data", count: wide(record.data.len()) });
         }
         for datum in record.data.iter() {
             if let Some((_, at)) = self.image.datums.iter().find(|it| it.0 == datum.id) {
-                { addresses.push(self.bases.data + at, self.alloc); }
+                addresses.push(self.bases.data + at, self.alloc);
                 continue;
             }
             let at = self.reserve(wide(datum.bytes.len()), u64::from(datum.align), record.name)?;
@@ -888,7 +882,7 @@ impl<'c> Layer<'_, '_, 'c> {
             write_at(&mut self.image.data, at, self.scratch, record.name)?;
             self.absolute(datum.fixups.iter(), at, classes, record.name)?;
             self.image.datums.push((datum.id, at));
-            { addresses.push(self.bases.data + at, self.alloc); }
+            addresses.push(self.bases.data + at, self.alloc);
         }
         Ok(())
     }
@@ -948,7 +942,7 @@ impl<'c> Layer<'_, '_, 'c> {
             };
             let slot = self.image.statics.get_mut(number).ok_or(ImageError::StaticNoPlace { number: def.number })?;
             *slot = Some(location);
-            { statics.push(record, self.alloc); }
+            statics.push(record, self.alloc);
         }
         // Place precisely the records whose lengths were reserved above.
         for (def, record) in defs.iter().zip(statics.iter().copied()) {

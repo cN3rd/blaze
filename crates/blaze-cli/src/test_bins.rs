@@ -258,7 +258,7 @@ impl fmt::Display for BinServeError {
 }
 
 fn owned_text(s: &str, alloc: Alloc<'static>) -> Covariant<'static, String> {
-    { Covariant::new(String::from_str(s, alloc), alloc) }
+    Covariant::new(String::from_str(s, alloc), alloc)
 }
 
 fn owned_boot_err(why: crate::boot_image::BootImageError, alloc: Alloc<'static>) -> Covariant<'static, String> {
@@ -435,9 +435,7 @@ impl<'a> SharedStubsPool<'a> {
     fn new(bin_count: usize, alloc: Alloc<'a>) -> Self {
         let mut stubs = { Scratch::with_capacity(bin_count, alloc) };
         for _ in 0..bin_count {
-            {
-                stubs.push(None, alloc);
-            }
+            stubs.push(None, alloc);
         }
         Self {
             dir_guard: None,
@@ -1594,9 +1592,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             if let Some(send) = bin.native.filter(|send| {
                 !natives.iter().any(|existing: &crate::engine_native::NativeSend<'_>| existing.hex == send.hex)
             }) {
-                {
-                    natives.push(send);
-                }
+                natives.push(send);
             }
 
             let env_name = format_covariant(alloc, format_args!("CARGO_BIN_EXE_{}", bin.bin_name));
@@ -1605,28 +1601,26 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 format_args!("{}{}/{}", blaze_scope::crate_env::BIN_EXE_ROOT, bin.package, bin.bin_name),
             );
             let entry_line = format_covariant(alloc, format_args!("{}", head.line));
-            {
-                runtimes.push(BinRuntime {
-                    package: bin.package,
-                    bin_name: bin.bin_name,
-                    cache_id,
-                    env_name,
-                    guest_path,
-                    entry_line,
-                    roots,
-                    entry_sym,
-                    native: bin.native,
-                    suite_cache: RefCell::new(sc),
-                    codes: RefCell::new(HomeCodeStore::new(lent)),
-                    boot_key,
-                    boot_geom,
-                    boot_images: RefCell::new(boot_images),
-                    boot_root: RefCell::new(boot_root),
-                    boot_from_cas,
-                    boot_rebuilds: Cell::new(0),
-                },
-                alloc);
-            }
+            runtimes.push(BinRuntime {
+                package: bin.package,
+                bin_name: bin.bin_name,
+                cache_id,
+                env_name,
+                guest_path,
+                entry_line,
+                roots,
+                entry_sym,
+                native: bin.native,
+                suite_cache: RefCell::new(sc),
+                codes: RefCell::new(HomeCodeStore::new(lent)),
+                boot_key,
+                boot_geom,
+                boot_images: RefCell::new(boot_images),
+                boot_root: RefCell::new(boot_root),
+                boot_from_cas,
+                boot_rebuilds: Cell::new(0),
+            },
+            alloc);
         }
 
         let bin_count = runtimes.len();
@@ -2988,10 +2982,8 @@ mod dst_tests {
             let mut verified = { Scratch::with_capacity(bin_count, alloc) };
             let mut warm_counts = { Scratch::with_capacity(bin_count, alloc) };
             for _ in 0..bin_count {
-                {
-                    verified.push(Set::new(SetOpts { hasher: FixedState::default(), alloc: tables, capacity: None }), alloc);
-                    warm_counts.push(0, alloc);
-                }
+                verified.push(Set::new(SetOpts { hasher: FixedState::default(), alloc: tables, capacity: None }), alloc);
+                warm_counts.push(0, alloc);
             }
             Self {
                 bin_count,
@@ -3194,9 +3186,7 @@ mod dst_tests {
         let mut oracle_bztv: Scratch<'static, Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>>> =
             { Scratch::with_capacity(BIN_COUNT, alloc) };
         for _ in 0..BIN_COUNT {
-            {
-                oracle_bztv.push(Set::new(SetOpts { hasher: FixedState::default(), alloc, capacity: None }), alloc);
-            }
+            oracle_bztv.push(Set::new(SetOpts { hasher: FixedState::default(), alloc, capacity: None }), alloc);
         }
         let cert_today = Certificate::for_tests([0x42; 32]);
         let cert_stale = Certificate::for_tests([0x99; 32]);
@@ -3231,9 +3221,7 @@ mod dst_tests {
                 // Client calls `connect()`: enters the simulated kernel listener accept queue.
                 if listen_queue.len() < 4 {
                     let same_uid = rng.range(8) != 0;
-                    {
-                        listen_queue.push(same_uid, alloc);
-                    }
+                    listen_queue.push(same_uid, alloc);
                 }
             } else if op < 26 && !listen_queue.is_empty() {
                 // Server calls `accept()` on the next peer queued on the listening socket.
@@ -3256,9 +3244,7 @@ mod dst_tests {
                     Some((u32::try_from(rng.range(2)).unwrap_or(0), u32::try_from(rng.range(4)).unwrap_or(0)))
                 };
                 let mut to_send = { Scratch::new(alloc) };
-                {
-                    encode_handshake(u32::try_from(bin_id).unwrap_or(0), owner, &mut to_send, alloc);
-                }
+                encode_handshake(u32::try_from(bin_id).unwrap_or(0), owner, &mut to_send, alloc);
                 let mut frame_ends = { Scratch::new(alloc) };
                 let frames = 1 + rng.range(4);
                 for f in 0..frames {
@@ -3275,10 +3261,8 @@ mod dst_tests {
                     Up::Need { need: Needed::Symbol(Symbol(sym)), thread: blaze_launch::Thread(0) }
                         .encode(u64::try_from(f + 1).unwrap_or(1), &mut frame_buf)
                         .map_err(|_| "encode Up::Need failed")?;
-                    {
-                        to_send.extend_from_slice(frame_buf.as_slice(), alloc);
-                        frame_ends.push((to_send.len(), sym), alloc);
-                    }
+                    to_send.extend_from_slice(frame_buf.as_slice(), alloc);
+                    frame_ends.push((to_send.len(), sym), alloc);
                 }
                 {
                     peers.push(SimPeer {
@@ -3313,9 +3297,7 @@ mod dst_tests {
                 let want_inbox_over = !want_parent_err && !want_outbox_over && rng.range(50) == 0 && peer.handshake_sent && peer.bin_id < BIN_COUNT;
                 if want_inbox_over {
                     let mut junk = { Scratch::with_capacity(MAX_SIM_INBOX + 16, alloc) };
-                    {
-                        junk.resize(MAX_SIM_INBOX + 16, 0xFF, alloc);
-                    }
+                    junk.resize(MAX_SIM_INBOX + 16, 0xFF, alloc);
                     match proto.feed_bytes(idx, junk.as_slice(), &mut backend) {
                         Err(err) => {
                             if err.owner != peer.owner {
@@ -3373,9 +3355,7 @@ mod dst_tests {
                                         peer.oracle_keep = Err(NotKept::Foreign);
                                     }
                                 } else if peer.oracle_keep.is_ok() {
-                                    {
-                                        peer.oracle_entered.push(sym, alloc);
-                                    }
+                                    peer.oracle_entered.push(sym, alloc);
                                 }
                                 if let Some(oset) = oracle_bztv.get_mut(peer.bin_id) {
                                     let mut content = sym;
@@ -3399,9 +3379,7 @@ mod dst_tests {
                                         peer.oracle_keep = Err(NotKept::Foreign);
                                     }
                                 } else if peer.oracle_keep.is_ok() {
-                                    {
-                                        peer.oracle_entered.push(sym, alloc);
-                                    }
+                                    peer.oracle_entered.push(sym, alloc);
                                 }
                                 if let Some(oset) = oracle_bztv.get_mut(peer.bin_id) {
                                     let mut content = sym;
@@ -3428,9 +3406,7 @@ mod dst_tests {
                     if !pending.is_empty() {
                         let take = (1 + rng.range(32)).min(pending.len());
                         if let Some(slice) = pending.get(..take) {
-                            {
-                                peer.received.extend_from_slice(slice, alloc);
-                            }
+                            peer.received.extend_from_slice(slice, alloc);
                         }
                         proto.ack_out(idx, take);
                         if proto.conn(idx).is_some_and(|c| c.dead) {
@@ -3501,9 +3477,7 @@ mod dst_tests {
                                         drained_keep = Err(why);
                                     }
                                     while let Some(e) = conn.entered_fns.pop() {
-                                        {
-                                            drained_entered.push(e, alloc);
-                                        }
+                                        drained_entered.push(e, alloc);
                                     }
                                 }
                             }
@@ -3517,9 +3491,7 @@ mod dst_tests {
                                         drained_keep = Err(why);
                                     }
                                     while let Some(e) = ev.entered_fns.pop() {
-                                        {
-                                            drained_entered.push(e, alloc);
-                                        }
+                                        drained_entered.push(e, alloc);
                                     }
                                 } else {
                                     i += 1;
@@ -3550,9 +3522,7 @@ mod dst_tests {
                                         drained_keep = Err(why);
                                     }
                                     while let Some(e) = conn.entered_fns.pop() {
-                                        {
-                                            drained_entered.push(e, alloc);
-                                        }
+                                        drained_entered.push(e, alloc);
                                     }
                                 }
                             }
@@ -3566,9 +3536,7 @@ mod dst_tests {
                                         drained_keep = Err(why);
                                     }
                                     while let Some(e) = ev.entered_fns.pop() {
-                                        {
-                                            drained_entered.push(e, alloc);
-                                        }
+                                        drained_entered.push(e, alloc);
                                     }
                                 } else {
                                     i += 1;
@@ -3626,9 +3594,7 @@ mod dst_tests {
                                 expected_keep = Err(why);
                             }
                             for sym in p.oracle_entered.iter() {
-                                {
-                                    expected_entered.push(*sym, alloc);
-                                }
+                                expected_entered.push(*sym, alloc);
                             }
                             continue;
                         } else if let Some(p) = peers.get_mut(idx) {
@@ -3652,9 +3618,7 @@ mod dst_tests {
                     if drained_keep.is_ok() {
                         let mut got: Scratch<'static, [u8; 32]> = { Scratch::new(alloc) };
                         for e in drained_entered.iter() {
-                            {
-                                got.push(e.symbol.0, alloc);
-                            }
+                            got.push(e.symbol.0, alloc);
                         }
                         got.sort_unstable();
                         expected_entered.sort_unstable();
@@ -3671,18 +3635,14 @@ mod dst_tests {
                     let Some(oset) = oracle_bztv.get(bin_id) else { continue };
                     let mut pairs: Scratch<'static, ([u8; 32], [u8; 32])> = { Scratch::new(alloc) };
                     for &pair in vset.iter() {
-                        {
-                            pairs.push(pair, alloc);
-                        }
+                        pairs.push(pair, alloc);
                     }
                     pairs.sort_unstable();
                     dedup_sorted(&mut pairs);
                     let mut bytes: Scratch<'static, u8> = { Scratch::new(alloc) };
                     let today = *cert_today.bytes();
                     let stale = *cert_stale.bytes();
-                    {
-                        encode_verified(today, today, pairs.as_slice(), &[], &mut bytes, alloc);
-                    }
+                    encode_verified(today, today, pairs.as_slice(), &[], &mut bytes, alloc);
                     let mut reloaded_closed: Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>> =
                         Set::new(SetOpts { hasher: FixedState::default(), alloc, capacity: None });
                     let mut reloaded_ws: Set<([u8; 32], [u8; 32]), FixedState, Alloc<'static>> =
@@ -3879,15 +3839,11 @@ mod dst_tests {
             let idx = proto.conns().len();
             proto.accept(true, ()).expect("a slot");
             let mut hello = { Scratch::new(alloc) };
-            {
-                encode_handshake(0, Some((0, row)), &mut hello, alloc);
-            }
+            encode_handshake(0, Some((0, row)), &mut hello, alloc);
             let err = proto.feed_bytes(idx, hello.as_slice(), &mut backend).expect_err("the binary's code is refused");
             assert!(err.is_tests(), "row {row}: one test's failure, not the suite's: {err}");
             assert_eq!(err.owner, Some((0, row)), "row {row}: the failure names its own test");
-            {
-                causes.push(err.why, alloc);
-            }
+            causes.push(err.why, alloc);
         }
         assert_eq!(backend.made, 1, "the binary is made once, never again for a later test");
         assert!(matches!(causes[0], BinServeWhy::Parent(_)), "the first test carries the whole cause");
@@ -3898,9 +3854,7 @@ mod dst_tests {
     fn stub_slot_find_and_patch_roundtrips_and_rejects_duplicates() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut fake = { Scratch::new(alloc) };
-        {
-            fake.resize(STUB_SLOT_SIZE + 8192, 0u8, alloc);
-        }
+        fake.resize(STUB_SLOT_SIZE + 8192, 0u8, alloc);
         let off = 4096usize;
         fake[off..off + 16].copy_from_slice(STUB_SLOT_MAGIC);
         fake[off + 16..off + 32].copy_from_slice(STUB_SLOT_UNPATCHED);
@@ -3908,9 +3862,7 @@ mod dst_tests {
 
         // Duplicate marker must fail closed.
         let mut dup = { Scratch::new(alloc) };
-        {
-            dup.resize(STUB_SLOT_SIZE * 2 + 8192, 0u8, alloc);
-        }
+        dup.resize(STUB_SLOT_SIZE * 2 + 8192, 0u8, alloc);
         dup[off..off + 16].copy_from_slice(STUB_SLOT_MAGIC);
         dup[off + 16..off + 32].copy_from_slice(STUB_SLOT_UNPATCHED);
         let off2 = off + STUB_SLOT_SIZE;
@@ -3942,7 +3894,7 @@ mod dst_tests {
         let linkedit_off: usize = text_len;
         let sig_off: usize = linkedit_off;
         let mut macho = { Scratch::new(alloc) };
-        { macho.resize(sig_off, 0u8, alloc); }
+        macho.resize(sig_off, 0u8, alloc);
 
         // Mach-O 64-bit header: magic, ncmds = 3, sizeofcmds = 72 + 72 + 16 = 160.
         macho[0..4].copy_from_slice(&0xFEED_FACFu32.to_le_bytes());
@@ -3979,7 +3931,7 @@ mod dst_tests {
         macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&bstd::int::Cast::<usize, u64>::widen(init_sig_len).to_le_bytes());
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
             .copy_from_slice(&blaze_mem::align::align_up_u64(bstd::int::Cast::<usize, u64>::widen(init_sig_len), 16 * 1024).to_le_bytes());
-        { assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", bstd::int::Cast::<usize, u64>::widen(text_len), true, alloc)); }
+        assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", bstd::int::Cast::<usize, u64>::widen(text_len), true, alloc));
 
         let verify_all_pages = |buf: &[u8]| {
             let sig_sz = usize::try_from(read_le32(buf, sig_cmd + 12).expect("sig_sz")).expect("usize");
@@ -4008,7 +3960,7 @@ mod dst_tests {
         // LC_CODE_SIGNATURE.datasize and __LINKEDIT sizes must change BEFORE page 0 is hashed!),
         // patch again, and verify every page hash (including page 0) matches the final image.
         let cms_sig_len = init_sig_len + 256;
-        { macho.resize(sig_off + cms_sig_len, 0xCC, alloc); }
+        macho.resize(sig_off + cms_sig_len, 0xCC, alloc);
         macho[sig_off + 8..sig_off + 12].copy_from_slice(&2u32.to_be_bytes());
         macho[sig_cmd + 12..sig_cmd + 16].copy_from_slice(&u32::try_from(cms_sig_len).expect("fixture length").to_le_bytes());
         macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&bstd::int::Cast::<usize, u64>::widen(cms_sig_len).to_le_bytes());
@@ -4198,17 +4150,13 @@ mod dst_tests {
                 proto.on_eof(idx);
             } else {
                 let mut hs = { Scratch::new(alloc) };
-                {
-                    encode_handshake(0, Some((0, peer_num)), &mut hs, alloc);
-                    hs.push(peer_num.to_le_bytes()[0], alloc);
-                }
+                encode_handshake(0, Some((0, peer_num)), &mut hs, alloc);
+                hs.push(peer_num.to_le_bytes()[0], alloc);
                 proto
                     .feed_bytes(idx, hs.as_slice(), &mut backend)
                     .expect("handshake + ask must succeed across reused slots");
                 while let Some((worker, _, tag)) = backend.relay.job() {
-                    {
-                        inflight.push((worker, tag), alloc);
-                    }
+                    inflight.push((worker, tag), alloc);
                 }
                 // Half the peers disconnect BEFORE their in-flight make completes.
                 if peer_num % 2 == 0 {
@@ -4233,9 +4181,7 @@ mod dst_tests {
                 bytes.extend_from_slice(&[tag.to_le_bytes()[0]; 8]);
                 backend.relay.made(Time(backend.now), worker, bytes).expect("worker made");
                 while let Some((w, _, t)) = backend.relay.job() {
-                    {
-                        inflight.push((w, t), alloc);
-                    }
+                    inflight.push((w, t), alloc);
                 }
             }
 
@@ -4281,9 +4227,7 @@ mod dst_tests {
             bytes.extend_from_slice(&[tag.to_le_bytes()[0]; 8]);
             backend.relay.made(Time(backend.now), worker, bytes).expect("final drain made");
             while let Some((w, _, t)) = backend.relay.job() {
-                {
-                    inflight.push((w, t), alloc);
-                }
+                inflight.push((w, t), alloc);
             }
         }
         assert_eq!(backend.relay.next_wait(), None, "zero leaked child slots or waits");
@@ -4333,7 +4277,7 @@ mod dst_tests {
         let slot_off: usize = 8 * 1024;
         let sig_off: usize = text_len;
         let mut macho = { Scratch::new(alloc) };
-        { macho.resize(sig_off, 0u8, alloc); }
+        macho.resize(sig_off, 0u8, alloc);
         macho[0..4].copy_from_slice(&0xFEED_FACFu32.to_le_bytes());
         macho[16..20].copy_from_slice(&3u32.to_le_bytes());
         macho[20..24].copy_from_slice(&160u32.to_le_bytes());
@@ -4360,7 +4304,7 @@ mod dst_tests {
         macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&bstd::int::Cast::<usize, u64>::widen(init_sig_len).to_le_bytes());
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
             .copy_from_slice(&blaze_mem::align::align_up_u64(bstd::int::Cast::<usize, u64>::widen(init_sig_len), 16 * 1024).to_le_bytes());
-        { assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", bstd::int::Cast::<usize, u64>::widen(text_len), true, alloc)); }
+        assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", bstd::int::Cast::<usize, u64>::widen(text_len), true, alloc));
 
         let mut nonce_bytes = [0u8; 8];
         bstd::test::expect_ok(blaze_sys::posix::io::getentropy(&mut nonce_bytes));
@@ -4368,9 +4312,7 @@ mod dst_tests {
         let tpl_dir_name = blaze_own::text::format(&frame, core::format_args!("bzb-{nonce:016x}-tpl"));
         let mut tpl_guard = ok_stub(create_private_bins_dir(tpl_dir_name.as_str(), alloc), "tpl dir");
         let launcher_path = blaze_own::text::format(&frame, core::format_args!("{}/blaze-launcher", tpl_guard.dir.as_str()));
-        {
-            tpl_guard.files.push(owned_text(launcher_path.as_str(), alloc), alloc);
-        }
+        tpl_guard.files.push(owned_text(launcher_path.as_str(), alloc), alloc);
         ok_stub(write_small_file_posix(launcher_path.as_str(), macho.as_slice(), 0o755, alloc), "write fake launcher");
 
         let base_config = b"mode=run\nsocket=/tmp/bzb-test/s\nbin=0\nstore_hex=2f746d70\nentry=c-main:11\n";
@@ -4658,7 +4600,7 @@ mod dst_tests {
         let entry_bytes = make_test_bin_fn(alloc, warm_callee, Some(static_sym));
         let warm_bytes = make_test_bin_fn(alloc, cold_callee, None);
         let mut d = CodeDatum::new_in(DatumPlace::ReadOnly, 3, alloc);
-        { d.bytes.extend_from_slice(&99u64.to_le_bytes(), alloc); }
+        d.bytes.extend_from_slice(&99u64.to_le_bytes(), alloc);
         let mut datum_bytes = { Scratch::new(alloc) };
         bstd::test::expect_ok(d.seal()).encode(&mut (&mut *datum_bytes, alloc));
 
@@ -4734,9 +4676,7 @@ mod dst_tests {
 
         // 2. Verify 16-byte handshake layout (`[bin_id, suite, row, image_gen]`).
         let mut hs = { Scratch::new(alloc) };
-        {
-            encode_handshake_with_image(3, Some((7, 19)), 2, &mut hs, alloc);
-        }
+        encode_handshake_with_image(3, Some((7, 19)), 2, &mut hs, alloc);
         assert_eq!(hs.len(), HANDSHAKE_LEN);
         assert_eq!(u32::from_le_bytes([hs[0], hs[1], hs[2], hs[3]]), 3);
         assert_eq!(u32::from_le_bytes([hs[4], hs[5], hs[6], hs[7]]), 7);
@@ -4811,9 +4751,7 @@ mod dst_tests {
         // Cold peer (gen = 0): emits initial wire bytes and stays pure (`Ok(())`).
         proto.accept(true, ()).expect("accept cold");
         let mut hs0 = { Scratch::new(alloc) };
-        {
-            encode_handshake_with_image(0, Some((0, 0)), 0, &mut hs0, alloc);
-        }
+        encode_handshake_with_image(0, Some((0, 0)), 0, &mut hs0, alloc);
         proto.feed_bytes(0, hs0.as_slice(), &mut backend).expect("cold handshake");
         assert!(!proto.pending_out(0).is_empty(), "cold peer emits initial frames");
         assert!(proto.conn(0).expect("c0").keep.is_ok());
@@ -4822,9 +4760,7 @@ mod dst_tests {
         // settled in `Needs`, cold callee declared (not settled), and `keep` marked `Untraced`.
         proto.accept(true, ()).expect("accept warm");
         let mut hs1 = { Scratch::new(alloc) };
-        {
-            encode_handshake_with_image(0, Some((0, 1)), 1, &mut hs1, alloc);
-        }
+        encode_handshake_with_image(0, Some((0, 1)), 1, &mut hs1, alloc);
         proto.feed_bytes(1, hs1.as_slice(), &mut backend).expect("warm handshake");
         assert!(proto.pending_out(1).is_empty(), "BZEX01 warm-boot handshake must emit 0 wire bytes");
         let c1 = proto.conn(1).expect("c1");
@@ -4838,9 +4774,7 @@ mod dst_tests {
         // Invalid generation (gen = 99): refused loudly with typed `BinServeWhy::Protocol` (Rule 3).
         proto.accept(true, ()).expect("accept bad gen");
         let mut hs_bad = { Scratch::new(alloc) };
-        {
-            encode_handshake_with_image(0, Some((0, 2)), 99, &mut hs_bad, alloc);
-        }
+        encode_handshake_with_image(0, Some((0, 2)), 99, &mut hs_bad, alloc);
         let bad_err = proto.feed_bytes(2, hs_bad.as_slice(), &mut backend).expect_err("unknown gen must fail");
         assert!(matches!(bad_err.why, BinServeWhy::Protocol(_)), "unknown gen must fail with BinServeWhy::Protocol");
         assert_eq!(bad_err.owner, Some((0, 2)));

@@ -696,14 +696,14 @@ impl ScriptRuntime {
             } else {
                 v.as_str()
             };
-            { env_pairs.0.push((k.as_str(), mapped), alloc); }
+            env_pairs.0.push((k.as_str(), mapped), alloc);
         }
         if !saw_rustc {
             { env_pairs.0.push(("RUSTC", pinned_rustc_str.as_str()), alloc); }
         }
         for (name, value) in [("HOST", &script.host), ("TARGET", &script.target)] {
             if !script.env.iter().any(|(key, _)| key == name) {
-                { env_pairs.0.push((name, value.as_str()), alloc); }
+                env_pairs.0.push((name, value.as_str()), alloc);
             }
         }
 

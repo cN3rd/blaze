@@ -81,7 +81,7 @@ pub fn color_stack<'a>(
     let mut scratch = [Scopes::default(); MAX_WORDS];
     let state = scratch.get_mut(..words).ok_or_else(invalid)?;
     let mut work = guard_vec({ Vec::with_capacity(view.blocks(), alloc) }, alloc);
-    { work.push(0u32); }
+    work.push(0u32);
     while let Some(block) = work.pop() {
         let start = to_idx(block).checked_mul(words).ok_or_else(invalid)?;
         state.copy_from_slice(incoming.get(start..).and_then(|tail| tail.get(..words)).ok_or_else(invalid)?);
@@ -170,7 +170,7 @@ pub fn color_stack<'a>(
                 changed |= *dst != old;
             }
             if changed {
-                { work.push(succ); }
+                work.push(succ);
             }
         });
         if !complete { return Err(invalid()); }

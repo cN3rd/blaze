@@ -972,13 +972,11 @@ pub fn seal_segment<A: core::alloc::Allocator + Clone>(namespace: Namespace, rec
             out,
             |bytes| {
                 for &&(record, payload) in laid.iter() {
-                    {
-                        entries.push(Entry {
-                            key: record.key, tag: record.tag, at: bytes.len().widen_to::<u64>(),
-                            len: payload.len().narrow_or_stop::<u32>(), crc: record_crc(&record.key, record.tag, payload),
-                        },
-                        alloc);
-                    }
+                    entries.push(Entry {
+                        key: record.key, tag: record.tag, at: bytes.len().widen_to::<u64>(),
+                        len: payload.len().narrow_or_stop::<u32>(), crc: record_crc(&record.key, record.tag, payload),
+                    },
+                    alloc);
                     bytes.extend_from_slice(payload);
                     // fits: the aligned end lies within the reserved segment.
                     bytes.resize(aligned(bytes.len().widen_to::<u64>()).narrow_or_stop::<usize>(), 0);

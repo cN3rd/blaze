@@ -394,10 +394,8 @@ impl<'a> ReadLog<'a> {
             drop(buf);
             return self.stop(ReadsError::TooMany);
         };
-        {
-            buf.args.extend_from_slice(args, self.alloc);
-            buf.asked.push(Asked { kind, item, extra, args_start, args_len, answer }, self.alloc);
-        }
+        buf.args.extend_from_slice(args, self.alloc);
+        buf.asked.push(Asked { kind, item, extra, args_start, args_len, answer }, self.alloc);
     }
 
     /// The instance call `called` runs, as the front end's `resolve` answered it, its instance
@@ -528,9 +526,7 @@ impl<'a> ReadLog<'a> {
                 }
             } else {
                 previous = Some((q, answer));
-                {
-                    out.push((q_start, q_len, answer), scratch);
-                }
+                out.push((q_start, q_len, answer), scratch);
             }
         }
         Ok(ReadList { bytes, rows: out })
@@ -764,9 +760,7 @@ pub(crate) fn term(out: &mut impl TermOut, t: PTy, types: PTys<'_>, scratch: All
     if remaining == TERM_EDGES {
         term_head(out, root);
     } else {
-        {
-            term_nodes(out, t, types, children, remaining, scratch)?;
-        }
+        term_nodes(out, t, types, children, remaining, scratch)?;
     }
     out.node(TERM_END);
     Ok(())
@@ -1740,9 +1734,7 @@ pub fn verify_today<'r>(
         }
         let (item, list) = decode_instance(name, ground, scratch).map_err(|why| ReadsError::Symbol { kind, item: ItemKey(0), why })?;
         args.clear();
-        {
-            args.extend_from_slice(ground.view().list(list).map_err(|_| ReadsError::Malformed { kind, item })?, scratch);
-        }
+        args.extend_from_slice(ground.view().list(list).map_err(|_| ReadsError::Malformed { kind, item })?, scratch);
         log.clear();
         out.asked += 1;
         match kind {
@@ -1896,9 +1888,7 @@ pub fn verify_today<'r>(
             Err(e) => return Err(e),
         };
         if today == answer {
-            {
-                held.0.push((kind, question, today), scratch);
-            }
+            held.0.push((kind, question, today), scratch);
         } else {
             stale(item, &mut out);
             if !each {

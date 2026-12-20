@@ -885,11 +885,11 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             for (lib, _, place) in self.items(krate) {
                 let (_, outline) = self.outline_at(krate, place.at).ok_or(PositionGap::NoItem)?;
                 if holds(outline.item(place.item).detail) {
-                    { keys.push(lib, alloc) };
+                    keys.push(lib, alloc);
                 }
             }
             for members in c.tables.members.values() {
-                { keys.extend_from_iter(members.iter().filter(|m| holds(m.detail)).map(|m| m.key), alloc) };
+                keys.extend_from_iter(members.iter().filter(|m| holds(m.detail)).map(|m| m.key), alloc);
             }
             keys.sort_unstable();
             for &key in keys.iter() {
@@ -1076,7 +1076,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             let scratch = blaze_own::Erased::new(frame);
             let alloc = scratch.handle();
             let mut rows = Covariant::new(Vec::new(), alloc);
-            { rows.extend_from_iter(self.items(krate).map(|(key, module, _)| (key, module)), alloc) };
+            rows.extend_from_iter(self.items(krate).map(|(key, module, _)| (key, module)), alloc);
             rows.sort_unstable_by_key(|&(key, _)| key);
             for &(key, module) in rows.iter() {
                 each(key, module);
@@ -1107,7 +1107,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             let no_mangle = head.contains("no_mangle");
             let export_name = head.contains("export_name");
             if no_mangle || export_name {
-                { rows.push((key, self.name_of(key), no_mangle, export_name), alloc) };
+                rows.push((key, self.name_of(key), no_mangle, export_name), alloc);
             }
         }
         rows.sort_unstable_by_key(|&(key, ..)| key);
@@ -1517,7 +1517,7 @@ impl<'n> LoadItems<'n> for Loader<'n> {
         let read = self.load.expansion(krate, call)?;
         let mut origins = self.origins.borrow_mut();
         let alloc = origins.get().1;
-        { origins.insert((krate, call), read.origins, alloc) };
+        origins.insert((krate, call), read.origins, alloc);
         Some(read.text)
     }
 
@@ -2900,7 +2900,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
                 }
                 kept
             });
-            { self.local_starts.borrow_mut().insert(krate, built, alloc) };
+            self.local_starts.borrow_mut().insert(krate, built, alloc);
         }
         let guard = self.local_starts.borrow();
         let entry = guard.get().0.get(&krate)?;

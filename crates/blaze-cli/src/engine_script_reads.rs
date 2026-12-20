@@ -1177,7 +1177,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             }
             let work = script_sandbox::status_scope(&self.tree, folder, self.scratch);
             let key = self.status(work, untracked, all)?;
-            { asked.push(key, alloc); }
+            asked.push(key, alloc);
         }
         asked.sort_unstable();
         asked.dedup();
@@ -1190,7 +1190,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         for key in asked.iter() {
             if let Some((digest, StatusCell::Placed(answer))) = self.status.get(key) {
                 if answer.place == now {
-                    { placed.push((*key, *digest, answer), alloc); }
+                    placed.push((*key, *digest, answer), alloc);
                 }
             }
         }
@@ -1214,19 +1214,17 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
         let mut bytes = { let alloc = self.scratch; Scratch::new(alloc) };
         for (key, digest, answer) in placed.iter() {
             let flags = (if answer.untracked { UNTRACKED } else { 0 }) | (if answer.all { ALL } else { 0 }) | (if answer.text_auto { TEXT_AUTO } else { 0 });
-            {
-                coverage.extend_from_slice(&key.0, alloc);
-                coverage.extend_from_slice(&digest.0, alloc);
-                coverage.extend_from_slice(&answer.tree.0, alloc);
-                coverage.push(flags, alloc);
-            }
+            coverage.extend_from_slice(&key.0, alloc);
+            coverage.extend_from_slice(&digest.0, alloc);
+            coverage.extend_from_slice(&answer.tree.0, alloc);
+            coverage.push(flags, alloc);
             { let alloc = self.scratch;
                 bytes.clear();
                 status_answer(GuardedString::from_str(answer.text.as_str(), alloc)).digest_bytes(&mut bytes, alloc);
             }
             let record = status_answer_key(*digest);
             store.put(cx, record, &bytes)?;
-            { keys.push(record, alloc); }
+            keys.push(record, alloc);
         }
         let key = Key(ContentId::of(COVERAGE_DOMAIN, &coverage));
         store.put(cx, key, &coverage)?;
@@ -1254,9 +1252,7 @@ impl<'t, 'f> CheckoutSweep<'t, 'f> {
             Some(journal) => {
                 let mut paths = { crate::guarded::Scratch::new(alloc) };
                 let covered = journal.covered.as_ref().map(|(since, changed)| {
-                    {
-                        paths.extend_from_iter(changed.0.paths.iter().map(|path| path.as_str()), alloc);
-                    }
+                    paths.extend_from_iter(changed.0.paths.iter().map(|path| path.as_str()), alloc);
                     *since
                 });
                 let proof = covered.map(|since| {

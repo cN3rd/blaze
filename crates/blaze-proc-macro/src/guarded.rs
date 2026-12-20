@@ -143,9 +143,7 @@ pub(crate) fn format_scratch<'a>(
     args: fmt::Arguments<'_>,
 ) -> Guarded<'a, String> {
     let mut buffer = guard(String::new(), alloc);
-    {
-        format_into(&mut buffer.0, args, alloc);
-    }
+    format_into(&mut buffer.0, args, alloc);
     buffer
 }
 

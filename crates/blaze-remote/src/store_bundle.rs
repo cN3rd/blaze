@@ -1938,10 +1938,10 @@ mod tests {
                 body.extend_from_slice(b" { pub fn item() {} }\n");
             }
             let segment = make_segment(&[(SpanTable::TAG, spans.as_slice()), (Tag(3), body.as_slice())], alloc);
-            { segs.push(segment, alloc); }
+            segs.push(segment, alloc);
         }
         let mut refs = LinearGuard::new({ CapVec::with_capacity(count, alloc) }, |v| v.drop_with(alloc));
-        { refs.extend_from_iter(segs.iter().map(|s| s.as_slice()), alloc); }
+        refs.extend_from_iter(segs.iter().map(|s| s.as_slice()), alloc);
         let meta = StoreBundleMeta {
             namespace: Namespace::PUBLIC,
             toolchain: "nightly-2026-12-11",

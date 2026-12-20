@@ -442,7 +442,7 @@ fn drive<'a>(
                 stored
             } else {
                 let stored = read_capture(build_root, dir.as_str(), script_key, bump)?;
-                { captures.insert(locator, stored, alloc); }
+                captures.insert(locator, stored, alloc);
                 stored
             };
             *vars_slot = join_script(c, capture.output, capture.digest, native, bump)?;
@@ -497,7 +497,7 @@ fn drive<'a>(
                             alloc,
                         ))
                     })?;
-                    { loaded_packs.insert(krate, pv, alloc); }
+                    loaded_packs.insert(krate, pv, alloc);
                     pv
                 };
                 SourcePlace::Pack(pack_view, String::new())
@@ -708,11 +708,9 @@ fn capture_exclusion<'a>(
         }
         let mut rel = LinearGuard::new(cap::String::new(), |s| s.drop_in_bump());
         let alloc = bump.alloc();
-        {
-            for part in output.iter().skip(base.len()) {
-                if !rel.is_empty() { rel.push('/'); }
-                rel.push_str(part);
-            }
+        for part in output.iter().skip(base.len()) {
+            if !rel.is_empty() { rel.push('/'); }
+            rel.push_str(part);
         }
         Ok(Some(bump.alloc_str(rel.as_str())))
     }
@@ -764,13 +762,11 @@ fn capture_tree<'a>(
     let alloc = bump.alloc();
     let mut exclusions = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| v.drop_in_bump());
     if let Some(paths) = outputs {
-        {
-            exclusions.push(".git", alloc);
-            exclusions.push("target", alloc);
-        }
+        exclusions.push(".git", alloc);
+        exclusions.push("target", alloc);
         for output in paths.iter() {
             if let Some(relative) = capture_exclusion(tree.root, output, bump)? {
-                { exclusions.push(relative, alloc); }
+                exclusions.push(relative, alloc);
             }
         }
     }
@@ -1201,7 +1197,7 @@ impl<'a> WorkspaceFs<'a> for StageWorkspace<'_, 'a> {
             }
             #[cfg(not(mblaze))]
             let directory = kind.is_dir();
-            { rows.push((self.bump.alloc_str(name), directory), alloc); }
+            rows.push((self.bump.alloc_str(name), directory), alloc);
         }
         Ok(self.bump.alloc_slice_copy(rows.as_slice()))
     }
@@ -1768,10 +1764,8 @@ impl<'a> SourceTexts<'a> for OfflineTexts<'a> {
                     return Found::Unknown(self.unread(path, String::from("cannot allocate offline source path")));
                 };
                 let mut full = LinearGuard::new(storage, move |s| s.drop_with(alloc));
-                {
-                    full.push_str(dir.as_str(), alloc);
-                    full.push_str(rest, alloc);
-                }
+                full.push_str(dir.as_str(), alloc);
+                full.push_str(rest, alloc);
                 match view.read_bump(full.as_str(), self.bump) {
                     Ok(Some(bytes)) => Found::Known(bytes),
                     Ok(None) => Found::Absent,

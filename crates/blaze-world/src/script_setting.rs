@@ -202,10 +202,8 @@ pub(crate) fn scan_phases<'w, 'a>(
                 continue;
             }
             atoms.clear();
-            {
-                atoms.extend_from_slice(krate.input.cfg, alloc);
-                atoms.extend_from_iter(krate.input.features.iter().map(|feature| ("feature", Some(*feature))), alloc);
-            }
+            atoms.extend_from_slice(krate.input.cfg, alloc);
+            atoms.extend_from_iter(krate.input.features.iter().map(|feature| ("feature", Some(*feature))), alloc);
             let cfg = blaze_scope::task::Cfg::from_atoms(&atoms, alloc);
             let scan = features.scan(&texts, at, krate.input.root, &cfg);
             // An unreadable probe takes precedence over a derived Missing or even success.
@@ -220,7 +218,7 @@ pub(crate) fn scan_phases<'w, 'a>(
             declared: GuardedVec::from_slice_in(&listed.declared, alloc),
             mentioned: GuardedVec::from_slice_in(&listed.mentioned, alloc),
         };
-        { out.push(listing, alloc); }
+        out.push(listing, alloc);
     }
     Ok(out)
 }

@@ -301,7 +301,7 @@ fn list_owed_files<'n, 'a>(
                 ItemKind::Impl | ItemKind::Trait => {
                     let is_trait = id.kind == ItemKind::Trait;
                     NamesSource::each_member(records, key, &mut |m| {
-                        { members.push(m.key, alloc); }
+                        members.push(m.key, alloc);
                         if m.written_by.is_some() {
                             return;
                         }
@@ -317,14 +317,12 @@ fn list_owed_files<'n, 'a>(
                             return;
                         }
                         let Some(start) = start_in(file, m.text) else { return };
-                        {
-                            out.push(Listed {
-                                body: BodyRef::Member { container: key, is_trait, kind, name },
-                                at: Some(BodyAt { file, start }),
-                                entry: Some((file, m.item)),
-                            },
-                            alloc);
-                        }
+                        out.push(Listed {
+                            body: BodyRef::Member { container: key, is_trait, kind, name },
+                            at: Some(BodyAt { file, start }),
+                            entry: Some((file, m.item)),
+                        },
+                        alloc);
                     });
                 }
                 ItemKind::Struct | ItemKind::Enum | ItemKind::Union | ItemKind::TypeAlias
@@ -1965,7 +1963,7 @@ fn build_outlined_by_path<'o>(
     let mut index: Scratch<'static, (&'o [u8], usize)> = { Scratch::with_capacity(outlined.len(), alloc) };
     for (at, one) in outlined.iter().enumerate() {
         if !crate::data_include::is_data(one.edition) {
-            { index.push((one.path.as_slice(), at), alloc); }
+            index.push((one.path.as_slice(), at), alloc);
         }
     }
     index.sort_unstable_by(|a, b| a.0.cmp(b.0).then_with(|| a.1.cmp(&b.1)));
@@ -9789,7 +9787,7 @@ impl<'w> ImplBucketWidener<'w> {
             self.own_buckets.clear();
         } else {
             let alloc = self.foreign.1;
-            { self.foreign.0.insert(of, ForeignImplState::Widened, alloc); }
+            self.foreign.0.insert(of, ForeignImplState::Widened, alloc);
             self.last_widened = Some(of);
         }
     }
@@ -9817,12 +9815,10 @@ impl<'w> ImplBucketWidener<'w> {
             let limit = bstd::int::idx(OWN_IMPL_WIDEN_THRESHOLD);
             if self.own_buckets.len() < limit {
                 let alloc = self.foreign.1;
-                {
-                    if self.own_buckets.capacity() == 0 {
-                        self.own_buckets.reserve_exact(limit, alloc);
-                    }
-                    self.own_buckets.push(bucket, alloc);
+                if self.own_buckets.capacity() == 0 {
+                    self.own_buckets.reserve_exact(limit, alloc);
                 }
+                self.own_buckets.push(bucket, alloc);
                 return Cell(bucket);
             }
             self.own_widened = true;
@@ -9858,7 +9854,7 @@ impl<'w> ImplBucketWidener<'w> {
             None => {
                 let mut buckets = [[0u8; 16]; bstd::int::idx(FOREIGN_IMPL_WIDEN_THRESHOLD)];
                 buckets[0] = bucket;
-                { self.foreign.0.insert(of, ForeignImplState::Fine { buckets, len: 1 }, alloc); }
+                self.foreign.0.insert(of, ForeignImplState::Fine { buckets, len: 1 }, alloc);
                 Cell(bucket)
             }
         }
@@ -13493,7 +13489,7 @@ impl<'a, S: blaze_scope::resolve::SourceTexts<'a>> RecordBodyScopes<'a, S> {
             Ok(Some(scope)) => scope,
             Ok(None) => return Err(NoBodyScope::NotHeld),
             Err(refusal) => {
-                { self.refusals.borrow_mut().push(refusal, alloc); }
+                self.refusals.borrow_mut().push(refusal, alloc);
                 return Err(NoBodyScope::Refused);
             }
         };
@@ -14507,15 +14503,13 @@ mod worker_frame_caps_tests {
         };
         let make_member = |at: u32, test: bool, row_byte: u8| {
             let mut held = Covariant::new(CapVec::new(), alloc);
-            {
-                held.push(rec::Held {
-                    file: 0,
-                    slot: Name::file(b"src/lib.rs"),
-                    path: b"src/lib.rs",
-                    entries: ContentId([row_byte; 32]),
-                },
-                alloc);
-            }
+            held.push(rec::Held {
+                file: 0,
+                slot: Name::file(b"src/lib.rs"),
+                path: b"src/lib.rs",
+                entries: ContentId([row_byte; 32]),
+            },
+            alloc);
             rec::Member {
                 at,
                 unit: crate::engine_body_plan::Unit {
@@ -15745,7 +15739,7 @@ mod worker_frame_caps_tests {
             let placed = EvalReadError::place(key, &mut ids, records, &[], &frozen_scope, false, None);
             assert!(matches!(placed, Ok(Some(_))));
             if let Ok(Some(mut id)) = placed {
-                { planted_row_ids.push(id, alloc); }
+                planted_row_ids.push(id, alloc);
                 if widener.borrow().is_widened(id.of) {
                     id.cell = WHOLE;
                 }
@@ -15779,11 +15773,11 @@ mod worker_frame_caps_tests {
 
         let mut real_row: Scratch<'_, (CellId, ContentId)> = { Scratch::with_capacity(wide.len(), alloc) };
         for &id in wide.iter() {
-            { real_row.push((id, digest_of(&id, None)), alloc); }
+            real_row.push((id, digest_of(&id, None)), alloc);
         }
         let mut planted_row: Scratch<'_, (CellId, ContentId)> = { Scratch::with_capacity(planted_row_ids.len(), alloc) };
         for &id in planted_row_ids.iter() {
-            { planted_row.push((id, digest_of(&id, None)), alloc); }
+            planted_row.push((id, digest_of(&id, None)), alloc);
         }
 
         // Real soundness check: adding an impl to bucket #99 of ANY crate invalidates `real_row`.
@@ -15831,15 +15825,15 @@ mod worker_frame_caps_tests {
         let mut tape: Scratch<'_, TableRead> = { Scratch::new(alloc) };
         // Own crate: 5 fine buckets (<= OWN_IMPL_WIDEN_THRESHOLD)
         for seq in 0..5u32 {
-            { tape.push(TableRead::Impls { krate: krate16(keys[0]), bucket: bucket16(seq) }, alloc); }
+            tape.push(TableRead::Impls { krate: krate16(keys[0]), bucket: bucket16(seq) }, alloc);
         }
         // dep_fine: 2 fine buckets (<= FOREIGN_IMPL_WIDEN_THRESHOLD)
         for seq in 0..2u32 {
-            { tape.push(TableRead::Impls { krate: krate16(keys[1]), bucket: bucket16(seq) }, alloc); }
+            tape.push(TableRead::Impls { krate: krate16(keys[1]), bucket: bucket16(seq) }, alloc);
         }
         // dep_wide: 10 buckets (> FOREIGN_IMPL_WIDEN_THRESHOLD -> WHOLE)
         for seq in 0..10u32 {
-            { tape.push(TableRead::Impls { krate: krate16(keys[2]), bucket: bucket16(seq) }, alloc); }
+            tape.push(TableRead::Impls { krate: krate16(keys[2]), bucket: bucket16(seq) }, alloc);
         }
         // dep_whole: explicit WHOLE_BUCKET + 1 fine bucket -> WHOLE
         { tape.push(TableRead::Impls { krate: krate16(keys[3]), bucket: bucket16(42) }, alloc); }
@@ -15879,7 +15873,7 @@ mod worker_frame_caps_tests {
             let mut mem = BodyMem::default();
             final_widener.emit_into(&mut wide, &mut mem);
             let mut out: Scratch<'_, CellId> = { Scratch::with_capacity(wide.len(), alloc) };
-            { out.extend_from_iter(wide.into_iter(), alloc); }
+            out.extend_from_iter(wide.into_iter(), alloc);
             out.sort_unstable();
             out
         };

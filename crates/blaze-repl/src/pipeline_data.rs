@@ -139,7 +139,7 @@ impl<'a> DropWith<Alloc<'a>> for CrateRecord {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        { self.free(alloc) }
+        self.free(alloc)
     }
 }
 
@@ -377,7 +377,7 @@ impl<'a> DropWith<Alloc<'a>> for WorkspaceCatalog {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        { self.free(alloc) }
+        self.free(alloc)
     }
 }
 
@@ -770,7 +770,7 @@ impl<'a> DropWith<Alloc<'a>> for CrateSet {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        { self.free(alloc) }
+        self.free(alloc)
     }
 }
 
@@ -1198,7 +1198,7 @@ impl<'a> DropWith<Alloc<'a>> for CellValue {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        { self.free(alloc) }
+        self.free(alloc)
     }
 }
 
@@ -1831,7 +1831,7 @@ impl<'a> DropWith<Alloc<'a>> for TableValue {
     #[inline]
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        { self.free(alloc) }
+        self.free(alloc)
     }
 }
 

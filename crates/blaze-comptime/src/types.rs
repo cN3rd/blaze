@@ -3478,7 +3478,7 @@ pub fn synthesize_borrowed_except(
     let mut src_fields = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan, bool)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan, bool)>| {
-            { v.free(alloc) }
+            v.free(alloc)
         },
     );
     {
@@ -3505,7 +3505,7 @@ pub fn synthesize_borrowed_except(
     let mut mapped = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan)>| {
-            { v.free(alloc) }
+            v.free(alloc)
         },
     );
     for &(name_span, fty, vis, doc_span, keep_owned) in src_fields.as_slice() {
@@ -3926,7 +3926,7 @@ pub fn synthesize_pick(
     let mut picked = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan)>| {
-            { v.free(alloc) }
+            v.free(alloc)
         },
     );
     {
@@ -3970,7 +3970,7 @@ pub fn synthesize_omit(
     let mut kept = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan)>| {
-            { v.free(alloc) }
+            v.free(alloc)
         },
     );
     {
@@ -4077,7 +4077,7 @@ where
     let mut src_fields = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan)>| {
-            { v.free(alloc) }
+            v.free(alloc)
         },
     );
     {
@@ -4094,7 +4094,7 @@ where
     let mut mapped = LinearGuard::new(
         CapVec::<(TextSpan, ComptimeType, FieldVis, TextSpan)>::new(),
         move |v: CapVec<(TextSpan, ComptimeType, FieldVis, TextSpan)>| {
-            { v.free(alloc) }
+            v.free(alloc)
         },
     );
     for &(name_span, fty, vis, doc_span) in src_fields.as_slice() {

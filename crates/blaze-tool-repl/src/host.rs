@@ -699,20 +699,18 @@ mod tests {
     #[test]
     fn rejects_malformed_store_rows_instead_of_returning_partial_data() {
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for json in [
-                r#"{"rows":[null]}"#,
-                r#"{"rows":[{}]}"#,
-                r#"{"rows":[],"extra":[[[[[[[[0]]]]]]]]}"#,
-                r#"{"rows":[{"pct":101,"path":"x","kind":"file","bytes":1,"human":"1","records":0,"reclaimable_bytes":0}]}"#,
-                r#"{"rows":[{"pct":0,"path":"x","kind":"file","bytes":9223372036854775808,"human":"1","records":0,"reclaimable_bytes":0}]}"#,
-                r#"{"rows":[{"pct":0,"path":"x","kind":"file","bytes":1,"human":"1","records":-1,"reclaimable_bytes":0}]}"#,
-            ] {
-                let parsed = parse_store_usage_json_to_table(json, None, alloc)
-                    .map(|table| guard(table, alloc))
-                    .map_err(|msg| guard(msg, alloc));
-                assert!(parsed.is_err(), "accepted malformed store report");
-            }
+        for json in [
+            r#"{"rows":[null]}"#,
+            r#"{"rows":[{}]}"#,
+            r#"{"rows":[],"extra":[[[[[[[[0]]]]]]]]}"#,
+            r#"{"rows":[{"pct":101,"path":"x","kind":"file","bytes":1,"human":"1","records":0,"reclaimable_bytes":0}]}"#,
+            r#"{"rows":[{"pct":0,"path":"x","kind":"file","bytes":9223372036854775808,"human":"1","records":0,"reclaimable_bytes":0}]}"#,
+            r#"{"rows":[{"pct":0,"path":"x","kind":"file","bytes":1,"human":"1","records":-1,"reclaimable_bytes":0}]}"#,
+        ] {
+            let parsed = parse_store_usage_json_to_table(json, None, alloc)
+                .map(|table| guard(table, alloc))
+                .map_err(|msg| guard(msg, alloc));
+            assert!(parsed.is_err(), "accepted malformed store report");
         }
     }
 

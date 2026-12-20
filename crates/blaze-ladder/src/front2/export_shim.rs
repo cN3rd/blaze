@@ -44,7 +44,7 @@ use super::reach::Reached;
 use super::source::NamesSource;
 
 fn own_str<'a>(s: &str, alloc: Alloc<'a>) -> Covariant<'a, String> {
-    { Covariant::new(String::from_str(s, alloc), alloc) }
+    Covariant::new(String::from_str(s, alloc), alloc)
 }
 
 fn shown_lib<'n, 'a, S: NamesSource<'n>>(names: S, key: LibKey, alloc: Alloc<'a>) -> Covariant<'a, String> {

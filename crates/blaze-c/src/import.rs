@@ -143,9 +143,7 @@ impl<F> Drop for Import<'_, F> {
     fn drop(&mut self) {
         replace_linear(&mut self.probe, String::new()).drop_with(self.alloc);
         replace_linear(&mut self.opened, String::new()).drop_with(self.alloc);
-        {
-            self.opened_at.clear_and_free(self.alloc);
-        }
+        self.opened_at.clear_and_free(self.alloc);
     }
 }
 
@@ -220,8 +218,8 @@ impl<'a, #[blaze::linear] F: CFrontEnd<'a>> Import<'a, F> {
                 let start = narrow(self.opened.len()).ok_or(ImportError::Reads(ReadsError::TooMany))?;
                 let end = self.opened.len().checked_add(path.as_str().len()).and_then(narrow)
                     .ok_or(ImportError::Reads(ReadsError::TooMany))?;
-                { self.opened.push_str(path.as_str(), self.alloc); }
-                { self.opened_at.push((place.root, start, end), self.alloc); }
+                self.opened.push_str(path.as_str(), self.alloc);
+                self.opened_at.push((place.root, start, end), self.alloc);
                 // The field, not `front_mut`: `place` borrows the probe's text beside it.
                 let stepped = self.front.as_mut().ok_or(ImportError::OutOfState { state: self.state })?
                     .step(now, FrontInput::File { file, place, text });

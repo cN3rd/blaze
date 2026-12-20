@@ -361,11 +361,9 @@ pub(crate) fn verified_record_in<'a, S: Sink>(
         { CapString::try_with_capacity(capacity, alloc) }.map_err(UnpackError::Alloc)?,
         move |s: CapString| s.drop_with(alloc),
     );
-    {
-        top.try_push_str(name, alloc).map_err(UnpackError::Alloc)?;
-        top.try_push('-', alloc).map_err(UnpackError::Alloc)?;
-        top.try_push_str(version, alloc).map_err(UnpackError::Alloc)?;
-    }
+    top.try_push_str(name, alloc).map_err(UnpackError::Alloc)?;
+    top.try_push('-', alloc).map_err(UnpackError::Alloc)?;
+    top.try_push_str(version, alloc).map_err(UnpackError::Alloc)?;
     let mut into = TarInto::new(reader, builder, Some(top.as_str()));
     gzip_member(archive, inflate, alloc, |piece| into.take(piece), |why| why)?;
     into.finish()

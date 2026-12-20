@@ -927,9 +927,7 @@ fn collect_direct_call_clobbers<'a>(
             let Ok(pos) = callee_clobbers.binary_search_by_key(&rec.place, |&(p, _)| p) else { continue };
             let Some(&(_, clobbers)) = callee_clobbers.get(pos) else { continue };
             let Ok(inst_u32) = u32::try_from(inst) else { continue };
-            {
-                inst_call_clobbers.push((inst_u32, clobbers), alloc);
-            }
+            inst_call_clobbers.push((inst_u32, clobbers), alloc);
         }
     }
     inst_call_clobbers
@@ -1092,7 +1090,7 @@ pub(crate) fn make_body_entry_with_vtables<'a, 'd>(
     // Which soft-float routines the record calls is the emitter's answer (only legalize maps an
     // `f128` operation to its routine): exactly those are declared, as any instance it reaches.
     for r in called.iter() {
-        { declared.push(routines.declared(r)?, alloc) };
+        declared.push(routines.declared(r)?, alloc);
     }
     declared.sort_unstable_by(|a, b| (a.tabled, a.name).cmp(&(b.tabled, b.name)));
     dedup_sorted(declared);
@@ -1293,7 +1291,7 @@ pub fn emit_code_record_for_machine_with_profile_and_abi_tracked<'a, 'd>(
     };
     let mut extra_declared = Covariant::new(CapVec::new(), alloc);
     for r in called.iter() {
-        { extra_declared.push(routines.declared(r)?, alloc) };
+        extra_declared.push(routines.declared(r)?, alloc);
     }
     declare(&mut record, &EntryDeclares::new(extra_declared.as_slice(), names, alloc))
         .map_err(CodeRecordError::Seal)?;
@@ -1917,9 +1915,7 @@ pub fn instance_declares(
     let mut trees = guard(CapVec::new(), alloc);
     for &table in vtables {
         trees.0.clear();
-        {
-            vtable_trees(table, ground, &mut trees.0, alloc).map_err(CodeRecordError::Symbol)?;
-        }
+        vtable_trees(table, ground, &mut trees.0, alloc).map_err(CodeRecordError::Symbol)?;
         d.vtable(table.principal, &trees.0, alloc).map_err(large)?;
     }
     for &t in names.tls {

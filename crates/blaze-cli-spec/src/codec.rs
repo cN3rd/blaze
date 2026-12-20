@@ -106,49 +106,47 @@ pub fn decode_cache_in<'a>(
         }
     }
     let mut spec = CliSpec::empty_in(command, source, alloc);
-    {
-        for line in lines {
-            // Only separators may contain control characters.
-            if line.chars().any(|ch| ch.is_control() && ch != '\t') {
-                return None;
-            }
-            let mut parts = line.split('\t');
-            match parts.next() {
-                Some("F") => {
-                    let long = parts.next()?;
-                    let short = parts.next()?;
-                    let hint = parts.next()?;
-                    let desc = parts.next()?;
-                    if parts.next().is_some() || (long.is_empty() && short.is_empty())
-                        // Fish old-style long flags use a single dash.
-                        || (!long.is_empty() && (!long.starts_with('-') || long.starts_with("---")
-                            || !crate::literal_name(long.trim_start_matches('-'))))
-                        || (!short.is_empty() && !crate::help_parser::is_valid_short_flag(short))
-                    {
-                        return None;
-                    }
-                    spec.flags.push(FlagSpec {
-                        long: (!long.is_empty()).then(|| String::from_str(long, alloc)),
-                        short: (!short.is_empty()).then(|| String::from_str(short, alloc)),
-                        value_hint: (!hint.is_empty()).then(|| String::from_str(hint, alloc)),
-                        description: String::from_str(desc, alloc),
-                    },
-                    alloc);
+    for line in lines {
+        // Only separators may contain control characters.
+        if line.chars().any(|ch| ch.is_control() && ch != '\t') {
+            return None;
+        }
+        let mut parts = line.split('\t');
+        match parts.next() {
+            Some("F") => {
+                let long = parts.next()?;
+                let short = parts.next()?;
+                let hint = parts.next()?;
+                let desc = parts.next()?;
+                if parts.next().is_some() || (long.is_empty() && short.is_empty())
+                    // Fish old-style long flags use a single dash.
+                    || (!long.is_empty() && (!long.starts_with('-') || long.starts_with("---")
+                        || !crate::literal_name(long.trim_start_matches('-'))))
+                    || (!short.is_empty() && !crate::help_parser::is_valid_short_flag(short))
+                {
+                    return None;
                 }
-                Some("S") => {
-                    let name = parts.next()?;
-                    let desc = parts.next()?;
-                    if parts.next().is_some() || name.starts_with('-') || !crate::literal_name(name) {
-                        return None;
-                    }
-                    spec.subcommands.push(SubcommandSpec {
-                        name: String::from_str(name, alloc),
-                        description: String::from_str(desc, alloc),
-                    },
-                    alloc);
-                }
-                Some(_) | None => return None,
+                spec.flags.push(FlagSpec {
+                    long: (!long.is_empty()).then(|| String::from_str(long, alloc)),
+                    short: (!short.is_empty()).then(|| String::from_str(short, alloc)),
+                    value_hint: (!hint.is_empty()).then(|| String::from_str(hint, alloc)),
+                    description: String::from_str(desc, alloc),
+                },
+                alloc);
             }
+            Some("S") => {
+                let name = parts.next()?;
+                let desc = parts.next()?;
+                if parts.next().is_some() || name.starts_with('-') || !crate::literal_name(name) {
+                    return None;
+                }
+                spec.subcommands.push(SubcommandSpec {
+                    name: String::from_str(name, alloc),
+                    description: String::from_str(desc, alloc),
+                },
+                alloc);
+            }
+            Some(_) | None => return None,
         }
     }
     Some(spec)

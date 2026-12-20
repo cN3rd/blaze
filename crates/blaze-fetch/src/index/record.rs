@@ -271,62 +271,60 @@ impl<'a> Table<'a> {
             move |bytes| bytes.drop_with(alloc),
         );
         // The size calculation above covers every append, including the two extra strings.
-        {
-            out.extend_from_slice(&MAGIC, alloc);
-            out.push(FORMAT, alloc);
-            for count in [order.len(), self.deps.len(), self.features.len(), self.values.len(), self.strings.len()] {
-                let count = u32::try_from(count).map_err(|_overflow| Bad::TooLarge {
-                    len: count.widen_to::<u64>(),
-                    most: u64::from(u32::MAX),
-                })?;
-                put32(&mut out, count, alloc);
+        out.extend_from_slice(&MAGIC, alloc);
+        out.push(FORMAT, alloc);
+        for count in [order.len(), self.deps.len(), self.features.len(), self.values.len(), self.strings.len()] {
+            let count = u32::try_from(count).map_err(|_overflow| Bad::TooLarge {
+                len: count.widen_to::<u64>(),
+                most: u64::from(u32::MAX),
+            })?;
+            put32(&mut out, count, alloc);
+        }
+        out.extend_from_slice(&[kind, 0, 0, 0], alloc);
+        put_span(&mut out, validator, alloc);
+        put_span(&mut out, name, alloc);
+        out.extend_from_slice(&total.to_le_bytes(), alloc);
+        out.extend_from_slice(&[0; 8], alloc);
+        for at in order {
+            let row = self.versions.get((*at).widen_to::<usize>()).ok_or(Bad::TooLarge {
+                len: u64::from(*at) + 1,
+                most: self.versions.len().widen_to::<u64>(),
+            })?;
+            put_span(&mut out, row.name, alloc);
+            put_span(&mut out, row.vers, alloc);
+            out.extend_from_slice(&row.cksum, alloc);
+            put_span(&mut out, row.links, alloc);
+            put_span(&mut out, row.rust_version, alloc);
+            put_span(&mut out, row.pubtime, alloc);
+            put_run(&mut out, row.deps, alloc);
+            put_run(&mut out, row.features, alloc);
+            put32(&mut out, row.line, alloc);
+            put32(&mut out, row.v, alloc);
+            let (status, field) = match row.status {
+                Status::Candidate => (STATUS_CANDIDATE, 0),
+                Status::Yanked => (STATUS_YANKED, 0),
+                Status::Unsupported(_) => (STATUS_UNSUPPORTED, 0),
+                Status::Invalid(field) => (STATUS_INVALID, field.code()),
+            };
+            out.extend_from_slice(&[status, field, 0, 0, 0, 0, 0, 0], alloc);
+        }
+        for dep in self.deps.as_slice() {
+            for span in [dep.name, dep.package, dep.req, dep.target, dep.registry] {
+                put_span(&mut out, span, alloc);
             }
-            out.extend_from_slice(&[kind, 0, 0, 0], alloc);
-            put_span(&mut out, validator, alloc);
-            put_span(&mut out, name, alloc);
-            out.extend_from_slice(&total.to_le_bytes(), alloc);
-            out.extend_from_slice(&[0; 8], alloc);
-            for at in order {
-                let row = self.versions.get((*at).widen_to::<usize>()).ok_or(Bad::TooLarge {
-                    len: u64::from(*at) + 1,
-                    most: self.versions.len().widen_to::<u64>(),
-                })?;
-                put_span(&mut out, row.name, alloc);
-                put_span(&mut out, row.vers, alloc);
-                out.extend_from_slice(&row.cksum, alloc);
-                put_span(&mut out, row.links, alloc);
-                put_span(&mut out, row.rust_version, alloc);
-                put_span(&mut out, row.pubtime, alloc);
-                put_run(&mut out, row.deps, alloc);
-                put_run(&mut out, row.features, alloc);
-                put32(&mut out, row.line, alloc);
-                put32(&mut out, row.v, alloc);
-                let (status, field) = match row.status {
-                    Status::Candidate => (STATUS_CANDIDATE, 0),
-                    Status::Yanked => (STATUS_YANKED, 0),
-                    Status::Unsupported(_) => (STATUS_UNSUPPORTED, 0),
-                    Status::Invalid(field) => (STATUS_INVALID, field.code()),
-                };
-                out.extend_from_slice(&[status, field, 0, 0, 0, 0, 0, 0], alloc);
-            }
-            for dep in self.deps.as_slice() {
-                for span in [dep.name, dep.package, dep.req, dep.target, dep.registry] {
-                    put_span(&mut out, span, alloc);
-                }
-                put_run(&mut out, dep.features, alloc);
-                out.extend_from_slice(&[dep.kind.code(), dep.flags, 0, 0, 0, 0, 0, 0], alloc);
-            }
-            for feature in self.features.as_slice() {
-                put_span(&mut out, feature.name, alloc);
-                put_run(&mut out, feature.values, alloc);
-            }
-            for value in self.values.as_slice() {
-                put_span(&mut out, *value, alloc);
-            }
-            out.extend_from_slice(self.strings.as_bytes(), alloc);
-            if out.len() != capacity {
-                return Err(Bad::TooLarge { len: out.len().widen_to::<u64>(), most: total });
-            }
+            put_run(&mut out, dep.features, alloc);
+            out.extend_from_slice(&[dep.kind.code(), dep.flags, 0, 0, 0, 0, 0, 0], alloc);
+        }
+        for feature in self.features.as_slice() {
+            put_span(&mut out, feature.name, alloc);
+            put_run(&mut out, feature.values, alloc);
+        }
+        for value in self.values.as_slice() {
+            put_span(&mut out, *value, alloc);
+        }
+        out.extend_from_slice(self.strings.as_bytes(), alloc);
+        if out.len() != capacity {
+            return Err(Bad::TooLarge { len: out.len().widen_to::<u64>(), most: total });
         }
         Ok(out)
     }

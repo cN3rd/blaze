@@ -1087,60 +1087,58 @@ mod tests {
     #[test]
     fn signed_min_overflow_traps_only_for_division() {
         let alloc = test_alloc();
-        {
-            for w in [1u8, 8, 32, 64] {
-                let min = sign_bit(w);
-                let neg_one = mask_width(w);
-                let mut b = LinearGuard::new(AirFuncBuilder::new(w, 1), |b| b.drop_with(alloc));
-                let x = b.push(AirOp::Param(0), alloc);
-                let minus_one = b.push(AirOp::Const(neg_one), alloc);
-                let rem = b.push(AirOp::SRem(x, minus_one), alloc);
-                let div = b.push(AirOp::SDiv(x, minus_one), alloc);
-                let mut before = LinearGuard::new(LinearGuard::dismiss(b).finish(rem), |f| f.drop_with(alloc));
-                assert_eq!(eval_binop(AirOp::SDiv(x, minus_one), min, neg_one, w, neg_one), Some(AirOutcome::Trap));
+        for w in [1u8, 8, 32, 64] {
+            let min = sign_bit(w);
+            let neg_one = mask_width(w);
+            let mut b = LinearGuard::new(AirFuncBuilder::new(w, 1), |b| b.drop_with(alloc));
+            let x = b.push(AirOp::Param(0), alloc);
+            let minus_one = b.push(AirOp::Const(neg_one), alloc);
+            let rem = b.push(AirOp::SRem(x, minus_one), alloc);
+            let div = b.push(AirOp::SDiv(x, minus_one), alloc);
+            let mut before = LinearGuard::new(LinearGuard::dismiss(b).finish(rem), |f| f.drop_with(alloc));
+            assert_eq!(eval_binop(AirOp::SDiv(x, minus_one), min, neg_one, w, neg_one), Some(AirOutcome::Trap));
 
-                let mut a = LinearGuard::new(AirFuncBuilder::new(w, 1), |a| a.drop_with(alloc));
-                let zero = a.push(AirOp::Const(0), alloc);
-                let trap = a.push(AirOp::Trap, alloc);
-                let mut after = LinearGuard::new(LinearGuard::dismiss(a).finish(zero), |f| f.drop_with(alloc));
-                assert!(matches!(
-                    validate_air_refinement(&before, &after, 10_000),
-                    AirTvResult::Verified { .. }
-                ));
+            let mut a = LinearGuard::new(AirFuncBuilder::new(w, 1), |a| a.drop_with(alloc));
+            let zero = a.push(AirOp::Const(0), alloc);
+            let trap = a.push(AirOp::Trap, alloc);
+            let mut after = LinearGuard::new(LinearGuard::dismiss(a).finish(zero), |f| f.drop_with(alloc));
+            assert!(matches!(
+                validate_air_refinement(&before, &after, 10_000),
+                AirTvResult::Verified { .. }
+            ));
 
-                let query = LinearGuard::new(
-                    emit_smtlib2_qf_bv(&before, &after, 10_000, alloc).expect("emit signed operations"),
-                    |s| s.drop_with(alloc),
-                );
-                let rem_guard = crate::guarded::format_scratch(alloc, format_args!(
-                    "(define-fun b2_trp () Bool (= b1_val (_ bv0 {w})))"
-                ));
-                let div_guard = crate::guarded::format_scratch(alloc, format_args!(
-                    "(define-fun b3_trp () Bool (or (= b1_val (_ bv0 {w})) (and (= b0_val (_ bv{min} {w})) (= b1_val (_ bv{neg_one} {w})))))"
-                ));
-                assert!(query.as_str().contains(rem_guard.as_str()));
-                assert!(query.as_str().contains(div_guard.as_str()));
-                assert!(query.as_str().contains("(bvsrem b0_val b1_val)"));
-                assert!(query.as_str().contains("(bvsdiv b0_val b1_val)"));
+            let query = LinearGuard::new(
+                emit_smtlib2_qf_bv(&before, &after, 10_000, alloc).expect("emit signed operations"),
+                |s| s.drop_with(alloc),
+            );
+            let rem_guard = crate::guarded::format_scratch(alloc, format_args!(
+                "(define-fun b2_trp () Bool (= b1_val (_ bv0 {w})))"
+            ));
+            let div_guard = crate::guarded::format_scratch(alloc, format_args!(
+                "(define-fun b3_trp () Bool (or (= b1_val (_ bv0 {w})) (and (= b0_val (_ bv{min} {w})) (= b1_val (_ bv{neg_one} {w})))))"
+            ));
+            assert!(query.as_str().contains(rem_guard.as_str()));
+            assert!(query.as_str().contains(div_guard.as_str()));
+            assert!(query.as_str().contains("(bvsrem b0_val b1_val)"));
+            assert!(query.as_str().contains("(bvsdiv b0_val b1_val)"));
 
-                before.nodes[0] = AirOp::Const(min);
-                before.param_count = 0;
-                after.param_count = 0;
-                after.root = trap;
-                assert!(matches!(
-                    validate_air_refinement(&before, &after, 10),
-                    AirTvResult::Counterexample(AirCounterexample {
-                        before_outcome: AirOutcome::Ok(0), after_outcome: AirOutcome::Trap, ..
-                    })
-                ));
-                before.root = div;
-                assert!(matches!(
-                    validate_air_refinement(&before, &after, 10),
-                    AirTvResult::Verified { exact_exhaustive: true, .. }
-                ));
-                for op in [AirOp::UDiv(x, x), AirOp::URem(x, x), AirOp::SDiv(x, x), AirOp::SRem(x, x)] {
-                    assert_eq!(eval_binop(op, min, 0, w, neg_one), Some(AirOutcome::Trap));
-                }
+            before.nodes[0] = AirOp::Const(min);
+            before.param_count = 0;
+            after.param_count = 0;
+            after.root = trap;
+            assert!(matches!(
+                validate_air_refinement(&before, &after, 10),
+                AirTvResult::Counterexample(AirCounterexample {
+                    before_outcome: AirOutcome::Ok(0), after_outcome: AirOutcome::Trap, ..
+                })
+            ));
+            before.root = div;
+            assert!(matches!(
+                validate_air_refinement(&before, &after, 10),
+                AirTvResult::Verified { exact_exhaustive: true, .. }
+            ));
+            for op in [AirOp::UDiv(x, x), AirOp::URem(x, x), AirOp::SDiv(x, x), AirOp::SRem(x, x)] {
+                assert_eq!(eval_binop(op, min, 0, w, neg_one), Some(AirOutcome::Trap));
             }
         }
     }

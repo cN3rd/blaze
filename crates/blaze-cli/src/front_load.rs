@@ -1577,9 +1577,9 @@ impl<'r> ScopeRecords<'r> {
         };
         for &(world_at, key) in log.pins.iter() {
             if world_at.map_or(false, &is_toolchain) {
-                { tools.push(key, alloc); }
+                tools.push(key, alloc);
             } else {
-                { deps.push(key, alloc); }
+                deps.push(key, alloc);
             }
         }
         let cache = |why| CliError::Start(StartError::Cache { what: "retaining run pack FileItems", why });
@@ -1646,11 +1646,11 @@ impl<'r> ScopeRecords<'r> {
             let mut indexes = { crate::guarded::Scratch::new(alloc) };
             if let Some(key) = expected_base {
                 for &raw in read_keys(key, ReservedTag::IndexedRoot)? {
-                    { indexes.push(blaze_cas::Key(ContentId(raw)), alloc); }
+                    indexes.push(blaze_cas::Key(ContentId(raw)), alloc);
                 }
             }
             let added = [lent.index(&deps).map_err(cache)?];
-            { indexes.extend_from_slice(&added, alloc); }
+            indexes.extend_from_slice(&added, alloc);
             let union = blaze_cas::plain::IndexedRootUnion { indexes: &indexes, added: &added, expected_base };
             lent.root_through_union(root.as_str(), union, ROOT_LIFE_NS).map_err(cache)?;
         }
@@ -2561,9 +2561,7 @@ impl<'n> StoreLoad<'n> {
             Ok(None) => None,
             Err(error) => Some(error),
         };
-        {
-            self.unserved.borrow_mut().push(Unserved { krate, call, why }, self.alloc);
-        }
+        self.unserved.borrow_mut().push(Unserved { krate, call, why }, self.alloc);
         None
     }
 
@@ -2764,9 +2762,7 @@ impl<'n> StoreLoad<'n> {
             };
             let mut cache = self.opened_file_items.borrow_mut();
             if cache.0.len() < MOST_OPENED_FILE_ITEMS {
-                {
-                    cache.0.insert(cache_key, built, self.alloc);
-                }
+                cache.0.insert(cache_key, built, self.alloc);
             }
             return Ok(Some(built));
         };

@@ -1998,25 +1998,23 @@ mod tests {
     fn trailing_line_comments_cannot_hide_the_item_after_an_expansion() -> Result<(), &'static str> {
         let alloc = blaze_own::testing::heap().alloc();
         let ext = BlazeEdition::Blaze2026_11.default_extensions();
-        {
-            for src in [
-                "comptime for T in [u8] { fn f() {} // comment\n } fn next() {}",
-                "#[inline] comptime for T in [u8] { fn f() {} // comment\n } fn next() {}",
-                "comptime for U in [u16] { comptime for T in [u8] { fn f() {} // comment\n } fn next() {} }",
-                "comptime for U in [u16] { #[inline] comptime for T in [u8] { fn f() {} // comment\n } fn next() {} }",
-            ] {
-                let expanded = guard(
-                    expand_file_item_comptime_fors(src, Edition::Edition2024, ext, alloc).map_err(|_| "expand file")?,
-                    alloc,
-                );
-                let ExpandedFileItemFors::Expanded(payload) = &*expanded else {
-                    panic!("expected expansion for {src}");
-                };
-                let view = payload.slab.view();
-                assert_eq!(count_top_level_items(view), 2, "{src}");
-                assert_eq!(view.item_kind[1], ItemKind::Fn.byte(), "{src}");
-                assert_eq!(view.item_name_text(1), "next", "{src}");
-            }
+        for src in [
+            "comptime for T in [u8] { fn f() {} // comment\n } fn next() {}",
+            "#[inline] comptime for T in [u8] { fn f() {} // comment\n } fn next() {}",
+            "comptime for U in [u16] { comptime for T in [u8] { fn f() {} // comment\n } fn next() {} }",
+            "comptime for U in [u16] { #[inline] comptime for T in [u8] { fn f() {} // comment\n } fn next() {} }",
+        ] {
+            let expanded = guard(
+                expand_file_item_comptime_fors(src, Edition::Edition2024, ext, alloc).map_err(|_| "expand file")?,
+                alloc,
+            );
+            let ExpandedFileItemFors::Expanded(payload) = &*expanded else {
+                panic!("expected expansion for {src}");
+            };
+            let view = payload.slab.view();
+            assert_eq!(count_top_level_items(view), 2, "{src}");
+            assert_eq!(view.item_kind[1], ItemKind::Fn.byte(), "{src}");
+            assert_eq!(view.item_name_text(1), "next", "{src}");
         }
         Ok(())
     }

@@ -240,7 +240,7 @@ where
             .and_then(|boundary| blaze_mem::align::checked_align_up_u64(end, boundary))
             .ok_or_else(|| too_large("value"))?;
         let start = u32::try_from(at).map_err(|_| too_large("value"))?;
-        { starts.0.push(start, alloc) };
+        starts.0.push(start, alloc);
         let size = u64::try_from(a.bytes.len()).map_err(|_| too_large("value"))?;
         end = at.checked_add(size).ok_or_else(|| too_large("value"))?;
         align = align.max(a.align);
@@ -248,7 +248,7 @@ where
     let len = u32::try_from(end).map_err(|_| too_large("value"))?;
     let len = usize::try_from(len).map_err(|_| too_large("value"))?;
     let mut d = Datum::new_in(place, align, alloc);
-    { d.bytes.resize(len, 0, alloc); }
+    d.bytes.resize(len, 0, alloc);
     for (a, &start) in value.allocs.iter().zip(starts.0.iter()) {
         let at = usize::try_from(start).map_err(|_| too_large("value"))?;
         let end = at.checked_add(a.bytes.len()).ok_or_else(|| too_large("value"))?;
@@ -291,7 +291,7 @@ where
                         let target = if weak { d.weak_outside(cname) } else { d.outside(cname) };
                         (target, addend)
                     } else {
-                        { statics.0.push(k, alloc) };
+                        statics.0.push(k, alloc);
                         (d.target(Target { space: Space::Static, symbol: static_symbol(k) }), addend)
                     }
                 }
@@ -302,7 +302,7 @@ where
                     {
                         StaticFnTarget::Instance { tabled, name } => {
                             let symbol = fn_symbol_of_name(&name);
-                            { declared.0.push((tabled, DeclaredName::Target(name)), alloc) };
+                            declared.0.push((tabled, DeclaredName::Target(name)), alloc);
                             (d.target(Target { space: Space::Func, symbol }), addend)
                         }
                         StaticFnTarget::Foreign { symbol, weak } => {
@@ -318,7 +318,7 @@ where
                     (d.target(Target { space: Space::Vtable, symbol }), addend)
                 }
             };
-            { d.words.push(Word { at, target, addend }, alloc); }
+            d.words.push(Word { at, target, addend }, alloc);
         }
     }
     let sealed = d.seal().map_err(StaticRecordError::Datum)?;
@@ -663,7 +663,7 @@ mod tests {
         assert_eq!(make_static_entry(&value, kind, alloc).map(|_| ()), Err(StaticRecordError::Vtable { alloc: 0, at: 0 }));
 
         let mut vd = blaze_code::datum::Datum::new_in(Place::ReadOnly, 3, alloc);
-        { vd.bytes.extend_from_slice(&[0; 24], alloc); }
+        vd.bytes.extend_from_slice(&[0; 24], alloc);
         let sealed = crate::must_ok(vd.seal(), "vtable datum seals");
         let mut vbytes = crate::guarded::OwnedVec::new_in(alloc);
         sealed.encode(&mut (&mut *vbytes, alloc));
@@ -681,13 +681,11 @@ mod tests {
         assert_eq!(view.datum.target(0), Target { space: Space::Vtable, symbol: vsym });
         let mut got_vtables = guard(CapVec::new(), alloc);
         let mut named = guard(CapVec::new(), alloc);
-        {
-            crate::must_ok(super::each_vtable_datum(&made, |sym, bytes| {
-                got_vtables.0.push((sym, bytes), alloc);
-                Ok::<(), ()>(())
-            }, |_| ()), "each_vtable_datum reads static entry");
-            crate::must_ok(super::each_static_named(&made, |sym| named.0.push(sym, alloc)), "each_static_named");
-        }
+        crate::must_ok(super::each_vtable_datum(&made, |sym, bytes| {
+            got_vtables.0.push((sym, bytes), alloc);
+            Ok::<(), ()>(())
+        }, |_| ()), "each_vtable_datum reads static entry");
+        crate::must_ok(super::each_static_named(&made, |sym| named.0.push(sym, alloc)), "each_static_named");
         assert_eq!(got_vtables.0.as_slice(), [(vsym, vbytes.as_slice())]);
         assert_eq!(named.0.as_slice(), [vsym]);
     }

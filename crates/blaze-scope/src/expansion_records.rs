@@ -511,7 +511,7 @@ impl<'s> ExpansionRecord<'s> {
             comp_buf.clear();
             encoder
                 .compress_to(raw_buf.as_slice(), blaze_zstd::CompressOpts::FAST, |bytes| {
-                    { comp_buf.try_extend_from_slice(bytes, alloc) }
+                    comp_buf.try_extend_from_slice(bytes, alloc)
                 })
                 .map_err(ExpansionRecordsError::Zstd)?;
             if comp_buf.len() < raw_len {

@@ -197,9 +197,7 @@ impl Vtables<'_> {
             // SAFETY: `memory` is a fresh allocation of at least `image.bytes.len()` bytes, owned
             // here and never freed; nothing else refers to it yet.
             unsafe { core::ptr::copy_nonoverlapping(image.bytes.as_ptr(), base, image.bytes.len()) };
-            {
-                at.push(blaze_own::Int::widen_to::<u64>(base.expose_provenance()), alloc);
-            }
+            at.push(blaze_own::Int::widen_to::<u64>(base.expose_provenance()), alloc);
         }
         let mut tables = Vtables { images, at, slots_filled: false };
         for (n, image) in images.iter().enumerate() {

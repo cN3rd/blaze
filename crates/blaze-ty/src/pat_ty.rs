@@ -176,7 +176,7 @@ pub struct IntPatTy<'a> {
 
 impl Drop for IntPatTy<'_> {
     fn drop(&mut self) {
-        { self.ranges.clear_and_free(self.alloc); }
+        self.ranges.clear_and_free(self.alloc);
     }
 }
 
@@ -222,7 +222,7 @@ impl<'a> IntPatTy<'a> {
                 true
             }
         });
-        { ranges.push(pending, alloc); }
+        ranges.push(pending, alloc);
         Ok(pattern)
     }
 
@@ -350,13 +350,11 @@ impl<'a> IntPatTy<'a> {
     /// (`TyKind::Pat(base, ranges)`).
     pub fn intern_into(&self, cx: &mut TyCx<'_>, scratch: Alloc<'_>) -> Ty {
         let mut args = guard({ Vec::<Arg>::with_capacity(self.ranges.len() * 2, scratch) }, scratch);
-        {
-            for r in self.ranges.iter() {
-                let lo_bits = u128::from_ne_bytes(r.lo.to_ne_bytes());
-                let hi_bits = u128::from_ne_bytes(r.hi.to_ne_bytes());
-                args.0.push(cx.tys.const_value(self.base, lo_bits).arg(), scratch);
-                args.0.push(cx.tys.const_value(self.base, hi_bits).arg(), scratch);
-            }
+        for r in self.ranges.iter() {
+            let lo_bits = u128::from_ne_bytes(r.lo.to_ne_bytes());
+            let hi_bits = u128::from_ne_bytes(r.hi.to_ne_bytes());
+            args.0.push(cx.tys.const_value(self.base, lo_bits).arg(), scratch);
+            args.0.push(cx.tys.const_value(self.base, hi_bits).arg(), scratch);
         }
         let list = cx.tys.mk_list(&args.0);
         cx.tys.pat(self.base, list)
@@ -622,7 +620,7 @@ pub struct ConstSetPatTy<'a, 's> {
 
 impl Drop for ConstSetPatTy<'_, '_> {
     fn drop(&mut self) {
-        { self.values.clear_and_free(self.alloc); }
+        self.values.clear_and_free(self.alloc);
     }
 }
 
@@ -731,11 +729,9 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
             alloc,
             values: { Vec::with_capacity(self.values.len() - 1, alloc) },
         };
-        {
-            for (i, &m) in self.values.iter().enumerate() {
-                if i != idx {
-                    rem.values.push(m, alloc);
-                }
+        for (i, &m) in self.values.iter().enumerate() {
+            if i != idx {
+                rem.values.push(m, alloc);
             }
         }
         Ok(Some(rem))
@@ -749,10 +745,8 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
         alloc: Alloc<'b>,
     ) -> GuardedVec<'b, ConstPatMember<'s>> {
         let mut ordered = guard({ Vec::with_capacity(covered.len(), alloc) }, alloc);
-        {
-            for c in covered {
-                ordered.0.push(c.bytes, alloc);
-            }
+        for c in covered {
+            ordered.0.push(c.bytes, alloc);
         }
         ordered.0.sort_unstable();
         let mut missing = GuardedVec::new_in(alloc);
@@ -781,19 +775,15 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
     /// members in different declaration orders intern to the exact same `Ty` id.
     pub fn intern_into(&self, cx: &mut TyCx<'_>, scratch: Alloc<'_>) -> Ty {
         let mut digests = guard({ Vec::with_capacity(self.values.len(), scratch) }, scratch);
-        {
-            for &m in self.values.iter() {
-                digests.0.push(m.digest128(), scratch);
-            }
+        for &m in self.values.iter() {
+            digests.0.push(m.digest128(), scratch);
         }
         digests.0.sort_unstable();
         assert!(digests.0.windows(2).all(|w| w[0] != w[1]), "distinct pattern members share a digest");
         let mut args = guard({ Vec::with_capacity(digests.0.len() + 1, scratch) }, scratch);
-        {
-            args.0.push(Ty::NEVER.arg(), scratch);
-            for &digest in digests.0.iter() {
-                args.0.push(cx.tys.const_value(IdxIntTy::U128.to_ty(), digest).arg(), scratch);
-            }
+        args.0.push(Ty::NEVER.arg(), scratch);
+        for &digest in digests.0.iter() {
+            args.0.push(cx.tys.const_value(IdxIntTy::U128.to_ty(), digest).arg(), scratch);
         }
         let list = cx.tys.mk_list(&args.0);
         cx.tys.pat(self.base, list)
@@ -1055,7 +1045,7 @@ pub struct SoaColumnLayout<'a, 's> {
 
 impl Drop for SoaColumnLayout<'_, '_> {
     fn drop(&mut self) {
-        { self.columns.clear_and_free(self.alloc); }
+        self.columns.clear_and_free(self.alloc);
     }
 }
 
@@ -1078,11 +1068,9 @@ impl<'a, 's> SoaColumnLayout<'a, 's> {
             columns: { Vec::with_capacity(fields.len(), alloc) },
         };
         let mut names = GuardedVec::with_capacity_in(fields.len(), alloc);
-        {
-            for (&(name, elem_ty), ordinal) in fields.iter().zip(0u16..) {
-                names.push((name, ordinal));
-                layout.columns.push(SoaColumnField { name, ordinal, elem_ty, len: shared_len }, alloc);
-            }
+        for (&(name, elem_ty), ordinal) in fields.iter().zip(0u16..) {
+            names.push((name, ordinal));
+            layout.columns.push(SoaColumnField { name, ordinal, elem_ty, len: shared_len }, alloc);
         }
         names.sort_unstable();
         let duplicate = names.windows(2).filter(|w| w[0].0 == w[1].0).map(|w| w[1].1).min();

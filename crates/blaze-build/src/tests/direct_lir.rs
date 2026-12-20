@@ -547,7 +547,7 @@ fn cold_selection_streams_the_same_record() {
     world.func(MAIN.0, "main", &[I32], I32);
     let mut body = BodyBuf::new();
     let divisor = body.bind("divisor");
-    { body.params.0.push(divisor, alloc); }
+    body.params.0.push(divisor, alloc);
     let lhs = body.int(84, None);
     let rhs = body.local(divisor);
     let root = body.bin(BinOp::Div, lhs, rhs);

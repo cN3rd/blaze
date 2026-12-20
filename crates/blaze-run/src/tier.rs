@@ -293,7 +293,7 @@ impl<'id, 'a> Tier<'id, 'a> {
         }
         *state = State::Queued { snapshot };
         *current = Some(instance);
-        { self.queue.push_back(slot, self.alloc) };
+        self.queue.push_back(slot, self.alloc);
         self.pump(out)
     }
 
@@ -342,7 +342,7 @@ impl<'id, 'a> Tier<'id, 'a> {
                     }
                 }
                 let code = optimized.code;
-                { self.records.insert(slot, optimized, self.alloc); }
+                self.records.insert(slot, optimized, self.alloc);
                 *self.state(slot)? = State::Optimized;
                 out.push(Effect::File { slot });
                 out.push(Effect::Publish { slot, code });
@@ -363,7 +363,7 @@ impl<'id, 'a> Tier<'id, 'a> {
                         None => {
                             let mut jobs = GuardedVec::new_in(self.alloc);
                             jobs.push(slot);
-                            { self.making.insert(*key, jobs, self.alloc); }
+                            self.making.insert(*key, jobs, self.alloc);
                             out.push(Effect::Make { key: *key });
                         }
                     }
@@ -400,7 +400,7 @@ impl<'id, 'a> Tier<'id, 'a> {
                 }
                 Ok(()) => {
                     *self.state(slot)? = State::Queued { snapshot };
-                    { self.queue.push_front(slot, self.alloc) };
+                    self.queue.push_front(slot, self.alloc);
                 }
             }
         }

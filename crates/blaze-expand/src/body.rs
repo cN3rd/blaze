@@ -199,12 +199,10 @@ pub struct BodyWords<'a> {
 
 impl<'a> BodyWords<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> BodyWords<'a> {
-        {
-            BodyWords {
-                parser: ParserWords { words: GuardedVec::empty(alloc), word_at: GuardedVec::empty(alloc) },
-                words: GuardedVec::empty(alloc),
-                text: crate::GuardedString::new_in(alloc),
-            }
+        BodyWords {
+            parser: ParserWords { words: GuardedVec::empty(alloc), word_at: GuardedVec::empty(alloc) },
+            words: GuardedVec::empty(alloc),
+            text: crate::GuardedString::new_in(alloc),
         }
     }
 }

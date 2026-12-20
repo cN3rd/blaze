@@ -100,7 +100,7 @@ pub(crate) fn groups<'f>(waits: &mut blaze_own::cap::Vec<Wait<'f>>, frame: &'f F
     // so every edge costs at most one binary search, even for shared tails.
     let alloc = blaze_own::Alloc::of(frame);
     let mut roots = { Scratch::new(alloc) };
-    { roots.resize(waits.len(), Root::Unseen, alloc); }
+    roots.resize(waits.len(), Root::Unseen, alloc);
     let mut path = { Scratch::new(alloc) };
     let mut caused = { Scratch::with_capacity(waits.len(), alloc) };
     let invalid = || CliError::Text { what: "waited task index outside the recorded waits" };
@@ -136,10 +136,10 @@ pub(crate) fn groups<'f>(waits: &mut blaze_own::cap::Vec<Wait<'f>>, frame: &'f F
         for &(_, i) in group {
             let wait = waits.get(i).ok_or_else(invalid)?;
             if !wait.label.is_empty() {
-                { crates.push(wait.label, alloc); }
+                crates.push(wait.label, alloc);
             }
             if let Some(file) = wait.file {
-                { files.push(file, alloc); }
+                files.push(file, alloc);
                 items += 1;
             }
         }
@@ -147,7 +147,7 @@ pub(crate) fn groups<'f>(waits: &mut blaze_own::cap::Vec<Wait<'f>>, frame: &'f F
         crates.dedup();
         files.sort_unstable();
         files.dedup();
-        { out.push(Group { cause, crates, files, items, tasks }, alloc); }
+        out.push(Group { cause, crates, files, items, tasks }, alloc);
     }
     Ok(out)
 }
@@ -199,7 +199,7 @@ mod tests {
         let mut waits = { crate::guarded::Scratch::new(alloc) };
         let task = |n| Name::new(Kind::BodyCheck, ContentId([n; 32]));
         for (from, to) in [(1, 2), (2, 3), (3, 2)] {
-            { waits.push(Wait { name: task(from), on: task(to), label: "", file: None }, alloc); }
+            waits.push(Wait { name: task(from), on: task(to), label: "", file: None }, alloc);
         }
         let Err(error) = groups(&mut waits, &frame) else {
             panic!("a cycle cannot have a root");
@@ -247,7 +247,7 @@ mod tests {
             Wait { name: body(4), on: scope(1), label: "", file: Some(4) },
             Wait { name: body(5), on: scope(2), label: "", file: Some(5) },
         ] {
-            { waits.push(wait, alloc); }
+            waits.push(wait, alloc);
         }
         let all = groups(&mut waits, &frame).expect("no ring");
         assert_eq!(all.len(), 1, "{all:?}");

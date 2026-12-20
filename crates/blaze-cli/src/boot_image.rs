@@ -785,12 +785,12 @@ fn image_rows<'a, T: Copy + Send>(
         });
         for chunk in chunks {
             let chunk = chunk?;
-            { rows.extend_from_slice(chunk.as_slice(), alloc); }
+            rows.extend_from_slice(chunk.as_slice(), alloc);
         }
     } else {
         let mut scratch = { Scratch::new(alloc) };
         for i in 0..count {
-            { rows.push(row(i, &mut (&mut *scratch, alloc))?, alloc); }
+            rows.push(row(i, &mut (&mut *scratch, alloc))?, alloc);
         }
     }
     if rows.len() != count {
@@ -869,15 +869,13 @@ fn build_image_with_cx(
             }
         };
         has_tls |= tls;
-        {
-            code_views.push(view, alloc);
-            for d in group.datums {
-                if datum_seen.0.insert(d.symbol, (), alloc).is_none() {
-                    if unique.len() >= MOST_STATICS {
-                        return Err(BootImageError::LimitExceeded { what: "statics", count: unique.len() + 1, cap: MOST_STATICS });
-                    }
-                    unique.push(*d, alloc);
+        code_views.push(view, alloc);
+        for d in group.datums {
+            if datum_seen.0.insert(d.symbol, (), alloc).is_none() {
+                if unique.len() >= MOST_STATICS {
+                    return Err(BootImageError::LimitExceeded { what: "statics", count: unique.len() + 1, cap: MOST_STATICS });
                 }
+                unique.push(*d, alloc);
             }
         }
     }
@@ -907,10 +905,8 @@ fn build_image_with_cx(
             return Err(BootImageError::LimitExceeded { what: "slots", count: list.len() + 1, cap: MOST_SLOTS });
         }
         let idx = u32::try_from(list.len()).map_err(|_| BootImageError::Overflow { what: "slot index" })?;
-        {
-            list.push(SlotEntry { symbol: sym, record_id: [0; 32], code_off: NONE_U32, code_len: 0, relro_off: 0, relro_len: 0, flags: 0 }, alloc);
-            map.insert(sym, idx, alloc);
-        }
+        list.push(SlotEntry { symbol: sym, record_id: [0; 32], code_off: NONE_U32, code_len: 0, relro_off: 0, relro_len: 0, flags: 0 }, alloc);
+        map.insert(sym, idx, alloc);
         Ok(idx)
     };
 
@@ -933,9 +929,7 @@ fn build_image_with_cx(
             return Err(BootImageError::DuplicateSlot { symbol: g.symbol });
         }
         let s = ensure_slot(g.symbol, &mut slot_list, &mut slot_map.0)?;
-        {
-            group_slots.push(s, alloc);
-        }
+        group_slots.push(s, alloc);
     }
     for (_, dview) in all_datums {
         for t in 0..dview.targets() {
@@ -952,9 +946,7 @@ fn build_image_with_cx(
             if target.space == Space::Func {
                 ensure_slot(target.symbol.0, &mut slot_list, &mut slot_map.0)?;
             } else if target.space == Space::Tls {
-                {
-                    tls_symbols.push(target.symbol.0, alloc);
-                }
+                tls_symbols.push(target.symbol.0, alloc);
             }
         }
     }
@@ -976,7 +968,7 @@ fn build_image_with_cx(
             for_each_direct_call(view, |target| {
                 // BuildBinder also resolves outside calls to matching local slots.
                 if let Some(&callee) = bound_groups.0.get(&target.symbol.0) {
-                    { edges.push(CallEdge { caller, callee, weight: 1 }, alloc); }
+                    edges.push(CallEdge { caller, callee, weight: 1 }, alloc);
                 }
             });
         }
@@ -989,7 +981,7 @@ fn build_image_with_cx(
     });
     let mut code_cursor = 0usize;
     let mut group_code_off = { Scratch::with_capacity(groups.len(), alloc) };
-    { group_code_off.resize(groups.len(), 0u32, alloc); }
+    group_code_off.resize(groups.len(), 0u32, alloc);
     for gi in code_order.clone() {
         let gi = gi?;
         let view = *code_views.get(gi).ok_or_else(bad_group)?;
@@ -1024,27 +1016,19 @@ fn build_image_with_cx(
                 let off = aligned_offset(area_cursor, align_usize).ok_or_else(|| BootImageError::Overflow { what: "ro static align" })?;
                 area_cursor = off.checked_add(len_usize.max(1)).ok_or_else(|| BootImageError::Overflow { what: "ro static len" })?;
                 let off_u32 = u32::try_from(off).map_err(|_| BootImageError::Overflow { what: "ro static off" })?;
-                {
-                    static_list.push(StaticEntry { symbol: sym, off: off_u32, len: len_u32, align: align_u32, room: Slab::Area }, alloc);
-                }
+                static_list.push(StaticEntry { symbol: sym, off: off_u32, len: len_u32, align: align_u32, room: Slab::Area }, alloc);
             }
             DatumPlace::Writable => {
                 let off = aligned_offset(data_cursor, align_usize).ok_or_else(|| BootImageError::Overflow { what: "rw static align" })?;
                 data_cursor = off.checked_add(len_usize.max(1)).ok_or_else(|| BootImageError::Overflow { what: "rw static len" })?;
                 let off_u32 = u32::try_from(off).map_err(|_| BootImageError::Overflow { what: "rw static off" })?;
-                {
-                    static_list.push(StaticEntry { symbol: sym, off: off_u32, len: len_u32, align: align_u32, room: Slab::Data }, alloc);
-                }
+                static_list.push(StaticEntry { symbol: sym, off: off_u32, len: len_u32, align: align_u32, room: Slab::Data }, alloc);
             }
             DatumPlace::Zeroed { .. } => {
                 // Placeholder offset; placed in demand-zero tail `[data_bytes_len .. data_reserved_len)` below.
                 let st_pos = static_list.len();
-                {
-                    static_list.push(StaticEntry { symbol: sym, off: 0, len: len_u32, align: align_u32, room: Slab::Data }, alloc);
-                }
-                {
-                    zeroed_indices.push((di, st_pos), alloc);
-                }
+                static_list.push(StaticEntry { symbol: sym, off: 0, len: len_u32, align: align_u32, room: Slab::Data }, alloc);
+                zeroed_indices.push((di, st_pos), alloc);
             }
         }
         if ({ static_map.0.insert(sym, idx, alloc) }).is_some() {
@@ -1068,17 +1052,13 @@ fn build_image_with_cx(
     let mut group_relro_off = { Scratch::with_capacity(groups.len(), alloc) };
     for view in code_views {
         if view.relro().is_empty() {
-            {
-                group_relro_off.push(0, alloc);
-            }
+            group_relro_off.push(0, alloc);
         } else {
             let align = 1usize.checked_shl(u32::from(view.relro_align()))
                 .ok_or_else(|| BootImageError::Overflow { what: "relro_align shift" })?;
             let off = aligned_offset(area_cursor, align).ok_or_else(|| BootImageError::Overflow { what: "relro align" })?;
             area_cursor = off.checked_add(view.relro().len()).ok_or_else(|| BootImageError::Overflow { what: "relro len" })?;
-            {
-                group_relro_off.push(u32::try_from(off).map_err(|_| BootImageError::Overflow { what: "relro off" })?, alloc);
-            }
+            group_relro_off.push(u32::try_from(off).map_err(|_| BootImageError::Overflow { what: "relro off" })?, alloc);
         }
     }
 
@@ -1113,9 +1093,7 @@ fn build_image_with_cx(
             area_cursor = off.checked_add(len).ok_or_else(|| BootImageError::Overflow { what: "eh len" })?;
             u32::try_from(off).map_err(|_| BootImageError::Overflow { what: "eh off" })?
         };
-        {
-            group_eh_off.push(offset, alloc);
-        }
+        group_eh_off.push(offset, alloc);
     }
 
     // 4d. Thread-local descriptor and index words live in the virtual reserved tail
@@ -1151,37 +1129,29 @@ fn build_image_with_cx(
                 .checked_add(vi.checked_mul(8).ok_or_else(|| BootImageError::Overflow { what: "tls word off" })?).ok_or_else(|| BootImageError::Overflow { what: "tls word off" })?;
             let word_off_u32 = u32::try_from(word_off).map_err(|_| BootImageError::Overflow { what: "tls word off" })?;
             let var_index = u32::try_from(vi).map_err(|_| BootImageError::Overflow { what: "tls var index" })?;
-            {
-                tls_vars.push(TlsVarEntry {
-                    symbol: sym,
-                    template_static_index: tpl_idx,
-                    index_word_off: word_off_u32,
-                    var_index,
-                },
-                alloc);
-            }
-            {
-                tls_var_map.0.insert(sym, word_off_u32, alloc);
-            }
+            tls_vars.push(TlsVarEntry {
+                symbol: sym,
+                template_static_index: tpl_idx,
+                index_word_off: word_off_u32,
+                var_index,
+            },
+            alloc);
+            tls_var_map.0.insert(sym, word_off_u32, alloc);
         }
         let reserved = desc_end
             .checked_add(tls_symbols.len().checked_mul(8).ok_or_else(|| BootImageError::Overflow { what: "area_reserved_len" })?).ok_or_else(|| BootImageError::Overflow { what: "area_reserved_len" })?;
         let desc_off_u32 = u32::try_from(desc_off).map_err(|_| BootImageError::Overflow { what: "tls_desc_area_off" })?;
         let st_idx = u32::try_from(static_list.len()).map_err(|_| BootImageError::Overflow { what: "tls desc static index" })?;
         let desc_len_u32 = u32::try_from(TLS_DESC_BYTES).map_err(|_| BootImageError::Overflow { what: "tls desc len" })?;
-        {
-            static_list.push(StaticEntry {
-                symbol: tls_desc_sym,
-                off: desc_off_u32,
-                len: desc_len_u32,
-                align: 16,
-                room: Slab::Area,
-            },
-            alloc);
-        }
-        {
-            static_map.0.insert(tls_desc_sym, st_idx, alloc);
-        }
+        static_list.push(StaticEntry {
+            symbol: tls_desc_sym,
+            off: desc_off_u32,
+            len: desc_len_u32,
+            align: 16,
+            room: Slab::Area,
+        },
+        alloc);
+        static_map.0.insert(tls_desc_sym, st_idx, alloc);
         (st_idx, desc_off_u32, reserved)
     } else {
         (NONE_U32, 0u32, area_bytes_len)
@@ -1231,9 +1201,7 @@ fn build_image_with_cx(
         Ok(count)
     })?;
     let mut fixes = { Scratch::with_capacity(fix_count, alloc) };
-    {
-        fixes.resize(fix_count, FixEntry { offset: 0, index: 0, slab: Slab::Area, kind: FixKind::CodeBase }, alloc);
-    }
+    fixes.resize(fix_count, FixEntry { offset: 0, index: 0, slab: Slab::Area, kind: FixKind::CodeBase }, alloc);
     let mut remaining = fixes.as_mut_slice();
     if code_exec_len > relro_start || relro_start > eh_start || eh_start > area_bytes.0.len() {
         return Err(BootImageError::BadSection { what: "slab boundaries" });
@@ -1258,7 +1226,7 @@ fn build_image_with_cx(
         }
         let (row_fixes, rest) = remaining.split_at_mut(dview.words());
         remaining = rest;
-        { datum_jobs.push((di, dst, row_fixes), alloc); }
+        datum_jobs.push((di, dst, row_fixes), alloc);
     }
     place_rows(datum_jobs.as_mut_slice(), alloc, workers, |_, (di, dst, row_fixes), _| {
         let &(sym, dview) = all_datums.get(*di).ok_or_else(bad_datum)?;
@@ -1307,16 +1275,14 @@ fn build_image_with_cx(
         }
         let (row_fixes, rest) = remaining.split_at_mut(group_fixes);
         remaining = rest;
-        {
-            destinations.push(GroupDest {
-                code: &mut [],
-                relro: relro_cursor.take(relro_off, view.relro().len())?,
-                eh: eh_cursor.take(*group_eh_off.get(gi).ok_or_else(bad_group)?, eh_len)?,
-                fixes: row_fixes,
-                span: None,
-            },
-            alloc);
-        }
+        destinations.push(GroupDest {
+            code: &mut [],
+            relro: relro_cursor.take(relro_off, view.relro().len())?,
+            eh: eh_cursor.take(*group_eh_off.get(gi).ok_or_else(bad_group)?, eh_len)?,
+            fixes: row_fixes,
+            span: None,
+        },
+        alloc);
         let slot = usize::try_from(*group_slots.get(gi).ok_or_else(bad_group)?)
             .map_err(|_| BootImageError::Overflow { what: "slot index" })?;
         *slot_list.get_mut(slot).ok_or_else(|| BootImageError::BadSection { what: "slot index" })? = SlotEntry {
@@ -1452,9 +1418,7 @@ fn build_image_with_cx(
     let mut opt_entries = { Scratch::new(alloc) };
     for s in slot_list.iter() {
         if s.code_off != NONE_U32 && (s.flags & SLOT_FLAG_OPT) != 0 {
-            {
-                opt_entries.push((s.symbol, s.record_id), alloc);
-            }
+            opt_entries.push((s.symbol, s.record_id), alloc);
         }
     }
     let opt_slot_count = u32::try_from(opt_entries.len()).map_err(|_| BootImageError::Overflow { what: "opt_slot_count" })?;
@@ -1513,7 +1477,7 @@ fn build_image_with_cx(
 
         let pad8 = |buf: &mut CapVec<u8>, base: usize| {
             while (buf.len() - base) % 8 != 0 {
-                { buf.push(0, alloc); }
+                buf.push(0, alloc);
             }
         };
 
@@ -1679,12 +1643,12 @@ fn place_rows<T: Send>(
     let count = rows.len() / grain + usize::from(rows.len() % grain != 0);
     let mut results = { Scratch::with_capacity(count, alloc) };
     for _ in 0..count {
-        { results.push((None, false), alloc); }
+        results.push((None, false), alloc);
     }
     {
         let mut jobs = { Scratch::with_capacity(count, alloc) };
         for (chunk, slot) in rows.chunks_mut(grain).zip(results.as_mut_slice()) {
-            { jobs.push((chunk, slot), alloc); }
+            jobs.push((chunk, slot), alloc);
         }
         par.for_each_mut_chunks(jobs.as_mut_slice(), 1, |start, batch| {
             for (i, (chunk, (slot, duplicate))) in batch.iter_mut().enumerate() {
@@ -1781,11 +1745,9 @@ fn collect_outside(
         let name_off = u32::try_from(table.text.len()).map_err(|_| BootImageError::Overflow { what: "outside_text off" })?;
         let name_len = u32::try_from(name.len()).map_err(|_| BootImageError::Overflow { what: "outside_text len" })?;
         let idx = u32::try_from(table.list.len()).map_err(|_| BootImageError::Overflow { what: "outside index" })?;
-        {
-            table.text.extend_from_slice(name.as_bytes(), alloc);
-            table.list.push(OutsideEntry { symbol: sym, name_off, name_len, weak }, alloc);
-            table.map.insert(sym, idx, alloc);
-        }
+        table.text.extend_from_slice(name.as_bytes(), alloc);
+        table.list.push(OutsideEntry { symbol: sym, name_off, name_len, weak }, alloc);
+        table.map.insert(sym, idx, alloc);
         Ok(())
     }
 
@@ -1995,10 +1957,8 @@ pub(crate) fn standing(
     let mut own = {
         guard(Set::with_capacity_and_hasher(data.len().min(MOST_STATICS), BuildKeyHasher::default(), alloc), alloc)
     };
-    {
-        for datum in data {
-            own.0.insert(datum.symbol.0, alloc);
-        }
+    for datum in data {
+        own.0.insert(datum.symbol.0, alloc);
     }
     named.all(|s| s.0 == descriptor || available(&s.0) || own.0.contains(&s.0))
 }
@@ -2012,12 +1972,10 @@ pub(crate) fn filter_standing_groups<'b, 'a>(
     for group in groups {
         let view = group.view();
         if standing(|sym| available.0.contains(sym), view.data(), view.named(), alloc) {
-            {
-                for datum in view.data() {
-                    available.0.insert(datum.symbol.0, alloc);
-                }
-                kept.push(group, alloc);
+            for datum in view.data() {
+                available.0.insert(datum.symbol.0, alloc);
             }
+            kept.push(group, alloc);
         }
     }
     kept
@@ -2135,30 +2093,26 @@ where
         }
         { symbols.0.insert(code.symbol.0, code, alloc); }
         let mut values = { Scratch::new(alloc) };
-        {
-            for chunk in chunks {
-                values.extend_from_slice(chunk, alloc);
-            }
+        for chunk in chunks {
+            values.extend_from_slice(chunk, alloc);
         }
         let slot_flags = if no_tierup.map_or(false, |set| set.contains_key(&code.symbol.0)) {
             SLOT_FLAG_NO_TIERUP
         } else {
             0
         };
-        {
-            staged.push(StagedGroup {
-                symbol: code.symbol.0,
-                record_id: code.record.0,
-                code_bytes,
-                entry,
-                proof,
-                values,
-                datums,
-                names_tls_desc: named.any(|s| s.0 == descriptor),
-                slot_flags,
-            },
-            alloc);
-        }
+        staged.push(StagedGroup {
+            symbol: code.symbol.0,
+            record_id: code.record.0,
+            code_bytes,
+            entry,
+            proof,
+            values,
+            datums,
+            names_tls_desc: named.any(|s| s.0 == descriptor),
+            slot_flags,
+        },
+        alloc);
     }
     if staged.is_empty() {
         result.first_omission.get_or_insert(BootImageMissReason::EmptyGroups);
@@ -2170,9 +2124,7 @@ where
     for sg in staged.iter() {
         let from = flat_datums.len();
         for (sym, bytes) in sg.datums.iter() {
-            {
-                flat_datums.push(DatumInput { symbol: *sym, bytes: bytes.as_slice() }, alloc);
-            }
+            flat_datums.push(DatumInput { symbol: *sym, bytes: bytes.as_slice() }, alloc);
         }
         {
             datum_spans.push((from, flat_datums.len()), alloc);
@@ -2761,11 +2713,9 @@ mod tests {
 
     fn inline_rodata_record(alloc: Alloc<'_>) -> RecordBytes<'_> {
         let mut rec = Emitted::new_in(alloc);
-        {
-            rec.code.extend_from_slice(&0x5280_0540u32.to_le_bytes(), alloc); // mov w0, #42
-            rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
-            rec.code.extend_from_slice(b"src/lib.rs\0", alloc);
-        }
+        rec.code.extend_from_slice(&0x5280_0540u32.to_le_bytes(), alloc); // mov w0, #42
+        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
+        rec.code.extend_from_slice(b"src/lib.rs\0", alloc);
         rec.unwind_frame = Some(UnwindFrame::PLAIN);
         declare(&mut rec, &BasicDeclares).expect("declare inline data record");
         encoded(&seal(rec).expect("seal inline data record"), alloc)
@@ -3066,7 +3016,7 @@ mod tests {
         let mut img_a = { Scratch::new(alloc) };
         build_image(head, &groups, geom, false, alloc, &mut img_a).expect("build A");
         let mut img_b = { Scratch::new(alloc) };
-        { img_b.extend_from_slice(b"prefix", alloc); }
+        img_b.extend_from_slice(b"prefix", alloc);
         build_image(head, &groups, geom, false, alloc, &mut img_b).expect("build B");
         let (before, appended) = img_b.as_slice().split_at(b"prefix".len());
         assert_eq!(before, b"prefix");
@@ -3204,7 +3154,7 @@ mod tests {
         let code_bytes = encoded(&seal(rec).expect("sealed"), alloc);
 
         let mut tpl = CodeDatum::new_in(DatumPlace::ReadOnly, 3, alloc);
-        { tpl.bytes.extend_from_slice(&42u64.to_le_bytes(), alloc); }
+        tpl.bytes.extend_from_slice(&42u64.to_le_bytes(), alloc);
         let mut tpl_bytes = { Scratch::new(alloc) };
         tpl.seal().expect("sealed tpl").encode(&mut (&mut *tpl_bytes, alloc));
 
@@ -3294,10 +3244,8 @@ mod tests {
 
     fn return_constant(alloc: Alloc<'_>, value: u16) -> RecordBytes<'_> {
         let mut rec = Emitted::new_in(alloc);
-        {
-            rec.code.extend_from_slice(&(0xd280_0000 | (u32::from(value) << 5)).to_le_bytes(), alloc); // mov x0, #value
-            rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
-        }
+        rec.code.extend_from_slice(&(0xd280_0000 | (u32::from(value) << 5)).to_le_bytes(), alloc); // mov x0, #value
+        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
         declare(&mut rec, &BasicDeclares).expect("declare constant function");
         encoded(&seal(rec).expect("seal constant function"), alloc)
     }

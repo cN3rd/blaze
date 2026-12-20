@@ -562,7 +562,7 @@ pub fn format_into<A: FmtArgs, F: FmtInput<A>>(
 pub fn format<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, alloc: Alloc<'_>) -> Result<cap::String, FmtError>
 {
     let mut buf = LinearGuard::new(cap::String::new(), |s| {
-        { s.free(alloc) }
+        s.free(alloc)
     });
     format_into(&mut buf, fmt, args, alloc)?;
     Ok(LinearGuard::dismiss(buf))

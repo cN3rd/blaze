@@ -308,11 +308,9 @@ fn blzfpk04_compresses_small_and_large_rust_files_and_round_trips() {
         "}\n",
     );
     let mut large_rs = test_vec::<u8>();
-    {
-        for i in 0..900u32 {
-            let line = format!("pub const fn f_{i}(x: u64) -> u64 {{ x.wrapping_add({i}) }}\n");
-            large_rs.extend_from_slice(line.as_bytes(), alloc);
-        }
+    for i in 0..900u32 {
+        let line = format!("pub const fn f_{i}(x: u64) -> u64 {{ x.wrapping_add({i}) }}\n");
+        large_rs.extend_from_slice(line.as_bytes(), alloc);
     }
     let tiny = b"tiny\n";
 

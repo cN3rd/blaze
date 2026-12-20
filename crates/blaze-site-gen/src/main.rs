@@ -114,9 +114,7 @@ fn copy_tree<'a>(
                 }
                 EntryKind::File => {
                     let path = entries.path(i)?;
-                    {
-                        rel_files.try_push(path, alloc).map_err(|r| SiteGenError::Alloc(r.why))?;
-                    }
+                    rel_files.try_push(path, alloc).map_err(|r| SiteGenError::Alloc(r.why))?;
                 }
                 EntryKind::Link
                 | EntryKind::Other

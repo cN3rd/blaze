@@ -24,9 +24,7 @@ pub enum FixError {
 /// The order of `edits` does not matter; overlapping edits are refused.
 /// Free the returned string with the same allocator.
 pub fn apply(text: &str, edits: &[(Span, &str)], alloc: Alloc<'_>) -> Result<String, FixError> {
-    {
-        apply_edits(text, edits, alloc)
-    }
+    apply_edits(text, edits, alloc)
 }
 
 fn apply_edits(text: &str, edits: &[(Span, &str)], alloc: Alloc<'_>) -> Result<String, FixError> {

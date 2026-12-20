@@ -3417,7 +3417,7 @@ impl RecordSource for Folder<'_> {
     fn bytes(&self, id: RecordId) -> Result<&[u8], RunModeError> {
         let alloc = PROCESS_ALLOC.handle();
         let mut bytes = guard(cap::Vec::new(), alloc);
-        { self.read_into(id, &mut bytes.get_mut().0, alloc)?; }
+        self.read_into(id, &mut bytes.get_mut().0, alloc)?;
         let (bytes, _) = bytes.dismiss();
         let (ptr, len, _) = bytes.into_raw_parts();
         // SAFETY: read_into initialized and verified the entire slice. The process
@@ -5130,7 +5130,7 @@ pub(crate) fn process_args() -> (core::ffi::c_int, *const *const core::ffi::c_ch
     }
     let argc = c_int::try_from(args.as_slice().len())
         .unwrap_or_else(|_| stop_with(format_args!("blaze: {} arguments exceed C argc", args.as_slice().len())));
-    { args.get_mut().0.push(core::ptr::null(), alloc); }
+    args.get_mut().0.push(core::ptr::null(), alloc);
     // C main may modify the array. Preserve write access through the const ABI view.
     let (args, _) = args.dismiss();
     let (argv, _, _) = args.into_raw_parts();
@@ -6280,11 +6280,9 @@ mod position_tests {
         let alloc = heap.alloc();
         let symbol = CodeSymbol::of_name("foo");
         let mut code = Emitted::new_in(alloc);
-        {
-            code.code.extend_from_slice(&0xd65f03c0u32.to_le_bytes(), alloc);
-            code.outside("foo");
-            code.text[0] = b'b';
-        }
+        code.code.extend_from_slice(&0xd65f03c0u32.to_le_bytes(), alloc);
+        code.outside("foo");
+        code.text[0] = b'b';
         let bytes = encoded(&seal(code).unwrap(), alloc);
         let view = blaze_tier::record::read(bytes.as_slice()).unwrap();
         let record = RecordId([7; 32]);
@@ -6316,11 +6314,9 @@ mod position_tests {
     fn coalesced_positioned_publications_follow_their_placements() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut code = Emitted::new_in(alloc);
-        {
-            code.code.extend_from_slice(&0xd65f03c0u32.to_le_bytes(), alloc);
-            code.relro.extend_from_slice(&[0; 4], alloc);
-            code.position_slots.push(PositionRow { part: PositionPart::Relro, at: 0, item: 91, site: 17, field: PositionField::Line }, alloc);
-        }
+        code.code.extend_from_slice(&0xd65f03c0u32.to_le_bytes(), alloc);
+        code.relro.extend_from_slice(&[0; 4], alloc);
+        code.position_slots.push(PositionRow { part: PositionPart::Relro, at: 0, item: 91, site: 17, field: PositionField::Line }, alloc);
         declare(&mut code, &BasicDeclares).unwrap();
         let encoded = encoded(&seal(code).unwrap(), alloc);
         let record = RecordId(blaze_blake3::hash(encoded.as_slice()));
@@ -6718,12 +6714,10 @@ mod weak_outside_tests {
 
         // 5. Through `Binder` (Words::word and Words::value) over a sealed `RecordView`.
         let mut rec = Emitted::new_in(alloc);
-        {
-            rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
-            rec.weak_outside("missing_weak_sym");
-            rec.weak_outside("present_sym");
-            rec.outside("missing_strong_sym");
-        }
+        rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+        rec.weak_outside("missing_weak_sym");
+        rec.weak_outside("present_sym");
+        rec.outside("missing_strong_sym");
         let Ok(sealed) = seal(rec) else { panic!("record seals") };
         let bytes = encoded(&sealed, alloc);
         let Ok(view) = read_record(bytes.as_slice()) else { panic!("view reads") };
@@ -6806,9 +6800,7 @@ mod weak_outside_tests {
         };
         let laid = guard(lay(&plan.get().0, &[], NativeLayout::LINUX_ARM64, alloc).expect("lay guest .so"), alloc);
         let mut so_bytes = guard(cap::Vec::new(), alloc);
-        {
-            blaze_export::native_so::write(&laid.get().0, GUEST_IDENT, &mut so_bytes.get_mut().0).expect("write guest .so");
-        }
+        blaze_export::native_so::write(&laid.get().0, GUEST_IDENT, &mut so_bytes.get_mut().0).expect("write guest .so");
 
         let folder = std::env::temp_dir().join(format!("blaze-run-mode-dso-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("create folder");
@@ -8253,9 +8245,7 @@ mod boot_image_native_tests {
         let ident = core::str::from_utf8(&hex_bytes).expect("hex utf8");
         let img = { guard(build_native_image(word_count, inits_count, alloc), alloc) };
         let mut bytes = guard(cap::Vec::new(), alloc);
-        {
-            write_native_lib(&img.get().0, ident, &mut bytes.get_mut().0).unwrap_or_else(|e| panic!("native lib write failed: {e:?}"));
-        }
+        write_native_lib(&img.get().0, ident, &mut bytes.get_mut().0).unwrap_or_else(|e| panic!("native lib write failed: {e:?}"));
         let mut path_buf = [0u8; PATH_MOST];
         let len = native_lib::record_path(folder.as_os_str().as_encoded_bytes(), record, &mut path_buf).expect("record path");
         let path = std::path::PathBuf::from(core::str::from_utf8(&path_buf[..len]).expect("path utf8"));
@@ -8305,7 +8295,7 @@ mod boot_image_native_tests {
 
         let pad8 = |out: &mut cap::Vec<u8>, alloc: Alloc<'_>| {
             let padded = out.len().next_multiple_of(8);
-            { out.resize(padded, 0); }
+            out.resize(padded, 0);
         };
 
         // 1. area_bytes (16 bytes): [0..8] = `mov x0, #42; ret`, [8..16] = 0u64 rebased to `c_seven`.
@@ -8806,7 +8796,7 @@ mod tier_up_tests {
         let alloc = blaze_own::testing::heap().alloc();
         for len in [0, 3, 4, 5] {
             let mut rec = Emitted::new_in(alloc);
-            { rec.code.extend_from_slice(&[0; 5][..len], alloc); }
+            rec.code.extend_from_slice(&[0; 5][..len], alloc);
             let bytes = encoded(&seal(rec).expect("valid container"), alloc);
             assert_eq!(read_executable_record(bytes.as_slice(), None).is_ok(), len >= 4);
         }
@@ -8819,7 +8809,7 @@ mod tier_up_tests {
         for arch in [Arch::Arm64, Arch::X86_64] {
             let mut rec = Emitted::new_in(alloc);
             rec.is_x86_64 = arch == Arch::X86_64;
-            { rec.code.extend_from_slice(&[0; 4], alloc); }
+            rec.code.extend_from_slice(&[0; 4], alloc);
             let bytes = encoded(&seal(rec).expect("valid leaf"), alloc);
             for target in [Arch::Arm64, Arch::X86_64] {
                 let result = read_executable_record(bytes.as_slice(), Some(target));
@@ -9029,7 +9019,7 @@ mod tier_up_tests {
         mode.place(local, fast, &EmptySource, &mut mem, Plant::None, &mut acts).expect("place");
         acts.get_mut().0.clear();
         mode.enable_tier_up(TIER_UP_CALL_THRESHOLD, 1);
-        { mem.hot_queue.get_mut().0.push_back(local, alloc); }
+        mem.hot_queue.get_mut().0.push_back(local, alloc);
         assert_eq!(mode.poll_hot_counters_into_ring(&mut mem, &ring, |_, _| {}).expect("enqueue"), 1);
         assert_eq!(ring.try_pop_request().expect("first request").slot_idx, slot.0);
         assert!(ring.is_slot_pending(slot.0));
@@ -9045,7 +9035,7 @@ mod tier_up_tests {
         assert_eq!(mode.tier_state(local), TierState::Cold);
         assert_eq!(mode.cleared_promote_slots.as_slice(), &[slot]);
 
-        { mem.hot_queue.get_mut().0.push_back(local, alloc); }
+        mem.hot_queue.get_mut().0.push_back(local, alloc);
         assert_eq!(mode.poll_hot_counters_into_ring(&mut mem, &ring, |_, _| {}).expect("requeue"), 1);
         assert_eq!(ring.try_pop_request().expect("fresh request").slot_idx, slot.0);
         assert!(mode.cleared_promote_slots.as_slice().is_empty());
@@ -9084,10 +9074,8 @@ mod tier_up_tests {
 
     fn ret_record(alloc: Alloc<'static>, tag_inst: u32) -> (RecordId, blaze_tier::record::RecordBytes<'static>) {
         let mut rec = Emitted::new_in(alloc);
-        {
-            rec.code.extend_from_slice(&tag_inst.to_le_bytes(), alloc);
-            rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc);
-        }
+        rec.code.extend_from_slice(&tag_inst.to_le_bytes(), alloc);
+        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc);
         let out = encoded(&seal(rec).expect("seal"), alloc);
         let id = RecordId(blaze_blake3::hash(out.as_slice()));
         (id, out)
@@ -9302,7 +9290,7 @@ mod tier_up_tests {
         for i in 0..total_fns {
             let mut sym = [0u8; 32];
             sym[0] = u8::try_from(i + 1).expect("test symbol byte");
-            { pairs.get_mut().0.push(Declared { symbol: WireSymbol(sym), slot: Slot(i) }, alloc); }
+            pairs.get_mut().0.push(Declared { symbol: WireSymbol(sym), slot: Slot(i) }, alloc);
         }
         let pairs = pairs.as_slice();
         let mut down = guard(cap::Vec::new(), alloc);
@@ -9340,7 +9328,7 @@ mod tier_up_tests {
         // Mark ALL total_fns hot at once: strictly bounded at MAX_INFLIGHT_TIERUP.
         for i in 0..total_fns {
             assert_eq!(mode.tier_state(SlotId(i)), TierState::Cold);
-            { mem.hot_queue.get_mut().0.push_back(SlotId(i), alloc); }
+            mem.hot_queue.get_mut().0.push_back(SlotId(i), alloc);
         }
         let queued = mode.poll_hot_counters(&mut mem).expect("poll");
         assert_eq!(queued, MAX_INFLIGHT_TIERUP);
@@ -9476,7 +9464,7 @@ mod tier_up_tests {
         );
 
         // Queue slots 1, 2, 3 with max_inflight = 2 -> slots 1 & 2 Queued, slot 3 deferred.
-        { mem.hot_queue.get_mut().0.extend([SlotId(1), SlotId(2), SlotId(3)], alloc); }
+        mem.hot_queue.get_mut().0.extend([SlotId(1), SlotId(2), SlotId(3)], alloc);
         assert_eq!(mode.poll_hot_counters(&mut mem).expect("poll"), 2);
         assert_eq!(mode.inflight_tierup(), 2);
         assert_eq!(mode.tier_state(SlotId(1)), TierState::Queued);

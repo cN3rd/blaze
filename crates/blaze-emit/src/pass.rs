@@ -413,11 +413,9 @@ impl<'a> A64MemOperands<'a> {
             extra: cap::Vec::new(),
             alloc,
         };
-        {
-            rewrites.ops.extend_from_slice(view.ops, alloc);
-            rewrites.data.extend_from_slice(view.data, alloc);
-            rewrites.extra.extend_from_slice(view.extra, alloc);
-        }
+        rewrites.ops.extend_from_slice(view.ops, alloc);
+        rewrites.data.extend_from_slice(view.data, alloc);
+        rewrites.extra.extend_from_slice(view.extra, alloc);
         let mut uses = { scratch_vec(cap::Vec::from_elem(0usize, view.len(), alloc), alloc) };
         for inst in 0..view.len() {
             let mut counted = Some(());
@@ -438,16 +436,14 @@ impl<'a> A64MemOperands<'a> {
         for (inst, (old, raw, off)) in core::iter::once(first).chain(matches) {
             let Ok(start) = u32::try_from(rewrites.extra.len()) else { break };
             *rewrites.data.get_mut(inst)? = start;
-            {
-                if view.op(inst) == Op::Store {
-                    rewrites.extra.push(view.operands(inst).value().0, alloc);
-                }
-                rewrites.extra.push(raw.0, alloc);
-                rewrites.extra.push(off.cast_unsigned(), alloc);
+            if view.op(inst) == Op::Store {
+                rewrites.extra.push(view.operands(inst).value().0, alloc);
             }
+            rewrites.extra.push(raw.0, alloc);
+            rewrites.extra.push(off.cast_unsigned(), alloc);
             *uses.as_mut_slice().get_mut(raw.index())? += 1;
             // A long chain of dead pointer arithmetic must not recurse on the host stack.
-            { pending.0.push(old, alloc); }
+            pending.0.push(old, alloc);
             while let Some(value) = ({ pending.0.pop() }) {
                 let index = value.index();
                 let count = uses.as_mut_slice().get_mut(index)?;
@@ -458,7 +454,7 @@ impl<'a> A64MemOperands<'a> {
                 ) {
                     *rewrites.ops.get_mut(index)? = Op::Uninit.to_byte();
                     view.try_each_value(index, |v| {
-                        { pending.0.push(Value(v), alloc); }
+                        pending.0.push(Value(v), alloc);
                     })?;
                 }
             }

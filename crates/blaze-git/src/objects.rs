@@ -263,9 +263,7 @@ impl<'a> StagedDiff<'a> {
         alloc: Alloc<'a>,
         plant: impl Planted<GitStatusPlant>,
     ) -> StagedDiff<'a> {
-        {
-            Self::start_inner(head_tree, index, detail, limits, plant, alloc)
-        }
+        Self::start_inner(head_tree, index, detail, limits, plant, alloc)
     }
 
     fn start_inner(
@@ -748,9 +746,7 @@ pub struct AheadBehindWalker<'a> {
 
 impl<'a> AheadBehindWalker<'a> {
     pub fn new(head: Oid, upstream: Oid, limits: Limits, alloc: Alloc<'a>) -> AheadBehindWalker<'a> {
-        {
-            Self::new_inner(head, upstream, limits, alloc)
-        }
+        Self::new_inner(head, upstream, limits, alloc)
     }
 
     fn new_inner(head: Oid, upstream: Oid, limits: Limits, alloc: Alloc<'a>) -> Self {

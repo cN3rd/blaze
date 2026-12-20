@@ -1317,9 +1317,7 @@ pub fn explore_concrete_ub<'a, A: Allocator>(
     max_states: usize,
     alloc: Alloc<'a>,
 ) -> Option<ConcreteUbTrace<'a>> {
-    {
-        explore(flow, max_states, alloc)
-    }
+    explore(flow, max_states, alloc)
 }
 
 fn explore<'a, A: Allocator>(

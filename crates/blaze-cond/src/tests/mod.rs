@@ -300,7 +300,7 @@ fn ops_match_tables<P: Planted<CondPlant>>(tape: &Tape, plant: P) -> Result<(), 
         let found = { bdd.any_sat(arena, c, valid.0, &mut witness, alloc).map_err(harness)? };
         let row = witness.iter().filter(|(_, on)| *on).fold(0usize, |j, (v, _)| j | 1 << v.index());
         holds(found == (within.count() > 0) && (!found || within.get(row)), || CondBroken::NoWitness { op })?;
-        { bdd.support(arena, c, &mut support, alloc).map_err(harness)? };
+        bdd.support(arena, c, &mut support, alloc).map_err(harness)?;
         let mut depends = FixedVec::<u16, MOST_VARS>::new();
         let mut listed = FixedVec::<u16, MOST_VARS>::new();
         for i in 0..n {
@@ -323,7 +323,7 @@ fn ops_match_tables<P: Planted<CondPlant>>(tape: &Tape, plant: P) -> Result<(), 
             PlantedBdd::new_planted(arena, n, Limits { nodes: 1 << 16, cache_bits: 8 }, plant).map_err(harness)?;
         let there = import(arena, &mut fresh, &space, &bytes)
             .map_err(|error| Broken::Oracle(CondBroken::PortableRefused { op, error }))?;
-        { export(arena, &mut fresh, &space, there, &mut again, alloc).map_err(harness)? };
+        export(arena, &mut fresh, &space, there, &mut again, alloc).map_err(harness)?;
         holds(again.as_slice() == bytes.as_slice() && table(&fresh, there, n) == t, || {
             CondBroken::PortableOtherBytes { op }
         })?;
@@ -651,7 +651,7 @@ fn malformed_portable_rows_are_refused_by_name() {
     let f = bdd.xor(arena, a, b).unwrap();
     let alloc = arena.alloc();
     let mut bytes = output::<u8>(alloc);
-    { export(arena, &mut bdd, &space, f, &mut bytes, alloc).unwrap() };
+    export(arena, &mut bdd, &space, f, &mut bytes, alloc).unwrap();
     // Rows: v01 (one node, the root's children's), then v00 (the root).
     assert_eq!(bytes.len(), 8 + 2 * 16);
     let mut bad = |at: usize, value: u32| {

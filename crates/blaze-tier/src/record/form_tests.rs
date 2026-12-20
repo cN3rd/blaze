@@ -764,18 +764,16 @@ fn arm64_call_recognition_requires_two_whole_instructions_and_a_link() {
     assert!(page_offset(0x7dc0_0000, 1, 0, 0, symbol).is_err()); // reserved SIMD
     assert!(page_offset(0x3dc0_0000, 4, 16, 0, symbol).is_ok()); // LDR Q
     let alloc = blaze_own::testing::heap().alloc();
-    {
-        for (branch, callee) in [(BL, Some(symbol)), (0x1400_0000, None)] {
-            let mut e = Emitted::new_in(alloc);
-            e.code.extend_from_slice(&branch.to_le_bytes(), alloc);
-            e.code.extend_from_slice(&0xd420_0000u32.to_le_bytes(), alloc);
-            let target = e.target(Target { space: Space::Func, symbol });
-            e.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::Branch26, target, addend: 0 }, alloc);
-            must_ok(declare(&mut e, &BySymbol));
-            let bytes = encoded(&must_ok(seal(e)), alloc);
-            let view = must_ok(read(bytes.as_slice()));
-            assert_eq!(trap_at(&view, 4).map(|trap| trap.after_call), Some(callee));
-        }
+    for (branch, callee) in [(BL, Some(symbol)), (0x1400_0000, None)] {
+        let mut e = Emitted::new_in(alloc);
+        e.code.extend_from_slice(&branch.to_le_bytes(), alloc);
+        e.code.extend_from_slice(&0xd420_0000u32.to_le_bytes(), alloc);
+        let target = e.target(Target { space: Space::Func, symbol });
+        e.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::Branch26, target, addend: 0 }, alloc);
+        must_ok(declare(&mut e, &BySymbol));
+        let bytes = encoded(&must_ok(seal(e)), alloc);
+        let view = must_ok(read(bytes.as_slice()));
+        assert_eq!(trap_at(&view, 4).map(|trap| trap.after_call), Some(callee));
     }
 }
 

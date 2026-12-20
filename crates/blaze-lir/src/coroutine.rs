@@ -265,10 +265,8 @@ impl StateLayout {
             self.suspend_point_ids.try_reserve_exact(points, alloc).map_err(CoroutineError::Allocation)?;
         }
         let layout_digest = self.layout_digest();
-        {
-            for ordinal in 0..self.points {
-                self.suspend_point_ids.push(SuspendPointId::derive(fn_identity, ordinal, layout_digest), alloc);
-            }
+        for ordinal in 0..self.points {
+            self.suspend_point_ids.push(SuspendPointId::derive(fn_identity, ordinal, layout_digest), alloc);
         }
         Ok(())
     }

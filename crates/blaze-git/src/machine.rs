@@ -396,9 +396,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
         alloc: Alloc<'a>,
         plant: P,
     ) -> StatusMachine<'a, P> {
-        {
-            Self::with_alloc(opts, worktree_kind, plant, alloc)
-        }
+        Self::with_alloc(opts, worktree_kind, plant, alloc)
     }
 
     fn with_alloc(mut opts: StatusOpts, worktree_kind: WorktreeKind, plant: P, alloc: Alloc<'a>) -> Self
@@ -474,9 +472,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
     /// Advance the state machine until it needs an IO batch or finishes.
     pub fn poll(&mut self) -> Result<Step<'a>, GitError> {
         let alloc = self.alloc;
-        {
-            self.poll_with_alloc(alloc)
-        }
+        self.poll_with_alloc(alloc)
     }
 
     fn poll_with_alloc(&mut self, alloc: Alloc<'a>) -> Result<Step<'a>, GitError> {
@@ -772,9 +768,7 @@ impl<'a, P: Planted<GitStatusPlant>> StatusMachine<'a, P> {
     /// Feed the driver's reply matching the last [`Want`] returned by [`StatusMachine::poll`].
     pub fn feed(&mut self, got: Got<'a>) -> Result<(), GitError> {
         let alloc = self.alloc;
-        {
-            self.feed_with_alloc(got, alloc)
-        }
+        self.feed_with_alloc(got, alloc)
     }
 
     fn feed_with_alloc(&mut self, got: Got<'a>, alloc: Alloc<'a>) -> Result<(), GitError> {

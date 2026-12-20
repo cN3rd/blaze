@@ -446,7 +446,7 @@ pub fn emit_tpde_stream_a64<'a>(
     // 2. Pass 1: loop-contiguous RPO + coarse liveness + X19..=X22 innermost-loop φ pinning.
     let mut plan = TpdeLivenessPlan::analyze_lir(view, alloc);
     let copy_plan_column = |column: &[u32]| {
-        { scratch_vec(cap::Vec::from_slice(column, alloc), alloc) }
+        scratch_vec(cap::Vec::from_slice(column, alloc), alloc)
     };
     let rpo_order = copy_plan_column(plan.rpo_order.as_slice());
     let block_preds = copy_plan_column(plan.block_preds.as_slice());
@@ -474,7 +474,7 @@ pub fn emit_tpde_stream_a64<'a>(
             let pair = o.value().index();
             if o.imm() == 1 {
                 if pair_flags.is_empty() {
-                    { pair_flags.0.resize(n_insts, (0, None), alloc); }
+                    pair_flags.0.resize(n_insts, (0, None), alloc);
                 }
                 let (flags, _) = pair_flags.as_mut_slice().get_mut(pair)
                     .ok_or_else(|| refuse_fast(inst, "missing projected pair"))?;
@@ -487,7 +487,7 @@ pub fn emit_tpde_stream_a64<'a>(
         }
         if op == Op::Unreachable {
             if unreach_ords.is_empty() {
-                { unreach_ords.0.resize(n_insts, NONE_U32, alloc); }
+                unreach_ords.0.resize(n_insts, NONE_U32, alloc);
             }
             set(unreach_ords.as_mut_slice(), inst, next_unreach);
             next_unreach += 1;
@@ -555,7 +555,7 @@ pub fn emit_tpde_stream_a64<'a>(
     let n_blocks = view.blocks();
     let mut mblocks = { scratch_vec(cap::Vec::with_capacity(n_blocks, alloc), alloc) };
     for b in 0..n_blocks {
-        { mblocks.0.push(sink.new_block(align_block(b)), alloc); }
+        mblocks.0.push(sink.new_block(align_block(b)), alloc);
     }
 
     // Helper closure: resolve a LIR `Value` to `MReg` (folding `0` to `XZR` when allowed and
@@ -685,7 +685,7 @@ pub fn emit_tpde_stream_a64<'a>(
                 return (target_mblk, next_lir_blk == Some(tgt.block.0));
             }
             let split_blk = sink.new_block(false);
-            { deferred_splits.0.push(DeferredTpdeSplit { split_blk, target: tgt, target_mblk }, alloc); }
+            deferred_splits.0.push(DeferredTpdeSplit { split_blk, target: tgt, target_mblk }, alloc);
             (split_blk, false)
         };
         sink.begin_block(at(mblocks.as_slice(), bi, MBlock(0)), align_block(bi))?;
@@ -754,7 +754,7 @@ pub fn emit_tpde_stream_a64<'a>(
                         Some(RefKind::Vtable) => (Outside::Vtable(place), Space::Vtable, false),
                         Some(RefKind::Data) => {
                             if data_offsets.is_empty() {
-                                { data_offsets.0.resize(view.datas.len(), None, alloc); }
+                                data_offsets.0.resize(view.datas.len(), None, alloc);
                             }
                             let off = super::lir_helpers::place_data_row(
                                 place, &view, names, data_offsets.as_mut_slice(), sink.emitted_mut(), inst, alloc,
@@ -1303,16 +1303,14 @@ pub fn emit_tpde_stream_a64<'a>(
                         let out = sink.emitted_mut();
                         let offset = u32_of(out.code.len())
                             .ok_or(TierError::TooLarge { tier: TierName::Fast, what: "TPDE trap offset" })?;
-                        {
-                            out.traps.push(TrapRow {
-                                at: offset,
-                                kind: TrapKind::Intrinsic,
-                                site: Some((0, at(unreach_ords.as_slice(), inst, NONE_U32))),
-                                held,
-                                subject: None,
-                            },
-                            alloc);
-                        }
+                        out.traps.push(TrapRow {
+                            at: offset,
+                            kind: TrapKind::Intrinsic,
+                            site: Some((0, at(unreach_ords.as_slice(), inst, NONE_U32))),
+                            held,
+                            subject: None,
+                        },
+                        alloc);
                         BRK_UNREACHABLE
                     } else {
                         o.imm()
@@ -1403,7 +1401,7 @@ fn layout_local_slots<'a>(
         let align = 1u32 << u32::from(slot.align);
         most_align = most_align.max(align);
         let off = align_up_u32(cursor, align).ok_or_else(too_large)?;
-        { offsets.0.push(off, alloc); }
+        offsets.0.push(off, alloc);
         cursor = off.checked_add(slot.size).ok_or_else(too_large)?;
     }
     Ok((offsets, cursor, u64::from(most_align)))
@@ -12119,21 +12117,19 @@ fn plan_osr_loops<'a>(
         let live_start = u32_of(osr_live_keys.len()).ok_or(too_large)?;
         *cursor = next_cursor;
         set(is_osr_hdr.as_mut_slice(), to_idx(desc.header.0), true);
-        {
-            for (key, &offset) in keys.iter().zip(staged.iter()) {
-                if offset != NONE_U32 {
-                    set(osr_cell_off.as_mut_slice(), to_idx(key.0), offset);
-                }
-                osr_live_keys.0.push(key.0, alloc);
+        for (key, &offset) in keys.iter().zip(staged.iter()) {
+            if offset != NONE_U32 {
+                set(osr_cell_off.as_mut_slice(), to_idx(key.0), offset);
             }
-            osr_headers.0.push(OsrHeaderSpec {
-                lir_blk: desc.header.0,
-                mblk: MBlock(0),
-                live_start,
-                live_len: desc.live_len,
-            },
-            alloc);
+            osr_live_keys.0.push(key.0, alloc);
         }
+        osr_headers.0.push(OsrHeaderSpec {
+            lir_blk: desc.header.0,
+            mblk: MBlock(0),
+            live_start,
+            live_len: desc.live_len,
+        },
+        alloc);
     }
 
     Ok((osr_headers, osr_live_keys, is_osr_hdr, osr_cell_off))
@@ -12296,7 +12292,7 @@ fn select_mfunc_ssa<'a>(
     if n_blocks > 0 {
         let mut work = { scratch_vec(cap::Vec::with_capacity(n_blocks.min(256), alloc), alloc) };
         set(&mut reachable_blk, 0, true);
-        { work.0.push(Block(0), alloc); }
+        work.0.push(Block(0), alloc);
         let (_, constants, _, flags, _) = inst_sel.columns_mut();
         // Verified SSA definitions dominate their uses. Every discovery path
         // passes through the defining block first, and instructions within a
@@ -12666,7 +12662,7 @@ fn select_mfunc_ssa<'a>(
                 );
             }
             for &(dst_v, caller_off, size, bits) in stack_loads.iter() {
-                { sel.incoming_stack_params.0.push(IncomingStackParam { caller_off, size }, alloc); }
+                sel.incoming_stack_params.0.push(IncomingStackParam { caller_off, size }, alloc);
                 let needs_mask = !size.is_fp_or_vec() && bits < 64 && (bits < 32 || size == MemSize::X64);
                 let short = size == MemSize::D64
                     && sel.mfunc.vreg_class().get(to_idx(dst_v.0)) == Some(&VRegClass::Vec128);
@@ -12866,7 +12862,7 @@ pub(super) fn mark_cleanup_blocks(
             has_landing |= kind.is_landing();
             if matches!(kind, BlockKind::Cleanup | BlockKind::Terminate) {
                 *mark = true;
-                { work.0.push(block, alloc); }
+                work.0.push(block, alloc);
             }
         }
     }
@@ -12985,7 +12981,7 @@ fn add_unwind_cfg_edges<'a>(
                 let di = to_idx(lp_blk.0);
                 if di < n_blocks && at(last_source.as_slice(), di, NONE_U32) != blk.0 {
                     set(last_source.as_mut_slice(), di, blk.0);
-                    { extra_edges.0.push((blk.0, lp_blk.0), alloc); }
+                    extra_edges.0.push((blk.0, lp_blk.0), alloc);
                 }
             }
         }
@@ -13137,7 +13133,7 @@ pub(super) fn bind_call_clobbers<'a>(
                 };
                 let idx_u32 = u32_of(i)
                     .ok_or(TierError::TooLarge { tier: TIER, what: "instruction count" })?;
-                { bound.0.push((idx_u32, clob), alloc); }
+                bound.0.push((idx_u32, clob), alloc);
             }
         }
     }
@@ -13474,7 +13470,7 @@ pub(super) fn insert_prologue_epilogue<'a>(
             }
             let bit = 1u32 << u32::from(r);
             if (touched_gprs & bit) != 0 && (ret_gpr_mask & bit) == 0 {
-                { gprs_to_save.0.push(r, alloc); }
+                gprs_to_save.0.push(r, alloc);
                 saved_gpr_mask |= bit;
             }
         }
@@ -13491,7 +13487,7 @@ pub(super) fn insert_prologue_epilogue<'a>(
         for v in 0u8..=31u8 {
             let bit = 1u32 << u32::from(v);
             if (touched_fps & bit) != 0 && (ret_fp_mask & bit) == 0 {
-                { fps_to_save.0.push(v, alloc); }
+                fps_to_save.0.push(v, alloc);
                 saved_fp_mask |= bit;
             }
         }
@@ -13499,7 +13495,7 @@ pub(super) fn insert_prologue_epilogue<'a>(
         for &r in &a64_abi::CALLEE_SAVED_GPRS {
             let bit = 1u32 << u32::from(r);
             if (mra_out.used_callee_saved_gprs & bit) != 0 {
-                { gprs_to_save.0.push(r, alloc); }
+                gprs_to_save.0.push(r, alloc);
                 saved_gpr_mask |= bit;
             }
         }
@@ -13515,7 +13511,7 @@ pub(super) fn insert_prologue_epilogue<'a>(
         for &v in &a64_abi::CALLEE_SAVED_FPS {
             let bit = 1u32 << u32::from(v);
             if (mra_out.used_callee_saved_fps & bit) != 0 {
-                { fps_to_save.0.push(v, alloc); }
+                fps_to_save.0.push(v, alloc);
                 saved_fp_mask |= bit;
             }
         }
@@ -13550,7 +13546,7 @@ pub(super) fn insert_prologue_epilogue<'a>(
             let mut extra_gprs = { scratch_vec(cap::Vec::with_capacity(gprs_to_save.len(), alloc), alloc) };
             for &r in gprs_to_save.as_slice().iter() {
                 if (canonical_saved_gpr_mask & (1u32 << u32::from(r))) == 0 {
-                    { extra_gprs.0.push(r, alloc); }
+                    extra_gprs.0.push(r, alloc);
                     canonical_saved_gpr_mask |= 1u32 << u32::from(r);
                 }
             }
@@ -14171,7 +14167,7 @@ fn lower_sfi_mfunc<'a>(
         let mut branch_target = |out: &mut MFunc<'_>, target: MBlock| {
             if is_backedge(target, cur_p) {
                 let trampoline = out.new_block(false);
-                { pending_backedges.0.push((trampoline, target, blk_weight), alloc); }
+                pending_backedges.0.push((trampoline, target, blk_weight), alloc);
                 trampoline
             } else {
                 target
@@ -14484,94 +14480,92 @@ pub(super) fn build_emitted<'a>(
     blaze_own::swap_linear(&mut out.words, &mut relro.words.0);
     blaze_own::swap_linear(&mut out.position_slots, &mut relro.position_slots.0);
 
-    {
-        out.code.reserve(encoded.words.len().saturating_mul(4), alloc);
-        for &w in encoded.words.iter() {
-            for b in w.to_le_bytes() {
-                out.code.push(b, alloc);
-            }
+    out.code.reserve(encoded.words.len().saturating_mul(4), alloc);
+    for &w in encoded.words.iter() {
+        for b in w.to_le_bytes() {
+            out.code.push(b, alloc);
         }
+    }
 
-        out.relocs.reserve(encoded.reloc_byte_offs.len(), alloc);
-        for &r in encoded.reloc_byte_offs.iter() {
-            out.relocs.push(Reloc {
-                at: r.byte_off,
-                in_relro: false,
-                kind: r.kind,
-                target: r.target,
-                addend: r.addend,
-            },
-            alloc);
-        }
-        out.relocs.sort_unstable_by_key(|r| r.at);
+    out.relocs.reserve(encoded.reloc_byte_offs.len(), alloc);
+    for &r in encoded.reloc_byte_offs.iter() {
+        out.relocs.push(Reloc {
+            at: r.byte_off,
+            in_relro: false,
+            kind: r.kind,
+            target: r.target,
+            addend: r.addend,
+        },
+        alloc);
+    }
+    out.relocs.sort_unstable_by_key(|r| r.at);
 
-        out.traps.reserve(encoded.trap_byte_offs.len(), alloc);
-        for &t in encoded.trap_byte_offs.iter() {
-            let (kind, ord, held) = trap_kinds
-                .get(to_idx(t.trap_idx))
+    out.traps.reserve(encoded.trap_byte_offs.len(), alloc);
+    for &t in encoded.trap_byte_offs.iter() {
+        let (kind, ord, held) = trap_kinds
+            .get(to_idx(t.trap_idx))
+            .copied()
+            .ok_or(TierError::Refused {
+                tier: TIER,
+                inst: None,
+                what: "trap note index out of bounds",
+            })?;
+        out.traps.push(TrapRow {
+            at: t.byte_off,
+            kind,
+            site: Some((0, ord)),
+            held,
+            subject: None,
+        },
+        alloc);
+    }
+    out.traps.sort_unstable_by_key(|t| t.at);
+
+    if !encoded.unwind_byte_offs.is_empty() {
+        out.unwind.reserve(encoded.unwind_byte_offs.len(), alloc);
+        out.pads.reserve(encoded.unwind_byte_offs.len(), alloc);
+        for &u in encoded.unwind_byte_offs.iter() {
+            let entry = unwind_entries
+                .get(to_idx(u.unwind_idx))
                 .copied()
                 .ok_or(TierError::Refused {
                     tier: TIER,
                     inst: None,
-                    what: "trap note index out of bounds",
+                    what: "unwind note index out of bounds",
                 })?;
-            out.traps.push(TrapRow {
-                at: t.byte_off,
-                kind,
-                site: Some((0, ord)),
-                held,
-                subject: None,
-            },
-            alloc);
-        }
-        out.traps.sort_unstable_by_key(|t| t.at);
-
-        if !encoded.unwind_byte_offs.is_empty() {
-            out.unwind.reserve(encoded.unwind_byte_offs.len(), alloc);
-            out.pads.reserve(encoded.unwind_byte_offs.len(), alloc);
-            for &u in encoded.unwind_byte_offs.iter() {
-                let entry = unwind_entries
-                    .get(to_idx(u.unwind_idx))
-                    .copied()
-                    .ok_or(TierError::Refused {
-                        tier: TIER,
-                        inst: None,
-                        what: "unwind note index out of bounds",
-                    })?;
-                let row = match entry {
-                    None => blaze_code::unwind::Row {
+            let row = match entry {
+                None => blaze_code::unwind::Row {
+                    start: u.byte_off,
+                    len: 4,
+                    landing: 0,
+                    action: blaze_code::unwind::Action::Continue,
+                },
+                Some((lp_blk, action)) => {
+                    let word_off = encoded
+                        .block_word_off
+                        .get(to_idx(lp_blk.0))
+                        .copied()
+                        .ok_or(TierError::Refused {
+                            tier: TIER,
+                            inst: None,
+                            what: "unwind landing block out of bounds",
+                        })?;
+                    let landing = word_off
+                        .checked_mul(4)
+                        .ok_or(TierError::TooLarge { tier: TIER, what: "unwind landing offset" })?;
+                    blaze_code::unwind::Row {
                         start: u.byte_off,
                         len: 4,
-                        landing: 0,
-                        action: blaze_code::unwind::Action::Continue,
-                    },
-                    Some((lp_blk, action)) => {
-                        let word_off = encoded
-                            .block_word_off
-                            .get(to_idx(lp_blk.0))
-                            .copied()
-                            .ok_or(TierError::Refused {
-                                tier: TIER,
-                                inst: None,
-                                what: "unwind landing block out of bounds",
-                            })?;
-                        let landing = word_off
-                            .checked_mul(4)
-                            .ok_or(TierError::TooLarge { tier: TIER, what: "unwind landing offset" })?;
-                        blaze_code::unwind::Row {
-                            start: u.byte_off,
-                            len: 4,
-                            landing,
-                            action,
-                        }
+                        landing,
+                        action,
                     }
-                };
-                out.unwind.push(row, alloc);
-            }
-            out.unwind.sort_unstable_by_key(|r| r.start);
-            for &row in out.unwind.iter() {
-                out.pads.push(row.pad(), alloc);
-            }
+                }
+            };
+            out.unwind.push(row, alloc);
+        }
+        out.unwind.sort_unstable_by_key(|r| r.start);
+        for &row in out.unwind.iter() {
+            out.pads.push(row.pad(), alloc);
         }
     }
 
@@ -14586,7 +14580,7 @@ pub(super) fn build_emitted<'a>(
         let mut resolved_hdrs = { scratch_vec(cap::Vec::with_capacity(osr_headers.len(), alloc), alloc) };
         for (idx, hdr) in osr_headers.iter().enumerate() {
             if let Some(byte_off) = block_offset(hdr.mblk).filter(|&off| off < code_len) {
-                { resolved_hdrs.0.push((byte_off, idx), alloc); }
+                resolved_hdrs.0.push((byte_off, idx), alloc);
             }
         }
         // Co-located headers share one record. Keep the first in OSR discovery order.
@@ -14610,12 +14604,12 @@ pub(super) fn build_emitted<'a>(
                 if key < view_len_u32 {
                     let sp_offset = at(osr_cell_off, to_idx(key), NONE_U32);
                     if sp_offset != NONE_U32 {
-                        { out.live.push(Live { value: key, place: Place::Cell { sp_offset } }, alloc); }
+                        out.live.push(Live { value: key, place: Place::Cell { sp_offset } }, alloc);
                     }
                 } else {
                     let slot_idx = to_idx(key - view_len_u32);
                     if let Some(&sp_offset) = slot_off.get(slot_idx) {
-                        { out.live.push(Live { value: key, place: Place::Slot { sp_offset } }, alloc); }
+                        out.live.push(Live { value: key, place: Place::Slot { sp_offset } }, alloc);
                     }
                 }
             }
@@ -14624,8 +14618,8 @@ pub(super) fn build_emitted<'a>(
                 tier: TIER,
                 what: "osr loop headers",
             })?;
-            { out.loops.push(LoopHeader { at: at_off, first, count }, alloc); }
-            { hdr_mblks.0.push((hdr.mblk, loop_idx), alloc); }
+            out.loops.push(LoopHeader { at: at_off, first, count }, alloc);
+            hdr_mblks.0.push((hdr.mblk, loop_idx), alloc);
         }
 
         // Duplicate headers retain the first loop emitted for that block.
@@ -14636,7 +14630,7 @@ pub(super) fn build_emitted<'a>(
         let mut block_spans = { scratch_vec(cap::Vec::with_capacity(mfunc.block_order.len(), alloc), alloc) };
         for (ord_i, &blk) in mfunc.block_order.iter().enumerate() {
             if let Some(byte_off) = block_offset(blk) {
-                { block_spans.0.push((byte_off, ord_i, blk), alloc); }
+                block_spans.0.push((byte_off, ord_i, blk), alloc);
             }
         }
         block_spans.as_mut_slice().sort_unstable_by_key(|&(start, ord_i, _)| (start, ord_i));
@@ -14663,7 +14657,7 @@ pub(super) fn build_emitted<'a>(
             let Some(target) = target_mblk else { continue };
             let index = hdr_mblks.as_slice().partition_point(|&(block, _)| block.0 < target.0);
             if let Some(&(_, header)) = hdr_mblks.as_slice().get(index).filter(|&&(block, _)| block == target) {
-                { out.polls.push(Poll { at: r.byte_off, header }, alloc); }
+                out.polls.push(Poll { at: r.byte_off, header }, alloc);
             }
         }
         out.polls.sort_unstable_by_key(|p| p.at);

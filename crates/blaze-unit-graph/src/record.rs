@@ -566,17 +566,15 @@ pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'
                     return r.refuse("unknown target flags");
                 }
                 let nr = r.count(4)?;
-                {
-                    req_scratch.values_mut().try_reserve(nr, alloc).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
-                    for _ in 0..nr {
-                        let required = r.str_ref()?;
-                        // Resolution::required_off already checked dep/feature before
-                        // admitting this target. Only local names occur in unit.features.
-                        if !required.split_once('/').is_some_and(|(dep, feature)| {
-                            !dep.is_empty() && !feature.is_empty() && !feature.contains('/')
-                        }) {
-                            req_scratch.push(required);
-                        }
+                req_scratch.values_mut().try_reserve(nr, alloc).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
+                for _ in 0..nr {
+                    let required = r.str_ref()?;
+                    // Resolution::required_off already checked dep/feature before
+                    // admitting this target. Only local names occur in unit.features.
+                    if !required.split_once('/').is_some_and(|(dep, feature)| {
+                        !dep.is_empty() && !feature.is_empty() && !feature.contains('/')
+                    }) {
+                        req_scratch.push(required);
                     }
                 }
                 extra_info = Some((tag, target_name, flags & 1 != 0, flags & 2 != 0));
@@ -600,11 +598,9 @@ pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'
             true
         } else {
             feat_scratch.clear();
-            {
-                feat_scratch.values_mut().try_reserve(nf, alloc).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
-                for _ in 0..nf {
-                    feat_scratch.push(r.str_ref()?);
-                }
+            feat_scratch.values_mut().try_reserve(nf, alloc).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
+            for _ in 0..nf {
+                feat_scratch.push(r.str_ref()?);
             }
             // Resolution sorts features, but encode also accepts hand-built graphs.
             // Order only the borrowed scratch column before searching it.

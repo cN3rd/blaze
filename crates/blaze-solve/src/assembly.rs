@@ -955,7 +955,7 @@ mod tests {
         let mut rows = guard(CapVec::new(), alloc);
         let row = |id| Done { cand: Cand::new(Source::Impl(Def(id)), Rule::Certain(Certainty::Yes)), resp };
         for id in 0..64 {
-            { rows.0.push(row(id), alloc); }
+            rows.0.push(row(id), alloc);
         }
         let mut queries = 0;
         filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::NotAllowed, &mut rows.0, &mut |a, b| {
@@ -966,7 +966,7 @@ mod tests {
         assert_eq!(rows.0.len(), 1);
         assert_eq!(rows.0[0].cand.source, Source::Impl(Def(63)));
 
-        { rows.0.push(row(64), alloc); }
+        rows.0.push(row(64), alloc);
         filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::Allowed, &mut rows.0, &mut |_, _| {
             Ok(true)
         })?;

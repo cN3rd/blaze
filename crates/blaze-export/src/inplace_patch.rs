@@ -478,11 +478,9 @@ fn append_span<'b>(
     }
     let end = usize::try_from(end)
         .map_err(|error| Refusal::Integer { what: "patch data end", error })?;
-    {
-        bytes.try_resize(end, 0, alloc).map_err(|cause| ExportError::Allocation { what: "patch data", cause })?;
-        spans.try_push(PatchSpan { file_offset: at, data_offset, data_len }, alloc)
-            .map_err(|err| ExportError::Allocation { what: "patch spans", cause: err.why })?;
-    }
+    bytes.try_resize(end, 0, alloc).map_err(|cause| ExportError::Allocation { what: "patch data", cause })?;
+    spans.try_push(PatchSpan { file_offset: at, data_offset, data_len }, alloc)
+        .map_err(|err| ExportError::Allocation { what: "patch spans", cause: err.why })?;
     bytes.as_mut_slice().get_mut(start..end).ok_or(PlanError::from(Refusal::ImageMismatch))
 }
 

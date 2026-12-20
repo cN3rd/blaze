@@ -1874,12 +1874,12 @@ impl<'a> DirectFastIselSink<'a> {
             match loc {
                 AbiLoc::Gpr(r) => {
                     let sr = byval.unwrap_or_else(|| self.outgoing_value(arg_val, param));
-                    { arg_pairs.push((MReg::gpr(r), sr), alloc); }
+                    arg_pairs.push((MReg::gpr(r), sr), alloc);
                 }
                 AbiLoc::Fp(v) => {
                     self.uses_fp = true;
                     let sr = self.get_val(arg_val, false);
-                    { arg_pairs.push((MReg::vec(v), sr), alloc); }
+                    arg_pairs.push((MReg::vec(v), sr), alloc);
                 }
                 AbiLoc::Stack { off, access } => {
                     let Some(size) = mem_size_for_ty(access) else {
@@ -1902,10 +1902,8 @@ impl<'a> DirectFastIselSink<'a> {
                 }
                 AbiLoc::GprPair(r0, r1) => {
                     let (lo, hi) = self.get_i128_pair(arg_val, true);
-                    {
-                        arg_pairs.push((MReg::gpr(r0), lo), alloc);
-                        arg_pairs.push((MReg::gpr(r1), hi), alloc);
-                    }
+                    arg_pairs.push((MReg::gpr(r0), lo), alloc);
+                    arg_pairs.push((MReg::gpr(r1), hi), alloc);
                 }
                 AbiLoc::Stack128 { off } => {
                     let (lo, hi) = self.get_i128_pair(arg_val, true);
@@ -1919,7 +1917,7 @@ impl<'a> DirectFastIselSink<'a> {
         }
         if tail {
             if let Some(target) = indirect_reg {
-                { arg_pairs.push((MReg::p(PReg::X9), target), alloc); }
+                arg_pairs.push((MReg::p(PReg::X9), target), alloc);
             }
             if !arg_pairs.is_empty()
                 && self.mfunc.try_push_parallel_copy(&arg_pairs, MInstFlags::NONE).is_none()
@@ -2046,13 +2044,11 @@ impl<'a> DirectFastIselSink<'a> {
                     }
                     let bits = int_bits(rty);
                     if bits == 64 {
-                        { ret_copies.push((MReg::V(dst), MReg::gpr(gr)), alloc); }
+                        ret_copies.push((MReg::V(dst), MReg::gpr(gr)), alloc);
                     } else {
                         let raw = self.mfunc.alloc_vreg(VRegClass::Gpr32);
-                        {
-                            ret_copies.push((MReg::V(raw), MReg::gpr(gr)), alloc);
-                            narrow_rets.push((dst, raw, bits), alloc);
-                        }
+                        ret_copies.push((MReg::V(raw), MReg::gpr(gr)), alloc);
+                        narrow_rets.push((dst, raw, bits), alloc);
                     }
                     gr += 1;
                 }
@@ -2072,7 +2068,7 @@ impl<'a> DirectFastIselSink<'a> {
             }
             if let Some(vf) = carry {
                 let dst = self.mfunc.alloc_vreg(VRegClass::Gpr32);
-                { self.columns.call_ret_vregs.push(dst, alloc); }
+                self.columns.call_ret_vregs.push(dst, alloc);
                 emit_cset_raw(&mut self.mfunc, dst, vf, MCond::Hs);
             }
         }
@@ -4354,21 +4350,19 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                     let rty = self.columns.vals.get(rv.index()).map_or(Ty::NONE, |e| e.ty);
                     if rty == Ty::I128 {
                         let (lo, hi) = self.get_i128_pair(rv, true);
-                        {
-                            pairs.push((MReg::gpr(gr), lo), alloc);
-                            pairs.push((MReg::gpr(gr + 1), hi), alloc);
-                        }
+                        pairs.push((MReg::gpr(gr), lo), alloc);
+                        pairs.push((MReg::gpr(gr + 1), hi), alloc);
                         gr += 2;
                         continue;
                     }
                     if is_scalar_fp(rty) || rty.is_vector() {
                         self.uses_fp = true;
                         let sr = self.get_val(rv, false);
-                        { pairs.push((MReg::vec(fr), sr), alloc); }
+                        pairs.push((MReg::vec(fr), sr), alloc);
                         fr += 1;
                     } else {
                         let sr = self.outgoing_value(rv, ret);
-                        { pairs.push((MReg::gpr(gr), sr), alloc); }
+                        pairs.push((MReg::gpr(gr), sr), alloc);
                         gr += 1;
                     }
                 }
@@ -4640,10 +4634,10 @@ mod tests {
         // Derive pairs from LIR widths independently of the selector's admission predicates.
         let mut types = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         for scalar in [Ty::I1, Ty::I8, Ty::I16, Ty::I32, Ty::I64, Ty::I128, Ty::F32, Ty::F64] {
-            { types.push(scalar, alloc); }
+            types.push(scalar, alloc);
             for lanes in [1, 2, 4, 8, 16] {
                 if scalar.bits(64) * lanes <= 128 {
-                    { types.push(must_some(Ty::vector(scalar.elem(), lanes)), alloc); }
+                    types.push(must_some(Ty::vector(scalar.elem(), lanes)), alloc);
                 }
             }
         }

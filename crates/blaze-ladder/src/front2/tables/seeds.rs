@@ -240,9 +240,7 @@ impl<'a> FrozenTable<'a> {
     pub fn of<'n, N: NamesSource<'n>>(freezing: &Freezing<'n, '_, N>, alloc: Alloc<'a>) -> Result<FrozenTable<'a>, TableError> {
         let mut heads = freezing.heads.borrow_mut();
         let mut wants = Covariant::new(Vec::new(), alloc);
-        {
-            wants.extend_from_iter(heads.cells(), alloc);
-        }
+        wants.extend_from_iter(heads.cells(), alloc);
         if wants.len() > MOST_CELLS {
             return Err(TableError::Full { cells: wants.len() });
         }
@@ -251,9 +249,7 @@ impl<'a> FrozenTable<'a> {
         };
         for w in wants.iter().copied() {
             let frozen = heads.frozen(w).map_err(TableError::Freeze)?;
-            {
-                cells.push(frozen.copy_in(alloc), alloc);
-            }
+            cells.push(frozen.copy_in(alloc), alloc);
         }
         cells.sort_unstable_by_key(|head| want_bytes(head.view().want()));
         Ok(FrozenTable { cells })
@@ -269,9 +265,7 @@ impl<'a> FrozenTable<'a> {
                 return Err(TableError::Full { cells: MOST_CELLS + 1 });
             }
             let frozen = FrozenHead::read(bytes).map_err(TableError::Read)?;
-            {
-                cells.push(frozen.copy_in(alloc), alloc);
-            }
+            cells.push(frozen.copy_in(alloc), alloc);
         }
         cells.sort_unstable_by_key(|head| want_bytes(head.view().want()));
         for (left, right) in cells.iter().zip(cells.iter().skip(1)) {

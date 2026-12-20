@@ -648,7 +648,7 @@ pub struct Malformed {
 /// A record: the kind (0 accepted, 1 rejected, 2 printed), then for 1 and 2 the text's length
 /// (u64 little-endian) and its UTF-8 bytes. Nothing else: the key names the question.
 pub fn encode<'a>(stored: &Stored<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
-    { encode_record(stored, alloc) }
+    encode_record(stored, alloc)
 }
 
 fn encode_record<'a>(stored: &Stored<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, u8> {
@@ -705,12 +705,10 @@ fn exit<'a>(code: i32, stdout: &[u8], stderr: &[u8], alloc: Alloc<'a>) -> Exit<'
 
 impl Stored<'_> {
     pub fn exit<'a>(&self, alloc: Alloc<'a>) -> Exit<'a> {
-        {
-            match self {
-                Stored::Accepted => exit(0, b"", b"", alloc),
-                Stored::Rejected { first } => exit(1, b"", first.as_bytes(), alloc),
-                Stored::Printed { text } => exit(0, text.as_bytes(), b"", alloc),
-            }
+        match self {
+            Stored::Accepted => exit(0, b"", b"", alloc),
+            Stored::Rejected { first } => exit(1, b"", first.as_bytes(), alloc),
+            Stored::Printed { text } => exit(0, text.as_bytes(), b"", alloc),
         }
     }
 }

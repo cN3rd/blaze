@@ -288,7 +288,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
         let (Ok(start), Ok(len)) = (u32::try_from(self.children.len()), u32::try_from(elems.len())) else {
             return DescId(u32::MAX);
         };
-        { self.children.extend_from_slice(elems, self.alloc); }
+        self.children.extend_from_slice(elems, self.alloc);
         self.push_node(TypeDescNode::Tuple { start, len })
     }
 
@@ -297,7 +297,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
         let (Ok(start), Ok(len)) = (u32::try_from(self.fields.len()), u32::try_from(fields.len())) else {
             return DescId(u32::MAX);
         };
-        { self.fields.extend_from_slice(fields, self.alloc); }
+        self.fields.extend_from_slice(fields, self.alloc);
         self.push_node(TypeDescNode::Record { start, len })
     }
 
@@ -306,7 +306,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
         let (Ok(start), Ok(len)) = (u32::try_from(self.children.len()), u32::try_from(members.len())) else {
             return DescId(u32::MAX);
         };
-        { self.children.extend_from_slice(members, self.alloc); }
+        self.children.extend_from_slice(members, self.alloc);
         self.push_node(TypeDescNode::Union { start, len })
     }
 
@@ -325,7 +325,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
         let (Ok(start), Ok(len)) = (u32::try_from(self.const_members.len()), u32::try_from(members.len())) else {
             return DescId(u32::MAX);
         };
-        { self.const_members.extend_from_slice(members, self.alloc); }
+        self.const_members.extend_from_slice(members, self.alloc);
         self.push_node(TypeDescNode::ConstSetPat { base, structural_eq, start, len })
     }
 
@@ -376,10 +376,8 @@ impl<'a, 's> TypeDescArena<'a, 's> {
         };
         let results = &mut work.results;
         let stack = &mut work.stack;
-        {
-            results.resize(self.nodes.len(), None, scratch);
-            stack.push((root, false), scratch);
-        }
+        results.resize(self.nodes.len(), None, scratch);
+        stack.push((root, false), scratch);
         let mut visits = 0usize;
 
         while let Some((id, ready)) = stack.pop() {
@@ -483,7 +481,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
                     let cs = self.child_slice(start, len, id)?;
                     let args = &mut work.args;
                     args.clear();
-                    { args.reserve(cs.len(), scratch); }
+                    args.reserve(cs.len(), scratch);
                     for &c in cs {
                         let ty = c.resolved(results.as_slice())?;
                         if is_unsized(cx.tys.ty_kind(ty)) {
@@ -498,7 +496,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
                     let fs = self.field_slice(start, len, id)?;
                     let pairs = &mut work.pairs;
                     pairs.clear();
-                    { pairs.reserve(fs.len(), scratch); }
+                    pairs.reserve(fs.len(), scratch);
                     for f in fs {
                         let ty = f.ty.resolved(results.as_slice())?;
                         if is_unsized(cx.tys.ty_kind(ty)) {
@@ -523,11 +521,11 @@ impl<'a, 's> TypeDescArena<'a, 's> {
                     let mut schema = bytes(bytes(seed, b"record-schema\xff"), &count.to_le_bytes());
                     let args = &mut work.args;
                     args.clear();
-                    { args.reserve(rec.len(), scratch); }
+                    args.reserve(rec.len(), scratch);
                     for rf in rec.fields() {
                         let name = bytes(bytes(seed, b"name\xff"), rf.name.as_bytes());
                         schema = bytes(schema, &name.to_le_bytes());
-                        { args.push(rf.ty.arg(), scratch); }
+                        args.push(rf.ty.arg(), scratch);
                     }
                     let list = cx.tys.mk_list(args.as_slice());
                     cx.tys.record(schema, list)
@@ -536,7 +534,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
                     let cs = self.child_slice(start, len, id)?;
                     let mems = &mut work.members;
                     mems.clear();
-                    { mems.reserve(cs.len(), scratch); }
+                    mems.reserve(cs.len(), scratch);
                     for &c in cs {
                         let ty = c.resolved(results.as_slice())?;
                         if is_unsized(cx.tys.ty_kind(ty)) {
@@ -684,7 +682,7 @@ impl<'a, 's> TypeDescArena<'a, 's> {
             }
             if layout.size != 0 {
                 let end = layout.offset.checked_add(layout.size).ok_or(TypeDescError::InvalidNode(root))?;
-                { spans.push((layout.offset, end), alloc); }
+                spans.push((layout.offset, end), alloc);
             }
             out.push(HotReflectedField {
                 name: f.name,

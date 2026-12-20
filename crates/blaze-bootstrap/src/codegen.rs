@@ -421,9 +421,7 @@ fn distinct_private_definitions_share_exact_lir_without_source_text() {
         files: Buffer::new_in(alloc), items,
         descriptor: Symbol([11; 32]), getter: Symbol([12; 32]),
     };
-    {
-        crate::must_some(runtime.plan_shapes(TargetSpec::LinuxX86_64, alloc), "plan function shapes");
-    }
+    crate::must_some(runtime.plan_shapes(TargetSpec::LinuxX86_64, alloc), "plan function shapes");
     assert_eq!(runtime.canonical(0), Some(0));
     assert_eq!(runtime.canonical(1), Some(1));
     assert_eq!(runtime.canonical(2), Some(1));
@@ -1189,9 +1187,7 @@ fn check_midopt_wrapper(open: bool, sourced: bool, repeated: Option<blaze_lir::f
         view: &view, program: &program, files: Buffer::new_in(alloc), items,
         descriptor: Symbol([3; 32]), getter: Symbol([4; 32]),
     };
-    {
-        crate::must_some(runtime.plan_shapes(TargetSpec::LinuxArm64, alloc), "plan function shapes");
-    }
+    crate::must_some(runtime.plan_shapes(TargetSpec::LinuxArm64, alloc), "plan function shapes");
     let caller = &program.functions[0];
     let row = crate::must_some(view.fn_emit_view(WorldFnId(0)), "function emission row");
     assert_eq!(emission_tier(caller.func.view().head.attrs), Tier::Optimized);
@@ -1547,9 +1543,7 @@ mod cache_tests {
             descriptor: Symbol([2; 32]), getter: Symbol([3; 32]),
         };
         let target = TargetSpec::LinuxArm64;
-        {
-            crate::must_some(runtime.plan_shapes(target, alloc), "plan function shapes");
-        }
+        crate::must_some(runtime.plan_shapes(target, alloc), "plan function shapes");
         let (bytes, tier) = crate::must_ok(
             emit_one(&runtime, 0, target, arena.bump(), out, cache),
             "emit caller",
@@ -2080,22 +2074,20 @@ pub fn emit_and_link<'a, R: ExportRunner>(
             // Mach-O's external definitions are ordered by symbol name.
             rows.sort_unstable_by(|a, b| a.name.cmp(b.name));
             let layout_error = |why: &'static str| BootstrapError::Export(fmt_msg(format_args!("{why}"), alloc));
-            {
-                match target {
-                    TargetSpec::MacosArm64 => {
-                        let text = macho_data_symbols(&mut out_bytes, &rows, &exported.identity, bin_name, alloc)
-                            .map_err(layout_error)?;
-                        match blaze_export::sign::sign_par(&mut out_bytes, bin_name, text, true, runner, alloc) {
-                            Ok(true) => {}
-                            Ok(false) => return Err(layout_error("Mach-O signing identifier or image size is unrepresentable")),
-                            Err(err) => return Err(BootstrapError::Export(fmt_msg(
-                                format_args!("signing Mach-O after adding data symbols: {err}"), alloc,
-                            ))),
-                        }
+            match target {
+                TargetSpec::MacosArm64 => {
+                    let text = macho_data_symbols(&mut out_bytes, &rows, &exported.identity, bin_name, alloc)
+                        .map_err(layout_error)?;
+                    match blaze_export::sign::sign_par(&mut out_bytes, bin_name, text, true, runner, alloc) {
+                        Ok(true) => {}
+                        Ok(false) => return Err(layout_error("Mach-O signing identifier or image size is unrepresentable")),
+                        Err(err) => return Err(BootstrapError::Export(fmt_msg(
+                            format_args!("signing Mach-O after adding data symbols: {err}"), alloc,
+                        ))),
                     }
-                    TargetSpec::LinuxArm64 | TargetSpec::LinuxX86_64 => {
-                        elf_data_symbols(&mut out_bytes, &rows, &exported.identity, alloc).map_err(layout_error)?;
-                    }
+                }
+                TargetSpec::LinuxArm64 | TargetSpec::LinuxX86_64 => {
+                    elf_data_symbols(&mut out_bytes, &rows, &exported.identity, alloc).map_err(layout_error)?;
                 }
             }
             exported.len = crate::len64(out_bytes.len());

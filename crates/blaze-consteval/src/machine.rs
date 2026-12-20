@@ -5415,7 +5415,7 @@ fn push_decimal_u32(out: &mut cap::Vec<u8>, alloc: Alloc<'_>, mut n: u32) -> Res
         }
     }
     for &digit in digits.iter().take(len).rev() {
-        { out.try_push(digit, alloc).map_err(|e| e.why)?; }
+        out.try_push(digit, alloc).map_err(|e| e.why)?;
     }
     Ok(())
 }
@@ -5809,7 +5809,7 @@ mod validity {
                     if let Some(key) = key {
                         reads.clear();
                         discriminants_planted(m.world, m.target, key, count, |d| {
-                            { discrs.try_push(d, alloc)?; }
+                            discrs.try_push(d, alloc)?;
                             Ok(())
                         }, &mut reads, m.alloc, m.plant)?;
                         for &id in reads.iter() {
@@ -5817,7 +5817,7 @@ mod validity {
                         }
                     } else {
                         // A structural union's direct discriminants are its variant indices.
-                        { discrs.try_extend_from_iter((0..count).map(i128::from), alloc)?; }
+                        discrs.try_extend_from_iter((0..count).map(i128::from), alloc)?;
                     }
                     previous = Some(ty);
                 }

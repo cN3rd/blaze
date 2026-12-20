@@ -1232,16 +1232,14 @@ fn lint_text_in(
                 }
                 if let Some(kept) = prior.found.get(pf).filter(|entry| entry.name == unit.name) {
                     let body = prior.found_body(kept).ok_or_else(|| refused(UNREAD))?;
-                    { found.push(MergedFound::Kept { name: kept.name, chain: kept.chain, body }, alloc); }
+                    found.push(MergedFound::Kept { name: kept.name, chain: kept.chain, body }, alloc);
                 }
             } else {
-                { asked.push((unit.name, unit.place), alloc); }
+                asked.push((unit.name, unit.place), alloc);
             }
         }
     } else {
-        {
-            asked.extend_from_iter(units.iter().map(|unit| (unit.name, unit.place)), alloc);
-        }
+        asked.extend_from_iter(units.iter().map(|unit| (unit.name, unit.place)), alloc);
     }
     // 2. The asked units linted. The same marks the outline's parts were keyed with (work.rs
     // `outline_file`): the file stands as its own crate root, as there (OWED there: a module
@@ -1279,7 +1277,7 @@ fn lint_text_in(
                 words: unit_found.words,
                 fixes: unit_found.fixes,
             });
-            { found.push(fresh, alloc); }
+            found.push(fresh, alloc);
         }
     }
     // 4. The file's record, its found units in name order (kept zero-copy or linted, identical bytes).

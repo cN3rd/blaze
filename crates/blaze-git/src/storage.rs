@@ -289,11 +289,9 @@ pub fn encode_tree<'a>(
     out: &mut OutputVec<u8, impl Allocator>,
 ) -> Result<(), GitError> {
     out.clear();
-    {
-        write_tree(entries, |bytes| out.try_extend_from_slice(bytes)
-            .map_err(|why| GitError::allocation(GitFile::Worktree, out.len(), why)),
-            alloc)?;
-    }
+    write_tree(entries, |bytes| out.try_extend_from_slice(bytes)
+        .map_err(|why| GitError::allocation(GitFile::Worktree, out.len(), why)),
+        alloc)?;
     Ok(())
 }
 
@@ -394,9 +392,7 @@ pub fn encode_commit_into(
 ) {
     out.clear();
     write_commit(tree, parents, author, committer, message, |bytes| {
-        {
-            out.extend_from_slice(bytes, alloc);
-        }
+        out.extend_from_slice(bytes, alloc);
     });
 }
 
@@ -748,7 +744,7 @@ impl<'a> RefStore<'a> for MemStore<'a> {
         atomic: bool,
         alloc: Alloc<'a>,
     ) -> Result<Scratch<'a, RefUpdateStatus>, GitError> {
-        { self.update_refs(updates, atomic, alloc) }
+        self.update_refs(updates, atomic, alloc)
     }
 }
 

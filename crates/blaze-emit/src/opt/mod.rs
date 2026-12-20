@@ -459,7 +459,7 @@ impl Optimizer {
                 Op::Call | Op::CallIndirect | Op::Invoke | Op::InvokeIndirect | Op::TailCall | Op::TailCallIndirect
             ) {
                 if let Ok(inst_u32) = u32::try_from(inst) {
-                    { misel_call_clobs.0.push((inst_u32, call_clobbers(inst)), alloc); }
+                    misel_call_clobs.0.push((inst_u32, call_clobbers(inst)), alloc);
                 }
             }
         }
@@ -1162,7 +1162,7 @@ fn run_opt_loop_and_late_passes_with_loops<'a>(
                 } else {
                     u16::MAX
                 };
-                { taken_permille.0.push(permille, alloc); }
+                taken_permille.0.push(permille, alloc);
             }
             let opts = IfConvOpts {
                 max_rounds: 32,
@@ -2377,7 +2377,7 @@ impl<'a> TrapColumns<'a> {
         let too_many = RecordEmitError::Emit(EmitError::TooLarge { what: "trap identities" });
         let unreachables = bind_traps(&mut self.ops, &mut self.data, |origin| {
             let id = u32::try_from(origins.len()).ok()?;
-            { origins.0.push(origin, alloc); }
+            origins.0.push(origin, alloc);
             Some(id)
         }).ok_or(too_many)?;
         Self::validate_sources(traps, unreachables)?;
@@ -2412,7 +2412,7 @@ impl<'a> TrapColumns<'a> {
         // x64 maps instructions back through RPO. Misel numbers Unreachable
         // in input order. Newly synthesized sinks have no original source.
         if arch == Arch::X86_64 {
-            { ordinals.0.resize(view.len(), u32::MAX, alloc); }
+            ordinals.0.resize(view.len(), u32::MAX, alloc);
         }
         let mut mapped = Some(());
         restore_traps(&mut self.ops, &mut self.data, origins, |i, _, source| {
@@ -2425,7 +2425,7 @@ impl<'a> TrapColumns<'a> {
                 };
                 *slot = ordinal;
             } else {
-                { ordinals.0.push(ordinal, alloc); }
+                ordinals.0.push(ordinal, alloc);
             }
         }).ok_or(RecordEmitError::Emit(EmitError::Record { why: "unknown LIR trap identity or ordinal overflow" }))?;
         mapped.ok_or(RecordEmitError::Emit(EmitError::Record { why: "trap instruction outside ordinal table" }))?;
@@ -2675,7 +2675,7 @@ fn collect_misel_fast_calls<'a>(
             && internal_fast_callees.binary_search(&r.place).is_ok()
         {
             if let Ok(inst_u32) = u32::try_from(inst) {
-                { out.0.push(inst_u32, alloc); }
+                out.0.push(inst_u32, alloc);
             }
         }
     }
@@ -2949,7 +2949,7 @@ fn try_emit_opt_a64_core<'a>(
     if !opts.callee_clobbers.is_empty() {
         for inst in 0..full_view.len() {
             if let (Some(clob), Ok(inst_u32)) = (lookup_clobbers(inst), u32::try_from(inst)) {
-                { misel_call_clobs.0.push((inst_u32, clob), alloc); }
+                misel_call_clobs.0.push((inst_u32, clob), alloc);
             }
         }
     }

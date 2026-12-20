@@ -39,7 +39,7 @@ fn find(
     krate: CrateItemKey, top: LibKey, text: &str, edition: Edition, seek: Find, alloc: Alloc<'_>,
 ) -> Result<Option<(LibKey, u32)>, PositionGap> {
     let mut bodies = Covariant::new(Vec::new(), alloc);
-    { bodies.push((top, 0u32, text), alloc); }
+    bodies.push((top, 0u32, text), alloc);
     let mut found = None;
     let mut scratch = OutlineScratch::new_in(alloc);
     while let Some((parent, base, body)) = bodies.pop() {
@@ -158,7 +158,7 @@ fn collect_all<'n>(
     outline_frame: &mut Frame,
 ) -> Result<(), PositionGap> {
     let mut bodies = Covariant::new(Vec::new(), alloc);
-    { bodies.push((top, 0u32, text), alloc); }
+    bodies.push((top, 0u32, text), alloc);
     while let Some((parent, base, body)) = bodies.pop() {
         let nested = { blaze_zir::nested::scan(body, alloc) };
         if nested.end != NestedEnd::Whole {

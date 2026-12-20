@@ -112,7 +112,7 @@ macro_rules! impl_container_drop {
             #[inline]
             #[blaze::consumes]
             fn drop_with(self, cx: Alloc<'a>) {
-                { self.free(cx) }
+                self.free(cx)
             }
         }
 
@@ -6163,9 +6163,7 @@ pub(crate) mod tests {
 
         // Also exercise `with_alloc` scoped binding helper.
         let (vec_res2, str_res2, box_res2) = crate::with_alloc(&erased, |a| {
-            {
-                (run_vec_roundtrip(a), run_string_roundtrip(a), run_box_roundtrip(a))
-            }
+            (run_vec_roundtrip(a), run_string_roundtrip(a), run_box_roundtrip(a))
         });
         assert_eq!(vec_res2, (true, true, true, true, 1));
         assert_eq!(str_res2, (true, true));
@@ -7072,9 +7070,7 @@ pub(crate) mod tests {
         let erased = Erased::new(&counting);
         let handle = erased.handle();
 
-        {
-            run_heap4_packed_segs_cursor_roundtrip(handle);
-        };
+        run_heap4_packed_segs_cursor_roundtrip(handle);
         counting.assert_empty();
 
         // Explicit DropWith<Alloc> on Heap4, Packed, SharedSegs.

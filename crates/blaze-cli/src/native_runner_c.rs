@@ -485,17 +485,15 @@ fn set_up<'e, 'w>(
         }
     };
     let mut clang = Covariant::new(String::new(), alloc);
-    {
-        clang.push_str(setting.shelf.as_str(), alloc);
-        clang.push_str("/bin/clang", alloc);
-    }
+    clang.push_str(setting.shelf.as_str(), alloc);
+    clang.push_str("/bin/clang", alloc);
     let real = std::fs::canonicalize(clang.as_str())
         .map_err(|e| CTaskWhy::Setup { words: kept_display(scratch, Some(clang.as_str()), &e) })?;
     let real = real.to_str().ok_or_else(|| CTaskWhy::Setup {
         words: kept_parts(scratch, &[clang.as_str(), ": its real path is not UTF-8"]),
     })?;
     clang.clear();
-    { clang.push_str(real, alloc); }
+    clang.push_str(real, alloc);
     let compiler = blaze_hex::decode_lower_array::<32>(setting.shelf.as_str().rsplit('/').next().unwrap_or("").as_bytes())
         .ok()
         .ok_or_else(|| CTaskWhy::Setup {
@@ -876,7 +874,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
                 (host, "a `links` dependency's package")
             }
         };
-        { sources.push(Laid { guest: dep.guest, host, digest: dep.digest, name }, alloc); }
+        sources.push(Laid { guest: dep.guest, host, digest: dep.digest, name }, alloc);
     }
     let setup = c.setup.as_ref().ok_or(CTaskWhy::Setup { words: "C task setup missing" })?;
     let setup_shelf = setup.setting.shelf.as_str();

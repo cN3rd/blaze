@@ -398,7 +398,7 @@ impl<'b> SlabReader<'b> {
         let (codec, payload, _) = rec.decode(
             max_bytes, GitEnginePlant::SkipSlabCrcCheck, plant, alloc, |decoded| {
                 out.clear();
-                { out.extend_from_slice(decoded, alloc); }
+                out.extend_from_slice(decoded, alloc);
             },
         )?;
         Ok(SlabRecord { oid: rec.oid()?, kind: rec.kind, codec, payload })
@@ -415,7 +415,7 @@ impl<'b> SlabReader<'b> {
         out.clear();
         let rec = self.read_at(offset, max_bytes, alloc, out)?;
         if let SlabPayload::Borrowed(slice) = rec.payload {
-            { out.extend_from_slice(slice, alloc); }
+            out.extend_from_slice(slice, alloc);
         }
         Ok((rec.oid, rec.kind))
     }
@@ -1380,13 +1380,11 @@ pub fn decode_reftable<'a>(
         BorrowedRefTarget::Symbolic(s) => RefTarget::Symbolic(Text::from_str_in(s, alloc)),
     });
     let mut refs = Scratch::new_in(alloc);
-    {
-        refs.try_reserve(crate::index32(view.len()), alloc).map_err(|error| match error {
-            AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. } => GitError {
-                file: GitFile::RefTable, at: 8, kind: ErrorKind::BudgetExceeded,
-            },
-        })?;
-    }
+    refs.try_reserve(crate::index32(view.len()), alloc).map_err(|error| match error {
+        AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. } => GitError {
+            file: GitFile::RefTable, at: 8, kind: ErrorKind::BudgetExceeded,
+        },
+    })?;
     view.list_prefix("", alloc, |entry| {
         refs.push_in(entry);
         Ok(())

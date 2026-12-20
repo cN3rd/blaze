@@ -547,7 +547,7 @@ mod tests {
         let mut scratch = Vec::new();
         let file = Scope::file(TestBits::NONE, false, false);
         let linted = units.lint_all_zir(&RuleSet::ALL, view, file, alloc, &mut out, &mut scratch, |_| {});
-        { scratch.free(alloc); }
+        scratch.free(alloc);
         let Err(LintError::BadZirUtf8 { unit: 2, cause }) = linted else {
             panic!("expected invalid source in the second item");
         };
@@ -569,7 +569,7 @@ mod tests {
         let mut scratch = Vec::new();
         let file = Scope::file(TestBits::NONE, false, false);
         let linted = units.lint_all_zir(&RuleSet::ALL, view, file, alloc, &mut out, &mut scratch, |_| {});
-        { scratch.free(alloc); }
+        scratch.free(alloc);
         assert_eq!(linted, Err(LintError::BadZirUnit { unit: 0 }));
     }
 

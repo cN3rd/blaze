@@ -284,7 +284,7 @@ pub fn commit_tree_oid<'a>(
     commit_oid: Oid,
     alloc: Alloc<'a>,
 ) -> Result<Oid, GitError> {
-    { commit_tree(store, None, commit_oid, alloc) }
+    commit_tree(store, None, commit_oid, alloc)
 }
 
 /// Evaluate whether `record` should be fast-forwarded, 3-way auto-merged from `track_branch`,

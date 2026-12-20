@@ -491,7 +491,7 @@ impl EmittedStageShaders {
 impl<'a> DropWith<Alloc<'a>> for EmittedStageShaders {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        { self.free(alloc) }
+        self.free(alloc)
     }
 }
 
@@ -1082,7 +1082,7 @@ impl QuantizedWeightTable {
 impl<'a> DropWith<Alloc<'a>> for QuantizedWeightTable {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        { self.free(alloc) }
+        self.free(alloc)
     }
 }
 
@@ -1841,7 +1841,7 @@ impl VocoderGpuResult {
 impl<'a> DropWith<Alloc<'a>> for VocoderGpuResult {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        { self.free(alloc) }
+        self.free(alloc)
     }
 }
 

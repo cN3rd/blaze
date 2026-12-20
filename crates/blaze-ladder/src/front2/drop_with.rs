@@ -526,10 +526,8 @@ pub fn select_need_for_candidates(
 ) -> MultiResolveOutcome {
     select_need(needs, |need| {
         scratch.clear();
-        {
-            for binding in scope_bindings(candidates, store_tys, body_tys, need) {
-                scratch.push(binding, alloc);
-            }
+        for binding in scope_bindings(candidates, store_tys, body_tys, need) {
+            scratch.push(binding, alloc);
         }
         resolve_drop_with_context(scratch.as_slice(), need.kind.to_context_need(MATCH_TY))
     })
@@ -619,10 +617,8 @@ pub(crate) fn copy_ty_into_portable<'a>(
     let node = src_tys.node(ty).ok()?;
     let copy_list = |list: tc::List, dst: &mut tc::PortableTys<'a>| -> Option<tc::List> {
         let mut items = guard(Vec::new(), alloc);
-        {
-            for &t in src_tys.list(list).ok()? {
-                items.0.push(copy_ty_into_portable(src_tys, t, subst_args, dst, alloc, depth + 1)?, alloc);
-            }
+        for &t in src_tys.list(list).ok()? {
+            items.0.push(copy_ty_into_portable(src_tys, t, subst_args, dst, alloc, depth + 1)?, alloc);
         }
         dst.intern_list(items.0.as_slice()).ok()
     };
@@ -791,24 +787,22 @@ mod tests {
             borrow: BorrowState::Unborrowed,
         };
         let mut scratch = guard(Vec::new(), alloc);
-        {
-            assert_eq!(
-                select_need_for_candidates(&needs.0, &[cand_a], store.view(), store.view(), &mut scratch.0, alloc),
-                MultiResolveOutcome::Resolved { need_idx: 0, local: 1 }
-            );
-            assert_eq!(
-                select_need_for_candidates(&needs.0, &[cand_b], store.view(), store.view(), &mut scratch.0, alloc),
-                MultiResolveOutcome::Resolved { need_idx: 1, local: 2 }
-            );
-            assert_eq!(
-                select_need_for_candidates(&needs.0, &[cand_a, cand_b], store.view(), store.view(), &mut scratch.0, alloc),
-                MultiResolveOutcome::Ambiguous { first: 1, second: 2 }
-            );
-            assert_eq!(
-                select_need_for_candidates(&needs.0, &[], store.view(), store.view(), &mut scratch.0, alloc),
-                MultiResolveOutcome::Missing
-            );
-        }
+        assert_eq!(
+            select_need_for_candidates(&needs.0, &[cand_a], store.view(), store.view(), &mut scratch.0, alloc),
+            MultiResolveOutcome::Resolved { need_idx: 0, local: 1 }
+        );
+        assert_eq!(
+            select_need_for_candidates(&needs.0, &[cand_b], store.view(), store.view(), &mut scratch.0, alloc),
+            MultiResolveOutcome::Resolved { need_idx: 1, local: 2 }
+        );
+        assert_eq!(
+            select_need_for_candidates(&needs.0, &[cand_a, cand_b], store.view(), store.view(), &mut scratch.0, alloc),
+            MultiResolveOutcome::Ambiguous { first: 1, second: 2 }
+        );
+        assert_eq!(
+            select_need_for_candidates(&needs.0, &[], store.view(), store.view(), &mut scratch.0, alloc),
+            MultiResolveOutcome::Missing
+        );
     }
 
     #[test]
@@ -981,14 +975,12 @@ mod tests {
         };
         let mut needs = guard(Vec::new(), alloc);
         let mut scratch = guard(Vec::new(), alloc);
-        {
-            resolve_all_needs(&lookup, store, &mut body, root, &mut needs.0, alloc)?;
-            assert_eq!(needs.0.len(), 1);
-            assert_eq!(
-                select_need_for_candidates(&needs.0, &[candidate], store, body.view(), &mut scratch.0, alloc),
-                MultiResolveOutcome::Resolved { need_idx: 0, local: 1 }
-            );
-        }
+        resolve_all_needs(&lookup, store, &mut body, root, &mut needs.0, alloc)?;
+        assert_eq!(needs.0.len(), 1);
+        assert_eq!(
+            select_need_for_candidates(&needs.0, &[candidate], store, body.view(), &mut scratch.0, alloc),
+            MultiResolveOutcome::Resolved { need_idx: 0, local: 1 }
+        );
         Ok(())
     }
 

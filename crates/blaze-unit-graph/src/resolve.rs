@@ -427,7 +427,7 @@ pub struct Resolution<'l, 'a> {
 
 impl<'l, 'a> Resolution<'l, 'a> {
     pub fn new(lock: &'l Lock<'a>, target: &'l TargetDesc<'a>, host: &'l TargetDesc<'a>, ask: &'l Ask<'a>, resolver: Resolver, alloc: Alloc<'a>) -> Resolution<'l, 'a> {
-        { Self::with_mode(lock, target, host, Mode::Workspace(ask), resolver, alloc) }
+        Self::with_mode(lock, target, host, Mode::Workspace(ask), resolver, alloc)
     }
 
     /// Resolves one or more host-executed units (`BuildScript` and/or `ProcMacro`) and their
@@ -440,7 +440,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         resolver: Resolver,
         alloc: Alloc<'a>,
     ) -> Resolution<'l, 'a> {
-        { Self::with_mode(lock, platform, platform, Mode::HostUnits(roots), resolver, alloc) }
+        Self::with_mode(lock, platform, platform, Mode::HostUnits(roots), resolver, alloc)
     }
 
     fn with_mode(

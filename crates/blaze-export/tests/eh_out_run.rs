@@ -71,7 +71,7 @@ fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Op
     let alloc = blaze_own::testing::heap().alloc();
     let mut r = Emitted::new_in(alloc);
     for &inst in code {
-        { r.code.extend_from_slice(&inst.to_le_bytes()) };
+        r.code.extend_from_slice(&inst.to_le_bytes());
     }
     for &(at, target) in sites {
         let index = r.target(target);
@@ -84,7 +84,7 @@ fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Op
     if let Some(frame) = frame {
         r.unwind_frame = Some(frame);
         for row in rows {
-            { r.unwind.push(*row) };
+            r.unwind.push(*row);
         }
     }
     seal_rec(r, &BasicDeclares)
@@ -244,7 +244,7 @@ fn tls_addr_rec(desc: Symbol, getter: Symbol, tls_var: Target, alloc: Alloc<'sta
     ];
     let mut r = Emitted::new_in(alloc);
     for inst in code {
-        { r.code.extend_from_slice(&inst.to_le_bytes()) };
+        r.code.extend_from_slice(&inst.to_le_bytes());
     }
     let i_desc = r.target(Target { space: Space::Static, symbol: desc });
     let i_tls = r.target(tls_var);
@@ -322,7 +322,7 @@ fn tls_getter_rec(alloc: Alloc<'static>) -> TestResult<RecordBytes<'static>> {
     fixed[12] = 0xB500_01F5;
     let mut r = Emitted::new_in(alloc);
     for inst in fixed {
-        { r.code.extend_from_slice(&inst.to_le_bytes()) };
+        r.code.extend_from_slice(&inst.to_le_bytes());
     }
     for (at, name) in [
         (32u32, "pthread_getspecific"),
@@ -363,7 +363,7 @@ fn tls_ender_rec(alloc: Alloc<'static>) -> TestResult<RecordBytes<'static>> {
     ];
     let mut r = Emitted::new_in(alloc);
     for inst in code {
-        { r.code.extend_from_slice(&inst.to_le_bytes()) };
+        r.code.extend_from_slice(&inst.to_le_bytes());
     }
     for at in [20u32, 36, 52] {
         let idx = r.outside("free");
@@ -398,7 +398,7 @@ fn tls_worker_rec(addr_init: Symbol, addr_zero: Symbol, alloc: Alloc<'static>) -
     ];
     let mut r = Emitted::new_in(alloc);
     for inst in code {
-        { r.code.extend_from_slice(&inst.to_le_bytes()) };
+        r.code.extend_from_slice(&inst.to_le_bytes());
     }
     let i_init = r.target(Target { space: Space::Func, symbol: addr_init });
     let i_zero = r.target(Target { space: Space::Func, symbol: addr_zero });
@@ -476,7 +476,7 @@ fn tls_main_rec(addr_init: Symbol, addr_zero: Symbol, worker: Symbol, alloc: All
     ];
     let mut r = Emitted::new_in(alloc);
     for inst in code {
-        { r.code.extend_from_slice(&inst.to_le_bytes()) };
+        r.code.extend_from_slice(&inst.to_le_bytes());
     }
     let i_init = r.target(Target { space: Space::Func, symbol: addr_init });
     let i_zero = r.target(Target { space: Space::Func, symbol: addr_zero });

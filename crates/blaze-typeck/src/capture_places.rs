@@ -537,28 +537,26 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             done: Map::new(),
         }, alloc);
         let cp = owner.value_mut();
-        {
-            cp.adjust_ix.try_reserve_exact(rows.len(), alloc).map_err(table_alloc)?;
-            for (row, &e) in rows.iter().enumerate() {
-                append(&mut cp.adjust_ix, (e, crate::table_index(row)?), alloc)?;
-            }
-            cp.adjust_ix.sort_unstable();
-            cp.field_ix.try_extend_from_slice(&self.fields, alloc).map_err(table_alloc)?;
-            cp.field_ix.sort_unstable_by_key(|r| r.0);
-            for &(at, def) in self.defs.iter() {
-                if let At::Pat(p) = at {
-                    append(&mut cp.pat_defs, (p, def), alloc)?;
-                }
-            }
-            cp.pat_defs.sort_unstable_by_key(|r| r.0);
-            cp.fru_ix.try_extend_from_slice(&self.fru_fields, alloc).map_err(table_alloc)?;
-            // Within one struct update, by field index in declaration order.
-            cp.fru_ix.sort_unstable_by_key(|r| (r.0, r.1));
-            cp.calls.try_extend_from_iter(self.callees.iter().map(|r| r.0), alloc).map_err(table_alloc)?;
-            cp.calls.sort_unstable();
-            cp.root_slot_epoch.try_resize(self.body.pats.len(), 0, alloc).map_err(table_alloc)?;
-            cp.root_slot.try_resize(self.body.pats.len(), 0, alloc).map_err(table_alloc)?;
+        cp.adjust_ix.try_reserve_exact(rows.len(), alloc).map_err(table_alloc)?;
+        for (row, &e) in rows.iter().enumerate() {
+            append(&mut cp.adjust_ix, (e, crate::table_index(row)?), alloc)?;
         }
+        cp.adjust_ix.sort_unstable();
+        cp.field_ix.try_extend_from_slice(&self.fields, alloc).map_err(table_alloc)?;
+        cp.field_ix.sort_unstable_by_key(|r| r.0);
+        for &(at, def) in self.defs.iter() {
+            if let At::Pat(p) = at {
+                append(&mut cp.pat_defs, (p, def), alloc)?;
+            }
+        }
+        cp.pat_defs.sort_unstable_by_key(|r| r.0);
+        cp.fru_ix.try_extend_from_slice(&self.fru_fields, alloc).map_err(table_alloc)?;
+        // Within one struct update, by field index in declaration order.
+        cp.fru_ix.sort_unstable_by_key(|r| (r.0, r.1));
+        cp.calls.try_extend_from_iter(self.callees.iter().map(|r| r.0), alloc).map_err(table_alloc)?;
+        cp.calls.sort_unstable();
+        cp.root_slot_epoch.try_resize(self.body.pats.len(), 0, alloc).map_err(table_alloc)?;
+        cp.root_slot.try_resize(self.body.pats.len(), 0, alloc).map_err(table_alloc)?;
         Ok(owner)
     }
 

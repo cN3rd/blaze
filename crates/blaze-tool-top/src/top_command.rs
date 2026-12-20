@@ -584,10 +584,8 @@ pub(crate) fn render_snapshot_tab<'f>(
 ) -> Result<Guarded<'f, String>, CliError> {
     let value = build_snapshot_value(snap, sort, alloc);
     let mut text = guard(String::new(), alloc);
-    {
-        bstd::tab::write_into(&value, &mut text.0, bstd::tab::WriteOptions::PRETTY, alloc)
-            .map_err(|err| CliError::context("blaze top: failed to encode blaze-tab snapshot", err))?;
-    }
+    bstd::tab::write_into(&value, &mut text.0, bstd::tab::WriteOptions::PRETTY, alloc)
+        .map_err(|err| CliError::context("blaze top: failed to encode blaze-tab snapshot", err))?;
     Ok(text)
 }
 

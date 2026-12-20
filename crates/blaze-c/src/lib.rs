@@ -166,7 +166,7 @@ impl RecordBytes<'_> {
 
 impl Drop for RecordBytes<'_> {
     fn drop(&mut self) {
-        { self.bytes.clear_and_free(self.alloc) }
+        self.bytes.clear_and_free(self.alloc)
     }
 }
 
@@ -195,15 +195,15 @@ impl<'a> WriteBuffer for RecordBytes<'a> {
     }
 
     fn reserve(&mut self, additional: usize) {
-        { self.bytes.reserve(additional, self.alloc) }
+        self.bytes.reserve(additional, self.alloc)
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        { self.bytes.extend_from_slice(bytes, self.alloc) }
+        self.bytes.extend_from_slice(bytes, self.alloc)
     }
 
     fn resize(&mut self, len: usize, fill: u8) {
-        { self.bytes.resize(len, fill, self.alloc) }
+        self.bytes.resize(len, fill, self.alloc)
     }
 
     fn as_mut_slice(&mut self) -> &mut [u8] {

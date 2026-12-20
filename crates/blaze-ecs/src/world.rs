@@ -170,7 +170,7 @@ impl ComponentRegisterOpts {
 fn schema_bridge<'b, T: ReflectComponent>(
     alloc: Alloc<'b>,
 ) -> Result<Value<Alloc<'b>>, AllocFailure> {
-    { T::schema(alloc) }
+    T::schema(alloc)
 }
 
 #[blaze::linear]

@@ -1625,13 +1625,11 @@ mod tests {
         // The real system has the point (1/2, 0), but no integer point.
         let no_splits = SolverBudget { max_splinters: 0, ..SolverBudget::DEFAULT };
         let alloc = heap().alloc();
-        {
-            assert_eq!(solve_rows(&rows, no_splits, SolverPolicy::SOUND, alloc), Feasibility::Unknown);
-            assert_eq!(
-                solve_rows(&rows, SolverBudget::DEFAULT, SolverPolicy::SOUND, alloc),
-                Feasibility::Unsat,
-            );
-        }
+        assert_eq!(solve_rows(&rows, no_splits, SolverPolicy::SOUND, alloc), Feasibility::Unknown);
+        assert_eq!(
+            solve_rows(&rows, SolverBudget::DEFAULT, SolverPolicy::SOUND, alloc),
+            Feasibility::Unsat,
+        );
     }
 
     #[test]
@@ -1647,13 +1645,11 @@ mod tests {
         // the (-5, 3) pair has zero slack at (0, 0).
         let no_splits = SolverBudget { max_splinters: 0, ..SolverBudget::DEFAULT };
         let alloc = heap().alloc();
-        {
-            assert_eq!(solve_rows(&rows, no_splits, SolverPolicy::SOUND, alloc), Feasibility::Unknown);
-            assert_eq!(
-                solve_rows(&rows, SolverBudget::DEFAULT, SolverPolicy::SOUND, alloc),
-                Feasibility::Feasible,
-            );
-        }
+        assert_eq!(solve_rows(&rows, no_splits, SolverPolicy::SOUND, alloc), Feasibility::Unknown);
+        assert_eq!(
+            solve_rows(&rows, SolverBudget::DEFAULT, SolverPolicy::SOUND, alloc),
+            Feasibility::Feasible,
+        );
     }
 
     #[derive(Debug)]
@@ -1877,7 +1873,7 @@ mod tests {
     fn lattice_oracle_and_planted_solver_failures() {
         let alloc = heap().alloc();
         blaze_sim::controls(Config::cases(300), |tape: &Tape, plant: PolyhedralPlant| {
-            { check_controls(tape, plant, alloc) }
+            check_controls(tape, plant, alloc)
         });
     }
 }

@@ -891,9 +891,7 @@ fn correct_pack<'w>(
             version: &unit.version,
             why: "source correction predicate count overflow",
         })?;
-        {
-            corrected.push((tree, bump.alloc_str(&path_of(file)), bump.alloc_str(fixed.text.as_str())), alloc);
-        }
+        corrected.push((tree, bump.alloc_str(&path_of(file)), bump.alloc_str(fixed.text.as_str())), alloc);
     }
     used.push(Corrected {
         package: &unit.name,

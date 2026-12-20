@@ -815,11 +815,9 @@ mod tests {
     fn a_fragment_costs_by_its_length_not_the_inputs() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut text = guard(CapVec::<u8>::new(), alloc);
-        {
-            text.0.extend_from_slice(b"pub(crate) ", alloc);
-            for _ in 0..40_000 {
-                text.0.extend_from_slice(b"x , ", alloc);
-            }
+        text.0.extend_from_slice(b"pub(crate) ", alloc);
+        for _ in 0..40_000 {
+            text.0.extend_from_slice(b"x , ", alloc);
         }
         let text = crate::ok(core::str::from_utf8(&text.0));
         let input = crate::ok(lex(text, Edition::E2021, alloc));

@@ -90,26 +90,23 @@ fn skippable_and_concatenated_frames() {
     let f2 = compress_in(b"second frame payload!", CompressOpts::FAST, alloc).expect("c2");
 
     let mut stream = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
-    {
-        // Leading skippable frame (0x184D2A50, 5 payload bytes)
-        stream.extend_from_slice(&0x184D_2A50u32.to_le_bytes(), alloc);
-        stream.extend_from_slice(&5u32.to_le_bytes(), alloc);
-        stream.extend_from_slice(b"META1", alloc);
-        stream.extend_from_slice(f1.as_slice(), alloc);
-        // Interleaved skippable frame (0x184D2A5F, 3 payload bytes)
-        stream.extend_from_slice(&0x184D_2A5Fu32.to_le_bytes(), alloc);
-        stream.extend_from_slice(&3u32.to_le_bytes(), alloc);
-        stream.extend_from_slice(b"XYZ", alloc);
-        stream.extend_from_slice(f2.as_slice(), alloc);
-    }
+    stream.extend_from_slice(&0x184D_2A50u32.to_le_bytes(), alloc);
+    stream.extend_from_slice(&5u32.to_le_bytes(), alloc);
+    stream.extend_from_slice(b"META1", alloc);
+    stream.extend_from_slice(f1.as_slice(), alloc);
+    // Interleaved skippable frame (0x184D2A5F, 3 payload bytes)
+    stream.extend_from_slice(&0x184D_2A5Fu32.to_le_bytes(), alloc);
+    stream.extend_from_slice(&3u32.to_le_bytes(), alloc);
+    stream.extend_from_slice(b"XYZ", alloc);
+    stream.extend_from_slice(f2.as_slice(), alloc);
 
     assert_eq!(frame_content_size(stream.as_slice()), Ok(Some(20)));
     let decoded = decompress_in(stream.as_slice(), ZstdLimits::SHIPPED, alloc).expect("concat");
     assert_eq!(decoded.as_slice(), b"first frame payload second frame payload!");
 
-    { stream.extend_from_slice(f1.as_slice(), alloc); }
+    stream.extend_from_slice(f1.as_slice(), alloc);
     let end = stream.len();
-    { stream.extend_from_slice(b"junk", alloc); }
+    stream.extend_from_slice(b"junk", alloc);
     assert_eq!(decompress_in(stream.as_slice(), ZstdLimits::SHIPPED, alloc), Err(ZstdError::BadMagic));
     stream.truncate(end);
     *stream.last_mut().expect("final frame checksum") ^= 1;
@@ -122,11 +119,9 @@ fn skippable_and_concatenated_frames() {
 
     // Skippable-only stream yields empty output and Ok(Some(0)) content size.
     let mut skip_only = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
-    {
-        skip_only.extend_from_slice(&0x184D_2A53u32.to_le_bytes(), alloc);
-        skip_only.extend_from_slice(&2u32.to_le_bytes(), alloc);
-        skip_only.extend_from_slice(b"hi", alloc);
-    }
+    skip_only.extend_from_slice(&0x184D_2A53u32.to_le_bytes(), alloc);
+    skip_only.extend_from_slice(&2u32.to_le_bytes(), alloc);
+    skip_only.extend_from_slice(b"hi", alloc);
     assert_eq!(frame_content_size(skip_only.as_slice()), Ok(Some(0)));
     let empty = decompress_in(skip_only.as_slice(), ZstdLimits::SHIPPED, alloc).expect("skip");
     assert!(empty.is_empty());
@@ -461,66 +456,64 @@ fn draw_payload<'a>(
         { cap::Vec::with_capacity(len, storage) },
         move |v| v.drop_with(storage),
     );
-    {
-        match mode {
-            0 => {
-                // Pure random bytes
-                for _ in 0..len {
-                    data.push(tape.int_in(0u8..=255, "b"), storage);
-                }
+    match mode {
+        0 => {
+            // Pure random bytes
+            for _ in 0..len {
+                data.push(tape.int_in(0u8..=255, "b"), storage);
             }
-            1 => {
-                // Constant run (triggers RLE block)
-                let fill = tape.int_in(0u8..=255, "fill");
-                for _ in 0..len {
-                    data.push(fill, storage);
-                }
+        }
+        1 => {
+            // Constant run (triggers RLE block)
+            let fill = tape.int_in(0u8..=255, "fill");
+            for _ in 0..len {
+                data.push(fill, storage);
             }
-            2 => {
-                // Short periodic pattern (triggers overlapping RLE matches)
-                let period = tape.int_in(1usize..=12, "period");
-                let mut pat = [0u8; 12];
-                for slot in pat.iter_mut().take(period) {
-                    *slot = tape.int_in(0u8..=255, "p");
-                }
-                for i in 0..len {
-                    data.push(pat.get(i % period).copied().unwrap_or(0), storage);
-                }
+        }
+        2 => {
+            // Short periodic pattern (triggers overlapping RLE matches)
+            let period = tape.int_in(1usize..=12, "period");
+            let mut pat = [0u8; 12];
+            for slot in pat.iter_mut().take(period) {
+                *slot = tape.int_in(0u8..=255, "p");
             }
-            3 => {
-                // Structured repetitive chunks with small mutations (triggers repeat offsets + literals)
-                let chunk_len = tape.int_in(8usize..=32, "chunk");
-                let mut base = [0u8; 32];
-                for slot in base.iter_mut().take(chunk_len) {
-                    *slot = tape.int_in(b'a'..=b'z', "c");
-                }
-                for i in 0..len {
-                    let b = if i % 29 == 0 {
-                        tape.int_in(b'0'..=b'9', "mut")
-                    } else {
-                        base.get(i % chunk_len).copied().unwrap_or(b'x')
-                    };
-                    data.push(b, storage);
-                }
+            for i in 0..len {
+                data.push(pat.get(i % period).copied().unwrap_or(0), storage);
             }
-            _ => {
-                // Mixed incompressible + repetitive segments
-                let mut pos = 0usize;
-                while pos < len {
-                    let seg = tape.int_in(1usize..=48, "seg").min(len - pos);
-                    if tape.coin("rep_seg") {
-                        let b = tape.int_in(0u8..=255, "rb");
-                        for _ in 0..seg {
-                            data.push(b, storage);
-                        }
-                    } else {
-                        for k in 0..seg {
-                            let v = u8::try_from((pos + k * 37) % 251).unwrap_or(0);
-                            data.push(v, storage);
-                        }
+        }
+        3 => {
+            // Structured repetitive chunks with small mutations (triggers repeat offsets + literals)
+            let chunk_len = tape.int_in(8usize..=32, "chunk");
+            let mut base = [0u8; 32];
+            for slot in base.iter_mut().take(chunk_len) {
+                *slot = tape.int_in(b'a'..=b'z', "c");
+            }
+            for i in 0..len {
+                let b = if i % 29 == 0 {
+                    tape.int_in(b'0'..=b'9', "mut")
+                } else {
+                    base.get(i % chunk_len).copied().unwrap_or(b'x')
+                };
+                data.push(b, storage);
+            }
+        }
+        _ => {
+            // Mixed incompressible + repetitive segments
+            let mut pos = 0usize;
+            while pos < len {
+                let seg = tape.int_in(1usize..=48, "seg").min(len - pos);
+                if tape.coin("rep_seg") {
+                    let b = tape.int_in(0u8..=255, "rb");
+                    for _ in 0..seg {
+                        data.push(b, storage);
                     }
-                    pos += seg;
+                } else {
+                    for k in 0..seg {
+                        let v = u8::try_from((pos + k * 37) % 251).unwrap_or(0);
+                        data.push(v, storage);
+                    }
                 }
+                pos += seg;
             }
         }
     }

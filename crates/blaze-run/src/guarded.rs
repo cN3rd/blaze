@@ -27,7 +27,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        { Self::new(alloc) }
+        Self::new(alloc)
     }
 
     pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
@@ -35,7 +35,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        { Self::with_capacity(capacity, alloc) }
+        Self::with_capacity(capacity, alloc)
     }
 
     pub fn as_slice(&self) -> &[T] {
@@ -104,7 +104,7 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
     }
 
     pub fn from_slice_in(values: &[T], alloc: Alloc<'a>) -> Self {
-        { Self::from_slice(values, alloc) }
+        Self::from_slice(values, alloc)
     }
 
     pub fn from_elem(value: T, len: usize, alloc: Alloc<'a>) -> Self {
@@ -204,7 +204,7 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        { Self::new(alloc) }
+        Self::new(alloc)
     }
 
     pub fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
@@ -212,7 +212,7 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn from_str_in(text: &str, alloc: Alloc<'a>) -> Self {
-        { Self::from_str(text, alloc) }
+        Self::from_str(text, alloc)
     }
 
     pub fn as_str(&self) -> &str {

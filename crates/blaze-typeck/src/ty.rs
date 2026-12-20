@@ -464,9 +464,7 @@ pub trait TypeCtx {
         out: &mut blaze_own::cap::Vec<crate::world::AssocItem>,
         alloc: blaze_own::Alloc<'_>,
     ) -> Result<(), Stop> {
-        {
-            out.try_extend_from_slice(reads.inherent(shape, name)?, alloc).map_err(crate::error::table_alloc)?;
-        }
+        out.try_extend_from_slice(reads.inherent(shape, name)?, alloc).map_err(crate::error::table_alloc)?;
         Ok(())
     }
 }

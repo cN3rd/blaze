@@ -407,7 +407,7 @@ impl CloneShim {
         mut holds: impl FnMut(ItemKey, PTy, &mut PortableTys<'_>) -> Result<bool, ResolveError>,
     ) -> Result<ClonePlan, NoteError> {
         let mut key = guard(Vec::new(), alloc);
-        { key.0.push(self.me, alloc) };
+        key.0.push(self.me, alloc);
         let captures = { capture_keys(self.me, facts, ground, &mut key.0, alloc)? };
         let bytes = match (self.rule, copy) {
             (CopyRule::Always, _) => true,
@@ -433,7 +433,7 @@ impl CloneShim {
         let full = |_| BuildError::Malformed { what: "the ground table is full" };
         if let (true, Some(item)) = (bytes, copy) {
             let mark = ground.intern(PNode::FnDef(item, List::EMPTY)).map_err(full)?;
-            { key.0.push(mark, alloc) };
+            key.0.push(mark, alloc);
         }
         let key_args = ground.intern_list(key.0.as_slice()).map_err(full)?;
         Ok(ClonePlan { bytes, key_args })

@@ -515,10 +515,8 @@ impl Drop for Layout<'_> {
     fn drop(&mut self) {
         let alloc = self.alloc;
         replace_linear(&mut self.manifests, CapVec::new()).drop_with(alloc);
-        {
-            for entries in self.listings.values_mut() {
-                take_option(entries).drop_with(alloc);
-            }
+        for entries in self.listings.values_mut() {
+            take_option(entries).drop_with(alloc);
         }
     }
 }

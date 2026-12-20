@@ -490,7 +490,7 @@ pub fn facts_with_buckets<'a>(
     for (i, &q) in questions.iter().enumerate() {
         let answer = answers.and_then(|all| all.get(i).copied());
         let fact = fact_of(q, module, paths, segments)?;
-        { rows.push(Read { fact, answer }, alloc); }
+        rows.push(Read { fact, answer }, alloc);
         let Some((b, seen)) = buckets else { continue };
         let bucket_row = |bucket: &super::buckets::BucketRead| Read { fact: Fact { kind: FactKind::CrateBucket, key: bucket.krate, detail: bucket.bucket }, answer: Some(bucket.answer) };
         match q {

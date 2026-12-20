@@ -556,7 +556,7 @@ mod with_sandbox {
             }
             procs.add_crate_from_store(&modules, key, &identity.package, &identity.version, module);
             if check_elision {
-                { registered.0.insert(key, alloc); }
+                registered.0.insert(key, alloc);
             }
             ({ keys.0.try_push((at, key), alloc) })
                 .map_err(|err| MakeError::Allocation("keys", err.why))?;

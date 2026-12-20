@@ -2769,7 +2769,7 @@ fn sparse_and_filtered_inits_match_dense_oracle() {
         let alloc = crate::test_alloc();
         let mut b = FlowBuilder::new_in(locals, args, alloc);
         let mut places = { crate::guarded(cap::Vec::with_capacity(crate::wide(locals) + 8, alloc), alloc) };
-        { places.extend_from_iter((0..locals).map(Place), alloc); }
+        places.extend_from_iter((0..locals).map(Place), alloc);
         let max_proj_base = places.len().min(8);
         for _ in 0..t.below(6, "projections") {
             let parent = places[t.index(places.len().min(max_proj_base + 4), "parent")];
@@ -2783,12 +2783,12 @@ fn sparse_and_filtered_inits_match_dense_oracle() {
             let marked = matches!(proj, Proj::Field(_)) && t.one_in(4, "drop_field");
             let p = b.project_marked(parent, proj, marked);
             if !places.iter().any(|&x| x == p) {
-                { places.push(p, alloc); }
+                places.push(p, alloc);
             }
         }
         let n_blocks = 1 + must_ok(usize::try_from(t.below(7, "blocks")), "bounded draw fits usize");
         let mut bbs = { crate::guarded(cap::Vec::with_capacity(n_blocks, alloc), alloc) };
-        { bbs.extend_from_iter((0..n_blocks).map(|_| b.block()), alloc); }
+        bbs.extend_from_iter((0..n_blocks).map(|_| b.block()), alloc);
         let pick_place = |t: &Tape, label| {
             if wide && t.coin("high_word_place") {
                 let lo = places.len().saturating_sub(12);

@@ -1601,14 +1601,12 @@ mod tests {
             long = arena.not(long);
         }
         let deep = arena.add(shared, long);
-        {
-            assert!(validate_expr_dag(&arena, &[cycle], alloc).is_err());
-            assert!(validate_expr_dag(&arena, &[RuleExprId(u32::MAX)], alloc).is_err());
-            assert!(!super::expr_structurally_eq(&arena, RuleExprId(u32::MAX), RuleExprId(u32::MAX)));
-            assert!(validate_expr_dag(&arena, &[long], alloc).is_ok());
-            assert!(validate_expr_dag(&arena, &[deep], alloc).is_err());
-            assert!(!super::kbo_strictly_greater(&arena, deep, x, alloc));
-        }
+        assert!(validate_expr_dag(&arena, &[cycle], alloc).is_err());
+        assert!(validate_expr_dag(&arena, &[RuleExprId(u32::MAX)], alloc).is_err());
+        assert!(!super::expr_structurally_eq(&arena, RuleExprId(u32::MAX), RuleExprId(u32::MAX)));
+        assert!(validate_expr_dag(&arena, &[long], alloc).is_ok());
+        assert!(validate_expr_dag(&arena, &[deep], alloc).is_err());
+        assert!(!super::kbo_strictly_greater(&arena, deep, x, alloc));
     }
 
     #[test]
@@ -1673,10 +1671,7 @@ mod tests {
         }
         let lhs = arena.add(x, y);
         let rhs = arena.or(x, x);
-        {
-            // LHS weighs more but only contains half as many occurrences of x.
-            assert!(!super::kbo_strictly_greater(&arena, lhs, rhs, alloc));
-        }
+        assert!(!super::kbo_strictly_greater(&arena, lhs, rhs, alloc));
     }
 
     #[test]

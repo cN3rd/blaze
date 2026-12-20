@@ -852,7 +852,7 @@ fn pre_adopt_crates_parallel<'f>(
             if let Ok(Some(entries)) = reg.entries(&span, &cache_path) {
                 for (name, _) in entries.iter().filter(|(name, _)| blaze_fetch::local::crates_io_folder(name)) {
                     if let Ok(sub) = Path::new(name) {
-                        { cache_folders.push(cache_path.join(&sub), alloc); }
+                        cache_folders.push(cache_path.join(&sub), alloc);
                     }
                 }
             }
@@ -890,7 +890,7 @@ fn pre_adopt_crates_parallel<'f>(
                 }),
                 blaze_fetch::plan::Unit::Git { .. } => None,
             });
-        { jobs.push(Job { target, result: PreAdopt::Fallback }, alloc); }
+        jobs.push(Job { target, result: PreAdopt::Fallback }, alloc);
     }
     let cargo_ref = cargo_registry.as_ref();
     let folders_slice = cache_folders.as_slice();

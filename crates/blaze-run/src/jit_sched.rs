@@ -586,7 +586,7 @@ impl<'a> JitScheduler<'a> {
         }
         #[cfg(not(test))]
         {
-            { JitScheduler::build(config, alloc) }
+            JitScheduler::build(config, alloc)
         }
     }
 

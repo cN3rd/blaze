@@ -740,21 +740,19 @@ fn braced_using_is_not_the_function_body() {
 #[test]
 fn signature_comparisons_leave_the_function_body_visible() {
     let alloc = blaze_own::testing::heap().alloc();
-    {
-        for src in [
-            "fn f(len: usize) requires len > 0 { if ready() { work(); } }",
-            "fn f(i: usize, len: usize) requires i < len { if ready() { work(); } }",
-            "fn f() -> (r: usize) ensures r >= 1 { if ready() { 1 } else { 2 } }",
-            "fn f() -> using { if ready() { a() } else { b() } }",
-            "fn f() -> types::using { if ready() { a() } else { b() } }",
-            "fn f() / {block} { if ready() { work(); } }",
-        ] {
-            let fps = fingerprint_file(0, src, 1, alloc);
-            assert_eq!(fps.first().map(|fp| fp.range.of(src)), Some(src));
-            let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT }, alloc);
-            assert_eq!(health.first().map(|f| f.metric), Some(1));
-            health.free(alloc);
-        }
+    for src in [
+        "fn f(len: usize) requires len > 0 { if ready() { work(); } }",
+        "fn f(i: usize, len: usize) requires i < len { if ready() { work(); } }",
+        "fn f() -> (r: usize) ensures r >= 1 { if ready() { 1 } else { 2 } }",
+        "fn f() -> using { if ready() { a() } else { b() } }",
+        "fn f() -> types::using { if ready() { a() } else { b() } }",
+        "fn f() / {block} { if ready() { work(); } }",
+    ] {
+        let fps = fingerprint_file(0, src, 1, alloc);
+        assert_eq!(fps.first().map(|fp| fp.range.of(src)), Some(src));
+        let health = analyze_health(src, HealthLimits { max_branches: 1, ..HealthLimits::DEFAULT }, alloc);
+        assert_eq!(health.first().map(|f| f.metric), Some(1));
+        health.free(alloc);
     }
 }
 

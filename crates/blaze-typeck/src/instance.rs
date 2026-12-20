@@ -524,7 +524,7 @@ fn import_iter<S: ClosureSource>(
     let mut frames = crate::scratch_vec::<Frame>(alloc);
     let mut values = crate::scratch_vec::<Ty>(alloc);
     let push = |frames: &mut Column<Frame>, frame| {
-        { frames.try_push(frame, alloc).map_err(|r| table_alloc(r.why)) }
+        frames.try_push(frame, alloc).map_err(|r| table_alloc(r.why))
     };
     let mut cur_t = t;
     let mut cur_d = depth;
@@ -694,7 +694,7 @@ fn import_iter<S: ClosureSource>(
             let Some(top) = frames.last_mut() else {
                 return Ok(val);
             };
-            { values.try_push(val, alloc).map_err(|r| table_alloc(r.why))?; }
+            values.try_push(val, alloc).map_err(|r| table_alloc(r.why))?;
             if let Some((l, idx)) = top.list {
                 let items = types.list(l)?;
                 if let Some(&next_t) = items.get(idx) {
@@ -874,7 +874,7 @@ pub(crate) fn export_as(cx: &mut Exporter<'_, '_, '_>, t: Ty, ground: &mut Porta
     let mut frames = crate::scratch_vec::<Frame>(alloc);
     let mut values = crate::scratch_vec::<PTy>(alloc);
     let push = |frames: &mut Column<Frame>, frame| {
-        { frames.try_push(frame, alloc).map_err(|r| table_alloc(r.why)) }
+        frames.try_push(frame, alloc).map_err(|r| table_alloc(r.why))
     };
     let mut cur_t = t;
     let mut cur_d = depth;
@@ -996,7 +996,7 @@ pub(crate) fn export_as(cx: &mut Exporter<'_, '_, '_>, t: Ty, ground: &mut Porta
             let Some(top) = frames.last_mut() else {
                 return Ok(Some(val));
             };
-            { values.try_push(val, alloc).map_err(|r| table_alloc(r.why))?; }
+            values.try_push(val, alloc).map_err(|r| table_alloc(r.why))?;
             if let Some((l, idx, n)) = top.list {
                 if idx < n {
                     top.list = Some((l, idx + 1, n));
@@ -1126,11 +1126,9 @@ pub(crate) fn unify_header<'a>(
     // generic gets a variable of the kind its header uses it as (walk AJ P1).
     let kinds = crate::impl_kinds::impl_var_kinds(h, alloc)?;
     let mut fresh = Guarded::new(Column::<Ty>::new(), alloc);
-    {
-        fresh.value_mut().try_reserve_exact(kinds.len().min(INITIAL_CAPACITY_LIMIT), alloc).map_err(table_alloc)?;
-        for &k in kinds.iter() {
-            fresh.value_mut().try_push(cx.fresh(k)?, alloc).map_err(|r| table_alloc(r.why))?;
-        }
+    fresh.value_mut().try_reserve_exact(kinds.len().min(INITIAL_CAPACITY_LIMIT), alloc).map_err(table_alloc)?;
+    for &k in kinds.iter() {
+        fresh.value_mut().try_push(cx.fresh(k)?, alloc).map_err(|r| table_alloc(r.why))?;
     }
     let mut params = FreshRegions::new(cx);
     let header = header_args(cx, h, &fresh, Some(&mut params))?;
@@ -1613,10 +1611,8 @@ fn resolve_in<W: World>(
         return Ok(Resolved { item: member, args: impl_args });
     }
     let mut v = crate::scratch_vec(alloc);
-    {
-        v.try_extend_from_slice(ground.view().list(impl_args)?, alloc).map_err(crate::error::table_alloc)?;
-        v.try_extend_from_slice(method_args, alloc).map_err(crate::error::table_alloc)?;
-    }
+    v.try_extend_from_slice(ground.view().list(impl_args)?, alloc).map_err(crate::error::table_alloc)?;
+    v.try_extend_from_slice(method_args, alloc).map_err(crate::error::table_alloc)?;
     Ok(Resolved { item: member, args: ground.intern_list(&v)? })
 }
 

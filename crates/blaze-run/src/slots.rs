@@ -379,16 +379,14 @@ impl<'id> Slots<'id> {
         }
         let body = Body(next);
         let raw = *alloc.alloc();
-        {
-            self.bodies.try_push(Placed { slot, tier, code, life: Life::Bound, on_stack: false }, raw)
-                .map_err(|refused| Error::Config {
-                    what: match refused.why {
-                        AllocFailure::CapacityOverflow { .. } => "body table exceeds address space",
-                        AllocFailure::Refused { .. } => "allocator refused body table growth",
-                    },
-                    value: u64::from(next),
-                })?;
-        }
+        self.bodies.try_push(Placed { slot, tier, code, life: Life::Bound, on_stack: false }, raw)
+            .map_err(|refused| Error::Config {
+                what: match refused.why {
+                    AllocFailure::CapacityOverflow { .. } => "body table exceeds address space",
+                    AllocFailure::Refused { .. } => "allocator refused body table growth",
+                },
+                value: u64::from(next),
+            })?;
         let word = Word::of(body, tier);
         *body_word = word;
         #[cfg(test)]
@@ -419,9 +417,7 @@ impl<'id> Slots<'id> {
             // At most one retirement per publication, bounded by most_bodies (u32).
             let epoch = self.epoch + 1;
             self.epoch = epoch;
-            {
-                self.retire(epoch, old, raw);
-            }
+            self.retire(epoch, old, raw);
             out.push(Write::Epoch { epoch });
         }
         Ok(body)
@@ -487,14 +483,12 @@ impl<'id> Slots<'id> {
             return Err(Error::BehindFree { thread, epoch, freed: self.freed_through });
         }
         let raw = *alloc.alloc();
-        {
-            self.threads.insert(thread, raw);
-            for batch in self.batches.iter_mut().rev() {
-                if batch.stamp <= epoch {
-                    break;
-                }
-                batch.waiting.insert(thread, raw);
+        self.threads.insert(thread, raw);
+        for batch in self.batches.iter_mut().rev() {
+            if batch.stamp <= epoch {
+                break;
             }
+            batch.waiting.insert(thread, raw);
         }
         Ok(())
     }

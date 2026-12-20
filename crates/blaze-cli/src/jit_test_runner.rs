@@ -314,7 +314,7 @@ pub(crate) fn verify_sfi_test_record<'a>(
     let mut words = { Scratch::with_capacity(raw.len() / 4, alloc) };
     for chunk in raw.chunks_exact(4) {
         let word = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-        { words.push(word, alloc); }
+        words.push(word, alloc);
     }
     verify_aarch64_blob(words.as_slice(), SfiVerifyPolicy::Basic).map_err(classify_sfi_error)?;
     Ok(VerifiedSfiWords { words })
@@ -532,7 +532,7 @@ impl<'a, 's> JitPoolCore<'a, 's> {
             return false;
         }
         let deadline = Nanos(now.0.saturating_add(spec.budget.0));
-        { self.active.push(ActiveSlot { spec, started_at: now, deadline }, self.alloc); }
+        self.active.push(ActiveSlot { spec, started_at: now, deadline }, self.alloc);
         true
     }
 
@@ -693,9 +693,7 @@ impl<'a, 'p, Z: Zygotes, P: RowSfiProbe> HybridJitZygotes<'a, 'p, Z, P> {
         for done in self.pool.drain_completed().into_items() {
             let micros = done.elapsed.0 / 1_000;
             let (how, text) = done.outcome.into_report(self.alloc);
-            {
-                self.local_batch.push(LocalEnded { row: done.row, test: done.test, micros, how, text }, self.alloc);
-            }
+            self.local_batch.push(LocalEnded { row: done.row, test: done.test, micros, how, text }, self.alloc);
         }
     }
 }

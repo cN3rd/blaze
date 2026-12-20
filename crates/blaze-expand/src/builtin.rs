@@ -1115,10 +1115,8 @@ pub(crate) fn stringified(
                     (Delim::Paren, _) => "(",
                     (Delim::Invisible, _) => "",
                 })?;
-                {
-                    levels.0.try_reserve(1, alloc).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
-                    levels.0.push(spaced, alloc);
-                }
+                levels.0.try_reserve(1, alloc).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
+                levels.0.push(spaced, alloc);
                 prev = None;
                 prev_joint_dot = false;
                 continue;

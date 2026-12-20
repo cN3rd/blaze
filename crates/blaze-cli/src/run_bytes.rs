@@ -286,9 +286,7 @@ pub(crate) fn admit_record<F: Front>(
                 let held = siblings.records.try_get_or_insert_with(&digest, |id| (*id, { Scratch::new(alloc) }))
                     .map_err(|_| no_room(bytes.len()))?;
                 if held.is_empty() {
-                    {
-                        held.try_extend_from_slice(bytes, alloc).map_err(|_| no_room(bytes.len()))?;
-                    }
+                    held.try_extend_from_slice(bytes, alloc).map_err(|_| no_room(bytes.len()))?;
                 } else if held.as_slice() != bytes {
                     return Err(mismatch(under));
                 }
@@ -542,9 +540,7 @@ impl<'a> RunBytes<'a> {
 
     fn keep_code(&mut self, record: RecordId, key: CodeKey) {
         let alloc = self.codes.1;
-        {
-            self.codes.0.insert(record.0, key, alloc);
-        }
+        self.codes.0.insert(record.0, key, alloc);
     }
 
     /// `bytes` queued as record `id`'s, once a run; a record no part can carry is refused by
@@ -561,13 +557,11 @@ impl<'a> RunBytes<'a> {
             return Err(refused(SentWhy::TooLong { len: bytes.len() }));
         }
         let alloc = self.sent.1;
-        {
-            self.bytes.try_reserve(bytes.len(), alloc).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
-            self.queued.try_reserve(1, alloc).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
-            self.bytes.extend_from_slice(bytes, alloc);
-            self.queued.push((id, self.bytes.len()), alloc);
-            self.sent.0.insert(id, alloc);
-        }
+        self.bytes.try_reserve(bytes.len(), alloc).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
+        self.queued.try_reserve(1, alloc).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
+        self.bytes.extend_from_slice(bytes, alloc);
+        self.queued.push((id, self.bytes.len()), alloc);
+        self.sent.0.insert(id, alloc);
         Ok(())
     }
 }
@@ -607,9 +601,7 @@ impl Folder for RunBytes<'_> {
 
     fn seed_key_record(&mut self, key: CodeKey, record: RecordId) {
         let alloc = self.by_key.1;
-        {
-            self.by_key.0.insert(key.0.0, record, alloc);
-        }
+        self.by_key.0.insert(key.0.0, record, alloc);
     }
 
     fn note_preloaded(&mut self, record: RecordId, code: Option<CodeKey>) {

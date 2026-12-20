@@ -963,7 +963,7 @@ fn lost_searcher_starvation_model_and_planted_control() {
         let mut stack = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<([u8; MAX_STEPS], usize)>::new(), move |v| {
             blaze_own::DropWith::drop_with(v, alloc)
         });
-        { stack.push(([0u8; MAX_STEPS], 0), alloc) };
+        stack.push(([0u8; MAX_STEPS], 0), alloc);
         let mut completed = 0u32;
         let mut deadlocks = 0u32;
         while let Some((tape, len)) = stack.pop() {
@@ -980,7 +980,7 @@ fn lost_searcher_starvation_model_and_planted_control() {
                             if (mask & (1u8 << actor)) != 0 {
                                 let mut next = tape;
                                 next[len] = actor;
-                                { stack.push((next, len + 1), alloc) };
+                                stack.push((next, len + 1), alloc);
                             }
                         }
                     }

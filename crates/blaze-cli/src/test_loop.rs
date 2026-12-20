@@ -444,7 +444,7 @@ struct Words<'v, 'a>(&'v mut Guarded<'a, String>);
 impl fmt::Write for Words<'_, '_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         let alloc = self.0.1;
-        { self.0.0.push_str(s, alloc); }
+        self.0.0.push_str(s, alloc);
         Ok(())
     }
 }
@@ -799,11 +799,11 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         let mut kept: Scratch<'_, Kept> = { Scratch::new(alloc) };
         if let Some(heads) = current.suite_heads {
             for head in heads {
-                { kept.extend_from_iter(head.rows().map(|row| row.kept), alloc); }
+                kept.extend_from_iter(head.rows().map(|row| row.kept), alloc);
             }
             kept.sort_unstable_by_key(|row| row.test);
         } else {
-            { kept.extend_from_iter(current.head.rows().map(|row| row.kept), alloc); }
+            kept.extend_from_iter(current.head.rows().map(|row| row.kept), alloc);
         }
         // A remote receipt can carry the head alone for a local output-bearing pass.
         // An output request needs the result record before the plan can serve a hit.
@@ -861,7 +861,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                 };
                 let mut invalidate = |row: head::RowRef| {
                     if let Some(change) = Change::unsettle(owner, row) {
-                        { current.changes.push(change, alloc); }
+                        current.changes.push(change, alloc);
                     }
                 };
                 if unasked.len() < head.len() {
@@ -959,7 +959,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
             plan::Effect::Kill { test } => { let alloc = self.alloc; out.push(Effect::Kill { suite, test }, alloc); },
             plan::Effect::Unsettle { test } => {
                 if let Some(change) = current.unsettle(test)? {
-                    { current.changes.push(change, alloc); }
+                    current.changes.push(change, alloc);
                 }
             }
             plan::Effect::File { test } => {
@@ -976,9 +976,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                 });
                 let asks = { current.keep_asks(ended, alloc) };
                 let owner = current.owner(test)?;
-                {
-                    current.changes.push(Change { suite: owner, test, last: Some(Last::Passed { address }), micros: ended.ran.micros, asks: Some(asks) }, alloc);
-                }
+                current.changes.push(Change { suite: owner, test, last: Some(Last::Passed { address }), micros: ended.ran.micros, asks: Some(asks) }, alloc);
                 file(owner, test, address, &ended.held, &pass, output, alloc, out, &mut self.flaky)?;
             }
             plan::Effect::Report { test, outcome } => {
@@ -1005,9 +1003,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                         }
                         let asks = { current.keep_asks(ended, alloc) };
                         let owner = current.owner(test)?;
-                        {
-                            current.changes.push(Change { suite: owner, test, last: Some(Last::Failed), micros: ended.ran.micros, asks: Some(asks) }, alloc);
-                        }
+                        current.changes.push(Change { suite: owner, test, last: Some(Last::Failed), micros: ended.ran.micros, asks: Some(asks) }, alloc);
                         // Filed BESIDE any pass at its address; a kill before the marks were read
                         // has no address and is reported only.
                         if let Some(address) = ended.address {
@@ -1019,9 +1015,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
                     (Outcome::Passed { kept: Err(why), .. }, Some(ended)) => {
                         let asks = { current.keep_asks(ended, alloc) };
                         let owner = current.owner(test)?;
-                        {
-                            current.changes.push(Change { suite: owner, test, last: Some(Last::NotKept(why)), micros: ended.ran.micros, asks: Some(asks) }, alloc);
-                        }
+                        current.changes.push(Change { suite: owner, test, last: Some(Last::NotKept(why)), micros: ended.ran.micros, asks: Some(asks) }, alloc);
                         if let Some(detail) = ended.detail.not_kept_detail.filter(|detail| !detail.is_empty()) {
                             { let alloc = self.alloc; self.not_kept_details.push((self.entries.len(), guard(String::from_str(detail, alloc), alloc)), alloc); }
                         }
@@ -1599,11 +1593,11 @@ fn file<'a>(
     };
     if let Filing::Write(slot) = filed.filing {
         let bytes = verdict.encode(alloc).map_err(|error| LoopError::Result { test, error })?;
-        { out.push(Effect::File { suite, test, address, slot, bytes, output }, alloc); }
+        out.push(Effect::File { suite, test, address, slot, bytes, output }, alloc);
     }
     if let Some(finding) = filed.flaky {
-        { flaky.push(finding, alloc); }
-        { out.push(Effect::Flaky { suite, finding }, alloc); }
+        flaky.push(finding, alloc);
+        out.push(Effect::Flaky { suite, finding }, alloc);
     }
     Ok(())
 }
@@ -1757,7 +1751,7 @@ mod filtered_cache_tests {
         let owners = [SuiteId(0)];
         let heads = [Head::EMPTY];
         let mut asked = { Scratch::new(alloc) };
-        { asked.push(one, alloc); }
+        asked.push(one, alloc);
         let mut out = { Scratch::new(alloc) };
         let cfg = mk_config();
         let deadline = cfg.plan.deadline;
@@ -1812,7 +1806,7 @@ mod filtered_cache_tests {
         let mut cfg = mk_config();
         cfg.output = crate::test_args::OutputMode::Show;
         let mut asked = { Scratch::new(alloc) };
-        { asked.extend_from_slice(&[ignored, bench], alloc); }
+        asked.extend_from_slice(&[ignored, bench], alloc);
         let mut out = { Scratch::new(alloc) };
         let mut machine = TestLoop::new(cfg, alloc).expect("new loop");
         let postings = Postings::open(posts.as_slice()).expect("open postings");
@@ -1858,7 +1852,7 @@ mod filtered_cache_tests {
         cfg.plan.width = 1;
         cfg.plan.fail_fast = plan::FailFast::On;
         let mut asked = { Scratch::new(alloc) };
-        { asked.extend_from_slice(&[failing, queued, late, hit], alloc); }
+        asked.extend_from_slice(&[failing, queued, late, hit], alloc);
         let mut out = { Scratch::new(alloc) };
         let mut machine = TestLoop::new(cfg, alloc).expect("new loop");
         let postings = Postings::open(posts.as_slice()).expect("open postings");
@@ -1923,8 +1917,8 @@ mod filtered_cache_tests {
             let mut postings_1_bytes = None;
             {
                 let mut asked = { Scratch::new(alloc) };
-                { asked.push(test_a, alloc); }
-                { asked.push(test_b, alloc); }
+                asked.push(test_a, alloc);
+                asked.push(test_b, alloc);
                 let owners = [SuiteId(0), SuiteId(0)];
                 let heads = [Head::EMPTY];
                 let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
@@ -1999,7 +1993,7 @@ mod filtered_cache_tests {
             let mut postings_2_bytes = None;
             {
                 let mut asked = { Scratch::new(alloc) };
-                { asked.push(test_a, alloc); }
+                asked.push(test_a, alloc);
                 let owners = [SuiteId(0)];
                 let heads = [head_1];
                 let moved = [Ask::Fn(helper)];
@@ -2066,8 +2060,8 @@ mod filtered_cache_tests {
             // `test_a` stays Cached(Unchanged); `test_b` MUST be Looked and then Run!
             {
                 let mut asked = { Scratch::new(alloc) };
-                { asked.push(test_a, alloc); }
-                { asked.push(test_b, alloc); }
+                asked.push(test_a, alloc);
+                asked.push(test_b, alloc);
                 let owners = [SuiteId(0), SuiteId(0)];
                 let heads = [head_2];
                 let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
@@ -2155,7 +2149,7 @@ mod filtered_cache_tests {
             let postings_1 = Postings::open(p1_buf.as_slice()).map_err(|_| "open postings")?;
 
             let mut asked = { Scratch::new(alloc) };
-            { asked.push(test_a, alloc); }
+            asked.push(test_a, alloc);
             let owners = [SuiteId(0)];
             let heads = [head_1];
             let moved = [Ask::Fn(helper)];
@@ -2206,7 +2200,7 @@ mod filtered_cache_tests {
             let cfg = LoopConfig { style, ..mk_config() };
             let mut asked = { Scratch::new(alloc) };
             for t in tests {
-                { asked.push(t, alloc); }
+                asked.push(t, alloc);
             }
             let owners = [SuiteId(0); 5];
             let heads = [Head::EMPTY];
@@ -2278,8 +2272,8 @@ mod filtered_cache_tests {
         ] {
             let cfg = LoopConfig { style: Style::text(100, colour), ..mk_config() };
             let mut asked = { Scratch::new(alloc) };
-            { asked.push(t0, alloc); }
-            { asked.push(t1, alloc); }
+            asked.push(t0, alloc);
+            asked.push(t1, alloc);
             { asked.push(t2, alloc); }
             let owners = [SuiteId(0); 3];
             let heads = [Head::EMPTY];
@@ -2335,8 +2329,8 @@ mod filtered_cache_tests {
         // Case 2: 1 passed + 1 failed before abort -> red INCOMPLETE with both counts.
         let cfg = LoopConfig { style: Style::text(100, true), ..mk_config() };
         let mut asked = { Scratch::new(alloc) };
-        { asked.push(t0, alloc); }
-        { asked.push(t1, alloc); }
+        asked.push(t0, alloc);
+        asked.push(t1, alloc);
         { asked.push(t2, alloc); }
         let owners = [SuiteId(0); 3];
         let heads = [Head::EMPTY];
@@ -2392,8 +2386,8 @@ mod filtered_cache_tests {
             let test_pure = mk_asked(0x42, "rg::pure_test");
             let cfg = LoopConfig { style, ..mk_config() };
             let mut asked = { Scratch::new(alloc) };
-            { asked.push(test_foreign, alloc); }
-            { asked.push(test_pure, alloc); }
+            asked.push(test_foreign, alloc);
+            asked.push(test_pure, alloc);
             let owners = [SuiteId(0), SuiteId(0)];
             let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };
             let p_buf = postings::encode(&[], alloc).map_err(|_| "encode empty postings")?;
@@ -2486,7 +2480,7 @@ mod filtered_cache_tests {
         let run_case = |style: Style, check_errors: u32, fail_test: bool| -> (Status, std::string::String) {
             let cfg = LoopConfig { style, ..mk_config() };
             let mut asked = { Scratch::new(alloc) };
-            { asked.push(t0, alloc); }
+            asked.push(t0, alloc);
             let owners = [SuiteId(0)];
             let heads = [Head::EMPTY];
             let mut out: Scratch<'static, Effect<'static>> = { Scratch::new(alloc) };

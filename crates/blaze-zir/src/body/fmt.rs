@@ -60,7 +60,7 @@ pub(crate) fn template_value<'a>(contents: &str, raw: bool, alloc: blaze_own::Al
     let mut value = string(alloc);
     let mut src = vector(alloc);
     if u32::try_from(contents.len()).is_err() {
-        { src.push((0, 0), alloc) };
+        src.push((0, 0), alloc);
         return TemplateValue { value, src, bad: Some(0..contents.len()) };
     }
     let mut bad = None;
@@ -84,7 +84,7 @@ pub(crate) fn template_value<'a>(contents: &str, raw: bool, alloc: blaze_own::Al
         parser::unescape::unescape_str(contents, &mut each);
     }
     let end = idx(contents.len());
-    { src.push((end, end), alloc) };
+    src.push((end, end), alloc);
     TemplateValue { value, src, bad }
 }
 
@@ -884,10 +884,8 @@ mod tests {
         ] {
             let alloc = blaze_own::testing::heap().alloc();
             let mut text = crate::scratch::string(alloc);
-            {
-                text.push_str(expr, alloc);
-                text.push_str(":x}more", alloc);
-            }
+            text.push_str(expr, alloc);
+            text.push_str(":x}more", alloc);
             assert_eq!(interpolation(text.as_str(), 0, SkipOptions::CURRENT), Some((Some(expr.len()), expr.len() + 2)), "{expr}");
         }
         assert_eq!(interpolation("1 /* } */ + 2}", 0, SkipOptions::CURRENT), Some((None, 13)));
@@ -930,17 +928,15 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         for depth in [MAX_FORMAT_DEPTH, MAX_FORMAT_DEPTH + 1] {
             let mut src = crate::scratch::string(alloc);
-            {
-                src.push_str("fn f() { let _ = ", alloc);
-                for _ in 0..depth {
-                    src.push_str("f\"{", alloc);
-                }
-                src.push_str("1", alloc);
-                for _ in 0..depth {
-                    src.push_str("}\"", alloc);
-                }
-                src.push_str("; }", alloc);
+            src.push_str("fn f() { let _ = ", alloc);
+            for _ in 0..depth {
+                src.push_str("f\"{", alloc);
             }
+            src.push_str("1", alloc);
+            for _ in 0..depth {
+                src.push_str("}\"", alloc);
+            }
+            src.push_str("; }", alloc);
             let body = lower_body(src.as_str(), Edition::E2024, &mut Enabled, &mut NoModule, alloc)
                 .map_err(|_| "failed to lower nested interpolation")?;
             let view = body.view();
@@ -961,16 +957,14 @@ mod tests {
         for depth in [127, 128] {
             let alloc = blaze_own::testing::heap().alloc();
             let mut text = crate::scratch::string(alloc);
-            {
-                for _ in 0..depth {
-                    text.push_str("f\"{", alloc);
-                }
-                text.push_str("x", alloc);
-                for _ in 0..depth {
-                    text.push_str("}\"", alloc);
-                }
-                text.push_str("}", alloc);
+            for _ in 0..depth {
+                text.push_str("f\"{", alloc);
             }
+            text.push_str("x", alloc);
+            for _ in 0..depth {
+                text.push_str("}\"", alloc);
+            }
+            text.push_str("}", alloc);
             let expected = (depth == 127).then_some((None, text.len() - 1));
             assert_eq!(interpolation(text.as_str(), 0, SkipOptions::CURRENT), expected);
         }

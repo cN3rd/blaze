@@ -629,9 +629,7 @@ pub fn hash_abi_type<F: SchemaFacts>(
     root: PTy,
     alloc: Alloc<'_>,
 ) -> Result<[u8; 32], HotSigError> {
-    {
-        hash_abi_type_inner(facts, tys, root, alloc)
-    }
+    hash_abi_type_inner(facts, tys, root, alloc)
 }
 
 fn hash_abi_type_inner<F: SchemaFacts>(
@@ -767,11 +765,9 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
     for &p in params {
         let type_hash = hash_abi_type(facts, tys, p, alloc)?;
         let (size, align, pass) = layout_of(p)?;
-        {
-            typed_params
-                .try_push(TypedParamAbi { type_hash, size, align, pass }, alloc)
-                .map_err(|err| HotSigError::Alloc(err.why))?;
-        }
+        typed_params
+            .try_push(TypedParamAbi { type_hash, size, align, pass }, alloc)
+            .map_err(|err| HotSigError::Alloc(err.why))?;
     }
 
     let ret_hash = hash_abi_type(facts, tys, ret, alloc)?;
@@ -784,11 +780,9 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
     for &(u_ty, mutability, non_escaping) in using_params {
         let type_hash = hash_abi_type(facts, tys, u_ty, alloc)?;
         let (size, align, pass) = layout_of(u_ty)?;
-        {
-            typed_using
-                .try_push(UsingParamAbi { type_hash, mutability, non_escaping, size, align, pass }, alloc)
-                .map_err(|err| HotSigError::Alloc(err.why))?;
-        }
+        typed_using
+            .try_push(UsingParamAbi { type_hash, mutability, non_escaping, size, align, pass }, alloc)
+            .map_err(|err| HotSigError::Alloc(err.why))?;
     }
 
     let desc = FnSigDesc {

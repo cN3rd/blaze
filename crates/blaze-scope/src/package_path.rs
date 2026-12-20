@@ -122,7 +122,7 @@ impl<'a> PackagePath<'a> {
                         up = up.checked_add(1)?;
                     }
                 } else {
-                    { at.0.push(segment, alloc) }
+                    at.0.push(segment, alloc)
                 }
             }
             let mut out = GuardedString::new_in(alloc);
@@ -141,7 +141,7 @@ impl<'a> PackagePath<'a> {
             if segment == ".." {
                 at.0.pop()?;
             } else {
-                { at.0.push(segment, alloc) }
+                at.0.push(segment, alloc)
             }
         }
         let mut out = GuardedString::new_in(alloc);

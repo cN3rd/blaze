@@ -519,9 +519,7 @@ mod mod_bloom_tests {
             let mut bloom = None;
             crate::must_ok(rec.mod_blooms_of(owner, &mut |m, bits| bloom = Some((m, bits))), "repeat fits");
             assert_eq!(bloom, Some((module, u128::MAX)));
-            {
-                rec.record_read::<1>(TableRead::Text { key: module }, None, alloc);
-            }
+            rec.record_read::<1>(TableRead::Text { key: module }, None, alloc);
             rec.restart(owner);
             assert!(matches!(rec.reads_of(owner, &mut |_| {}), Err(OwnedError::Reads(_))));
             rec.leave();

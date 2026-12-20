@@ -2358,9 +2358,7 @@ pub(crate) fn try_patch_macho_observed(
     observe: &mut impl FnMut(PatchEvent),
     alloc: Alloc<'_>,
 ) -> Result<PatchOutcome, ExportError> {
-    {
-        patch_macho_in_place(existing_image, plan, uuid_seed, observe, alloc)
-    }
+    patch_macho_in_place(existing_image, plan, uuid_seed, observe, alloc)
 }
 
 fn patch_macho_in_place(
@@ -2567,9 +2565,7 @@ mod par_tests {
     #[test]
     fn macho_write_native_par_is_byte_identical_across_worker_counts_with_fixups_eh_and_symtab() -> crate::TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            assert_macho_parallel_determinism(alloc)
-        }
+        assert_macho_parallel_determinism(alloc)
     }
 
     fn assert_macho_parallel_determinism(alloc: Alloc<'_>) -> crate::TestResult {
@@ -2721,9 +2717,7 @@ mod par_tests {
     #[test]
     fn macho_delta_patch_link_matches_full_rebuild_bit_for_bit_and_rejects_every_skip_reason() -> crate::TestResult {
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            assert_macho_delta_matches_rebuild(alloc)
-        }
+        assert_macho_delta_matches_rebuild(alloc)
     }
 
     fn assert_macho_delta_matches_rebuild(alloc: Alloc<'_>) -> crate::TestResult {

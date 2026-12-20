@@ -102,9 +102,7 @@ pub(super) fn reference<'w, W: Sources<'w>>(
     alloc: Alloc<'_>,
     plant: Plant,
 ) -> Result<Option<Passed>, Through<W::Stop>> {
-    {
-        reference_walk(sources, source, plant, alloc)
-    }
+    reference_walk(sources, source, plant, alloc)
 }
 
 fn reference_walk<'w, W: Sources<'w>>(

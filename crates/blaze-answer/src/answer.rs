@@ -382,23 +382,21 @@ impl<'a> AnswerView<'a> {
                 return Err(AnswerError::Unsorted { segment, section: "duplicate kind at serial", at: i });
             }
             kinds |= bit;
-            {
-                match one.kind {
-                    SegmentKind::Dict => view.tables.dicts.push(((segment, segment), DictView::open(bytes, segment)?), alloc),
-                    SegmentKind::Rows => {
-                        let rows = RowsView::open(bytes, segment)?;
-                        view.row_totals = view.row_totals.checked_add(rows.bytes())?;
-                        view.tables.rows.push((segment, rows), alloc);
-                    }
-                    SegmentKind::Cells => view.tables.cells.push((segment, CellsView::open(bytes, SegmentKind::Cells, segment)?), alloc),
-                    SegmentKind::Run => view.tables.runs.push((segment, RunView::open(bytes, SegmentKind::Run, segment)?), alloc),
-                    SegmentKind::Plans => view.tables.plans.push((segment, RunView::open(bytes, SegmentKind::Plans, segment)?), alloc),
-                    SegmentKind::Findings => view.tables.findings.push((segment, RunView::open(bytes, SegmentKind::Findings, segment)?), alloc),
-                    SegmentKind::Owed => view.owed = Some((segment, OwedView::open(bytes, segment)?)),
-                    SegmentKind::OwedCells => view.owed_cells = Some((segment, CellsView::open(bytes, SegmentKind::OwedCells, segment)?)),
+            match one.kind {
+                SegmentKind::Dict => view.tables.dicts.push(((segment, segment), DictView::open(bytes, segment)?), alloc),
+                SegmentKind::Rows => {
+                    let rows = RowsView::open(bytes, segment)?;
+                    view.row_totals = view.row_totals.checked_add(rows.bytes())?;
+                    view.tables.rows.push((segment, rows), alloc);
                 }
-                view.tables.segments.push(one, alloc);
+                SegmentKind::Cells => view.tables.cells.push((segment, CellsView::open(bytes, SegmentKind::Cells, segment)?), alloc),
+                SegmentKind::Run => view.tables.runs.push((segment, RunView::open(bytes, SegmentKind::Run, segment)?), alloc),
+                SegmentKind::Plans => view.tables.plans.push((segment, RunView::open(bytes, SegmentKind::Plans, segment)?), alloc),
+                SegmentKind::Findings => view.tables.findings.push((segment, RunView::open(bytes, SegmentKind::Findings, segment)?), alloc),
+                SegmentKind::Owed => view.owed = Some((segment, OwedView::open(bytes, segment)?)),
+                SegmentKind::OwedCells => view.owed_cells = Some((segment, CellsView::open(bytes, SegmentKind::OwedCells, segment)?)),
             }
+            view.tables.segments.push(one, alloc);
             if kinds & (1u16 << SegmentKind::Dict.as_u8()) != 0 {
                 if let Some(((_, end), _)) = view.tables.dicts.as_mut_slice().last_mut() {
                     *end = segment;
@@ -511,14 +509,14 @@ impl<'a> AnswerView<'a> {
     /// The tasks `file`'s plan lists, ascending: every plans run's entries for the file, summed.
     pub fn file_tasks<'m>(&self, file: TaskId, alloc: Alloc<'m>) -> Result<Vec<TaskId, Alloc<'m>>, AnswerError> {
         let mut tasks = Vec::new_in(alloc);
-        { summed(SegmentKind::Plans, &self.tables.plans, file.0, |task| tasks.push(task), alloc)?; }
+        summed(SegmentKind::Plans, &self.tables.plans, file.0, |task| tasks.push(task), alloc)?;
         Ok(tasks)
     }
 
     /// The tasks whose row made findings or failed, ascending: every findings run, summed.
     pub fn with_findings<'m>(&self, alloc: Alloc<'m>) -> Result<Vec<TaskId, Alloc<'m>>, AnswerError> {
         let mut tasks = Vec::new_in(alloc);
-        { summed(SegmentKind::Findings, &self.tables.findings, 0, |task| tasks.push(task), alloc)?; }
+        summed(SegmentKind::Findings, &self.tables.findings, 0, |task| tasks.push(task), alloc)?;
         Ok(tasks)
     }
 
@@ -597,7 +595,7 @@ impl<'a> AnswerView<'a> {
     /// 0 or 1 is [`AnswerError::ReadersSum`].
     pub fn readers<'m>(&self, cell: CellNo, alloc: Alloc<'m>) -> Result<Vec<TaskId, Alloc<'m>>, AnswerError> {
         let mut tasks = Vec::new_in(alloc);
-        { summed(SegmentKind::Run, &self.tables.runs, cell.0, |task| tasks.push(task), alloc)?; }
+        summed(SegmentKind::Run, &self.tables.runs, cell.0, |task| tasks.push(task), alloc)?;
         Ok(tasks)
     }
 

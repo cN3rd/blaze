@@ -167,7 +167,7 @@ impl core::fmt::Display for HostToolError<'_> {
 
 /// `target`'s host tools in the table `text`, in `names`' (sorted) order.
 pub fn host_tools<'t, 'a>(text: &'t str, target: &'t str, alloc: Alloc<'a>) -> Result<GuardedVec<'a, HostTool<'t>>, HostToolError<'t>> {
-    { parse_tools(text, target, alloc) }
+    parse_tools(text, target, alloc)
 }
 
 fn parse_tools<'t, 'a>(

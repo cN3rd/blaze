@@ -51,7 +51,7 @@ impl Clone for ByteQueue<'_> {
     fn clone(&self) -> Self {
         let alloc = self.0.1;
         let mut copy = Self::new_in(alloc);
-        { copy.0.0.extend(self.iter().copied(), alloc) }
+        copy.0.0.extend(self.iter().copied(), alloc);
         copy
     }
 }
@@ -77,7 +77,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        { Self::new(alloc) }
+        Self::new(alloc)
     }
 
     /// Reserve at most 1 MiB up front. Grow beyond that only as elements arrive.
@@ -87,7 +87,7 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        { Self::with_capacity(capacity, alloc) }
+        Self::with_capacity(capacity, alloc)
     }
 
     pub fn as_slice(&self) -> &[T] {
@@ -198,7 +198,7 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
     }
 
     pub(crate) fn from_slice_in(values: &[T], alloc: Alloc<'a>) -> Self {
-        { Self::from_slice(values, alloc) }
+        Self::from_slice(values, alloc)
     }
 
     pub fn from_elem(value: T, len: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
@@ -282,7 +282,7 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        { Self::new(alloc) }
+        Self::new(alloc)
     }
 
     pub fn try_from_str(text: &str, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
@@ -294,7 +294,7 @@ impl<'a> GuardedString<'a> {
     }
 
     pub(crate) fn from_str_in(text: &str, alloc: Alloc<'a>) -> Self {
-        { Self::from_str(text, alloc) }
+        Self::from_str(text, alloc)
     }
 
     pub fn as_str(&self) -> &str {

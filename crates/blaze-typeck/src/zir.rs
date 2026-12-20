@@ -1019,62 +1019,60 @@ impl<'a> CloneIn<Alloc<'a>> for TypeckBody {
         out.fn_mode = self.fn_mode;
         out.coroutine = self.coroutine;
         out.ensures_ret = self.ensures_ret;
-        {
-            out.params.try_extend_from_slice(&self.params, alloc)?;
-            out.exprs.try_extend_from_slice(&self.exprs, alloc)?;
-            out.source_exprs.try_extend_from_slice(&self.source_exprs, alloc)?;
-            out.source_pats.try_extend_from_slice(&self.source_pats, alloc)?;
-            out.expr_ranges.try_extend_from_slice(&self.expr_ranges, alloc)?;
-            out.pats.try_extend_from_slice(&self.pats, alloc)?;
-            out.pat_ranges.try_extend_from_slice(&self.pat_ranges, alloc)?;
-            out.stmts.try_extend_from_slice(&self.stmts, alloc)?;
-            out.expr_lists.try_extend_from_slice(&self.expr_lists, alloc)?;
-            out.pat_lists.try_extend_from_slice(&self.pat_lists, alloc)?;
-            out.stmt_lists.try_extend_from_slice(&self.stmt_lists, alloc)?;
-            out.arms.try_extend_from_slice(&self.arms, alloc)?;
-            out.field_inits.try_extend_from_slice(&self.field_inits, alloc)?;
-            out.field_pats.try_extend_from_slice(&self.field_pats, alloc)?;
-            out.paths.try_extend_from_slice(&self.paths, alloc)?;
-            out.path_marks.try_extend_from_slice(&self.path_marks, alloc)?;
-            out.path_ns.try_extend_from_slice(&self.path_ns, alloc)?;
-            out.segments.try_extend_from_slice(&self.segments, alloc)?;
-            out.segment_ranges.try_extend_from_slice(&self.segment_ranges, alloc)?;
-            out.type_lists.try_extend_from_slice(&self.type_lists, alloc)?;
-            out.type_list_ranges.try_extend_from_slice(&self.type_list_ranges, alloc)?;
-            out.method_name_ranges.try_extend_from_slice(&self.method_name_ranges, alloc)?;
-            out.opt_types.try_extend_from_slice(&self.opt_types, alloc)?;
-            out.fmt_uses.try_extend_from_slice(&self.fmt_uses, alloc)?;
-            out.asm_pieces.try_extend_from_slice(&self.asm_pieces, alloc)?;
-            out.asm_operands.try_extend_from_slice(&self.asm_operands, alloc)?;
-            out.asm_clobbers.try_extend_from_slice(&self.asm_clobbers, alloc)?;
-            out.call_arg_ints.try_extend_from_slice(&self.call_arg_ints, alloc)?;
-            out.legacy_args.try_extend_from_slice(&self.legacy_args, alloc)?;
-            out.unsafe_blocks.try_extend_from_slice(&self.unsafe_blocks, alloc)?;
-            out.synthetic_matches.try_extend_from_slice(&self.synthetic_matches, alloc)?;
-            out.expr_editions.try_extend_from_slice(&self.expr_editions, alloc)?;
-            out.pat_editions.try_extend_from_slice(&self.pat_editions, alloc)?;
-            out.super_lets.try_extend_from_slice(&self.super_lets, alloc)?;
-            out.ghost_lets.try_extend_from_slice(&self.ghost_lets, alloc)?;
-            out.ghost_blocks.try_extend_from_slice(&self.ghost_blocks, alloc)?;
-            out.proof_blocks.try_extend_from_slice(&self.proof_blocks, alloc)?;
-            out.region_stmts.try_extend_from_slice(&self.region_stmts, alloc)?;
-            out.with_stmts.try_extend_from_slice(&self.with_stmts, alloc)?;
-            out.with_blocks.try_extend_from_slice(&self.with_blocks, alloc)?;
-            out.pat_regions.try_extend_from_slice(&self.pat_regions, alloc)?;
-            out.expr_regions.try_extend_from_slice(&self.expr_regions, alloc)?;
-            out.const_gaps.try_extend_from_slice(&self.const_gaps, alloc)?;
-            out.record_expr_schemas.try_extend_from_slice(&self.record_expr_schemas, alloc)?;
-            out.closure_param_regions.try_extend_from_slice(&self.closure_param_regions, alloc)?;
-            out.loop_marks.try_extend_from_slice(&self.loop_marks, alloc)?;
-            out.for_indices_loops.try_extend_from_slice(&self.for_indices_loops, alloc)?;
-            out.mut_method_bases.try_extend_from_slice(&self.mut_method_bases, alloc)?;
-            out.inline_fors.try_extend_from_slice(&self.inline_fors, alloc)?;
-            out.requires.try_extend_from_slice(&self.requires, alloc)?;
-            out.decreases.try_extend_from_slice(&self.decreases, alloc)?;
-            out.recommends.try_extend_from_slice(&self.recommends, alloc)?;
-            out.ensures.try_extend_from_slice(&self.ensures, alloc)?;
-            out.asm_text.try_push_str(self.asm_text.as_str(), alloc)?;
-        }
+        out.params.try_extend_from_slice(&self.params, alloc)?;
+        out.exprs.try_extend_from_slice(&self.exprs, alloc)?;
+        out.source_exprs.try_extend_from_slice(&self.source_exprs, alloc)?;
+        out.source_pats.try_extend_from_slice(&self.source_pats, alloc)?;
+        out.expr_ranges.try_extend_from_slice(&self.expr_ranges, alloc)?;
+        out.pats.try_extend_from_slice(&self.pats, alloc)?;
+        out.pat_ranges.try_extend_from_slice(&self.pat_ranges, alloc)?;
+        out.stmts.try_extend_from_slice(&self.stmts, alloc)?;
+        out.expr_lists.try_extend_from_slice(&self.expr_lists, alloc)?;
+        out.pat_lists.try_extend_from_slice(&self.pat_lists, alloc)?;
+        out.stmt_lists.try_extend_from_slice(&self.stmt_lists, alloc)?;
+        out.arms.try_extend_from_slice(&self.arms, alloc)?;
+        out.field_inits.try_extend_from_slice(&self.field_inits, alloc)?;
+        out.field_pats.try_extend_from_slice(&self.field_pats, alloc)?;
+        out.paths.try_extend_from_slice(&self.paths, alloc)?;
+        out.path_marks.try_extend_from_slice(&self.path_marks, alloc)?;
+        out.path_ns.try_extend_from_slice(&self.path_ns, alloc)?;
+        out.segments.try_extend_from_slice(&self.segments, alloc)?;
+        out.segment_ranges.try_extend_from_slice(&self.segment_ranges, alloc)?;
+        out.type_lists.try_extend_from_slice(&self.type_lists, alloc)?;
+        out.type_list_ranges.try_extend_from_slice(&self.type_list_ranges, alloc)?;
+        out.method_name_ranges.try_extend_from_slice(&self.method_name_ranges, alloc)?;
+        out.opt_types.try_extend_from_slice(&self.opt_types, alloc)?;
+        out.fmt_uses.try_extend_from_slice(&self.fmt_uses, alloc)?;
+        out.asm_pieces.try_extend_from_slice(&self.asm_pieces, alloc)?;
+        out.asm_operands.try_extend_from_slice(&self.asm_operands, alloc)?;
+        out.asm_clobbers.try_extend_from_slice(&self.asm_clobbers, alloc)?;
+        out.call_arg_ints.try_extend_from_slice(&self.call_arg_ints, alloc)?;
+        out.legacy_args.try_extend_from_slice(&self.legacy_args, alloc)?;
+        out.unsafe_blocks.try_extend_from_slice(&self.unsafe_blocks, alloc)?;
+        out.synthetic_matches.try_extend_from_slice(&self.synthetic_matches, alloc)?;
+        out.expr_editions.try_extend_from_slice(&self.expr_editions, alloc)?;
+        out.pat_editions.try_extend_from_slice(&self.pat_editions, alloc)?;
+        out.super_lets.try_extend_from_slice(&self.super_lets, alloc)?;
+        out.ghost_lets.try_extend_from_slice(&self.ghost_lets, alloc)?;
+        out.ghost_blocks.try_extend_from_slice(&self.ghost_blocks, alloc)?;
+        out.proof_blocks.try_extend_from_slice(&self.proof_blocks, alloc)?;
+        out.region_stmts.try_extend_from_slice(&self.region_stmts, alloc)?;
+        out.with_stmts.try_extend_from_slice(&self.with_stmts, alloc)?;
+        out.with_blocks.try_extend_from_slice(&self.with_blocks, alloc)?;
+        out.pat_regions.try_extend_from_slice(&self.pat_regions, alloc)?;
+        out.expr_regions.try_extend_from_slice(&self.expr_regions, alloc)?;
+        out.const_gaps.try_extend_from_slice(&self.const_gaps, alloc)?;
+        out.record_expr_schemas.try_extend_from_slice(&self.record_expr_schemas, alloc)?;
+        out.closure_param_regions.try_extend_from_slice(&self.closure_param_regions, alloc)?;
+        out.loop_marks.try_extend_from_slice(&self.loop_marks, alloc)?;
+        out.for_indices_loops.try_extend_from_slice(&self.for_indices_loops, alloc)?;
+        out.mut_method_bases.try_extend_from_slice(&self.mut_method_bases, alloc)?;
+        out.inline_fors.try_extend_from_slice(&self.inline_fors, alloc)?;
+        out.requires.try_extend_from_slice(&self.requires, alloc)?;
+        out.decreases.try_extend_from_slice(&self.decreases, alloc)?;
+        out.recommends.try_extend_from_slice(&self.recommends, alloc)?;
+        out.ensures.try_extend_from_slice(&self.ensures, alloc)?;
+        out.asm_text.try_push_str(self.asm_text.as_str(), alloc)?;
         Ok(copy)
     }
 }
@@ -4145,20 +4143,18 @@ mod record_ops_tests {
         // visited types while keeping fewer than 64 pending at every step.
         for (nested, leaves, complete) in [(0, 64, true), (0, 65, false), (16, 15, true), (16, 16, false)] {
             let mut src = cap::String::new();
-            {
-                src.push_str("type A = (", alloc);
-                for _ in 0..nested {
-                    src.push_str("(", alloc);
-                    for _ in 0..30 {
-                        src.push_str("u8,", alloc);
-                    }
-                    src.push_str("),", alloc);
-                }
-                for _ in 0..leaves {
+            src.push_str("type A = (", alloc);
+            for _ in 0..nested {
+                src.push_str("(", alloc);
+                for _ in 0..30 {
                     src.push_str("u8,", alloc);
                 }
-                src.push_str(");", alloc);
+                src.push_str("),", alloc);
             }
+            for _ in 0..leaves {
+                src.push_str("u8,", alloc);
+            }
+            src.push_str(");", alloc);
             let result = alias_regions(src.as_str(), &mut [Name(0); 1]);
             src.drop_with(alloc);
             assert_eq!(result.is_ok(), complete, "{nested} tuples and {leaves} leaves");

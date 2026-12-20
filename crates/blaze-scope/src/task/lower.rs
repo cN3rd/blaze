@@ -1859,7 +1859,7 @@ pub fn to_path<'t, 'a>(abs: bool, segments: &[&'t str], krate: CrateItemKey, all
 pub fn to_path_marked<'t, 'a>(abs: bool, segments: &[&'t str], first_mark: Option<blaze_expand::origin_column::TextMark>, krate: CrateItemKey, alloc: Alloc<'a>) -> Path<'a, &'t str> {
     let (kind, taken) = to_path_head(abs, segments, first_mark, krate);
     let rest = segments.iter().skip(taken);
-    { Path::from_segments(kind, rest.copied(), alloc) }
+    Path::from_segments(kind, rest.copied(), alloc)
 }
 
 /// The kind of the path of `segments` as written in the crate `krate`, and how many of its

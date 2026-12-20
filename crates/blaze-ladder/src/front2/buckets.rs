@@ -196,9 +196,7 @@ impl SightRow {
         // The crate graph: no record is read (`NamesSource::crate_key`).
         for c in linked.crates() {
             let Some(key) = names.crate_key(c) else { return Err(Unseen::NotAnswered { krate: c }) };
-            {
-                ids.push(crate_id(key), alloc);
-            }
+            ids.push(crate_id(key), alloc);
         }
         ids.sort_unstable();
         Ok(SightRow { closure: Some(linked), ids })
@@ -1922,20 +1920,16 @@ impl Buckets {
     /// answers in `alloc`.
     pub fn new_in(names: &Names<'_>, index: &Index<'_>, alloc: blaze_own::Alloc<'static>) -> Buckets {
         let mut b = BucketIndex::empty_in(alloc);
-        {
-            for at in index.impls.iter() {
-                b.krates.insert(at.key, at.krate, alloc);
-            }
+        for at in index.impls.iter() {
+            b.krates.insert(at.key, at.krate, alloc);
         }
         // `#![feature(rustc_attrs)]` is an inner attribute of the crate root, the first file
         // read; a mention anywhere in that text keeps the crate on the wide side.
-        {
-            b.crate_state.extend_from_iter(names.crates().iter().map(|c| CrateState {
-                incoherent: blaze_scope::items_record::root_may_write_incoherent(c),
-                linked: None,
-            }),
-            alloc);
-        }
+        b.crate_state.extend_from_iter(names.crates().iter().map(|c| CrateState {
+            incoherent: blaze_scope::items_record::root_may_write_incoherent(c),
+            linked: None,
+        }),
+        alloc);
         b.file_all(names, &index.impls);
         // Each refused derive's gap (D193 point 5), as the items record writes it: the solve's
         // values give the same rows (blaze-scope `each_refused_impl_row`, the one home).
@@ -2234,10 +2228,8 @@ impl BucketIndex {
         let crates = names.crate_count();
         // Unknown until asked ([`Buckets::admit`]): the wide side, as `admits` reads a crate
         // with no row.
-        {
-            b.crate_state.resize(crates, CrateState { incoherent: true, linked: None }, alloc);
-            b.lazy_filed.resize(crates, false, alloc);
-        }
+        b.crate_state.resize(crates, CrateState { incoherent: true, linked: None }, alloc);
+        b.lazy_filed.resize(crates, false, alloc);
         b
     }
 

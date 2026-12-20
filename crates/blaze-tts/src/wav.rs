@@ -95,7 +95,7 @@ impl WavBuffer {
 impl<'a> DropWith<Alloc<'a>> for WavBuffer {
     #[blaze::consumes]
     fn drop_with(self, alloc: Alloc<'a>) {
-        { self.free(alloc) }
+        self.free(alloc)
     }
 }
 

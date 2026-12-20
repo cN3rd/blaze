@@ -763,7 +763,7 @@ impl<'a> Pool<'a> {
         finished.total = live.capture.total;
         finished.digest = live.capture.hasher.finalize();
         finished.tail.extend_from_slice(live.capture.tail.as_slice());
-        { self.done.0.push_back(finished, alloc); }
+        self.done.0.push_back(finished, alloc);
     }
 }
 

@@ -11,7 +11,7 @@ use crate::{CliSpec, FlagSpec, SpecSource, SubcommandSpec, literal_name};
 
 /// Parse Fish `complete -c <cmd> -s <short> -l <long> -d '<desc>'` text in `alloc`.
 pub fn parse_fish_completions_in<'a>(cmd: &str, src: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
-    { parse_fish(cmd, src, alloc) }
+    parse_fish(cmd, src, alloc)
 }
 
 fn parse_fish<'a>(cmd: &str, src: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
@@ -115,7 +115,7 @@ fn parse_fish<'a>(cmd: &str, src: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
 
 /// Parse formatted `man` page text (stripping overstrikes) for flags into `alloc`.
 pub fn parse_man_output_in<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
-    { parse_man(cmd, raw, alloc) }
+    parse_man(cmd, raw, alloc)
 }
 
 fn parse_man<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {

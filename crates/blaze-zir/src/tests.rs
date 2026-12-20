@@ -433,27 +433,25 @@ fn alias_refinements_keep_predicates_separate_from_generic_bounds() -> Result<()
 #[test]
 fn alias_predicates_and_bounds_affect_signature_fingerprints() -> Result<(), ParseError> {
     let alloc = blaze_own::testing::heap().alloc();
-    {
-        for (alias, before, after) in [
-            ("Positive = i32", "self > 0", "self > 1"),
-            ("Enabled = bool", "!p", "!q"),
-            ("Port = u16", "1 <= p", "2 <= p"),
-            ("Port = u16", "p >= 1", "p >= 2"),
-            ("Port = u16", "|p| p >= 1", "|p| p > 1"),
-            ("Alias<T> = T", "T: Copy", "T: Clone"),
-            ("Alias<'a, T> = &'a T", "T: 'a", "T: 'static"),
-            ("Alias<T> = T", "for<'a> T: Trait<'a>", "for<'a> T: Other<'a>"),
-            ("Alias<T> = T", "[u8; N]: Sized", "[u8; M]: Sized"),
-            ("Alias<T> = T", "<T as Tr>::Item: Copy", "<T as Tr>::Item: Clone"),
-        ] {
-            let signature = |predicate: &str| {
-                let src = std::format!("type {alias} where {predicate};");
-                let file = guard(lower_file(src.as_bytes(), Edition::CURRENT, Extensions::BLAZE_2027, alloc)?, alloc);
-                assert_eq!(file.view().outline().errors().count(), 0, "{src}");
-                Ok::<_, ParseError>(file.view().item_sig_hash_typed(0))
-            };
-            assert_ne!(signature(before)?, signature(after)?, "{alias}");
-        }
+    for (alias, before, after) in [
+        ("Positive = i32", "self > 0", "self > 1"),
+        ("Enabled = bool", "!p", "!q"),
+        ("Port = u16", "1 <= p", "2 <= p"),
+        ("Port = u16", "p >= 1", "p >= 2"),
+        ("Port = u16", "|p| p >= 1", "|p| p > 1"),
+        ("Alias<T> = T", "T: Copy", "T: Clone"),
+        ("Alias<'a, T> = &'a T", "T: 'a", "T: 'static"),
+        ("Alias<T> = T", "for<'a> T: Trait<'a>", "for<'a> T: Other<'a>"),
+        ("Alias<T> = T", "[u8; N]: Sized", "[u8; M]: Sized"),
+        ("Alias<T> = T", "<T as Tr>::Item: Copy", "<T as Tr>::Item: Clone"),
+    ] {
+        let signature = |predicate: &str| {
+            let src = std::format!("type {alias} where {predicate};");
+            let file = guard(lower_file(src.as_bytes(), Edition::CURRENT, Extensions::BLAZE_2027, alloc)?, alloc);
+            assert_eq!(file.view().outline().errors().count(), 0, "{src}");
+            Ok::<_, ParseError>(file.view().item_sig_hash_typed(0))
+        };
+        assert_ne!(signature(before)?, signature(after)?, "{alias}");
     }
     Ok(())
 }
@@ -471,10 +469,8 @@ fn unwinding_fill_releases_partial_file() {
         {
             let file = ZirFile::empty(Edition::Edition2024, Extensions::NONE, VerificationEnabled::Disabled);
             let result = lower::fill_file(file, |file| {
-                {
-                    file.strings.push(b'x', alloc);
-                    file.line_starts.push(0, alloc);
-                }
+                file.strings.push(b'x', alloc);
+                file.line_starts.push(0, alloc);
                 resume_unwind(std::boxed::Box::new("fill interrupted"))
             },
             alloc);

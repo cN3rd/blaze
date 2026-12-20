@@ -221,9 +221,7 @@ fn config_string<'a>(value: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
 
 /// Parse `.git/config` in a single pass, extracting `[core]` settings and `[branch "<branch>"]`.
 pub fn parse_config<'a>(bytes: &[u8], branch: Option<&str>, alloc: Alloc<'a>) -> RepoConfig<'a> {
-    {
-        parse_config_inner(bytes, branch, alloc)
-    }
+    parse_config_inner(bytes, branch, alloc)
 }
 
 fn parse_config_inner<'a>(bytes: &[u8], branch: Option<&str>, alloc: Alloc<'a>) -> RepoConfig<'a> {

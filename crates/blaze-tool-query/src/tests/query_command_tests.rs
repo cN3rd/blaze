@@ -131,7 +131,7 @@ fn stdout(cx: &Cx, out: &Out, io: &Io) -> Guarded<'static, CapString> {
     let Some(text) = io.script(|host| {
         let Ok(text) = core::str::from_utf8(&host.out) else { panic!("utf8") };
         let alloc = test_heap().alloc();
-        { guard(CapString::from_str(text, alloc), alloc) }
+        guard(CapString::from_str(text, alloc), alloc)
     }) else { panic!("stdout") };
     text
 }
@@ -397,15 +397,13 @@ fn file_and_stdin_inputs_and_option_validation() {
     let mut empty_stdin = StaticStdin::new("   \n\t ");
     let mut long_path = guard(CapString::new(), alloc);
     let mut deep_path = guard(CapString::new(), alloc);
-    {
-        for _ in 0..=super::MAX_PATH_BYTES / 2 {
-            long_path.0.push('é', alloc);
-        }
-        for _ in 0..super::MAX_PATH_COMPONENTS {
-            deep_path.0.push_str("a/", alloc);
-        }
-        deep_path.0.push_str("query.blz", alloc);
+    for _ in 0..=super::MAX_PATH_BYTES / 2 {
+        long_path.0.push('é', alloc);
     }
+    for _ in 0..super::MAX_PATH_COMPONENTS {
+        deep_path.0.push_str("a/", alloc);
+    }
+    deep_path.0.push_str("query.blz", alloc);
     let invalid_cases: &[&[&str]] = &[
         &["blaze", "query", "entropy()", "--file", "queries/borrow_errors.blz"],
         &["blaze", "query", "--file", "queries/over_limit.blz"],

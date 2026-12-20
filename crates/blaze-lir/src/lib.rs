@@ -164,7 +164,7 @@ impl<T> GuardedVec<'_, T> {
     #[blaze::consumes]
     fn free(self) {
         let alloc = self.1;
-        { self.into_inner().free(alloc) }
+        self.into_inner().free(alloc)
     }
 }
 

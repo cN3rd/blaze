@@ -2086,7 +2086,7 @@ fn record_body_as<'n, 'w>(
             });
         }
         recorder.checking(Some("the body's shared goal hit list"));
-        { goal_hits.extend_from_slice(w.goal_hits(), alloc) };
+        goal_hits.extend_from_slice(w.goal_hits(), alloc);
         recorder.checking(Some("the body's reached verdict and local function lists"));
         pair
     };
@@ -2101,7 +2101,7 @@ fn record_body_as<'n, 'w>(
             Coverage::RootOnly => {
                 let mut check = check;
                 let mut one = Covariant::new(CapVec::new(), alloc);
-                { one.push(Reached { listed: root, within: None, got: check(&mut *world, body) }, alloc) };
+                one.push(Reached { listed: root, within: None, got: check(&mut *world, body) }, alloc);
                 one
             }
         }
@@ -2197,7 +2197,7 @@ fn collect_body_reads<'v, 'n, 'w>(
     let mut locals: Covariant<'w, CapVec<ItemKey>> = { Covariant::new(CapVec::with_capacity(reached.len().saturating_sub(1), alloc), alloc) };
     for one in reached.iter().filter(|one| one.within.is_some()) {
         if let BodyRef::Free(key) = one.listed.body {
-            { locals.push(key, alloc) };
+            locals.push(key, alloc);
         }
     }
     let reading = Cost::enter(frame.cost, Part::Reads);
@@ -2243,7 +2243,7 @@ fn collect_body_reads<'v, 'n, 'w>(
         }
         recorder.checking(Some("the body's diagnostic lines and their words"));
         append_said(&mut said, verdict, borrows, view.records(), &world.front.keys, || {
-            { local_path(&reached, &mut local_owners, one.within, alloc) }
+            local_path(&reached, &mut local_owners, one.within, alloc)
         })?;
         // The root has precisely its original bytes. Each local appends another complete verdict.
         recorder.checking(Some("the body's encoded verdict bytes"));
@@ -2270,7 +2270,7 @@ fn collect_body_reads<'v, 'n, 'w>(
     let mut held: Covariant<'w, CapVec<(TableRead, u128)>> = { Covariant::new(CapVec::with_capacity(held_keys.len(), alloc), alloc) };
     for &k in held_keys.iter() {
         if let Some(read) = fact_read(view.records(), &world.front.keys, FactKind::Head, k, None, alloc)? {
-            { held.push((read, k), alloc) };
+            held.push((read, k), alloc);
         }
     }
     held.sort_unstable();
@@ -2387,7 +2387,7 @@ fn append_said<'n, 'a>(
         } else {
             said.as_slice().get(first).ok_or(TaskError::Write)?.within.as_ref().map(|path| text(path.as_str()))
         };
-        { said.push(Said { within, what, start, end, words }, alloc) };
+        said.push(Said { within, what, start, end, words }, alloc);
         Ok(())
     };
     for d in verdict.diagnostics.iter() {
@@ -2419,7 +2419,7 @@ fn append_said<'n, 'a>(
         }
         .map_err(|_| TaskError::Write)?;
         if d.borrowed.is_some() {
-            { words.push_str(" (byte ranges within the item)", alloc) };
+            words.push_str(" (byte ranges within the item)", alloc);
         }
         push(SaidWhat::Borrow { code: d.code }, d.start, d.end, words)?;
     }

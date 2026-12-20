@@ -142,7 +142,7 @@ impl<'u> Bindings<'u> {
                 if let Some(name) = binding {
                     // Formatting and token macros share the same identity import rule.
                     if !MacroSet::Formatting.canonical_import(path, binding) {
-                        { self.shadow_macro(name, scope_end, alloc); }
+                        self.shadow_macro(name, scope_end, alloc);
                     }
                 }
             });
@@ -301,7 +301,7 @@ impl<'u> Bindings<'u> {
         self.header_end = body;
         each_pattern_name(v, pattern.start, pattern.end, |at| {
             if let Some(name) = v.path_ident(at) {
-                { self.bind(name, body, End::Token(close), Some(index), alloc); }
+                self.bind(name, body, End::Token(close), Some(index), alloc);
             }
         });
     }
@@ -587,9 +587,7 @@ impl<'u> Bindings<'u> {
                     previous = Some(end);
                     if v.is_ident(to, "if") {
                         if let Some(arrow) = super::string_dispatch::find_top_level_arrow(v, to + 1, end) {
-                            {
-                                record_growth(&mut self.refused, self.controls.try_insert(arrow, Control::GuardEnd(body), alloc));
-                            }
+                            record_growth(&mut self.refused, self.controls.try_insert(arrow, Control::GuardEnd(body), alloc));
                         }
                         Some(Arm::Conditional)
                     } else {
@@ -614,9 +612,7 @@ impl<'u> Bindings<'u> {
             }
             each_pattern_name(v, i + 1, top_colon(v, i + 1, eq).unwrap_or(eq), |at| {
                 if let Some(name) = v.path_ident(at).filter(|name| self.names.get(*name).is_some()) {
-                    {
-                        record_growth(&mut self.refused, self.locals.try_push((self.depth, Statement::Local(name)), alloc));
-                    }
+                    record_growth(&mut self.refused, self.locals.try_push((self.depth, Statement::Local(name)), alloc));
                 }
             });
         } else if v.is_ident(i, "fn") {
@@ -705,16 +701,14 @@ impl<'u> Bindings<'u> {
     ) {
         self.header_end = body;
         each_part(v, open + 1, close, |from, to| {
-            {
-                self.shadow(v, from, top_colon(v, from, to).unwrap_or(to), body, end, alloc);
-            }
+            self.shadow(v, from, top_colon(v, from, to).unwrap_or(to), body, end, alloc);
         });
     }
 
     fn shadow(&mut self, v: &View<'u, '_>, from: usize, to: usize, start: usize, end: usize, alloc: Alloc<'_>) {
         each_pattern_name(v, from, to, |at| {
             if let Some(name) = v.path_ident(at).filter(|name| self.names.get(*name).is_some()) {
-                { self.bind(name, start, End::Token(end), None, alloc); }
+                self.bind(name, start, End::Token(end), None, alloc);
             }
         });
     }
@@ -1097,9 +1091,7 @@ fn shadows_alloc_failure<'u>(
             });
             if binds {
                 let end = end.unwrap_or_else(|| blocks.last().map_or(v.len(), |&(_, close, _)| close));
-                {
-                    record_growth(refused, shadows.try_push(AllocFailureShadow { owner: None, scope: start..end }, alloc));
-                }
+                record_growth(refused, shadows.try_push(AllocFailureShadow { owner: None, scope: start..end }, alloc));
             }
         };
         if v.is_ident(i, "fn") {

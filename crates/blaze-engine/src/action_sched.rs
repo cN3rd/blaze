@@ -1563,9 +1563,7 @@ impl ActionScheduler {
         });
 
         let wall_ns = clock.now_ns().saturating_sub(start_ns);
-        {
-            finish_run(LinearGuard::dismiss(run), LinearGuard::dismiss(slots), wall_ns, p, alloc)
-        }
+        finish_run(LinearGuard::dismiss(run), LinearGuard::dismiss(slots), wall_ns, p, alloc)
     }
 
     /// Deterministic single-threaded adversarial interleaving driver over the exact same
@@ -1661,9 +1659,7 @@ impl ActionScheduler {
 
         drop(rngs);
         let wall_ns = clock.now_ns().saturating_sub(start_ns);
-        {
-            finish_run(LinearGuard::dismiss(run), LinearGuard::dismiss(slots), wall_ns, p, alloc)
-        }
+        finish_run(LinearGuard::dismiss(run), LinearGuard::dismiss(slots), wall_ns, p, alloc)
     }
 }
 

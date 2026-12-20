@@ -207,7 +207,7 @@ impl<'a> Resources<'a> {
     /// `socket` listed, if under [`MOST_SOCKETS`].
     pub fn push_socket(&mut self, socket: Socket) {
         if self.wants_socket() {
-            { self.sockets.get_mut().0.push(socket, self.alloc); }
+            self.sockets.get_mut().0.push(socket, self.alloc);
         }
     }
 

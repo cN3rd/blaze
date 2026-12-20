@@ -41,7 +41,7 @@ fn a_store_loads_origins_are_two_parts_and_no_copy() {
             Ok(records) => records,
             Err(e) => panic!("crate '{}': {e}", c.name),
         };
-        { read.push(records, alloc); }
+        read.push(records, alloc);
     }
     let packages = {
         let mut packages = Scratch::with_capacity(read.len(), alloc);

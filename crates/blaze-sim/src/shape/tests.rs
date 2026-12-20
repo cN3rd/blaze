@@ -227,9 +227,7 @@ mod edge_first {
                 0 => {
                     map.insert(key);
                     if !model.contains(&key) {
-                        {
-                            model.push(key);
-                        }
+                        model.push(key);
                     }
                 }
                 1 => {

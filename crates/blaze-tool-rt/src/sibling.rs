@@ -387,9 +387,7 @@ pub fn render_missing_tool_fix_box<'a>(
         command: missing.tool.build_command(),
         code_lines: &[],
     }];
-    {
-        fix_box(&mut rendered.0, &FixBox { title: "fix", options: &options }, caps, alloc);
-    }
+    fix_box(&mut rendered.0, &FixBox { title: "fix", options: &options }, caps, alloc);
     rendered
 }
 

@@ -313,7 +313,7 @@ impl<'a> RegionAnalysis<'a> {
             }
         }
         let Ok(row) = u32::try_from(self.scopes.len()) else { panic!("region scope table exhausted") };
-        { self.scopes.push(scope, self.alloc); }
+        self.scopes.push(scope, self.alloc);
         self.scope_rows.insert(u64::from(scope.id.0), row);
         Ok(())
     }
@@ -533,7 +533,7 @@ impl<'a> RegionAnalysis<'a> {
     ) -> Result<bool, RegionAnalysisError> {
         let mut owner = guard({ Vec::with_capacity(16, self.alloc) }, self.alloc);
         let stack = &mut owner.0;
-        { stack.push((root, 0usize), self.alloc); }
+        stack.push((root, 0usize), self.alloc);
         let mut steps: usize = 0;
 
         while let Some((ty_id, depth)) = stack.pop() {
@@ -563,7 +563,7 @@ impl<'a> RegionAnalysis<'a> {
                     { stack.push((elem, next_depth), self.alloc); }
                 }
                 RegionTyKind::Array { elem, .. } => {
-                    { stack.push((elem, next_depth), self.alloc); }
+                    stack.push((elem, next_depth), self.alloc);
                 }
                 RegionTyKind::Tuple { start, len }
                 | RegionTyKind::Closure { captures_start: start, captures_len: len } => {
@@ -602,7 +602,7 @@ impl<'a> RegionAnalysis<'a> {
             return Err(StepLimitExceeded { max_steps: MAX_WALK_STEPS }.into());
         }
         for &child in slice.iter().rev() {
-            { stack.push((child, next_depth), self.alloc); }
+            stack.push((child, next_depth), self.alloc);
         }
         Ok(())
     }
@@ -614,14 +614,14 @@ impl<'a> RegionAnalysis<'a> {
 
     fn push_node(&mut self, kind: RegionTyKind) -> RegionTyId {
         let Ok(idx) = u32::try_from(self.nodes.len()) else { panic!("region type table exhausted") };
-        { self.nodes.push(kind, self.alloc); }
+        self.nodes.push(kind, self.alloc);
         RegionTyId(idx)
     }
 
     fn push_pool(&mut self, items: &[RegionTyId]) -> (u32, u32) {
         let Ok(start) = u32::try_from(self.pool.len()) else { panic!("region pool exhausted") };
         let Ok(len) = u32::try_from(items.len()) else { panic!("region field count overflow") };
-        { self.pool.extend_from_slice(items, self.alloc); }
+        self.pool.extend_from_slice(items, self.alloc);
         (start, len)
     }
 }
@@ -657,7 +657,7 @@ pub(super) fn walk_regions(
 ) -> Result<bool, WalkLimit> {
     let mut owner = guard({ Vec::with_capacity(16, alloc) }, alloc);
     let stack = &mut owner.0;
-    { stack.push((root.node(), 0usize), alloc); }
+    stack.push((root.node(), 0usize), alloc);
     let mut remaining = MAX_WALK_STEPS;
     while let Some((node, depth)) = stack.pop() {
         if depth > MAX_WALK_DEPTH {
@@ -675,7 +675,7 @@ pub(super) fn walk_regions(
                 return Err(WalkLimit::Steps);
             }
             for arg in args.iter().rev() {
-                { stack.push((arg.node(), depth), alloc); }
+                stack.push((arg.node(), depth), alloc);
             }
         } else {
             let desc = tys.desc(node);

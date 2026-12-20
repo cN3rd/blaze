@@ -173,9 +173,7 @@ pub fn cfg_reads<'a>(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)],
         if let Some((start, end)) = range {
             let mut atom = |name: &str, value: Option<&str>| -> Result<bool, ()> {
                 let holds = cfg.iter().any(|&(n, v)| n == name && v == value);
-                {
-                    out.push(CfgRead { atom: atom_digest(name, value), holds }, alloc);
-                }
+                out.push(CfgRead { atom: atom_digest(name, value), holds }, alloc);
                 Ok(holds)
             };
             cfg_predicate_at(&stream, start..end, alloc, &mut atom).map_err(|_| malformed(start))?;
@@ -244,9 +242,7 @@ impl<'a> ByPlace<'a> {
                 let [a, b, c, d, e, f, g, h, ..] = id.0;
                 [a, b, c, d, e, f, g, h]
             });
-            {
-                rows.push((checker_of(lib).0, (u128::from(SELF_PREFIX) << 64) | u128::from(low)), alloc);
-            }
+            rows.push((checker_of(lib).0, (u128::from(SELF_PREFIX) << 64) | u128::from(low)), alloc);
         }
         rows.sort_unstable();
         dedup_sorted(&mut rows);
@@ -300,9 +296,7 @@ pub struct SharedReads<'a> {
 pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Covariant<'a, Vec<CfgRead>>, facts: &[Read], alloc: Alloc<'a>) -> SharedReads<'a> {
     let mut out: Covariant<'a, Vec<Read>> = { Covariant::new(Vec::with_capacity(facts.len(), alloc), alloc) };
     for r in facts {
-        {
-            out.push(Read { fact: Fact { kind: r.fact.kind, key: base.relative.relative(r.fact.key), detail: r.fact.detail }, answer: r.answer }, alloc);
-        }
+        out.push(Read { fact: Fact { kind: r.fact.kind, key: base.relative.relative(r.fact.key), detail: r.fact.detail }, answer: r.answer }, alloc);
     }
     out.sort_unstable();
     dedup_sorted(&mut out);

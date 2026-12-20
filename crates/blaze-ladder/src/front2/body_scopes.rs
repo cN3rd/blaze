@@ -93,11 +93,9 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
     pub fn new(names: &'n Names<'n>, crates: &'n [CrateInput<'n>], sources: &'n S, prepares: &'n Prepares<'n>, stored: &'n T, hook: ScratchHook<'n>, bump: blaze_own::Bump<'n>) -> Supplied<'n, S, T> {
         let alloc = bump.alloc();
         let mut by_prefix = Covariant::new(Map::new(), alloc);
-        {
-            for (k, c) in crates.iter().enumerate() {
-                by_prefix.insert(c.key.prefix(), k, alloc);
-            }
-        };
+        for (k, c) in crates.iter().enumerate() {
+            by_prefix.insert(c.key.prefix(), k, alloc);
+        }
         let memo = Memo {
             views: Covariant::new(Map::new(), alloc),
             crates: Covariant::new(Map::new(), alloc),
@@ -139,19 +137,15 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
                 let tree: &'n ReadTree<'n> = self.bump.alloc_val(tree);
                 let deps: &'n BodyDeps<'n, 'n> = self.bump.alloc_val(BodyDeps::of_names(self.names, krate, alloc));
                 let mut held = Covariant::new(Map::new(), alloc);
-                {
-                    for h in c.bodies.iter() {
-                        held.insert(h.src.key, *h, alloc);
-                    }
-                };
+                for h in c.bodies.iter() {
+                    held.insert(h.src.key, *h, alloc);
+                }
                 Ok(CrateParts { tree, deps, held })
             }
             Err(_) => Err(NoBodyScope::NoTreeRecord),
         };
         let answer = made.as_ref().map(|_| ()).map_err(|e| *e);
-        {
-            self.memo.borrow_mut().crates.insert(krate, made, alloc);
-        };
+        self.memo.borrow_mut().crates.insert(krate, made, alloc);
         answer
     }
 
@@ -179,9 +173,7 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
                 BodyScopeView::read(bytes, alloc).map(|v| self.keep(v)).map_err(|_| NoBodyScope::Unreadable)
             }
             Err(refusal) => {
-                {
-                    self.memo.borrow_mut().refusals.push(refusal, alloc);
-                };
+                self.memo.borrow_mut().refusals.push(refusal, alloc);
                 Err(NoBodyScope::Refused)
             }
         }

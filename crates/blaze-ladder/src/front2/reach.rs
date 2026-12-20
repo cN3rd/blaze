@@ -168,9 +168,7 @@ pub(crate) fn capped_report(r: &Records<'_, '_>, census: &Census<'_>) -> String 
             count += 1;
         }
         if count > 1 {
-            {
-                repeats.push((count, key), alloc);
-            }
+            repeats.push((count, key), alloc);
         }
     }
     repeats.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
@@ -319,9 +317,7 @@ fn queue_by_name(r: &mut Records<'_, '_>, body: &Body<'_>, scope: &BodyScope<'_>
                     names.clear();
                     let (Ok(start), Ok(len)) = (usize::try_from(bp.segments.start), usize::try_from(bp.segments.len)) else { continue };
                     let Some(segs) = view.segments.get(start..).and_then(|tail| tail.get(..len)) else { continue };
-                    {
-                        names.extend_from_iter(segs.iter().map(|s| s.name), alloc);
-                    }
+                    names.extend_from_iter(segs.iter().map(|s| s.name), alloc);
                     let Ok(path) = u32::try_from(at) else {
                         by_type += 1;
                         continue;
@@ -338,9 +334,7 @@ fn queue_by_name(r: &mut Records<'_, '_>, body: &Body<'_>, scope: &BodyScope<'_>
                 }
             };
             if let Some(tc::Def::Fn(k)) = def {
-                {
-                    found.push(k, alloc);
-                }
+                found.push(k, alloc);
             }
         }
         let fills = world.fills.into_inner();
@@ -598,9 +592,7 @@ pub fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, starts: V
     let mut seen = guard(Set::new(), alloc);
     // Each entry is walked already: a call back to one is no new fn.
     for s in starts.iter() {
-        {
-            seen.0.insert(s.owner, alloc);
-        }
+        seen.0.insert(s.owner, alloc);
     }
     let mut queue: Vec<(ItemKey, Option<Reached>), Global> = Vec::new_in(Global);
     let mut instances = Instances::default();
@@ -628,12 +620,12 @@ pub fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, starts: V
             First::Checked(c) => {
                 queue_targets(r, s.scope, s.owner, c, &mut queue);
                 needs.read(r, s.owner, None, c, &mut queue, &mut census.fns);
-                { firsts.0.push(&*c, alloc); }
+                firsts.0.push(&*c, alloc);
             }
             First::CheckedBody(body, c) => {
                 queue_targets(r, s.scope, s.owner, c, &mut queue);
                 needs.read(r, s.owner, Some(body), c, &mut queue, &mut census.fns);
-                { firsts.0.push(&*c, alloc); }
+                firsts.0.push(&*c, alloc);
             }
             First::Unchecked(body) => {
                 queue_by_name(r, body, s.scope, &mut queue, &mut census.not_followed);

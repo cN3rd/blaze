@@ -202,13 +202,11 @@ mod lay {
         // 1. Kept by the proof alone.
         let mut kept = LinearGuard::new(cap::Vec::<(&Candidate<'_>, Publishable)>::new(), |v| v.drop_with(alloc));
         let mut left_out = 0u32;
-        {
-            kept.reserve_exact(candidates.len(), alloc);
-            for candidate in candidates {
-                match publishable(candidate.namespace, candidate.class) {
-                    Ok(proof) => kept.push((candidate, proof), alloc),
-                    Err(_) => left_out += 1,
-                }
+        kept.reserve_exact(candidates.len(), alloc);
+        for candidate in candidates {
+            match publishable(candidate.namespace, candidate.class) {
+                Ok(proof) => kept.push((candidate, proof), alloc),
+                Err(_) => left_out += 1,
             }
         }
         // 2. Sorted by everything a record is, so equal records sit together whatever the

@@ -149,7 +149,7 @@ impl Front for SimFront {
         let alloc = blaze_own::testing::heap().alloc();
         let mut roots = Covariant::new(CapVec::new(), alloc);
         for &item in self.roots {
-            { roots.push((ItemKey(item), name_of(item)), alloc); }
+            roots.push((ItemKey(item), name_of(item)), alloc);
         }
         Ok(SimStart { symbol: self.symbol, roots })
     }

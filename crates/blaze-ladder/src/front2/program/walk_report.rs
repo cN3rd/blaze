@@ -251,14 +251,12 @@ fn classes_of<'a, 's, T: Copy>(
 ) -> Result<Covariant<'a, Vec<(&'s str, usize, T)>>, fmt::Error> {
     let mut by_class = Covariant::new(Map::new(), alloc);
     let mut classes = Covariant::new(Vec::new(), alloc);
-    {
-        for (class, example) in examples {
-            let at = *by_class.entry(class, alloc).or_insert(classes.len());
-            if at == classes.len() {
-                classes.push((class, 1usize, example), alloc);
-            } else {
-                classes.as_mut_slice().get_mut(at).ok_or(fmt::Error)?.1 += 1;
-            }
+    for (class, example) in examples {
+        let at = *by_class.entry(class, alloc).or_insert(classes.len());
+        if at == classes.len() {
+            classes.push((class, 1usize, example), alloc);
+        } else {
+            classes.as_mut_slice().get_mut(at).ok_or(fmt::Error)?.1 += 1;
         }
     }
     Ok(classes)
@@ -280,7 +278,7 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
     let mut roots = { Covariant::new(Vec::with_capacity(ask.roots.len(), alloc), alloc) };
     for &root in ask.roots {
         if !roots.contains(&root) {
-            { roots.push(root, alloc); }
+            roots.push(root, alloc);
         }
     }
     let mut counts = WalkCounts { roots: roots.len(), ..WalkCounts::default() };
@@ -299,19 +297,19 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
     }
     let mut views = { Covariant::new(Vec::with_capacity(mains.len(), alloc), alloc) };
     for m in mains.iter() {
-        { views.push(m.lowered.view(), alloc); }
+        views.push(m.lowered.view(), alloc);
     }
     let mut spells = { Covariant::new(Vec::with_capacity(mains.len(), alloc), alloc) };
     for v in views.iter() {
-        { spells.push(Spelling::of(v), alloc); }
+        spells.push(Spelling::of(v), alloc);
     }
     let mut walked = { Covariant::new(Vec::with_capacity(mains.len(), alloc), alloc) };
     let mut scopes = { Covariant::new(Vec::with_capacity(mains.len(), alloc), alloc) };
     for (i, (m, spell)) in mains.iter().zip(spells.iter()).enumerate() {
         match spell {
             Ok(spell) => {
-                { walked.push(i, alloc); }
-                { scopes.push(m.scope(spell), alloc); }
+                walked.push(i, alloc);
+                scopes.push(m.scope(spell), alloc);
             }
             Err(why) => {
                 counts.not_spelled += 1;
@@ -338,7 +336,7 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
     let mut checked = { Covariant::new(Vec::with_capacity(walked.len(), alloc), alloc) };
     for (&i, scope) in walked.iter().zip(scopes.iter()) {
         let body = mains.as_slice().get(i).ok_or(fmt::Error)?;
-        { checked.push(check_body(&mut records, body, scope), alloc); }
+        checked.push(check_body(&mut records, body, scope), alloc);
     }
     for (&i, c) in walked.iter().zip(checked.iter()) {
         match c {
@@ -403,7 +401,7 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
     // A stable order with no buffer of the sort's own: each class's first place breaks a tie.
     let mut order = { Covariant::new(Vec::with_capacity(causes.len(), alloc), alloc) };
     for (at, c) in causes.iter().enumerate() {
-        { order.push((c.1, at), alloc); }
+        order.push((c.1, at), alloc);
     }
     order.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     for &(_, at) in order.iter() {
@@ -426,7 +424,7 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
             let mut from = { Covariant::new(Vec::with_capacity(walked.len(), alloc), alloc) };
             for &i in walked.iter() {
                 let body = mains.as_slice().get(i).ok_or(fmt::Error)?;
-                { from.push(body.item, alloc); }
+                from.push(body.item, alloc);
             }
             Front2Program::make_from(names, world.survey_frame, world.sources, Some(&mut left_out), Starts::Tests(&from), world.body_sources, alloc).map(|made| made.program)
         }

@@ -285,9 +285,7 @@ pub(crate) fn effects_for<'a, 'b>(
     alloc: Alloc<'b>,
 ) -> GuardedVec<'b, (ItemKey, MacroEffect)> {
     let mut out = GuardedVec::with_capacity_in(keys.len(), alloc);
-    {
-        emit_effects(names, built, keys, |row| out.push(row), alloc);
-    }
+    emit_effects(names, built, keys, |row| out.push(row), alloc);
     out
 }
 

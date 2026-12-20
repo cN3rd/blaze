@@ -242,11 +242,9 @@ pub struct Reads<'a> {
 impl Clone for Reads<'_> {
     fn clone(&self) -> Self {
         let alloc = self.list.1;
-        {
-            Reads {
-                list: guard(CapVec::from_slice(self.list(), alloc), alloc),
-                text: guard(CapVec::from_slice(&self.text.0, alloc), alloc),
-            }
+        Reads {
+            list: guard(CapVec::from_slice(self.list(), alloc), alloc),
+            text: guard(CapVec::from_slice(&self.text.0, alloc), alloc),
         }
     }
 }
@@ -546,17 +544,15 @@ pub struct Expansion<'a> {
 
 impl<'a> Expansion<'a> {
     pub(crate) fn new_in(alloc: Alloc<'a>) -> Expansion<'a> {
-        {
-            Expansion {
-                tokens: TokenStream::new_in(alloc),
-                origins: GuardedVec::empty(alloc),
-                nested: GuardedVec::empty(alloc),
-                holes: GuardedVec::empty(alloc),
-                reads: Reads::new_in(alloc),
-                diagnostics: GuardedVec::empty(alloc),
-                notes: GuardedVec::empty(alloc),
-                arm: None,
-            }
+        Expansion {
+            tokens: TokenStream::new_in(alloc),
+            origins: GuardedVec::empty(alloc),
+            nested: GuardedVec::empty(alloc),
+            holes: GuardedVec::empty(alloc),
+            reads: Reads::new_in(alloc),
+            diagnostics: GuardedVec::empty(alloc),
+            notes: GuardedVec::empty(alloc),
+            arm: None,
         }
     }
 

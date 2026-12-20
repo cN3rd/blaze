@@ -158,18 +158,16 @@ pub fn encode(namespace: Namespace, generation: u64, entries: &[Entry], alloc: A
     };
     let head_len = HEAD + blocks * HEAD_BLOCK;
     let mut out = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
-    {
-        out.try_reserve_exact(head_len + entries.len() * ENTRY, alloc).map_err(Why::Allocation)?;
-        out.extend_from_slice(b"BLRS", alloc);
-        out.extend_from_slice(&1u32.to_le_bytes(), alloc);
-        out.extend_from_slice(&namespace.0.to_le_bytes(), alloc);
-        out.extend_from_slice(&entry_count.to_le_bytes(), alloc);
-        out.extend_from_slice(&block_count.to_le_bytes(), alloc);
-        out.extend_from_slice(&generation.to_le_bytes(), alloc);
-        out.resize(head_len, 0, alloc);
-        for entry in entries {
-            entry.encode(&mut out, alloc);
-        }
+    out.try_reserve_exact(head_len + entries.len() * ENTRY, alloc).map_err(Why::Allocation)?;
+    out.extend_from_slice(b"BLRS", alloc);
+    out.extend_from_slice(&1u32.to_le_bytes(), alloc);
+    out.extend_from_slice(&namespace.0.to_le_bytes(), alloc);
+    out.extend_from_slice(&entry_count.to_le_bytes(), alloc);
+    out.extend_from_slice(&block_count.to_le_bytes(), alloc);
+    out.extend_from_slice(&generation.to_le_bytes(), alloc);
+    out.resize(head_len, 0, alloc);
+    for entry in entries {
+        entry.encode(&mut out, alloc);
     }
     if out.len() < head_len {
         return Err(Why::Malformed("truncated shard during encoding"));
@@ -246,13 +244,11 @@ impl<'a> Head<'a> {
             return Err(refuse(Why::Malformed("shard generation differs from its run")));
         }
         let mut blocks = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        {
-            blocks.try_reserve_exact(n, alloc).map_err(|error| refuse(Why::Allocation(error)))?;
-        }
+        blocks.try_reserve_exact(n, alloc).map_err(|error| refuse(Why::Allocation(error)))?;
         for i in 0..n {
             let at = HEAD + i * HEAD_BLOCK;
             let block = (key_at(bytes, at).ok_or_else(truncated)?, id_at(bytes, at + 32).ok_or_else(truncated)?);
-            { blocks.push(block, alloc); }
+            blocks.push(block, alloc);
         }
         if blocks.first().map(|block| block.0) != Some(shard.first) || blocks.windows(2).any(|pair| matches!(pair, [a, b] if a.0 >= b.0)) {
             return Err(refuse(Why::Malformed("shard block keys disagree with the root or are not strictly sorted")));
@@ -319,9 +315,7 @@ pub fn decode_block(object: &str, head: &Head<'_>, i: usize, bytes: &[u8], alloc
         return Err(refuse(Why::Digest));
     }
     let mut out = LinearGuard::new(cap::Vec::<Entry>::new(), |v| v.drop_with(alloc));
-    {
-        out.try_reserve_exact(head.block_entries(i), alloc).map_err(|error| refuse(Why::Allocation(error)))?;
-    }
+    out.try_reserve_exact(head.block_entries(i), alloc).map_err(|error| refuse(Why::Allocation(error)))?;
     for chunk in bytes.chunks(ENTRY) {
         let entry = Entry::decode(chunk).map_err(refuse)?;
         if out.last().is_some_and(|it| it.key >= entry.key) {
@@ -383,19 +377,17 @@ pub(crate) fn decode_whole_for<'a>(
             .map_err(|error| Refusal::new(object, None, Why::Allocation(error)))?;
     }
     let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-    {
-        out.try_reserve_exact(count, alloc).map_err(|error| Refusal::new(object, None, Why::Allocation(error)))?;
-    }
+    out.try_reserve_exact(count, alloc).map_err(|error| Refusal::new(object, None, Why::Allocation(error)))?;
     for (i, block) in body.chunks(BLOCK).enumerate() {
         if let Some(entries) = known.block(&shard.digest, i) {
-            { out.extend_from_slice(entries, alloc); }
+            out.extend_from_slice(entries, alloc);
             continue;
         }
         let grant = known.block_alloc();
         let head = known.head(shard, namespace, expected_generation)
             .ok_or_else(|| Refusal::new(object, None, Why::Malformed("missing checked shard head")))?;
         let entries = LinearGuard::new(decode_block(object, head, i, block, grant, ledger)?, |v| v.drop_with(grant));
-        { out.extend_from_slice(entries.as_slice(), alloc); }
+        out.extend_from_slice(entries.as_slice(), alloc);
         known.keep_merged_block(shard.digest, i, LinearGuard::dismiss(entries))
             .map_err(|error| Refusal::new(object, None, Why::Allocation(error)))?;
     }

@@ -860,20 +860,16 @@ impl DirStore {
         let len = name.sealed_len(bytes.len(), MAX_RECORD)?;
         let alloc = Alloc::global();
         let mut whole = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        {
-            whole.0.try_reserve_exact(len, alloc).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Alloc(cause) })?;
-            whole.0.extend_from_slice(bytes, alloc);
-            whole.0.extend_from_slice(&ContentId::of(SEAL, bytes).0, alloc);
-        }
+        whole.0.try_reserve_exact(len, alloc).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Alloc(cause) })?;
+        whole.0.extend_from_slice(bytes, alloc);
+        whole.0.extend_from_slice(&ContentId::of(SEAL, bytes).0, alloc);
         if self.files.publish_if_absent(&name, &whole.0)? {
             return Ok(());
         }
         // Another writer may have won after the initial miss. Serialize repairs and
         // compare again through the lock before replacing a torn record.
         let lock = RecordName::from_ascii(b".record-repair.lock");
-        {
-            self.files.repair_sealed(lock, &name, bytes, &whole.0, None, false, alloc)
-        }
+        self.files.repair_sealed(lock, &name, bytes, &whole.0, None, false, alloc)
     }
 }
 

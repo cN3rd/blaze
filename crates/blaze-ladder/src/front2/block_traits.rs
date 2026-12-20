@@ -386,9 +386,7 @@ fn keep_list(keys: &mut Vec<ItemKey>, last: &mut Option<(usize, usize)>, list: &
 /// `krate`) whose list is not `module_traits` (sorted checker keys, the body's `traits`).
 /// Every kept list is in `alloc`; the scratch too.
 pub fn of<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, _krate: usize, module_traits: &[ItemKey], alloc: Alloc<'static>) -> BlockTraits {
-    {
-        collect(names, locals, owner, module, module_traits, alloc)
-    }
+    collect(names, locals, owner, module, module_traits, alloc)
 }
 
 fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, module_traits: &[ItemKey], alloc: Alloc<'static>) -> BlockTraits {

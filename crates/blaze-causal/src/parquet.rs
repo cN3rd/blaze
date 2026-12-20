@@ -145,7 +145,7 @@ pub fn write_causal_parquet<'a, A: Allocator>(
     alloc: Alloc<'a>,
 ) -> Result<Vec<u8, Alloc<'a>>, CausalParquetError> {
     let options = Options { compression: Compression::HOT, ..Options::DEFAULT };
-    { encode_checked(graph, meta, options, alloc) }
+    encode_checked(graph, meta, options, alloc)
 }
 
 /// Serializes `graph` and `meta` into Parquet bytes using caller-specified [`Options`].

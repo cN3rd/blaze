@@ -877,9 +877,7 @@ fn visit_cfg_gates(
                         if let (TokenKind::CloseBracket, Some(body)) =
                             (kind, slice.get(body_start..t_start))
                         {
-                            {
-                                walk(body, r_start + body_start, &mut preds, &mut visit, alloc);
-                            }
+                            walk(body, r_start + body_start, &mut preds, &mut visit, alloc);
                         }
                         State::Idle
                     } else {
@@ -5581,7 +5579,7 @@ mod tests {
             let mut bytes = crate::scratch::vector::<u8>(alloc);
             let whole = {
                 super::digest_body_blocks(text, &mut |part| {
-                    { bytes.extend_from_slice(part, alloc) }
+                    bytes.extend_from_slice(part, alloc)
                 },
                 alloc)
             };

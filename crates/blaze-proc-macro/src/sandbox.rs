@@ -1521,7 +1521,7 @@ mod dir_fd_tests {
             match sandbox.read(fd, &mut buf) {
                 Ok(Ok(0)) => return out,
                 Ok(Ok(n)) => {
-                    { out.extend_from_slice(&buf[..n], alloc); }
+                    out.extend_from_slice(&buf[..n], alloc);
                 }
                 other => panic!("unexpected read result: {other:?}"),
             }

@@ -240,10 +240,8 @@ impl<'a> Schedule<'a> {
             mapping: cap::Vec::new(),
             next: Heap4::try_with_capacity_in(capacity, alloc).map_err(Error::Allocation)?,
         };
-        {
-            schedule.items.try_reserve_exact(capacity, alloc).map_err(Error::Allocation)?;
-            schedule.mapping.try_reserve_exact(capacity, alloc).map_err(Error::Allocation)?;
-        }
+        schedule.items.try_reserve_exact(capacity, alloc).map_err(Error::Allocation)?;
+        schedule.mapping.try_reserve_exact(capacity, alloc).map_err(Error::Allocation)?;
         Ok(schedule)
     }
 

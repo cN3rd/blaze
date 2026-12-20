@@ -29,7 +29,7 @@ fn parse(text: &str) -> Outline<'static> {
 /// (`outline_fed_by`; [`parse`] is `ByTokens` in 2024, what `outline` makes).
 fn parse_as<F: blaze_zir::file_items::Feed>(text: &str, edition: Edition) -> Outline<'static> {
     let alloc = blaze_own::testing::heap().alloc();
-    { OutlineScratch::new_in(alloc).outline_fed_by::<F>(text, edition, alloc) }
+    OutlineScratch::new_in(alloc).outline_fed_by::<F>(text, edition, alloc)
 }
 
 /// Keys from tokens: what moves an entry's digests and what does not.

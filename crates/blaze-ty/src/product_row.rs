@@ -340,7 +340,7 @@ impl<'a, 's> ProductRow<'a, 's> {
                 }
                 None => SlotKey::ByType(erased_ty),
             };
-            { row.slots.push(ProductSlot { key, erased_ty, ty }, alloc); }
+            row.slots.push(ProductSlot { key, erased_ty, ty }, alloc);
         }
         row.slots.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         for w in row.slots.windows(2) {
@@ -357,7 +357,7 @@ impl<'a, 's> ProductRow<'a, 's> {
                 SlotKey::Named(name) => SlotKey::Named(name),
                 SlotKey::ByType(t) => SlotKey::ByType(erase_regions(cx, t, alloc)),
             };
-            { row.lacks.push(norm, alloc); }
+            row.lacks.push(norm, alloc);
         }
         row.lacks.sort_unstable();
         row.lacks.dedup();
@@ -368,15 +368,13 @@ impl<'a, 's> ProductRow<'a, 's> {
     /// Lifts a closed [`RecordTy`] directly into a [`ProductRow`] with zero loss of information.
     pub fn from_record(rec: &RecordTy<'_, 's>, tail: Option<RowVar>, alloc: Alloc<'a>) -> Self {
         let mut row = Self::with_slots(rec.len(), tail, alloc);
-        {
-            for f in rec.fields() {
-                row.slots.push(ProductSlot {
-                    key: SlotKey::Named(f.name),
-                    erased_ty: f.key,
-                    ty: f.ty,
-                },
-                alloc);
-            }
+        for f in rec.fields() {
+            row.slots.push(ProductSlot {
+                key: SlotKey::Named(f.name),
+                erased_ty: f.key,
+                ty: f.ty,
+            },
+            alloc);
         }
         row
     }
@@ -384,19 +382,17 @@ impl<'a, 's> ProductRow<'a, 's> {
     /// Lifts a [`TypeSet`] (including its open row tail and `Lacks` bounds) directly into a [`ProductRow`].
     pub fn from_type_set(set: &TypeSet<'_>, alloc: Alloc<'a>) -> Self {
         let mut row = Self::with_slots(set.len(), set.tail(), alloc);
-        {
-            for m in set.members() {
-                row.slots.push(ProductSlot {
-                    key: SlotKey::ByType(m.key),
-                    erased_ty: m.key,
-                    ty: m.ty,
-                },
-                alloc);
-            }
-            row.lacks.reserve_exact(set.lacks_bounds().len(), alloc);
-            for &k in set.lacks_bounds() {
-                row.lacks.push(SlotKey::ByType(k), alloc);
-            }
+        for m in set.members() {
+            row.slots.push(ProductSlot {
+                key: SlotKey::ByType(m.key),
+                erased_ty: m.key,
+                ty: m.ty,
+            },
+            alloc);
+        }
+        row.lacks.reserve_exact(set.lacks_bounds().len(), alloc);
+        for &k in set.lacks_bounds() {
+            row.lacks.push(SlotKey::ByType(k), alloc);
         }
         row
     }
@@ -478,12 +474,10 @@ impl<'a, 's> ProductRow<'a, 's> {
                 }
                 let mut row = ProductRow::with_slots(self.slots.len() + 1, self.tail, alloc);
                 let (before, after) = self.slots.split_at(pos);
-                {
-                    row.slots.extend_from_slice(before, alloc);
-                    row.slots.push(ProductSlot { key, erased_ty, ty }, alloc);
-                    row.slots.extend_from_slice(after, alloc);
-                    row.lacks.extend_from_slice(&self.lacks, alloc);
-                }
+                row.slots.extend_from_slice(before, alloc);
+                row.slots.push(ProductSlot { key, erased_ty, ty }, alloc);
+                row.slots.extend_from_slice(after, alloc);
+                row.lacks.extend_from_slice(&self.lacks, alloc);
                 Ok(row)
             }
         }
@@ -577,12 +571,10 @@ impl<'a, 's> ProductRow<'a, 's> {
 
         let make_row = |entries: &[(SlotKey<'s>, ProductSlot<'s>)], tail: Option<RowVar>, lacks: &[SlotKey<'s>]| {
             let mut row = ProductRow::with_slots(entries.len(), tail, alloc);
-            {
-                for &(_, s) in entries {
-                    row.slots.push(s, alloc);
-                }
-                row.lacks.extend_from_slice(lacks, alloc);
+            for &(_, s) in entries {
+                row.slots.push(s, alloc);
             }
+            row.lacks.extend_from_slice(lacks, alloc);
             row
         };
 
@@ -651,7 +643,7 @@ pub(crate) fn layout_fields<'a>(
     let order = &mut scratch.0;
     for (idx, (size, align)) in fields.enumerate() {
         assert!(align.is_power_of_two(), "invalid product field alignment");
-        { order.push((idx, size, align), alloc); }
+        order.push((idx, size, align), alloc);
     }
     order.sort_unstable_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
     let mut offsets = GuardedVec::with_capacity_in(order.len(), alloc);

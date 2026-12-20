@@ -1985,7 +1985,7 @@ unsafe extern "C" fn copyfile_state_alloc() -> *mut c_void {
             }
             None => {
                 let index = buffers.copies.len();
-                { buffers.copies.push(Some(0), alloc); }
+                buffers.copies.push(Some(0), alloc);
                 index
             }
         };
@@ -2001,7 +2001,7 @@ unsafe extern "C" fn copyfile_state_free(state: *mut c_void) -> c_int {
         let buffers = &mut layer.buffers.0;
         let result = copy_slot(&buffers.copies, state).map(|index| {
             buffers.copies[index] = None;
-            { buffers.free_copies.push(index, alloc); }
+            buffers.free_copies.push(index, alloc);
             0
         });
         answer(result, layer)

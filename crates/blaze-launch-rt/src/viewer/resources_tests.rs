@@ -177,7 +177,7 @@ fn the_answer_is_the_old_parsers_for_the_same_facts() {
     let alloc = blaze_own::testing::heap().alloc();
     let old = old_lsof_json(4242, LSOF, alloc);
     let mut new = guard(String::new(), alloc);
-    { facts(alloc).write_json(&mut new.get_mut().0, alloc); }
+    facts(alloc).write_json(&mut new.get_mut().0, alloc);
     assert_eq!(new.as_str(), old.as_str());
     assert!(old.as_str().contains(r#"{"proto":"UDP","local":"*:5353","remote":"","state":"LISTEN","port":5353}"#), "{}", old.as_str());
     assert!(old.as_str().contains(r#""local":"*:*","remote":"","state":"CLOSED","port":0"#), "{}", old.as_str());
@@ -187,7 +187,7 @@ fn the_answer_is_the_old_parsers_for_the_same_facts() {
 fn no_process_is_the_old_empty_answer() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut out = guard(String::new(), alloc);
-    { Resources::new_in(0, alloc).write_json(&mut out.get_mut().0, alloc); }
+    Resources::new_in(0, alloc).write_json(&mut out.get_mut().0, alloc);
     assert_eq!(out.as_str(), r#"{"pid":0,"fd_count":0,"sockets":[],"files":[]}"#);
     assert_eq!(query_pid(""), Ok(0));
     assert_eq!(query_pid("pid=42"), Ok(42));
@@ -221,11 +221,11 @@ fn v6_addresses_are_written_as_inet_ntop_writes_them() {
     ];
     for (words, text) in cases {
         let mut out = guard(String::new(), alloc);
-        { write_end(&mut out.get_mut().0, v6(words, 1), alloc); }
+        write_end(&mut out.get_mut().0, v6(words, 1), alloc);
         assert_eq!(out.as_str(), text, "{words:x?}");
     }
     let mut out = guard(String::new(), alloc);
-    { write_end(&mut out.get_mut().0, v6([0; 8], 443), alloc); }
+    write_end(&mut out.get_mut().0, v6([0; 8], 443), alloc);
     assert_eq!(out.as_str(), "*:443");
 }
 
@@ -310,7 +310,7 @@ fn a_refusal_names_the_call_the_pid_and_the_errno() {
         refused: Refused::Gone,
     };
     let mut out = guard(String::new(), alloc);
-    { error.write_json(&mut out.get_mut().0, alloc); }
+    error.write_json(&mut out.get_mut().0, alloc);
     assert_eq!(out.as_str(), r#"{"error":{"call":"proc_pidinfo(PROC_PIDLISTFDS)","pid":99,"errno":3,"name":"ESRCH"}}"#);
     assert_eq!(error.status(), "404 Not Found");
 }
@@ -319,6 +319,6 @@ fn a_refusal_names_the_call_the_pid_and_the_errno() {
 fn a_path_that_is_not_utf8_is_written_lossily() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut out = guard(String::new(), alloc);
-    { push_json_bytes(&mut out.get_mut().0, b"/a\xffb\n", alloc); }
+    push_json_bytes(&mut out.get_mut().0, b"/a\xffb\n", alloc);
     assert_eq!(out.as_str(), "/a\u{FFFD}b\\n");
 }

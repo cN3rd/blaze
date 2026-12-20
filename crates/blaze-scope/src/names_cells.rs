@@ -2706,9 +2706,7 @@ pub fn mod_impl_rows_all<'b>(
     items: &ItemsRecord<'_>,
     alloc: Alloc<'b>,
 ) -> Result<GuardedVec<'b, (ItemKey, ContentId)>, ItemsRecordError> {
-    {
-        mod_impl_rows_all_in(items, alloc)
-    }
+    mod_impl_rows_all_in(items, alloc)
 }
 
 fn mod_impl_rows_all_in<'b>(items: &ItemsRecord<'_>, alloc: Alloc<'b>) -> Result<GuardedVec<'b, (ItemKey, ContentId)>, ItemsRecordError> {
@@ -2811,7 +2809,7 @@ pub fn interface_table<'a, 'b>(
     items: Option<(&ItemsRecord<'a>, ReadText<'_, 'a>)>,
     alloc: Alloc<'b>,
 ) -> Result<GuardedVec<'b, u8>, CellsError> {
-    { interface_table_inner(record, items.map(|(it, r)| (it, Some(r))), None, alloc) }
+    interface_table_inner(record, items.map(|(it, r)| (it, Some(r))), None, alloc)
 }
 
 /// Builds a sorted 32-byte-row interface-grain cell table using an opened [`ItemsRecord`] and a
@@ -2824,7 +2822,7 @@ pub fn interface_table_with_cells<'a, 'b>(
     cell_table: &[u8],
     alloc: Alloc<'b>,
 ) -> Result<GuardedVec<'b, u8>, CellsError> {
-    { interface_table_inner(record, items.map(|it| (it, None)), Some(cell_table), alloc) }
+    interface_table_inner(record, items.map(|it| (it, None)), Some(cell_table), alloc)
 }
 
 fn interface_table_inner<'a, 'b>(
@@ -3063,15 +3061,13 @@ mod interface_tests {
     ) -> Result<blaze_surface::RecordBytes<'a>, NamesRecordError> {
         let mut storage = guard(ScopeBuilder::new(module), alloc);
         let sb = &mut storage.0;
-        {
-            sb.bindings.extend_from_iter(bindings.iter().map(|&(ns, name, def, vis)| ScopeEntry {
-                ns,
-                name,
-                binding: Binding { def, vis, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
-            }),
-            alloc);
-            sb.globs.extend_from_slice(globs, alloc);
-        }
+        sb.bindings.extend_from_iter(bindings.iter().map(|&(ns, name, def, vis)| ScopeEntry {
+            ns,
+            name,
+            binding: Binding { def, vis, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
+        }),
+        alloc);
+        sb.globs.extend_from_slice(globs, alloc);
         sb.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
         sb.globs.sort_unstable();
         sb.write(alloc).map_err(NamesRecordError::Write)
@@ -3183,14 +3179,12 @@ mod interface_tests {
         assert_eq!(diff_module_exports(module, None, None, Some(&b), Some(&a)), (true, bits));
 
         let mut anon = guard(ScopeBuilder::<&str>::new(module), alloc);
-        {
-            anon.0.traits.push(blaze_surface::AnonImport {
-                site: blaze_surface::UseSite { expansion: None, index: 0 },
-                def,
-                vis: parent,
-            },
-            alloc);
-        }
+        anon.0.traits.push(blaze_surface::AnonImport {
+            site: blaze_surface::UseSite { expansion: None, index: 0 },
+            def,
+            vis: parent,
+        },
+        alloc);
         let bytes = anon.0.write(alloc).map_err(NamesRecordError::Write)?;
         let c = read_scope(module, &bytes, bump)?;
         assert_eq!(diff_module_exports(module, None, None, Some(&a), Some(&c)), (true, 0));
@@ -3236,20 +3230,18 @@ mod interface_tests {
             alloc,
         )?;
         let mut sb_refused = guard(ScopeBuilder::new(m), alloc);
-        {
-            sb_refused.0.bindings.push(ScopeEntry {
-                ns: Namespace::Values,
-                name: "alpha",
-                binding: Binding { def: fn_a, vis: Visibility::Public, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
-            },
-            alloc);
-            sb_refused.0.errors.push(blaze_surface::ScopeError::Refused {
-                call: key("mac_call"),
-                name: "my_mac",
-                why: RefusedWhy::Expansion,
-            },
-            alloc);
-        }
+        sb_refused.0.bindings.push(ScopeEntry {
+            ns: Namespace::Values,
+            name: "alpha",
+            binding: Binding { def: fn_a, vis: Visibility::Public, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
+        },
+        alloc);
+        sb_refused.0.errors.push(blaze_surface::ScopeError::Refused {
+            call: key("mac_call"),
+            name: "my_mac",
+            why: RefusedWhy::Expansion,
+        },
+        alloc);
         let s_refused = sb_refused.0.write(alloc).map_err(NamesRecordError::Write)?;
 
         let v_base = read_scope(m, &s_base, bump)?;

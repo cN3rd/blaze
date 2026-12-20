@@ -788,7 +788,7 @@ mod tests {
             if parent_got.len() < expected_child_len {
                 match crate::ok(parent.recv_message(&mut parent_inbox, 128 * 1024, Deadline::PASSED, &clock)) {
                     Message::Whole { len } => {
-                        { parent_got.extend_from_slice(&parent_inbox[..len], alloc) };
+                        parent_got.extend_from_slice(&parent_inbox[..len], alloc);
                         parent_inbox.drain(..len);
                     }
                     Message::Deadline => {}
@@ -798,7 +798,7 @@ mod tests {
             if child_got.len() < expected_parent_len {
                 match crate::ok(child.recv_message(&mut child_inbox, 128 * 1024, Deadline::PASSED, &clock)) {
                     Message::Whole { len } => {
-                        { child_got.extend_from_slice(&child_inbox[..len], alloc) };
+                        child_got.extend_from_slice(&child_inbox[..len], alloc);
                         child_inbox.drain(..len);
                     }
                     Message::Deadline => {}

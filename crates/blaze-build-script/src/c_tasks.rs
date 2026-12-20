@@ -767,12 +767,10 @@ pub enum PlanError<'b> {
 /// declarations ask for the same way.
 pub fn script_demand<'a, 'b>(outputs: &OutputsRef<'b>, alloc: Alloc<'a>) -> GuardedVec<'a, GuardedString<'a>> {
     let mut demand = GuardedVec::new_in(alloc);
-    {
-        link_demand(outputs, &mut outputs.link_libs(), |file| {
-            demand.push(GuardedString::from_str_in(file, alloc));
-        },
-        alloc);
-    }
+    link_demand(outputs, &mut outputs.link_libs(), |file| {
+        demand.push(GuardedString::from_str_in(file, alloc));
+    },
+    alloc);
     demand
 }
 

@@ -701,7 +701,7 @@ fn tops<'n, S: NamesSource<'n>>(names: S, alloc: Alloc<'n>) -> Result<Covariant<
     let mut keys = Covariant::new(CapVec::new(), alloc);
     let listed = names.each_item(0, &mut |key, _module| {
         if matches!(names.kind_of_item(key), Some(ItemKind::Function | ItemKind::Const | ItemKind::Static)) && names.member_owner(key).is_none() {
-            { keys.push(key, alloc) };
+            keys.push(key, alloc);
         }
     });
     if !listed {

@@ -84,7 +84,7 @@ fn replay_verified_lir<const FIXUPS: bool, A: Allocator + Clone, S: LirSink<A>>(
             fixups.clear();
             let (data, extra) = replay_operands(view, val, op, |offset, _| {
                 if FIXUPS {
-                    { fixups.push(offset, alloc) };
+                    fixups.push(offset, alloc);
                 }
             })?;
             let attrs = *view.attrs.get(inst).ok_or(SinkBridgeError::OperandWords { inst: val.0 })?;
@@ -420,7 +420,7 @@ impl<'a> LirSink<Alloc<'a>> for ColdAirSink<'a> {
                 return;
             };
             if self.eligible {
-                { journal.edges.push((self.current, Block(target)), alloc) };
+                journal.edges.push((self.current, Block(target)), alloc);
             }
         }
         {
@@ -450,7 +450,7 @@ impl<'a> LirSink<Alloc<'a>> for ColdAirSink<'a> {
                     self.error = Some(BuildError::Operand { op, rule: "invalid direct callee" });
                     return;
                 };
-                { self.normal_calls.0.push(callee.place, alloc) };
+                self.normal_calls.0.push(callee.place, alloc);
             }
             <DirectFastIselSink<'a> as LirSink<Alloc<'a>>>::push_op_with_tables(
                 &mut self.direct, val, op, flags, ty, data, extra, fixups, attrs, loc, tables,
@@ -1098,9 +1098,7 @@ mod tests {
     fn rich_fixture(alloc: Alloc<'_>) -> VerifiedStageB<Alloc<'_>> {
         let body = LinearGuard::new(rich_body(alloc).finish(), |body: AirBody| body.drop_with(alloc));
         let checked = fixture_ok(body.verify(), "verify rich XOR fixture");
-        {
-            fixture_ok(lower_stage_a_to_b(&checked, &mut ScalarFacts::default(), LOWER, alloc), "lower rich XOR fixture")
-        }
+        fixture_ok(lower_stage_a_to_b(&checked, &mut ScalarFacts::default(), LOWER, alloc), "lower rich XOR fixture")
     }
 
     #[test]

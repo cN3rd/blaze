@@ -704,13 +704,13 @@ fn the_entry_programs_as_far_as_each_gets() {
                 };
                 (out_line, miss)
             });
-            { handles.push(handle, alloc); }
+            handles.push(handle, alloc);
         }
         for handle in handles.into_items() {
             let (out_line, miss) = handle.join().must("worker thread");
             out.push_str(&out_line);
             if let Some(m) = miss {
-                { missed.push(m, alloc); }
+                missed.push(m, alloc);
             }
         }
     });

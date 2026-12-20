@@ -212,9 +212,7 @@ fn alternatives(
                     entry.moved_in = Some(branch);
                 }
             } else {
-                {
-                    uses.0.push(AlternativeUse { local, moved_in: consumes.then_some(branch), reused: false }, alloc);
-                }
+                uses.0.push(AlternativeUse { local, moved_in: consumes.then_some(branch), reused: false }, alloc);
             }
             Ok(())
         })?;
@@ -1684,10 +1682,8 @@ mod tests {
         let alloc = heap.alloc();
         let mut s = Summaries::new(alloc, false, 0, 0);
         let adt = LinearAdt { mark: Mark::Linear, ..unmarked() };
-        {
-            s.index.push((TOK, 0), alloc);
-            s.nodes.push(Node { key: TOK, adt, variants: Some((0, 0)), inert: false }, alloc);
-        }
+        s.index.push((TOK, 0), alloc);
+        s.nodes.push(Node { key: TOK, adt, variants: Some((0, 0)), inert: false }, alloc);
         let token = tc::PTy(0);
         let plain = tc::PTy(1);
         let args = tc::List { start: 0, len: 1 };
@@ -1715,9 +1711,7 @@ mod tests {
             let stored = i != 10;
             let mut steps = 0;
             keys.0.clear();
-            {
-                crate::must_ok(adts_in(tys, ty, false, &mut stack.0, &mut keys.0, &mut steps, alloc), "gather stored ADTs");
-            }
+            crate::must_ok(adts_in(tys, ty, false, &mut stack.0, &mut keys.0, &mut steps, alloc), "gather stored ADTs");
             assert_eq!(keys.0.contains(&TOK), stored);
             assert_eq!(crate::must_ok(ty_holds(&s, tys, ty, 0, TOK), "compute held kinds").fixed == HOLDS_LINEAR, stored);
             assert_eq!(view.ty_holds_linear(tys, ty, 0), stored);
@@ -1755,10 +1749,8 @@ mod tests {
         let alloc = heap.alloc();
         let mut s = Summaries::new(alloc, false, 0, 0);
         let adt = LinearAdt { holder: true, ..unmarked() };
-        {
-            s.index.push((CAP_VEC, 0), alloc);
-            s.nodes.push(Node { key: CAP_VEC, adt, variants: Some((0, 0)), inert: false }, alloc);
-        }
+        s.index.push((CAP_VEC, 0), alloc);
+        s.nodes.push(Node { key: CAP_VEC, adt, variants: Some((0, 0)), inert: false }, alloc);
         let nodes = [
             N::Bool,
             N::Adt(TOK, tc::List::EMPTY),

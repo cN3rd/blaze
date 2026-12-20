@@ -489,7 +489,7 @@ fn resplit_in<'a>(
     if !valid || u32::try_from(text.len()).is_err() {
         serial_ranges(text, options, |range| {
             if let Some(bytes) = text.as_bytes().get(range.to_usize()) {
-                { parts.push(Part { range, digest: part_digest(bytes) }, alloc); }
+                parts.push(Part { range, digest: part_digest(bytes) }, alloc);
             }
         });
         return Resplit { parts: parts.freeze(), rescanned: Range::new(0, u32::try_from(text.len()).unwrap_or(0)), synced: false };
@@ -621,7 +621,7 @@ pub fn speculate_with<'a>(
 ) -> Speculated<'a> {
     let mut cuts = vector::<u32>(alloc);
     let end = scan_chunk(text, start, until, options, |cut| {
-        { cuts.push(cut, alloc) }
+        cuts.push(cut, alloc)
     });
     Speculated { start, cuts, end, options }
 }
@@ -680,7 +680,7 @@ fn join_cuts<'a>(
     });
     let Some(first) = chunks.first().filter(|chunk| valid && chunk.start == 0) else {
         scan(text, 0, options, |cut| {
-            { cuts.push(cut, alloc) }
+            cuts.push(cut, alloc);
             true
         });
         return (cuts, text.len());
@@ -705,7 +705,7 @@ fn join_cuts<'a>(
             let resumed = wide(last);
             let before = again;
             end = scan(text, resumed, options, |cut| {
-                { cuts.push(cut, alloc) }
+                cuts.push(cut, alloc);
                 again = before.saturating_add(wide(cut).saturating_sub(resumed));
                 while chunks.get(look).is_some_and(|chunk| chunk.end == End::Stopped
                     && chunk.cuts.last().is_some_and(|last| *last < cut))
@@ -736,7 +736,7 @@ fn join_cuts<'a>(
     if end == End::Stopped && next >= chunks.len() {
         let resumed = wide(cuts.last().copied().unwrap_or(0));
         scan(text, resumed, options, |cut| {
-            { cuts.push(cut, alloc) }
+            cuts.push(cut, alloc);
             true
         });
         again = again.saturating_add(text.len().saturating_sub(resumed));

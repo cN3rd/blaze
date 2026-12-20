@@ -74,17 +74,15 @@ fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)]) -> Result
     let alloc = blaze_own::testing::heap().alloc();
     let mut e = Emitted::new_in(alloc);
     code_of(&mut e, code);
-    {
-        for &(at, target) in sites {
-            let index = e.target(target);
-            e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
-            e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
-        }
-        for &(at, name) in outside {
-            let index = e.outside(name);
-            e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
-            e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
-        }
+    for &(at, target) in sites {
+        let index = e.target(target);
+        e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
+        e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
+    }
+    for &(at, name) in outside {
+        let index = e.outside(name);
+        e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
+        e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
     }
     sealed(e)
 }
@@ -135,10 +133,8 @@ fn records_prog<'r>(
 fn export_seq_and_par(named: &[(&str, &[u8])], data: &[Data<'_>], platform: Platform) -> crate::TestResult<(TestBytes, TestBytes)> {
     let alloc = blaze_own::testing::heap().alloc();
     let mut v2s = LinearGuard::new(CapVec::new(), move |v: CapVec<RecordFunction<'_>>| { v.free(alloc) });
-    {
-        for &(name, bytes) in named {
-            v2s.push(RecordFunction { symbol: sym(name), record: read(bytes)?, tier: Tier::Fast }, alloc);
-        }
+    for &(name, bytes) in named {
+        v2s.push(RecordFunction { symbol: sym(name), record: read(bytes)?, tier: Tier::Fast }, alloc);
     }
     let program = records_prog("tiny", &v2s, data, Entry::CMain { main: sym("main") }, Panic::Unwind, None, None);
     let mut seq = guard_bytes(CapVec::new());
@@ -192,14 +188,12 @@ fn branch_calls_are_direct_and_c_names_get_one_stub() -> crate::TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     let mut m = Emitted::new_in(alloc);
     code_of(&mut m, &[STP, MOV_FP, BL_0, BL_0, LDP, RET]);
-    {
-        m.targets.push(func("second"), alloc);
-        m.targets.push(Target { space: Space::Outside, symbol: sym("exit") }, alloc);
-        m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::Branch26, target: 0, addend: 0 }, alloc);
-        m.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::Branch26, target: 1, addend: 0 }, alloc);
-        m.text.extend_from_slice(b"exit", alloc);
-        m.names.push((sym("exit"), 0, 4), alloc);
-    }
+    m.targets.push(func("second"), alloc);
+    m.targets.push(Target { space: Space::Outside, symbol: sym("exit") }, alloc);
+    m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::Branch26, target: 0, addend: 0 }, alloc);
+    m.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::Branch26, target: 1, addend: 0 }, alloc);
+    m.text.extend_from_slice(b"exit", alloc);
+    m.names.push((sym("exit"), 0, 4), alloc);
     let main = sealed(m)?;
     let mut s = Emitted::new_in(alloc);
     code_of(&mut s, &[MOV_W0_42, RET]);
@@ -248,15 +242,13 @@ fn polls_are_removed_and_their_page_is_not_bound() -> crate::TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     let mut m = Emitted::new_in(alloc);
     code_of(&mut m, &[MOV_W0_42, ADRP_X16, LDR_XZR_X16, RET]);
-    {
-        m.targets.push(Target { space: Space::Outside, symbol: sym("blaze_poll_page") }, alloc);
-        m.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::Page21, target: 0, addend: 0 }, alloc);
-        m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::PageOff12 { scale: 3 }, target: 0, addend: 0 }, alloc);
-        m.loops.push(LoopHeader { at: 0, first: 0, count: 0 }, alloc);
-        m.polls.push(Poll { at: 4, header: 0 }, alloc);
-        m.text.extend_from_slice(b"blaze_poll_page", alloc);
-        m.names.push((sym("blaze_poll_page"), 0, 15), alloc);
-    }
+    m.targets.push(Target { space: Space::Outside, symbol: sym("blaze_poll_page") }, alloc);
+    m.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::Page21, target: 0, addend: 0 }, alloc);
+    m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::PageOff12 { scale: 3 }, target: 0, addend: 0 }, alloc);
+    m.loops.push(LoopHeader { at: 0, first: 0, count: 0 }, alloc);
+    m.polls.push(Poll { at: 4, header: 0 }, alloc);
+    m.text.extend_from_slice(b"blaze_poll_page", alloc);
+    m.names.push((sym("blaze_poll_page"), 0, 15), alloc);
     let main = sealed(m)?;
     let members = [Member { symbol: sym("main"), record: read(main.as_slice())?, tier: Some(Tier::Optimized) }];
     let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0, alloc)?, move |v| { v.free(alloc) });
@@ -426,44 +418,38 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
     let ext_stdout = Target { space: Space::Outside, symbol: sym("stdout") };
 
     let mut m = Emitted::new_in(alloc);
-    {
-        m.code.extend_from_slice(&[
-            0x55, // 0: push rbp
-            0x48, 0x89, 0xE5, // 1: mov rbp, rsp
-            0xE8, 0, 0, 0, 0, // 4: call helper (Pc32 disp at 5)
-            0xFF, 0x15, 0, 0, 0, 0, // 9: call [rip + tail_fn@GOTPCREL] (GotPc32 disp at 11 -> relax 90 E8)
-            0x48, 0x8B, 0x05, 0, 0, 0, 0, // 15: mov rax, [rip + ANSWER@GOTPCREL] (GotPc32 disp at 18 -> relax 48 8D)
-            0xE8, 0, 0, 0, 0, // 22: call exit (Pc32 disp at 23 -> PLT stub)
-            0x5D, // 27: pop rbp
-            0xC3, // 28: ret
-        ],
-        alloc);
-        m.targets.push(func("helper"), alloc);
-        m.targets.push(func("tail_fn"), alloc);
-        m.targets.push(st, alloc);
-        m.targets.push(ext_exit, alloc);
-        m.relocs.push(Reloc { at: 5, in_relro: false, kind: RelocKind::Pc32, target: 0, addend: -4 }, alloc);
-        m.relocs.push(Reloc { at: 11, in_relro: false, kind: RelocKind::GotPc32, target: 1, addend: -4 }, alloc);
-        m.relocs.push(Reloc { at: 18, in_relro: false, kind: RelocKind::GotPc32, target: 2, addend: -4 }, alloc);
-        m.relocs.push(Reloc { at: 23, in_relro: false, kind: RelocKind::Pc32, target: 3, addend: -4 }, alloc);
-        m.text.extend_from_slice(b"exit", alloc);
-        m.names.push((sym("exit"), 0, 4), alloc);
-    }
+    m.code.extend_from_slice(&[
+        0x55, // 0: push rbp
+        0x48, 0x89, 0xE5, // 1: mov rbp, rsp
+        0xE8, 0, 0, 0, 0, // 4: call helper (Pc32 disp at 5)
+        0xFF, 0x15, 0, 0, 0, 0, // 9: call [rip + tail_fn@GOTPCREL] (GotPc32 disp at 11 -> relax 90 E8)
+        0x48, 0x8B, 0x05, 0, 0, 0, 0, // 15: mov rax, [rip + ANSWER@GOTPCREL] (GotPc32 disp at 18 -> relax 48 8D)
+        0xE8, 0, 0, 0, 0, // 22: call exit (Pc32 disp at 23 -> PLT stub)
+        0x5D, // 27: pop rbp
+        0xC3, // 28: ret
+    ],
+    alloc);
+    m.targets.push(func("helper"), alloc);
+    m.targets.push(func("tail_fn"), alloc);
+    m.targets.push(st, alloc);
+    m.targets.push(ext_exit, alloc);
+    m.relocs.push(Reloc { at: 5, in_relro: false, kind: RelocKind::Pc32, target: 0, addend: -4 }, alloc);
+    m.relocs.push(Reloc { at: 11, in_relro: false, kind: RelocKind::GotPc32, target: 1, addend: -4 }, alloc);
+    m.relocs.push(Reloc { at: 18, in_relro: false, kind: RelocKind::GotPc32, target: 2, addend: -4 }, alloc);
+    m.relocs.push(Reloc { at: 23, in_relro: false, kind: RelocKind::Pc32, target: 3, addend: -4 }, alloc);
+    m.text.extend_from_slice(b"exit", alloc);
+    m.names.push((sym("exit"), 0, 4), alloc);
     let main_rec = sealed(m)?;
 
     let mut h = Emitted::new_in(alloc);
-    {
-        h.is_x86_64 = true;
-        h.code.extend_from_slice(&[0xB8, 42, 0, 0, 0, 0xC3], alloc); // mov eax, 42; ret
-    }
+    h.is_x86_64 = true;
+    h.code.extend_from_slice(&[0xB8, 42, 0, 0, 0, 0xC3], alloc); // mov eax, 42; ret
     let helper_rec = sealed(h)?;
 
     let mut tf = Emitted::new_in(alloc);
-    {
-        tf.code.extend_from_slice(&[0xFF, 0x25, 0, 0, 0, 0], alloc); // jmp [rip + helper@GOTPCREL] -> relax 90 E9
-        tf.targets.push(func("helper"), alloc);
-        tf.relocs.push(Reloc { at: 2, in_relro: false, kind: RelocKind::GotPc32, target: 0, addend: -4 }, alloc);
-    }
+    tf.code.extend_from_slice(&[0xFF, 0x25, 0, 0, 0, 0], alloc); // jmp [rip + helper@GOTPCREL] -> relax 90 E9
+    tf.targets.push(func("helper"), alloc);
+    tf.relocs.push(Reloc { at: 2, in_relro: false, kind: RelocKind::GotPc32, target: 0, addend: -4 }, alloc);
     let tail_rec = sealed(tf)?;
 
     let answer_bytes = 42u64.to_le_bytes();
@@ -540,16 +526,12 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
 
     // Exercise RustMain, LangStart, and Variant II PT_TLS + tls_init on x86-64.
     let mut ls = Emitted::new_in(alloc);
-    {
-        ls.is_x86_64 = true;
-        ls.code.extend_from_slice(&[0x31, 0xC0, 0xC3], alloc);
-    }
+    ls.is_x86_64 = true;
+    ls.code.extend_from_slice(&[0x31, 0xC0, 0xC3], alloc);
     let ls_rec = sealed(ls)?;
     let mut ender = Emitted::new_in(alloc);
-    {
-        ender.is_x86_64 = true;
-        ender.code.extend_from_slice(&[0xC3], alloc);
-    }
+    ender.is_x86_64 = true;
+    ender.code.extend_from_slice(&[0xC3], alloc);
     let ender_rec = sealed(ender)?;
     let tls_fs = [
         RecordFunction { symbol: sym("main"), record: read(helper_rec.as_slice())?, tier: Tier::Optimized },
@@ -587,10 +569,8 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
 fn x86_64_planted_bugs_are_caught_by_elf_checker() -> crate::TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     let mut m = Emitted::new_in(alloc);
-    {
-        m.is_x86_64 = true;
-        m.code.extend_from_slice(&[0x31, 0xC0, 0xC3], alloc); // xor eax, eax; ret
-    }
+    m.is_x86_64 = true;
+    m.code.extend_from_slice(&[0x31, 0xC0, 0xC3], alloc); // xor eax, eax; ret
     let main_rec = sealed(m)?;
     let fs = [RecordFunction { symbol: sym("main"), record: read(main_rec.as_slice())?, tier: Tier::Optimized }];
     let prog = records_prog("plant_x64", &fs, &[], Entry::CMain { main: sym("main") }, Panic::Abort, None, None);
@@ -747,9 +727,7 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
             let mut cur = off;
             while cur < off + sz {
                 let info = u64::from_le_bytes(so[cur + 8..cur + 16].try_into()?);
-                {
-                    rel_types.push(info & 0xFFFF_FFFF, alloc);
-                }
+                rel_types.push(info & 0xFFFF_FFFF, alloc);
                 cur += 24;
             }
         }

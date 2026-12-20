@@ -791,40 +791,38 @@ fn read_script_file(
 
 fn login_fix(cx: &Cx, out: &Out, caps: Caps, alloc: Alloc<'_>) -> Result<Status, CliError> {
     let mut rendered = blaze_tool_rt::guarded::guard(blaze_own::cap::String::new(), alloc);
-    {
-        frame::message(
-            &mut rendered.0,
-            Severity::Error,
-            "Semantic queries require blaze login to connect to your organization's ix Code DB",
-            &[
-                "Runs Blaze REPL queries (sigs, callers, search/FM-Index, context, entropy, drift, topology, failed_txs) via /_codedb/v1/orgs/{org}/exec.",
+    frame::message(
+        &mut rendered.0,
+        Severity::Error,
+        "Semantic queries require blaze login to connect to your organization's ix Code DB",
+        &[
+            "Runs Blaze REPL queries (sigs, callers, search/FM-Index, context, entropy, drift, topology, failed_txs) via /_codedb/v1/orgs/{org}/exec.",
+        ],
+        caps,
+        alloc,
+    );
+    frame::fix_box(
+        &mut rendered.0,
+        &FixBox {
+            title: "Connect to ix Code DB",
+            options: &[
+                FixOption {
+                    label: "Save credentials",
+                    file_hint: "",
+                    command: "blaze login --org '<ORG>' --url '<CODE_DB_URL>' --token '<TOKEN>'",
+                    code_lines: &[],
+                },
+                FixOption {
+                    label: "Run once",
+                    file_hint: "",
+                    command: "BLAZE_CODE_DB_URL='<URL>/orgs/<ORG>' BLAZE_TOKEN='<TOKEN>' blaze query 'callers(\"main\")'",
+                    code_lines: &[],
+                },
             ],
-            caps,
-            alloc,
-        );
-        frame::fix_box(
-            &mut rendered.0,
-            &FixBox {
-                title: "Connect to ix Code DB",
-                options: &[
-                    FixOption {
-                        label: "Save credentials",
-                        file_hint: "",
-                        command: "blaze login --org '<ORG>' --url '<CODE_DB_URL>' --token '<TOKEN>'",
-                        code_lines: &[],
-                    },
-                    FixOption {
-                        label: "Run once",
-                        file_hint: "",
-                        command: "BLAZE_CODE_DB_URL='<URL>/orgs/<ORG>' BLAZE_TOKEN='<TOKEN>' blaze query 'callers(\"main\")'",
-                        code_lines: &[],
-                    },
-                ],
-            },
-            caps,
-            alloc,
-        );
-    }
+        },
+        caps,
+        alloc,
+    );
     out.write_all(cx, rendered.as_bytes())?;
     Ok(Status::FAILED)
 }
@@ -910,12 +908,12 @@ fn command_with_transport_and_stdin(
     let mut raw_expr = guard(CapString::new(), alloc);
     let expr = match (inline_expr, file_opt) {
         (Some("-"), None) | (None, Some("-")) | (None, None) => {
-            { stdin.read(&mut raw_expr.0, alloc)?; }
+            stdin.read(&mut raw_expr.0, alloc)?;
             raw_expr.0.as_str()
         }
         (Some(expr), None) => expr,
         (None, Some(path)) => {
-            { read_script_file(cx, fs, path, &token, frame, &mut raw_expr.0, alloc)?; }
+            read_script_file(cx, fs, path, &token, frame, &mut raw_expr.0, alloc)?;
             raw_expr.0.as_str()
         }
         (Some(_), Some(_)) => {

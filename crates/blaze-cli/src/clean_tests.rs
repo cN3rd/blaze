@@ -46,9 +46,7 @@ fn clean(
     let said = io
         .script(|host| {
             let text = core::str::from_utf8(&host.out[before..]).expect("text");
-            {
-                crate::guarded::guard(blaze_own::cap::String::from_str(text, alloc), alloc)
-            }
+            crate::guarded::guard(blaze_own::cap::String::from_str(text, alloc), alloc)
         })
         .expect("a simulated world");
     (result, said)

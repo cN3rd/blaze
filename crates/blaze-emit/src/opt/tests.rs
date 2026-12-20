@@ -1105,7 +1105,7 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
         let count = bind_traps(&mut f.ops, &mut f.data, |origin| {
             let id = u32::try_from(origins.len()).ok()?;
             let TrapOrigin::Unreachable(local) = origin else { panic!("unexpected explicit trap") };
-            { origins.0.push(TrapOrigin::Unreachable(base + local), alloc); }
+            origins.0.push(TrapOrigin::Unreachable(base + local), alloc);
             Some(id)
         });
         assert_eq!(count, Some(2));
@@ -1124,9 +1124,7 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
     ];
     let mut sources = crate::guard_scratch(blaze_own::cap::Vec::new(), alloc);
     must_some(restore_traps(&mut f.ops, &mut f.data, origins.as_slice(), |_, ordinal, id| {
-        {
-            sources.0.push(TrapSource { ordinal, ..original[must_ok(usize::try_from(must_some(id)))] }, alloc);
-        }
+        sources.0.push(TrapSource { ordinal, ..original[must_ok(usize::try_from(must_some(id)))] }, alloc);
     }));
     assert_eq!(sources.len(), 6);
     for (row, id) in sources.as_slice().iter().zip([0, 2, 3, 2, 3, 1]) {
@@ -2889,11 +2887,11 @@ pub(super) mod std_readiness_tests {
 
         let mut callee_params = crate::guard_scratch(CapVec::new(), alloc);
         for _ in 0..10 {
-            { callee_params.0.push(Param::of(Ty::I64)); }
+            callee_params.0.push(Param::of(Ty::I64));
         }
         { callee_params.0.push(byval_param); }
         for _ in 0..10 {
-            { callee_params.0.push(Param::of(Ty::F64)); }
+            callee_params.0.push(Param::of(Ty::F64));
         }
 
         let callee_fn = {
@@ -2904,12 +2902,12 @@ pub(super) mod std_readiness_tests {
             b.begin(e);
             let mut gprs = crate::guard_scratch(CapVec::new(), alloc);
             for _ in 0..10 {
-                { gprs.0.push(b.param(Ty::I64)); }
+                gprs.0.push(b.param(Ty::I64));
             }
             let bv_ptr = b.param(Ty::PTR);
             let mut fps = crate::guard_scratch(CapVec::new(), alloc);
             for _ in 0..10 {
-                { fps.0.push(b.param(Ty::F64)); }
+                fps.0.push(b.param(Ty::F64));
             }
             let mut sum = gprs.as_slice()[0];
             for &g in &gprs.as_slice()[1..] {
@@ -2949,11 +2947,11 @@ pub(super) mod std_readiness_tests {
             let src_struct = b.param(Ty::PTR);
             let mut args = crate::guard_scratch(CapVec::new(), alloc);
             for k in 1u32..=10 {
-                { args.0.push(b.iconst(Ty::I64, u128::from(k * 10))); }
+                args.0.push(b.iconst(Ty::I64, u128::from(k * 10)));
             }
             { args.0.push(src_struct); }
             for k in 1u32..=10 {
-                { args.0.push(b.fconst(Ty::F64, u128::from((f64::from(k) * 2.0).to_bits()))); }
+                args.0.push(b.fconst(Ty::F64, u128::from((f64::from(k) * 2.0).to_bits())));
             }
             let r = b.call(Flags::NONE, target_ref, target_sig, args.as_slice());
             drop(args);
@@ -3296,7 +3294,7 @@ pub(super) mod std_readiness_tests {
             b.begin(e);
             let mut gprs = crate::guard_scratch(CapVec::new(), alloc);
             for _ in 0..7 {
-                { gprs.0.push(b.param(Ty::I64)); }
+                gprs.0.push(b.param(Ty::I64));
             }
             let w = b.param(Ty::I128);
             let tail = b.param(Ty::I64);
@@ -3398,7 +3396,7 @@ pub(super) mod std_readiness_tests {
             .emit(must_ok(verify(unscaled_fn.view())), &NoNames, MAC_ARM64, alloc), "Optimizer emits unscaled MemUxtwIdx load");
         let mut words_unscaled = crate::guard_scratch(CapVec::new(), alloc);
         for c in em_unscaled.code.as_slice().chunks_exact(4) {
-            { words_unscaled.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]])); }
+            words_unscaled.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
         }
         assert!(
             words_unscaled.as_slice().iter().any(|&w| (w & 0x3fe0_fc00) == 0x3860_4800),
@@ -3443,7 +3441,7 @@ pub(super) mod std_readiness_tests {
             .emit(must_ok(verify(scaled_fn.view())), &NoNames, MAC_ARM64, alloc), "Optimizer emits scaled MemUxtwIdx load");
         let mut words_scaled = crate::guard_scratch(CapVec::new(), alloc);
         for c in em_scaled.code.as_slice().chunks_exact(4) {
-            { words_scaled.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]])); }
+            words_scaled.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
         }
         assert!(
             words_scaled.as_slice().iter().any(|&w| (w & 0x3fe0_fc00) == 0x3860_5800),
@@ -3465,7 +3463,7 @@ pub(super) mod std_readiness_tests {
         let decode_words = |bytes: &[u8]| {
             let mut out = { crate::scratch_vec(CapVec::with_capacity(bytes.len() / 4)) };
             for c in bytes.chunks_exact(4) {
-                { out.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]])); }
+                out.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
             }
             out
         };
@@ -4036,7 +4034,7 @@ pub(super) mod std_readiness_tests {
                 let s = b.slot(8, 3, SlotKind::Named);
                 let p = b.slot_addr(s);
                 b.store(Flags::NONE, zero, p, 0, MemAttrs::aligned(3));
-                { ptrs.0.push(p); }
+                ptrs.0.push(p);
             }
             let mut acc = zero;
             for &p in ptrs.as_slice().iter() {
@@ -4052,7 +4050,7 @@ pub(super) mod std_readiness_tests {
         assert_eq!(packed_big.end, n_slots.widen_to::<u64>() * 8);
         let mut seen = { crate::scratch_vec(CapVec::with_capacity(n_slots)) };
         for &off in packed_big.slot_at.as_slice().iter() {
-            { seen.0.push(off); }
+            seen.0.push(off);
         }
         seen.as_mut_slice().sort_unstable();
         for (i, &off) in seen.as_slice().iter().enumerate() {
@@ -4331,7 +4329,7 @@ block4 normal:
             for k in 1u128..=8 {
                 let delta = b.iconst(Ty::I128, k);
                 cur = b.binary(Op::Add, Flags::NONE, cur, delta);
-                { live.0.push(cur); }
+                live.0.push(cur);
             }
             let h = b.call(Flags::NONE, href, hsig, &[tag]);
             let mut acc = b.convert(Op::Zext, Flags::NONE, Ty::I128, h);
@@ -4385,7 +4383,7 @@ block4 normal:
             for k in 1u128..=14 {
                 let ck = b.iconst(Ty::I64, k);
                 cur = b.binary(Op::Add, Flags::NONE, cur, ck);
-                { anchors.0.push(cur); }
+                anchors.0.push(cur);
             }
             let h0 = b.call(Flags::NONE, href, hsig, &[a]);
             let upair = b.overflow(Op::UmulOverflow, a, bv);
@@ -4576,7 +4574,7 @@ block4 normal:
             let then_b = b.create_block(BlockKind::Normal);
             let else_b = b.create_block(BlockKind::Normal);
             let merge = b.create_block(BlockKind::Normal);
-            { stage_blocks.0.push((hdr, then_b, else_b, merge)); }
+            stage_blocks.0.push((hdr, then_b, else_b, merge));
         }
         let exit = b.create_block(BlockKind::Normal);
 

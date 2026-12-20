@@ -452,10 +452,8 @@ pub fn run_tasks<'a, 'b>(
             let Answer::Made { reads, .. } = decode(&answer.0) else { continue };
             let unit = units.get(job.unit).ok_or_else(|| no_worker("missing discovery unit"))?;
             let snapshot = compile_inputs(&roots, &unit.searched, reads.as_bytes(), &before).map_err(|words| no_worker(&words))?;
-            {
-                replay.push(*job, alloc);
-                snapshots.push((index, snapshot), alloc);
-            }
+            replay.push(*job, alloc);
+            snapshots.push((index, snapshot), alloc);
         }
     }
     let mut rebuilt = compile_all(setting, &by_state, roots, &replay).map_err(|words| no_worker(&words))?;
@@ -487,7 +485,7 @@ pub fn run_tasks<'a, 'b>(
         let (pre, free_slot) = match *looked.get(at).ok_or_else(|| no_worker("missing C lookup result"))? {
             Looked::Hit(file) => {
                 report.found += 1;
-                { objects.push(file.file(), alloc); }
+                objects.push(file.file(), alloc);
                 continue;
             }
             Looked::Miss { pre, free_slot } => (pre, free_slot),
@@ -498,7 +496,7 @@ pub fn run_tasks<'a, 'b>(
         let command = || { c_tasks_tree::command(text, alloc) };
         let Some(answer) = answer else {
             // Not run: a failure stopped new compiles first.
-            { objects.push(FileRef { sha256: [0; 32], len: 0 }, alloc); }
+            objects.push(FileRef { sha256: [0; 32], len: 0 }, alloc);
             continue;
         };
         match decode(&answer.0) {
@@ -507,11 +505,11 @@ pub fn run_tasks<'a, 'b>(
                 let current = c_tasks::StateToday { outputs, state: unit.state, rest: &now };
                 c_tasks::admit(package, unit, pre, free_slot, object, paths, &roots, &current, store, alloc).map_err(TasksError::Task)?;
                 report.compiled += 1;
-                { objects.push(object, alloc); }
+                objects.push(object, alloc);
             }
             Answer::Failed { status, first_lines } => {
                 report.failed += 1;
-                { objects.push(FileRef { sha256: [0; 32], len: 0 }, alloc); }
+                objects.push(FileRef { sha256: [0; 32], len: 0 }, alloc);
                 if first.is_none() {
                     let first_lines = GuardedString::from_str_in(first_lines, alloc);
                     first = Some(match at >= planned {
@@ -522,7 +520,7 @@ pub fn run_tasks<'a, 'b>(
             }
             Answer::Refused { words } => {
                 report.failed += 1;
-                { objects.push(FileRef { sha256: [0; 32], len: 0 }, alloc); }
+                objects.push(FileRef { sha256: [0; 32], len: 0 }, alloc);
                 if first.is_none() {
                     first = Some(TasksError::Refused {
                         package,
@@ -849,9 +847,7 @@ pub fn tree_tools<'a>(package: &str, host: &'static str, shelf: &str, bump: blaz
                 0 => bump.alloc_str(tool.name),
                 _ => bump.alloc_str(&format!("{}+{program}", tool.name)),
             };
-            {
-                keys.push(HostToolKey::of(tool, name, blaze_sha256::digest(&bytes)), alloc);
-            }
+            keys.push(HostToolKey::of(tool, name, blaze_sha256::digest(&bytes)), alloc);
         }
     }
     let text = crate::fact_pins::read_apple_userland(alloc).map_err(|e| words(format!("the OS build: {e}")))?;
@@ -1027,9 +1023,7 @@ fn push_unique<'a>(
     alloc: Alloc<'a>,
 ) {
     if !host.is_empty() && !out.iter().any(|(seen, _)| seen.0.as_str() == host) {
-        {
-            out.push((guard(CapString::from_str(host, alloc), alloc), digest), alloc);
-        }
+        out.push((guard(CapString::from_str(host, alloc), alloc), digest), alloc);
     }
 }
 
@@ -1205,7 +1199,7 @@ impl TreeRunner for ShelfTree<'_> {
         for name in ["bin/clang-23", "bin/clang", "bin/clang++", "bin/llvm-ar"].iter().chain(linker) {
             let path = { joined(&[shelf, "/", name], alloc) };
             if Path::new(path.0.as_str()).exists() {
-                { held.push(path, alloc); }
+                held.push(path, alloc);
             }
         }
         // Stage a Linux Clang config file (`clang.cfg`, plus optional `ld.lld` symlink) at a
@@ -1248,7 +1242,7 @@ impl TreeRunner for ShelfTree<'_> {
                 #[cfg(not(unix))]
                 std::fs::hard_link(shelf_lld.0.as_str(), staged_ld.0.as_str())
                     .map_err(|e| fail(&[staged_ld.0.as_str(), ": could not link ld.lld to shelf lld: ", &e.to_string()]))?;
-                { held.push(scratch_text(staged_ld.0.as_str(), alloc), alloc); }
+                held.push(scratch_text(staged_ld.0.as_str(), alloc), alloc);
                 Some(staged_ld)
             }
         } else {
@@ -1302,12 +1296,12 @@ impl TreeRunner for ShelfTree<'_> {
         };
         let mut shown = shown;
         if let Some(ext_dir) = external_cfg_dir {
-            { shown.push(("/cfg", ext_dir), alloc); }
+            shown.push(("/cfg", ext_dir), alloc);
         }
         for tool in self.tools.tools {
             for program in tool.programs_in(shelf, alloc) {
                 if Path::new(program.as_str()).exists() {
-                    { held.push(guard(CapString::from_str(program.as_str(), alloc), alloc), alloc); }
+                    held.push(guard(CapString::from_str(program.as_str(), alloc), alloc), alloc);
                 }
             }
         }

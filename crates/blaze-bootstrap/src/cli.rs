@@ -243,7 +243,7 @@ impl<'a> CheckItem<'a> {
 
 /// Parses `argv` (excluding argv[0]) into a typed [`CliAction`].
 pub fn parse_args<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<CliAction<'a>, BootstrapError<'a>> {
-    { parse_action(args, alloc) }
+    parse_action(args, alloc)
 }
 
 fn parse_action<'a>(args: &[&str], alloc: Alloc<'a>) -> Result<CliAction<'a>, BootstrapError<'a>> {

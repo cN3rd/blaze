@@ -689,9 +689,7 @@ mod tests {
     fn buffered_is_the_hasher() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut data = vector::<u8>(alloc);
-        {
-            data.extend_from_iter((0..4 * HELD).map(|n: usize| n.wrapping_mul(31).to_le_bytes()[0]), alloc);
-        }
+        data.extend_from_iter((0..4 * HELD).map(|n: usize| n.wrapping_mul(31).to_le_bytes()[0]), alloc);
         let mut held = [0u8; HELD];
         blaze_sim::check(Config::cases(if cfg!(miri) { 8 } else { 256 }), |tape| {
             let mut by_hand = Hasher::of(&ITEM);
@@ -725,12 +723,10 @@ mod tests {
         let chunk = blaze_ids::b3::CHUNK_LEN;
         let alloc = blaze_own::testing::heap().alloc();
         let mut data = vector::<u8>(alloc);
-        {
-            data.extend_from_iter(
-                (0..32 * chunk + 1).map(|n: usize| n.wrapping_mul(131).to_le_bytes()[0]),
-                alloc,
-            );
-        }
+        data.extend_from_iter(
+            (0..32 * chunk + 1).map(|n: usize| n.wrapping_mul(131).to_le_bytes()[0]),
+            alloc,
+        );
         let mut held = [0u8; HELD];
         for chunks in [1, 2, 4, 8, 16, 32] {
             for total in [chunks * chunk - 1, chunks * chunk, chunks * chunk + 1] {

@@ -482,9 +482,7 @@ pub(crate) fn render_planted(
     plant: Plant,
 ) -> Result<(), FrameError> {
     check(input)?;
-    {
-        render_checked(out, input, caps, plant, alloc);
-    }
+    render_checked(out, input, caps, plant, alloc);
     Ok(())
 }
 

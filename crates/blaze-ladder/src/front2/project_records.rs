@@ -174,10 +174,8 @@ fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, 
     // initializer or container), whose row has a place, so no row without one is asked.
     let selected = files.map(|files| {
         let mut selected = guard(blaze_hash::cap::Set::new(), alloc);
-        {
-            for &file in files {
-                selected.0.insert(file, alloc);
-            }
+        for &file in files {
+            selected.0.insert(file, alloc);
         }
         selected
     });
@@ -194,7 +192,7 @@ fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, 
             Some(base) => *base,
             None => {
                 let base = if krate == 0 { names.own_file(file) } else { names.file_text(krate, file) };
-                { files.0.insert(file, base, alloc); }
+                files.0.insert(file, base, alloc);
                 base
             }
         }?;
@@ -223,7 +221,7 @@ fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, 
                 let at = file.and_then(|(file, _)| start_in(file, it.text).map(|start| BodyAt { file, start }));
                 // A text outside its file's (a macro wrote it) has no entry in the file's outline.
                 let entry = if at.is_some() { file } else { None };
-                { out.push(Listed { body: BodyRef::Free(key), at, entry }, alloc); }
+                out.push(Listed { body: BodyRef::Free(key), at, entry }, alloc);
             }
             ItemKind::Impl | ItemKind::Trait => {
                 if !in_files(key) {
@@ -235,7 +233,7 @@ fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, 
                 });
                 let is_trait = kind == ItemKind::Trait;
                 names.each_member(key, &mut |m| {
-                    { members.push(m.key, alloc); }
+                    members.push(m.key, alloc);
                     let Some(name) = m.name else { return };
                     let kind = if m.kind == ItemKind::Function {
                         MemberKind::Fn
@@ -258,9 +256,7 @@ fn list_in<'n, 'a, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, 
                         (Some(at), None) => Some((at.file, m.item)),
                         (None, _) | (Some(_), Some(_)) => None,
                     };
-                    {
-                        out.push(Listed { body: BodyRef::Member { container: key, is_trait, kind, name }, at, entry }, alloc);
-                    }
+                    out.push(Listed { body: BodyRef::Member { container: key, is_trait, kind, name }, at, entry }, alloc);
                 });
             }
             ItemKind::Function | ItemKind::Const | ItemKind::Static | ItemKind::Struct
@@ -426,9 +422,7 @@ pub fn index_outlined_by_chain<'n>(
     }
     placed.sort_unstable();
     let mut rows = { Covariant::new(Vec::with_capacity(placed.len(), alloc), alloc) };
-    {
-        chain_rows(file, placed.iter().copied(), text, outline, chain, &mut rows, alloc)?;
-    }
+    chain_rows(file, placed.iter().copied(), text, outline, chain, &mut rows, alloc)?;
     by_chain_of(rows, 0, alloc)
 }
 
@@ -467,7 +461,7 @@ pub fn index_view_by_chain<'n>(
         }
         if only_entries.map_or(true, |wanted| wanted.binary_search(&entry).is_ok()) {
             let id = chain(view, idx);
-            { rows.push((file, id, entry, body), alloc); }
+            rows.push((file, id, entry, body), alloc);
         }
     }
     by_chain_of(rows, 0, alloc)
@@ -520,9 +514,7 @@ fn by_chain_of<'n>(mut rows: Covariant<'n, Vec<(u32, ContentId, u32, BodyRef<'n>
         }
     }
     let mut kept = { Covariant::new(Vec::with_capacity(rows.len(), alloc), alloc) };
-    {
-        kept.extend_from_iter(rows.iter().map(|&(file, chain, _, body)| (file, chain, body)), alloc);
-    }
+    kept.extend_from_iter(rows.iter().map(|&(file, chain, _, body)| (file, chain, body)), alloc);
     Ok(ByChain { rows: kept, unplaced })
 }
 

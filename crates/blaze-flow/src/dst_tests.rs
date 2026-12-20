@@ -194,7 +194,7 @@ fn path_verdicts(flow: &Air, st: &Inits<Alloc<'static>>, found: &[MoveFinding]) 
         };
         flow.for_each_succ(s, |succ| {
             if !states.contains(&(succ, next)) {
-                { states.push((succ, next), alloc); }
+                states.push((succ, next), alloc);
             }
         });
     }
@@ -233,7 +233,7 @@ fn path_verdicts(flow: &Air, st: &Inits<Alloc<'static>>, found: &[MoveFinding]) 
                     kind: MoveFindingKind::UseOfMoved,
                     span: row.span,
                 };
-                { expected.push(finding, alloc); }
+                expected.push(finding, alloc);
             }
         };
         if let Some((place, _)) = flow.raw_address(s) {

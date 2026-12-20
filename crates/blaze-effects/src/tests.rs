@@ -2155,24 +2155,22 @@ impl Source for Ring {
 #[test]
 fn recursive_summaries_propagate_across_long_cycles_and_wide_substitutions() {
     let alloc = blaze_own::testing::heap().alloc();
-    {
-        for (bodies, width) in [(2048, 1), (1, 2048)] {
-            let mut source = Ring { bodies, width, subs_end: width, asks: 0 };
-            let mut solver = guard(Solver::new(), alloc);
-            assert!(matches!(solver.solve(0, &mut source, alloc), Ok(Answer::Have(()))));
-            assert_eq!(source.asks, bodies);
-            for i in 0..bodies {
-                let Some(summary) = solver.summary(i) else { panic!("expected settled ring member") };
-                assert_eq!(usize::try_from(width), Ok(summary.via.len()));
-                assert!(judge(summary).row.contains(EffectSet::STATE.union(EffectSet::DIVERGE)));
-            }
-            if bodies > 1 {
-                let start = bodies - 1;
-                let Some(summary) = solver.summary(start) else { panic!("missing ring start") };
-                let Some(first) = judge(summary).witness[STATE] else { panic!("missing state witness") };
-                let steps = guard(chain(start, first, STATE, |i| solver.summary(i), alloc), alloc);
-                assert!(steps.iter().map(|s| s.body).eq((0..bodies).rev()));
-            }
+    for (bodies, width) in [(2048, 1), (1, 2048)] {
+        let mut source = Ring { bodies, width, subs_end: width, asks: 0 };
+        let mut solver = guard(Solver::new(), alloc);
+        assert!(matches!(solver.solve(0, &mut source, alloc), Ok(Answer::Have(()))));
+        assert_eq!(source.asks, bodies);
+        for i in 0..bodies {
+            let Some(summary) = solver.summary(i) else { panic!("expected settled ring member") };
+            assert_eq!(usize::try_from(width), Ok(summary.via.len()));
+            assert!(judge(summary).row.contains(EffectSet::STATE.union(EffectSet::DIVERGE)));
+        }
+        if bodies > 1 {
+            let start = bodies - 1;
+            let Some(summary) = solver.summary(start) else { panic!("missing ring start") };
+            let Some(first) = judge(summary).witness[STATE] else { panic!("missing state witness") };
+            let steps = guard(chain(start, first, STATE, |i| solver.summary(i), alloc), alloc);
+            assert!(steps.iter().map(|s| s.body).eq((0..bodies).rev()));
         }
     }
 }
@@ -2306,35 +2304,31 @@ fn indirect_closure_calls_substitute_the_captured_shared_cell() {
 #[test]
 fn signed_division_and_remainder_overflow_cannot_prune_effects() {
     let alloc = blaze_own::testing::heap().alloc();
-    {
-        for inst in [0x8e, 0x8f] {
-            let body = guard(fixture(inst, alloc), alloc);
-            let Ok(verified) = body.verify() else { panic!("expected signed overflow") };
-            let facts = Facts { body: verified.view(), width: Some(32), inst };
-            let Ok(Answer::Have(result)) = scan(verified, &facts, alloc) else {
-                panic!("expected a completed overflow scan");
-            };
-            let result = guard(result, alloc);
-            assert!(result.row.contains(EffectSet::ALLOC));
-        }
+    for inst in [0x8e, 0x8f] {
+        let body = guard(fixture(inst, alloc), alloc);
+        let Ok(verified) = body.verify() else { panic!("expected signed overflow") };
+        let facts = Facts { body: verified.view(), width: Some(32), inst };
+        let Ok(Answer::Have(result)) = scan(verified, &facts, alloc) else {
+            panic!("expected a completed overflow scan");
+        };
+        let result = guard(result, alloc);
+        assert!(result.row.contains(EffectSet::ALLOC));
     }
 }
 
 #[test]
 fn unsupported_integer_widths_keep_both_switch_arms() {
     let alloc = blaze_own::testing::heap().alloc();
-    {
-        for inst in [0x83, 0x87] {
-            let body = guard(fixture(inst, alloc), alloc);
-            for width in [0, 32, 128, 129] {
-                let Ok(verified) = body.verify() else { panic!("expected integer comparison") };
-                let facts = Facts { body: verified.view(), width: Some(width), inst };
-                let Ok(Answer::Have(result)) = scan(verified, &facts, alloc) else {
-                    panic!("expected a completed comparison scan");
-                };
-                let result = guard(result, alloc);
-                assert_eq!(result.row.contains(EffectSet::ALLOC), width == 0 || width > 128);
-            }
+    for inst in [0x83, 0x87] {
+        let body = guard(fixture(inst, alloc), alloc);
+        for width in [0, 32, 128, 129] {
+            let Ok(verified) = body.verify() else { panic!("expected integer comparison") };
+            let facts = Facts { body: verified.view(), width: Some(width), inst };
+            let Ok(Answer::Have(result)) = scan(verified, &facts, alloc) else {
+                panic!("expected a completed comparison scan");
+            };
+            let result = guard(result, alloc);
+            assert_eq!(result.row.contains(EffectSet::ALLOC), width == 0 || width > 128);
         }
     }
 }

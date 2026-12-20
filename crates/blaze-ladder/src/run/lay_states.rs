@@ -149,7 +149,7 @@ pub(super) fn roots_of_instance<'a, P: FrontEnd>(
     let mut roots = { Covariant::new(CapVec::from_slice(args, alloc), alloc) };
     if let Some(list) = extra_args {
         if let Ok(slice) = ground.view().list(list) {
-            { roots.extend_from_slice(slice, alloc); }
+            roots.extend_from_slice(slice, alloc);
         }
     }
     if let Some(done) = bodies.checked.get(i).and_then(Option::as_ref).filter(|_| include_body) {
@@ -158,10 +158,8 @@ pub(super) fn roots_of_instance<'a, P: FrontEnd>(
         let done = exec.checked();
         let record = done.types.view();
         let mut tys = Covariant::new(CapVec::new(), alloc);
-        {
-            tys.extend_from_slice(&done.expr_ty, alloc);
-            tys.extend_from_slice(&done.local_ty, alloc);
-        }
+        tys.extend_from_slice(&done.expr_ty, alloc);
+        tys.extend_from_slice(&done.local_ty, alloc);
         tys.sort_unstable();
         dedup_sorted(&mut tys);
         for &t in tys.iter() {
@@ -181,7 +179,7 @@ pub(super) fn roots_of_instance<'a, P: FrontEnd>(
                 continue;
             }
             if let Ok(g) = ground_saved(&view, record, t, None, args, ground, adts.facts(), alloc) {
-                { roots.push(g, alloc); }
+                roots.push(g, alloc);
             }
         }
     }
@@ -196,7 +194,7 @@ pub(super) fn roots_of_instance<'a, P: FrontEnd>(
 /// The ground arguments of coroutine `c`'s owner, copied out of the ground table.
 fn args_of<'a>(ground: &PortableTys<'_>, c: CoroutineOf, alloc: Alloc<'a>) -> Result<Covariant<'a, CapVec<PTy>>, BuildError> {
     let list = ground.view().list(c.owner_args).map_err(|_| BuildError::Malformed { what: "a coroutine's arguments past the ground table" })?;
-    { Ok(Covariant::new(CapVec::from_slice(list, alloc), alloc)) }
+    Ok(Covariant::new(CapVec::from_slice(list, alloc), alloc))
 }
 
 type Consts<'a> = &'a [(ItemKey, DataRecord<Global>)];
@@ -555,10 +553,8 @@ fn order_and_lay<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
         };
         pending.clear();
         if include_uses {
-            {
-                for &c in order.iter() {
-                    ordered.insert(key(c), alloc);
-                }
+            for &c in order.iter() {
+                ordered.insert(key(c), alloc);
             }
             for &c in order.iter() {
                 let Some(ci) = owner_of(c) else {
@@ -568,7 +564,7 @@ fn order_and_lay<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
                 let uses = body_uses(program, bodies, &adts, ci, c, ground, alloc)?;
                 for &u in uses.iter() {
                     if !ordered.contains(&key(u)) && ({ queued.insert(key(u), alloc) }) {
-                        { pending.push(u, alloc); }
+                        pending.push(u, alloc);
                     }
                 }
             }
@@ -606,7 +602,7 @@ fn order_and_lay<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
                 return Err(at_owner(error));
             }
         };
-        { laid_all.push(laid, alloc); }
+        laid_all.push(laid, alloc);
     }
     Ok(Ordered::Laid { all, laid: laid_all })
 }
@@ -670,7 +666,7 @@ fn build_laid<'a, P: FrontEnd>(
                 crate::front2::const_at::plain_needs_of(done, &mut needs).map_err(at_owner)?;
             }
             if needs.iter().any(|(need, a)| bodies.const_at.get(need, a).is_none()) {
-                { missing.push(key, alloc); }
+                missing.push(key, alloc);
             }
         }
         if !missing.is_empty() {
@@ -751,11 +747,11 @@ fn held_types<'a, P: FrontEnd>(
     let args = args_of(ground, c, alloc)?;
     let mut out = { Covariant::new(CapVec::with_capacity(recipe.saved.len() + 1, alloc), alloc) };
     let env = blaze_build::ground(facts.types, facts.env, &args, ground, alloc, adts.facts())?;
-    { out.push(env, alloc); }
+    out.push(env, alloc);
     let record = done.types.view();
     for &s in recipe.saved.iter() {
         let ty = ground_saved(&view, record, s.ty, s.wrap, &args, ground, adts.facts(), alloc)?;
-        { out.push(ty, alloc); }
+        out.push(ty, alloc);
     }
     Ok(out)
 }
@@ -804,7 +800,7 @@ fn lay_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
         let mut cx = LayoutCx { ground: &mut *ground, facts: adts.facts(), scratch: alloc };
         let id = layouts.of(t, &mut cx).map_err(refused)?;
         let row = layouts.get(id);
-        { sizes.push((row.size, row.align), alloc); }
+        sizes.push((row.size, row.align), alloc);
     }
     // One drop flag per saved local whose ground type needs drop (main's ruling (ii)), plus
     // one drop flag per by-value whole-binding upvar whose ground type needs drop (the
@@ -826,7 +822,7 @@ fn lay_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
                     what: "whether a saved local of a coroutine state needs drop was not answered",
                 },
             })?;
-        { flags.push(needs, alloc); }
+        flags.push(needs, alloc);
     }
     let mut upvar_ids = Covariant::new(CapVec::new(), alloc);
     let mut upvar_has_flag = Covariant::new(CapVec::new(), alloc);
@@ -872,18 +868,15 @@ fn lay_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
                 let needs_rest = p_bits.get(f.base.ix()).copied().unwrap_or(false);
                 if needs || needs_rest {
                     let id = blaze_typeck::borrow_air::identity::Identity::Binding(f.base);
-                    {
-                        // Seed once, only when the first upvar needs a separate flag.
-                        if named.is_empty() {
-                            for saved in recipe.saved.iter() {
-                                named.insert(saved.identity, alloc);
-                            }
+                    if named.is_empty() {
+                        for saved in recipe.saved.iter() {
+                            named.insert(saved.identity, alloc);
                         }
-                        if named.insert(id, alloc) {
-                            upvar_ids.push(id, alloc);
-                            upvar_has_flag.push(needs, alloc);
-                            upvar_has_rest.push(needs_rest, alloc);
-                        }
+                    }
+                    if named.insert(id, alloc) {
+                        upvar_ids.push(id, alloc);
+                        upvar_has_flag.push(needs, alloc);
+                        upvar_has_rest.push(needs_rest, alloc);
                     }
                 }
             }
@@ -905,7 +898,7 @@ fn lay_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
             blaze_typeck::borrow_air::identity::Identity::Temp(e, _) => needs_flag && temp_partial.as_deref().and_then(|bits| bits.get(e.ix()).copied()).unwrap_or(false),
             blaze_typeck::borrow_air::identity::Identity::Return | blaze_typeck::borrow_air::identity::Identity::Arg(_) => false,
         };
-        { needs_rest.push(want, alloc); }
+        needs_rest.push(want, alloc);
     }
     let conflicts = (!recipe.conflicts.is_empty()).then_some(recipe.conflicts.as_slice());
     let laid = lay_state_with_conflicts(env, saved, conflicts, &flags, &needs_rest, &upvar_has_flag, &upvar_has_rest, points, alloc, alloc)?;
@@ -916,9 +909,7 @@ fn lay_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
         .iter()
         .zip(laid.field.iter().zip(saved.iter().zip(laid.flag.iter().zip(laid.rest.iter()))))
     {
-        {
-            rows.push(StateName { identity: s.identity, offset, size: u32::try_from(size).unwrap_or(u32::MAX), flag, rest }, alloc);
-        }
+        rows.push(StateName { identity: s.identity, offset, size: u32::try_from(size).unwrap_or(u32::MAX), flag, rest }, alloc);
     }
     for (&id, (&has_flag, (&uflag, &rest))) in upvar_ids
         .iter()
@@ -926,7 +917,7 @@ fn lay_one<'a, P: FrontEnd, L: core::alloc::Allocator + Clone>(
     {
         let flag = has_flag.then_some(uflag);
         let offset = flag.or(rest).unwrap_or(laid.state.region.start);
-        { rows.push(StateName { identity: id, offset, size: 0, flag, rest }, alloc); }
+        rows.push(StateName { identity: id, offset, size: 0, flag, rest }, alloc);
     }
     // Unique keys (state_recipe.rs refused a saved identity twice): an unstable sort is
     // deterministic.

@@ -333,9 +333,7 @@ fn sort_set(values: &mut GuardedVec<'_, &str>) {
 
 /// Reads the arguments of a spawn of `rustc` as one ask.
 pub fn classify<'a, 's>(args: &[&'s str], alloc: Alloc<'a>) -> Result<Ask<'a, 's>, Refused> {
-    {
-        classify_args(args, alloc)
-    }
+    classify_args(args, alloc)
 }
 
 fn classify_args<'a, 's>(args: &[&'s str], alloc: Alloc<'a>) -> Result<Ask<'a, 's>, Refused> {
@@ -584,7 +582,7 @@ impl Rejection {
     /// A short stderr naming the first error, as rustc's first line says it. `snippet` is the
     /// probe's, which a feature's range is in.
     pub fn stderr<'a>(self, compile: &Compile<'_, '_>, snippet: &[u8], alloc: Alloc<'a>) -> GuardedString<'a> {
-        { self.write_stderr(compile, snippet, alloc) }
+        self.write_stderr(compile, snippet, alloc)
     }
 
     fn write_stderr<'a>(self, compile: &Compile<'_, '_>, snippet: &[u8], alloc: Alloc<'a>) -> GuardedString<'a> {

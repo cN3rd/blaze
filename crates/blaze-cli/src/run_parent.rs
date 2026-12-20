@@ -1556,12 +1556,12 @@ impl Publication for CommandFront<'_, '_, '_> {
         &mut self, symbol: [u8; 32], record: VerifiedRecordBytes<'_>, no_personality: bool, values: &mut Covariant<'_, CapVec<u8>>,
     ) -> Result<bool, ParentError> {
         let alloc = values.get().1;
-        { verified_publication(symbol, record, no_personality, values, || self.names(), alloc) }
+        verified_publication(symbol, record, no_personality, values, || self.names(), alloc)
     }
 
     fn for_publication(&mut self, symbol: [u8; 32], record: &[u8], no_personality: bool, values: &mut Covariant<'_, CapVec<u8>>) -> Result<bool, ParentError> {
         let alloc = values.get().1;
-        { record_publication(symbol, record, no_personality, values, || self.names(), alloc) }
+        record_publication(symbol, record, no_personality, values, || self.names(), alloc)
     }
 }
 
@@ -3131,9 +3131,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         if let Some(weights) = pgo_weights {
             let mut raw = { CapScratch::new(alloc) };
             weights.for_each(&mut |sym, weight| {
-                {
-                    raw.push((sym, weight), alloc);
-                }
+                raw.push((sym, weight), alloc);
             });
             let budget = blaze_run::pgo_warmup::WarmupBudget {
                 max_jobs: MAX_WARMUP_FRONTIER_STEPS,
@@ -3223,9 +3221,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                     let sym = started.walk.symbol(row).0;
                     if let Some(weight) = eligible_weight(sym) {
                         if seen_rows.insert(row, ()).is_none() {
-                            {
-                                frontier.push((row, sym, weight), alloc);
-                            }
+                            frontier.push((row, sym, weight), alloc);
                         }
                     }
                 }
@@ -3253,9 +3249,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                 SpeculativeBegin::CachedReady => {
                     { let alloc = out_cached_ready.get().1; out_cached_ready.push((sym, weight), alloc) };
                     let mut expand_queue = { CapScratch::new(alloc) };
-                    {
-                        expand_queue.push(row, alloc);
-                    }
+                    expand_queue.push(row, alloc);
                     let mut eq_idx = 0usize;
                     while eq_idx < expand_queue.len() && steps < MAX_WARMUP_FRONTIER_STEPS {
                         let parent_row = expand_queue[eq_idx];
@@ -3264,9 +3258,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                         if let Some(started) = self.started.as_ref() {
                             for &callee in started.walk.declared(parent_row) {
                                 if let Ok(cidx) = usize::try_from(callee) {
-                                    {
-                                        newly_exposed.push(cidx, alloc);
-                                    }
+                                    newly_exposed.push(cidx, alloc);
                                 }
                             }
                         }
@@ -3295,9 +3287,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                                     &mut started.scratch,
                                 ) {
                                     Ok(body_ids::PlacedStep::Stepped(_)) => {
-                                        {
-                                            expand_queue.push(r, alloc);
-                                        }
+                                        expand_queue.push(r, alloc);
                                     }
                                     Ok(body_ids::PlacedStep::Evicted { .. }) => {
                                         remove_placed(&mut self.placed, rsym);
@@ -3313,9 +3303,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                             if let Some(cweight) = eligible_weight(csym)
                                 && seen_rows.insert(cidx, ()).is_none()
                             {
-                                {
-                                    frontier.push((cidx, csym, cweight), alloc);
-                                }
+                                frontier.push((cidx, csym, cweight), alloc);
                             }
                         }
                     }
@@ -5406,9 +5394,7 @@ fn place_groups<'b, F: Front, D: Folder, A: Allocator>(
             return Err(ParentError::ResolvedTwice { symbol: code.symbol.0 });
         }
         { let alloc = baselines.get().1; baselines.push(baseline, alloc) };
-        {
-            kept.push(group, alloc);
-        }
+        kept.push(group, alloc);
     }
 
     // Unlike statics, function slots are all declared before the first publication.
@@ -5467,9 +5453,7 @@ fn place_groups<'b, F: Front, D: Folder, A: Allocator>(
             }
         }
         needs.send(folder.take(), out)?;
-        {
-            record_overrides.push(opt_override, alloc);
-        }
+        record_overrides.push(opt_override, alloc);
     }
     needs.place_ahead_with_records(batch, record_overrides.as_slice(), out)?;
     for (group, selected) in batch.iter().zip(record_overrides.iter()) {
@@ -6809,22 +6793,20 @@ fn opt_publication_requires_walk_rows_for_every_function_target() {
     });
     let targets = names.each_ref().map(|name| fn_symbol_of_name(name));
     let mut record = Emitted::new_in(alloc);
-    {
-        record.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
-        record.relro.resize(16, 0, alloc);
-        for ((name, symbol), (index, item)) in names.iter().zip(targets).zip([(0u32, 1u128), (1, 2)]) {
-            record.targets.push(Target { space: Space::Func, symbol }, alloc);
-            record.words.push(Word { at: index * 8, target: index, addend: 0 }, alloc);
-            record.declared.push(DeclaredRow {
-                symbol,
-                kind: DeclaredKind::Instance,
-                item,
-                at: index * 20,
-                len: 20,
-            },
-            alloc);
-            record.text.extend_from_slice(name, alloc);
-        }
+    record.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+    record.relro.resize(16, 0, alloc);
+    for ((name, symbol), (index, item)) in names.iter().zip(targets).zip([(0u32, 1u128), (1, 2)]) {
+        record.targets.push(Target { space: Space::Func, symbol }, alloc);
+        record.words.push(Word { at: index * 8, target: index, addend: 0 }, alloc);
+        record.declared.push(DeclaredRow {
+            symbol,
+            kind: DeclaredKind::Instance,
+            item,
+            at: index * 20,
+            len: 20,
+        },
+        alloc);
+        record.text.extend_from_slice(name, alloc);
     }
     let bytes = encoded(&seal(record).expect("both function targets have declared instance metadata"), alloc);
 
@@ -6954,11 +6936,9 @@ fn positioned_groups_are_listed_with_their_values_and_replayed_under_todays_cert
     let alloc = erased.handle();
     let mut record = Emitted::new_in(alloc);
     let line = PositionRow { part: PositionPart::Relro, at: 0, item: 91, site: 17, field: PositionField::Line };
-    {
-        record.relro.resize(8, 0, alloc);
-        record.position_slots.push(line, alloc);
-        record.position_slots.push(PositionRow { at: 4, field: PositionField::Col, ..line }, alloc);
-    }
+    record.relro.resize(8, 0, alloc);
+    record.position_slots.push(line, alloc);
+    record.position_slots.push(PositionRow { at: 4, field: PositionField::Col, ..line }, alloc);
     let bytes = encoded(&seal(record).expect("two four-byte slots"), alloc);
     let view = read_record(bytes.as_slice()).expect("sealed record");
 

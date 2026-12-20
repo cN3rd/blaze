@@ -1011,19 +1011,17 @@ mod tests {
     #[test]
     fn spelled_words_requires_a_folded_path_root() {
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for text in [
-                r#"fn f() { let s = "$crate"; }"#,
-                r##"fn f() { let s = r#"$crate"#; }"##,
-                r#"fn f() { let s = b"$crate"; }"#,
-                "fn f() { // $crate\n }",
-                "fn f() { /* $crate */ }",
-                "fn f() { $crate_name(); }",
-            ] {
-                assert!(spelled_words(text, Edition::E2024, alloc).is_none(), "{text}");
-            }
-            assert!(spelled_words("fn f() { $crate::foo(); }", Edition::E2024, alloc).is_some());
+        for text in [
+            r#"fn f() { let s = "$crate"; }"#,
+            r##"fn f() { let s = r#"$crate"#; }"##,
+            r#"fn f() { let s = b"$crate"; }"#,
+            "fn f() { // $crate\n }",
+            "fn f() { /* $crate */ }",
+            "fn f() { $crate_name(); }",
+        ] {
+            assert!(spelled_words(text, Edition::E2024, alloc).is_none(), "{text}");
         }
+        assert!(spelled_words("fn f() { $crate::foo(); }", Edition::E2024, alloc).is_some());
     }
 
     #[test]

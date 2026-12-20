@@ -1462,7 +1462,7 @@ pub(crate) fn each_child_cap(
     alloc: Alloc<'_>,
 ) -> Result<(), BuildError> {
     child_slices(from, node, |children| {
-        { out.extend_from_slice(children, alloc); }
+        out.extend_from_slice(children, alloc);
     })
 }
 

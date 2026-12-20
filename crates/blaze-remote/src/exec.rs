@@ -216,19 +216,17 @@ impl<'a> Batch<'a> {
     pub fn encode<'o>(&self, alloc: Alloc<'o>) -> Result<LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'o>, AllocFailure> {
         let len = 56 + self.actions.iter().map(Sent::wire_len).sum::<u64>();
         let mut out = buffer(usize::try_from(len).unwrap_or(usize::MAX), alloc)?;
-        {
-            out.try_extend_from_slice(b"BLRA", alloc)?;
-            out.try_extend_from_slice(&1u32.to_le_bytes(), alloc)?;
-            out.try_extend_from_slice(&self.namespace.0.to_le_bytes(), alloc)?;
-            out.try_extend_from_slice(&self.toolchain.0, alloc)?;
-            out.try_extend_from_slice(&u32::try_from(self.actions.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc)?;
-            out.try_extend_from_slice(&0u32.to_le_bytes(), alloc)?;
-            for action in self.actions.iter() {
-                put_ref(&mut out, &action.made, alloc)?;
-                out.try_extend_from_slice(&u32::try_from(action.inputs.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc)?;
-                for input in &action.inputs {
-                    put_ref(&mut out, input, alloc)?;
-                }
+        out.try_extend_from_slice(b"BLRA", alloc)?;
+        out.try_extend_from_slice(&1u32.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&self.namespace.0.to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&self.toolchain.0, alloc)?;
+        out.try_extend_from_slice(&u32::try_from(self.actions.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc)?;
+        out.try_extend_from_slice(&0u32.to_le_bytes(), alloc)?;
+        for action in self.actions.iter() {
+            put_ref(&mut out, &action.made, alloc)?;
+            out.try_extend_from_slice(&u32::try_from(action.inputs.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc)?;
+            for input in &action.inputs {
+                put_ref(&mut out, input, alloc)?;
             }
         }
         Ok(out)
@@ -264,9 +262,7 @@ impl<'a> Batch<'a> {
                 at += 36;
             }
             let inputs = Bounded::within_limit(inputs).ok_or(ExecRefused::TooManyInputs)?;
-            {
-                actions.try_push(Sent { made, inputs }, alloc).map_err(|err| ExecRefused::Allocate(err.why))?;
-            }
+            actions.try_push(Sent { made, inputs }, alloc).map_err(|err| ExecRefused::Allocate(err.why))?;
         }
         if at != bytes.len() {
             return Err(ExecRefused::BatchTrailing);
@@ -456,9 +452,7 @@ pub fn run<'a>(
     let mut made = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<(RecordRef, cap::Vec<u8>)>| {
         v.drop_with_fn(alloc, |(_, bytes)| bytes.drop_with(alloc));
     });
-    {
-        made.try_reserve_exact(batch.actions.len(), alloc).map_err(RunError::Allocate)?;
-    }
+    made.try_reserve_exact(batch.actions.len(), alloc).map_err(RunError::Allocate)?;
     let mut outcomes = buffer(batch.actions.len(), alloc).map_err(RunError::Allocate)?;
     let mut remaining = blaze_keyed::store::SEGMENT_MOST;
     for sent in batch.actions.iter() {
@@ -479,16 +473,12 @@ pub fn run<'a>(
             Err(TaskError::Denied(not)) => Status::NotAnInput(not),
             Err(TaskError::Allocate(cause)) => return Err(RunError::Allocate(cause)),
         };
-        {
-            outcomes.try_push(Outcome { action: sent.made.key, status, logs: Bounded::empty(alloc), usage: Usage::default() }, alloc)
-                .map_err(|err| RunError::Allocate(err.why))?;
-        }
+        outcomes.try_push(Outcome { action: sent.made.key, status, logs: Bounded::empty(alloc), usage: Usage::default() }, alloc)
+            .map_err(|err| RunError::Allocate(err.why))?;
     }
     // The store's writer still owns its std vector. Copy only the sealed payload.
     let sealed = crate::segment::make(batch.namespace, made.as_slice(), alloc).map_err(RunError::Store)?;
     let mut bytes = buffer(sealed.len(), alloc).map_err(RunError::Allocate)?;
-    {
-        bytes.try_extend_from_slice(&sealed, alloc).map_err(RunError::Allocate)?;
-    }
+    bytes.try_extend_from_slice(&sealed, alloc).map_err(RunError::Allocate)?;
     Ok((bytes, outcomes))
 }

@@ -2665,7 +2665,7 @@ mod tests {
         ({ encode_tree_into(&entries, &mut scratch, alloc) }).expect("tree");
         let oid = store.write_object(ObjectKind::Tree, scratch.as_slice()).expect("root");
         let author = Signature { name: "Blaze", email: "blaze@ix.dev", timestamp: 1, tz: "+0000" };
-        { encode_commit_into(oid, &[], author, author, "demo", &mut scratch, alloc); }
+        encode_commit_into(oid, &[], author, author, "demo", &mut scratch, alloc);
         let sha = store.write_object(ObjectKind::Commit, scratch.as_slice()).expect("commit");
         let mut pack = { crate::guarded::Scratch::new(alloc) };
         write_pack_from_store_planted(&store, &[sha, oid, blob], PackWriteOpts::FAST, alloc, &mut pack, blaze_own::planted::NoPlant).expect("pack");
@@ -3197,9 +3197,9 @@ mod tests {
         let ans_a = ProbeAnswer { code: 0, stdout: GuardedString::new_in(alloc), stderr: GuardedString::new_in(alloc) };
         let ans_b = ProbeAnswer { code: 0, stdout: GuardedString::from_str_in("ok", alloc), stderr: GuardedString::new_in(alloc) };
         let mut enc_a = { crate::guarded::Scratch::new(alloc) };
-        { encode_answer(&ans_a, &mut enc_a, alloc); }
+        encode_answer(&ans_a, &mut enc_a, alloc);
         let mut enc_b = { crate::guarded::Scratch::new(alloc) };
-        { encode_answer(&ans_b, &mut enc_b, alloc); }
+        encode_answer(&ans_b, &mut enc_b, alloc);
         blaze_proc_macro::probe_clang::CProbeStore::put(&dir_store, &key_a, enc_a.as_slice()).expect("put A");
         blaze_proc_macro::probe_clang::CProbeStore::put(&dir_store, &key_b, enc_b.as_slice()).expect("put B");
 
@@ -3268,7 +3268,7 @@ mod tests {
         // Replace ONLY probe A's sealed file with a different answer; probe B stays valid.
         let ans_a2 = ProbeAnswer { code: 1, stdout: GuardedString::new_in(alloc), stderr: GuardedString::from_str_in("bad flag", alloc) };
         let mut enc_a2 = { crate::guarded::Scratch::new(alloc) };
-        { encode_answer(&ans_a2, &mut enc_a2, alloc); }
+        encode_answer(&ans_a2, &mut enc_a2, alloc);
         let mut sealed = std::vec::Vec::with_capacity(enc_a2.len() + 32);
         sealed.extend_from_slice(enc_a2.as_slice());
         sealed.extend_from_slice(&ContentId::of("blaze expansion record seal 1", enc_a2.as_slice()).0);

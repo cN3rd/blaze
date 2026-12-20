@@ -251,10 +251,8 @@ impl<'a> Lock<'a> {
             packages.try_reserve_exact(count).map_err(allocation)?;
             let by_name = &mut index.by_name;
             let by_entry = &mut index.by_entry;
-            {
-                by_entry.try_reserve_exact(count, alloc).map_err(allocation)?;
-                by_name.try_reserve_exact(count, alloc).map_err(allocation)?;
-            }
+            by_entry.try_reserve_exact(count, alloc).map_err(allocation)?;
+            by_name.try_reserve_exact(count, alloc).map_err(allocation)?;
             // Count forward through packages and then metadata. A line_col per table was quadratic.
             let mut lines = Lines { at: 0, line: 1 };
             if let Some(listed) = listed {
@@ -309,10 +307,8 @@ impl<'a> Lock<'a> {
                         spelling: text_in(spelling),
                         source_base_len: source_key(source_text).0.len(),
                     };
-                    {
-                        by_name.push(entry.id, alloc);
-                        by_entry.push(entry, alloc);
-                    }
+                    by_name.push(entry.id, alloc);
+                    by_entry.push(entry, alloc);
                     packages.push(LockPackage {
                         name: text_in(name),
                         version,

@@ -761,7 +761,7 @@ impl<'a> Readers<'a> {
         let Some(size) = Self::slot_count(keys.len()) else {
             return;
         };
-        { slots.resize(size, empty, alloc) }
+        slots.resize(size, empty, alloc);
         for (id, row) in keys.iter().zip(rows) {
             let home = Self::home(id, size);
             for at in (home..size).chain(0..home) {

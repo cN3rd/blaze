@@ -482,10 +482,10 @@ pub(super) fn place_data_rows<'a>(
                         targets.intern_outside(of, space, allow_c, names, inst)
                     }
                 }.map_err(Tier)?;
-                { out.push_word(Word { at, target, addend: r.addend }, alloc); }
+                out.push_word(Word { at, target, addend: r.addend }, alloc);
             }
             if direct {
-                { out.place_positions(tables, row, start, alloc)?; }
+                out.place_positions(tables, row, start, alloc)?;
             }
         }
         for &(at, row, addend) in pending.iter() {
@@ -493,7 +493,7 @@ pub(super) fn place_data_rows<'a>(
                 .ok_or(Unsupported("missing data relro offset"))?;
             // Match the record placer's wrapping address arithmetic in every tier.
             let addend = i64::from(off).wrapping_add(addend);
-            { out.push_word(Word { at, target: OWN_RELRO, addend }, alloc); }
+            out.push_word(Word { at, target: OWN_RELRO, addend }, alloc);
         }
         offsets.get(root.index()).copied().flatten().ok_or(Unsupported(
             if direct { "data placement failed" } else { "missing root data relro offset" },

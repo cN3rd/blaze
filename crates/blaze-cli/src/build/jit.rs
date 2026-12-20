@@ -1589,7 +1589,7 @@ pub(super) fn build_jit_program<'f>(
         let mut extra_keys = { crate::guarded::Scratch::new(alloc) };
         let pgo_record = match crate::pgo_store::load_pgo_record(lent, &pgo_key) {
             Ok(Some((pgo_rec_key, record))) => {
-                { extra_keys.extend_from_slice(&[pgo_key, pgo_rec_key], alloc); }
+                extra_keys.extend_from_slice(&[pgo_key, pgo_rec_key], alloc);
                 Some(record)
             }
             Ok(None) => None,

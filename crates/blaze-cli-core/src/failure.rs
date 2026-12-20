@@ -174,20 +174,18 @@ impl WalkFailureCollector {
             let sig = normalize_signature(entry.message.as_str());
             let at = *by_signature.entry((entry.is_panic, sig)).or_insert_with(|| {
                 let at = groups.len();
-                {
-                    groups.push(Group {
-                        signature: sig,
-                        is_panic: entry.is_panic,
-                        count: 0,
-                        items: Scratch::new(alloc),
-                    },
-                    alloc);
-                }
+                groups.push(Group {
+                    signature: sig,
+                    is_panic: entry.is_panic,
+                    count: 0,
+                    items: Scratch::new(alloc),
+                },
+                alloc);
                 at
             });
             let group = groups.get_mut(at).ok_or(fmt::Error)?;
             group.count += 1;
-            { group.items.push((entry.symbol_name.as_str(), entry.item, entry.symbol), alloc); }
+            group.items.push((entry.symbol_name.as_str(), entry.item, entry.symbol), alloc);
         }
         groups.sort_unstable_by(|a, b| {
             b.count

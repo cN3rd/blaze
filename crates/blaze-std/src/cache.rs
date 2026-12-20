@@ -866,20 +866,18 @@ mod tests {
         let forever = CachePolicy::forever();
         let refresh = forever.with_refresh(true);
         let alloc = heap().alloc();
-        {
-            assert_eq!(read(&mut cache, &cx, ID, 100, ttl, alloc), CacheLookup::Miss(MissReason::Absent));
-            cache.put_bytes(&cx, ID, b"k", b"warm", 100, ttl, alloc).expect("put");
-            assert_eq!(read(&mut cache, &cx, ID, 159, ttl, alloc), CacheLookup::Hit(*b"warm"));
-            assert_eq!(
-                read(&mut cache, &cx, ID, 160, ttl, alloc),
-                CacheLookup::Miss(MissReason::Expired { stored_at_s: 100, expires_at_s: 160, now_unix_s: 160 }),
-            );
-            cache.put_bytes(&cx, ID, b"k", b"keep", 160, forever, alloc).expect("replace");
-            assert_eq!(read(&mut cache, &cx, ID, u64::MAX, forever, alloc), CacheLookup::Hit(*b"keep"));
-            assert_eq!(read(&mut cache, &cx, ID, 161, refresh, alloc), CacheLookup::Miss(MissReason::ForcedRefresh));
-            cache.put_bytes(&cx, ID, b"k", b"next", 161, refresh, alloc).expect("refresh");
-            assert_eq!(read(&mut cache, &cx, ID, 162, forever, alloc), CacheLookup::Hit(*b"next"));
-        }
+        assert_eq!(read(&mut cache, &cx, ID, 100, ttl, alloc), CacheLookup::Miss(MissReason::Absent));
+        cache.put_bytes(&cx, ID, b"k", b"warm", 100, ttl, alloc).expect("put");
+        assert_eq!(read(&mut cache, &cx, ID, 159, ttl, alloc), CacheLookup::Hit(*b"warm"));
+        assert_eq!(
+            read(&mut cache, &cx, ID, 160, ttl, alloc),
+            CacheLookup::Miss(MissReason::Expired { stored_at_s: 100, expires_at_s: 160, now_unix_s: 160 }),
+        );
+        cache.put_bytes(&cx, ID, b"k", b"keep", 160, forever, alloc).expect("replace");
+        assert_eq!(read(&mut cache, &cx, ID, u64::MAX, forever, alloc), CacheLookup::Hit(*b"keep"));
+        assert_eq!(read(&mut cache, &cx, ID, 161, refresh, alloc), CacheLookup::Miss(MissReason::ForcedRefresh));
+        cache.put_bytes(&cx, ID, b"k", b"next", 161, refresh, alloc).expect("refresh");
+        assert_eq!(read(&mut cache, &cx, ID, 162, forever, alloc), CacheLookup::Hit(*b"next"));
         let stats = cache.stats();
         assert_eq!((stats.hits, stats.writes), (3, 3));
         assert_eq!((stats.misses_absent, stats.misses_expired), (1, 1));
@@ -995,37 +993,35 @@ mod tests {
         let unsynced = synced.with_durability(Durable::No);
         let mut lost = 0;
         let alloc = heap().alloc();
-        {
-            for seed in 0..64 {
-                let io = Io::sim(seed);
-                let (cx, mut cache) = open(&io);
-                cache.put_bytes(&cx, ID, b"k", b"safe", 1, synced, alloc).expect("synced put");
-                assert!(io.crash());
-                let (cx, mut cache) = open(&io);
-                assert_eq!(read(&mut cache, &cx, ID, 2, synced, alloc), CacheLookup::Hit(*b"safe"));
-                let k = key(ID);
-                let mut prior = cx.bytes();
-                assert_eq!(cache.kv().get(&cx, &k, &mut prior).expect("prior"), Some(HEADER_LEN + 4));
-                cache.put_bytes(&cx, ID, b"k", b"next", 2, unsynced, alloc).expect("unsynced put");
-                assert_eq!(read(&mut cache, &cx, ID, 2, synced, alloc), CacheLookup::Hit(*b"next"));
-                let mut replacement = cx.bytes();
-                assert_eq!(cache.kv().get(&cx, &k, &mut replacement).expect("replacement"), Some(HEADER_LEN + 4));
-                assert!(io.crash());
-                let (cx, mut cache) = open(&io);
-                let mut disk = cx.bytes();
-                assert!(cache.kv().get(&cx, &k, &mut disk).expect("after crash").is_some());
-                let observed = read(&mut cache, &cx, ID, 3, synced, alloc);
-                if disk.as_slice() == prior.as_slice() {
-                    lost += 1;
-                    assert_eq!(observed, CacheLookup::Hit(*b"safe"), "seed {seed}");
-                } else if disk.as_slice() == replacement.as_slice() {
-                    assert_eq!(observed, CacheLookup::Hit(*b"next"), "seed {seed}");
-                } else {
-                    // Kv can keep the rename but tear the new file. The old
-                    // name is then gone and only a corrupt miss is valid.
-                    assert!(matches!(observed, CacheLookup::Miss(MissReason::Corrupt(_))), "seed {seed}");
-                    assert_eq!(cache.stats().misses_corrupt, 1);
-                }
+        for seed in 0..64 {
+            let io = Io::sim(seed);
+            let (cx, mut cache) = open(&io);
+            cache.put_bytes(&cx, ID, b"k", b"safe", 1, synced, alloc).expect("synced put");
+            assert!(io.crash());
+            let (cx, mut cache) = open(&io);
+            assert_eq!(read(&mut cache, &cx, ID, 2, synced, alloc), CacheLookup::Hit(*b"safe"));
+            let k = key(ID);
+            let mut prior = cx.bytes();
+            assert_eq!(cache.kv().get(&cx, &k, &mut prior).expect("prior"), Some(HEADER_LEN + 4));
+            cache.put_bytes(&cx, ID, b"k", b"next", 2, unsynced, alloc).expect("unsynced put");
+            assert_eq!(read(&mut cache, &cx, ID, 2, synced, alloc), CacheLookup::Hit(*b"next"));
+            let mut replacement = cx.bytes();
+            assert_eq!(cache.kv().get(&cx, &k, &mut replacement).expect("replacement"), Some(HEADER_LEN + 4));
+            assert!(io.crash());
+            let (cx, mut cache) = open(&io);
+            let mut disk = cx.bytes();
+            assert!(cache.kv().get(&cx, &k, &mut disk).expect("after crash").is_some());
+            let observed = read(&mut cache, &cx, ID, 3, synced, alloc);
+            if disk.as_slice() == prior.as_slice() {
+                lost += 1;
+                assert_eq!(observed, CacheLookup::Hit(*b"safe"), "seed {seed}");
+            } else if disk.as_slice() == replacement.as_slice() {
+                assert_eq!(observed, CacheLookup::Hit(*b"next"), "seed {seed}");
+            } else {
+                // Kv can keep the rename but tear the new file. The old
+                // name is then gone and only a corrupt miss is valid.
+                assert!(matches!(observed, CacheLookup::Miss(MissReason::Corrupt(_))), "seed {seed}");
+                assert_eq!(cache.stats().misses_corrupt, 1);
             }
         }
         assert!(lost > 0, "no seed lost the unsynced rename");

@@ -426,9 +426,7 @@ impl<'a> LazyVfs<'a> {
                 })
             };
             let child_ino = self.alloc_node(dir_ino, name_str.len(), base_mtime, body)?;
-            {
-                live_children.push((guard(CapString::from_str(name_str, alloc), alloc), child_ino), alloc);
-            }
+            live_children.push((guard(CapString::from_str(name_str, alloc), alloc), child_ino), alloc);
         }
 
         if let NodeBody::Dir(ref mut d) = self.nodes.get_mut(idx).ok_or(VfsError::NoEnt)?.body {
@@ -1254,7 +1252,7 @@ impl<'a> LazyVfs<'a> {
                                 if untracked == UntrackedMode::Normal {
                                     if self.dir_has_any_file(child_ino, depth.checked_add(1).ok_or(VfsError::NameTooLong)?, store)? {
                                         let mut path = path;
-                                        { path.0.push('/', alloc); }
+                                        path.0.push('/', alloc);
                                         counts.untracked = counts.untracked.saturating_add(1);
                                         emit(StatusEntry {
                                             path: Text::from_guard(path),

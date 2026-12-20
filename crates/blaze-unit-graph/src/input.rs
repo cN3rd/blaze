@@ -210,7 +210,7 @@ impl<'a> Package<'a> {
         // leaves one anchor-relative here (a unit's root holds nothing of the checkout).
         let mut extras = scratch_capacity(member.extras.len(), alloc);
         for target in member.extras.iter() {
-            { extras.push(Extra::of(target, relative(&target.root), alloc)); }
+            extras.push(Extra::of(target, relative(&target.root), alloc));
         }
         let mut features = scratch_capacity(member.features.len(), alloc);
         for feature in member.features.iter() {

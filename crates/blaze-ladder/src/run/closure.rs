@@ -153,7 +153,7 @@ impl<'a, J> AffinityScheduler<'a, J> {
         }
         let alloc = self.worker_queues.get().1;
         let queue = self.worker_queues.as_mut_slice().get_mut(home)?;
-        { queue.push_back((tabled, job), alloc); }
+        queue.push_back((tabled, job), alloc);
         self.queued += 1;
         if self.allow_steal {
             if let Some(thief) = self.least_loaded_below(self.steal_low_water) {

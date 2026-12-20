@@ -2215,7 +2215,7 @@ fn order_members<R: ExportRunner>(
 ) -> Result<CapVec<u32>, ExportError> {
     let n = members.len();
     let indices = LinearGuard::new(FastIndices::build(members, &[], &[], alloc)?, move |v| {
-        { v.free(alloc); }
+        v.free(alloc);
     });
     let lookup = indices.view();
     let mut queue = LinearGuard::new(CapVec::with_capacity(n, alloc), move |v| v.drop_with(alloc));
@@ -2333,7 +2333,7 @@ fn order_members<R: ExportRunner>(
                 match layout_row_mut(reach, v, "callback reach") {
                     Ok(state) if *state == Reach::Unseen => {
                         *state = kind;
-                        { queue.push(v, alloc); }
+                        queue.push(v, alloc);
                     }
                     Ok(_) => {}
                     Err(error) => result = Err(error),
@@ -2400,12 +2400,12 @@ fn order_members<R: ExportRunner>(
             let base = stack.len();
             for &raw in callee_range(&offsets, &callees, u)? {
                 if *layout_row(pending, to_idx(raw), "pending member")? {
-                    { stack.push(raw, alloc); }
+                    stack.push(raw, alloc);
                 }
             }
             let mut push = |sym| {
                 if let Some(v) = lookup.member_of(sym).filter(|&v| pending.get(v) == Some(&true)) {
-                    { stack.push(to_u32(v), alloc); }
+                    stack.push(to_u32(v), alloc);
                 }
             };
             let member = layout_row(members, u, "cold member")?;
@@ -2449,9 +2449,7 @@ pub fn lay_out<'a, 'r>(
     tail: u64,
     alloc: Alloc<'a>,
 ) -> Result<Laid<'a, 'r>, ExportError> {
-    {
-        lay_out_with_tls(members, data, entry, profile, plan, tail, None, InitPlan::default(), alloc)
-    }
+    lay_out_with_tls(members, data, entry, profile, plan, tail, None, InitPlan::default(), alloc)
 }
 
 /// [`lay_out`] with optional Rust thread-local runtime ([`TlsPlan`]) and initializer table
@@ -3533,7 +3531,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
     let t_fold = runner.now_ns();
     let datum_sections = LinearGuard::new(
         plan_datum_sections(data, by_target.as_slice(), init_plan, alloc)?,
-        move |v| { { v.free(alloc); } },
+        move |v| { v.free(alloc); },
     );
     let data_dedup_plan = if incremental.independent_slots() {
         None
@@ -3547,7 +3545,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
                 init_plan.pinned_exports,
                 alloc,
             )?,
-            move |v| { { v.free(alloc); } },
+            move |v| { v.free(alloc); },
         ))
     };
     let data_dedup = data_dedup_plan.as_deref();
@@ -3740,7 +3738,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
         cause, what: "import count", len: usize_to_u64(imports.len()),
     })?;
     let indices = LinearGuard::new(FastIndices::build(members, data, &imports, alloc)?, move |v| {
-        { v.free(alloc); }
+        v.free(alloc);
     });
 
     // Direct-branch PLT stubs: one 16-byte stub per C import reached by a direct branch
@@ -3885,7 +3883,7 @@ pub(crate) fn lay_out_plan_par<'a, 'r, 'id, R: ExportRunner>(
             fn_got_count, tls_plan, init_plan, text_end, plan, tail,
             alloc,
         )?,
-        move |v| { { v.free(alloc); } },
+        move |v| { v.free(alloc); },
     );
     LinearGuard::dismiss(datum_sections).free(alloc);
     times.reloc_ns = runner.now_ns().saturating_sub(t_reloc);
@@ -4042,8 +4040,8 @@ pub(crate) fn lay_out_with_tls_par<'a, 'r, R: ExportRunner>(
             members, data, entry, profile, plan, tail, tls_plan, init_plan, is_x86_64, IncrementalLayoutConfig::COMPACT, balloc, runner, times,
             alloc,
         )?;
-        let laid = LinearGuard::new(laid, move |v| { { v.free(alloc); } });
-        let text_plan = LinearGuard::new(text_plan, move |v| { { v.free(alloc); } });
+        let laid = LinearGuard::new(laid, move |v| { v.free(alloc); });
+        let text_plan = LinearGuard::new(text_plan, move |v| { v.free(alloc); });
         let t_emit = runner.now_ns();
         let mut text = LinearGuard::new(alloc_zeroed(text_plan.total_text_len(), alloc)?, move |v| v.drop_with(alloc));
         text_plan.emit_into_par(members, laid.imports.as_slice(), text.as_mut_slice(), runner, alloc)?;
@@ -4462,16 +4460,14 @@ impl SlotRows {
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (rows, alloc) = owned;
         let Self { slots, slot_meta, reloc_sums, got_imports, data_homes, tls_symbols, free_holes, stub_homes } = rows;
-        {
-            slots.free(alloc);
-            slot_meta.free(alloc);
-            reloc_sums.free(alloc);
-            got_imports.free(alloc);
-            data_homes.free(alloc);
-            tls_symbols.free(alloc);
-            free_holes.free(alloc);
-            stub_homes.free(alloc);
-        }
+        slots.free(alloc);
+        slot_meta.free(alloc);
+        reloc_sums.free(alloc);
+        got_imports.free(alloc);
+        data_homes.free(alloc);
+        tls_symbols.free(alloc);
+        free_holes.free(alloc);
+        stub_homes.free(alloc);
     }
 }
 
@@ -4851,33 +4847,29 @@ impl<'a> SlotTable<'a> {
                 next_at.saturating_sub(p.at)
             };
 
-            {
-                rows.0.slots.push(SlotEntry {
-                    symbol: p.symbol,
-                    at: p.at,
-                    code_len: p.len,
-                    slot_cap,
-                    home_at: p.at,
-                    home_cap: slot_cap,
-                    got_at: 0,
-                    rela_at: 0,
-                    relro_at: 0,
-                    folded: p.folded,
-                    shared_slot: count > 1,
-                    code_digest: hash_fn_code(code_slice),
-                    abi_hash: default_symbol_abi_hash(p.symbol, laid.page == crate::elf::PAGE_X86_64),
-                },
-                alloc);
-            }
+            rows.0.slots.push(SlotEntry {
+                symbol: p.symbol,
+                at: p.at,
+                code_len: p.len,
+                slot_cap,
+                home_at: p.at,
+                home_cap: slot_cap,
+                got_at: 0,
+                rela_at: 0,
+                relro_at: 0,
+                folded: p.folded,
+                shared_slot: count > 1,
+                code_digest: hash_fn_code(code_slice),
+                abi_hash: default_symbol_abi_hash(p.symbol, laid.page == crate::elf::PAGE_X86_64),
+            },
+            alloc);
         }
         rows.0.slots.sort_unstable_by(|a, b| a.symbol.cmp(&b.symbol));
 
-        {
-            for imp in laid.imports.iter() {
-                rows.0.got_imports.push(GotSlot { symbol: imp.symbol, weak: imp.weak }, alloc);
-            }
-            rows.0.data_homes.extend_from_slice(laid.placed_data.as_slice(), alloc);
+        for imp in laid.imports.iter() {
+            rows.0.got_imports.push(GotSlot { symbol: imp.symbol, weak: imp.weak }, alloc);
         }
+        rows.0.data_homes.extend_from_slice(laid.placed_data.as_slice(), alloc);
 
         Ok(SlotTable {
             text_at: laid.text_at,
@@ -5457,24 +5449,22 @@ impl<'a> SlotTable<'a> {
             }
             let code_digest = r.fixed::<32>()?;
             let abi_hash = r.fixed::<32>()?;
-            {
-                rows.0.slots.push(SlotEntry {
-                    symbol,
-                    at,
-                    code_len,
-                    slot_cap,
-                    home_at,
-                    home_cap,
-                    got_at,
-                    rela_at,
-                    relro_at,
-                    folded: (entry_flags & 0b01) != 0,
-                    shared_slot: (entry_flags & 0b10) != 0,
-                    code_digest,
-                    abi_hash,
-                },
-                alloc);
-            }
+            rows.0.slots.push(SlotEntry {
+                symbol,
+                at,
+                code_len,
+                slot_cap,
+                home_at,
+                home_cap,
+                got_at,
+                rela_at,
+                relro_at,
+                folded: (entry_flags & 0b01) != 0,
+                shared_slot: (entry_flags & 0b10) != 0,
+                code_digest,
+                abi_hash,
+            },
+            alloc);
         }
 
         if has_meta {
@@ -5499,20 +5489,18 @@ impl<'a> SlotTable<'a> {
                     });
                 }
                 users += u32::from(meta_flags & 0b10 != 0);
-                {
-                    rows.0.slot_meta.push(SlotMeta {
-                        reloc_count,
-                        record_digest,
-                        unwind_digest,
-                        relro_digest,
-                        baseline_code_len,
-                        has_lsda: (meta_flags & 0b01) != 0,
-                        is_user_fn: (meta_flags & 0b10) != 0,
-                        has_unwind: (meta_flags & 0b0100) != 0,
-                        has_interior_incoming: (meta_flags & 0b1000) != 0,
-                    },
-                    alloc);
-                }
+                rows.0.slot_meta.push(SlotMeta {
+                    reloc_count,
+                    record_digest,
+                    unwind_digest,
+                    relro_digest,
+                    baseline_code_len,
+                    has_lsda: (meta_flags & 0b01) != 0,
+                    is_user_fn: (meta_flags & 0b10) != 0,
+                    has_unwind: (meta_flags & 0b0100) != 0,
+                    has_interior_incoming: (meta_flags & 0b1000) != 0,
+                },
+                alloc);
             }
             if users != user_fn_count {
                 return Err(SlotTableCodecError::InvalidRange { what: "user function count" });
@@ -5534,7 +5522,7 @@ impl<'a> SlotTable<'a> {
                 1 => true,
                 other => return Err(SlotTableCodecError::InvalidFlags { what: "GOT weak", value: u32::from(other) }),
             };
-            { rows.0.got_imports.push(GotSlot { symbol, weak }, alloc); }
+            rows.0.got_imports.push(GotSlot { symbol, weak }, alloc);
         }
 
         let mut prev_target: Option<Target> = None;
@@ -5560,7 +5548,7 @@ impl<'a> SlotTable<'a> {
                 return Err(SlotTableCodecError::UnsortedOrDuplicate { table: "tls_symbols" });
             }
             prev_tls = Some(symbol);
-            { rows.0.tls_symbols.push(symbol, alloc); }
+            rows.0.tls_symbols.push(symbol, alloc);
         }
 
         {
@@ -5579,7 +5567,7 @@ impl<'a> SlotTable<'a> {
                 return Err(SlotTableCodecError::InvalidRange { what: "free hole" });
             }
             previous_end = Some(end);
-            { rows.0.free_holes.push(FreeHole { at, cap }, alloc); }
+            rows.0.free_holes.push(FreeHole { at, cap }, alloc);
         }
         let mut previous_stub = None;
         for _ in 0..stubs_len {
@@ -5594,7 +5582,7 @@ impl<'a> SlotTable<'a> {
                 return Err(SlotTableCodecError::InvalidRange { what: "stub home" });
             }
             previous_stub = Some(symbol);
-            { rows.0.stub_homes.push((symbol, at), alloc); }
+            rows.0.stub_homes.push((symbol, at), alloc);
         }
 
         // Validate once at decode, never by scanning the table on the sparse patch path.
@@ -5654,16 +5642,14 @@ impl<'a> SlotTable<'a> {
         let mut rows = {
             SlotRows::guarded(source.slots.len(), source.slot_meta.len(), source.got_imports.len(), source.data_homes.len(), source.tls_symbols.len(), alloc)
         };
-        {
-            rows.0.slots.extend_from_slice(source.slots.as_slice(), alloc);
-            rows.0.slot_meta.extend_from_slice(source.slot_meta.as_slice(), alloc);
-            rows.0.reloc_sums.extend_from_slice(source.reloc_sums.as_slice(), alloc);
-            rows.0.got_imports.extend_from_slice(source.got_imports.as_slice(), alloc);
-            rows.0.data_homes.extend_from_slice(source.data_homes.as_slice(), alloc);
-            rows.0.tls_symbols.extend_from_slice(source.tls_symbols.as_slice(), alloc);
-            rows.0.free_holes.extend_from_slice(source.free_holes.as_slice(), alloc);
-            rows.0.stub_homes.extend_from_slice(source.stub_homes.as_slice(), alloc);
-        }
+        rows.0.slots.extend_from_slice(source.slots.as_slice(), alloc);
+        rows.0.slot_meta.extend_from_slice(source.slot_meta.as_slice(), alloc);
+        rows.0.reloc_sums.extend_from_slice(source.reloc_sums.as_slice(), alloc);
+        rows.0.got_imports.extend_from_slice(source.got_imports.as_slice(), alloc);
+        rows.0.data_homes.extend_from_slice(source.data_homes.as_slice(), alloc);
+        rows.0.tls_symbols.extend_from_slice(source.tls_symbols.as_slice(), alloc);
+        rows.0.free_holes.extend_from_slice(source.free_holes.as_slice(), alloc);
+        rows.0.stub_homes.extend_from_slice(source.stub_homes.as_slice(), alloc);
         SlotTable {
             text_at: self.text_at,
             text_len: self.text_len,
@@ -5801,10 +5787,8 @@ impl<'a> SlotTable<'a> {
         let alloc = self.rows.1;
         let dest = &mut self.rows.0.free_holes;
         dest.clear();
-        {
-            for hole in holes {
-                dest.push(hole, alloc);
-            }
+        for hole in holes {
+            dest.push(hole, alloc);
         }
     }
 
@@ -5870,7 +5854,7 @@ impl<'a> SlotTable<'a> {
                 *slot = merged;
             }
             (None, None) => {
-                { holes.insert_shift(i, merged, alloc); }
+                holes.insert_shift(i, merged, alloc);
             }
         }
         true
@@ -6066,10 +6050,8 @@ type PatchBuffersGuard<'a> = LinearGuard<(PatchBuffers, Alloc<'a>), fn((PatchBuf
 impl PatchBuffers {
     fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
         let (Self { spans, bytes }, alloc) = owned;
-        {
-            spans.free(alloc);
-            bytes.free(alloc);
-        }
+        spans.free(alloc);
+        bytes.free(alloc);
     }
 }
 
@@ -6435,18 +6417,16 @@ impl<'a> DeltaPlan<'a> {
                 .map_err(|cause| PatchSkipReason::Integer { what: "patch byte offset", cause })?;
             let bytes_len = u32::try_from(relocated.len())
                 .map_err(|cause| PatchSkipReason::Integer { what: "patch byte length", cause })?;
-            {
-                patch_bytes.extend_from_slice(relocated.as_slice(), alloc);
-                patches.push(PatchedSlot {
-                    symbol: m.symbol,
-                    file_offset: prev_slot.at,
-                    code_len: new_len,
-                    slot_cap: prev_slot.slot_cap,
-                    bytes_offset,
-                    bytes_len,
-                },
-                alloc);
-            }
+            patch_bytes.extend_from_slice(relocated.as_slice(), alloc);
+            patches.push(PatchedSlot {
+                symbol: m.symbol,
+                file_offset: prev_slot.at,
+                code_len: new_len,
+                slot_cap: prev_slot.slot_cap,
+                bytes_offset,
+                bytes_len,
+            },
+            alloc);
         }
 
         patches.sort_unstable_by_key(|p| p.file_offset);
@@ -6864,7 +6844,7 @@ mod bolt_tests {
     ) -> TestResult<(&'static str, RecordBytes<'a>)> {
         let mut r = Emitted::new_in(alloc);
         let push_inst = |record: &mut Emitted<'_>, inst: u32| {
-            { record.code.extend_from_slice(&inst.to_le_bytes(), alloc); }
+            record.code.extend_from_slice(&inst.to_le_bytes(), alloc);
         };
         push_inst(&mut r, STP_FP_LR);
         push_inst(&mut r, MOV_FP_SP);
@@ -7076,7 +7056,7 @@ mod bolt_tests {
             assert_eq!(placed.symbol, symbol);
         }
         assert_eq!(laid.entry, laid.placed[19].at);
-        { laid.free(alloc); }
+        laid.free(alloc);
         Ok(())
     }
 
@@ -7088,8 +7068,8 @@ mod bolt_tests {
         let hot = [sym("hot_loop"), sym("hot_a"), sym("hot_loop"), sym("missing")];
         let profile = Profile { digest: [0x37; 32], hot: &hot };
         for plan in [macho::plan(), elf::plan()] {
-            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { { v.free(alloc); } });
-            let again = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { { v.free(alloc); } });
+            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { v.free(alloc); });
+            let again = LinearGuard::new(lay_out(&members, &[], sym("entry"), Some(profile), plan, 0, alloc)?, move |v| { v.free(alloc); });
             assert_eq!(laid.placed.as_slice(), again.placed.as_slice());
             assert_eq!(laid.text.as_slice(), again.text.as_slice());
             assert_eq!(laid.placed.len(), members.len());
@@ -7147,9 +7127,9 @@ mod bolt_tests {
             let m0 = members_of(&graph, &id_perm)?;
             let m1 = members_of(&graph, &rev_perm)?;
             let m2 = members_of(&graph, &rot_perm)?;
-            let l0 = LinearGuard::new(lay_out(&m0, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { { v.free(alloc); } });
-            let l1 = LinearGuard::new(lay_out(&m1, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { { v.free(alloc); } });
-            let l2 = LinearGuard::new(lay_out(&m2, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { { v.free(alloc); } });
+            let l0 = LinearGuard::new(lay_out(&m0, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { v.free(alloc); });
+            let l1 = LinearGuard::new(lay_out(&m1, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { v.free(alloc); });
+            let l2 = LinearGuard::new(lay_out(&m2, &[], sym("entry"), prof, macho::plan(), 0, alloc)?, move |v| { v.free(alloc); });
             assert_eq!(l0.placed.as_slice(), l1.placed.as_slice(), "reversed input permutation must yield identical placement");
             assert_eq!(l0.placed.as_slice(), l2.placed.as_slice(), "rotated input permutation must yield identical placement");
             assert_eq!(l0.text.as_slice(), l1.text.as_slice(), "reversed input permutation must yield identical text bytes");
@@ -7190,7 +7170,7 @@ mod bolt_tests {
 
         let profile = Profile { digest: [0x99; 32], hot: &hot_syms };
         for prof in [None, Some(profile)] {
-            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { { v.free(alloc); } });
+            let laid = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { v.free(alloc); });
             assert_eq!(laid.placed.len(), 20);
             let packed_pages = { hot_pages_of(&laid.placed, &hot_syms, alloc) };
             assert_eq!(packed_pages, 1, "BOLT 16KB packing must fit all 6 hot functions onto 1 single 16KB page");
@@ -7234,7 +7214,7 @@ mod bolt_tests {
 
         for plan in [macho::plan(), elf::plan()] {
             for prof in [None, Some(profile)] {
-                let laid_seq = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { { v.free(alloc); } });
+                let laid_seq = LinearGuard::new(lay_out(&members, &[], sym("entry"), prof, plan, 0, alloc)?, move |v| { v.free(alloc); });
                 let mut times = crate::par::ExportLinkTimes::default();
                 let runner = crate::tests::ThreadExportRunner::new_forced(4);
                 let laid_par = {
@@ -7262,9 +7242,7 @@ mod bolt_tests {
                 assert_eq!(laid_seq.const_at, laid_par.const_at);
                 assert_eq!(laid_seq.data_at, laid_par.data_at);
                 assert_eq!(laid_seq.end, laid_par.end);
-                {
-                    laid_par.free(alloc);
-                }
+                laid_par.free(alloc);
             }
         }
         Ok(())

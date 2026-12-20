@@ -152,9 +152,7 @@ pub fn nested_inner_first<'a>(view: &tc::BodyView<'_>, alloc: Alloc<'a>) -> Cova
             || (matches!(x, tc::Expr::AsyncBlock { .. }) && FlowOf::AsyncBlock(e).is_nested(view))
         {
             let range = view.expr_ranges.get(e.ix()).copied().unwrap_or_default();
-            {
-                out.0.push((range.start, range.end, range.end.saturating_sub(range.start), e), alloc);
-            }
+            out.0.push((range.start, range.end, range.end.saturating_sub(range.start), e), alloc);
         }
     }
     {
@@ -679,9 +677,7 @@ pub fn classify_closure_env_use<'a>(
             }
             visited.0.clear();
             stack.0.clear();
-            {
-                stack.0.push(other_trait, alloc);
-            }
+            stack.0.push(other_trait, alloc);
             while let Some(t) = stack.0.pop() {
                 if is_fn_or_mut(t) {
                     return ClosureEnvUse::FnOrFnMut;
@@ -704,9 +700,7 @@ pub fn classify_closure_env_use<'a>(
                 for sc in def.supertraits.iter() {
                     if let tc::PClause::Trait { trait_: sup, args: sargs } = *sc {
                         if tys.list(sargs).ok().and_then(|l| l.first().copied()).is_some_and(|f| matches!(tys.node(f), Ok(tc::PNode::Param(0)))) {
-                            {
-                                stack.0.push(sup, alloc);
-                            }
+                            stack.0.push(sup, alloc);
                         }
                     }
                 }
@@ -747,9 +741,7 @@ pub fn classify_closure_env_use<'a>(
                                     }
                                     visited.0.clear();
                                     stack.0.clear();
-                                    {
-                                        stack.0.push(tr, alloc);
-                                    }
+                                    stack.0.push(tr, alloc);
                                     while let Some(t) = stack.0.pop() {
                                         if is_fn_or_mut(t) {
                                             return ClosureEnvUse::FnOrFnMut;
@@ -773,9 +765,7 @@ pub fn classify_closure_env_use<'a>(
                                         for sc in def.supertraits.iter() {
                                             if let tc::PClause::Trait { trait_: sup, args: sargs } = *sc {
                                                 if store_tys.list(sargs).ok().and_then(|l| l.first().copied()).is_some_and(|f| matches!(store_tys.node(f), Ok(tc::PNode::Param(0)))) {
-                                                    {
-                                                        stack.0.push(sup, alloc);
-                                                    }
+                                                    stack.0.push(sup, alloc);
                                                 }
                                             }
                                         }
@@ -893,18 +883,14 @@ pub(crate) fn apply_closure_env<'a>(
                             return false;
                         };
                         next_cap = next;
-                        {
-                            match usage {
-                                ClosureEnvUse::FnOnceOnly => promotions.0.push((idx, pos), alloc),
-                                ClosureEnvUse::FnOrFnMut => forbidden.0.push(orig, alloc),
-                                ClosureEnvUse::Unknown => {}
-                            }
+                        match usage {
+                            ClosureEnvUse::FnOnceOnly => promotions.0.push((idx, pos), alloc),
+                            ClosureEnvUse::FnOrFnMut => forbidden.0.push(orig, alloc),
+                            ClosureEnvUse::Unknown => {}
                         }
                     }
                     tc::CaptureKind::ByValue => {
-                        {
-                            forbidden.0.push(orig, alloc);
-                        }
+                        forbidden.0.push(orig, alloc);
                     }
                     tc::CaptureKind::ByRef => return false,
                 }
@@ -947,11 +933,9 @@ pub fn prepare_closure_env<'a>(
         return;
     }
     let mut env_caps = guard(Vec::new(), alloc);
-    {
-        for f in done.env_fields_by::<tc::Places>(closure) {
-            if matches!(f.how, tc::CaptureKind::ByValue | tc::CaptureKind::ByMutRef) {
-                env_caps.0.push(f.how, alloc);
-            }
+    for f in done.env_fields_by::<tc::Places>(closure) {
+        if matches!(f.how, tc::CaptureKind::ByValue | tc::CaptureKind::ByMutRef) {
+            env_caps.0.push(f.how, alloc);
         }
     }
     let _ = apply_closure_env(&env_caps.0, usage, externals, forbid_env_escape, alloc);
@@ -1219,13 +1203,13 @@ pub fn propagate_nested_requirement<'a>(
     let end = |o: Origin| externals.iter().find(|(x, _)| *x == o).map(|&(_, w)| w);
     let from_ext = end(from)?;
     let from_need = if let External::Late = from_ext {
-        { non_local_bound(externals, known, from, BoundDirection::Lower, alloc)? }
+        non_local_bound(externals, known, from, BoundDirection::Lower, alloc)?
     } else {
         owner_need_of(from_ext)?
     };
     let into_ext = end(into)?;
     let into_need = if let External::Late = into_ext {
-        { non_local_bound(externals, known, into, BoundDirection::Upper, alloc)? }
+        non_local_bound(externals, known, into, BoundDirection::Upper, alloc)?
     } else {
         owner_need_of(into_ext)?
     };
@@ -1363,20 +1347,18 @@ mod env_tests {
         let alloc = Alloc::global();
         let mut ext = guard(Vec::new(), alloc);
         let mut known = guard(Vec::new(), alloc);
-        {
-            ext.0.push((Origin(0), External::Late), alloc);
-            for i in 1..=500u32 {
-                ext.0.push((Origin(i), External::Param(i)), alloc);
-                known.0.push((Origin(i), Origin(i - 1)), alloc);
-            }
-            assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Upper, alloc), Some(Need::Param(1)));
-            known.0.push((Origin(0), Origin(500)), alloc);
-            assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Upper, alloc), Some(Need::Param(1)));
-            assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Lower, alloc), Some(Need::Param(500)));
-            ext.0.push((Origin(501), External::Static), alloc);
-            known.0.push((Origin(250), Origin(501)), alloc);
-            assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Lower, alloc), Some(Need::Static));
+        ext.0.push((Origin(0), External::Late), alloc);
+        for i in 1..=500u32 {
+            ext.0.push((Origin(i), External::Param(i)), alloc);
+            known.0.push((Origin(i), Origin(i - 1)), alloc);
         }
+        assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Upper, alloc), Some(Need::Param(1)));
+        known.0.push((Origin(0), Origin(500)), alloc);
+        assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Upper, alloc), Some(Need::Param(1)));
+        assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Lower, alloc), Some(Need::Param(500)));
+        ext.0.push((Origin(501), External::Static), alloc);
+        known.0.push((Origin(250), Origin(501)), alloc);
+        assert_eq!(non_local_bound(&ext.0, &known.0, Origin(0), BoundDirection::Lower, alloc), Some(Need::Static));
     }
 
     #[test]

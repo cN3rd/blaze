@@ -301,7 +301,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
                 if !key.map_or(false, |key| block_keys.binary_search(&key).is_ok()) {
                     uncovered = uncovered.saturating_add(1);
                     if named.len() < MOST_UNCOVERED_NAMED {
-                        { named.push(kept_text(frame, format_args!("{}", covered::written_label(records, w))), alloc); }
+                        named.push(kept_text(frame, format_args!("{}", covered::written_label(records, w))), alloc);
                     }
                 }
             }
@@ -335,7 +335,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
             if let Ok(Some(id)) = items.identity_at(idx) {
                 if matches!(id.kind, blaze_surface::ItemKind::Function | blaze_surface::ItemKind::Const | blaze_surface::ItemKind::Static) {
                     if let Some(blaze_scope::resolve::At::Expansion(exp)) = id.at {
-                        { block_locals.push((exp, id.key), alloc); }
+                        block_locals.push((exp, id.key), alloc);
                     }
                 }
             }
@@ -366,7 +366,7 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>, fr
                 let (exp, key) = block_locals[i];
                 if !stop(exp) {
                     if let Ok(covered::Up::Stopped(block)) = covered::walk_up(texts, exp, &mut |_, _| {}, &stop) {
-                        { block_locals.push((block, key), alloc); }
+                        block_locals.push((block, key), alloc);
                     }
                 }
             }
@@ -538,7 +538,7 @@ pub fn open<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<MemberRow<'r, '
     }
     let mut named = { Covariant::new(Vec::with_capacity(n, alloc), alloc) };
     for _ in 0..n {
-        { named.push(c.text("named body")?, alloc); }
+        named.push(c.text("named body")?, alloc);
     }
     // file 4, entry 4, tag 1, two texts' lengths 8.
     let n = c.count(17, "written bodies")?;
@@ -554,7 +554,7 @@ pub fn open<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<MemberRow<'r, '
         };
         let by = c.text("written body's macro")?;
         let label = c.text("written body's label")?;
-        { written.push(Written { top: (file, ItemIndex(entry)), key, by, label }, alloc); }
+        written.push(Written { top: (file, ItemIndex(entry)), key, by, label }, alloc);
     }
     let at = c.at;
     let blocks = match c.read_u8("blocks")? {
@@ -570,7 +570,7 @@ pub fn open<'r, 'a>(bytes: &'r [u8], alloc: Alloc<'a>) -> Result<MemberRow<'r, '
                     return Err(RowRefused::Order { at, what: "blocks" });
                 }
                 let name = c.text("block body's name")?;
-                { blocks.push(Block { owner, key, name }, alloc); }
+                blocks.push(Block { owner, key, name }, alloc);
             }
             Ok(blocks)
         }

@@ -249,7 +249,7 @@ impl Checked<'_> {
     where
         F: borrow_air::Facts,
     {
-        { borrow_air::emit_structural_air(body, self, facts, alloc) }
+        borrow_air::emit_structural_air(body, self, facts, alloc)
     }
 
     /// Lowers the checked body and consumes the checked record.

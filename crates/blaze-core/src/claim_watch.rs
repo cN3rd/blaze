@@ -356,9 +356,7 @@ mod tests {
         [49 * MS, 50 * MS, 60 * MS].map(|now| {
             let alloc = heap().alloc();
             let mut out = LinearGuard::new(cap::Vec::<Hung>::new(), |v| v.drop_with(alloc));
-            {
-                crate::ok(watch.tick(Nanos(now), deadline, &mut out, alloc));
-            }
+            crate::ok(watch.tick(Nanos(now), deadline, &mut out, alloc));
             out.as_slice().to_vec()
         })
     }
@@ -453,9 +451,7 @@ mod tests {
                 want.sort_by_key(|h| (h.kind, h.at.0));
                 let alloc = heap().alloc();
                 let mut out = LinearGuard::new(cap::Vec::<Hung>::new(), |v| v.drop_with(alloc));
-                {
-                    watch.tick(Nanos(ms * MS), deadline, &mut out, alloc).map_err(|e| Broke::Oracle(format!("tick: {e}")))?;
-                }
+                watch.tick(Nanos(ms * MS), deadline, &mut out, alloc).map_err(|e| Broke::Oracle(format!("tick: {e}")))?;
                 if !want.is_empty() {
                     tape.reached("a claim was named hung");
                 }

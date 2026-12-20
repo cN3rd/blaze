@@ -276,14 +276,14 @@ fn postorder<'a>(view: View<'_>, alloc: Alloc<'a>) -> Result<ScratchVecGuard<'a,
     let seen = seen.get_mut(..view.blocks()).ok_or(Bail::Limit)?;
     let mut order = { guard_scratch(cap::Vec::with_capacity(view.blocks(), alloc), alloc) };
     let mut work = { guard_scratch(cap::Vec::with_capacity(view.blocks(), alloc), alloc) };
-    { work.0.push((0u32, false), alloc); }
+    work.0.push((0u32, false), alloc);
     while let Some((b, exit)) = work.0.pop() {
         if exit {
-            { order.0.push(b, alloc); }
+            order.0.push(b, alloc);
         } else if !core::mem::replace(seen.get_mut(to_idx(b)).ok_or(Bail::Abi)?, true) {
-            { work.0.push((b, true), alloc); }
+            work.0.push((b, true), alloc);
             blaze_lir::cfg::for_each_succ(&view, b, |succ| {
-                { work.0.push((succ, false), alloc); }
+                work.0.push((succ, false), alloc);
             });
         }
     }

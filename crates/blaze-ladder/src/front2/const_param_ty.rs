@@ -149,9 +149,7 @@ pub(super) fn value_has_node(want: Option<&PNode>) -> bool {
 /// list (no recursion): `Ok(())`, or the first node that refuses it. `alloc` holds the work
 /// list for the call.
 pub(super) fn admits(tys: &PortableTys<'_>, t: PTy, alloc: Alloc<'_>) -> Result<(), NotConstParamTy> {
-    {
-        admits_in(tys, t, alloc)
-    }
+    admits_in(tys, t, alloc)
 }
 
 fn admits_in(tys: &PortableTys<'_>, t: PTy, alloc: Alloc<'_>) -> Result<(), NotConstParamTy> {

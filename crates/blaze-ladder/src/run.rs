@@ -1651,11 +1651,9 @@ fn static_image<P: FrontEnd>(
     let mut keys = guard(CapVec::new(), alloc);
     // `eval_consts`'s records (a front's tabled statics; front2 tables none) and the front end's own
     // (front2's, `static_records`): never both for one front.
-    {
-        for (key, _) in values.iter().chain(program.static_records()) {
-            if program.static_item(*key).is_some_and(|s| s.thread_local) {
-                keys.0.push(*key, alloc);
-            }
+    for (key, _) in values.iter().chain(program.static_records()) {
+        if program.static_item(*key).is_some_and(|s| s.thread_local) {
+            keys.0.push(*key, alloc);
         }
     }
     // A key with two records stays twice in neither list: `image_parts` refuses it by name.
@@ -2287,7 +2285,7 @@ fn build_vtable_in_tables<P: FrontEnd>(
     let fail = |why| RunError::Vtable { function: caller_name(), principal: want.principal, why };
     let full = || fail(VtableFail::Build(BuildError::Malformed { what: "the ground table is full" }));
     let mut stack = guard(CapVec::new(), alloc);
-    { stack.0.push(want, alloc) };
+    stack.0.push(want, alloc);
     while let Some(&t) = stack.0.last() {
         if tables.refs.contains(&t) {
             stack.0.pop();
@@ -2318,7 +2316,7 @@ fn build_vtable_in_tables<P: FrontEnd>(
         for &(_, to) in table.relocs.iter() {
             if let VtableTarget::Super(sup) = to {
                 if !tables.refs.contains(&sup) && !stack.0.contains(&sup) {
-                    { stack.0.push(sup, alloc) };
+                    stack.0.push(sup, alloc);
                     pushed_super = true;
                 }
             }
@@ -2804,10 +2802,8 @@ fn finish_code_record<'d>(
 ) -> Result<(), RunError> {
     let fail = |error| RunError::CodeRecord { function: function_name(), error };
     let mut declared = { Covariant::new(CapVec::with_capacity(reaches.len(), alloc), alloc) };
-    {
-        for (tabled, bytes) in reaches.iter() {
-            declared.push(Declared { tabled: *tabled, name: bytes.as_slice() }, alloc);
-        }
+    for (tabled, bytes) in reaches.iter() {
+        declared.push(Declared { tabled: *tabled, name: bytes.as_slice() }, alloc);
     }
     // A census walk (`RecordRun::census`): the instance's LIR and names go to the census,
     // which emits them itself; no record is made. The walk goes on to the slots it filled.
@@ -3798,7 +3794,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
                 encode_instance_into(callee.item, callee.args, self.ground.view(), &mut bytes, alloc)
             }).map_err(sym)?;
             let symbol = fn_symbol_of_name(&bytes);
-            { reaches.push((tabled, bytes), alloc) };
+            reaches.push((tabled, bytes), alloc);
             Ok(symbol)
         };
         let mut funcs = { Covariant::new(CapVec::with_capacity(out.targets.len(), alloc), alloc) };
@@ -3811,7 +3807,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
                     return Err(RunError::Build { function: name(), error: BuildError::Malformed { what: "a stub's word among a built body's targets" }, range: None });
                 }
             };
-            { funcs.push(callee, alloc); }
+            funcs.push(callee, alloc);
         }
         // The methods and drop glue of each vtable the body names, and of the tables above
         // it, by a work list.
@@ -3835,7 +3831,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         let mut vtables = guard({ CapVec::with_capacity(built.vtables.len(), alloc) }, alloc);
         for &table in built.vtables.iter() {
             let symbol = vtable_symbol(table, self.ground.view(), alloc).map_err(sym)?;
-            { vtables.0.push(symbol, alloc) };
+            vtables.0.push(symbol, alloc);
         }
         // The soft-float routines after the instance's own references, as run/make_one.rs
         // binds them: `make_entry` declares those the emitter says the record calls.
@@ -3844,7 +3840,7 @@ impl<'a, 'c, P: FrontEnd> BuildState<'a, 'c, P> {
         for &s in built.statics.iter() {
             if let Some(c) = program.foreign_static(s) {
                 let weak = program.static_item(s).is_some_and(|st| st.extern_weak);
-                { c_statics.0.push(crate::code_records::ForeignStatic { item: s, name: c, weak }, alloc) };
+                c_statics.0.push(crate::code_records::ForeignStatic { item: s, name: c, weak }, alloc);
             }
         }
         if run.seen.is_none() {
@@ -4384,7 +4380,7 @@ fn static_fn_slots(
             };
             place::StaticFnPlace::Slot(slot)
         };
-        { out.push((key, dest), alloc) };
+        out.push((key, dest), alloc);
     }
     // Assign stub slots in relocation order before sorting the lookup table.
     out.sort_unstable_by_key(|f| f.0);
@@ -4410,7 +4406,7 @@ fn static_fn_slots_sort_unique_keys_after_assigning_stubs_in_relocation_order() 
     let mut foreign = guard(Map::new(), alloc);
     let name = { CapString::from_str("external", alloc) };
     let name = Covariant::new(name, alloc);
-    { foreign.0.insert(key(2), name, alloc) };
+    foreign.0.insert(key(2), name, alloc);
     let mut stubs = Stubs { refused: Vec::new_in(Global), slot: 0, last: None };
     let mut bodies = Vec::new_in(Global);
     let slots = crate::must_ok(static_fn_slots(&image, &reached.0, &foreign.0, &mut stubs, &mut bodies), "static function slots");

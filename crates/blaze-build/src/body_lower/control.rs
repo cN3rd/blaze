@@ -445,9 +445,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
     fn extended_temps(&self, expr: ExprId, extend_place: bool, alloc: Alloc<'a>) -> Result<Guarded<'a, Vec<ExprId>>, BuildError> {
         let mut extended = guard(Vec::new(), alloc);
         let mut visit = |expr| {
-            {
-                extended.0.push(expr, alloc);
-            }
+            extended.0.push(expr, alloc);
             false
         };
         if extend_place {
@@ -1006,9 +1004,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
             if let Pat::Or { alts } = form {
                 if seen == choice.len() {
                     let count = usize::try_from(alts.len).map_err(|_| malformed("an AIR or-pattern count"))?;
-                    {
-                        choice.push((pat, 0, count), alloc);
-                    }
+                    choice.push((pat, 0, count), alloc);
                 }
                 seen += 1;
                 return Ok(PatternChildren::Selected(self.chosen_pattern(pat, choice)?));
@@ -1051,9 +1047,7 @@ impl<'a, A: Allocator + Copy> Lower<'a, '_, '_, '_, '_, '_, '_, A> {
         let mut bindings = guard(Vec::new(), alloc);
         self.walk_pattern(root, |pat, form| {
             if let Pat::Bind { name, .. } = form {
-                {
-                    bindings.0.push((name, pat), alloc);
-                }
+                bindings.0.push((name, pat), alloc);
             } else if matches!(form, Pat::Or { .. }) {
                 if let Some(choice) = choice {
                     return Ok(PatternChildren::Selected(self.chosen_pattern(pat, choice)?));

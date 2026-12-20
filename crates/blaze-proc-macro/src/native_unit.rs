@@ -632,9 +632,7 @@ impl<'w, 'a> RunWorkGuard<'w, 'a> {
         work_root: bstd::fs::Dir<bstd::fs::ReadWrite>,
         alloc: Alloc<'a>,
     ) -> Self {
-        {
-            Self { fs_root, work_root, dirs: Scratch::new(alloc), external_dirs: Scratch::new(alloc), files: Scratch::new(alloc), alloc }
-        }
+        Self { fs_root, work_root, dirs: Scratch::new(alloc), external_dirs: Scratch::new(alloc), files: Scratch::new(alloc), alloc }
     }
 
     fn world(&self) -> (&bstd::io::Io, &bstd::fs::Dir<bstd::fs::ReadWrite>) {
@@ -1122,7 +1120,7 @@ pub fn native_outputs<'a>(
     alloc: Alloc<'a>,
 ) -> Result<ScriptRun<'a>, NativeUnitError> {
     let placement = NativePlacement { script, serves, because, target_cfg: graph_unit(graph, serves)?.cfg.as_slice() };
-    { native_outputs_in(setting, graph, placement, tree, root, deps, producers, alloc) }
+    native_outputs_in(setting, graph, placement, tree, root, deps, producers, alloc)
 }
 
 /// The selected side can override the served unit's cfg without changing the graph.
@@ -1844,7 +1842,7 @@ pub fn certify_member_reads<'a>(
     input: CertifyInput<'a, '_>,
     alloc: Alloc<'a>,
 ) -> Option<GuardedVec<'a, (&'static str, GuardedString<'a>, Option<ContentId>)>> {
-    { certify_member_reads_in(input, alloc) }
+    certify_member_reads_in(input, alloc)
 }
 
 type ReadSpec<'a> = (&'static str, GuardedString<'a>, Option<ContentId>);

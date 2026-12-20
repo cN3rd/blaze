@@ -79,14 +79,12 @@ impl Drop for RemoteContext<'_> {
 
 impl<'a> RemoteContext<'a> {
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> RemoteContext<'b> {
-        {
-            RemoteContext {
-                provider: self.provider,
-                query: String::from_str(&self.query, alloc),
-                replace_start: self.replace_start,
-                hint: self.hint,
-                alloc,
-            }
+        RemoteContext {
+            provider: self.provider,
+            query: String::from_str(&self.query, alloc),
+            replace_start: self.replace_start,
+            hint: self.hint,
+            alloc,
         }
     }
 }
@@ -130,13 +128,11 @@ impl Drop for RemoteEndpoint<'_> {
 
 impl<'a> RemoteEndpoint<'a> {
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> RemoteEndpoint<'b> {
-        {
-            RemoteEndpoint {
-                url: String::from_str(&self.url, alloc),
-                gh_api_path: self.gh_api_path.as_deref().map(|s| String::from_str(s, alloc)),
-                cache_key: String::from_str(&self.cache_key, alloc),
-                alloc,
-            }
+        RemoteEndpoint {
+            url: String::from_str(&self.url, alloc),
+            gh_api_path: self.gh_api_path.as_deref().map(|s| String::from_str(s, alloc)),
+            cache_key: String::from_str(&self.cache_key, alloc),
+            alloc,
         }
     }
 }
@@ -210,17 +206,15 @@ impl<'a> RemoteCandidate<'a> {
     }
 
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> RemoteCandidate<'b> {
-        {
-            RemoteCandidate {
-                label: String::from_str(&self.label, alloc),
-                insert: String::from_str(&self.insert, alloc),
-                detail: String::from_str(&self.detail, alloc),
-                doc: String::from_str(&self.doc, alloc),
-                owner_login: self.owner_login.as_deref().map(|s| String::from_str(s, alloc)),
-                avatar_url: self.avatar_url.as_deref().map(|s| String::from_str(s, alloc)),
-                popularity: self.popularity,
-                alloc,
-            }
+        RemoteCandidate {
+            label: String::from_str(&self.label, alloc),
+            insert: String::from_str(&self.insert, alloc),
+            detail: String::from_str(&self.detail, alloc),
+            doc: String::from_str(&self.doc, alloc),
+            owner_login: self.owner_login.as_deref().map(|s| String::from_str(s, alloc)),
+            avatar_url: self.avatar_url.as_deref().map(|s| String::from_str(s, alloc)),
+            popularity: self.popularity,
+            alloc,
         }
     }
 }
@@ -242,7 +236,7 @@ pub fn detect_remote_context<'a>(
 ) -> Option<RemoteContext<'a>> {
     let mut tokens = LinearGuard::new(Vec::<Token<'_>>::new(), |tokens| tokens.drop_with(alloc));
     let trailing_ws = scan_command_words(line_before_cursor, |start, raw| {
-        { tokens.push(Token { raw, start }, alloc) }
+        tokens.push(Token { raw, start }, alloc)
     })?;
 
     let (active_text, replace_start) = if trailing_ws {
@@ -767,7 +761,7 @@ pub fn build_endpoint<'a>(
     query: &str,
     alloc: Alloc<'a>,
 ) -> Option<RemoteEndpoint<'a>> {
-    { endpoint(provider, query.trim(), alloc) }
+    endpoint(provider, query.trim(), alloc)
 }
 
 fn endpoint<'a>(provider: RemoteProvider, q: &str, alloc: Alloc<'a>) -> Option<RemoteEndpoint<'a>> {

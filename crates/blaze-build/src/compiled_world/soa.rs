@@ -1049,28 +1049,26 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
         let total = total.checked_add(index_bytes)
             .and_then(|n| n.checked_add(self.payload.len())).ok_or(Overflow("world"))?;
         let payload_len = u32::try_from(self.payload.len()).map_err(|_| Overflow("payload"))?;
-        {
-            bytes.try_reserve_exact(byte_len(total, 1, "world")?, alloc)
-                .map_err(WorldFormatError::Allocation)?;
-            bytes.resize(FRAME_LEN, 0, alloc);
-            for &(_, count, _) in columns {
-                bytes.extend_from_slice(&count.to_le_bytes(), alloc);
-            }
-            bytes.extend_from_slice(&slots.to_le_bytes(), alloc);
-            bytes.extend_from_slice(&payload_len.to_le_bytes(), alloc);
-            for &(_, _, column) in columns {
-                bytes.extend_from_slice(column, alloc);
-            }
-            if self.index.is_empty() {
-                let start = bytes.len();
-                bytes.resize(start + index_bytes, 0xff, alloc);
-                let index = bytes.get_mut(start..).ok_or(Invalid("item index"))?;
-                write_index(index, slots, self.outlines.view())?;
-            } else {
-                bytes.extend_from_slice(&self.index, alloc);
-            }
-            bytes.extend_from_slice(&self.payload, alloc);
+        bytes.try_reserve_exact(byte_len(total, 1, "world")?, alloc)
+            .map_err(WorldFormatError::Allocation)?;
+        bytes.resize(FRAME_LEN, 0, alloc);
+        for &(_, count, _) in columns {
+            bytes.extend_from_slice(&count.to_le_bytes(), alloc);
         }
+        bytes.extend_from_slice(&slots.to_le_bytes(), alloc);
+        bytes.extend_from_slice(&payload_len.to_le_bytes(), alloc);
+        for &(_, _, column) in columns {
+            bytes.extend_from_slice(column, alloc);
+        }
+        if self.index.is_empty() {
+            let start = bytes.len();
+            bytes.resize(start + index_bytes, 0xff, alloc);
+            let index = bytes.get_mut(start..).ok_or(Invalid("item index"))?;
+            write_index(index, slots, self.outlines.view())?;
+        } else {
+            bytes.extend_from_slice(&self.index, alloc);
+        }
+        bytes.extend_from_slice(&self.payload, alloc);
         Ok(index_bytes)
     }
 

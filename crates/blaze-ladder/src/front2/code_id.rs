@@ -73,20 +73,18 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
         let home = names.crate_of(owner).ok_or(At("code_id_of missing defining crate", owner))?;
         let mut roots = guard(Vec::new(), alloc);
         let roots_alloc = Allocation("code_id_of cannot allocate roots", Some(owner));
-        {
-            roots.0.try_push(home, alloc).map_err(|_| roots_alloc)?;
-            for &dependency in dependencies {
-                if dependency.0 == 0 {
-                    return Err(InvalidDependency(dependency));
-                }
-                let defining = match keys.origin(dependency) {
-                    Some(super::keys::Origin::Member { container, .. }) => *container,
-                    Some(super::keys::Origin::Item(_)) | None => dependency,
-                };
-                let lib = keys.library_in(names, defining).ok_or(InvalidDependency(dependency))?;
-                let krate = names.crate_of(lib).ok_or(At("code_id_of missing argument crate", lib))?;
-                roots.0.try_push(krate, alloc).map_err(|_| roots_alloc)?;
+        roots.0.try_push(home, alloc).map_err(|_| roots_alloc)?;
+        for &dependency in dependencies {
+            if dependency.0 == 0 {
+                return Err(InvalidDependency(dependency));
             }
+            let defining = match keys.origin(dependency) {
+                Some(super::keys::Origin::Member { container, .. }) => *container,
+                Some(super::keys::Origin::Item(_)) | None => dependency,
+            };
+            let lib = keys.library_in(names, defining).ok_or(InvalidDependency(dependency))?;
+            let krate = names.crate_of(lib).ok_or(At("code_id_of missing argument crate", lib))?;
+            roots.0.try_push(krate, alloc).map_err(|_| roots_alloc)?;
         }
         // Include the entire nameable dependency set, including proc macros and
         // sysroot units accessible via an anonymous or macro-written extern crate.
@@ -111,14 +109,12 @@ pub(super) fn linked_code_id<'n, S: super::source::NamesSource<'n>>(
         )?.map_err(DigestError::Roots)?;
         let mut crates = guard(Vec::new(), alloc);
         let mut deferred = DeferredReads::new(*inputs.allocator());
-        {
-            for krate in linked.crates() {
-                current = Some(krate);
-                let unit = inputs.get(&krate).ok_or(Unit("code_id_of missing linked unit"))?;
-                deferred.merge(&unit.reads).ok_or(Allocation("code_id_of cannot merge deferred reads", None))?;
-                let key = names.crate_key(krate).ok_or(Unit("code_id_of missing linked crate key"))?;
-                crates.0.try_push((key.0, unit.digest), alloc).map_err(|_| Allocation("code_id_of cannot allocate linked crates", None))?;
-            }
+        for krate in linked.crates() {
+            current = Some(krate);
+            let unit = inputs.get(&krate).ok_or(Unit("code_id_of missing linked unit"))?;
+            deferred.merge(&unit.reads).ok_or(Allocation("code_id_of cannot merge deferred reads", None))?;
+            let key = names.crate_key(krate).ok_or(Unit("code_id_of missing linked crate key"))?;
+            crates.0.try_push((key.0, unit.digest), alloc).map_err(|_| Allocation("code_id_of cannot allocate linked crates", None))?;
         }
         deferred.complete().ok_or(At("code_id_of could not close the linked macros' deferred reads", owner))?;
         let key = names.crate_key(home).ok_or(At("code_id_of missing defining crate key", owner))?;
@@ -525,9 +521,7 @@ pub fn compute_fn_code_id_with_limit<P: CodeGraphProvider>(
     max_nodes: usize,
     alloc: Alloc<'_>,
 ) -> Result<[u8; 32], CodeIdError> {
-    {
-        compute_closure_id(provider, env, root_symbol, max_nodes, alloc)
-    }
+    compute_closure_id(provider, env, root_symbol, max_nodes, alloc)
 }
 
 fn compute_closure_id<P: CodeGraphProvider>(

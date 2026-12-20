@@ -169,9 +169,7 @@ pub fn pgo_cumulative_hot_cutoff(
     let mut total = 0u128;
     for entry in bodies.iter().filter(|entry| entry.weight > 0) {
         total += u128::from(entry.weight);
-        {
-            weights.0.push(entry.weight, alloc);
-        }
+        weights.0.push(entry.weight, alloc);
     }
     // Both tables are sorted by BodyId. An explicit weight, including zero,
     // takes precedence over a body's call-site weights.
@@ -186,9 +184,7 @@ pub fn pgo_cumulative_hot_cutoff(
         while explicit.next_if(|entry| entry.body < body).is_some() {}
         if weight > 0 && !explicit.peek().is_some_and(|entry| entry.body == body) {
             total += u128::from(weight);
-            {
-                weights.0.push(weight, alloc);
-            }
+            weights.0.push(weight, alloc);
         }
     }
     weights.0.sort_unstable_by(|a, b| b.cmp(a));

@@ -54,20 +54,18 @@ fn sealing_releases_the_name_index_and_scratch_on_success_and_error() {
     let counting = Counting::new(heap().alloc());
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    {
-        for invalid in [false, true] {
-            let mut d = Datum::new_in(Place::ReadOnly, 3, alloc);
-            d.outside("puts");
-            d.weak_outside("puts");
-            if invalid {
-                d.target(Target { space: Space::WeakOutside, symbol: Symbol::of_name("missing") });
-                assert_eq!(d.seal().err(), Some(DatumError::NoName { symbol: Symbol::of_name("missing") }));
-            } else {
-                let out = encode(d, alloc);
-                assert_eq!(DatumView::read(&out).map(|view| view.targets()), Ok(2));
-            }
-            counting.assert_empty();
+    for invalid in [false, true] {
+        let mut d = Datum::new_in(Place::ReadOnly, 3, alloc);
+        d.outside("puts");
+        d.weak_outside("puts");
+        if invalid {
+            d.target(Target { space: Space::WeakOutside, symbol: Symbol::of_name("missing") });
+            assert_eq!(d.seal().err(), Some(DatumError::NoName { symbol: Symbol::of_name("missing") }));
+        } else {
+            let out = encode(d, alloc);
+            assert_eq!(DatumView::read(&out).map(|view| view.targets()), Ok(2));
         }
+        counting.assert_empty();
     }
 }
 

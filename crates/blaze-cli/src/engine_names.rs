@@ -4476,9 +4476,7 @@ fn shadowed_in_names<'b>(pool: NamesPool<'_>, names_bytes: &[u8], dep_exports: &
         |(test, all, local)| {
             shadowed_test |= test;
             expr_all |= all;
-            {
-                direct_expr.extend_from_slice(&local, alloc);
-            }
+            direct_expr.extend_from_slice(&local, alloc);
         },
     )?;
 
@@ -4493,9 +4491,7 @@ fn shadowed_in_names<'b>(pool: NamesPool<'_>, names_bytes: &[u8], dep_exports: &
             if direct_expr.binary_search(&module).is_ok()
                 || names.chain(module).map_or(false, |chain| chain.iter().any(|anc| direct_expr.binary_search(anc).is_ok()))
             {
-                {
-                    expr_modules.push(module, alloc);
-                }
+                expr_modules.push(module, alloc);
             }
         }
         expr_modules.sort_unstable();
@@ -5156,13 +5152,11 @@ pub(crate) mod schedule_test {
 
         let items_map = ShadowedItemsMap::open(&rg_items, "/", bump).expect("open rg items map");
         let mut outlines = { crate::guarded::Scratch::new(alloc) };
-        {
-            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/main.rs", &shadowed, &mut outlines, alloc), Some(false), "main.rs must have zero shadowed outlines");
-            assert!(outlines.is_empty());
-            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/mod.rs", &shadowed, &mut outlines, alloc), Some(false), "doc/mod.rs must have zero shadowed outlines");
-            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/sibling.rs", &shadowed, &mut outlines, alloc), Some(false), "sibling.rs must have zero shadowed outlines");
-            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help.rs", &shadowed, &mut outlines, alloc), Some(true), "doc/help.rs must have shadowed outlines");
-        }
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/main.rs", &shadowed, &mut outlines, alloc), Some(false), "main.rs must have zero shadowed outlines");
+        assert!(outlines.is_empty());
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/mod.rs", &shadowed, &mut outlines, alloc), Some(false), "doc/mod.rs must have zero shadowed outlines");
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/sibling.rs", &shadowed, &mut outlines, alloc), Some(false), "sibling.rs must have zero shadowed outlines");
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help.rs", &shadowed, &mut outlines, alloc), Some(true), "doc/help.rs must have shadowed outlines");
 
         let heap = blaze_own::testing::heap();
         let help_outline = blaze_zir::file_items::outline(help_src, Edition::E2021, alloc);
@@ -5173,9 +5167,7 @@ pub(crate) mod schedule_test {
         record_shadowed_definition_reads(NamesPool(None), Name::file(b"rg/doc/help.rs"), b"rg/doc/help.rs", help_view, false, true, Some(outlines.as_slice()), &mut record_reads, &mut reads).expect("Names analysis");
         assert_eq!(reads.len(), 1, "only help_fn (body_holds_items=true) in doc/help.rs must record definition_cell");
 
-        {
-            assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help/child.rs", &shadowed, &mut outlines, alloc), Some(true), "child.rs must have shadowed outlines");
-        }
+        assert_eq!(items_map.shadowed_outlines_for_path(b"rg/doc/help/child.rs", &shadowed, &mut outlines, alloc), Some(true), "child.rs must have shadowed outlines");
         let child_outline = blaze_zir::file_items::outline(child_src, Edition::E2021, alloc);
         let child_bytes = child_outline.to_file_items(child_src, ContentId::of(crate::sweep::FILE_DOMAIN, child_src.as_bytes()), alloc).expect("child file_items");
         let child_view = blaze_surface::FileItemsView::read(blaze_scope::resolve::aligned(&child_bytes, bump)).expect("child view");
@@ -5197,9 +5189,7 @@ pub(crate) mod schedule_test {
         assert!(inline_shadowed.module_expr_shadowed(inline_sub));
 
         let inline_map = ShadowedItemsMap::open(&inline_items, "/", bump).expect("open inline items map");
-        {
-            assert_eq!(inline_map.shadowed_outlines_for_path(b"inline/lib.rs", &inline_shadowed, &mut outlines, alloc), Some(true));
-        }
+        assert_eq!(inline_map.shadowed_outlines_for_path(b"inline/lib.rs", &inline_shadowed, &mut outlines, alloc), Some(true));
         let inline_outline = blaze_zir::file_items::outline(inline_src, Edition::E2021, alloc);
         let inline_bytes = inline_outline.to_file_items(inline_src, ContentId::of(crate::sweep::FILE_DOMAIN, inline_src.as_bytes()), alloc).expect("inline file_items");
         let inline_view = blaze_surface::FileItemsView::read(blaze_scope::resolve::aligned(&inline_bytes, bump)).expect("inline view");
@@ -5416,7 +5406,7 @@ mod proc_macro_reads_tests {
         let mut put_str = |s: &str| -> [u8; 8] {
             let off = u32::try_from(str_heap.len()).unwrap();
             let len = u32::try_from(s.len()).unwrap();
-            { str_heap.extend_from_slice(s.as_bytes(), alloc); }
+            str_heap.extend_from_slice(s.as_bytes(), alloc);
             let mut out = [0u8; 8];
             out[..4].copy_from_slice(&off.to_le_bytes());
             out[4..].copy_from_slice(&len.to_le_bytes());

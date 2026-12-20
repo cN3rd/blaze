@@ -31,11 +31,9 @@ pub(super) struct MacroCrates<'a> {
 impl<'a> MacroCrates<'a> {
     pub(super) fn new(units: &[Unit<'_>], alloc: Alloc<'a>) -> Self {
         let mut packages = guard(Set::new(), alloc);
-        {
-            for u in units {
-                if u.kind == UnitKind::ProcMacro {
-                    packages.0.insert(u.package, alloc);
-                }
+        for u in units {
+            if u.kind == UnitKind::ProcMacro {
+                packages.0.insert(u.package, alloc);
             }
         }
         Self { packages }

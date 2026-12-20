@@ -29,16 +29,14 @@ fn a_cap_vec_writes_what_a_slice_writes() {
 fn a_cap_string_writes_what_a_str_writes() {
     testing::with_arena(|arena| {
         let alloc = arena.alloc();
-        {
-            for text in ["", "a", "naïve \u{1f525} text"] {
-                let new = cap::String::from_str(text, alloc);
-                let expected = text.to_value(alloc);
-                assert_eq!(ToValue::to_value(&new, alloc), expected, "{text:?}");
-                new.free(alloc);
-                let compact = cap::CompactString::from_str(text, alloc);
-                assert_eq!(ToValue::to_value(&compact, alloc), expected, "{text:?}");
-                compact.free(alloc);
-            }
+        for text in ["", "a", "naïve \u{1f525} text"] {
+            let new = cap::String::from_str(text, alloc);
+            let expected = text.to_value(alloc);
+            assert_eq!(ToValue::to_value(&new, alloc), expected, "{text:?}");
+            new.free(alloc);
+            let compact = cap::CompactString::from_str(text, alloc);
+            assert_eq!(ToValue::to_value(&compact, alloc), expected, "{text:?}");
+            compact.free(alloc);
         }
     });
 }
@@ -54,7 +52,7 @@ fn a_box_writes_what_its_value_writes() {
             let mut list = LinearGuard::new(
                 cap::Box::new(cap::Vec::new(), alloc),
                 |b: cap::Box<cap::Vec<i64>>| {
-                    { b.into_inner(alloc).drop_with(alloc) }
+                    b.into_inner(alloc).drop_with(alloc)
                 },
             );
             let empty = ToValue::to_value(&*list, alloc);

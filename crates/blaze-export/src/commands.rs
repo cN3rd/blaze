@@ -497,34 +497,30 @@ mod tests {
     #[test]
     fn writer_rejects_empty_and_truncated_install_names() {
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for name in ["", "lib\0other"] {
-                let cmds = list(name, alloc);
-                let mut out = Vec::new();
-                assert!(matches!(cmds.write(&mut out, Header { filetype: 6, flags: 0 }, 0x4000, alloc),
-                    Err(CommandsError::Field { .. })));
-                out.free(alloc);
-                cmds.free(alloc);
-            }
+        for name in ["", "lib\0other"] {
+            let cmds = list(name, alloc);
+            let mut out = Vec::new();
+            assert!(matches!(cmds.write(&mut out, Header { filetype: 6, flags: 0 }, 0x4000, alloc),
+                Err(CommandsError::Field { .. })));
+            out.free(alloc);
+            cmds.free(alloc);
         }
     }
 
     #[test]
     fn writer_rejects_overlapping_sections_and_unrepresentable_alignment() {
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for (addr, align) in [(0x4000, 2), (0x4004, 3), (0x4004, 64)] {
-                let mut cmds = list("/usr/lib/libSystem.B.dylib", alloc);
-                let second = &mut cmds.sections[1];
-                second.addr = addr;
-                second.offset = addr;
-                second.align = align;
-                let mut out = Vec::new();
-                assert!(matches!(cmds.write(&mut out, Header { filetype: 6, flags: 0 }, 0x4000, alloc),
-                    Err(CommandsError::Field { .. })));
-                out.free(alloc);
-                cmds.free(alloc);
-            }
+        for (addr, align) in [(0x4000, 2), (0x4004, 3), (0x4004, 64)] {
+            let mut cmds = list("/usr/lib/libSystem.B.dylib", alloc);
+            let second = &mut cmds.sections[1];
+            second.addr = addr;
+            second.offset = addr;
+            second.align = align;
+            let mut out = Vec::new();
+            assert!(matches!(cmds.write(&mut out, Header { filetype: 6, flags: 0 }, 0x4000, alloc),
+                Err(CommandsError::Field { .. })));
+            out.free(alloc);
+            cmds.free(alloc);
         }
     }
 

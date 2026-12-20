@@ -146,9 +146,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         let at = self.fields.len();
         let refused = (self.rows.len() >= MOST_ADTS).then_some(AdtFactsRefusal::TooMany);
         h.tag(u8::from(refused.is_some()));
-        {
-            self.rows.push(InRow { key, lang, lifetimes, generics, declared: (0, 0), fields: (at, at), input: h, refused, orefused: None }, self.alloc);
-        }
+        self.rows.push(InRow { key, lang, lifetimes, generics, declared: (0, 0), fields: (at, at), input: h, refused, orefused: None }, self.alloc);
     }
 
     /// ADT `key` has no facts, for `why`.
@@ -159,9 +157,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         h.tag(0xff);
         hash_refusal(&mut h, why);
         let at = self.fields.len();
-        {
-            self.rows.push(InRow { key, lang: AdtLang::Plain, lifetimes: 0, generics: 0, declared: (0, 0), fields: (at, at), input: h, refused: Some(why), orefused: None }, self.alloc);
-        }
+        self.rows.push(InRow { key, lang: AdtLang::Plain, lifetimes: 0, generics: 0, declared: (0, 0), fields: (at, at), input: h, refused: Some(why), orefused: None }, self.alloc);
     }
 
     /// Lays `ty` over `col` for the ADT begun last, its nodes and column hashed into its input
@@ -211,9 +207,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         let Some(row) = self.rows.last_mut() else { return };
         match laid {
             Ok((laid, col)) => {
-                {
-                    fields.push(FieldIn { laid, col }, self.alloc);
-                }
+                fields.push(FieldIn { laid, col }, self.alloc);
                 row.fields.1 = fields.len();
             }
             Err(why) => row.refused = Some(why),
@@ -233,9 +227,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         match laid {
             Ok((laid, col)) => {
                 let seq = decls.len();
-                {
-                    decls.push(Decl { owner: row.key, seq, kind: DeclKind::Type { laid, col, region } }, self.alloc);
-                }
+                decls.push(Decl { owner: row.key, seq, kind: DeclKind::Type { laid, col, region } }, self.alloc);
             }
             Err(why) => row.orefused = Some(why),
         }
@@ -262,9 +254,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
         hash_region(&mut row.input, short);
         let owner = row.key;
         let seq = self.decls.len();
-        {
-            self.decls.push(Decl { owner, seq, kind: DeclKind::Region { long, short } }, self.alloc);
-        }
+        self.decls.push(Decl { owner, seq, kind: DeclKind::Region { long, short } }, self.alloc);
     }
 
     /// Both declaration assertions and borrow checking read the same field columns.
@@ -276,17 +266,15 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
             use blaze_zir::TypeParamVariance;
             let from = self.declared.len();
             current.input.tag(0xfa);
-            {
-                for declared in row.declared_variance.iter() {
-                    let constraint = match declared {
-                        TypeParamVariance::Inferred => Solving::Bi,
-                        TypeParamVariance::Covariant => Solving::Co,
-                        TypeParamVariance::Contravariant => Solving::Contra,
-                        TypeParamVariance::Invariant => Solving::In,
-                    };
-                    current.input.tag(constraint.tag());
-                    self.declared.push(constraint, self.alloc);
-                }
+            for declared in row.declared_variance.iter() {
+                let constraint = match declared {
+                    TypeParamVariance::Inferred => Solving::Bi,
+                    TypeParamVariance::Covariant => Solving::Co,
+                    TypeParamVariance::Contravariant => Solving::Contra,
+                    TypeParamVariance::Invariant => Solving::In,
+                };
+                current.input.tag(constraint.tag());
+                self.declared.push(constraint, self.alloc);
             }
             current.declared = (from, self.declared.len());
         }
@@ -344,9 +332,7 @@ impl<'s, 'a> AdtFactsInput<'s, 'a> {
     /// Retain the laid fields for a diagnostic if a covariance assertion fails.
     pub(super) fn solve_asserted(&mut self) -> AdtFactsTable<'a> {
         let alloc = self.alloc;
-        {
-            self.solve_inner(alloc)
-        }
+        self.solve_inner(alloc)
     }
 
     /// Replay only the failing ADT against the settled variances. The first
@@ -964,9 +950,7 @@ impl<'a> ImpliedInput<'a> {
                 let mut h = StableHasher::new(IMPLIED_DOMAIN);
                 h.u32(ADT_FACTS_VERSION);
                 h.u128(who);
-                {
-                    self.whos.push((who, h), self.alloc);
-                }
+                self.whos.push((who, h), self.alloc);
                 self.whos.len() - 1
             }
         }
@@ -990,10 +974,8 @@ impl<'a> ImpliedInput<'a> {
             return;
         }
         let c0 = self.cols.len();
-        {
-            self.cols.extend_from_slice(col, self.alloc);
-            self.pieces.push(((lo, self.laid.len()), (c0, self.cols.len())), self.alloc);
-        }
+        self.cols.extend_from_slice(col, self.alloc);
+        self.pieces.push(((lo, self.laid.len()), (c0, self.cols.len())), self.alloc);
     }
 
     /// Each item a piece was read of, and the digest of what was read: one `BorrowHead` row

@@ -112,9 +112,7 @@ pub struct Rendered<'a> {
 impl Drop for Rendered<'_> {
     fn drop(&mut self) {
         replace_linear(&mut self.rust, String::new()).drop_with(self.alloc);
-        {
-            self.findings.clear_and_free(self.alloc);
-        }
+        self.findings.clear_and_free(self.alloc);
     }
 }
 

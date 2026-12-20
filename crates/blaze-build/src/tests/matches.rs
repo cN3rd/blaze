@@ -80,7 +80,7 @@ fn is_pattern_boolean_and_condition_chain_lower() {
         let mut b = BodyBuf::new();
         b.blaze_edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
         let x = plain(&mut b, "x");
-        { b.params.0.push(x, alloc); }
+        b.params.0.push(x, alloc);
         let input = b.local(x);
         let pat = b.pat(Pat::Lit(Lit::Bool(true)));
         let yes = b.e(Expr::Lit(Lit::Bool(true)));
@@ -222,7 +222,7 @@ fn residual_union_narrowing_rejects_borrows_and_guard_reads() {
         let mut b = BodyBuf::new();
         b.blaze_edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
         let input = plain(&mut b, "input");
-        { b.params.0.push(input, alloc); }
+        b.params.0.push(input, alloc);
         let scrutinee = b.local(input);
         let word = fixture_ok(b.types.intern(U32), "word");
         let ann = BindAnn { by_ref: None, mutable: false };

@@ -109,7 +109,7 @@ impl<'a> Outline<'a> {
     /// Parse each deferred body directly from its recorded token words. File lexing and
     /// top-level parsing are already complete, and the original outline stays immutable.
     pub fn errors_with_bodies<'b>(self, alloc: Alloc<'b>) -> OutlineErrors<'b> {
-        { self.collect_errors(alloc) }
+        self.collect_errors(alloc)
     }
 
     fn collect_errors<'b>(self, alloc: Alloc<'b>) -> OutlineErrors<'b> {
@@ -576,13 +576,13 @@ pub fn outline_with(
 pub fn outline_auto_extensions(
     text: &str, edition: Edition, bodies: Bodies, alloc: Alloc<'_>,
 ) -> Result<ZirFile, ParseError> {
-    { OutlineScratch::new_in(alloc).outline_auto_extensions(text, edition, bodies, alloc) }
+    OutlineScratch::new_in(alloc).outline_auto_extensions(text, edition, bodies, alloc)
 }
 
 pub fn outline_with_extensions(
     text: &str, edition: Edition, bodies: Bodies, extensions: Extensions, alloc: Alloc<'_>,
 ) -> Result<ZirFile, ParseError> {
-    { OutlineScratch::new_in(alloc).outline_with_extensions(text, edition, bodies, extensions, alloc) }
+    OutlineScratch::new_in(alloc).outline_with_extensions(text, edition, bodies, extensions, alloc)
 }
 
 impl OutlineScratch<'_> {

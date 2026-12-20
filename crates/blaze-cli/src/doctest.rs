@@ -230,9 +230,7 @@ fn collect_doc_blocks<'a>(source: &str, alloc: Alloc<'a>) -> Scratch<'a, DocBloc
 
     let flush = |cur: &mut Option<(bool, DocBlock<'a>)>, blocks: &mut Vec<DocBlock<'a>>| {
         if let Some((_, block)) = cur.take().filter(|(_, block)| !block.lines.is_empty()) {
-            {
-                blocks.push(block, alloc);
-            }
+            blocks.push(block, alloc);
         }
     };
 
@@ -246,9 +244,7 @@ fn collect_doc_blocks<'a>(source: &str, alloc: Alloc<'a>) -> Scratch<'a, DocBloc
             flush(cur, blocks);
         }
         let (_, block) = cur.get_or_insert_with(|| { (inner, DocBlock { lines: Scratch::new(alloc) }) });
-        {
-            block.lines.push(DocLine { line: doc_line, source_at, text: Covariant::new(String::from_str(text, alloc), alloc) }, alloc);
-        }
+        block.lines.push(DocLine { line: doc_line, source_at, text: Covariant::new(String::from_str(text, alloc), alloc) }, alloc);
     };
 
     while i < len {
@@ -376,9 +372,7 @@ fn push_block_comment_lines<'a>(
 ) {
     if cur.as_ref().map_or(false, |(cur_inner, _)| *cur_inner != inner) {
         if let Some((_, block)) = cur.take().filter(|(_, block)| !block.lines.is_empty()) {
-            {
-                blocks.push(block, alloc);
-            }
+            blocks.push(block, alloc);
         }
     }
     let (_, block) = cur.get_or_insert_with(|| { (inner, DocBlock { lines: Scratch::new(alloc) }) });
@@ -618,9 +612,7 @@ fn parse_fence_info<'a>(info: &str, alloc: Alloc<'a>) -> FenceAttrs<'a> {
             "edition2021" => edition = Some(DoctestEdition::E2021),
             "edition2024" => edition = Some(DoctestEdition::E2024),
             other if is_error_code_token(other) => {
-                {
-                    expected_codes.push(Covariant::new(String::from_str(other, alloc), alloc), alloc);
-                }
+                expected_codes.push(Covariant::new(String::from_str(other, alloc), alloc), alloc);
             }
             // Any unrecognized language/tag (e.g. `text`, `sh`, `bash`, `toml`, `json`, `c`,
             // `mermaid`, `console`, `plain`, `html`) marks this block as non-Rust.
@@ -699,20 +691,18 @@ fn extract_fenced_blocks<'a>(
             }
             let code = { preprocess_hidden_lines(raw_code.0.as_str(), alloc) };
             let has_main = contains_fn_main(code.0.as_str());
-            {
-                out.push(Doctest {
-                    file: guard(String::from_str(file_path, alloc), alloc),
-                    line: fence_line,
-                    source_at,
-                    kind: attrs.kind,
-                    ignore: attrs.ignore,
-                    edition: attrs.edition.unwrap_or(default_edition),
-                    raw_code,
-                    code,
-                    has_main,
-                },
-                alloc);
-            }
+            out.push(Doctest {
+                file: guard(String::from_str(file_path, alloc), alloc),
+                line: fence_line,
+                source_at,
+                kind: attrs.kind,
+                ignore: attrs.ignore,
+                edition: attrs.edition.unwrap_or(default_edition),
+                raw_code,
+                code,
+                has_main,
+            },
+            alloc);
             continue;
         }
         idx += 1;
@@ -1043,17 +1033,15 @@ pub(crate) fn discover_lib_targets<'a>(
             edition::Edition::Edition2024 => DoctestEdition::E2024,
         };
         let version = member.version.as_ref().map_or("0.0.0", |v| v.as_str());
-        {
-            out.push(LibDoctestTarget {
-                package: Covariant::new(String::from_str(member.name.as_str(), alloc), alloc),
-                version: Covariant::new(String::from_str(version, alloc), alloc),
-                crate_name: Covariant::new(String::from_str(lib.name.as_str(), alloc), alloc),
-                pkg_dir: Covariant::new(String::from_str(member.dir.as_str(), alloc), alloc),
-                lib_root: Covariant::new(String::from_str(lib.root.as_str(), alloc), alloc),
-                edition,
-            },
-            alloc);
-        }
+        out.push(LibDoctestTarget {
+            package: Covariant::new(String::from_str(member.name.as_str(), alloc), alloc),
+            version: Covariant::new(String::from_str(version, alloc), alloc),
+            crate_name: Covariant::new(String::from_str(lib.name.as_str(), alloc), alloc),
+            pkg_dir: Covariant::new(String::from_str(member.dir.as_str(), alloc), alloc),
+            lib_root: Covariant::new(String::from_str(lib.root.as_str(), alloc), alloc),
+            edition,
+        },
+        alloc);
     }
     out.sort_by(|a, b| a.package.as_str().cmp(b.package.as_str()));
     Ok(out)
@@ -1072,9 +1060,7 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
     let mut visited = guard(blaze_hash::cap::Set::new(), alloc);
     let mut results = { Scratch::new(alloc) };
     let mut queue = { Scratch::new(alloc) };
-    {
-        queue.push((join_rel("", lib_root, "", frame)?, true, false), alloc);
-    }
+    queue.push((join_rel("", lib_root, "", frame)?, true, false), alloc);
 
     // A missing candidate is normal (foo.rs or foo/mod.rs). Once queued,
     // only cfg-gated declarations may refer to absent files.
@@ -1125,23 +1111,17 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
             let child_conditional = conditional || module.conditional;
             if let Some(joined) = module.explicit {
                 let is_mod_rs = joined.ends_with("/mod.rs") || joined == "mod.rs";
-                {
-                    queue.push((joined, is_mod_rs, child_conditional), alloc);
-                }
+                queue.push((joined, is_mod_rs, child_conditional), alloc);
                 continue;
             }
             let cand_file = join_rel(module.dir, module.name, ".rs", frame)?;
             if is_file(cand_file)? {
-                {
-                    queue.push((cand_file, false, child_conditional), alloc);
-                }
+                queue.push((cand_file, false, child_conditional), alloc);
                 continue;
             }
             let cand_mod = join_rel(module.dir, module.name, "/mod.rs", frame)?;
             if is_file(cand_mod)? {
-                {
-                    queue.push((cand_mod, true, child_conditional), alloc);
-                }
+                queue.push((cand_mod, true, child_conditional), alloc);
             }
         }
         {
@@ -1351,7 +1331,7 @@ fn doctest_parents(
         }
         while let Some(item) = items.next_if(|item| bstd::int::idx(item.range.start) <= at) {
             if at < bstd::int::idx(item.range.end) {
-                { active.push(item, alloc); }
+                active.push(item, alloc);
             }
         }
         if let Some(item) = active.last() {
@@ -1429,9 +1409,7 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
             let mut parent_of = doctest_parents(&outline, source.as_str(), alloc);
             for dt in extracted {
                 let (parent, parent_at) = parent_of(dt.source_at);
-                {
-                    cases.push((lib, dt, parent, parent_at), alloc);
-                }
+                cases.push((lib, dt, parent, parent_at), alloc);
             }
         }
     }
@@ -1629,9 +1607,9 @@ fn execute_single_doctest(
     let mut lock_text = Covariant::new(String::new(), alloc);
     match root_lock {
         Some(existing) => {
-            { lock_text.push_str(existing, alloc); }
+            lock_text.push_str(existing, alloc);
             if !lock_text.as_str().ends_with('\n') {
-                { lock_text.push('\n', alloc); }
+                lock_text.push('\n', alloc);
             }
             blaze_own::text::format_into(&mut lock_text, format_args!(
                 "\n[[package]]\nname = \"{package}\"\nversion = \"0.0.0\"\ndependencies = [\n \"{}\",\n]\n",

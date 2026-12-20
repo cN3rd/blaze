@@ -398,7 +398,7 @@ fn ambient_heap_keys_separate_import_and_function_items() {
                 key = Some(done.scope.key());
             }
         }) else { panic!("lint ZIR failed") };
-        { scopes.free(alloc); }
+        scopes.free(alloc);
         assert_eq!(out.list.len(), expected, "{text}");
         let Some(key) = key else { panic!("missing function unit") };
         key
@@ -731,7 +731,7 @@ fn variant_count_reads_the_file_and_keys_the_unit() {
         let mut scratch = Vec::new();
         let mut by_unit = Rows::new();
         let linted = units.lint_all_zir(&rules, zir.view(), FILE, alloc, &mut out, &mut scratch, |done| by_unit.push(done.findings.len()));
-        { scratch.free(alloc); }
+        scratch.free(alloc);
         assert!(linted.is_ok(), "{linted:?}");
         let variants = match Variants::gather(text, alloc) {
             Ok(variants) => variants,
@@ -1281,9 +1281,7 @@ fn edition_module_diagnostics_pin_ranges_kinds_and_advice() {
         assert_eq!(finding.range.of(text), range);
         let rendered = message(&rules, text, &out, finding);
         assert!(rendered.contains(hint), "{rendered}");
-        {
-            assert_partitioned_findings(text, FILE, template, &[(template, finding.range.start, finding.range.end)], alloc);
-        }
+        assert_partitioned_findings(text, FILE, template, &[(template, finding.range.start, finding.range.end)], alloc);
         assert!(found(&rules, control, FILE).is_empty(), "{control}");
         for test in [TestBits::CFG, TestBits::ATTR] {
             let hits = found(&rules, text, Scope::file(test, false, false));
@@ -2944,7 +2942,7 @@ fn zir_rejects_an_identifier_ending_inside_a_code_point() {
     let mut out = Findings::new_in(alloc);
     let mut scratch = Vec::new();
     let result = units.lint_all_zir(&rules, view, FILE, alloc, &mut out, &mut scratch, |_| {});
-    { scratch.free(alloc); }
+    scratch.free(alloc);
     assert_eq!(result, Err(crate::LintError::BadZirUnit { unit: 1 }));
 }
 
@@ -2992,7 +2990,7 @@ fn zir_tokens_match_text_lint_around_item_holes() {
     let mut actual = Findings::new_in(alloc);
     let text_run = units.lint_all(&rules, text, FILE, alloc, &mut expected, &mut scratch, |_| {});
     let zir_run = units.lint_all_zir(&rules, view, FILE, alloc, &mut actual, &mut scratch, |_| {});
-    { scratch.free(alloc); }
+    scratch.free(alloc);
     let Ok(_) = text_run else { panic!("lint fixture failed") };
     let Ok(_) = zir_run else { panic!("lint fixture failed") };
     assert!(expected.list.iter().any(|finding| finding.template == Template::UndoneTodo));
@@ -3545,9 +3543,7 @@ fn local_scan_helper_and_ufcs_survive_item_holes() {
         (template, start, start + crate::low_u32(call.len()))
     });
     let alloc = blaze_own::testing::heap().alloc();
-    {
-        assert_partitioned_findings(text, FILE, template, &expected, alloc);
-    }
+    assert_partitioned_findings(text, FILE, template, &expected, alloc);
 }
 
 #[test]
@@ -3598,9 +3594,7 @@ fn symbol_context_survives_item_holes_and_stops_at_branch_boundaries() {
     ] {
         let method = "strip_prefix";
         let Some(start) = text.rfind(method).map(crate::low_u32) else { panic!("missing fixture item") };
-        {
-            assert_partitioned_findings(text, FILE, template, &[(template, start, start + crate::low_u32(method.len()))], alloc);
-        }
+        assert_partitioned_findings(text, FILE, template, &[(template, start, start + crate::low_u32(method.len()))], alloc);
     }
 }
 
@@ -3646,9 +3640,7 @@ fn inherited_rule_exemptions_stop_at_item_boundaries() {
              fn g() { transmute::<_, &'static T>(x); }", "transmute"),
     ] {
         let Some(start) = text.rfind(method).map(crate::low_u32) else { panic!("missing fixture item") };
-        {
-            assert_partitioned_findings(text, FILE, template, &[(template, start, start + crate::low_u32(method.len()))], alloc);
-        }
+        assert_partitioned_findings(text, FILE, template, &[(template, start, start + crate::low_u32(method.len()))], alloc);
     }
 }
 
@@ -3723,9 +3715,7 @@ fn impl_copy_bounds_survive_method_holes_and_stop_at_nested_functions() {
     ] {
         let Some(start) = text.find("transmute").map(crate::low_u32) else { panic!("missing fixture item") };
         let hit = (template, start, start + crate::low_u32("transmute".len()));
-        {
-            assert_partitioned_findings(text, FILE, template, expected.then_some(hit).as_slice(), alloc);
-        }
+        assert_partitioned_findings(text, FILE, template, expected.then_some(hit).as_slice(), alloc);
     }
 }
 
@@ -4111,16 +4101,14 @@ fn reference_patterns_match_across_files_at_the_driver_threshold() {
 #[test]
 fn scanners_handle_truncated_tokens_and_bodies() {
     let alloc = blaze_own::testing::heap().alloc();
-    {
-        for src in ["", ".", "::", "fn", "fn f(", "fn f();", "fn f() { x.", "fn f() { x::", "fn f() { fn"] {
-            assert!(fingerprint_file(0, src, 0, alloc).is_empty());
-            let findings = analyze_health(src, HealthLimits::DEFAULT, alloc);
-            assert!(findings.is_empty());
-            findings.free(alloc);
-        }
-        for src in ["fn f() {}", "fn f() { x. }", "fn f() { x:: }", "fn f() { x! }", "fn f() { fn }"] {
-            assert_eq!(fingerprint_file(0, src, 0, alloc).len(), 1);
-        }
+    for src in ["", ".", "::", "fn", "fn f(", "fn f();", "fn f() { x.", "fn f() { x::", "fn f() { fn"] {
+        assert!(fingerprint_file(0, src, 0, alloc).is_empty());
+        let findings = analyze_health(src, HealthLimits::DEFAULT, alloc);
+        assert!(findings.is_empty());
+        findings.free(alloc);
+    }
+    for src in ["fn f() {}", "fn f() { x. }", "fn f() { x:: }", "fn f() { x! }", "fn f() { fn }"] {
+        assert_eq!(fingerprint_file(0, src, 0, alloc).len(), 1);
     }
 }
 
@@ -4512,7 +4500,7 @@ fn mut_ref_deprecated_with_autofix() {
     // Re-linting the fixed output produces zero findings!
     out.clear();
     assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    { fixed.free(alloc); }
+    fixed.free(alloc);
     assert!(out.list.is_empty(), "fixed code must have zero mut-ref findings");
 
     // Deprecation message mentions `&uniq`.
@@ -4557,7 +4545,7 @@ fn clone_handle_autofixes_only_capability_handles() {
     // Re-linting the fixed code produces zero CloneHandle findings!
     out.clear();
     assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    { fixed.free(alloc); }
+    fixed.free(alloc);
     assert!(out.list.is_empty(), "fixed code must have zero clone findings");
 }
 
@@ -4594,7 +4582,7 @@ fn magic_slice_len_detects_and_autofixes() {
     // Re-linting fixed output produces zero findings!
     out.clear();
     assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    { fixed.free(alloc); }
+    fixed.free(alloc);
     assert!(out.list.is_empty(), "fixed code must have zero magic-slice-len findings");
 
     // 2. Cursor prefix (`at..at + 2 == Some(b"//")`), `&sect[..7] == b"__text\0"`, and `.is_some_and`.
@@ -4672,7 +4660,7 @@ fn bool_as_int_detects_and_autofixes() {
     );
     out.clear();
     assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    { fixed.free(alloc); }
+    fixed.free(alloc);
     assert!(out.list.is_empty());
 
     none(rule, &[
@@ -4708,7 +4696,7 @@ fn manual_slice_idioms_detects_and_autofixes() {
     );
     out.clear();
     assert!(lint(&only, &Unit { text: fixed.as_str(), holes: &[], scope: FILE }, alloc, &mut out).is_ok());
-    { fixed.free(alloc); }
+    fixed.free(alloc);
     assert!(out.list.is_empty());
 
     // 2. Index loop `for i in 0..xs.len() { let _ = xs[i]; }`.
@@ -4770,7 +4758,7 @@ fn mut_for_uniq_borrow_autofixes_non_rebound_let_mut_and_keeps_rebindings() {
     assert_eq!(out.list[0].template, Template::MutForUniqBorrow);
     let Ok(fixed) = apply_all(src, &out, alloc) else { panic!("autofix failed") };
     assert_eq!(fixed.as_str(), "fn demo() -> i32 { let n = 41; bump(&uniq n); n }");
-    { fixed.free(alloc); }
+    fixed.free(alloc);
 
     // Actual local rebinding (`n = ..`, `n += ..`) keeps `let mut`.
     none(rule, &[
@@ -5064,10 +5052,8 @@ fn jit_telemetry_driven_perf_lints_rank_soa_and_hot_paths() {
     assert!(adv.iter().any(|a| a.kind == AdviceKind::ShrinkAsyncFrame && a.waste_pct == 75));
     assert!(adv.iter().any(|a| a.kind == AdviceKind::SpecializeHotDivisor));
     assert!(adv.iter().any(|a| a.kind == AdviceKind::PrefetchHotGather));
-    {
-        adv.free(alloc);
-        hints.free(alloc);
-    }
+    adv.free(alloc);
+    hints.free(alloc);
 }
 
 #[test]
@@ -6572,7 +6558,7 @@ fn generic_effect_row_fix_preserves_arithmetic_diagnostics() {
     let Ok(fixed) = apply_all(text, &out, alloc) else { panic!("overlapping fixes") };
     assert_eq!(fixed.as_str(), expected);
     assert_eq!(found(&rules, fixed.as_str(), unit.scope), [(Rule::UncheckedIntArith.name(), "len + 1"); 2]);
-    { fixed.free(alloc); }
+    fixed.free(alloc);
 }
 
 #[test]

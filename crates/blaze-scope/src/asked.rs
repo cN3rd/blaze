@@ -379,9 +379,7 @@ pub fn encode_handed<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)
 /// The read list record of a solve of `here`: `handed`, each crate whose exports record it was
 /// given with that record's digest, and the questions it asked.
 pub(crate) fn encode<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>], alloc: Alloc<'b>) -> GuardedVec<'b, u8> {
-    {
-        encode_in(here, handed, asked, alloc)
-    }
+    encode_in(here, handed, asked, alloc)
 }
 
 fn encode_in<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>], alloc: Alloc<'b>) -> GuardedVec<'b, u8> {

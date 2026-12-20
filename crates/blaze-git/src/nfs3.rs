@@ -110,13 +110,11 @@ pub struct Nfs3Conn<'a> {
 
 impl<'a> Nfs3Conn<'a> {
     pub fn new(alloc: Alloc<'a>) -> Nfs3Conn<'a> {
-        {
-            Nfs3Conn {
-                rx_buf: guard(CapVec::with_capacity(8192, alloc), alloc),
-                rx_pos: 0,
-                assembled: guard(CapVec::new(), alloc),
-                over_limit: false,
-            }
+        Nfs3Conn {
+            rx_buf: guard(CapVec::with_capacity(8192, alloc), alloc),
+            rx_pos: 0,
+            assembled: guard(CapVec::new(), alloc),
+            over_limit: false,
         }
     }
 
@@ -134,9 +132,7 @@ impl<'a> Nfs3Conn<'a> {
             self.rx_pos = 0;
         }
         let alloc = self.rx_buf.1;
-        {
-            self.rx_buf.0.extend_from_slice(bytes, alloc);
-        }
+        self.rx_buf.0.extend_from_slice(bytes, alloc);
     }
 
     /// Append framed replies to `tx_out`. Close the connection on a framing or input

@@ -175,9 +175,7 @@ impl NotAnAdt {
 
 /// Reads the derive's item, `stream`, in `alloc`.
 pub(crate) fn read<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt<'a>, NotAnAdt> {
-    {
-        read_in(stream, alloc)
-    }
+    read_in(stream, alloc)
 }
 
 fn read_in<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> Result<Adt<'a>, NotAnAdt> {

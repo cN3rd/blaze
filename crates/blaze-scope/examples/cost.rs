@@ -71,7 +71,7 @@ impl SourceTexts<'static> for Loaded {
                     std::process::exit(1);
                 });
                 // Linear, once a file: about 1,500 files on the untimed first walk.
-                { files.insert_shift(place, (String::from_str(path, self.alloc), text), self.alloc); }
+                files.insert_shift(place, (String::from_str(path, self.alloc), text), self.alloc);
                 Some(text)
             }
         }

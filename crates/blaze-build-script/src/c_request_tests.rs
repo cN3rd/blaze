@@ -20,15 +20,13 @@ fn tool(name: &str, byte: u8, guest_path: &str, alloc: Alloc<'_>) -> Tool {
 /// The pinned tools besides `clang`, sorted by name.
 fn others() -> impl Deref<Target = [Tool; 2]> {
     let alloc = blaze_own::testing::heap().alloc();
-    {
-        LinearGuard::new(
-            [tool("clang++", 2, "/toolchain/bin/clang++", alloc), tool("llvm-ar", 3, "/toolchain/bin/llvm-ar", alloc)],
-            move |[cpp, ar]| {
-                cpp.drop_with(alloc);
-                ar.drop_with(alloc);
-            },
-        )
-    }
+    LinearGuard::new(
+        [tool("clang++", 2, "/toolchain/bin/clang++", alloc), tool("llvm-ar", 3, "/toolchain/bin/llvm-ar", alloc)],
+        move |[cpp, ar]| {
+            cpp.drop_with(alloc);
+            ar.drop_with(alloc);
+        },
+    )
 }
 
 fn context<'c>(tools: &'c [Tool], present: &'c [(&'c str, ContentId)]) -> impl Deref<Target = CContext<'c>> {

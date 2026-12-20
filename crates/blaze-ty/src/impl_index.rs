@@ -229,14 +229,14 @@ impl<'a> TraitImplIndexBuilder<'a> {
             let (t, s, _) = self.entries[i];
             let Ok(start) = len32(i) else { panic!("impl member offset") };
             while i < self.entries.len() && (self.entries[i].0, self.entries[i].1) == (t, s) {
-                { members.0.push(self.entries[i].2, alloc); }
+                members.0.push(self.entries[i].2, alloc);
                 i += 1;
             }
             let Ok(end) = len32(i) else { panic!("impl member offset") };
             let Ok(id) = len32(rows.0.len()) else { panic!("impl bucket index") };
             // Each (trait, shape) has exactly one run, so the key is known absent.
             let Probe::Vacant(v) = index.probe(hash::row(0, t.0, s.0), |_| false) else { unreachable!() };
-            { rows.0.push((t, s, start, end), alloc); }
+            rows.0.push((t, s, start, end), alloc);
             let (ts, ss, _, _) = rows.0.columns();
             index.fill(v, id, |r| hash::row(0, ts[ix(r)].0, ss[ix(r)].0));
         }

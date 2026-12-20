@@ -165,9 +165,9 @@ impl<A: Allocator> Drop for Buckets<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         let alloc = erased.handle();
-        { self.ctrl.clear_and_free(alloc); }
+        self.ctrl.clear_and_free(alloc);
         replace_linear(&mut self.indices, TableIndices::U32(CapVec::new())).drop_with(alloc);
-        { self.shifts.clear_and_free(alloc); }
+        self.shifts.clear_and_free(alloc);
     }
 }
 
@@ -293,10 +293,8 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
         let additional = target_entries.checked_sub(self.entries.len()).ok_or(TableError::Capacity)?;
         // At most one shift per remaining entry. Removal cannot allocate midway through eviction.
         self.buckets.shifts.clear();
-        {
-            self.entries.try_reserve(additional, alloc).map_err(TableError::Alloc)?;
-            self.buckets.shifts.try_reserve(target_entries, alloc).map_err(TableError::Alloc)?;
-        }
+        self.entries.try_reserve(additional, alloc).map_err(TableError::Alloc)?;
+        self.buckets.shifts.try_reserve(target_entries, alloc).map_err(TableError::Alloc)?;
         // The same bucket owner handles refused growth and unwinding from a key's hash.
         let mut next = Buckets {
             ctrl: { CapVec::try_from_elem(EMPTY, size, alloc) }.map_err(TableError::Alloc)?,
@@ -360,7 +358,7 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
             let idx = self.buckets.indices.at(next)?;
             let origin = home(self.entries.get(idx)?.0.hash(), mask);
             if (next.wrapping_sub(origin) & mask) >= (next.wrapping_sub(hole) & mask) {
-                { self.buckets.shifts.push(next, alloc); }
+                self.buckets.shifts.push(next, alloc);
                 hole = next;
             }
             next = next.wrapping_add(1) & mask;

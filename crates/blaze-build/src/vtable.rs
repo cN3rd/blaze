@@ -218,10 +218,8 @@ impl<'a> Shape<'a> {
         let mut stack = crate::guarded::guard(CapVec::new(), alloc);
         let mut copied = crate::guarded::guard(CapVec::new(), alloc);
         let mut parent_with_self = crate::guarded::guard(CapVec::new(), alloc);
-        {
-            seen.0.try_insert(principal, TraitArgs::Principal, alloc).map_err(|r| VtableError::Allocation(r.why))?;
-            stack.0.try_push((principal, 0, true, TraitArgs::Principal), alloc).map_err(|r| VtableError::Allocation(r.why))?;
-        }
+        seen.0.try_insert(principal, TraitArgs::Principal, alloc).map_err(|r| VtableError::Allocation(r.why))?;
+        stack.0.try_push((principal, 0, true, TraitArgs::Principal), alloc).map_err(|r| VtableError::Allocation(r.why))?;
         while let Some(frame) = stack.0.last_mut() {
             let (t, next, first, at) = *frame;
             let o = facts(t).ok_or(VtableError::NoTrait(t))?;
@@ -238,26 +236,18 @@ impl<'a> Shape<'a> {
                         TraitArgs::Principal => {
                             for &a in written {
                                 let c = tys.copy_from(o.tys, a, None).map_err(type_error)?;
-                                {
-                                    copied.0.try_push(c, alloc).map_err(|r| VtableError::Allocation(r.why))?;
-                                }
+                                copied.0.try_push(c, alloc).map_err(|r| VtableError::Allocation(r.why))?;
                             }
                         }
                         TraitArgs::At(parent_list) => {
                             parent_with_self.0.clear();
                             let self_ty = tys.intern(PNode::Param(0)).map_err(type_error)?;
-                            {
-                                parent_with_self.0.try_push(self_ty, alloc).map_err(|r| VtableError::Allocation(r.why))?;
-                            }
+                            parent_with_self.0.try_push(self_ty, alloc).map_err(|r| VtableError::Allocation(r.why))?;
                             let own = tys.view().list(parent_list).map_err(type_error)?;
-                            {
-                                parent_with_self.0.try_extend_from_slice(own, alloc).map_err(VtableError::Allocation)?;
-                            }
+                            parent_with_self.0.try_extend_from_slice(own, alloc).map_err(VtableError::Allocation)?;
                             for &a in written {
                                 let c = tys.copy_from(o.tys, a, Some(&parent_with_self.0)).map_err(type_error)?;
-                                {
-                                    copied.0.try_push(c, alloc).map_err(|r| VtableError::Allocation(r.why))?;
-                                }
+                                copied.0.try_push(c, alloc).map_err(|r| VtableError::Allocation(r.why))?;
                             }
                         }
                     }
@@ -276,29 +266,25 @@ impl<'a> Shape<'a> {
                         }
                     }
                     None => {
-                        {
-                            seen.0.try_insert(s.trait_, TraitArgs::At(composed), alloc)
-                                .map_err(|r| VtableError::Allocation(r.why))?;
-                            stack.0.try_push((s.trait_, 0, first && is_first, TraitArgs::At(composed)), alloc)
-                                .map_err(|r| VtableError::Allocation(r.why))?;
-                        }
+                        seen.0.try_insert(s.trait_, TraitArgs::At(composed), alloc)
+                            .map_err(|r| VtableError::Allocation(r.why))?;
+                        stack.0.try_push((s.trait_, 0, first && is_first, TraitArgs::At(composed)), alloc)
+                            .map_err(|r| VtableError::Allocation(r.why))?;
                     }
                 }
                 continue;
             }
             stack.0.pop();
-            {
-                words.try_extend_from_iter(o.methods.iter().filter_map(|m| match m.dispatch {
-                    MethodDispatch::None => None,
-                    MethodDispatch::Direct => Some(Word::Method { trait_: t, item: m.item, args: at, by_value: false }),
-                    MethodDispatch::ByValueShim => Some(Word::Method { trait_: t, item: m.item, args: at, by_value: true }),
-                }),
-                alloc).map_err(VtableError::Allocation)?;
-                if first {
-                    prefix.try_push(t, alloc).map_err(|r| VtableError::Allocation(r.why))?;
-                } else {
-                    words.try_push(Word::Super { trait_: t, args: at }, alloc).map_err(|r| VtableError::Allocation(r.why))?;
-                }
+            words.try_extend_from_iter(o.methods.iter().filter_map(|m| match m.dispatch {
+                MethodDispatch::None => None,
+                MethodDispatch::Direct => Some(Word::Method { trait_: t, item: m.item, args: at, by_value: false }),
+                MethodDispatch::ByValueShim => Some(Word::Method { trait_: t, item: m.item, args: at, by_value: true }),
+            }),
+            alloc).map_err(VtableError::Allocation)?;
+            if first {
+                prefix.try_push(t, alloc).map_err(|r| VtableError::Allocation(r.why))?;
+            } else {
+                words.try_push(Word::Super { trait_: t, args: at }, alloc).map_err(|r| VtableError::Allocation(r.why))?;
             }
         }
         table_bytes(words.len(), HEADER_WORDS)?;
@@ -370,10 +356,8 @@ fn principal_types<'a>(concrete: PTy, args: &[PTy], scratch: Alloc<'a>)
     -> Result<crate::guarded::Guarded<'a, CapVec<PTy>>, BuildError>
 {
     let mut types = crate::guarded::guard(CapVec::new(), scratch);
-    {
-        types.0.try_extend_from_iter(core::iter::once(concrete).chain(args.iter().copied()), scratch)
-            .map_err(allocation)?;
-    }
+    types.0.try_extend_from_iter(core::iter::once(concrete).chain(args.iter().copied()), scratch)
+        .map_err(allocation)?;
     Ok(types)
 }
 
@@ -532,14 +516,10 @@ impl<A: Allocator + Copy> Vtable<A> {
                 Word::Method { item, args: TraitArgs::At(list), by_value, .. } => {
                     let at = shape_view.list(list).map_err(BuildError::Erasure)?;
                     picked.0.clear();
-                    {
-                        picked.0.try_push(concrete, scratch).map_err(|r| allocation(r.why))?;
-                    }
+                    picked.0.try_push(concrete, scratch).map_err(|r| allocation(r.why))?;
                     for &a in at {
                         let g = crate::instance::ground(shape_view, a, &with_args.0, ground, scratch, facts)?;
-                        {
-                            picked.0.try_push(g, scratch).map_err(|r| allocation(r.why))?;
-                        }
+                        picked.0.try_push(g, scratch).map_err(|r| allocation(r.why))?;
                     }
                     let args: List = ground.intern_list(&picked.0).map_err(BuildError::Erasure)?;
                     let inst = Instance { item, args };
@@ -554,9 +534,7 @@ impl<A: Allocator + Copy> Vtable<A> {
                     picked.0.clear();
                     for &a in at {
                         let g = crate::instance::ground(shape_view, a, &with_args.0, ground, scratch, facts)?;
-                        {
-                            picked.0.try_push(g, scratch).map_err(|r| allocation(r.why))?;
-                        }
+                        picked.0.try_push(g, scratch).map_err(|r| allocation(r.why))?;
                     }
                     let args: List = ground.intern_list(&picked.0).map_err(BuildError::Erasure)?;
                     VtableTarget::Super(VtableRef { concrete, principal: trait_, args, slot_mask: None })

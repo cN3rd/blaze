@@ -483,7 +483,7 @@ pub enum DeployError<'a> {
 }
 
 fn diagnostic<'a>(alloc: Alloc<'a>, s: &str) -> Guarded<'a, CapString> {
-    { guard(CapString::from_str(s, alloc), alloc) }
+    guard(CapString::from_str(s, alloc), alloc)
 }
 
 impl fmt::Display for DeployError<'_> {
@@ -689,7 +689,7 @@ impl<'a> DeploySnapshot<'a> {
                 });
             }
             let digest = FileDigest::hash_bytes(bytes.as_slice());
-            { files.push(SnapshotFile { path, digest, size, bytes }, alloc); }
+            files.push(SnapshotFile { path, digest, size, bytes }, alloc);
         }
 
         files.sort_unstable_by(|a, b| a.path.0.as_str().as_bytes().cmp(b.path.0.as_str().as_bytes()));
@@ -828,16 +828,14 @@ pub(crate) fn plan_upload_delta<'a, 's, 'data>(
 ) -> Result<UploadPlan<'a, 's, 'data>, DeployError<'a>> {
     // One ordered index tracks both requested digests and which ones we found.
     let mut requested = guard(blaze_own::cap::BTreeMap::new(), alloc);
-    {
-        for &digest in missing {
-            // Duplicate requests replace the same initial false flag before scanning.
-            let _previous = requested.0.try_insert(digest, false, alloc).map_err(|refused| {
-                DeployError::Protocol {
-                    endpoint: DeployEndpoint::Negotiate,
-                    detail: format_scratch(alloc, format_args!("cannot index missing digest: {}", refused.why)),
-                }
-            })?;
-        }
+    for &digest in missing {
+        // Duplicate requests replace the same initial false flag before scanning.
+        let _previous = requested.0.try_insert(digest, false, alloc).map_err(|refused| {
+            DeployError::Protocol {
+                endpoint: DeployEndpoint::Negotiate,
+                detail: format_scratch(alloc, format_args!("cannot index missing digest: {}", refused.why)),
+            }
+        })?;
     }
     let mut unique_blobs = {
         Scratch::with_capacity(requested.0.len().min(snapshot.files.len()), alloc)
@@ -850,7 +848,7 @@ pub(crate) fn plan_upload_delta<'a, 's, 'data>(
             if !*found {
                 *found = true;
                 synced_bytes += file.size;
-                { unique_blobs.push(file, alloc); }
+                unique_blobs.push(file, alloc);
             }
         }
     }
@@ -1154,7 +1152,7 @@ pub(crate) fn decode_negotiate_response_in<'a>(
             endpoint: DeployEndpoint::Negotiate,
             detail: format_scratch(alloc, format_args!("negotiate `missing[{idx}]` is not a valid 64-char lowercase BLAKE3 hex digest: {err}")),
         })?;
-        { out.push(digest, alloc); }
+        out.push(digest, alloc);
     }
     Ok(out)
 }
@@ -1769,7 +1767,7 @@ pub(crate) fn decode_services_response_in<'a>(
             epoch: req_u64("epoch")?,
             deploys: req_u64("deploys")?,
         };
-        { services.push(entry, alloc); }
+        services.push(entry, alloc);
     }
     services.sort_unstable_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
     let stats = if let Some(value) = map.get("stats").filter(|value| !value.is_null()) {
@@ -1816,14 +1814,14 @@ pub(crate) fn format_services_status_in<'a>(
                 short_hash(svc.code_hash.as_str()),
             ),
         );
-        { lines.push(line, alloc); }
+        lines.push(line, alloc);
     }
     if matched == 0 {
         let empty_line = match filter {
             Some(app) => format_scratch(alloc, format_args!("no active service named `{}`", app.as_str())),
             None => format_scratch(alloc, format_args!("no active services")),
         };
-        { lines.push(empty_line, alloc); }
+        lines.push(empty_line, alloc);
     }
     if let Some(st) = resp.stats {
         let stats_line = format_scratch(
@@ -1833,7 +1831,7 @@ pub(crate) fn format_services_status_in<'a>(
                 st.turns, st.turn_p50_us, st.turn_p99_us, st.missed_50ms_deadlines
             ),
         );
-        { lines.push(stats_line, alloc); }
+        lines.push(stats_line, alloc);
     }
     lines
 }
@@ -2048,9 +2046,7 @@ fn read_target<'a, 'p>(
             }
             let entry = if ext == "rs" { "src/main.rs" } else { "src/main.bl" };
             let mut entries = { Scratch::with_capacity(1, alloc) };
-            {
-                entries.push((guard(CapString::from_str(entry, alloc), alloc), bytes), alloc);
-            }
+            entries.push((guard(CapString::from_str(entry, alloc), alloc), bytes), alloc);
             return Ok(DeployTarget::Source {
                 snapshot: DeploySnapshot::from_entries_in(entries, alloc)?,
                 fallback_name: stem,
@@ -2525,10 +2521,8 @@ pub(crate) fn command(
         {
             if reason.as_str().chars().any(char::is_control) {
                 let mut clean = guard(CapString::new(), alloc);
-                {
-                    for ch in reason.as_str().chars().filter(|ch| !ch.is_control()) {
-                        clean.0.push(ch, alloc);
-                    }
+                for ch in reason.as_str().chars().filter(|ch| !ch.is_control()) {
+                    clean.0.push(ch, alloc);
                 }
                 *reason = clean;
             }
@@ -2542,13 +2536,11 @@ pub(crate) fn command(
         if let Some(secret) = token.as_ref() {
             if line.contains(secret.inner.as_str()) {
                 let mut safe = guard(CapString::new(), alloc);
-                {
-                    for (index, part) in line.split(secret.inner.as_str()).enumerate() {
-                        if index != 0 {
-                            safe.0.push_str("<redacted>", alloc);
-                        }
-                        safe.0.push_str(part, alloc);
+                for (index, part) in line.split(secret.inner.as_str()).enumerate() {
+                    if index != 0 {
+                        safe.0.push_str("<redacted>", alloc);
                     }
+                    safe.0.push_str(part, alloc);
                 }
                 out.line(cx, safe.as_str())?;
                 return Ok(());
@@ -3068,7 +3060,7 @@ mod tests {
         };
         let at_limit = format_scratch(alloc, format_args!("{list}]"));
         assert!(read_response_in(at_limit.as_bytes(), alloc).is_ok());
-        { list.0.push_str(",0]", alloc); }
+        list.0.push_str(",0]", alloc);
         assert!(read_response_in(list.as_bytes(), alloc).is_err());
         assert!(read_response_in(b"[[[[[[[[[]]]]]]]]]", alloc).is_err());
         assert!(read_response_in(b"[[1,2],[3,4]]", alloc).is_ok());
@@ -3469,7 +3461,7 @@ mod tests {
             assert!(raw.len() < 16 * 1024, "oversized mock headers");
             let Ok(n) = stream.read(&mut chunk) else { panic!("mock request read") };
             assert_ne!(n, 0, "truncated mock request");
-            { raw.extend_from_slice(&chunk[..n], alloc); }
+            raw.extend_from_slice(&chunk[..n], alloc);
             if let Some(pos) = raw.as_slice().windows(4).position(|w| w == b"\r\n\r\n") {
                 assert!(pos + 4 <= 16 * 1024, "oversized mock headers");
                 header_end = Some(pos + 4);
@@ -3492,7 +3484,7 @@ mod tests {
         while raw.len() < end {
             let Ok(n) = stream.read(&mut chunk) else { panic!("mock request read") };
             assert_ne!(n, 0, "truncated mock request");
-            { raw.extend_from_slice(&chunk[..n], alloc); }
+            raw.extend_from_slice(&chunk[..n], alloc);
         }
 
         let Ok(head) = core::str::from_utf8(&raw.as_slice()[..body_start]) else { panic!("valid mock request head") };
@@ -3550,14 +3542,12 @@ mod tests {
                         panic!("invalid blob digest");
                     };
                     if !st.blobs.contains_key(&digest) {
-                        {
-                            if !list.is_empty() {
-                                list.0.push(',', alloc);
-                            }
-                            list.0.push('"', alloc);
-                            list.0.push_str(hex.as_str(), alloc);
-                            list.0.push('"', alloc);
+                        if !list.is_empty() {
+                            list.0.push(',', alloc);
                         }
+                        list.0.push('"', alloc);
+                        list.0.push_str(hex.as_str(), alloc);
+                        list.0.push('"', alloc);
                     }
                 }
                 ("200 OK", format_scratch(alloc, format_args!(r#"{{"missing":[{list}]}}"#)))
@@ -3943,7 +3933,7 @@ mod tests {
                     assert!(raw.len() < 16 * 1024, "oversized mock headers");
                     let Ok(n) = stream.read(&mut chunk) else { panic!("mock request read") };
                     assert_ne!(n, 0, "truncated mock request");
-                    { raw.extend_from_slice(&chunk[..n], alloc); }
+                    raw.extend_from_slice(&chunk[..n], alloc);
                     if let Some(pos) = raw.as_slice().windows(4).position(|w| w == b"\r\n\r\n") {
                         assert!(pos + 4 <= 16 * 1024, "oversized mock headers");
                         header_end = Some(pos + 4);
@@ -3970,7 +3960,7 @@ mod tests {
                 while raw.len() < end {
                     let Ok(n) = stream.read(&mut chunk) else { panic!("mock request read") };
                     assert_ne!(n, 0, "truncated mock request");
-                    { raw.extend_from_slice(&chunk[..n], alloc); }
+                    raw.extend_from_slice(&chunk[..n], alloc);
                 }
 
                 let Ok(head) = core::str::from_utf8(&raw.as_slice()[..body_start]) else { panic!("valid mock request head") };

@@ -336,12 +336,12 @@ fn encode_expansions_v2_to_stage_names(
     let call_count = u32::try_from(calls.len()).ok()?;
 
     let mut by_key = { crate::guarded::Scratch::with_capacity(calls.len(), alloc) };
-    { by_key.extend_from_iter(calls.iter().enumerate().map(|(i, c)| (c.dedup_key, i)), alloc); }
+    by_key.extend_from_iter(calls.iter().enumerate().map(|(i, c)| (c.dedup_key, i)), alloc);
     by_key.sort_unstable();
 
     let mut unique = { crate::guarded::Scratch::new(alloc) };
     let mut call_to_unique = { crate::guarded::Scratch::new(alloc) };
-    { call_to_unique.resize(calls.len(), 0, alloc); }
+    call_to_unique.resize(calls.len(), 0, alloc);
     let mut last: Option<(ContentId, usize, u32)> = None;
     for &(dedup_key, i) in by_key.iter() {
         let ci = calls.get(i)?;
@@ -356,7 +356,7 @@ fn encode_expansions_v2_to_stage_names(
             continue;
         }
         let uid = u32::try_from(unique.len()).ok()?;
-        { unique.push((ci.text, ci.column), alloc); }
+        unique.push((ci.text, ci.column), alloc);
         if let Some(slot) = call_to_unique.get_mut(i) {
             *slot = uid;
         }
@@ -2095,7 +2095,7 @@ fn resolve_one_sysroot_crate<'tc>(
         }
         let p = local_globals.len();
         let _previous = positions.insert(g, p);
-        { local_globals.push(g, alloc); }
+        local_globals.push(g, alloc);
         p
     };
     let mut own_deps: OwnVec<(&str, usize), Bump<'_>> = OwnVec::with_capacity_in(tc.deps.len(), bump);
@@ -2184,7 +2184,7 @@ fn resolve_one_sysroot_crate<'tc>(
                     dependency.name
                 )
             })?;
-            { verified_deps.push(proof, alloc); }
+            verified_deps.push(proof, alloc);
             handed_vec.push((*dep_key, ContentId::of(EXPORTS_DOMAIN, dep_exports.bytes())));
         }
         let local_input = CrateInput {
@@ -2234,7 +2234,7 @@ fn resolve_one_sysroot_crate<'tc>(
                     };
                     if !positions.contains_key(&g) {
                         let _previous = positions.insert(g, local_globals.len());
-                        { local_globals.push(g, alloc); }
+                        local_globals.push(g, alloc);
                     }
                 }
             }

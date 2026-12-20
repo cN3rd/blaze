@@ -237,11 +237,9 @@ fn native_layout_parts<'a>(
     let libraries: &'a [Linked<'a>] = bump.alloc_slice_copy(&linked);
 
     let mut objects = guard(Vec::new(), alloc);
-    {
-        objects.0.try_reserve_exact(line.inputs.len(), alloc).map_err(|_| NativeError::Alloc)?;
-        for entry in line.inputs.iter() {
-            push(&mut objects.0, Input { from: entry.from, bytes: entry.bytes, kind: entry.kind() }, alloc)?;
-        }
+    objects.0.try_reserve_exact(line.inputs.len(), alloc).map_err(|_| NativeError::Alloc)?;
+    for entry in line.inputs.iter() {
+        push(&mut objects.0, Input { from: entry.from, bytes: entry.bytes, kind: entry.kind() }, alloc)?;
     }
 
     let plan = resolve::plan(platform, &objects.0, Wanted { roots, rust, libraries }, seed, alloc).map_err(NativeError::Resolve)?;
@@ -523,7 +521,7 @@ fn add_input<'a>(line: &mut LinkLine<'a>, input: LineInput<'a>) -> Result<(), Na
         return Ok(());
     }
     let alloc = line.inputs.get().1;
-    { line.inputs.try_push(input, alloc).map_err(|_| NativeError::Alloc) }
+    line.inputs.try_push(input, alloc).map_err(|_| NativeError::Alloc)
 }
 
 /// A library `package` asks for, once per name and kind (the first asker kept); refused when
@@ -535,7 +533,7 @@ fn add_library<'a>(line: &mut LinkLine<'a>, platform: Platform, package: &'a str
     }
     let source = libraries::source(platform, library).map_err(|why| NativeError::Library { package, why })?;
     let alloc = line.libraries.get().1;
-    { line.libraries.try_push(Asked { source, package }, alloc).map_err(|_| NativeError::Alloc) }
+    line.libraries.try_push(Asked { source, package }, alloc).map_err(|_| NativeError::Alloc)
 }
 
 /// Every crate's names `pick` gives, sorted and unique.
@@ -545,11 +543,9 @@ fn sorted_names<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Covariant<'a, Vec<&'a str>>, NativeError<'a>> {
     let mut names = Covariant::new(Vec::new(), alloc);
-    {
-        for krate in crates {
-            for &name in pick(krate.links) {
-                push(&mut names, name, alloc)?;
-            }
+    for krate in crates {
+        for &name in pick(krate.links) {
+            push(&mut names, name, alloc)?;
         }
     }
     names.sort_unstable();
@@ -563,11 +559,9 @@ fn sorted_names<'a>(
 /// `MergeError::TwoExports`, from the exports' items), not here.
 fn export_names<'a>(crates: &[CrateNative<'a>], alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<&'a str>>, NativeError<'a>> {
     let mut names = Covariant::new(Vec::new(), alloc);
-    {
-        for krate in crates {
-            for export in krate.links.exports.iter() {
-                push(&mut names, export.name, alloc)?;
-            }
+    for krate in crates {
+        for export in krate.links.exports.iter() {
+            push(&mut names, export.name, alloc)?;
         }
     }
     names.sort_unstable();
@@ -684,13 +678,11 @@ mod tests {
     /// the SDK and hands back as [`NativeInputs::installs`].
     fn linked<'a>(stubs: &[(&'a str, &'a [u8])], alloc: Alloc<'a>) -> Covariant<'a, Vec<Linked<'a>>> {
         let mut out = Covariant::new(Vec::new(), alloc);
-        {
-            for &(name, bytes) in stubs {
-                let Ok(Source::Stub(at)) = libraries::source(Platform::MacosArm64, Library { kind: LibraryKind::Dylib, name }) else {
-                    panic!("`{name}` is named by its stub on macOS")
-                };
-                out.push(at.linked(bytes).unwrap_or_else(|e| panic!("the stub of `{name}`: {e}")), alloc);
-            }
+        for &(name, bytes) in stubs {
+            let Ok(Source::Stub(at)) = libraries::source(Platform::MacosArm64, Library { kind: LibraryKind::Dylib, name }) else {
+                panic!("`{name}` is named by its stub on macOS")
+            };
+            out.push(at.linked(bytes).unwrap_or_else(|e| panic!("the stub of `{name}`: {e}")), alloc);
         }
         out
     }

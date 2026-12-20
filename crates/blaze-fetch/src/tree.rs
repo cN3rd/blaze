@@ -213,16 +213,14 @@ pub fn listing(entries: &mut [Entry]) -> Result<Vec<u8>, TreeRefused> {
         { CapVec::try_with_capacity(entries.len(), alloc) }.map_err(TreeRefused::Alloc)?,
         move |v: CapVec<TreeEntry<'_>>| v.drop_with(alloc),
     );
-    {
-        for entry in entries.iter() {
-            borrowed.try_push(TreeEntry {
-                path: &entry.path,
-                kind: entry.kind,
-                blake3: entry.blake3,
-                len: entry.len,
-            },
-            alloc).map_err(|refused| TreeRefused::Alloc(refused.why))?;
-        }
+    for entry in entries.iter() {
+        borrowed.try_push(TreeEntry {
+            path: &entry.path,
+            kind: entry.kind,
+            blake3: entry.blake3,
+            len: entry.len,
+        },
+        alloc).map_err(|refused| TreeRefused::Alloc(refused.why))?;
     }
     let out = tree::listing_in(borrowed.as_mut_slice(), alloc)?;
     let mut bytes = tree_buffer("tree listing", out.len())?;

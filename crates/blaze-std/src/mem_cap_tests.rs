@@ -44,9 +44,7 @@ fn bstd_cap_frame_using_alloc_and_o1_reset() {
     // Scoped marker reset via `with_alloc` + `Provide<Alloc<'_>>`.
     let mark = frame.mark();
     let (len, first, last) = with_alloc(&frame, |a| {
-        {
-            exercise_frame_vec(32, a)
-        }
+        exercise_frame_vec(32, a)
     });
     assert_eq!((len, first, last), (32, 0, 31));
     assert!(frame.used() > 0);

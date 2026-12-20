@@ -620,11 +620,11 @@ pub fn merge_jit_call_counts<'a>(
         }
         let prev = weights.0.get(&sym).copied().unwrap_or(0);
         if w > prev {
-            { weights.0.insert(sym, w, alloc); }
+            weights.0.insert(sym, w, alloc);
         }
     }
     for &sym in hot_symbols {
-        { weights.0.insert(sym, JIT_HOT_BODY_WEIGHT, alloc); }
+        weights.0.insert(sym, JIT_HOT_BODY_WEIGHT, alloc);
     }
     let bodies = {
         let mut bodies = Scratch::with_capacity(weights.0.len(), alloc);
@@ -690,7 +690,7 @@ pub fn pgo_body_entries_in<'a>(
     let weights = table.body_entries().iter()
         .filter(|entry| entry.weight >= PGO_WARMUP_MIN_WEIGHT)
         .map(|entry| (entry.body.0, entry.weight));
-    { Ok(ranked_body_entries(weights, alloc)) }
+    Ok(ranked_body_entries(weights, alloc))
 }
 
 /// Decodes `bpg1_bytes` into an O(1) `symbol -> weight` map in `alloc` for startup PGO-weighted
@@ -760,7 +760,7 @@ pub fn encode_bpg3_from_sketches<'a>(
     let merged_contexts = ContextSketch::merge_all(context_sketches);
     let mut rows = [(CallContextKey::EMPTY, 0); CONTEXT_SKETCH_CAP];
     let n = merged_contexts.write_bpg3_context_rows(&mut rows);
-    { encode_pgo_record(flat.as_slice(), prior, &rows[..n], alloc) }
+    encode_pgo_record(flat.as_slice(), prior, &rows[..n], alloc)
 }
 
 pub fn record_jit_pgo_sketches<D: Driver>(
@@ -972,10 +972,10 @@ pub fn project_blzpgo_body_weights<'a>(
             }
             let sym = row.key.item_body_digest;
             let prev = by_sym.0.get(&sym).copied().unwrap_or(0u64);
-            { by_sym.0.insert(sym, prev.saturating_add(row.weight), alloc); }
+            by_sym.0.insert(sym, prev.saturating_add(row.weight), alloc);
         }
         let weights = by_sym.0.iter().map(|(&sym, &weight)| (sym, weight));
-        { Ok(ranked_body_entries(weights, alloc)) }
+        Ok(ranked_body_entries(weights, alloc))
     })
 }
 
@@ -1005,12 +1005,12 @@ pub fn project_blzpgo_body_weights_stale<'a>(
                 let sym = query.key.item_body_digest;
                 let prev = by_sym.0.get(&sym).copied().unwrap_or(0);
                 if m.decayed_weight > prev {
-                    { by_sym.0.insert(sym, m.decayed_weight, alloc); }
+                    by_sym.0.insert(sym, m.decayed_weight, alloc);
                 }
             }
         }
         let weights = by_sym.0.iter().map(|(&sym, &weight)| (sym, weight));
-        { Ok((ranked_body_entries(weights, alloc), stats)) }
+        Ok((ranked_body_entries(weights, alloc), stats))
     })
 }
 
@@ -1038,7 +1038,7 @@ pub fn merge_bpg1_with_blzpgo<'a>(
         identities.extend_from_slice(prev.identity_entries());
         for entry in prev.body_entries() {
             if entry.weight > 0 {
-                { weights.0.insert(entry.body.0, entry.weight, alloc); }
+                weights.0.insert(entry.body.0, entry.weight, alloc);
             }
         }
     }
@@ -1049,22 +1049,20 @@ pub fn merge_bpg1_with_blzpgo<'a>(
             project_verified_weights(&verified, bucket_weights, ba)?,
             |w: ProjectedPortableWeights<'_>| w.free(ba),
         );
-        {
-            for row in projected.bodies() {
-                if row.weight < PGO_WARMUP_MIN_WEIGHT {
-                    continue;
-                }
-                let sym = row.key.item_body_digest;
-                let prev = blzpgo_by_sym.0.get(&sym).copied().unwrap_or(0u64);
-                blzpgo_by_sym.0.insert(sym, prev.saturating_add(row.weight), alloc);
-                let id = BodyIdentity {
-                    body: BodyId(sym),
-                    item_path_hash: [0u8; 32],
-                    cfg_shape_digest: row.key.cfg_shape_digest,
-                };
-                if id.is_valid() {
-                    identities.push(id);
-                }
+        for row in projected.bodies() {
+            if row.weight < PGO_WARMUP_MIN_WEIGHT {
+                continue;
+            }
+            let sym = row.key.item_body_digest;
+            let prev = blzpgo_by_sym.0.get(&sym).copied().unwrap_or(0u64);
+            blzpgo_by_sym.0.insert(sym, prev.saturating_add(row.weight), alloc);
+            let id = BodyIdentity {
+                body: BodyId(sym),
+                item_path_hash: [0u8; 32],
+                cfg_shape_digest: row.key.cfg_shape_digest,
+            };
+            if id.is_valid() {
+                identities.push(id);
             }
         }
         Ok(())

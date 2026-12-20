@@ -482,15 +482,13 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
     // a queue lock while compiling, sending a completion or asking for procs.
     fn partition(&mut self, workers: u32, available: usize) {
         let alloc = self.items.1;
-        {
-            while self.workers.len() < bstd::int::idx(workers) {
-                self.workers.push(Worker {
-                    local: guard(VecDeque::new(), alloc),
-                    active: Cluster::default(),
-                    busy: false,
-                },
-                alloc);
-            }
+        while self.workers.len() < bstd::int::idx(workers) {
+            self.workers.push(Worker {
+                local: guard(VecDeque::new(), alloc),
+                active: Cluster::default(),
+                busy: false,
+            },
+            alloc);
         }
         self.staged.as_mut_slice().sort_unstable();
         let mut rows = self.staged.as_slice();
@@ -512,7 +510,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
             let Some(slot) = self.workers.as_mut_slice().get_mut(bstd::int::idx(owner.0)) else {
                 return self.cancel();
             };
-            { slot.local.0.push_back(cluster, alloc); }
+            slot.local.0.push_back(cluster, alloc);
         }
         self.staged.clear();
     }

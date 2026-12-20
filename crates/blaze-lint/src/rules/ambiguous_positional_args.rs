@@ -266,10 +266,8 @@ fn scan<'a>(
         if let Some(end) = view.closing(body) {
             let mut outcome = Ok(());
             each_part(view, open + 1, close, |from, to| {
-                {
-                    if outcome.is_ok() {
-                        outcome = bind(view, from, top_colon(view, from, to).unwrap_or(to), body, end, shadows, alloc);
-                    }
+                if outcome.is_ok() {
+                    outcome = bind(view, from, top_colon(view, from, to).unwrap_or(to), body, end, shadows, alloc);
                 }
             });
             outcome?;
@@ -451,11 +449,9 @@ fn bind<'a>(
     let mut outcome = Ok(());
     each_pattern_name(view, from, to, |at| {
         if let Some(name) = view.path_ident(at) {
-            {
-                if outcome.is_ok() {
-                    outcome = shadows.try_push(Shadow { name, kind: ShadowKind::Binding, start, end, parent: None }, alloc)
-                        .map_err(LintError::from);
-                }
+            if outcome.is_ok() {
+                outcome = shadows.try_push(Shadow { name, kind: ShadowKind::Binding, start, end, parent: None }, alloc)
+                    .map_err(LintError::from);
             }
         }
     });
@@ -497,10 +493,8 @@ fn bindings<'a>(
     } else if let Some((body, last)) = closures.at(view, i, limit, alloc)? {
         non_calls.try_push(i..body, alloc)?;
         each_part(view, i + 1, body - 1, |from, to| {
-            {
-                if outcome.is_ok() {
-                    outcome = bind(view, from, top_colon(view, from, to).unwrap_or(to), body, last + 1, shadows, alloc);
-                }
+            if outcome.is_ok() {
+                outcome = bind(view, from, top_colon(view, from, to).unwrap_or(to), body, last + 1, shadows, alloc);
             }
         });
     }

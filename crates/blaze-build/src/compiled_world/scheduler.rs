@@ -194,12 +194,10 @@ impl<A: Allocator + Copy> DagBuilder<A> {
         let n = nodes.len();
         let edges = &self.edges;
         if priority == PriorityMode::CriticalPathLpt {
-            {
-                paths.extend_from_iter(nodes.iter().map(|node| CriticalPath {
-                    weight_ns: node.priority, staged: 0, rank: 0,
-                }),
-                alloc);
-            }
+            paths.extend_from_iter(nodes.iter().map(|node| CriticalPath {
+                weight_ns: node.priority, staged: 0, rank: 0,
+            }),
+            alloc);
         }
         if let ScheduleMode::ReachableFirst { roots } = schedule {
             for &root in roots {
@@ -247,12 +245,12 @@ impl<A: Allocator + Copy> DagBuilder<A> {
         // Validate the entire DAG before releasing any work, including disconnected roots.
         // Reuse the topological queue's initial prefix as the runtime ready heap.
         let ready = &mut dispatch.ready;
-        { ready.reserve_exact(n, alloc); }
+        ready.reserve_exact(n, alloc);
         for (root, node) in nodes.iter_mut().enumerate() {
             if node.remaining == 0 {
                 node.heap_index = u32::try_from(ready.len()).map_err(|_| SchedulerError::NodeLimit)?;
                 let id = NodeId(u32::try_from(root).map_err(|_| SchedulerError::NodeLimit)?);
-                { ready.push(id, alloc); }
+                ready.push(id, alloc);
             }
         }
         let roots = ready.len();
@@ -263,7 +261,7 @@ impl<A: Allocator + Copy> DagBuilder<A> {
                 let child = nodes.get_mut(u32_to_usize(to.0)).ok_or(SchedulerError::UnknownNode(to))?;
                 child.remaining = child.remaining.checked_sub(1).ok_or(SchedulerError::UnknownNode(to))?;
                 if child.remaining == 0 {
-                    { ready.push(to, alloc); }
+                    ready.push(to, alloc);
                 }
             }
             next += 1;

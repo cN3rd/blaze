@@ -2634,7 +2634,7 @@ impl Names<'_> {
         blaze_world::crate_list::ListFacts::runs(made, &mut each);
         let mut macros = { crate::guarded::Scratch::new(made.heap) };
         blaze_world::crate_list::ListFacts::macros(made, &mut |subject| {
-            { macros.push(subject, made.heap); }
+            macros.push(subject, made.heap);
         });
         if !self.list.macros().eq(macros.iter().copied()) {
             tally.note(None, ListedFact::MacroSubjects, FactValue::Count(self.list.macros().count()), FactValue::Count(macros.len()));
@@ -2671,7 +2671,7 @@ impl blaze_world::crate_list::ListFacts for NamesWorld<'_> {
             // `links` closure reads, by the subject its side names.
             for (input, _, _) in blaze_proc_macro::script_unit::links_closure(self.graph, *script).iter() {
                 if let Some(producer) = crate::scripts::name_of(self.graph, *input, *side, self.heap) {
-                    { producers.push(producer.subject.0, self.heap); }
+                    producers.push(producer.subject.0, self.heap);
                 }
             }
             let unit = &self.graph.units[script.index()];

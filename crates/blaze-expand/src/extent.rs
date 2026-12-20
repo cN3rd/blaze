@@ -359,9 +359,7 @@ pub struct Words<'s, 'a> {
 impl<'s, 'a> Words<'s, 'a> {
     /// Prepare a token stream for repeated syntax extent reads.
     pub fn new(stream: &'s TokenStream<'_>, alloc: Alloc<'a>) -> Words<'s, 'a> {
-        {
-            Self::read(stream, alloc)
-        }
+        Self::read(stream, alloc)
     }
 
     fn read(stream: &'s TokenStream<'_>, alloc: Alloc<'a>) -> Self {
@@ -530,9 +528,7 @@ impl<'s, 'a> Words<'s, 'a> {
             .filter(|words| words.len() >= parser::Tokens::PAD)
             .ok_or(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(from) })?;
         let output = prefix.entry().parse(parser::Tokens::new(suffix, true));
-        {
-            self.tree_in(prefix, from, output, alloc)
-        }
+        self.tree_in(prefix, from, output, alloc)
     }
 
     fn tree_in<'b>(

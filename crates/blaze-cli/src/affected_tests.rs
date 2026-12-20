@@ -174,9 +174,7 @@ mod tests {
         let loaded_v1 = load_suite_cone(&lent2, suite_id, checkout, alloc)
             .unwrap_or_else(|e| panic!("load v1: {e:?}"))
             .unwrap_or_else(|| panic!("v1 cone must hit after commit"));
-        {
-            assert_eq!(loaded_v1.encode(alloc).as_slice(), cone_v1.encode(alloc).as_slice());
-        }
+        assert_eq!(loaded_v1.encode(alloc).as_slice(), cone_v1.encode(alloc).as_slice());
 
         let cone_v2 = build_cone(2, 200, false, false);
         let key_v2 = save_suite_cone(&lent2, suite_id, checkout, &cone_v2, alloc)
@@ -216,9 +214,7 @@ mod tests {
         let loaded_v2 = load_suite_cone(&lent3, suite_id, checkout, alloc)
             .unwrap_or_else(|e| panic!("load v2 after GC: {e:?}"))
             .unwrap_or_else(|| panic!("latest rooted suite cone must survive Liveness::Reached GC compaction"));
-        {
-            assert_eq!(loaded_v2.encode(alloc).as_slice(), cone_v2.encode(alloc).as_slice());
-        }
+        assert_eq!(loaded_v2.encode(alloc).as_slice(), cone_v2.encode(alloc).as_slice());
         assert!(
             load_suite_cone(&lent3, unrooted_suite_id, checkout, alloc)
                 .unwrap_or_else(|e| panic!("load unrooted control after GC: {e:?}"))

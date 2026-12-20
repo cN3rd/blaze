@@ -883,7 +883,7 @@ mod tests {
                                     return true;
                                 }
                                 expected_reclaimed += 1;
-                                { dead.push(*hdl, alloc); }
+                                dead.push(*hdl, alloc);
                                 false
                             });
                             let mut actual = 0u32;
@@ -905,7 +905,7 @@ mod tests {
                                     return true;
                                 }
                                 task_owned += 1;
-                                { dead.push(*hdl, alloc); }
+                                dead.push(*hdl, alloc);
                                 false
                             });
                             let res = table.reclaim_task(task, ExitKind::Normal, |_| {});

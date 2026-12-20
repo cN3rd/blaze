@@ -74,9 +74,7 @@ impl<'a, P: FrontEnd> Over<'a, P> {
         match state.static_entry(&self.program, value, kind, template) {
             Ok(made) => {
                 let alloc = entry.get().1;
-                {
-                    entry.extend_from_slice(&made, alloc);
-                }
+                entry.extend_from_slice(&made, alloc);
                 Ok(())
             }
             Err(error) => match self.program.inner.item_named(item) {

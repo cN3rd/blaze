@@ -1099,13 +1099,13 @@ impl World {
                 .map_err(|_| Skip::Open)
                 .and_then(|lowered| self.check_body(key, &lowered.view()));
             if let Err(why) = checked {
-                { self.tables.failures.push((key, why), alloc); }
+                self.tables.failures.push((key, why), alloc);
             }
         }
         self.tables.lowered.reverse();
         while let Some((key, pending)) = self.tables.lowered.pop() {
             if let Err(why) = pending.and_then(|body| self.check_pending(key, body)) {
-                { self.tables.failures.push((key, why), alloc); }
+                self.tables.failures.push((key, why), alloc);
             }
         }
     }
@@ -1350,11 +1350,9 @@ impl World {
             let mut values = scratch_vec(alloc);
             for &n in usizes {
                 let arg = ground.usize_value(n).map_err(ground_error)?;
-                {
-                    values.try_push(arg, alloc).map_err(|err| ConstError {
-                        constant: item, at: None, refusal: crate::machine::scratch_failure(err.why),
-                    })?;
-                }
+                values.try_push(arg, alloc).map_err(|err| ConstError {
+                    constant: item, at: None, refusal: crate::machine::scratch_failure(err.why),
+                })?;
             }
             let args = ground.intern_list(&values).map_err(ground_error)?;
             let mut settle = Settle::new(Need { kind: NeedKind::Value, item, args }, 64, alloc);

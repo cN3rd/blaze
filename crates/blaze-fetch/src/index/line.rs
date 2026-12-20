@@ -340,7 +340,7 @@ pub fn parse_in<'a>(
                 }
             }
             previous = Some((version, *line));
-            { order.push(*row, alloc); }
+            order.push(*row, alloc);
         }
     }
     drop(parsed);

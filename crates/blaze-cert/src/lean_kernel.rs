@@ -519,9 +519,7 @@ impl<'a> KernelEnv<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> Self {
         let mut levels = guard(Vec::new(), alloc);
         let mut level_intern = ABTreeMap::new_in(alloc);
-        {
-            levels.get_mut().push((Level::Zero, false), alloc);
-        }
+        levels.get_mut().push((Level::Zero, false), alloc);
         let zero_level = LevelId(0);
         level_intern.insert(Level::Zero, zero_level);
 

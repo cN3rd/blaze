@@ -59,7 +59,7 @@ pub fn strip_ansi_and_overstrike_in(raw: &str, alloc: Alloc<'_>) -> String {
 
 /// Parse `--help` / `-h` output for `command` into flags and subcommands allocated in `alloc`.
 pub fn parse_help_output_in<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
-    { parse_help(command, raw, alloc) }
+    parse_help(command, raw, alloc)
 }
 
 fn parse_help<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {

@@ -353,7 +353,7 @@ impl<T, A: Allocator + Clone, S> PerWorker<T, A, S> {
         // Both scratch vectors were reserved before publishing the first borrowed visit.
         for queued in visits.as_slice() {
             outlast(cx, pool, &tally, "bstd.per_worker.fold", cx.deadline(), || queued.done());
-            { read.push(queued.take(), alloc); }
+            read.push(queued.take(), alloc);
         }
         if let Some((_, error)) = tally.take_failed() {
             return Err(FoldError::Visit(error));

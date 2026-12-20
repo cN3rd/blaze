@@ -1802,7 +1802,7 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
             None
         };
         if call_src.is_some() {
-            { eligible_rows.push(row, alloc); }
+            eligible_rows.push(row, alloc);
         }
         { row_call_sources.push(call_src, alloc); }
     }
@@ -1812,14 +1812,12 @@ pub(super) fn run_export_lto_phase<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
     if persisted_pgo.is_some() {
         for &row in eligible_rows.as_slice() {
             let sym = walk.symbol(row).0;
-            {
-                current_pgo_identities.push(blaze_lir::pgo::BodyIdentity {
-                    body: blaze_lir::body::BodyId(sym),
-                    item_path_hash: sym,
-                    cfg_shape_digest: [0u8; 32],
-                },
-                alloc);
-            }
+            current_pgo_identities.push(blaze_lir::pgo::BodyIdentity {
+                body: blaze_lir::body::BodyId(sym),
+                item_path_hash: sym,
+                cfg_shape_digest: [0u8; 32],
+            },
+            alloc);
         }
     }
     let prepared_pgo = prepare_export_pgo(

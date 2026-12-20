@@ -70,7 +70,7 @@ impl<'a> Text<'a> {
 
     /// Copy a string into the result's allocator.
     pub fn from_str_in(text: &str, alloc: Alloc<'a>) -> Self {
-        { Self::new(text, alloc) }
+        Self::new(text, alloc)
     }
 
     /// Borrow the UTF-8 contents.
@@ -123,12 +123,12 @@ pub struct Scratch<'a, T>(Guarded<'a, Vec<T>>);
 impl<'a, T> Scratch<'a, T> {
     /// Bind the allocator at a driver boundary.
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        { Self::new(alloc) }
+        Self::new(alloc)
     }
 
     /// Reserve up to 64 MiB initially. Larger hints grow as elements arrive.
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        { Self::with_capacity(capacity, alloc) }
+        Self::with_capacity(capacity, alloc)
     }
 
     /// Copy a slice into the result's allocator.
@@ -136,7 +136,7 @@ impl<'a, T> Scratch<'a, T> {
     where
         T: Clone,
     {
-        { Self(guard(Vec::from_slice(values, alloc), alloc)) }
+        Self(guard(Vec::from_slice(values, alloc), alloc))
     }
 
     pub(crate) fn alloc(&self) -> Alloc<'a> {
@@ -217,8 +217,6 @@ pub(crate) fn format_scratch<'a>(
     args: fmt::Arguments<'_>,
 ) -> Guarded<'a, String> {
     let mut buffer = guard(String::new(), alloc);
-    {
-        format_into(&mut buffer.0, args, alloc);
-    }
+    format_into(&mut buffer.0, args, alloc);
     buffer
 }

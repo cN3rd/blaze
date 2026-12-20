@@ -258,7 +258,7 @@ fn version_parts(version: &str) -> (&str, &str, &str, &str) {
 
 /// The script's environment.
 pub fn env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
-    { build_env(given, alloc) }
+    build_env(given, alloc)
 }
 
 fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {

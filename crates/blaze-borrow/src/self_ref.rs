@@ -332,7 +332,7 @@ pub fn verify_self_ref_struct<'a>(
         let bit = FieldSet::singleton(field);
         ready = ready.difference(bit);
         remaining = remaining.difference(bit);
-        { drop_order.push(FieldIdx(field), alloc); }
+        drop_order.push(FieldIdx(field), alloc);
 
         // Release prerequisites on every owner borrowed by `field`.
         let mut rem_owners = dep_to_owners[usize::from(field)];

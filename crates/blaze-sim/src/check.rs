@@ -1167,9 +1167,7 @@ fn report_unreached(place: &str, cases: u32, missing: &[&'static str]) -> String
 fn report_failed(failed: &Failed, place: &str, at: &Location<'_>) -> String {
     let alloc = crate::root_alloc();
     let mut values = CapVec::new();
-    {
-        failed.least.values_cap(&mut values, alloc);
-    }
+    failed.least.values_cap(&mut values, alloc);
     let tape_text = { text::tape_text(&values, alloc) };
     let tape = tape_text.as_str();
     let mut out = failed_what(failed, place);

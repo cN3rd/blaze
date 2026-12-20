@@ -214,7 +214,7 @@ pub fn start(config: ViewerConfig) -> Result<ViewerHandle, ViewerError> {
 /// Starts the loopback viewer server on `127.0.0.1:<config.port>`, its memory from `alloc` and
 fn watch_runs_dir(runs_dir: &Path, local_alloc: Alloc<'_>) -> Result<Watch, Result<io::Error, WatchError>> {
     let mut dir = guard({ CapVec::from_slice(runs_dir.as_os_str().as_bytes(), local_alloc) }, local_alloc);
-    { dir.get_mut().0.push(0, local_alloc); }
+    dir.get_mut().0.push(0, local_alloc);
     match CStr::from_bytes_with_nul(dir.as_slice()) {
         Ok(dir) => Watch::new(dir).map_err(Err),
         Err(_) => Err(Ok(io::Error::from(io::ErrorKind::InvalidInput))),
@@ -351,12 +351,10 @@ fn acquire_viewer_lock(runs_dir: &Path, alloc: Alloc<'_>) -> io::Result<blaze_sy
     let dir_bytes = runs_dir.as_os_str().as_bytes();
     let leaf = blaze_launch::telemetry::VIEWER_LOCK_LEAF.as_bytes();
     let mut path = guard({ CapVec::with_capacity(dir_bytes.len() + 1 + leaf.len() + 1, alloc) }, alloc);
-    {
-        path.get_mut().0.extend_from_slice(dir_bytes, alloc);
-        path.get_mut().0.push(b'/', alloc);
-        path.get_mut().0.extend_from_slice(leaf, alloc);
-        path.get_mut().0.push(0, alloc);
-    }
+    path.get_mut().0.extend_from_slice(dir_bytes, alloc);
+    path.get_mut().0.push(b'/', alloc);
+    path.get_mut().0.extend_from_slice(leaf, alloc);
+    path.get_mut().0.push(0, alloc);
     let cstr = CStr::from_bytes_with_nul(path.as_slice())
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
     let sys_path = blaze_sys::Path::new(cstr);
@@ -751,9 +749,7 @@ fn read_conn<'a>(conn: &mut Conn<'a>, pump: &mut Pump<'a, Mapped>, alloc: Alloc<
                         conn.gone = true;
                         return;
                     };
-                    {
-                        conn.inbox.get_mut().0.extend_from_slice(bytes, alloc);
-                    }
+                    conn.inbox.get_mut().0.extend_from_slice(bytes, alloc);
                 }
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
@@ -819,7 +815,7 @@ fn answer<'a>(conn: &mut Conn<'a>, pump: &mut Pump<'a, Mapped>, alloc: Alloc<'a>
                 let reply = format_guarded(alloc, format_args!(
                     "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
                 ));
-                { conn.outbox.get_mut().0.extend_from_slice(reply.as_str().as_bytes(), alloc); }
+                conn.outbox.get_mut().0.extend_from_slice(reply.as_str().as_bytes(), alloc);
                 // What follows the request is the viewer's first frames.
                 let rest = {
                     guard(CapVec::from_slice(conn.inbox.get().0.get(end..).unwrap_or(&[]), alloc), alloc)
@@ -856,7 +852,7 @@ fn route<'a>(
             let head = format_guarded(alloc, format_args!(
                 "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: {cors}\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: content-type\r\nAccess-Control-Allow-Private-Network: true\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             ));
-            { out.extend_from_slice(head.as_str().as_bytes(), alloc); }
+            out.extend_from_slice(head.as_str().as_bytes(), alloc);
         }
         ("GET", "/api/info") => {
             let body = format_guarded(alloc, format_args!(r#"{{"version":1,"active_viewers":{}}}"#, pump.viewers()));
@@ -866,7 +862,7 @@ fn route<'a>(
         ("GET", "/api/builds") => push_http(out, "200 OK", "application/json", cors, pump.builds_json().as_str().as_bytes(), alloc),
         ("GET", "/api/topology") => {
             let mut body = guard(CapString::new(), alloc);
-            { host_topology_json(&mut body.get_mut().0, alloc); }
+            host_topology_json(&mut body.get_mut().0, alloc);
             push_http(out, "200 OK", "application/json", cors, body.as_str().as_bytes(), alloc);
         }
         ("GET", "/api/source") => match read_source_snippet_json(query, alloc) {
@@ -877,11 +873,11 @@ fn route<'a>(
             let mut body = guard(CapString::new(), alloc);
             let status = match resources::query_pid(query).and_then(|pid| procfd::gather(pid, alloc)) {
                 Ok(facts) => {
-                    { facts.write_json(&mut body.get_mut().0, alloc); }
+                    facts.write_json(&mut body.get_mut().0, alloc);
                     "200 OK"
                 }
                 Err(error) => {
-                    { error.write_json(&mut body.get_mut().0, alloc); }
+                    error.write_json(&mut body.get_mut().0, alloc);
                     error.status()
                 }
             };
@@ -901,10 +897,8 @@ fn push_http(out: &mut CapVec<u8>, status: &str, content_type: &str, cors_origin
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nAccess-Control-Allow-Origin: {cors_origin}\r\nAccess-Control-Allow-Private-Network: true\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     ));
-    {
-        out.extend_from_slice(head.as_str().as_bytes(), alloc);
-        out.extend_from_slice(body, alloc);
-    }
+    out.extend_from_slice(head.as_str().as_bytes(), alloc);
+    out.extend_from_slice(body, alloc);
 }
 
 /// `conn` answered: what is queued goes out, then it closes.
@@ -1414,13 +1408,11 @@ mod tests {
         assert_eq!(client_frame(&[0x82, 0x80 | 127, 0, 0, 0, 0, 0, 0x10, 0, 0]), ClientFrame::Refused);
         // Each length form of a server's frame.
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for (len, header) in [(0usize, 2usize), (125, 2), (126, 4), (65535, 4), (65536, 10)] {
-                let mut out = guard(CapVec::new(), alloc);
-                let payload = guard(CapVec::from_elem(7u8, len, alloc), alloc);
-                assert!(push_ws_frame(&mut out.get_mut().0, 0, 0x82, payload.as_slice(), alloc));
-                assert_eq!(out.as_slice().len(), header + len, "a frame of {len} bytes");
-            }
+        for (len, header) in [(0usize, 2usize), (125, 2), (126, 4), (65535, 4), (65536, 10)] {
+            let mut out = guard(CapVec::new(), alloc);
+            let payload = guard(CapVec::from_elem(7u8, len, alloc), alloc);
+            assert!(push_ws_frame(&mut out.get_mut().0, 0, 0x82, payload.as_slice(), alloc));
+            assert_eq!(out.as_slice().len(), header + len, "a frame of {len} bytes");
         }
     }
 

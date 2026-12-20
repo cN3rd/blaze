@@ -16,16 +16,14 @@ fn name_budget(file_bytes: usize) -> usize {
 
 pub(super) fn analyze<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Option<Guarded<'a, SizeReport>> {
     let total = u64::try_from(bytes.len()).ok()?;
-    {
-        if bytes.starts_with(&0xfeedfacfu32.to_le_bytes()) {
-            macho(bytes, total, alloc)
-        } else if bytes.starts_with(b"\x7fELF") {
-            elf(bytes, total, alloc)
-        } else if bytes.starts_with(b"MZ") {
-            pe(bytes, total, alloc)
-        } else {
-            None
-        }
+    if bytes.starts_with(&0xfeedfacfu32.to_le_bytes()) {
+        macho(bytes, total, alloc)
+    } else if bytes.starts_with(b"\x7fELF") {
+        elf(bytes, total, alloc)
+    } else if bytes.starts_with(b"MZ") {
+        pe(bytes, total, alloc)
+    } else {
+        None
     }
 }
 

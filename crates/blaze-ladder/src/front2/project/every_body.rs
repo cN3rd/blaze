@@ -95,7 +95,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         while let Some(&(l, within)) = work.0.get(next) {
             next += 1;
             let got = check(self, l.body);
-            { out.push(Reached { listed: l, within, got }, alloc); }
+            out.push(Reached { listed: l, within, got }, alloc);
             let Some(owner) = self.owner_of(l.body) else { continue };
             // The rows live in the command's frame (`'n`): no borrow of the store is held.
             let rows = match self.store.locals.body(owner) {
@@ -123,9 +123,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                     (Some(outer), Some(head)) => self.front.names.own_file(outer.file).and_then(|file| offset_in(file, head.text)).map(|start| BodyAt { file: outer.file, start }),
                     (None, _) | (Some(_), None) => None,
                 };
-                {
-                    work.0.push((Listed { body: BodyRef::Free(row.key), at, entry: None }, Some((l.body, row.name))), alloc);
-                }
+                work.0.push((Listed { body: BodyRef::Free(row.key), at, entry: None }, Some((l.body, row.name))), alloc);
             }
         }
         out

@@ -1563,12 +1563,10 @@ mod tests {
             ((), rows)
         });
         let mut result = vector::<(ItemDetail, Option<&'static str>, usize)>(alloc);
-        {
-            result.extend_from_iter(out.items.iter().map(|item| {
-                (item.detail, item.name.map(|name| item.text(text, name)), item.attrs.to_usize().len())
-            }),
-            alloc);
-        }
+        result.extend_from_iter(out.items.iter().map(|item| {
+            (item.detail, item.name.map(|name| item.text(text, name)), item.attrs.to_usize().len())
+        }),
+        alloc);
         result
     }
 

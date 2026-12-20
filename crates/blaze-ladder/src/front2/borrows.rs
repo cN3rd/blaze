@@ -1686,9 +1686,7 @@ pub fn gather_facts_planted<'n, 'a, S: NamesSource<'n>>(
     plant: FactsPlant,
     alloc: Alloc<'a>,
 ) -> BorrowFacts<'a> {
-    {
-        gather_facts_in(r, owner, c, langs, plant, alloc)
-    }
+    gather_facts_in(r, owner, c, langs, plant, alloc)
 }
 
 #[derive(Clone, Copy)]
@@ -5123,10 +5121,8 @@ fn file_flow<'a>(
         // Keep the first placeholder for each origin, as the parameter list does.
         let mut by_origin = Covariant::new(Map::new(), alloc);
         if !of.is_nested(view) && !record.borrows.is_empty() {
-            {
-                for (i, p) in params.iter().enumerate() {
-                    by_origin.entry(p.origin, alloc).or_insert(i);
-                }
+            for (i, p) in params.iter().enumerate() {
+                by_origin.entry(p.origin, alloc).or_insert(i);
             }
         }
         for b in record.borrows.iter() {
@@ -5384,10 +5380,8 @@ fn borrow_and_decide<'n, 'a, S: NamesSource<'n>>(
         let mut verdict = BorrowVerdict::new_in(alloc);
         verdict.refused = checked.refused;
         verdict.within = checked.within;
-        {
-            verdict.findings.extend_from_slice(&checked.findings, alloc);
-            reads.extend_from_slice(&rows, alloc);
-        }
+        verdict.findings.extend_from_slice(&checked.findings, alloc);
+        reads.extend_from_slice(&rows, alloc);
         (verdict, decision)
     });
     r.store.borrow_scratch = slot;
@@ -8707,9 +8701,7 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
         let verdict = world.check_then(crate::must_some(inferred, "private view caller"), super::Stalls::Decide, alloc, |r, lowered, done| {
             let callee = crate::must_some(done.callees.column::<1>().first(), "relay").0;
             let mut views = super::Covariant::new(super::Vec::new(), alloc);
-            {
-                crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee], &mut views, alloc), "receiver view");
-            }
+            crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee], &mut views, alloc), "receiver view");
             let &(key, param, view) = crate::must_some(views.as_slice().first(), "partial receiver view");
             assert_eq!((key, param), (callee, 0));
             assert!(view.readable.contains(1) && !view.readable.contains(0));
@@ -8755,7 +8747,7 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
                 let callee = done.callees.column::<1>()[0];
                 let expected = crate::must_some(r.store.fns.get(&callee), "callee head").param_views[0];
                 let mut views = super::Covariant::new(super::Vec::new(), alloc);
-                { crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee.0], &mut views, alloc), "gather callee parameter views"); }
+                crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee.0], &mut views, alloc), "gather callee parameter views");
                 assert_eq!(views.as_slice(), &[(callee.0, expected.0, expected.1)]);
                 assert!(r.store.reads.get(callee).is_none());
                 callers += 1;
@@ -8771,7 +8763,7 @@ fn inferred(p: &Pair) -> u32 { p.relay() }
             assert_eq!(expected.len(), 1);
             for _ in 0..20 {
                 let mut views = super::Covariant::new(super::Vec::new(), alloc);
-                { crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &items, &mut views, alloc), "gather callee parameter views"); }
+                crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &items, &mut views, alloc), "gather callee parameter views");
                 assert_eq!(views.as_slice(), expected.as_slice());
             }
         });

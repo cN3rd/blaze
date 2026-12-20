@@ -538,14 +538,12 @@ impl<A: Allocator> Drop for PutBuffers<A> {
         let alloc = self.alloc.handle();
         replace_linear(&mut self.chunks, CapVec::new()).drop_with_alloc_elems(alloc);
         replace_linear(&mut self.kept_held, CapVec::new()).drop_with_fn(alloc, |held| held.blocks.drop_with(alloc));
-        {
-            self.lent.clear_and_free(alloc);
-            self.order.clear_and_free(alloc);
-            self.shared.clear_and_free(alloc);
-            self.shared_lent.clear_and_free(alloc);
-            self.shared_pending.clear_and_free(alloc);
-            self.kept_arenas.clear_and_free(alloc);
-        }
+        self.lent.clear_and_free(alloc);
+        self.order.clear_and_free(alloc);
+        self.shared.clear_and_free(alloc);
+        self.shared_lent.clear_and_free(alloc);
+        self.shared_pending.clear_and_free(alloc);
+        self.kept_arenas.clear_and_free(alloc);
     }
 }
 
@@ -1126,11 +1124,9 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
                 // Every current slab could become lent before the next commit.
                 ({ inner.buffers.kept_arenas.try_reserve(inner.buffers.shared.len() + 1, alloc) }).map_err(allocation)?;
                 let block = arena.append(parts, total)?;
-                {
-                    inner.buffers.shared.push(arena, alloc);
-                    inner.buffers.shared_lent.push(false, alloc);
-                    inner.buffers.shared_pending.push(0, alloc);
-                }
+                inner.buffers.shared.push(arena, alloc);
+                inner.buffers.shared_lent.push(false, alloc);
+                inner.buffers.shared_pending.push(0, alloc);
                 inner.counts.chunks = inner.counts.chunks.saturating_add(1);
                 (slab, block)
             } else if !fits {
@@ -1155,10 +1151,8 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
             if inner.buffers.chunks.is_empty() {
                 ({ inner.buffers.chunks.try_reserve(1, alloc) }).map_err(allocation)?;
                 ({ inner.buffers.lent.try_reserve(1, alloc) }).map_err(allocation)?;
-                {
-                    inner.buffers.chunks.push(CapVec::new(), alloc);
-                    inner.buffers.lent.push(false, alloc);
-                }
+                inner.buffers.chunks.push(CapVec::new(), alloc);
+                inner.buffers.lent.push(false, alloc);
             }
             // The plant moves the lookup address. Preserve the old allocation
             // for any outstanding slice, even when a test keeps using it.
@@ -1173,7 +1167,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
                     }
                 };
                 let old = replace_linear(first, replacement);
-                { inner.buffers.kept_held.push(KeptChunk { blocks: old, accounted: true }, alloc); }
+                inner.buffers.kept_held.push(KeptChunk { blocks: old, accounted: true }, alloc);
                 inner.counts.held_bytes += first.len().widen_to::<u64>() * 16;
                 *lent = false;
             }
@@ -1213,14 +1207,14 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
                 fill += take;
                 rest = tail;
                 if fill == 16 {
-                    { chunk.push(one, alloc); }
+                    chunk.push(one, alloc);
                     one = Block([0; 16]);
                     fill = 0;
                 }
             }
         }
         if fill > 0 || total == 0 {
-            { chunk.push(one, alloc); }
+            chunk.push(one, alloc);
         }
         inner.counts.arena_bytes = inner.counts.arena_bytes.saturating_add(need.widen_to::<u64>() * 16);
         inner.counts.held_bytes += need.widen_to::<u64>() * 16;
@@ -1452,7 +1446,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
         shared_lent.reverse();
         while let Some(arena) = shared.pop() {
             if shared_lent.pop() != Some(false) {
-                { kept_arenas.push(arena, alloc); }
+                kept_arenas.push(arena, alloc);
             } else {
                 counts.held_bytes = counts.held_bytes.saturating_sub(u64::from(arena.blocks()) * 16);
                 counts.freed_chunks = counts.freed_chunks.saturating_add(1);
@@ -1887,7 +1881,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
                     reclaimed += 1;
                 }
                 Err(shared) => {
-                    { inner.buffers.kept_arenas.push(shared, alloc); }
+                    inner.buffers.kept_arenas.push(shared, alloc);
                     let last = inner.buffers.kept_arenas.len() - 1;
                     inner.buffers.kept_arenas.swap(i, last);
                     i += 1;
@@ -1929,7 +1923,7 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
             reclaimed += 1;
         }
         if inner.buffers.kept_held.capacity() > 16 {
-            { inner.buffers.kept_held.clear_and_free(alloc); }
+            inner.buffers.kept_held.clear_and_free(alloc);
         }
         while let Some(chunk) = inner.buffers.chunks.pop() {
             inner.buffers.lent.truncate(inner.buffers.chunks.len());
@@ -1942,12 +1936,12 @@ impl<D: Driver, A: Allocator + Clone> Lent<D, A> {
             chunk.drop_with(alloc);
         }
         if inner.buffers.chunks.capacity() > 16 {
-            { inner.buffers.chunks.clear_and_free(alloc); }
-            { inner.buffers.lent.clear_and_free(alloc); }
+            inner.buffers.chunks.clear_and_free(alloc);
+            inner.buffers.lent.clear_and_free(alloc);
         }
         inner.buffers.order.clear();
         if inner.buffers.order.capacity() > 1024 {
-            { inner.buffers.order.clear_and_free(alloc); }
+            inner.buffers.order.clear_and_free(alloc);
         }
         inner.committed = 0;
         inner.sealed = 0;

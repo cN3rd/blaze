@@ -141,12 +141,10 @@ impl<'a> Cache<'a> {
             return Ok(None);
         }
         let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        {
-            out.try_reserve_exact(count, alloc)?;
-            for i in 0..head.blocks().len() {
-                let Some(block) = self.block(&shard.digest, i) else { return Ok(None) };
-                out.try_extend_from_slice(block, alloc)?;
-            }
+        out.try_reserve_exact(count, alloc)?;
+        for i in 0..head.blocks().len() {
+            let Some(block) = self.block(&shard.digest, i) else { return Ok(None) };
+            out.try_extend_from_slice(block, alloc)?;
         }
         Ok(Some(LinearGuard::dismiss(out)))
     }
@@ -462,9 +460,7 @@ impl<'a> Find<'a> {
                             let (at, _) = head.block_range(first);
                             let (last_at, last_len) = head.block_range(last);
                             let len = last_at + last_len - at;
-                            {
-                                asks.try_push((shard, first, last - first + 1, at, len), alloc).map_err(|err| err.why)?;
-                            }
+                            asks.try_push((shard, first, last - first + 1, at, len), alloc).map_err(|err| err.why)?;
                         }
                     }
                     for &(shard, first, n, at, len) in asks.as_slice() {
@@ -489,9 +485,7 @@ impl<'a> Find<'a> {
         let alloc = self.alloc;
         // Detach from the negative cache before updating block recency.
         let mut open = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        {
-            open.try_extend_from_iter(self.open_keys(seen, cache), alloc)?;
-        }
+        open.try_extend_from_iter(self.open_keys(seen, cache), alloc)?;
         let mut found = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         let mut absent = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
         for &key in open.as_slice() {
@@ -526,12 +520,10 @@ impl<'a> Find<'a> {
             }
             match hit {
                 Some(entry) => {
-                    { found.try_push(entry, alloc).map_err(|err| err.why)?; }
+                    found.try_push(entry, alloc).map_err(|err| err.why)?;
                 }
                 None => {
-                    {
-                        absent.try_push(key, alloc).map_err(|err| err.why)?;
-                    }
+                    absent.try_push(key, alloc).map_err(|err| err.why)?;
                 }
             }
         }

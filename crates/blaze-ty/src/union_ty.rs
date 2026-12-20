@@ -417,7 +417,7 @@ pub fn may_overlap(
     scratch: Alloc<'_>,
 ) -> Result<bool, UnionError> {
     let mut stack = guard(cap::Vec::new(), scratch);
-    { may_overlap_with_stack(tys, a, b, disjoint_bounds, &mut stack.0, scratch) }
+    may_overlap_with_stack(tys, a, b, disjoint_bounds, &mut stack.0, scratch)
 }
 
 fn may_overlap_with_stack(
@@ -967,12 +967,10 @@ impl<'a> UnionTy<'a> {
                 let head = self.members.get(..pos).ok_or(UnionError::UnknownMember { key: erased_key })?;
                 let rest = self.members.get(pos + 1..).ok_or(UnionError::UnknownMember { key: erased_key })?;
                 let mut residual = Self::empty(alloc);
-                {
-                    residual.members.try_reserve(rem_len, alloc)?;
-                    residual.members.try_extend_from_slice(head, alloc)?;
-                    residual.members.try_extend_from_slice(rest, alloc)?;
-                    residual.disjoint_bounds.try_extend_from_slice(&self.disjoint_bounds, alloc)?;
-                }
+                residual.members.try_reserve(rem_len, alloc)?;
+                residual.members.try_extend_from_slice(head, alloc)?;
+                residual.members.try_extend_from_slice(rest, alloc)?;
+                residual.disjoint_bounds.try_extend_from_slice(&self.disjoint_bounds, alloc)?;
                 Ok(NarrowResult::Union(residual))
             }
         }
@@ -1186,7 +1184,7 @@ impl<'a> UnionTy<'a> {
         let scratch = cx.tys.allocator();
         let mut tys = guard({ cap::Vec::with_capacity(self.members.len(), scratch) }, scratch);
         for m in self.members.iter() {
-            { tys.0.push(m.ty, scratch); }
+            tys.0.push(m.ty, scratch);
         }
         let list = cx.tys.mk_ty_list(&tys.0);
         cx.tys.union(list)
@@ -1228,12 +1226,10 @@ impl<'a> UnionTy<'a> {
             return Ok(NarrowResult::Single(first.ty));
         };
         let mut residual = UnionTy::empty(alloc);
-        {
-            residual.members.try_reserve(2 + retained.clone().count(), alloc)?;
-            residual.members.try_extend_from_slice(&[first, second], alloc)?;
-            residual.members.try_extend_from_iter(retained, alloc)?;
-            residual.disjoint_bounds.try_extend_from_slice(&self.disjoint_bounds, alloc)?;
-        }
+        residual.members.try_reserve(2 + retained.clone().count(), alloc)?;
+        residual.members.try_extend_from_slice(&[first, second], alloc)?;
+        residual.members.try_extend_from_iter(retained, alloc)?;
+        residual.disjoint_bounds.try_extend_from_slice(&self.disjoint_bounds, alloc)?;
         Ok(NarrowResult::Union(residual))
     }
 }
@@ -1568,7 +1564,7 @@ pub struct ParametricUnionTy<'a> {
 
 impl Drop for ParametricUnionTy<'_> {
     fn drop(&mut self) {
-        { self.members.clear_and_free(self.alloc); }
+        self.members.clear_and_free(self.alloc);
     }
 }
 
@@ -1626,7 +1622,7 @@ pub struct ErrorSetInfer<'a> {
 
 impl Drop for ErrorSetInfer<'_> {
     fn drop(&mut self) {
-        { self.collected.clear_and_free(self.alloc); }
+        self.collected.clear_and_free(self.alloc);
     }
 }
 
@@ -1639,7 +1635,7 @@ impl<'a> ErrorSetInfer<'a> {
     /// Records a single error type produced by an expression (`?`, `Err(e)`).
     pub fn record_member(&mut self, ty: Ty) {
         if ty != Ty::NEVER {
-            { self.collected.push(ty, self.alloc); }
+            self.collected.push(ty, self.alloc);
         }
     }
 

@@ -448,13 +448,11 @@ pub(super) fn mencode_preverified_with_metering<'a>(
     }
 
     let words = &mut encoded.words;
-    {
-        words.reserve_exact(to_idx(total_words), alloc);
-        encoded.reloc_byte_offs.reserve_exact(n_relocs, alloc);
-        encoded.trap_byte_offs.reserve_exact(n_traps, alloc);
-        encoded.unwind_byte_offs.reserve_exact(n_unwinds, alloc);
-        encoded.table_adr_word_idxs.reserve_exact(n_tables, alloc);
-    }
+    words.reserve_exact(to_idx(total_words), alloc);
+    encoded.reloc_byte_offs.reserve_exact(n_relocs, alloc);
+    encoded.trap_byte_offs.reserve_exact(n_traps, alloc);
+    encoded.unwind_byte_offs.reserve_exact(n_unwinds, alloc);
+    encoded.table_adr_word_idxs.reserve_exact(n_tables, alloc);
     let mut local_stub_sites = {
         crate::scratch_vec(cap::Vec::with_capacity(n_stubs, alloc), alloc)
     };
@@ -466,7 +464,7 @@ pub(super) fn mencode_preverified_with_metering<'a>(
             let cur = u32_of(words.len()).ok_or(MEncodeError::CodeTooLarge)?;
             let pad = (4 - (cur & 3)) & 3;
             for _ in 0..pad {
-                { words.push(enc::nop(), alloc); }
+                words.push(enc::nop(), alloc);
             }
         }
 
@@ -485,34 +483,32 @@ pub(super) fn mencode_preverified_with_metering<'a>(
             // each instruction's byte offset is exact!).
             let is_adr_table = matches!(op, MOp::AdrTable { .. });
             if let MOp::AdrTable { table_id, .. } = *op {
-                { encoded.table_adr_word_idxs.push(TableAdrAt { table_id, word_idx }, alloc); }
+                encoded.table_adr_word_idxs.push(TableAdrAt { table_id, word_idx }, alloc);
             }
             let mut cur_note = func.note_idx.get(i).copied().unwrap_or(NO_NOTE);
             while cur_note != NO_NOTE {
                 let Some(&note) = func.notes().get(to_idx(cur_note)) else {
                     break;
                 };
-                {
-                    match note.kind {
-                        MNoteKind::Reloc { kind, target, addend } => {
-                            encoded.reloc_byte_offs.push(RelocAt { byte_off, kind, target, addend }, alloc);
-                        }
-                        MNoteKind::Trap { trap_idx } => {
-                            encoded.trap_byte_offs.push(TrapAt { byte_off, trap_idx }, alloc);
-                        }
-                        MNoteKind::Unwind { unwind_idx } => {
-                            encoded.unwind_byte_offs.push(UnwindAt { byte_off, unwind_idx }, alloc);
-                        }
-                        MNoteKind::JumpTableAnchor { table_id } => {
-                            if !is_adr_table {
-                                encoded.table_adr_word_idxs.push(TableAdrAt { table_id, word_idx }, alloc);
-                            }
-                        }
-                        MNoteKind::LocalStub { kind } => {
-                            local_stub_sites.0.push((kind, word_idx), alloc);
-                        }
-                        MNoteKind::Volatile | MNoteKind::CallClobbers { .. } => {}
+                match note.kind {
+                    MNoteKind::Reloc { kind, target, addend } => {
+                        encoded.reloc_byte_offs.push(RelocAt { byte_off, kind, target, addend }, alloc);
                     }
+                    MNoteKind::Trap { trap_idx } => {
+                        encoded.trap_byte_offs.push(TrapAt { byte_off, trap_idx }, alloc);
+                    }
+                    MNoteKind::Unwind { unwind_idx } => {
+                        encoded.unwind_byte_offs.push(UnwindAt { byte_off, unwind_idx }, alloc);
+                    }
+                    MNoteKind::JumpTableAnchor { table_id } => {
+                        if !is_adr_table {
+                            encoded.table_adr_word_idxs.push(TableAdrAt { table_id, word_idx }, alloc);
+                        }
+                    }
+                    MNoteKind::LocalStub { kind } => {
+                        local_stub_sites.0.push((kind, word_idx), alloc);
+                    }
+                    MNoteKind::Volatile | MNoteKind::CallClobbers { .. } => {}
                 }
                 cur_note = note.next;
             }
@@ -541,7 +537,7 @@ pub(super) fn mencode_preverified_with_metering<'a>(
                 continue;
             }
             while words.len() % 4 != 0 {
-                { words.push(enc::nop(), alloc); }
+                words.push(enc::nop(), alloc);
             }
             let stub_w = u32_of(words.len()).ok_or(MEncodeError::CodeTooLarge)?;
             {

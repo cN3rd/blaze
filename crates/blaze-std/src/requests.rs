@@ -553,10 +553,8 @@ fn send(cx: &Cx, line: &Line, request: &Request<'_>, url: &Url) -> Result<Conn, 
         let alloc = Alloc::of(frame);
         let headers = { cap::Vec::with_capacity(1 + request.headers.len(), alloc) };
         let mut headers = LinearGuard::new(headers, move |v| v.drop_with(alloc));
-        {
-            headers.push(("user-agent", wire.user_agent), alloc);
-            headers.extend_from_iter(request.headers.iter().map(|it| (it.name(), it.value())), alloc);
-        }
+        headers.push(("user-agent", wire.user_agent), alloc);
+        headers.extend_from_iter(request.headers.iter().map(|it| (it.name(), it.value())), alloc);
         let body = crate::int::Cast::<usize, u64>::widen(request.body.len());
         let carries = matches!(request.method, Method::Post | Method::Put | Method::Patch);
         let head = blaze_h1::Request {

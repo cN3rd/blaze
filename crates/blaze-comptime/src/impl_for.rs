@@ -588,7 +588,7 @@ fn append_block(
     let mut parsed_templates = LinearGuard::new(
         CapVec::<Parsed<'_>>::new(),
         move |v: CapVec<Parsed<'_>>| {
-            { v.free(alloc) }
+            v.free(alloc)
         },
     );
     for tmpl in templates {

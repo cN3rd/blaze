@@ -314,7 +314,7 @@ mod d96_tests {
             macos_min: "11.0",
         };
         let primary = |kind, sdk| {
-            { super::sysroot_primary_read(&make(kind, sdk), alloc) }
+            super::sysroot_primary_read(&make(kind, sdk), alloc)
         };
         assert_eq!(primary(Sysroot::LinuxHost, "/usr").0.as_str(), "/usr/include");
         assert_eq!(
@@ -449,19 +449,17 @@ pub(crate) fn walk_tree<'a>(
     let cx = io.cx(Duration::from_secs(60), TASK_FRAME).map_err(TreeWalkError::Start)?;
     let (mut dirs, mut files) = { (Scratch::new(alloc), Scratch::new(alloc)) };
     root.walk(&cx, None, TREE_LIMITS, cx.frame(), |entries, enter| {
-        {
-            for i in 0..entries.len() {
-                let kind = entries.kind(i);
-                let path = entries.path(i)?;
-                if kind == bstd::fs::EntryKind::Dir {
-                    dirs.push(guard(CapString::from_str(path.as_str(), alloc), alloc), alloc);
-                    enter.enter(i);
-                } else {
-                    files.push(guard(CapString::from_str(path.as_str(), alloc), alloc), alloc);
-                }
+        for i in 0..entries.len() {
+            let kind = entries.kind(i);
+            let path = entries.path(i)?;
+            if kind == bstd::fs::EntryKind::Dir {
+                dirs.push(guard(CapString::from_str(path.as_str(), alloc), alloc), alloc);
+                enter.enter(i);
+            } else {
+                files.push(guard(CapString::from_str(path.as_str(), alloc), alloc), alloc);
             }
-            Ok::<(), bstd::path::PathError>(())
         }
+        Ok::<(), bstd::path::PathError>(())
     })
     .map_err(TreeWalkError::Walk)?;
     dirs.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
@@ -1457,25 +1455,21 @@ mod stored_tests {
         let alloc = blaze_own::testing::heap().alloc();
         let all_glob = [blaze_roots::Glob::new("**").required("glob")];
         let mut owned_reads = { Scratch::with_capacity(300, alloc) };
-        {
-            for i in 0..300usize {
-                let mut s = guard(CapString::from_str("/usr/include/sysroot-", alloc), alloc);
-                let digits = [
-                    b'0' + u8::try_from((i / 100) % 10).unwrap_or(0),
-                    b'0' + u8::try_from((i / 10) % 10).unwrap_or(0),
-                    b'0' + u8::try_from(i % 10).unwrap_or(0),
-                ];
-                if let Ok(tail) = core::str::from_utf8(&digits) {
-                    s.0.push_str(tail, alloc);
-                }
-                owned_reads.push(s, alloc);
+        for i in 0..300usize {
+            let mut s = guard(CapString::from_str("/usr/include/sysroot-", alloc), alloc);
+            let digits = [
+                b'0' + u8::try_from((i / 100) % 10).unwrap_or(0),
+                b'0' + u8::try_from((i / 10) % 10).unwrap_or(0),
+                b'0' + u8::try_from(i % 10).unwrap_or(0),
+            ];
+            if let Ok(tail) = core::str::from_utf8(&digits) {
+                s.0.push_str(tail, alloc);
             }
+            owned_reads.push(s, alloc);
         }
         let mut read_refs = { Scratch::with_capacity(300, alloc) };
-        {
-            for s in owned_reads.iter() {
-                read_refs.push(s.0.as_str(), alloc);
-            }
+        for s in owned_reads.iter() {
+            read_refs.push(s.0.as_str(), alloc);
         }
 
         // Unconfined mode with 300 distinct folders + OUT_DIR (301 total roots).
@@ -1530,27 +1524,23 @@ mod stored_tests {
 
         // Negative control: MOST_ROOTS read folders + OUT_DIR (= MOST_ROOTS + 1) must fail cleanly.
         let mut over_owned = { Scratch::with_capacity(blaze_roots::MOST_ROOTS, alloc) };
-        {
-            for i in 0..blaze_roots::MOST_ROOTS {
-                    let mut s = guard(CapString::from_str("/r/d", alloc), alloc);
-                    let digits = [
-                        b'0' + u8::try_from((i / 10000) % 10).unwrap_or(0),
-                        b'0' + u8::try_from((i / 1000) % 10).unwrap_or(0),
-                        b'0' + u8::try_from((i / 100) % 10).unwrap_or(0),
-                        b'0' + u8::try_from((i / 10) % 10).unwrap_or(0),
-                        b'0' + u8::try_from(i % 10).unwrap_or(0),
-                    ];
-                    if let Ok(tail) = core::str::from_utf8(&digits) {
-                        s.0.push_str(tail, alloc);
-                    }
-                    over_owned.push(s, alloc);
+        for i in 0..blaze_roots::MOST_ROOTS {
+                let mut s = guard(CapString::from_str("/r/d", alloc), alloc);
+                let digits = [
+                    b'0' + u8::try_from((i / 10000) % 10).unwrap_or(0),
+                    b'0' + u8::try_from((i / 1000) % 10).unwrap_or(0),
+                    b'0' + u8::try_from((i / 100) % 10).unwrap_or(0),
+                    b'0' + u8::try_from((i / 10) % 10).unwrap_or(0),
+                    b'0' + u8::try_from(i % 10).unwrap_or(0),
+                ];
+                if let Ok(tail) = core::str::from_utf8(&digits) {
+                    s.0.push_str(tail, alloc);
                 }
-        }
-        let mut over_refs = { Scratch::with_capacity(blaze_roots::MOST_ROOTS, alloc) };
-        {
-            for s in over_owned.iter() {
-                over_refs.push(s.0.as_str(), alloc);
+                over_owned.push(s, alloc);
             }
+        let mut over_refs = { Scratch::with_capacity(blaze_roots::MOST_ROOTS, alloc) };
+        for s in over_owned.iter() {
+            over_refs.push(s.0.as_str(), alloc);
         }
 
         let err = ({
@@ -1946,7 +1936,7 @@ fn collect_outputs<'a>(
 
 /// Runs `script` confined and makes its record's outputs.
 pub fn run_script<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<NativeScriptRun<'a>, NativeScriptError> {
-    { run_script_in(script, alloc) }
+    run_script_in(script, alloc)
 }
 
 fn push_exec<'s>(out: &mut CapVec<&'s str>, path: &'s str, alloc: Alloc<'_>) {

@@ -501,10 +501,8 @@ fn hash_clause_ty(
     let push_list = |tys: tc::PTys<'_>, list: tc::List, stack: &mut Vec<tc::PTy>, h: &mut StableHasher| {
         if let Ok(es) = tys.list(list) {
             h.u32(u32::try_from(es.len()).unwrap_or(u32::MAX));
-            {
-                for &e in es.iter().rev() {
-                    stack.push(e, alloc);
-                }
+            for &e in es.iter().rev() {
+                stack.push(e, alloc);
             }
         } else {
             h.tag(0xfd);
@@ -692,9 +690,7 @@ pub fn clauses_read(item: u128, regions: &dyn blaze_typeck::borrow_air::RegionFa
             for cv in cls {
                 h.u32(cv.nth);
                 h.u32(cv.binders);
-                {
-                    hash_clause_ty(tys, cv.col.ty(), &mut h, &mut stack.0, &mut seen.0, alloc);
-                }
+                hash_clause_ty(tys, cv.col.ty(), &mut h, &mut stack.0, &mut seen.0, alloc);
                 h.u32(u32::try_from(cv.col.as_slice().len()).unwrap_or(u32::MAX));
                 for &r in cv.col.as_slice() {
                     region(&mut h, r);

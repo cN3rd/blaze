@@ -212,10 +212,8 @@ fn storage_rejects_ambiguous_tree_and_tag_headers() {
         TreeBuildEntry { mode: 0o100644, name: b"a-b", oid },
         TreeBuildEntry { mode: 0o040000, name: b"a", oid },
     ];
-    {
-        assert!(encode_tree_into(&entries, &mut buf, alloc).is_err());
-        assert!(buf.is_empty());
-    }
+    assert!(encode_tree_into(&entries, &mut buf, alloc).is_err());
+    assert!(buf.is_empty());
     let body = b"object 1111111111111111111111111111111111111111\ntype blob\ntag a\ntag b\n\n";
     let tag = blaze_git_fetch::oid_of(ObjectKind::Tag, body);
     assert!(matches!(crate::storage::parse_tag(tag, body), Err(e) if e.kind == ErrorKind::Malformed));
@@ -278,7 +276,7 @@ fn commit_graph_rejects_cycles_and_omits_shallow_parents() {
     let tip = parsed.lookup(&oid).unwrap();
     assert_eq!(tip.generation, 1);
     let mut parents = Scratch::new_in(alloc);
-    { parsed.parents_into(0, &tip, &mut parents, alloc).unwrap(); }
+    parsed.parents_into(0, &tip, &mut parents, alloc).unwrap();
     assert!(parents.is_empty());
 }
 
@@ -1147,7 +1145,7 @@ fn lazy_vfs_preserves_unloaded_moves_and_gitlinks() {
     assert_eq!(vfs.lookup(new, "link", &store).unwrap().0, link);
     assert!(vfs.lookup(ROOT_INO, "escape", &store).is_err());
     let mut target = Scratch::new_in(alloc);
-    { vfs.readlink(link, &store, &mut target, alloc).unwrap(); }
+    vfs.readlink(link, &store, &mut target, alloc).unwrap();
     assert_eq!(target.as_slice(), b"../file");
     assert!(vfs.symlink(new, ".GitModules", b"file", 9, &store).is_err());
     assert!(vfs.mkdir(new, ".GitModules", 9, &store).is_err());
@@ -1264,17 +1262,15 @@ fn lazy_vfs_cow_status_write_tree_and_nfs3_protocol_roundtrip() {
 
     // 4. `BGOV` v1 manifest round-trip & CRC corruption refusal.
     let mut bgov = Scratch::new_in(alloc);
-    {
-        encode_overlay_status(
-            vfs.overlay_generation(),
-            Some("main"),
-            Some(root_tree),
-            counts,
-            &entries,
-            &mut bgov,
-            alloc,
-        );
-    }
+    encode_overlay_status(
+        vfs.overlay_generation(),
+        Some("main"),
+        Some(root_tree),
+        counts,
+        &entries,
+        &mut bgov,
+        alloc,
+    );
     let decoded = decode_overlay_status(&bgov, alloc).unwrap();
     assert_eq!(decoded.branch.as_ref().map(|s| s.as_str()), Some("main"));
     assert_eq!(decoded.entries.len(), 3);
@@ -1284,9 +1280,7 @@ fn lazy_vfs_cow_status_write_tree_and_nfs3_protocol_roundtrip() {
     // A valid CRC does not authorize bytes beyond the declared entry list.
     bgov[10] ^= 0xff;
     let end = bgov.len() - 4;
-    {
-        bgov.insert_shift(end, 0, alloc);
-    }
+    bgov.insert_shift(end, 0, alloc);
     let crc = blaze_deflate::crc32(&bgov[..end + 1]);
     bgov[end + 1..].copy_from_slice(&crc.to_le_bytes());
     assert!(decode_overlay_status(&bgov, alloc).is_err());
@@ -1338,9 +1332,7 @@ fn lazy_vfs_cow_status_write_tree_and_nfs3_protocol_roundtrip() {
     let mut replies = Scratch::new_in(alloc);
     for chunk in rpc_req.chunks(7) {
         conn.feed_bytes(chunk);
-        {
-            conn.poll(&mut vfs, &store, 1_700_000_200, &mut replies, alloc).unwrap();
-        }
+        conn.poll(&mut vfs, &store, 1_700_000_200, &mut replies, alloc).unwrap();
     }
     // Parse both framed SunRPC replies and verify XIDs + payload bytes `"brand new\n"`.
     assert!(replies.len() > 40);

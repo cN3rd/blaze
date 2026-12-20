@@ -642,7 +642,7 @@ fn plain_adt_lowers_without_an_alloc_type() {
     world.func(F.0, "f", &[PNode::Adt(plain, List::EMPTY)], UNIT);
     let mut body = BodyBuf::new();
     let binding = body.bind("plain");
-    { body.params.0.push(binding); }
+    body.params.0.push(binding);
     let root = body.block(&[], None);
     let view = body.view(F, root);
     let mut infer = InferCtx::new_in(alloc);
@@ -706,7 +706,7 @@ fn check_contextual_binding(provider: Option<ItemKey>, usage: ContextUse) {
         world.func(method.0, "drop_with", &[buffer, ctx], UNIT);
         let arg = body.bind("arg");
         let binding = body.bind("alloc");
-        { body.params.0.extend_from_slice(&[arg, binding]); }
+        body.params.0.extend_from_slice(&[arg, binding]);
     } else {
         world.func(F.0, "f", &[], output);
     }

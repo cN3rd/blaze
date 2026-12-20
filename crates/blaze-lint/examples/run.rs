@@ -360,7 +360,7 @@ fn timed(cx: &Cx, clock: &Clock, files: &[File], one: bool, work: &(dyn Fn(&File
 fn lint_file(file: &File, heap: Heap, rules: &RuleSet) -> Result<usize, Error> {
     let alloc = heap.alloc();
     let mut out = Findings::new_in(alloc);
-    { file.lint_all(rules, &mut out, |_, _, _, _, _| Ok(()), alloc)?.free(alloc); }
+    file.lint_all(rules, &mut out, |_, _, _, _, _| Ok(()), alloc)?.free(alloc);
     Ok(out.list.len())
 }
 
@@ -376,7 +376,7 @@ impl core::fmt::Display for Ms {
 #[bstd::main(root = dir("."))]
 fn main(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWrite>) -> Result<(), Error> {
     let alloc = heap.alloc();
-    { run(cx, out, args, clock, heap, root, alloc) }
+    run(cx, out, args, clock, heap, root, alloc)
 }
 
 fn mark_test_modules(files: &mut [File], none: &RuleSet, alloc: Alloc<'_>) -> Result<(), Error> {
@@ -463,7 +463,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
     let mut dump = LinearGuard::new(dump_to.map(|_| String::new()), move |dump| dump.drop_with(alloc));
     let mut per_kind = LinearGuard::new(BTreeMap::new(), move |kinds: BTreeMap<(u16, &str, &str), (usize, usize)>| kinds.drop_with(alloc));
     let mut seen_lines = LinearGuard::new(Set::new(), move |s: Set<((u16, &str, &str), usize)>| {
-        { s.free(alloc) }
+        s.free(alloc)
     });
     let (mut units, mut fixes, mut bytes) = (0usize, 0usize, 0usize);
     for file in files.iter() {

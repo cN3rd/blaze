@@ -918,9 +918,7 @@ pub fn verify_git_commit_ssh<'a>(
     signed_commit: &[u8],
     alloc: Alloc<'a>,
 ) -> Result<[u8; 32], SshKeyError> {
-    {
-        verify_git_commit(signed_commit, alloc)
-    }
+    verify_git_commit(signed_commit, alloc)
 }
 
 fn verify_git_commit(signed_commit: &[u8], alloc: Alloc<'_>) -> Result<[u8; 32], SshKeyError> {

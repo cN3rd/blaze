@@ -44,34 +44,26 @@ impl<'a, T> ScratchVec<'a, T> {
     }
 
     pub(crate) fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        {
-            Self::guard(Vec::with_capacity(capacity, alloc), alloc)
-        }
+        Self::guard(Vec::with_capacity(capacity, alloc), alloc)
     }
 
     pub(crate) fn from_elem_in(value: T, len: usize, alloc: Alloc<'a>) -> Self
     where
         T: Clone,
     {
-        {
-            Self::guard(Vec::from_elem(value, len, alloc), alloc)
-        }
+        Self::guard(Vec::from_elem(value, len, alloc), alloc)
     }
 
     pub(crate) fn from_slice_in(values: &[T], alloc: Alloc<'a>) -> Self
     where
         T: Clone,
     {
-        {
-            Self::guard(Vec::from_slice(values, alloc), alloc)
-        }
+        Self::guard(Vec::from_slice(values, alloc), alloc)
     }
 
     pub(crate) fn from_iter_in(values: impl IntoIterator<Item = T>, alloc: Alloc<'a>) -> Self {
         let mut out = Self::new_in(alloc);
-        {
-            out.extend_from_iter(values, alloc);
-        }
+        out.extend_from_iter(values, alloc);
         out
     }
 

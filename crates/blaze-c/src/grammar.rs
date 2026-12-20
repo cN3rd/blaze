@@ -250,15 +250,13 @@ pub struct Request<'r> {
 
 impl Drop for Request<'_> {
     fn drop(&mut self) {
-        {
-            self.headers.clear_and_free(self.alloc);
-            self.include.clear_and_free(self.alloc);
-            self.defines.clear_and_free(self.alloc);
-            self.allow.clear_and_free(self.alloc);
-            self.block.clear_and_free(self.alloc);
-            self.macro_fns.clear_and_free(self.alloc);
-            self.macro_params.clear_and_free(self.alloc);
-        }
+        self.headers.clear_and_free(self.alloc);
+        self.include.clear_and_free(self.alloc);
+        self.defines.clear_and_free(self.alloc);
+        self.allow.clear_and_free(self.alloc);
+        self.block.clear_and_free(self.alloc);
+        self.macro_fns.clear_and_free(self.alloc);
+        self.macro_params.clear_and_free(self.alloc);
     }
 }
 

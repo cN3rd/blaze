@@ -305,14 +305,12 @@ fn resolved_as<'a, T>(
 
 /// Keep canonical paths alive for the lifetime of the command settings.
 fn resolved_sdk<'a>(path: &str, alloc: Alloc<'a>) -> Result<GuardedString<'a>, NativeSettingError<'a>> {
-    {
-        resolved_as(path, |path, error| NativeSettingError::NoSdk { path: GuardedString::from_str_in(path, alloc), error }, GuardedString::from_str_in, alloc)
-    }
+    resolved_as(path, |path, error| NativeSettingError::NoSdk { path: GuardedString::from_str_in(path, alloc), error }, GuardedString::from_str_in, alloc)
 }
 
 fn resolved_probe<'a>(path: &str, alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, NativeSettingError<'a>> {
     resolved_as(path, |path, error| NativeSettingError::NoSdk { path: GuardedString::from_str_in(path, alloc), error }, |real, alloc| {
-        { guard(CapString::from_str(real, alloc), alloc) }
+        guard(CapString::from_str(real, alloc), alloc)
     },
     alloc)
 }
@@ -728,7 +726,7 @@ pub fn resolve_linux_sysroot<'a>(
     host: &str,
     alloc: Alloc<'a>,
 ) -> Result<ResolvedLinuxSysroot<'a>, NativeSettingError<'a>> {
-    { resolve_linux_sysroot_inner(sdk, link, host, alloc) }
+    resolve_linux_sysroot_inner(sdk, link, host, alloc)
 }
 
 fn resolve_linux_sysroot_inner<'a>(
@@ -1172,7 +1170,7 @@ pub fn native_setting_from_resolved_linux<'a>(
     alloc: Alloc<'a>,
 ) -> Result<OwnedNativeSetting<'a>, NativeSettingError<'a>> {
     let (shelf, sysroot) = validate_shelf(shelf, host, alloc)?;
-    { finish_native_setting(shelf, sysroot, NativeSdk::Reused(linux), work, alloc) }
+    finish_native_setting(shelf, sysroot, NativeSdk::Reused(linux), work, alloc)
 }
 
 /// [`native_setting_from_resolved_linux`] for pure-Rust `VerifiedSafe` build scripts that require
@@ -1185,7 +1183,7 @@ pub fn native_setting_from_resolved_linux_no_shelf<'a>(
 ) -> Result<OwnedNativeSetting<'a>, NativeSettingError<'a>> {
     let _pin = toolchain::clang_pin(CLANG_JSON, host).map_err(NativeSettingError::Pin)?;
     let sysroot = toolchain::sysroot(CLANG_JSON, host).map_err(NativeSettingError::Pin)?;
-    { finish_native_setting(GuardedString::new_in(alloc), sysroot, NativeSdk::Reused(linux), work, alloc) }
+    finish_native_setting(GuardedString::new_in(alloc), sysroot, NativeSdk::Reused(linux), work, alloc)
 }
 
 #[derive(Clone, Copy)]
@@ -1442,7 +1440,7 @@ fn native_setting_for_pinned_with_shelf<'a>(
 ) -> Result<OwnedNativeSetting<'a>, NativeSettingError<'a>> {
     let sdk = pinned_sdk(verified.path(), alloc)?;
     let sdk_version = GuardedString::from_str_in(blaze_hex::encode_array_str(&verified.sha256(), &mut [0; 64]), alloc);
-    { finish_native_setting(shelf, verified.as_sysroot(), NativeSdk::Single { sdk, sdk_version }, work, alloc) }
+    finish_native_setting(shelf, verified.as_sysroot(), NativeSdk::Single { sdk, sdk_version }, work, alloc)
 }
 
 fn validate_shelf<'a>(
@@ -1655,5 +1653,5 @@ fn native_setting_with_validated_shelf<'a>(
         }
     };
 
-    { finish_native_setting(shelf, sysroot, input, work, alloc) }
+    finish_native_setting(shelf, sysroot, input, work, alloc)
 }

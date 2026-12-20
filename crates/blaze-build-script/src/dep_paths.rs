@@ -140,7 +140,7 @@ pub fn plan<'s, 'a>(producers: &[Producer<'s>], deps: &[DepMetadata<'s>], alloc:
 /// one resolution of a `links` metadata value (D112, brief N8); [`plan`] is its wasm form. The
 /// mounts are the same for every sight; only the values' text differs.
 pub fn plan_seen<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>], alloc: Alloc<'a>) -> Result<DepPlan<'s, 'a>, DepPathError<'s>> {
-    { plan_with_alloc(sight, producers, deps, alloc) }
+    plan_with_alloc(sight, producers, deps, alloc)
 }
 
 fn plan_with_alloc<'s, 'a>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>], alloc: Alloc<'a>) -> Result<DepPlan<'s, 'a>, DepPathError<'s>> {

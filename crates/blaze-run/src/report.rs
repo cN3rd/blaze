@@ -488,7 +488,7 @@ pub fn summary_with(
     not_run: &[NotRun<'_>],
     alloc: Alloc<'_>,
 ) -> Result<(), ReportError> {
-    { write_summary(out, style, entries, filtered_out, flaky, not_run, alloc) }
+    write_summary(out, style, entries, filtered_out, flaky, not_run, alloc)
 }
 
 fn write_summary(

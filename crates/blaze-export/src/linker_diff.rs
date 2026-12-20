@@ -330,11 +330,9 @@ pub fn parse_binary(bytes: &[u8], alloc: Alloc<'_>) -> Result<BinaryImage, DiffE
             build_id_present: false,
         },
     }, move |image| image.drop_with(alloc));
-    {
-        match format {
-            BinaryFormat::MachO64 => macho::parse(bytes, &mut image, alloc)?,
-            BinaryFormat::Elf64 => elf::parse(bytes, &mut image, alloc)?,
-        }
+    match format {
+        BinaryFormat::MachO64 => macho::parse(bytes, &mut image, alloc)?,
+        BinaryFormat::Elf64 => elf::parse(bytes, &mut image, alloc)?,
     }
     Ok(LinearGuard::dismiss(image))
 }

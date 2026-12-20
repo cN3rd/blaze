@@ -195,10 +195,10 @@ fn derive_dir_entries(entries: &[Entry], host_root: &[u8], alloc: Alloc<'static>
     let mut dirs = guard(cap::Vec::new(), alloc);
     if !host_root.is_empty() {
         let mut g = guard({ cap::Vec::with_capacity(GUEST_ROOT.len(), alloc) }, alloc);
-        { g.get_mut().0.extend_from_slice(GUEST_ROOT, alloc); }
+        g.get_mut().0.extend_from_slice(GUEST_ROOT, alloc);
         let mut h = guard({ cap::Vec::with_capacity(host_root.len() + 1, alloc) }, alloc);
-        { h.get_mut().0.extend_from_slice(host_root, alloc); }
-        { h.get_mut().0.push(0, alloc); }
+        h.get_mut().0.extend_from_slice(host_root, alloc);
+        h.get_mut().0.push(0, alloc);
         { dirs.get_mut().0.push(Entry { source_line: 0, guest: g, host: h }, alloc); }
     }
     // Sort borrowed directory names once, preserving the first usable mapping
@@ -224,10 +224,10 @@ fn derive_dir_entries(entries: &[Entry], host_root: &[u8], alloc: Alloc<'static>
             continue;
         }
         let mut g = guard({ cap::Vec::with_capacity(guest_dir.len(), alloc) }, alloc);
-        { g.get_mut().0.extend_from_slice(guest_dir, alloc); }
+        g.get_mut().0.extend_from_slice(guest_dir, alloc);
         let mut h = guard({ cap::Vec::with_capacity(host_dir.len() + 1, alloc) }, alloc);
-        { h.get_mut().0.extend_from_slice(host_dir, alloc); }
-        { h.get_mut().0.push(0, alloc); }
+        h.get_mut().0.extend_from_slice(host_dir, alloc);
+        h.get_mut().0.push(0, alloc);
         { dirs.get_mut().0.push(Entry { source_line, guest: g, host: h }, alloc); }
     }
     dirs
@@ -283,10 +283,10 @@ fn parse_entries(raw: &[u8], alloc: Alloc<'static>) -> Result<Guarded<'static, c
             return Err(BinRemapError::NulByte);
         }
         let mut guest_buf = guard({ cap::Vec::with_capacity(guest.len(), alloc) }, alloc);
-        { guest_buf.get_mut().0.extend_from_slice(guest, alloc); }
+        guest_buf.get_mut().0.extend_from_slice(guest, alloc);
         let mut host_buf = guard({ cap::Vec::with_capacity(host.len() + 1, alloc) }, alloc);
-        { host_buf.get_mut().0.extend_from_slice(host, alloc); }
-        { host_buf.get_mut().0.push(0, alloc); }
+        host_buf.get_mut().0.extend_from_slice(host, alloc);
+        host_buf.get_mut().0.push(0, alloc);
         { out.get_mut().0.push(Entry { source_line, guest: guest_buf, host: host_buf }, alloc); }
     }
     out.as_mut_slice().sort_unstable_by(|a, b| {
@@ -911,7 +911,7 @@ pub fn install_workspace(host: &[u8], alloc: Alloc<'static>) -> Result<(), Works
     }
     install_scratch(alloc).map_err(|_| WorkspaceRemapError::ScratchAllocFailed)?;
     let mut bytes = guard({ cap::Vec::with_capacity(trimmed.len(), alloc) }, alloc);
-    { bytes.get_mut().0.extend_from_slice(trimmed, alloc); }
+    bytes.get_mut().0.extend_from_slice(trimmed, alloc);
     let mut root = { guard(cap::Box::new(WorkspaceRoot { host: bytes }, alloc), alloc) };
     let ptr = core::ptr::from_mut(&mut *root.get_mut().0);
     if WORKSPACE.compare_exchange(ptr::null_mut(), ptr, Ordering::Release, Ordering::Relaxed).is_err() {
@@ -1818,11 +1818,11 @@ mod tests {
         let mut raw = guard({ cap::Vec::with_capacity(402, alloc) }, alloc);
         for i in 0..400usize {
             if i == 300 {
-                { raw.get_mut().0.push(exact, alloc); }
+                raw.get_mut().0.push(exact, alloc);
             } else if i == 350 {
-                { raw.get_mut().0.push(embedded, alloc); }
+                raw.get_mut().0.push(embedded, alloc);
             } else {
-                { raw.get_mut().0.push(plain, alloc); }
+                raw.get_mut().0.push(plain, alloc);
             }
         }
         { raw.get_mut().0.push(ptr::null(), alloc); }

@@ -548,7 +548,7 @@ impl Members {
             drop(ids);
             match found {
                 (Some(id), None) => {
-                    { used.push(id, alloc); }
+                    used.push(id, alloc);
                     members.push((id, package));
                     dirs.push(CheckoutDir { id, dir, kind: blaze_world::PathKind::Member });
                 }
@@ -583,7 +583,7 @@ impl Members {
                 }
             }
             if let (Some(id), 1) = (matched, count) {
-                { used.push(id, alloc); }
+                used.push(id, alloc);
                 path_packages.push((id, package));
                 dirs.push(CheckoutDir { id, dir, kind: blaze_world::PathKind::External });
             }

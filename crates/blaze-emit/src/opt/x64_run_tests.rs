@@ -769,7 +769,7 @@ fn edge_pairs(width: u32, alloc: Alloc<'static>) -> ScratchVecGuard<'static, (u6
     let mut out = { scratch_vec(Vec::with_capacity(vals.len() * vals.len(), alloc), alloc) };
     for &a in &vals {
         for &b in &vals {
-            { out.0.push((a, b), alloc); }
+            out.0.push((a, b), alloc);
         }
     }
     out
@@ -1057,7 +1057,7 @@ fn x64_i128_ops_match_evaluator() {
     ];
     let mut pairs = edge_pairs(64, alloc);
     for p in [(0, 64), (u64::MAX, 63), (1, 127), (0x8000_0000_0000_0001, 65), (7, 128), (u64::MAX, 200)] {
-        { pairs.0.push(p, alloc); }
+        pairs.0.push(p, alloc);
     }
     for kind in &kinds {
         let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
@@ -1252,13 +1252,11 @@ fn x64_shuffle_matches_rule() {
         let mut masks: [ScratchVecGuard<'_, u32>; 5] =
             core::array::from_fn(|_| { scratch_vec(Vec::with_capacity(n_usize, alloc), alloc) });
         for i in 0..n {
-            {
-                masks[0].0.push(i, alloc);
-                masks[1].0.push(1, alloc);
-                masks[2].0.push(n - 1 - i, alloc);
-                masks[3].0.push(if i % 2 == 0 { i } else { n + i }, alloc);
-                masks[4].0.push((i * 3 + 1) % (2 * n), alloc);
-            }
+            masks[0].0.push(i, alloc);
+            masks[1].0.push(1, alloc);
+            masks[2].0.push(n - 1 - i, alloc);
+            masks[3].0.push(if i % 2 == 0 { i } else { n + i }, alloc);
+            masks[4].0.push((i * 3 + 1) % (2 * n), alloc);
         }
         for mask in &masks {
             let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
@@ -1292,7 +1290,7 @@ fn x64_shuffle_matches_rule() {
             let mut want = { scratch_vec(Vec::with_capacity(16, alloc), alloc) };
             for &k in mask.as_slice() {
                 let ki = must_ok_msg(usize::try_from(k), "lane fits usize");
-                { want.0.extend_from_slice(&both[ki * w..(ki + 1) * w], alloc); }
+                want.0.extend_from_slice(&both[ki * w..(ki + 1) * w], alloc);
             }
             assert_eq!(out.as_slice(), want.as_slice(), "{lanes} lanes, mask {:?}", mask.as_slice());
         }
@@ -1584,7 +1582,7 @@ fn x64_reduce_of_64_bit_vector_reads_its_lanes() {
         let n = 64 / bits;
         let mut mask = { scratch_vec(Vec::with_capacity(must_ok_msg(usize::try_from(n), "n fits usize"), alloc), alloc) };
         for i in 0..n {
-            { mask.0.push(2 * i, alloc); }
+            mask.0.push(2 * i, alloc);
         }
         // `reduce_umax` is built for byte lanes only (`pmaxub`).
         let umax: &[Op] = if bits == 8 { &[Op::ReduceUmax] } else { &[] };
@@ -1612,7 +1610,7 @@ fn x64_reduce_of_64_bit_vector_reads_its_lanes() {
             for &k in mask.as_slice() {
                 let ki = must_ok_msg(usize::try_from(k), "lane index fits usize");
                 let val = a[ki * w..(ki + 1) * w].iter().rev().fold(0u64, |v, &x| (v << 8) | u64::from(x));
-                { lanes.0.push(val, alloc); }
+                lanes.0.push(val, alloc);
             }
             let m = (1u64 << bits) - 1;
             let lanes = lanes.as_slice();

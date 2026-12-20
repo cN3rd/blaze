@@ -1877,17 +1877,15 @@ mod unmarked_tests {
     #[test]
     fn declarations_separate_capabilities_from_intrinsic_rows() {
         let alloc = Alloc::global();
-        {
-            for (declared, expected) in [
-                (Declared::Exact(EffectSet::PURE), "`/ {}`"),
-                (Declared::Exact(EffectSet::STATE), "`/ {state}`"),
-                (Declared::Bound(EffectSet::PURE_BOUND), "declared bound `using (alloc) / {panic, diverge}`"),
-                (Declared::Exact(EffectSet::CAPABILITY_MASK), "`using (alloc, fs, net) / {}`"),
-            ] {
-                let mut out = Covariant::new(String::new(), alloc);
-                format_declared(declared, &mut out, alloc);
-                assert_eq!(out.as_str(), expected);
-            }
+        for (declared, expected) in [
+            (Declared::Exact(EffectSet::PURE), "`/ {}`"),
+            (Declared::Exact(EffectSet::STATE), "`/ {state}`"),
+            (Declared::Bound(EffectSet::PURE_BOUND), "declared bound `using (alloc) / {panic, diverge}`"),
+            (Declared::Exact(EffectSet::CAPABILITY_MASK), "`using (alloc, fs, net) / {}`"),
+        ] {
+            let mut out = Covariant::new(String::new(), alloc);
+            format_declared(declared, &mut out, alloc);
+            assert_eq!(out.as_str(), expected);
         }
     }
 

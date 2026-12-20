@@ -595,25 +595,23 @@ impl PreparedAirStageB<'_> {
         emitted.code_align = source.code_align;
         emitted.relro_align = source.relro_align;
         emitted.is_x86_64 = source.is_x86_64;
-        {
-            emitted.code.extend_from_slice(&source.code, alloc);
-            emitted.relro.extend_from_slice(&source.relro, alloc);
-            emitted.relocs.extend_from_slice(&source.relocs, alloc);
-            emitted.words.extend_from_slice(&source.words, alloc);
-            emitted.pads.extend_from_slice(&source.pads, alloc);
-            emitted.unwind.extend_from_slice(&source.unwind, alloc);
-            emitted.loops.extend_from_slice(&source.loops, alloc);
-            emitted.live.extend_from_slice(&source.live, alloc);
-            emitted.polls.extend_from_slice(&source.polls, alloc);
-            emitted.frames.extend_from_slice(&source.frames, alloc);
-            emitted.positions.extend_from_slice(&source.positions, alloc);
-            emitted.reads.extend_from_slice(&source.reads, alloc);
-            emitted.names.extend_from_slice(&source.names, alloc);
-            emitted.declared.extend_from_slice(&source.declared, alloc);
-            emitted.text.extend_from_slice(&source.text, alloc);
-            emitted.traps.extend_from_slice(&source.traps, alloc);
-            emitted.position_slots.extend_from_slice(&source.position_slots, alloc);
-        }
+        emitted.code.extend_from_slice(&source.code, alloc);
+        emitted.relro.extend_from_slice(&source.relro, alloc);
+        emitted.relocs.extend_from_slice(&source.relocs, alloc);
+        emitted.words.extend_from_slice(&source.words, alloc);
+        emitted.pads.extend_from_slice(&source.pads, alloc);
+        emitted.unwind.extend_from_slice(&source.unwind, alloc);
+        emitted.loops.extend_from_slice(&source.loops, alloc);
+        emitted.live.extend_from_slice(&source.live, alloc);
+        emitted.polls.extend_from_slice(&source.polls, alloc);
+        emitted.frames.extend_from_slice(&source.frames, alloc);
+        emitted.positions.extend_from_slice(&source.positions, alloc);
+        emitted.reads.extend_from_slice(&source.reads, alloc);
+        emitted.names.extend_from_slice(&source.names, alloc);
+        emitted.declared.extend_from_slice(&source.declared, alloc);
+        emitted.text.extend_from_slice(&source.text, alloc);
+        emitted.traps.extend_from_slice(&source.traps, alloc);
+        emitted.position_slots.extend_from_slice(&source.position_slots, alloc);
         for &target in source.targets.iter() {
             bind_target(&mut emitted, target, names)?;
         }

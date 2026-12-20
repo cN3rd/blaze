@@ -91,7 +91,7 @@ fn filled<A: Allocator + Clone>(check: Check, ty: PTy, layouts: &mut Layouts<A>,
     let alloc = cx.scratch;
     let mut todo = scratch(Vec::new(), alloc);
     let mut parts = scratch(Vec::new(), alloc);
-    { todo.push(ty, alloc); }
+    todo.push(ty, alloc);
     while let Some(t) = todo.pop() {
         let id = layouts.of(t, cx)?;
         let l = *layouts.get(id);
@@ -186,12 +186,12 @@ fn filled<A: Allocator + Clone>(check: Check, ty: PTy, layouts: &mut Layouts<A>,
             | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => return Err(refuse(Refusal::Malformed("a validity assertion's type the layout lays out but no rule names"))),
         };
         parts.clear();
-        { layouts.field_types(t, cx, &mut parts, alloc)?; }
+        layouts.field_types(t, cx, &mut parts, alloc)?;
         let fields = match held {
             None => parts.as_slice(),
             Some(r) => crate::checked_lookup::list(&parts, r).ok_or(refuse(Refusal::Malformed("a variant's fields past their column")))?,
         };
-        { todo.extend_from_slice(fields, alloc); }
+        todo.extend_from_slice(fields, alloc);
     }
     Ok(true)
 }
@@ -225,7 +225,7 @@ fn inhabited<A: Allocator + Clone>(ty: PTy, layouts: &mut Layouts<A>, cx: &mut L
     let alloc = cx.scratch;
     let mut stack = scratch(Vec::new(), alloc);
     let mut parts = scratch(Vec::new(), alloc);
-    { stack.push(ty, alloc); }
+    stack.push(ty, alloc);
     while let Some(&t) = stack.last() {
         let cur = state.get(t).unwrap_or(UNSEEN);
         if cur == YES || cur == NO {
@@ -269,7 +269,7 @@ fn inhabited<A: Allocator + Clone>(ty: PTy, layouts: &mut Layouts<A>, cx: &mut L
         };
         parts.clear();
         if matches!(form, Form::All | Form::Any | Form::AnyVariant(_)) {
-            { layouts.field_types(t, cx, &mut parts, alloc)?; }
+            layouts.field_types(t, cx, &mut parts, alloc)?;
         }
         if cur == UNSEEN {
             state.set(t, OPEN);

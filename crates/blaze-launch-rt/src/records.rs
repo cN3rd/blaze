@@ -665,7 +665,7 @@ impl Records for Loaded {
                     ));
                 }
             };
-            { outside.get_mut().0.push(address, alloc); }
+            outside.get_mut().0.push(address, alloc);
         }
         #[cfg(not(target_arch = "aarch64"))]
         if !image.tls.is_empty() {
@@ -697,10 +697,8 @@ impl Records for Loaded {
             // as the process runs.
             let var = Box::into_raw(Box::new(tls::Var { index: *thread_locals, size, align, init, init_len }));
             *thread_locals += 1;
-            {
-                vars.get_mut().0.push(var.cast_const(), alloc);
-                args.get_mut().0.push(wide(var.expose_provenance()), alloc);
-            }
+            vars.get_mut().0.push(var.cast_const(), alloc);
+            args.get_mut().0.push(wide(var.expose_provenance()), alloc);
         }
         let vars = vars.as_slice();
         #[cfg(target_arch = "aarch64")]

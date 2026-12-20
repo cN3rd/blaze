@@ -288,7 +288,7 @@ pub fn check_scope<'w, 'a>(world: &World<'w>, owner: usize, no_core: bool, alloc
 /// therefore releases a call's bytes around it (blaze-cli body_types.rs `owner_wants`, a frame
 /// scope), or hands a heap that frees them. A refusal is [`ScopeError::Memory`], never a panic.
 pub fn check_scope_in<'n, 'a, G: CrateGraph<'n>>(graph: &G, owner: usize, no_core: bool, alloc: Alloc<'a>) -> Result<CheckScope<'a>, ScopeError<'n>> {
-    { walk(graph, owner, no_core, alloc) }
+    walk(graph, owner, no_core, alloc)
 }
 
 fn walk<'n, 'a, G: CrateGraph<'n>>(graph: &G, owner: usize, no_core: bool, alloc: Alloc<'a>) -> Result<CheckScope<'a>, ScopeError<'n>> {
@@ -351,7 +351,7 @@ pub struct WorkspaceScopes<'n, 'a> {
 
 impl<'n, 'a> WorkspaceScopes<'n, 'a> {
     pub fn new<G: CrateGraph<'n>>(graph: &G, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        { Self::build(graph, alloc) }
+        Self::build(graph, alloc)
     }
 
     fn build<G: CrateGraph<'n>>(graph: &G, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {

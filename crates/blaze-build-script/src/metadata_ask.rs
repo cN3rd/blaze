@@ -198,9 +198,7 @@ fn read<'s>(args: &[&'s str], at: usize) -> Result<(Flag, &'s str, usize), Refus
 
 /// Reads a spawn of `cargo` with `args` (after the program) as one `cargo metadata` question.
 pub fn classify<'a, 's>(program: &str, args: &[&'s str], alloc: Alloc<'a>) -> Result<MetadataAsk<'a, 's>, Refused> {
-    {
-        classify_args(program, args, alloc)
-    }
+    classify_args(program, args, alloc)
 }
 
 fn classify_args<'a, 's>(program: &str, args: &[&'s str], alloc: Alloc<'a>) -> Result<MetadataAsk<'a, 's>, Refused> {

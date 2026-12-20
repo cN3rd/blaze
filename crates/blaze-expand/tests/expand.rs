@@ -91,14 +91,12 @@ impl TestCx {
 const FAILED: HostError = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Failed };
 
 fn proc_output<'a>(tokens: TokenStream<'a>, alloc: Alloc<'a>) -> Produced<'a> {
-    {
-        Produced {
-            tokens,
-            origins: GuardedVec::empty(alloc),
-            reads: Reads::new_in(alloc),
-            diagnostics: GuardedVec::empty(alloc),
-            text: GuardedVec::empty(alloc),
-        }
+    Produced {
+        tokens,
+        origins: GuardedVec::empty(alloc),
+        reads: Reads::new_in(alloc),
+        diagnostics: GuardedVec::empty(alloc),
+        text: GuardedVec::empty(alloc),
     }
 }
 
@@ -3003,9 +3001,7 @@ fn doc_comment_desugars_to_str_raw_with_minimal_hashes() {
         // Every desugared doc comment must round-trip through source rendering back to the exact
         // same raw/cooked literal kind (without doc provenance) and body text.
         let mut rendered = ScratchText::new(alloc);
-        {
-            blaze_expand::write_tokens(&stream, &mut rendered.0, alloc);
-        }
+        blaze_expand::write_tokens(&stream, &mut rendered.0, alloc);
         let relexed = ok(lex(rendered.0.as_str(), Edition::E2021, alloc), "rendered doc comment re-lexes");
         assert_eq!(relexed.tokens().len(), stream.tokens().len(), "round-trip token count for `{src:?}`");
         let TokenKind::Literal { kind: rk, suffix_len: rsl, .. } = relexed.tokens()[idx].kind else {
@@ -3064,15 +3060,11 @@ fn doc_comment_desugars_to_str_raw_with_minimal_hashes() {
         // whose string literal decodes back to the exact original doc body (falling back to a
         // cooked escaped string literal because `"` + 255 `#`s cannot fit in a raw string).
         let mut rendered = ScratchText::new(alloc);
-        {
-            blaze_expand::write_tokens(&forwarded.tokens, &mut rendered.0, alloc);
-        }
+        blaze_expand::write_tokens(&forwarded.tokens, &mut rendered.0, alloc);
         let relexed = ok(lex(rendered.0.as_str(), Edition::E2021, alloc), "rendered saturated doc comment lexes");
         let token = &relexed.tokens()[4];
         let mut decoded = ScratchText::new(alloc);
-        {
-            blaze_expand::write_token(&relexed, token, &mut decoded.0, alloc);
-        }
+        blaze_expand::write_token(&relexed, token, &mut decoded.0, alloc);
         let mut value = ScratchText::new(alloc);
         let valid = {
             blaze_expand::decode_str_literal(decoded.0.as_str(), |ch| value.0.push(ch, alloc))

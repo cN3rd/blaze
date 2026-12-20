@@ -1253,45 +1253,43 @@ fn collect_universe(
     alloc: Alloc<'_>,
 ) -> Result<(), CfgMatrixError>
 {
-    {
-        for &a in atoms {
+    for &a in atoms {
+        push_atom(raw, a, alloc)?;
+    }
+    for imp in constraints.implications {
+        push_atom(raw, imp.antecedent, alloc)?;
+        push_atom(raw, imp.consequent, alloc)?;
+    }
+    for group in constraints.exactly_one.iter().chain(constraints.at_most_one) {
+        for &a in *group {
             push_atom(raw, a, alloc)?;
         }
-        for imp in constraints.implications {
-            push_atom(raw, imp.antecedent, alloc)?;
-            push_atom(raw, imp.consequent, alloc)?;
-        }
-        for group in constraints.exactly_one.iter().chain(constraints.at_most_one) {
-            for &a in *group {
-                push_atom(raw, a, alloc)?;
+    }
+    for (branch_index, &expr) in constraints.branches.iter().enumerate() {
+        let parse_buf = Inline::<CFG_PARSE_ARENA_BYTES>::new();
+        let erased = Erased::new(&parse_buf);
+        let arena = Arena::of_frame(&erased);
+        let ops = parse_cfg_ops(arena, branch_index, expr)?;
+        for &op in ops {
+            if let Op::Atom(atom) = op {
+                push_atom(raw, CfgAtomSpec::from_cond_atom(atom), alloc)?;
             }
         }
-        for (branch_index, &expr) in constraints.branches.iter().enumerate() {
-            let parse_buf = Inline::<CFG_PARSE_ARENA_BYTES>::new();
-            let erased = Erased::new(&parse_buf);
-            let arena = Arena::of_frame(&erased);
-            let ops = parse_cfg_ops(arena, branch_index, expr)?;
-            for &op in ops {
-                if let Op::Atom(atom) = op {
-                    push_atom(raw, CfgAtomSpec::from_cond_atom(atom), alloc)?;
-                }
-            }
-        }
+    }
 
-        // Sort indices by OwnedCfgAtom's spec order. Each take leaves a vacant
-        // slot so raw owns exactly the atoms still awaiting transfer.
-        order.try_extend_from_iter(0..raw.len(), alloc)?;
-        order.as_mut_slice().sort_unstable_by(|&a, &b| raw.as_slice().get(a).cmp(&raw.as_slice().get(b)));
-        for &index in order.as_slice() {
-            let slot = raw.get_mut_at(index).ok_or(CfgMatrixError::SolverInvariant)?;
-            let Some(atom) = blaze_own::take_option(slot) else {
-                return Err(CfgMatrixError::SolverInvariant);
-            };
-            if universe.as_slice().last() == Some(&atom) {
-                atom.drop_with(alloc);
-            } else {
-                push_owned(universe, atom, alloc)?;
-            }
+    // Sort indices by OwnedCfgAtom's spec order. Each take leaves a vacant
+    // slot so raw owns exactly the atoms still awaiting transfer.
+    order.try_extend_from_iter(0..raw.len(), alloc)?;
+    order.as_mut_slice().sort_unstable_by(|&a, &b| raw.as_slice().get(a).cmp(&raw.as_slice().get(b)));
+    for &index in order.as_slice() {
+        let slot = raw.get_mut_at(index).ok_or(CfgMatrixError::SolverInvariant)?;
+        let Some(atom) = blaze_own::take_option(slot) else {
+            return Err(CfgMatrixError::SolverInvariant);
+        };
+        if universe.as_slice().last() == Some(&atom) {
+            atom.drop_with(alloc);
+        } else {
+            push_owned(universe, atom, alloc)?;
         }
     }
     if universe.len() > MAX_VARS {

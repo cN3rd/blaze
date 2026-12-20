@@ -297,11 +297,9 @@ where
     // crate frame), build the reverse map once in the ephemeral scratch `alloc` (freed on return).
     let local_by_place = if c.tables.by_place.is_empty() && !c.tables.texts.is_empty() {
         let mut map = Covariant::new({ Map::with_capacity(c.tables.texts.len(), alloc) }, alloc);
-        {
-            for (k, (t, at)) in c.tables.texts.iter() {
-                map.insert((*at, t.item), *k, alloc);
-            }
-        };
+        for (k, (t, at)) in c.tables.texts.iter() {
+            map.insert((*at, t.item), *k, alloc);
+        }
         Some(map)
     } else {
         None
@@ -746,14 +744,12 @@ impl<'a, 'c> Gather<'a, 'c> {
             next = item.parent.filter(|p| p.0 < i.0);
         }
         let mut path = Covariant::new(String::new(), alloc);
-        {
-            for (n, name) in names.iter().rev().enumerate() {
-                if n > 0 {
-                    path.try_push_str("::", alloc).map_err(|_| LinksError::Alloc)?;
-                }
-                path.try_push_str(name, alloc).map_err(|_| LinksError::Alloc)?;
+        for (n, name) in names.iter().rev().enumerate() {
+            if n > 0 {
+                path.try_push_str("::", alloc).map_err(|_| LinksError::Alloc)?;
             }
-        };
+            path.try_push_str(name, alloc).map_err(|_| LinksError::Alloc)?;
+        }
         Arena::of(self.bump).try_put_str(path.as_str()).map_err(|_| LinksError::Alloc)
     }
 
@@ -1006,10 +1002,8 @@ impl<'a, 'c> Gather<'a, 'c> {
                         let erased = Erased::new(frame);
                         let alloc = erased.handle();
                         let mut item = Covariant::new(String::new(), alloc);
-                        {
-                            item.try_push_str(attrs, alloc).map_err(|_| LinksError::Alloc)?;
-                            item.try_push_str("\nmod __blaze_block {}", alloc).map_err(|_| LinksError::Alloc)?;
-                        };
+                        item.try_push_str(attrs, alloc).map_err(|_| LinksError::Alloc)?;
+                        item.try_push_str("\nmod __blaze_block {}", alloc).map_err(|_| LinksError::Alloc)?;
                         let low = blaze_zir::body::lower_signature(item.as_str(), self.edition, &mut { self.cfg }, alloc)
                             .map_err(|_| LinksError::Cfg { krate: self.krate, at: self.at(at) })?;
                         Ok(low.view().cfg_out())
@@ -1852,11 +1846,9 @@ mod tests {
         let src_erased = Erased::new(&src_frame);
         let alloc = src_erased.handle();
         let mut text = Covariant::new(String::new(), alloc);
-        {
-            for i in 0..400 {
-                format_into(&mut text, format_args!("#[cfg(unix)] pub fn f_{i}(x: u64, y: u64) -> u64 {{ x + y }}\n"), alloc);
-            }
-        };
+        for i in 0..400 {
+            format_into(&mut text, format_args!("#[cfg(unix)] pub fn f_{i}(x: u64, y: u64) -> u64 {{ x + y }}\n"), alloc);
+        }
         let outline = blaze_zir::file_items::outline(text.as_str(), Edition::E2021, src_erased.handle());
 
         let out_frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "out frame");

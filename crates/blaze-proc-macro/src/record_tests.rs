@@ -827,7 +827,7 @@ fn zero_production_native_world_or_io_native_in_proc_macro_src() {
                 let name = entries.name(i);
                 if name.ends_with(".rs") && name != "tests.rs" && !name.ends_with("_tests.rs") {
                     let rel = entries.path(i).required("walk rel path");
-                    { files.push(rel, alloc); }
+                    files.push(rel, alloc);
                 }
             }
             Ok::<_, bstd::fs::FsError>(())

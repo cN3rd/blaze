@@ -115,11 +115,11 @@ impl<'a, T> Covariant<'a, Vec<T>> {
     }
 
     pub fn with_capacity_in(n: usize, alloc: Alloc<'a>) -> Self {
-        { Self::new(Vec::with_capacity(n, alloc), alloc) }
+        Self::new(Vec::with_capacity(n, alloc), alloc)
     }
 
     pub fn from_slice_in(items: &[T], alloc: Alloc<'a>) -> Self where T: Clone {
-        { Self::new(Vec::from_slice(items, alloc), alloc) }
+        Self::new(Vec::from_slice(items, alloc), alloc)
     }
 
     pub fn allocator(&self) -> &Alloc<'a> {
@@ -276,9 +276,7 @@ pub(crate) fn format_scratch<'a>(
     args: fmt::Arguments<'_>,
 ) -> Guarded<'a, String> {
     let mut buffer = guard(String::new(), alloc);
-    {
-        format_into(&mut buffer.0, args, alloc);
-    }
+    format_into(&mut buffer.0, args, alloc);
     buffer
 }
 

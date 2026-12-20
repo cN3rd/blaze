@@ -863,16 +863,14 @@ mod tests {
         let copied = { tree.copy_in(alloc).into_bytes() };
         assert_eq!(copied.as_slice(), bytes);
         let mut unaligned = vector::<u8>(alloc);
-        {
-            unaligned.push(0, alloc);
-            unaligned.extend_from_slice(bytes, alloc);
-        }
+        unaligned.push(0, alloc);
+        unaligned.extend_from_slice(bytes, alloc);
         assert_eq!(BpTreeView::from_bytes(&unaligned[1..])?.len(), 1025);
         for end in 0..bytes.len() {
             assert!(BpTreeView::from_bytes(&bytes[..end]).is_err());
         }
         let mut corrupt = { guard(Vec::from_slice(bytes, alloc), alloc) };
-        { corrupt.push(0, alloc) }
+        corrupt.push(0, alloc);
         assert!(BpTreeView::from_bytes(&corrupt).is_err());
         for index in [
             0,

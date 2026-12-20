@@ -79,7 +79,7 @@ pub fn is_deferred_tool(program: &str, args: &[&str]) -> bool {
 
 /// The text `rustc` prints for a version request.
 pub fn version<'a>(verbose: bool, host: &str, alloc: Alloc<'a>) -> GuardedString<'a> {
-    { version_text(verbose, host, alloc) }
+    version_text(verbose, host, alloc)
 }
 
 fn version_text<'a>(verbose: bool, host: &str, alloc: Alloc<'a>) -> GuardedString<'a> {

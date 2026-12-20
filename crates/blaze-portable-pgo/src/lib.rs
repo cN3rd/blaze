@@ -430,10 +430,10 @@ impl<'id> PortablePgo<'id> {
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let scratch_allocator = Erased::new(alloc.alloc());
         let scratch_alloc = scratch_allocator.handle();
-        { self.bodies.free(scratch_alloc) };
-        { self.calls.free(scratch_alloc) };
-        { self.indirects.free(scratch_alloc) };
-        { self.branches.free(scratch_alloc) };
+        self.bodies.free(scratch_alloc);
+        self.calls.free(scratch_alloc);
+        self.indirects.free(scratch_alloc);
+        self.branches.free(scratch_alloc);
     }
 }
 

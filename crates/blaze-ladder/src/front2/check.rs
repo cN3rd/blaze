@@ -1311,10 +1311,8 @@ fn check_default_declarations<'n, S: NamesSource<'n>>(
     let mut enqueue = |store: &Store<'_>, pending: &mut OwnedVec<'static, ItemKey>, item: ItemKey| {
         if let Some(head) = store.fns.get(&item) {
             if (item == owner || !head.has_body) && head.param_defaults.iter().any(|flag| *flag) {
-                {
-                    if seen.insert(item, alloc) {
-                        pending.push_in(item);
-                    }
+                if seen.insert(item, alloc) {
+                    pending.push_in(item);
                 }
             }
         }

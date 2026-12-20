@@ -524,7 +524,7 @@ pub(crate) fn names_self(t: PTys<'_>, l: &[PTy], alloc: Alloc<'_>) -> Result<boo
             return Ok(true);
         }
         kids.clear();
-        { t.collect_children(n, &mut kids, alloc)?; }
+        t.collect_children(n, &mut kids, alloc)?;
         for &child in kids.iter() {
             if child.0 >= p.0 {
                 return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: child.0 }).into());

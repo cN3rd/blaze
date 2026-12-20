@@ -430,7 +430,7 @@ impl<A: Allocator + Copy> EGraph<A> {
         let fuse_fma = fast && matches!(cost_model, CostModel::CpuFma | CostModel::GpuTranscendental);
         let mut pending_unions = Vec::new();
         let mut queue = |from, to| {
-            { pending_unions.push((from, to), alloc) };
+            pending_unions.push((from, to), alloc);
         };
         let nclasses = self.classes.len();
 

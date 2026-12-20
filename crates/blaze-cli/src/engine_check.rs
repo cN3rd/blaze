@@ -2254,7 +2254,7 @@ impl ScopedUnits {
                         && !allowed.0[at]
                     {
                         allowed.0[at] = true;
-                        { stack.push(at, alloc); }
+                        stack.push(at, alloc);
                     }
                 }
             }
@@ -2276,7 +2276,7 @@ impl ScopedUnits {
                     }
                     if !allowed.0[at] {
                         allowed.0[at] = true;
-                        { stack.push(at, alloc); }
+                        stack.push(at, alloc);
                     }
                 }
                 // Selected integration/bench tests expose `CARGO_BIN_EXE_<bin>` for their own
@@ -2292,7 +2292,7 @@ impl ScopedUnits {
                             && !allowed.0[at]
                         {
                             allowed.0[at] = true;
-                            { stack.push(at, alloc); }
+                            stack.push(at, alloc);
                         }
                     }
                 }
@@ -2304,7 +2304,7 @@ impl ScopedUnits {
             for dep in list.deps(at).chain(sysroot) {
                 if let Some(slot) = allowed.0.get_mut(dep).filter(|slot| !**slot) {
                     *slot = true;
-                    { stack.push(dep, alloc); }
+                    stack.push(dep, alloc);
                 }
             }
         }
@@ -11140,7 +11140,7 @@ impl ReadersByCrate {
         alloc: blaze_own::Alloc<'static>,
     ) -> Result<Self, CliError> {
         let mut offsets = { Scratch::new(alloc) };
-        { offsets.resize(crates.checked_add(1).ok_or_else(scope_overflow)?, 0usize, alloc); }
+        offsets.resize(crates.checked_add(1).ok_or_else(scope_overflow)?, 0usize, alloc);
         for &producer in rows.clone().flatten() {
             let at = idx(producer);
             if at >= crates {
@@ -11154,7 +11154,7 @@ impl ReadersByCrate {
             *offset = total;
         }
         let mut readers = { Scratch::new(alloc) };
-        { readers.resize(total, 0usize, alloc); }
+        readers.resize(total, 0usize, alloc);
         // Fill backwards from the exclusive ends, leaving the row starts in place.
         for (reader, row) in rows.enumerate() {
             for &producer in row {
@@ -11299,7 +11299,7 @@ impl ScopeIndex {
                 let scope = scopes.get(c, false);
                 if let Ok(checked) = &scope {
                     for dep in checked.crates() {
-                        { deps.push(u32::try_from(dep).map_err(|_| scope_overflow())?, alloc); }
+                        deps.push(u32::try_from(dep).map_err(|_| scope_overflow())?, alloc);
                     }
                 }
                 Ok(ScopeRow {
@@ -11808,7 +11808,7 @@ impl ScopeIndex {
         }
         Self::from_rows(crates.len(), |c, deps| {
             let (scope, tables, member, checkout, closure) = crates[c];
-            { deps.extend_from_slice(closure, alloc); }
+            deps.extend_from_slice(closure, alloc);
             Ok(ScopeRow { scope, tables, checkout: checkout.then_some(scope), member, scoped: member, valid: true })
         }, sigs.iter().chain(bodies).copied(), &mut pairs, alloc).expect("scope index")
     }
@@ -15581,7 +15581,7 @@ fn audit_answer(
             } else {
                 undefined.1 = undefined.1.saturating_add(1);
                 if undefined.0.len() < 8 {
-                    { undefined.0.push((name, id), alloc); }
+                    undefined.0.push((name, id), alloc);
                 }
             }
         }

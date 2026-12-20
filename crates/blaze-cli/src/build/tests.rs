@@ -401,12 +401,10 @@ fn parse_output_target_handles_relative_and_absolute_paths() {
 
 fn position_record(alloc: Alloc<'_>, item: u128, site: u32) -> blaze_tier::record::RecordBytes<'_> {
     let mut rec = TierEmitted::new_in(alloc);
-    {
-        rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
-        rec.relro.extend_from_slice(&[0u8; 8], alloc);
-        for (at, field) in [(0, PositionField::Line), (4, PositionField::Col)] {
-            rec.position_slots.push(PositionRow { part: PositionPart::Relro, at, field, item, site }, alloc);
-        }
+    rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
+    rec.relro.extend_from_slice(&[0u8; 8], alloc);
+    for (at, field) in [(0, PositionField::Line), (4, PositionField::Col)] {
+        rec.position_slots.push(PositionRow { part: PositionPart::Relro, at, field, item, site }, alloc);
     }
     encode_record(&must_ok(seal_record(rec), "seal position record"), alloc)
 }
@@ -526,16 +524,14 @@ fn code_touches_tls_detects_space_tls_and_getter() {
     let desc = CodeSymbol::of_name("tls_desc");
 
     let mut plain = TierEmitted::new_in(alloc);
-    { plain.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); }
+    plain.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
     let plain_bytes = encode_record(&must_ok(seal_record(plain), "seal"), alloc);
     let plain_view = must_ok(read_record(plain_bytes.as_slice()), "read");
     assert!(!code_touches_tls(&plain_view, getter, desc));
 
     let mut with_tls = TierEmitted::new_in(alloc);
-    {
-        with_tls.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
-        with_tls.targets.push(Target { space: Space::Tls, symbol: CodeSymbol::of_name("var") }, alloc);
-    }
+    with_tls.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+    with_tls.targets.push(Target { space: Space::Tls, symbol: CodeSymbol::of_name("var") }, alloc);
     must_ok(declare_record(&mut with_tls, &TestBuildDeclares), "declare");
     let tls_bytes = encode_record(&must_ok(seal_record(with_tls), "seal"), alloc);
     let tls_view = must_ok(read_record(tls_bytes.as_slice()), "read");
@@ -807,7 +803,7 @@ fn steal_next_lpt_batch_claims_heavy_head_one_by_one_and_covers_all_indices_once
     let alloc = blaze_own::testing::heap().alloc();
     let mut ranges = { crate::guarded::Scratch::new(alloc) };
     while let Some((s, e)) = steal_next_lpt_batch(&next, single_prefix, tail_batch, count) {
-        { ranges.push((s, e), alloc); }
+        ranges.push((s, e), alloc);
         for slot in &mut seen[s..e] {
             *slot += 1;
         }
@@ -1702,11 +1698,11 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
                 let job_id = next_job;
                 next_job += 1;
                 if let Some((w, id)) = sched.enqueue(tabled, job_id) {
-                    { running[w].push(id, alloc); }
+                    running[w].push(id, alloc);
                 }
             }
             while let Some((w, id)) = sched.next_refill() {
-                { running[w].push(id, alloc); }
+                running[w].push(id, alloc);
             }
 
             // Core zero-starvation invariant: whenever queued work exists, NO worker may sit
@@ -1726,7 +1722,7 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
             let mut busy = { crate::guarded::Scratch::with_capacity(workers, alloc) };
             for w in 0..workers {
                 if !running[w].is_empty() {
-                    { busy.push(w, alloc); }
+                    busy.push(w, alloc);
                 }
             }
             if busy.is_empty() {
@@ -1738,10 +1734,10 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
             completed[finished] += 1;
             sched.on_complete(w);
             while let Some(id) = sched.next_dispatch_for(w) {
-                { running[w].push(id, alloc); }
+                running[w].push(id, alloc);
             }
             while let Some((rw, id)) = sched.next_refill() {
-                { running[rw].push(id, alloc); }
+                running[rw].push(id, alloc);
             }
         }
 
@@ -1774,11 +1770,11 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
         for id in 0..total {
             let dur = if id == 0 { 40usize } else { 1usize };
             if let Some((w, job)) = sched.enqueue(giant_key, (id, dur)) {
-                { in_prog[w].0.push_back(job, alloc); }
+                in_prog[w].0.push_back(job, alloc);
             }
         }
         while let Some((w, job)) = sched.next_refill() {
-            { in_prog[w].0.push_back(job, alloc); }
+            in_prog[w].0.push_back(job, alloc);
         }
         let mut ticks = 0usize;
         let mut idle_worker_ticks_while_queued = 0usize;
@@ -1800,13 +1796,13 @@ fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_c
                         done += 1;
                         sched.on_complete(w);
                         while let Some(job) = sched.next_dispatch_for(w) {
-                            { in_prog[w].0.push_back(job, alloc); }
+                            in_prog[w].0.push_back(job, alloc);
                         }
                     }
                 }
             }
             while let Some((w, job)) = sched.next_refill() {
-                { in_prog[w].0.push_back(job, alloc); }
+                in_prog[w].0.push_back(job, alloc);
             }
             assert!(ticks < 500, "bounded simulation progress");
         }
@@ -2086,7 +2082,7 @@ fn cli_export_runner_parallel_matches_sequential_macho_and_elf() {
         }
         must_ok(declare_record(&mut r, &TestBuildDeclares), "declare");
         let buf = encode_record(&must_ok(seal_record(r), "seal"), alloc);
-        { encoded.push(buf, alloc); }
+        encoded.push(buf, alloc);
     }
     let funcs: std::vec::Vec<RecordFunction<'_>> = syms
         .iter()
@@ -3195,7 +3191,7 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
 
     // 1. Positionless x86-64 `bzcode10` record (`ret` = 0xC3).
     let mut x64_clean = TierEmitted::new_in(alloc);
-    { x64_clean.code.push(0xC3, alloc); }
+    x64_clean.code.push(0xC3, alloc);
     let x64_clean_bytes = encode_record(&must_ok(seal_x86_64_record(x64_clean), "seal x86_64 clean"), alloc);
 
     assert!(
@@ -3205,18 +3201,16 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
 
     // 2. Position-bearing x86-64 `bzcode10` record must be rejected.
     let mut x64_pos = TierEmitted::new_in(alloc);
-    {
-        x64_pos.code.push(0xC3, alloc);
-        x64_pos.relro.extend_from_slice(&[0u8; 4], alloc);
-        x64_pos.position_slots.push(PositionRow {
-            part: PositionPart::Relro,
-            at: 0,
-            field: PositionField::Line,
-            item: 0x42,
-            site: 1,
-        },
-        alloc);
-    }
+    x64_pos.code.push(0xC3, alloc);
+    x64_pos.relro.extend_from_slice(&[0u8; 4], alloc);
+    x64_pos.position_slots.push(PositionRow {
+        part: PositionPart::Relro,
+        at: 0,
+        field: PositionField::Line,
+        item: 0x42,
+        site: 1,
+    },
+    alloc);
     let x64_pos_bytes = encode_record(&must_ok(seal_x86_64_record(x64_pos), "seal x86_64 pos"), alloc);
     assert!(
         !is_positionless_opt_record(x64_pos_bytes.as_slice()),
@@ -3226,23 +3220,21 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
     // 3. Positionless AArch64 `bzcode10` records are accepted; position-bearing AArch64 and
     //    corrupt/legacy payloads are rejected.
     let mut arm_clean = TierEmitted::new_in(alloc);
-    { arm_clean.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); }
+    arm_clean.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
     let arm_clean_bytes = encode_record(&must_ok(seal_record(arm_clean), "seal arm64 clean"), alloc);
     assert!(is_positionless_opt_record(arm_clean_bytes.as_slice()));
 
     let mut arm_pos = TierEmitted::new_in(alloc);
-    {
-        arm_pos.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
-        arm_pos.relro.extend_from_slice(&[0u8; 4], alloc);
-        arm_pos.position_slots.push(PositionRow {
-            part: PositionPart::Relro,
-            at: 0,
-            field: PositionField::Line,
-            item: 0x42,
-            site: 1,
-        },
-        alloc);
-    }
+    arm_pos.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc);
+    arm_pos.relro.extend_from_slice(&[0u8; 4], alloc);
+    arm_pos.position_slots.push(PositionRow {
+        part: PositionPart::Relro,
+        at: 0,
+        field: PositionField::Line,
+        item: 0x42,
+        site: 1,
+    },
+    alloc);
     let arm_pos_bytes = encode_record(&must_ok(seal_record(arm_pos), "seal arm64 pos"), alloc);
     assert!(!is_positionless_opt_record(arm_pos_bytes.as_slice()));
 
@@ -3307,7 +3299,7 @@ fn write_export_outputs_overlapped_and_delta_stage1_early_bailout_skips_binary_r
     // Build a valid minimal Mach-O program + its `BLZSLT01` sidecar via `export_records_with_slots`.
     let sym = CodeSymbol::of_name("delta_stage1_main");
     let mut rec = TierEmitted::new_in(alloc);
-    { rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); } // ret
+    rec.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
     must_ok(declare_record(&mut rec, &TestBuildDeclares), "declare");
     let rec_bytes = encode_record(&must_ok(seal_record(rec), "seal"), alloc);
     let funcs = [RecordFunction {
@@ -3420,13 +3412,11 @@ fn aot_link_publishes_cold_images_and_patches_warm_function_slots() {
     let helper = CodeSymbol::of_name("aot_image_helper");
     let encode = |value: u32, nops: usize| {
         let mut record = TierEmitted::new_in(alloc);
-        {
-            record.code.extend_from_slice(&(0x5280_0000 | (value << 5)).to_le_bytes(), alloc); // mov w0, imm
-            for _ in 0..nops {
-                record.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes(), alloc); // nop
-            }
-            record.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
+        record.code.extend_from_slice(&(0x5280_0000 | (value << 5)).to_le_bytes(), alloc); // mov w0, imm
+        for _ in 0..nops {
+            record.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes(), alloc); // nop
         }
+        record.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
         must_ok(declare_record(&mut record, &TestBuildDeclares), "declare function");
         encode_record(&must_ok(seal_record(record), "seal function"), alloc)
     };
@@ -3613,24 +3603,20 @@ fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() 
     let desc = blaze_ladder::symbols::tls_desc_symbol();
 
     let mut plain_x64 = TierEmitted::new_in(alloc);
-    { plain_x64.code.push(0xC3, alloc); }
+    plain_x64.code.push(0xC3, alloc);
     let plain_bytes = encode_record(&must_ok(seal_x86_64_record(plain_x64), "seal plain x64"), alloc);
     assert!(!code_touches_tls(&must_ok(read_record(plain_bytes.as_slice()), "view"), getter, desc));
 
     let mut getter_x64 = TierEmitted::new_in(alloc);
-    {
-        getter_x64.code.push(0xC3, alloc);
-        getter_x64.targets.push(Target { space: Space::Func, symbol: getter }, alloc);
-    }
+    getter_x64.code.push(0xC3, alloc);
+    getter_x64.targets.push(Target { space: Space::Func, symbol: getter }, alloc);
     must_ok(declare_record(&mut getter_x64, &TestBuildDeclares), "declare");
     let getter_bytes = encode_record(&must_ok(seal_x86_64_record(getter_x64), "seal getter x64"), alloc);
     assert!(code_touches_tls(&must_ok(read_record(getter_bytes.as_slice()), "view"), getter, desc));
 
     let mut desc_x64 = TierEmitted::new_in(alloc);
-    {
-        desc_x64.code.push(0xC3, alloc);
-        desc_x64.targets.push(Target { space: Space::Static, symbol: desc }, alloc);
-    }
+    desc_x64.code.push(0xC3, alloc);
+    desc_x64.targets.push(Target { space: Space::Static, symbol: desc }, alloc);
     must_ok(declare_record(&mut desc_x64, &TestBuildDeclares), "declare");
     let desc_bytes = encode_record(&must_ok(seal_x86_64_record(desc_x64), "seal desc x64"), alloc);
     assert!(code_touches_tls(&must_ok(read_record(desc_bytes.as_slice()), "view"), getter, desc));

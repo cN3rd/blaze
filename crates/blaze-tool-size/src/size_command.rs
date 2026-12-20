@@ -194,13 +194,11 @@ fn diff_rows<'r, 'a>(
 }
 
 fn diff<'r, 'a>(before: &'r SizeReport, after: &'r SizeReport, alloc: Alloc<'a>) -> Option<SizeDiff<'r, 'a>> {
-    {
-        Some(SizeDiff {
-            total: Delta { section: "", name: "Total", before: Some(before.total), after: Some(after.total) },
-            sections: diff_rows(&before.sections, &after.sections, true, alloc)?,
-            symbols: diff_rows(&before.symbols, &after.symbols, false, alloc)?,
-        })
-    }
+    Some(SizeDiff {
+        total: Delta { section: "", name: "Total", before: Some(before.total), after: Some(after.total) },
+        sections: diff_rows(&before.sections, &after.sections, true, alloc)?,
+        symbols: diff_rows(&before.symbols, &after.symbols, false, alloc)?,
+    })
 }
 
 fn object<'a, const N: usize>(fields: [(&str, Value<Alloc<'a>>); N], alloc: Alloc<'a>) -> Value<Alloc<'a>> {
@@ -235,20 +233,18 @@ fn encode_json<'a>(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Guarded
     let mut escaped = guard(String::new(), alloc);
     let tail = json.as_str().get(start..).ok_or(CliError::Text { what: "blaze size: invalid JSON character boundary" })?;
     let escape_error = |err| CliError::context("blaze size: could not escape JSON", err);
-    {
-        for ch in tail.chars() {
-            if drawing(ch) {
-                let mut code = FixedString::<6>::new();
-                write!(code, "\\u{:04x}", u32::from(ch))
-                    .map_err(|err| CliError::context("blaze size: could not format JSON escape", err))?;
-                escaped.0.try_push_str(code.as_str(), alloc).map_err(escape_error)?;
-            } else {
-                escaped.0.try_push(ch, alloc).map_err(escape_error)?;
-            }
+    for ch in tail.chars() {
+        if drawing(ch) {
+            let mut code = FixedString::<6>::new();
+            write!(code, "\\u{:04x}", u32::from(ch))
+                .map_err(|err| CliError::context("blaze size: could not format JSON escape", err))?;
+            escaped.0.try_push_str(code.as_str(), alloc).map_err(escape_error)?;
+        } else {
+            escaped.0.try_push(ch, alloc).map_err(escape_error)?;
         }
-        json.0.truncate(start);
-        json.0.try_push_str(escaped.as_str(), alloc).map_err(escape_error)?;
     }
+    json.0.truncate(start);
+    json.0.try_push_str(escaped.as_str(), alloc).map_err(escape_error)?;
     Ok(json)
 }
 
@@ -415,7 +411,7 @@ fn render_size_human<'a>(report: &SizeReport, caps: Caps, alloc: Alloc<'a>) -> R
     let mut out = guard(String::new(), alloc);
     let heading = format_scratch(alloc, format_args!("{}  {}", report.format.label(), fmt_bytes(report.total)));
     if caps.form == Form::Frames {
-        { frame::message(&mut out.0, blaze_report::Severity::Note, heading.as_str(), &[], caps, alloc); }
+        frame::message(&mut out.0, blaze_report::Severity::Note, heading.as_str(), &[], caps, alloc);
     } else {
         writeln!(out, "{}", heading.as_str())?;
     }
@@ -445,7 +441,7 @@ fn delta_column(row: &Delta<'_>, theme: &Theme, out: &mut Guarded<'_, String>) {
     };
     let alloc = out.1;
     let field = format_scratch(alloc, format_args!("{delta:>+22}"));
-    { out.0.push_str(&theme.paint(token, field.as_str()), alloc); }
+    out.0.push_str(&theme.paint(token, field.as_str()), alloc);
 }
 
 fn render_diff_human<'a>(diff: &SizeDiff<'_, '_>, caps: Caps, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, core::fmt::Error> {
@@ -616,16 +612,14 @@ mod tests {
 
     fn fixture<'a>(total: u64, symbols: &[(&str, u64)], alloc: Alloc<'a>) -> Guarded<'a, SizeReport> {
         let mut report = SizeReport::new(total, Format::Elf, alloc);
-        {
-            report.0.sections.push(Row {
-                name: String::from_str(".text", alloc),
-                section: String::new(),
-                bytes: total / 2,
-            },
-            alloc);
-            for &(name, bytes) in symbols {
-                report.0.symbols.push(Row { name: String::from_str(name, alloc), section: String::from_str(".text", alloc), bytes }, alloc);
-            }
+        report.0.sections.push(Row {
+            name: String::from_str(".text", alloc),
+            section: String::new(),
+            bytes: total / 2,
+        },
+        alloc);
+        for &(name, bytes) in symbols {
+            report.0.symbols.push(Row { name: String::from_str(name, alloc), section: String::from_str(".text", alloc), bytes }, alloc);
         }
         report.0.sort();
         report
@@ -707,12 +701,10 @@ mod tests {
         let Ok(long_path) = core::str::from_utf8(&long) else { panic!("ASCII") };
         assert!(matches!(locate(long_path), Err(CliError::Usage(_))));
         let mut deep = guard(String::new(), alloc);
-        {
-            for _ in 0..128 {
-                deep.0.push_str("a/", alloc);
-            }
-            deep.0.push('b', alloc);
+        for _ in 0..128 {
+            deep.0.push_str("a/", alloc);
         }
+        deep.0.push('b', alloc);
         assert!(matches!(locate(deep.as_str()), Err(CliError::Usage(_))));
         let Some(shorter) = deep.as_str().strip_prefix("a/") else { panic!("first directory") };
         assert!(locate(shorter).is_ok());

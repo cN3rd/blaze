@@ -200,7 +200,7 @@ fn eight_threads_share_one_root() {
                         let alloc = Alloc::from(shared);
                         let fill = ok(u8::try_from(t));
                         let mut churn = guarded_vec::<u8>(alloc, sized);
-                        { churn.resize(sized, fill, alloc) };
+                        churn.resize(sized, fill, alloc);
                         let boxed = { Box::new([t; 4], alloc) };
                         let intact = churn.as_slice().iter().all(|&b| b == fill) && *boxed == [t; 4];
                         boxed.drop_with(alloc);
@@ -286,7 +286,7 @@ fn a_full_reservation_is_a_typed_refusal_naming_it() {
     // A size past its classes is no exhaustion: no `Full` (the control of the loop above).
     assert!(blaze_own::alloc_ref::Describe::refusal(&root).is_none());
     // What fits is still given.
-    { bytes.push(1, alloc) };
+    bytes.push(1, alloc);
     assert_eq!(bytes.as_slice(), [1]);
 }
 
@@ -314,8 +314,8 @@ fn the_same_calls_give_the_same_offsets() {
             let align = [16, 64, 4096][crate::tests::low_word(state >> 40) % 3];
             let layout = ok(Layout::from_size_align(size, align));
             let at = ok(alloc.allocate(layout)).cast::<u8>();
-            { offsets.push(some(root.offset_of(at)), alloc) };
-            { live.push((at, layout), alloc) };
+            offsets.push(some(root.offset_of(at)), alloc);
+            live.push((at, layout), alloc);
         }
         for (at, layout) in live.as_slice().iter().copied() {
             // SAFETY: live, made with `layout`.

@@ -709,9 +709,7 @@ mod tests {
         let said = io
             .script(|host| {
                 let text = core::str::from_utf8(&host.out[before..]).expect("utf8 stdout");
-                {
-                    crate::guarded::guard(blaze_own::cap::String::from_str(text, alloc), alloc)
-                }
+                crate::guarded::guard(blaze_own::cap::String::from_str(text, alloc), alloc)
             })
             .expect("simulated world");
         (status, said)

@@ -1693,7 +1693,7 @@ fn memory_frontier<'a>(
         while *heads.get(level).ok_or(BAD_BLOCK)? != NONE {
             let root = *heads.get(level).ok_or(BAD_BLOCK)?;
             *heads.get_mut(level).ok_or(BAD_BLOCK)? = *next.get(u32_ix(root)).ok_or(BAD_BLOCK)?;
-            { stack.push(root) };
+            stack.push(root);
             while let Some(u) = stack.pop() {
                 if *visited.get(u32_ix(u)).ok_or(BAD_BLOCK)? {
                     continue;
@@ -1842,7 +1842,7 @@ pub fn aegraph_optimize_with_laws<'a>(
     }
     let mut dfs: GuardedVec<'a, DomVisit> = scratch_vec(blocks.saturating_mul(2), alloc);
     if dom.is_reachable(0) {
-        { dfs.push(DomVisit::Enter(0)) };
+        dfs.push(DomVisit::Enter(0));
     }
 
     while let Some(frame) = dfs.pop() {
@@ -1852,17 +1852,17 @@ pub fn aegraph_optimize_with_laws<'a>(
                 ctx_eq.exit();
                 mem_known.clear();
                 if let Some(saved) = mem_saved.get(mem_mark..) {
-                    { mem_known.extend_from_slice(saved) };
+                    mem_known.extend_from_slice(saved);
                 }
                 mem_saved.truncate(mem_mark);
             }
             DomVisit::Enter(b) => {
                 let gvn_mark = gvn.mark();
                 let mem_mark = mem_saved.len();
-                { mem_saved.extend_from_slice(&mem_known) };
-                { dfs.push(DomVisit::Exit { gvn_mark, mem_mark }) };
+                mem_saved.extend_from_slice(&mem_known);
+                dfs.push(DomVisit::Exit { gvn_mark, mem_mark });
                 for &child in dom.dom_children(b).iter().rev() {
-                    { dfs.push(DomVisit::Enter(child)) };
+                    dfs.push(DomVisit::Enter(child));
                 }
 
                 let idom_b = dom.idom(b);
@@ -1933,7 +1933,7 @@ pub fn aegraph_optimize_with_laws<'a>(
                                     }
                                     stats.cse_hits = stats.cse_hits.saturating_add(1);
                                 } else if mem_known.len() < MAX_MEM_FACTS {
-                                    { mem_known.push((ptr_cls.0, off, ty.0, align, range_id, c.0)) };
+                                    mem_known.push((ptr_cls.0, off, ty.0, align, range_id, c.0));
                                 }
                             }
                             continue;
@@ -1953,7 +1953,7 @@ pub fn aegraph_optimize_with_laws<'a>(
                             if let Some((val_cls, ptr_cls, raw_off, val_ty)) = write {
                                 let off = i32::from_le_bytes(raw_off.to_le_bytes());
                                 let align = view.mem_attrs(inst).map_or(0, |m| m.align);
-                                { mem_known.push((ptr_cls.0, off, val_ty, align, 0, val_cls.0)) };
+                                mem_known.push((ptr_cls.0, off, val_ty, align, 0, val_cls.0));
                             }
                             continue;
                         }
@@ -4069,7 +4069,7 @@ fn elaborate<'a>(
     let mut blk_work: GuardedVec<'a, u32> = scratch_vec(blocks, alloc);
     if let Some(first) = reached.get_mut(0) {
         *first = true;
-        { blk_work.push(0) };
+        blk_work.push(0);
     }
     while let Some(b) = blk_work.pop() {
         let range = view.block(Block(b));
@@ -4081,14 +4081,14 @@ fn elaborate<'a>(
             let ti = u32_ix(target_blk);
             if let Some(slot) = reached.get_mut(ti).filter(|slot| !**slot) {
                 *slot = true;
-                { blk_work.push(target_blk) };
+                blk_work.push(target_blk);
             }
         } else {
             crate::cfg::for_each_succ(view, b, |succ| {
                 let si = u32_ix(succ);
                 if let Some(slot) = reached.get_mut(si).filter(|slot| !**slot) {
                     *slot = true;
-                    { blk_work.push(succ) };
+                    blk_work.push(succ);
                 }
             });
         }

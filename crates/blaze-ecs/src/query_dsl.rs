@@ -4539,10 +4539,8 @@ fn eval_bind_pair_step(
             }));
         }
         let out_v_start = next_vars.len();
-        {
-            next_vars.try_extend_from_slice(frame_v, alloc)?;
-            next_trav.try_extend_from_slice(frame_t, alloc)?;
-        }
+        next_vars.try_extend_from_slice(frame_v, alloc)?;
+        next_trav.try_extend_from_slice(frame_t, alloc)?;
         for (idx, val) in [rel_bind, tgt_bind].into_iter().flatten() {
             let index = out_v_start.checked_add(idx).ok_or(EcsQueryError::AllocFailed)?;
             let slot = next_vars.get_mut(index).ok_or(EcsQueryError::AllocFailed)?;

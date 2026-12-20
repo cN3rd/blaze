@@ -162,7 +162,7 @@ fn stage_leaf_name<'a>(sha_hex: &str, pid: u32, seq: u64, alloc: Alloc<'a>) -> G
 
 
 fn owned_str(text: &str, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
-    { Covariant::new(CapString::from_str(text, alloc), alloc) }
+    Covariant::new(CapString::from_str(text, alloc), alloc)
 }
 
 fn format_owned(args: fmt::Arguments<'_>, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
@@ -1575,7 +1575,7 @@ mod tests {
         ({ encode_tree_into(&entries, &mut scratch, alloc) }).unwrap_or_else(|e| panic!("tree: {e:?}"));
         let root = store.write_object(ObjectKind::Tree, scratch.as_slice()).unwrap_or_else(|e| panic!("root: {e:?}"));
         let author = Signature { name: "Blaze", email: "blaze@ix.dev", timestamp: 1, tz: "+0000" };
-        { encode_commit_into(root, &[], author, author, "demo", &mut scratch, alloc); }
+        encode_commit_into(root, &[], author, author, "demo", &mut scratch, alloc);
         let sha = store.write_object(ObjectKind::Commit, scratch.as_slice()).unwrap_or_else(|e| panic!("commit: {e:?}"));
         let mut pack = { crate::guarded::Scratch::new(alloc) };
         write_pack_from_store_planted(&store, &[sha, root, blob], PackWriteOpts::FAST, alloc, &mut pack, blaze_own::planted::NoPlant).unwrap_or_else(|e| panic!("pack: {e:?}"));

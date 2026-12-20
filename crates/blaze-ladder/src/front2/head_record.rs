@@ -5170,9 +5170,7 @@ impl FiledRegions {
     /// The one constructor of the box (the producer's [`FiledRegions::new`] and the record's
     /// reader both check every part before it).
     fn of(regions: HeadRegions<Mem>, arity: ArityTable, alloc: Mem) -> FiledRegions {
-        {
-            FiledRegions { parts: Covariant::new(CapBox::new(FiledParts { regions, arity }, alloc), alloc) }
-        }
+        FiledRegions { parts: Covariant::new(CapBox::new(FiledParts { regions, arity }, alloc), alloc) }
     }
 
     /// The regions the producer made.
@@ -7025,7 +7023,7 @@ fn decode_adt_head_view<'m>(bytes: &'m [u8], owner: ItemKey) -> Result<(AdtHeadV
                     .map_err(|cause| E::table(tc::CheckError::Limit(tc::Limit::Allocation(cause))))?;
                 guard(keys, alloc)
             };
-            { keys.0.resize(rows, [0u8; 16], alloc); }
+            keys.0.resize(rows, [0u8; 16], alloc);
             duplicate(&mut keys.0)
         })?
     };

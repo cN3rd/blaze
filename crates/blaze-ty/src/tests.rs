@@ -55,10 +55,8 @@ fn collect_vec<T>(items: impl IntoIterator<Item = T>) -> Guard<'static, Vec<T>> 
     let items = items.into_iter();
     let alloc = heap().alloc();
     let mut out = guard({ Vec::with_capacity(items.size_hint().0, alloc) }, alloc);
-    {
-        for item in items {
-            out.0.push(item, alloc);
-        }
+    for item in items {
+        out.0.push(item, alloc);
     }
     out
 }

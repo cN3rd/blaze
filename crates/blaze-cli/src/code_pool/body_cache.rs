@@ -1107,7 +1107,7 @@ mod tests {
 
         // Verify fast O(1)-skip direct callee scanner sees `sym_helper`.
         let mut scanned = { Scratch::new(alloc) };
-        { scan_blzlir_direct_callees(caller_blzlir.as_slice(), 8, &mut scanned, alloc); }
+        scan_blzlir_direct_callees(caller_blzlir.as_slice(), 8, &mut scanned, alloc);
         assert_eq!(scanned.as_slice(), &[sym_helper]);
 
         // Verify Rule 18 byte/entry bounds and zero-clone Arc sharing in `BlzlirBodyCache`.

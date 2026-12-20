@@ -135,9 +135,7 @@ fn same_as_rendered(def: &MacroDefinition<'static>, input: &str) -> usize {
     let record = ok(Tokens::open(&bytes), "the record opens");
     let alloc = blaze_own::testing::heap().alloc();
     let mut rendered = ScratchText::new(alloc);
-    {
-        render(&expansion.tokens, &mut rendered.0, alloc);
-    }
+    render(&expansion.tokens, &mut rendered.0, alloc);
     let stream = ok(lex(rendered.0.as_str(), Edition::E2021, alloc), "the rendered expansion lexes");
     let origins = vec![TokenOrigin::Made(Transparency::Transparent); stream.len()];
     let encoded = ok(token_record(blaze_own::testing::arena(), &stream, &origins, &OriginMaps::NONE), "a lexed text makes a token record");

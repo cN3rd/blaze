@@ -175,9 +175,7 @@ fn push_prim_head(
     alloc: blaze_own::Alloc<'static>,
 ) {
     if let Some(def) = blaze_scope::builtin_type(prim.builtin_name()) {
-        {
-            out.push((Head::Named(def.key), prim.checker_shape()), alloc);
-        }
+        out.push((Head::Named(def.key), prim.checker_shape()), alloc);
     }
 }
 
@@ -219,7 +217,7 @@ pub(super) fn heads_of_with_lib(
         ShapeHead::Never => { out.push((Head::Never, shape), alloc); },
         ShapeHead::Tuple(n) => {
             if let Ok(n) = u16::try_from(n) {
-                { out.push((Head::Tuple(n), shape), alloc); }
+                out.push((Head::Tuple(n), shape), alloc);
             }
         }
         ShapeHead::Ref(Mutbl::Not) => { out.push((Head::Ref, shape), alloc); },
@@ -233,7 +231,7 @@ pub(super) fn heads_of_with_lib(
                 of: "the nominal type an impl question is about",
                 key: k,
             })?;
-            { out.push((Head::Named(lib), shape), alloc); }
+            out.push((Head::Named(lib), shape), alloc);
         }
         ShapeHead::TableOnly(TableOnlyShape::IntBits(w)) => { out.push(int_bits_head(true, w)?, alloc); },
         ShapeHead::TableOnly(TableOnlyShape::UintBits(w)) => { out.push(int_bits_head(false, w)?, alloc); },
@@ -266,9 +264,7 @@ impl BucketIndex {
         let mut reads = Covariant::new(CapVec::new(), alloc);
         if [all, bare, blanket].contains(&Home::Incoherent) {
             if let Some(digest) = self.indexed.incoherent {
-                {
-                    reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer: digest }, alloc);
-                }
+                reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer: digest }, alloc);
             } else {
                 match names.incoherent_crates() {
                     Some((crates, digest)) => {
@@ -277,9 +273,7 @@ impl BucketIndex {
                         }
                         let answer = first8(digest);
                         self.indexed.incoherent = Some(answer);
-                        {
-                            reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer }, alloc);
-                        }
+                        reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer }, alloc);
                     }
                     // Not told: every crate stays admitted (the wide side), and the gap voids
                     // the verdict by name.
@@ -305,10 +299,8 @@ impl BucketIndex {
             Some(t) => {
                 let lib = keys.library_in(names, t).ok_or(ImplQuestionError::NoLibraryKey { of: "the trait an impl question is about", key: t })?;
                 trait_krate = names.crate_of(lib);
-                {
-                    wanted.extend_from_iter(all_heads.map(|(head, of)| (BucketKey::of_trait(lib, head), Under::Trait(of), head == Head::Any)), alloc);
-                    wanted.push((BucketKey::negatives(lib), Under::Negative, false), alloc);
-                }
+                wanted.extend_from_iter(all_heads.map(|(head, of)| (BucketKey::of_trait(lib, head), Under::Trait(of), head == Head::Any)), alloc);
+                wanted.push((BucketKey::negatives(lib), Under::Negative, false), alloc);
             }
             None => {
                 wanted.extend_from_iter(all_heads.map(|(head, of)| (BucketKey::inherent(head), Under::Inherent(of), head == Head::Any)), alloc);
@@ -341,9 +333,7 @@ impl BucketIndex {
                     first8(digest)
                 }
             };
-            {
-                reads.push(BucketRead { krate: krate_id, bucket: UNFILED_LIST, answer: unfiled }, alloc);
-            }
+            reads.push(BucketRead { krate: krate_id, bucket: UNFILED_LIST, answer: unfiled }, alloc);
             for (key, under, any_head) in wanted.iter() {
                 let digest = match self.indexed.filed.get().0.get(&(krate, *key)).copied() {
                     Some(digest) => digest,
@@ -370,13 +360,11 @@ impl BucketIndex {
                             self.indexed.from_index += 1;
                         }
                         filed += got.len();
-                        { self.indexed.filed.insert((krate, *key), first8(digest), alloc); }
+                        self.indexed.filed.insert((krate, *key), first8(digest), alloc);
                         first8(digest)
                     }
                 };
-                {
-                    reads.push(BucketRead { krate: krate_id, bucket: first8(ContentId::of(KEY_DOMAIN, key.bytes())), answer: digest }, alloc);
-                }
+                reads.push(BucketRead { krate: krate_id, bucket: first8(ContentId::of(KEY_DOMAIN, key.bytes())), answer: digest }, alloc);
             }
         }
         // Nothing filed is sorted here: each set above is a hash set (`Buckets`'s docs). The

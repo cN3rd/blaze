@@ -120,9 +120,7 @@ impl<'b> Spelling<'b> {
         };
         for (i, &hash) in view.names.iter().enumerate() {
             let Some(text) = written(i)? else { continue };
-            {
-                by_name.insert(Name(hash), text, alloc);
-            }
+            by_name.insert(Name(hash), text, alloc);
         }
         Ok(Spelling { entries: Entries::Map(by_name) })
     }

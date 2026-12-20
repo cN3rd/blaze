@@ -373,18 +373,16 @@ pub fn plan_module_abi<'a>(
         } else {
             CallConvKind::InternalFast
         };
-        {
-            plans.push(CustomCallPlan {
-                param_slots: cap::Vec::new(),
-                return_slots: cap::Vec::new(),
-                pinned_globals: cap::Vec::new(),
-                preserved_regs: RegSet::EMPTY,
-                scratch_gpr_order: DEFAULT_SCRATCH_GPR_ORDER,
-                scratch_fp_order: DEFAULT_SCRATCH_FP_ORDER,
-                conv,
-            },
-            alloc);
-        };
+        plans.push(CustomCallPlan {
+            param_slots: cap::Vec::new(),
+            return_slots: cap::Vec::new(),
+            pinned_globals: cap::Vec::new(),
+            preserved_regs: RegSet::EMPTY,
+            scratch_gpr_order: DEFAULT_SCRATCH_GPR_ORDER,
+            scratch_fp_order: DEFAULT_SCRATCH_FP_ORDER,
+            conv,
+        },
+        alloc);
     }
 
     // Phase 2: Build deterministic CSR forward call graph, reverse caller lists, and Tarjan SCCs.
@@ -417,7 +415,7 @@ pub fn plan_module_abi<'a>(
             }
             *stamp = caller_idx + 1;
             if let Ok(callee_u32) = u32::try_from(callee) {
-                { adj.push(callee_u32, alloc); };
+                adj.push(callee_u32, alloc);
                 if let Some(cnt) = rev_cursor.get_mut(callee) {
                     *cnt += 1;
                 }
@@ -1714,9 +1712,7 @@ fn compute_scc_pinned_params(
                     *used |= bit;
                 }
                 if let Some(plan) = plans.get_mut(node.fn_idx) {
-                    {
-                        plan.pinned_globals.push(PinnedReg { param_index: node.param_index, reg }, alloc);
-                    }
+                    plan.pinned_globals.push(PinnedReg { param_index: node.param_index, reg }, alloc);
                     total_pinned += 1;
                 }
             }
@@ -1779,16 +1775,14 @@ mod tests {
             { cap::Vec::with_capacity(n_rets, alloc) },
             |v| v.drop_with(alloc),
         );
-        {
-            for i in 0..n_params {
-                let value = b.param(Ty::I64);
-                if i < n_rets {
-                    ret_vals.push(value, alloc);
-                }
+        for i in 0..n_params {
+            let value = b.param(Ty::I64);
+            if i < n_rets {
+                ret_vals.push(value, alloc);
             }
-            for i in n_params..n_rets {
-                ret_vals.push(b.iconst(Ty::I64, u128::try_from(i).unwrap_or(0)), alloc);
-            }
+        }
+        for i in n_params..n_rets {
+            ret_vals.push(b.iconst(Ty::I64, u128::try_from(i).unwrap_or(0)), alloc);
         }
         b.ret(&ret_vals);
         crate::must_ok(b.finish_checked())
@@ -1834,11 +1828,9 @@ mod tests {
             { cap::Vec::with_capacity(1 + n_i64_params, alloc) },
             |v| v.drop_with(alloc),
         );
-        {
-            params.push(sret, alloc);
-            for _ in 0..n_i64_params {
-                params.push(Param::of(Ty::I64), alloc);
-            }
+        params.push(sret, alloc);
+        for _ in 0..n_i64_params {
+            params.push(Param::of(Ty::I64), alloc);
         }
         let sig = b.sig(Conv::C, Variadic::No, &params, &[]);
         b.set_signature(sig);
@@ -2370,20 +2362,16 @@ mod tests {
             { cap::Vec::with_capacity(N / 2, alloc) },
             |v| v.drop_with(alloc),
         );
-        {
-            for target in (1..N).step_by(2) {
-                callers.push((pointer_calls(&[(crate::must_ok(u32::try_from(target)), [1, 0])]), [target]), alloc);
-            }
+        for target in (1..N).step_by(2) {
+            callers.push((pointer_calls(&[(crate::must_ok(u32::try_from(target)), [1, 0])]), [target]), alloc);
         }
         let mut inputs = LinearGuard::new(
             { cap::Vec::with_capacity(N, alloc) },
             |v| v.drop_with(alloc),
         );
-        {
-            for (caller, targets) in callers.iter() {
-                inputs.push(pin_input(caller, targets), alloc);
-                inputs.push(pin_input(&leaf, &[]), alloc);
-            }
+        for (caller, targets) in callers.iter() {
+            inputs.push(pin_input(caller, targets), alloc);
+            inputs.push(pin_input(&leaf, &[]), alloc);
         }
         let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export(), alloc);
         assert_eq!(out.stats.pinned_scc_params, 2 * N);

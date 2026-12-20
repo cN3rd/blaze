@@ -1248,7 +1248,7 @@ pub fn verify_early_cutoff_with<P: FingerprintPolicy>(
             }
         }
         stats.record(decision.verdict);
-        { decisions.push(decision, alloc) }
+        decisions.push(decision, alloc)
     });
     CutoffPlan { stats, decisions: decisions.into_inner() }
 }
@@ -1387,24 +1387,22 @@ mod tests {
         use crate::inst_flags;
 
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for (source, flag, comptime) in [
-                ("comptime fn f() {}", inst_flags::COMPTIME, true),
-                ("const fn f() {}", inst_flags::CONST, false),
-                ("async fn f() {}", inst_flags::ASYNC, false),
-            ] {
-                let mut file = guard(crate::lower_file(
-                    source.as_bytes(), Edition::Edition2024, crate::Extensions::ALL_BLAZE,
-                    alloc,
-                ).map_err(|_| "lower qualified function")?, alloc);
-                assert_eq!(super::comptime_qualifier(file.view(), 0), Some(comptime), "{source}");
-                let root = file.item_sig_range.first().ok_or("missing signature")?.start;
-                let flags = file.flags.get_mut(super::wide(root)).ok_or("missing function flags")?;
-                assert_ne!(*flags & flag, 0, "{source}");
-                *flags &= !flag;
-                assert_eq!(super::comptime_qualifier(file.view(), 0), None, "{source}");
-                assert!(file.view().item_exports_body(0), "{source}");
-            }
+        for (source, flag, comptime) in [
+            ("comptime fn f() {}", inst_flags::COMPTIME, true),
+            ("const fn f() {}", inst_flags::CONST, false),
+            ("async fn f() {}", inst_flags::ASYNC, false),
+        ] {
+            let mut file = guard(crate::lower_file(
+                source.as_bytes(), Edition::Edition2024, crate::Extensions::ALL_BLAZE,
+                alloc,
+            ).map_err(|_| "lower qualified function")?, alloc);
+            assert_eq!(super::comptime_qualifier(file.view(), 0), Some(comptime), "{source}");
+            let root = file.item_sig_range.first().ok_or("missing signature")?.start;
+            let flags = file.flags.get_mut(super::wide(root)).ok_or("missing function flags")?;
+            assert_ne!(*flags & flag, 0, "{source}");
+            *flags &= !flag;
+            assert_eq!(super::comptime_qualifier(file.view(), 0), None, "{source}");
+            assert!(file.view().item_exports_body(0), "{source}");
         }
         Ok(())
     }
@@ -1450,28 +1448,26 @@ mod tests {
         use super::K;
 
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for (source, kind, qualified) in [
-                ("fn f(comptime x: u32) {}", K::PARAM_LIST, true),
-                ("fn f(x: u32) {}", K::PARAM, false),
-                ("fn f() -> u32 { 0 }", K::RET_TYPE, false),
-            ] {
-                let mut file = guard(crate::lower_file(
-                    source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE,
-                    alloc,
-                ).map_err(|_| "lower function signature")?, alloc);
-                assert_eq!(super::comptime_qualifier(file.view(), 0), Some(qualified), "{source}");
-                assert_eq!(file.view().item_exports_body(0), qualified, "{source}");
-                let syntax = u64::from(u16::from(kind));
-                let row = file.item_sig_range.first().ok_or("missing signature")?.as_range()
-                    .find(|&row| file.data.get(row).is_some_and(|&data| data & 0xffff == syntax))
-                    .ok_or("missing signature subtree")?;
-                let packed = file.data.get_mut(row).ok_or("missing subtree size")?;
-                assert!(*packed >> 32 > 1);
-                *packed = syntax | (1u64 << 32);
-                assert_eq!(super::comptime_qualifier(file.view(), 0), None, "{source}");
-                assert!(file.view().item_exports_body(0), "{source}");
-            }
+        for (source, kind, qualified) in [
+            ("fn f(comptime x: u32) {}", K::PARAM_LIST, true),
+            ("fn f(x: u32) {}", K::PARAM, false),
+            ("fn f() -> u32 { 0 }", K::RET_TYPE, false),
+        ] {
+            let mut file = guard(crate::lower_file(
+                source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE,
+                alloc,
+            ).map_err(|_| "lower function signature")?, alloc);
+            assert_eq!(super::comptime_qualifier(file.view(), 0), Some(qualified), "{source}");
+            assert_eq!(file.view().item_exports_body(0), qualified, "{source}");
+            let syntax = u64::from(u16::from(kind));
+            let row = file.item_sig_range.first().ok_or("missing signature")?.as_range()
+                .find(|&row| file.data.get(row).is_some_and(|&data| data & 0xffff == syntax))
+                .ok_or("missing signature subtree")?;
+            let packed = file.data.get_mut(row).ok_or("missing subtree size")?;
+            assert!(*packed >> 32 > 1);
+            *packed = syntax | (1u64 << 32);
+            assert_eq!(super::comptime_qualifier(file.view(), 0), None, "{source}");
+            assert!(file.view().item_exports_body(0), "{source}");
         }
         Ok(())
     }
@@ -1552,35 +1548,33 @@ mod tests {
         use super::K;
 
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for (source, kind, generator) in [
-                ("pub gen fn f() {}", K::VISIBILITY, true),
-                ("pub(crate) gen fn f() {}", K::VISIBILITY, true),
-                ("#[inline] gen fn f() {}", K::ATTR, true),
-                ("extern fn f() {}", K::ABI, false),
-                ("extern \"C\" fn f() {}", K::ABI, false),
-            ] {
-                let mut file = guard(crate::lower_file(
-                    source.as_bytes(), Edition::Edition2024, crate::Extensions::NONE,
-                    alloc,
-                ).map_err(|_| "lower function")?, alloc);
-                assert_eq!(super::generator_header(file.view(), 0), Some(generator), "{source}");
-                assert_eq!(file.view().item_exports_body(0), generator, "{source}");
-                let syntax = u64::from(u16::from(kind));
-                let signature = file.item_sig_range.first().ok_or("missing function")?;
-                let row = signature.as_range().nth(1).ok_or("missing decoration")?;
-                let packed = *file.data.get(row).ok_or("missing subtree size")?;
-                assert_eq!(packed & 0xffff, syntax);
-                *file.data.get_mut(row).ok_or("missing decoration")? = syntax | (1u64 << 32);
-                assert_eq!(super::generator_header(file.view(), 0), None, "{source}");
-                *file.data.get_mut(row).ok_or("missing decoration")? =
-                    packed.checked_add(1u64 << 32).ok_or("size overflow")?;
-                assert_eq!(super::generator_header(file.view(), 0), None, "{source}");
-                let tokens = file.inst_tokens.get_mut(row).ok_or("missing decoration span")?;
-                tokens.end = tokens.end.checked_add(1).ok_or("span overflow")?;
-                assert_eq!(super::generator_header(file.view(), 0), None, "{source}");
-                assert!(file.view().item_exports_body(0), "{source}");
-            }
+        for (source, kind, generator) in [
+            ("pub gen fn f() {}", K::VISIBILITY, true),
+            ("pub(crate) gen fn f() {}", K::VISIBILITY, true),
+            ("#[inline] gen fn f() {}", K::ATTR, true),
+            ("extern fn f() {}", K::ABI, false),
+            ("extern \"C\" fn f() {}", K::ABI, false),
+        ] {
+            let mut file = guard(crate::lower_file(
+                source.as_bytes(), Edition::Edition2024, crate::Extensions::NONE,
+                alloc,
+            ).map_err(|_| "lower function")?, alloc);
+            assert_eq!(super::generator_header(file.view(), 0), Some(generator), "{source}");
+            assert_eq!(file.view().item_exports_body(0), generator, "{source}");
+            let syntax = u64::from(u16::from(kind));
+            let signature = file.item_sig_range.first().ok_or("missing function")?;
+            let row = signature.as_range().nth(1).ok_or("missing decoration")?;
+            let packed = *file.data.get(row).ok_or("missing subtree size")?;
+            assert_eq!(packed & 0xffff, syntax);
+            *file.data.get_mut(row).ok_or("missing decoration")? = syntax | (1u64 << 32);
+            assert_eq!(super::generator_header(file.view(), 0), None, "{source}");
+            *file.data.get_mut(row).ok_or("missing decoration")? =
+                packed.checked_add(1u64 << 32).ok_or("size overflow")?;
+            assert_eq!(super::generator_header(file.view(), 0), None, "{source}");
+            let tokens = file.inst_tokens.get_mut(row).ok_or("missing decoration span")?;
+            tokens.end = tokens.end.checked_add(1).ok_or("span overflow")?;
+            assert_eq!(super::generator_header(file.view(), 0), None, "{source}");
+            assert!(file.view().item_exports_body(0), "{source}");
         }
         Ok(())
     }
@@ -1658,37 +1652,35 @@ mod tests {
         use blaze_expand::{Fragment, Hole, HoleOf, TokenOrigin};
 
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for (text, left, right) in [
-                ("const fn f(){0u32}", HoleOf::Line, HoleOf::Column),
-                ("const fn f(){\"\"}", HoleOf::File, HoleOf::ModulePath),
-            ] {
-                let tokens = blaze_expand::lex(text, blaze_expand::Edition::E2021, alloc)
-                    .map_err(|_| "lex location placeholder")?;
-                let origins = (0..8).map(TokenOrigin::Def);
-                let mut expansion = crate::expand::test_expansion(tokens, origins, None, alloc);
-                let lower = |expansion: &blaze_expand::Expansion<'_>| crate::ZirSlab::from_expansion(
-                    expansion, Edition::Edition2021, crate::Extensions::NONE,
-                    crate::VerificationEnabled::Disabled, Fragment::Items,
-                    alloc,
-                );
-                let mut previous = None;
-                for kind in [None, Some(left), Some(right)] {
-                    expansion.holes.truncate(0);
-                    if let Some(of) = kind {
-                        expansion.holes.push(Hole { token: 6, of });
-                    }
-                    let slab = guard(lower(&expansion).map_err(|_| "lower location placeholder")?, alloc);
-                    let fingerprint = slab.view().item_fingerprint(0);
-                    if let Some((sig, body)) = previous {
-                        assert_ne!(fingerprint.sig_hash, sig);
-                        assert_ne!(fingerprint.body_hash, body);
-                    }
-                    previous = Some((fingerprint.sig_hash, fingerprint.body_hash));
+        for (text, left, right) in [
+            ("const fn f(){0u32}", HoleOf::Line, HoleOf::Column),
+            ("const fn f(){\"\"}", HoleOf::File, HoleOf::ModulePath),
+        ] {
+            let tokens = blaze_expand::lex(text, blaze_expand::Edition::E2021, alloc)
+                .map_err(|_| "lex location placeholder")?;
+            let origins = (0..8).map(TokenOrigin::Def);
+            let mut expansion = crate::expand::test_expansion(tokens, origins, None, alloc);
+            let lower = |expansion: &blaze_expand::Expansion<'_>| crate::ZirSlab::from_expansion(
+                expansion, Edition::Edition2021, crate::Extensions::NONE,
+                crate::VerificationEnabled::Disabled, Fragment::Items,
+                alloc,
+            );
+            let mut previous = None;
+            for kind in [None, Some(left), Some(right)] {
+                expansion.holes.truncate(0);
+                if let Some(of) = kind {
+                    expansion.holes.push(Hole { token: 6, of });
                 }
-                expansion.holes.push(Hole { token: 6, of: left });
-                assert!(matches!(lower(&expansion), Err(crate::ParseError::BadExpansion(_))));
+                let slab = guard(lower(&expansion).map_err(|_| "lower location placeholder")?, alloc);
+                let fingerprint = slab.view().item_fingerprint(0);
+                if let Some((sig, body)) = previous {
+                    assert_ne!(fingerprint.sig_hash, sig);
+                    assert_ne!(fingerprint.body_hash, body);
+                }
+                previous = Some((fingerprint.sig_hash, fingerprint.body_hash));
             }
+            expansion.holes.push(Hole { token: 6, of: left });
+            assert!(matches!(lower(&expansion), Err(crate::ParseError::BadExpansion(_))));
         }
         Ok(())
     }
@@ -1767,39 +1759,37 @@ mod tests {
     #[test]
     fn signature_placeholders_export_bodies_but_patterns_and_docs_do_not() -> Result<(), crate::ParseError> {
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for (source, exports) in [
-                ("fn f() -> Result<Config, _> { x }", true),
-                ("fn f() -> core::result::Result<Config, _> { x }", true),
-                ("fn f() -> std::result::Result<Config, _> { x }", true),
-                ("fn f() -> bstd::Result<Config, _> { x }", true),
-                ("fn f() -> Result<Config, _> / {io} { x }", true),
-                ("fn f() -> _ { x }", true),
-                ("fn f() -> [u8; _] { [0; 1] }", true),
-                ("fn f() -> some_macro!() { a() }", true),
-                ("fn f() -> Result<Config, ErrA | ErrB> { x }", false),
-                ("pub(pkg) unsafe(bounds | ptr, ffi) fn f() {}", false),
-                ("gen unsafe(ffi) fn f() { yield 0; }", true),
-                ("fn f(comptime_value: u64 = 5) {}", false),
-                ("fn f<comptime A: Align>() {}", true),
-                ("fn f<out T>() {}", true),
-                ("fn f(_: Config) -> Result<Config, ErrA | ErrB> { x }", false),
-                ("fn f(x: &u8) -> &'_ u8 { x }", false),
-                ("fn f() -> fn(_: u8) -> u8 { todo!() }", false),
-                ("fn f() -> [u8; { let _ = 1; 2 }] { [0; 2] }", false),
-                ("fn f() -> [u8; const { let _ = 1; 2 }] { [0; 2] }", false),
-                ("fn f() -> [u8; match true { _ => 2 }] { [0; 2] }", false),
-                ("#[doc = \"-> Result<Config, _>\"] fn f() -> Result<Config, ErrA> { x }", false),
-                ("#[cfg_attr(all(), doc = \"-> Result<Config, _>\")] fn f() -> Result<Config, ErrA> { x }", false),
-                ("static X: u8 = 1;", false),
-            ] {
-                let file = guard(crate::lower_file(
-                    source.as_bytes(), Edition::CURRENT, crate::Extensions::BLAZE_2027,
-                    alloc,
-                )?, alloc);
-                assert_eq!(file.item_count(), 1, "{source}");
-                assert_eq!(file.view().item_exports_body(0), exports, "{source}");
-            }
+        for (source, exports) in [
+            ("fn f() -> Result<Config, _> { x }", true),
+            ("fn f() -> core::result::Result<Config, _> { x }", true),
+            ("fn f() -> std::result::Result<Config, _> { x }", true),
+            ("fn f() -> bstd::Result<Config, _> { x }", true),
+            ("fn f() -> Result<Config, _> / {io} { x }", true),
+            ("fn f() -> _ { x }", true),
+            ("fn f() -> [u8; _] { [0; 1] }", true),
+            ("fn f() -> some_macro!() { a() }", true),
+            ("fn f() -> Result<Config, ErrA | ErrB> { x }", false),
+            ("pub(pkg) unsafe(bounds | ptr, ffi) fn f() {}", false),
+            ("gen unsafe(ffi) fn f() { yield 0; }", true),
+            ("fn f(comptime_value: u64 = 5) {}", false),
+            ("fn f<comptime A: Align>() {}", true),
+            ("fn f<out T>() {}", true),
+            ("fn f(_: Config) -> Result<Config, ErrA | ErrB> { x }", false),
+            ("fn f(x: &u8) -> &'_ u8 { x }", false),
+            ("fn f() -> fn(_: u8) -> u8 { todo!() }", false),
+            ("fn f() -> [u8; { let _ = 1; 2 }] { [0; 2] }", false),
+            ("fn f() -> [u8; const { let _ = 1; 2 }] { [0; 2] }", false),
+            ("fn f() -> [u8; match true { _ => 2 }] { [0; 2] }", false),
+            ("#[doc = \"-> Result<Config, _>\"] fn f() -> Result<Config, ErrA> { x }", false),
+            ("#[cfg_attr(all(), doc = \"-> Result<Config, _>\")] fn f() -> Result<Config, ErrA> { x }", false),
+            ("static X: u8 = 1;", false),
+        ] {
+            let file = guard(crate::lower_file(
+                source.as_bytes(), Edition::CURRENT, crate::Extensions::BLAZE_2027,
+                alloc,
+            )?, alloc);
+            assert_eq!(file.item_count(), 1, "{source}");
+            assert_eq!(file.view().item_exports_body(0), exports, "{source}");
         }
         Ok(())
     }
@@ -1909,19 +1899,17 @@ mod tests {
     #[test]
     fn coroutine_body_changes_propagate() -> Result<(), crate::ParseError> {
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for (before, after) in [
-                ("async fn f() { a(); }", "async fn f() { b(); }"),
-                ("gen fn f() -> u8 { yield 1; }", "gen fn f() -> u8 { yield 2; }"),
-                ("gen unsafe fn f() -> u8 { yield 1; }", "gen unsafe fn f() -> u8 { yield 2; }"),
-                ("async gen fn f() -> u8 { yield 1; }", "async gen fn f() -> u8 { yield 2; }"),
-            ] {
-                let old = guard(ZirFile::parse(before, alloc)?, alloc);
-                let new = guard(ZirFile::parse(after, alloc)?, alloc);
-                let plan = guard(verify_early_cutoff(old.view(), new.view(), alloc), alloc);
-                assert_eq!(plan.decisions[0].verdict, ItemCutoff::SignatureChanged, "{before}");
-                assert!(plan.decisions[0].propagates_to_dependents, "{before}");
-            }
+        for (before, after) in [
+            ("async fn f() { a(); }", "async fn f() { b(); }"),
+            ("gen fn f() -> u8 { yield 1; }", "gen fn f() -> u8 { yield 2; }"),
+            ("gen unsafe fn f() -> u8 { yield 1; }", "gen unsafe fn f() -> u8 { yield 2; }"),
+            ("async gen fn f() -> u8 { yield 1; }", "async gen fn f() -> u8 { yield 2; }"),
+        ] {
+            let old = guard(ZirFile::parse(before, alloc)?, alloc);
+            let new = guard(ZirFile::parse(after, alloc)?, alloc);
+            let plan = guard(verify_early_cutoff(old.view(), new.view(), alloc), alloc);
+            assert_eq!(plan.decisions[0].verdict, ItemCutoff::SignatureChanged, "{before}");
+            assert!(plan.decisions[0].propagates_to_dependents, "{before}");
         }
         Ok(())
     }

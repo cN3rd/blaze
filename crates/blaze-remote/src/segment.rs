@@ -152,13 +152,11 @@ pub fn make<'a, P: AsRef<[u8]>>(namespace: Namespace, records: &[(RecordRef, P)]
         return Err(StoreError::Other { what: "too many records for a remote segment" });
     }
     let mut refs = LinearGuard::new(cap::Vec::<(RecordRef, &[u8])>::new(), |v| v.drop_with(alloc));
-    {
-        refs.try_extend_from_iter(records.iter().map(|(record, payload)| (*record, payload.as_ref())), alloc)
-            .map_err(|cause| StoreError::Other { what: match cause {
-                AllocFailure::CapacityOverflow { .. } => "remote segment record reference capacity overflow",
-                AllocFailure::Refused { .. } => "allocator refused the remote segment's record references",
-            } })?;
-    }
+    refs.try_extend_from_iter(records.iter().map(|(record, payload)| (*record, payload.as_ref())), alloc)
+        .map_err(|cause| StoreError::Other { what: match cause {
+            AllocFailure::CapacityOverflow { .. } => "remote segment record reference capacity overflow",
+            AllocFailure::Refused { .. } => "allocator refused the remote segment's record references",
+        } })?;
     let mut out = std::vec::Vec::new_in(alloc);
     plain::seal_segment(namespace, refs.as_slice(), &mut out)?;
     Ok(out)

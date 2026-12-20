@@ -135,9 +135,7 @@ fn a_mixed_tape_finishes_as_the_whole_tape_sorted() {
             let read = read_of(crate::must_ok(u32::try_from(tape.below(u64::from(pool), "read")), "read below pool"));
             r.read(read);
             if !(planted && read == TableRead::Names(dropped)) {
-                {
-                    oracle.push(read, alloc);
-                }
+                oracle.push(read, alloc);
             }
         }
         oracle.sort_unstable();

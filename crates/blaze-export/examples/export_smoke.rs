@@ -40,20 +40,18 @@ impl fmt::Display for Report<'_> {
 
 fn rec<'a>(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], alloc: Alloc<'a>) -> Result<RecordBytes<'a>, FormError> {
     let mut r = Emitted::new_in(alloc);
-    {
-        for &inst in code {
-            r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
-        }
-        for &(at, target) in sites {
-            let index = r.target(target);
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
-        }
-        for &(at, name) in outside {
-            let index = r.outside(name);
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
-        }
+    for &inst in code {
+        r.code.extend_from_slice(&inst.to_le_bytes(), alloc);
+    }
+    for &(at, target) in sites {
+        let index = r.target(target);
+        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
+        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
+    }
+    for &(at, name) in outside {
+        let index = r.outside(name);
+        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
+        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
     }
     declare(&mut r, &BasicDeclares)?;
     Ok(encoded(&seal(r)?, alloc))

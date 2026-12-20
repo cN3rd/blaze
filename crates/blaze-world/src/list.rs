@@ -182,9 +182,7 @@ where
             };
             let kind = blaze_toolchain::record::source_pack_kind(row.pack_kind)
                 .ok_or(WorldError::ToolchainCrateNotOpened { krate: c.name })?;
-            {
-                manifest.side_packs.push(SidePack { at, version: row.version, digest: row.pack, kind, bytes: pack }, alloc);
-            }
+            manifest.side_packs.push(SidePack { at, version: row.version, digest: row.pack, kind, bytes: pack }, alloc);
         }
     }
     Ok(Listed { list, toolchain, manifest })
@@ -239,7 +237,7 @@ pub fn crate_list<'w, P: Packages<'w>>(
         match packages.place(unit.package)? {
             Place::Checkout { dir } => {
                 let member = Member::new(unit.package, dir).map_err(|error| WorldError::MemberDir { package: &unit.name, error })?;
-                { membership.members.push(member, alloc); }
+                membership.members.push(member, alloc);
             }
             Place::Path { .. } | Place::Pack { .. } => {}
         }
@@ -358,7 +356,7 @@ fn served_subject<'w>(
         return Err(WorldError::ScriptClash { first: run.crate_name.as_str(), second: unit.crate_name.as_str() });
     }
     let mut features = crate::Scoped::new(Vec::new(), alloc);
-    { features.extend_from_iter(owner.features.iter().map(|feature| feature.as_str()), alloc); }
+    features.extend_from_iter(owner.features.iter().map(|feature| feature.as_str()), alloc);
     let subject = crate::script_subject(owner.name.as_str(), owner.version.as_str(), side, &features, alloc);
     Ok((subject, core::ptr::eq(owner, unit)))
 }

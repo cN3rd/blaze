@@ -409,7 +409,7 @@ pub(crate) fn prefab_init_for<P: Prefab>() -> PrefabInit {
         short_name: short_type_name::<P>(),
         full_name: core::any::type_name::<P>(),
         insert: |world, entity, alloc| {
-            { P::components().insert_copy_into(world, entity, alloc) }
+            P::components().insert_copy_into(world, entity, alloc)
         },
         parent: P::Parent::parent_init(),
     }

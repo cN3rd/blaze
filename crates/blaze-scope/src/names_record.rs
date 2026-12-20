@@ -1359,9 +1359,7 @@ impl<'a, L: LoadNames<'a>> RecordNames<'a, L> {
     /// `keys`: each crate by index, as `load` knows them. Nothing is read here; the tables are
     /// sized by the crates, never by their modules.
     pub fn new(keys: &[CrateItemKey], load: L, alloc: Alloc<'a>) -> RecordNames<'a, L> {
-        {
-            Self::build(keys, load, alloc)
-        }
+        Self::build(keys, load, alloc)
     }
 
     fn build(keys: &[CrateItemKey], load: L, alloc: Alloc<'a>) -> Self {

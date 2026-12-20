@@ -2987,7 +2987,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
     /// as prefetches, so a cold body stops once per round of fetches, not once per signature.
     /// Not reads: nothing enters the read list, and no answer here changes the run.
     pub(crate) fn prefetch_syntactic(&mut self, body: &BodyView<'_>, alloc: Alloc<'a>) {
-        { self.prefetch_paths(body, alloc) }
+        self.prefetch_paths(body, alloc)
     }
 
     fn prefetch_paths(&mut self, body: &BodyView<'_>, alloc: Alloc<'_>) {

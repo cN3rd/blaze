@@ -567,12 +567,8 @@ impl Bpg2Profile {
         alloc: Alloc<'a>,
     ) -> Result<LinearGuard<Self, impl FnOnce(Self) + 'a>, Bpg2Error> {
         let mut profile = LinearGuard::new(Self::empty(), move |p| p.drop_with(alloc));
-        {
-            // Packed rows can fit the input slice while their aligned tables
-            // exceed isize::MAX or the allocation budget.
-            profile.branches.try_reserve_exact(branches, alloc).map_err(Bpg2Error::Allocation)?;
-            profile.values.try_reserve_exact(values, alloc).map_err(Bpg2Error::Allocation)?;
-        }
+        profile.branches.try_reserve_exact(branches, alloc).map_err(Bpg2Error::Allocation)?;
+        profile.values.try_reserve_exact(values, alloc).map_err(Bpg2Error::Allocation)?;
         Ok(profile)
     }
 
@@ -589,10 +585,8 @@ impl Bpg2Profile {
         let Ok(mut profile) = Self::guarded(raw_branches.len(), raw_values.len(), alloc) else {
             return Self::empty();
         };
-        {
-            profile.branches.extend_from_slice(raw_branches, alloc);
-            profile.values.extend_from_slice(raw_values, alloc);
-        }
+        profile.branches.extend_from_slice(raw_branches, alloc);
+        profile.values.extend_from_slice(raw_values, alloc);
         profile.coalesce();
         LinearGuard::dismiss(profile)
     }
@@ -669,40 +663,38 @@ impl Bpg2Profile {
         let Ok(mut merged) = Self::guarded(branches, values, alloc) else {
             return Self::empty();
         };
-        {
-            for e in self.branches.iter() {
-                let taken: u64 = decay(e.taken);
-                let not_taken: u64 = decay(e.not_taken);
-                let mispredicts: u64 = decay(e.mispredicts);
-                if taken > 0 || not_taken > 0 {
-                    merged.branches.push(BranchEntropyEntry {
-                        body: e.body,
-                        br_inst: e.br_inst,
-                        taken,
-                        not_taken,
-                        mispredicts,
-                    },
-                    alloc);
-                }
+        for e in self.branches.iter() {
+            let taken: u64 = decay(e.taken);
+            let not_taken: u64 = decay(e.not_taken);
+            let mispredicts: u64 = decay(e.mispredicts);
+            if taken > 0 || not_taken > 0 {
+                merged.branches.push(BranchEntropyEntry {
+                    body: e.body,
+                    br_inst: e.br_inst,
+                    taken,
+                    not_taken,
+                    mispredicts,
+                },
+                alloc);
             }
-            merged.branches.extend_from_slice(fresh.branches.as_slice(), alloc);
-
-            for e in self.values.iter() {
-                let hits: u64 = decay(e.hits);
-                let total: u64 = decay(e.total);
-                if total > 0 {
-                    merged.values.push(ValueProfileEntry {
-                        body: e.body,
-                        param_idx: e.param_idx,
-                        hot_value: e.hot_value,
-                        hits,
-                        total,
-                    },
-                    alloc);
-                }
-            }
-            merged.values.extend_from_slice(fresh.values.as_slice(), alloc);
         }
+        merged.branches.extend_from_slice(fresh.branches.as_slice(), alloc);
+
+        for e in self.values.iter() {
+            let hits: u64 = decay(e.hits);
+            let total: u64 = decay(e.total);
+            if total > 0 {
+                merged.values.push(ValueProfileEntry {
+                    body: e.body,
+                    param_idx: e.param_idx,
+                    hot_value: e.hot_value,
+                    hits,
+                    total,
+                },
+                alloc);
+            }
+        }
+        merged.values.extend_from_slice(fresh.values.as_slice(), alloc);
         merged.coalesce();
         LinearGuard::dismiss(merged)
     }
@@ -978,10 +970,8 @@ mod tests {
         let value = ValueProfileEntry { body, param_idx: 0, hot_value: 2, hits: 1, total: 1 };
         // Bypass new_in's sort and coalescing to exercise key checks after digest validation.
         let mut raw = Bpg2Profile::guarded(2, 2, alloc).map_err(|_| "profile allocation failed")?;
-        {
-            raw.branches.extend_from_slice(&[branch, branch], alloc);
-            raw.values.extend_from_slice(&[value, ValueProfileEntry { hot_value: 1, ..value }], alloc);
-        }
+        raw.branches.extend_from_slice(&[branch, branch], alloc);
+        raw.values.extend_from_slice(&[value, ValueProfileEntry { hot_value: 1, ..value }], alloc);
         let bytes = raw.encode_bytes(alloc);
         assert_eq!(decode_error(&bytes, alloc)?, Bpg2Error::NonCanonicalBranch(1));
         let short = bytes.get(..bytes.len().saturating_sub(1)).ok_or("missing record")?;

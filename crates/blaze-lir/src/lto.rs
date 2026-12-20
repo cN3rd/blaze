@@ -1573,7 +1573,7 @@ impl DagReadyHeap {
 
     pub fn push(&mut self, priority: u64, id: u32, alloc: Alloc<'_>) {
         let mut idx = self.entries.len();
-        { self.entries.push((priority, id), alloc) }
+        self.entries.push((priority, id), alloc);
         while idx > 0 {
             let parent = (idx - 1) / 2;
             if self.entries.get(parent).is_some_and(|&p| Self::higher((priority, id), p)) {

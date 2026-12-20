@@ -369,7 +369,7 @@ fn hydrate_fleet_pgo<D: Driver>(
                 return Err("fleet Tier-1 record failed verification");
             }
             previous = Some(ptr.0);
-            { records.push((binding, code), alloc); }
+            records.push((binding, code), alloc);
             rest = tail;
         }
         if !rest.is_empty() {
@@ -1868,9 +1868,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         identity: current_identity,
                         closed_crates_digest,
                     });
-                    {
-                        placed.extend_from_iter(rows.groups(), alloc);
-                    }
+                    placed.extend_from_iter(rows.groups(), alloc);
                     let extent = crate::boot_image::find_and_materialize(cx, &extent_dir, lent, img_key)
                         .map_err(OwnError::BootImage)?;
                     let extent = match extent {
@@ -1916,9 +1914,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             let symbol_digest = row.symbol.0;
                             let code_key = row.key.0.0;
                             if base_keys.insert(symbol_digest, row).is_none() {
-                                {
-                                    probes.push(CurrentSlotSpec { symbol_digest, code_key, desired_tier: PlacedTier::Sota }, alloc);
-                                }
+                                probes.push(CurrentSlotSpec { symbol_digest, code_key, desired_tier: PlacedTier::Sota }, alloc);
                                 if checkpoint.is_some() {
                                     previous.push(PlacedSlotRecord { symbol_digest, code_key, tier: PlacedTier::Fast, sota_scanned: false });
                                 }
@@ -2067,7 +2063,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             let mut hit_head = None;
             if let Some(geom) = boot_geom {
                 let closed_groups = if closed.is_empty() {
-                    { Scratch::new(alloc) }
+                    Scratch::new(alloc)
                 } else {
                     crate::boot_image::filter_standing_groups(symbols.closed_groups(&closed), alloc)
                 };
@@ -2094,9 +2090,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             }
                         };
                         if let Some((keys, view)) = mapped_image(extent.as_ref(), fresh_head.line.symbol.0, geom, true, None)? {
-                            {
-                                placed.extend_from_slice(closed_groups.as_slice(), alloc);
-                            }
+                            placed.extend_from_slice(closed_groups.as_slice(), alloc);
                             boot_image = attach_image(
                                 &view, &mut boot_build, &mut placed, &mut needs, &mut tier_table, brand_alloc, alloc,
                             )?;
@@ -2150,12 +2144,12 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             for g in closed_groups.iter() {
                                 let v = g.view();
                                 let mut data = Covariant::new(CapVec::new(), alloc);
-                                { data.extend_from_iter(v.data(), alloc); }
+                                data.extend_from_iter(v.data(), alloc);
                                 let mut named = Covariant::new(CapVec::new(), alloc);
-                                { named.extend_from_iter(v.named(), alloc); }
+                                named.extend_from_iter(v.named(), alloc);
                                 let mut values = Covariant::new(CapVec::new(), alloc);
                                 for chunk in v.values() {
-                                    { values.extend_from_slice(chunk, alloc); }
+                                    values.extend_from_slice(chunk, alloc);
                                 }
                                 let code = g.code();
                                 combined_owned.push(crate::run_parent::OwnedGroup { data, named, values, code });
@@ -2200,14 +2194,12 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                 let Some(row) = base_keys.get(&symbol.0) else { continue };
                                 let code_key = row.key.0.0;
                                 let hot = tier_table.pgo_weight(&symbol.0) >= crate::pgo_store::PGO_OPT_PROMOTE_THRESHOLD;
-                                {
-                                    probes.push(CurrentSlotSpec {
-                                        symbol_digest: symbol.0,
-                                        code_key,
-                                        desired_tier: if hot { PlacedTier::Sota } else { PlacedTier::Fast },
-                                    },
-                                    alloc);
-                                }
+                                probes.push(CurrentSlotSpec {
+                                    symbol_digest: symbol.0,
+                                    code_key,
+                                    desired_tier: if hot { PlacedTier::Sota } else { PlacedTier::Fast },
+                                },
+                                alloc);
                                 if let Some(row) = index.and_then(|idx| idx.baseline(symbol.0)) {
                                     previous.push(row);
                                 }
@@ -2277,9 +2269,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                     }
                                 }
                                 unchanged_ws.truncate(kept);
-                                {
-                                    placed.extend_from_iter(closed_groups.iter().copied().filter(|g| bound.contains_key(&g.code().symbol.0)), alloc);
-                                }
+                                placed.extend_from_iter(closed_groups.iter().copied().filter(|g| bound.contains_key(&g.code().symbol.0)), alloc);
                                 lazy.note_boot_image_loaded(placed.as_slice());
                                 lazy.note_boot_image_overlay_loaded(unchanged_ws.as_slice());
                                 boot_image_keys.extend_from_slice(&overlay_key.rooted(keys.all()));
@@ -2816,7 +2806,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     let encoded_list = if reuse_list {
         Ok(())
     } else {
-        { needs.first().encode(&today.certificate, head, &mut bytes, alloc) }
+        needs.first().encode(&today.certificate, head, &mut bytes, alloc)
     };
     // Verifying a cached record can add a proof without compiling any code.
     // Taking the cache moves its handles. Only Held::Other has inherited proofs.
@@ -3216,9 +3206,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         } else {
             let mut call_counts = { Scratch::new(alloc) };
             tier_table.for_each_heat(|sym, calls| {
-                {
-                    call_counts.push((sym, calls), alloc);
-                }
+                call_counts.push((sym, calls), alloc);
             });
             match crate::pgo_store::record_jit_pgo_observations(
                 lent,
@@ -3649,7 +3637,7 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
             baseline, selected_deps, roots, alloc,
         ).map_err(ParentError::OptStore)? {
             OptLookup::Hit((ptr, rec, bytes)) => {
-                { roots.push((ptr, rec), alloc); }
+                roots.push((ptr, rec), alloc);
                 Ok(Some(bytes))
             }
             OptLookup::Miss => Ok(None),
@@ -4558,7 +4546,7 @@ struct PromotedOpt<'a, 't> {
 
 fn inlined_symbols<'a>(deps: &[([u8; 32], [u8; 32])], alloc: Alloc<'a>) -> Scratch<'a, [u8; 32]> {
     let mut symbols = { Scratch::with_capacity(deps.len(), alloc) };
-    { symbols.extend_from_iter(deps.iter().map(|&(sym, _)| sym), alloc); }
+    symbols.extend_from_iter(deps.iter().map(|&(sym, _)| sym), alloc);
     symbols
 }
 
@@ -6112,7 +6100,7 @@ where
         result
     };
     if let Some(backing) = backing_slot.get() {
-        { backing.source.drain_hit_program_air(hit_program_air, alloc); }
+        backing.source.drain_hit_program_air(hit_program_air, alloc);
     }
 
     ran
@@ -6215,9 +6203,7 @@ where
         if let Some(cache) = blzlir_cache {
             cache.insert(CodeSymbol(sym), blzlir_bytes);
             let mut direct_callees = { Scratch::new(alloc) };
-            {
-                scan_blzlir_direct_callees(blzlir_bytes, MAX_TIER1_CALLEE_PROBES, &mut direct_callees, alloc);
-            }
+            scan_blzlir_direct_callees(blzlir_bytes, MAX_TIER1_CALLEE_PROBES, &mut direct_callees, alloc);
             for &callee_sym in direct_callees.iter() {
                 if callee_sym.0 == sym || cache.contains(callee_sym) {
                     continue;
@@ -6592,7 +6578,7 @@ where
                 let depth = if let Some(job) = state.replay.as_mut().and_then(|prior| {
                     prior.next(lazy, needs, limit, shared, &mut state.new_cached_ready)
                 }) {
-                    { state.new_spec_jobs.push((job, 0), alloc) };
+                    state.new_spec_jobs.push((job, 0), alloc);
                     1
                 } else if state.new_cached_ready.len() != cached_start {
                     1
@@ -7091,7 +7077,7 @@ where
     } else if promote && tier_table.has_pgo_weights() {
         let mut raw = Covariant::new(CapVec::new(), alloc);
         tier_table.for_each(&mut |sym, weight| {
-            { raw.push((sym, weight), alloc); }
+            raw.push((sym, weight), alloc);
         });
         let budget = blaze_run::pgo_warmup::WarmupBudget {
             max_jobs: raw.len().min(run_parent::MAX_WARMUP_FRONTIER_STEPS),
@@ -7931,9 +7917,7 @@ mod tests {
             personality: None,
         };
         let mut bytes = { Scratch::new(alloc) };
-        {
-            start_list::encode_lines(&cert, head, rows, &mut bytes, alloc).must("encode start list");
-        }
+        start_list::encode_lines(&cert, head, rows, &mut bytes, alloc).must("encode start list");
         let start_list::Held::Today(today) = start_list::read(bytes.as_slice(), alloc).must("read").under(&cert)
         else {
             panic!("expected Today");
@@ -8277,12 +8261,10 @@ mod tests {
         let ptr = opt_ptr_key([1; 32], [2; 32], isa, 1, producer);
         let other = opt_ptr_key([3; 32], [2; 32], isa, 1, producer);
         let mut rec = Emitted::new_in(alloc);
-        {
-            for _ in 0..blaze_ids::extent::STORE_EXTENT_ALIGNMENT / 4 {
-                rec.code.extend_from_slice(&0xd503_201fu32.to_le_bytes(), alloc);
-            }
-            rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc);
+        for _ in 0..blaze_ids::extent::STORE_EXTENT_ALIGNMENT / 4 {
+            rec.code.extend_from_slice(&0xd503_201fu32.to_le_bytes(), alloc);
         }
+        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc);
         let bytes = encoded(&seal(rec).must("seal"), alloc);
         let (target, wrote) = save_opt_cas(&lent, ptr, bytes.as_slice()).must("admit extent");
         assert!(wrote);
@@ -8318,10 +8300,8 @@ mod tests {
         assert!(matches!(load_opt_cas(&lent, ptr, mac_isa).must("miss"), OptLookup::Miss));
 
         let mut rec = Emitted::new_in(alloc);
-        {
-            rec.code.extend_from_slice(&0xd280_0540u32.to_le_bytes(), alloc); // mov x0, #42
-            rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
-        }
+        rec.code.extend_from_slice(&0xd280_0540u32.to_le_bytes(), alloc); // mov x0, #42
+        rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
         let mut code_bytes = Vec::new_in(alloc);
         encode(&seal(rec).must("seal"), &mut code_bytes);
 
@@ -8932,18 +8912,16 @@ mod tests {
         use blaze_tier::record::{Emitted, Reloc, RelocKind, encode, seal};
 
         let mut emitted = Emitted::new_in(alloc);
-        {
-            emitted.code.extend_from_slice(&0x1400_0000u32.to_le_bytes(), alloc); // b
-            emitted.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
-            emitted.relocs.push(Reloc {
-                at: 0,
-                in_relro: false,
-                kind: RelocKind::Branch26,
-                target: blaze_code::record::OWN_CODE,
-                addend: 4,
-            },
-            alloc);
-        }
+        emitted.code.extend_from_slice(&0x1400_0000u32.to_le_bytes(), alloc); // b
+        emitted.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
+        emitted.relocs.push(Reloc {
+            at: 0,
+            in_relro: false,
+            kind: RelocKind::Branch26,
+            target: blaze_code::record::OWN_CODE,
+            addend: 4,
+        },
+        alloc);
         let mut code = Vec::new_in(alloc);
         encode(&seal(emitted).must("seal relocatable code"), &mut code);
         code
@@ -9713,7 +9691,7 @@ mod tests {
         let ready = VerifiedPromotion::resolve(caller, prom, &mut lazy, &needs, &mut values, &mut inlined)
             .must("resolve").must("declared callee");
         assert_eq!(ready.inlined, &[Slot(1)]);
-        { values.push(42, alloc); }
+        values.push(42, alloc);
         let missing = PromotedOpt { record_id, code_bytes, inlined_callees: &[callee, sym_of(3)] };
         assert!(VerifiedPromotion::resolve(caller, missing, &mut lazy, &needs, &mut values, &mut inlined)
             .must("resolve").is_none());
@@ -9837,7 +9815,7 @@ mod tests {
         // Build two distinct valid minimal `CodeRecord` payloads representing v1 and v2.
         let make_rec = |ret_word: u32| -> blaze_ladder::code_records::EncodedRecord<'_> {
             let mut rec = Emitted::new_in(alloc);
-            { rec.code.extend_from_slice(&ret_word.to_le_bytes(), alloc); }
+            rec.code.extend_from_slice(&ret_word.to_le_bytes(), alloc);
             let mut out = Vec::new_in(alloc);
             encode(&seal(rec).must("seal"), &mut out);
             out
@@ -10322,9 +10300,7 @@ mod tests {
             symbol: WireSymbol(sym), key: CodeKey(ContentId([2; 32])), record: RecordId([3; 32]),
         };
         let mut list = { Scratch::new(alloc) };
-        {
-            start_list::encode(&cert, head, &[start_list::Group::code(row)], &mut list, alloc).must("baseline");
-        }
+        start_list::encode(&cert, head, &[start_list::Group::code(row)], &mut list, alloc).must("baseline");
         start_list::write(&lent, &name, None, &list).must("keep baseline");
         let code = fleet_test_code_record(alloc);
         let record_id = blaze_blake3::hash(&code);
@@ -10340,9 +10316,7 @@ mod tests {
         let keys = save_cas(&lent, key, &bytes).must("publish image");
         let mut edited = { Scratch::new(alloc) };
         let changed = start_list::Row { key: CodeKey(ContentId([8; 32])), ..row };
-        {
-            start_list::encode(&cert, head, &[start_list::Group::code(changed)], &mut edited, alloc).must("changed code key");
-        }
+        start_list::encode(&cert, head, &[start_list::Group::code(changed)], &mut edited, alloc).must("changed code key");
         let edited_key = key_for(target.producer_bytes, target.machine.features, &edited);
         assert!(load_cas(&lent, edited_key).must("changed baseline").is_none());
         let epoch = load_sota_scan_epoch(&lent, Some(shape)).must("epoch").next().must("advance");
@@ -10417,7 +10391,7 @@ mod tests {
                 ).must("no rescan or rebuild"));
                 let mut needs = Needs::new(alloc);
                 let mut placed = { Scratch::new(alloc) };
-                { placed.extend_from_iter(rows.groups(), alloc); }
+                placed.extend_from_iter(rows.groups(), alloc);
                 let mut build = BootImageBuild::default();
                 let outcome = attach_image(&view, &mut build, &mut placed, &mut needs, &mut tiers, branded, alloc)
                     .must("attach without wire placement");
@@ -10437,7 +10411,7 @@ mod tests {
                 assert_eq!(needs.first().groups().next().must("baseline").code, row);
                 assert_eq!(needs.start_tally(run_parent::Built::No, run_parent::ListHeld::Today).resolved, 0);
                 let mut body = blaze_tier::record::Emitted::new_in(alloc);
-                { body.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); }
+                body.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc);
                 let mut replacement = Vec::new_in(alloc);
                 blaze_tier::record::encode(&blaze_tier::record::seal(body).must("replacement"), &mut replacement);
                 let proof = read_record(&replacement).must("replacement").verified_bytes();
@@ -10691,22 +10665,18 @@ mod tests {
             let mut probes = super::Covariant::new(super::CapVec::new(), alloc);
             assert!(!super::plan_opt_probes(prev, super::CertMatch::Today, &mut probes, id1, branded).must("direct"));
             for row in rows {
-                {
-                    probes.push(super::CurrentSlotSpec {
-                        symbol_digest: row.symbol_digest,
-                        code_key: row.code_key,
-                        desired_tier: super::PlacedTier::Fast,
-                    },
-                    alloc);
-                }
-            }
-            probes[1].code_key = [4; 32];
-            {
                 probes.push(super::CurrentSlotSpec {
-                    symbol_digest: [3; 32], code_key: [5; 32], desired_tier: super::PlacedTier::Sota,
+                    symbol_digest: row.symbol_digest,
+                    code_key: row.code_key,
+                    desired_tier: super::PlacedTier::Fast,
                 },
                 alloc);
             }
+            probes[1].code_key = [4; 32];
+            probes.push(super::CurrentSlotSpec {
+                symbol_digest: [3; 32], code_key: [5; 32], desired_tier: super::PlacedTier::Sota,
+            },
+            alloc);
             assert!(super::plan_opt_probes(prev, super::CertMatch::Other, &mut probes, id1, branded).must("patch"));
             assert_eq!(probes.len(), 2);
             assert_eq!(probes[0].symbol_digest, [2; 32]);
@@ -10922,11 +10892,9 @@ mod tests {
             assert_ne!(*tiers.opt_bindings.state(), before);
             tiers.bind_opt(branded, key(17), key(201));
             let mut fresh = LtHashMap::new();
-            {
-                for n in (1u8..=64).rev() {
-                    let value = if n == 17 { 201 } else { n + 64 };
-                    fresh.insert(key(n).0, key(value).0, alloc);
-                }
+            for n in (1u8..=64).rev() {
+                let value = if n == 17 { 201 } else { n + 64 };
+                fresh.insert(key(n).0, key(value).0, alloc);
             }
             assert_eq!(tiers.opt_bindings.len(), 64);
             assert_eq!(tiers.opt_bindings.state(), fresh.state());
@@ -10945,7 +10913,7 @@ mod tests {
         let publish = |n: u8| {
             let binding = (CasKey(ContentId([n; 32])), CasKey(ContentId([7; 32])));
             let mut bindings = LtHashMap::new();
-            { bindings.insert(binding.0.0, binding.1.0, alloc); }
+            bindings.insert(binding.0.0, binding.1.0, alloc);
             let root = publish_sota_writes(&lent, shape, None, epoch, &bindings).must("marker");
             bindings.drop_with(alloc);
             root

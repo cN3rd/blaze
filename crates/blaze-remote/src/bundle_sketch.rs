@@ -132,9 +132,7 @@ pub(crate) fn decode_frame<'a>(
         return Err(Error::Frame);
     }
     let mut batch = LinearGuard::new(cap::Vec::new(), move |v: cap::Vec<u8>| v.drop_with(alloc));
-    {
-        batch.try_reserve_exact(len, alloc).map_err(capacity)?;
-    }
+    batch.try_reserve_exact(len, alloc).map_err(capacity)?;
     for start in (0..len).step_by(GROUP_BYTES) {
         let group = Group::new((len - start).min(GROUP_BYTES))?;
         let mut decoder = Decoder::new(group.shape, alloc).map_err(coding_error)?;
@@ -156,9 +154,7 @@ pub(crate) fn decode_frame<'a>(
         }
         let data = decoder.recovered().ok_or(Error::Incomplete)?;
         let take = data.len().min(len - batch.len());
-        {
-            batch.extend_from_slice(data.get(..take).ok_or(Error::Frame)?, alloc);
-        }
+        batch.extend_from_slice(data.get(..take).ok_or(Error::Frame)?, alloc);
     }
     if !bytes.is_empty() || batch.len() != len {
         return Err(Error::Frame);
@@ -193,11 +189,9 @@ pub(crate) fn encode(
     while at < symbol_limit(segments) {
         let count = frame_symbols(at);
         frame.clear();
-        {
-            frame.try_reserve(count, alloc).map_err(capacity)?;
-            for _ in 0..count {
-                frame.push(encoder.next_symbol()?, alloc);
-            }
+        frame.try_reserve(count, alloc).map_err(capacity)?;
+        for _ in 0..count {
+            frame.push(encoder.next_symbol()?, alloc);
         }
         batch.clear();
         encode_batch(frame.as_slice(), &mut batch)?;

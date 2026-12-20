@@ -75,7 +75,7 @@ pub(crate) fn lines(
         let mut others = 0usize;
         for &task in group.waited.iter() {
             if let (Kind::CrateScope, Some(label)) = (task.kind, names.and_then(|names| names.crate_at(task.subject).map(|at| names.crate_label(at)))) {
-                { crates.push(label, alloc); }
+                crates.push(label, alloc);
             } else {
                 others += 1;
             }

@@ -723,7 +723,7 @@ fn expand<'t>(
 /// unit's `cfg` (the target's atoms and `feature = ".."` per feature on). A work list of
 /// files, each scanned once per child-directory context; no recursion.
 pub fn crate_facts<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: Cfg<'_>, alloc: Alloc<'a>) -> Result<RootFacts, CrateRefused<'t, 'a>> {
-    { scan_crate(root, read, cfg, alloc) }
+    scan_crate(root, read, cfg, alloc)
 }
 
 fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: Cfg<'_>, alloc: Alloc<'a>) -> Result<RootFacts, CrateRefused<'t, 'a>>

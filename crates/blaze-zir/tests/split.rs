@@ -17,14 +17,14 @@ fn join_equals_split_on_library() -> Result<(), String> {
     let root = workspace.join("library");
     let alloc = heap().alloc();
     let mut stack = guarded(Vec::<std::path::PathBuf>::new(), alloc);
-    { stack.push(root.clone(), alloc) }
+    stack.push(root.clone(), alloc);
     let mut files = 0usize;
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))? {
             let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
             let path = entry.path();
             if entry.file_type().map_err(|e| format!("{}: {e}", path.display()))?.is_dir() {
-                { stack.push(path, alloc) }
+                stack.push(path, alloc)
             } else if path.extension().is_some_and(|it| it == "rs") {
                 let text = std::fs::read_to_string(&path)
                     .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -34,14 +34,12 @@ fn join_equals_split_on_library() -> Result<(), String> {
                 for count in [2, 7, 18] {
                     let starts = { chunk_starts(&text, count, alloc) };
                     let mut chunks = guarded(Vec::<Speculated<'_>>::new(), alloc);
-                    {
-                        chunks.reserve(starts.len(), alloc);
-                        for (i, &start) in starts.iter().enumerate() {
-                            let until = starts.get(i + 1).copied().unwrap_or(end);
-                            chunks.push(speculate(&text, start, until, alloc), alloc);
-                        }
-                        assert_eq!(join(&text, &chunks, alloc).0[..], want[..], "{}", path.display());
+                    chunks.reserve(starts.len(), alloc);
+                    for (i, &start) in starts.iter().enumerate() {
+                        let until = starts.get(i + 1).copied().unwrap_or(end);
+                        chunks.push(speculate(&text, start, until, alloc), alloc);
                     }
+                    assert_eq!(join(&text, &chunks, alloc).0[..], want[..], "{}", path.display());
                 }
                 files += 1;
             }

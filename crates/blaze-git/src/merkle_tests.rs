@@ -73,9 +73,7 @@ fn nfs_write_requires_an_exact_record_before_mutation() {
     for (at, byte, len) in [(63, 2, 76), (67, 3, 76), (68, 255, 76), (75, 1, 76), (75, 0, 80), (75, 0, 75)] {
         let mut bad = call;
         bad[at] = byte;
-        {
-            handle_rpc_call(&bad[..len], &mut vfs, &store, 2, &mut reply, alloc);
-        }
+        handle_rpc_call(&bad[..len], &mut vfs, &store, 2, &mut reply, alloc);
         assert_eq!(reply.len(), 24);
         assert_eq!(&reply[20..], &4u32.to_be_bytes()); // GARBAGE_ARGS
         assert_eq!(vfs.getattr(ino, &store).unwrap().size, 0);
@@ -95,9 +93,7 @@ fn nfs_write_requires_an_exact_record_before_mutation() {
     truncate[67] = 1; // size follows
     truncate[87] = 1; // guard follows
     truncate[91] = 1; // old ctime
-    {
-        handle_rpc_call(&truncate, &mut vfs, &store, 3, &mut reply, alloc);
-    }
+    handle_rpc_call(&truncate, &mut vfs, &store, 3, &mut reply, alloc);
     assert_eq!(&reply[24..28], &10002u32.to_be_bytes()); // NOT_SYNC
     assert_eq!(vfs.getattr(ino, &store).unwrap().size, 1);
 
@@ -108,9 +104,7 @@ fn nfs_write_requires_an_exact_record_before_mutation() {
     create[44..52].copy_from_slice(&ROOT_INO.to_be_bytes());
     create[55] = 1;
     create[56] = b'f';
-    {
-        handle_rpc_call(&create, &mut vfs, &store, 4, &mut reply, alloc);
-    }
+    handle_rpc_call(&create, &mut vfs, &store, 4, &mut reply, alloc);
     assert_eq!(&reply[24..28], &0u32.to_be_bytes());
     assert_eq!(vfs.getattr(ino, &store).unwrap().size, 1);
 }
@@ -151,87 +145,75 @@ fn run_bijective_dag_roundtrip<P: Planted<GitEnginePlant>>(plant: P) {
         // Build nested subdirectory `a/` with tricky sibling names `a-b` and `a.txt` so
         // `git_tree_name_cmp` puts `a-b` BEFORE dir `a` (since '-' = 0x2d < '/' = 0x2f)!
         let mut sub_tree_buf = Scratch::new_in(alloc);
-        {
-            encode_tree_into(
-                &[
-                    TreeBuildEntry { mode: 0o100644, name: b"x.rs", oid: blob_oids[1] },
-                    TreeBuildEntry { mode: 0o100755, name: b"run.sh", oid: blob_oids[2] },
-                ],
-                &mut sub_tree_buf,
-                alloc,
-            )
-            .expect("encode sub tree");
-        }
+        encode_tree_into(
+            &[
+                TreeBuildEntry { mode: 0o100644, name: b"x.rs", oid: blob_oids[1] },
+                TreeBuildEntry { mode: 0o100755, name: b"run.sh", oid: blob_oids[2] },
+            ],
+            &mut sub_tree_buf,
+            alloc,
+        )
+        .expect("encode sub tree");
         let sub_tree_oid = git_src.write_object(ObjectKind::Tree, &sub_tree_buf).expect("sub tree");
-        { all_src_oids.push(sub_tree_oid, alloc); }
+        all_src_oids.push(sub_tree_oid, alloc);
 
         let submod_oid = Oid([0x42u8; 20]);
         let mut root_tree_buf = Scratch::new_in(alloc);
-        {
-            encode_tree_into(
-                &[
-                    TreeBuildEntry { mode: 0o100644, name: b"a-b", oid: blob_oids[0] },
-                    TreeBuildEntry { mode: 0o040000, name: b"a", oid: sub_tree_oid },
-                    TreeBuildEntry { mode: 0o120000, name: b"link", oid: blob_oids[1] },
-                    TreeBuildEntry { mode: 0o160000, name: b"submod", oid: submod_oid },
-                ],
-                &mut root_tree_buf,
-                alloc,
-            )
-            .expect("encode root tree");
-        }
+        encode_tree_into(
+            &[
+                TreeBuildEntry { mode: 0o100644, name: b"a-b", oid: blob_oids[0] },
+                TreeBuildEntry { mode: 0o040000, name: b"a", oid: sub_tree_oid },
+                TreeBuildEntry { mode: 0o120000, name: b"link", oid: blob_oids[1] },
+                TreeBuildEntry { mode: 0o160000, name: b"submod", oid: submod_oid },
+            ],
+            &mut root_tree_buf,
+            alloc,
+        )
+        .expect("encode root tree");
         let root_tree_oid = git_src.write_object(ObjectKind::Tree, &root_tree_buf).expect("root tree");
-        { all_src_oids.push(root_tree_oid, alloc); }
+        all_src_oids.push(root_tree_oid, alloc);
 
         // Commit 1 (initial) + Commit 2 (extra headers: encoding + gpgsig) + Commit 3 (merge).
         let mut c1_buf = Scratch::new_in(alloc);
-        {
-            encode_commit_into(root_tree_oid, &[], test_sig(1_700_000_001), test_sig(1_700_000_001), "init\n", &mut c1_buf, alloc);
-        }
+        encode_commit_into(root_tree_oid, &[], test_sig(1_700_000_001), test_sig(1_700_000_001), "init\n", &mut c1_buf, alloc);
         let c1_oid = git_src.write_object(ObjectKind::Commit, &c1_buf).expect("c1");
-        { all_src_oids.push(c1_oid, alloc); }
+        all_src_oids.push(c1_oid, alloc);
 
         // Commit 2 with extra headers (`encoding` + multiline `gpgsig`).
         let mut c2_buf = Scratch::new_in(alloc);
-        {
-            c2_buf.extend_from_slice(b"tree ", alloc);
-            c2_buf.extend_from_slice(&root_tree_oid.hex(), alloc);
-            c2_buf.extend_from_slice(b"\nparent ", alloc);
-            c2_buf.extend_from_slice(&c1_oid.hex(), alloc);
-            c2_buf.extend_from_slice(b"\nauthor Blaze <vfs@ix.dev> 1700000002 +0000\n", alloc);
-            c2_buf.extend_from_slice(b"committer Blaze <vfs@ix.dev> 1700000002 +0000\n", alloc);
-            c2_buf.extend_from_slice(b"encoding ISO-8859-1\n", alloc);
-            c2_buf.extend_from_slice(b"gpgsig -----BEGIN SSH SIGNATURE-----\n U1NIU0lH\n -----END SSH SIGNATURE-----\n", alloc);
-            c2_buf.extend_from_slice(b"\nsigned commit\n", alloc);
-        }
+        c2_buf.extend_from_slice(b"tree ", alloc);
+        c2_buf.extend_from_slice(&root_tree_oid.hex(), alloc);
+        c2_buf.extend_from_slice(b"\nparent ", alloc);
+        c2_buf.extend_from_slice(&c1_oid.hex(), alloc);
+        c2_buf.extend_from_slice(b"\nauthor Blaze <vfs@ix.dev> 1700000002 +0000\n", alloc);
+        c2_buf.extend_from_slice(b"committer Blaze <vfs@ix.dev> 1700000002 +0000\n", alloc);
+        c2_buf.extend_from_slice(b"encoding ISO-8859-1\n", alloc);
+        c2_buf.extend_from_slice(b"gpgsig -----BEGIN SSH SIGNATURE-----\n U1NIU0lH\n -----END SSH SIGNATURE-----\n", alloc);
+        c2_buf.extend_from_slice(b"\nsigned commit\n", alloc);
         let c2_oid = git_src.write_object(ObjectKind::Commit, &c2_buf).expect("c2");
-        { all_src_oids.push(c2_oid, alloc); }
+        all_src_oids.push(c2_oid, alloc);
 
         // Merge commit (2 parents: c2 and c1).
         let mut c3_buf = Scratch::new_in(alloc);
-        {
-            encode_commit_into(
-                root_tree_oid,
-                &[c2_oid, c1_oid],
-                test_sig(1_700_000_003),
-                test_sig(1_700_000_003),
-                "merge\n",
-                &mut c3_buf,
-                alloc,
-            );
-        }
+        encode_commit_into(
+            root_tree_oid,
+            &[c2_oid, c1_oid],
+            test_sig(1_700_000_003),
+            test_sig(1_700_000_003),
+            "merge\n",
+            &mut c3_buf,
+            alloc,
+        );
         let c3_oid = git_src.write_object(ObjectKind::Commit, &c3_buf).expect("c3");
-        { all_src_oids.push(c3_oid, alloc); }
+        all_src_oids.push(c3_oid, alloc);
 
         // Annotated tag pointing to c3.
         let mut tag_buf = Scratch::new_in(alloc);
-        {
-            tag_buf.extend_from_slice(b"object ", alloc);
-            tag_buf.extend_from_slice(&c3_oid.hex(), alloc);
-            tag_buf.extend_from_slice(b"\ntype commit\ntag v1.0\ntagger Blaze <vfs@ix.dev> 1700000004 +0000\n\nrelease\n", alloc);
-        }
+        tag_buf.extend_from_slice(b"object ", alloc);
+        tag_buf.extend_from_slice(&c3_oid.hex(), alloc);
+        tag_buf.extend_from_slice(b"\ntype commit\ntag v1.0\ntagger Blaze <vfs@ix.dev> 1700000004 +0000\n\nrelease\n", alloc);
         let tag_oid = git_src.write_object(ObjectKind::Tag, &tag_buf).expect("tag");
-        { all_src_oids.push(tag_oid, alloc); }
+        all_src_oids.push(tag_oid, alloc);
 
         // Emit Git PACK v2 in reverse order (tag -> commits -> trees -> blobs) to stress 2-pass ingest!
         all_src_oids.reverse();
@@ -388,10 +370,8 @@ fn object_lists_preserve_the_callers_prefix() {
     let tree = empty_tree_dual();
     let mut ids = Scratch::from_slice_in(&[tree, DualId::ZERO], alloc);
     let mut oids = Scratch::from_slice_in(&[tree.sha1, DualId::ZERO.sha1], alloc);
-    {
-        store.list_dual_ids(&mut ids, alloc).expect("list dual IDs");
-        DualAsGitStore::new(&store).list_oids_into(&mut oids, alloc).expect("list Git IDs");
-    }
+    store.list_dual_ids(&mut ids, alloc).expect("list dual IDs");
+    DualAsGitStore::new(&store).list_oids_into(&mut oids, alloc).expect("list Git IDs");
     assert_eq!(ids.as_slice(), &[tree, DualId::ZERO, tree]);
     assert_eq!(oids.as_slice(), &[tree.sha1, DualId::ZERO.sha1, tree.sha1]);
 }
@@ -828,9 +808,7 @@ fn merkle_merge_and_ustar_tar_export_work() {
     assert_eq!(merged.blobs_merged, 1);
 
     let mut content = Scratch::new_in(alloc);
-    {
-        MerkleVfs::read_file(&store, merged.tree.b3, "src/lib.rs", &mut content, alloc).expect("read").expect("merged file");
-    }
+    MerkleVfs::read_file(&store, merged.tree.b3, "src/lib.rs", &mut content, alloc).expect("read").expect("merged file");
     assert_eq!(content.as_slice(), b"A\nb\nC\n");
 
     // Export pure sans-IO POSIX ustar tar and verify header magic, checksum, and EOF blocks!
@@ -908,12 +886,10 @@ impl<'a> SimCrashDisk<'a> {
         }
         self.live_bgws.clear();
         let alloc = self.alloc;
-        {
-            self.live_bgws.extend_from_slice(&self.durable_bgws, alloc);
-            self.live_index = self.durable_index.as_ref().map(|di| {
-                { copy_bytes(di, alloc) }
-            });
-        }
+        self.live_bgws.extend_from_slice(&self.durable_bgws, alloc);
+        self.live_index = self.durable_index.as_ref().map(|di| {
+            { copy_bytes(di, alloc) }
+        });
     }
 }
 
@@ -1185,10 +1161,8 @@ fn run_wal_crash_recovery_dst<P: Planted<GitEnginePlant>>(plant: P) {
             let path = FILES[tape.index(FILES.len(), "path")];
             let len = tape.int_in(4usize..=200, "len");
             let mut body = Scratch::with_capacity_in(len, alloc);
-            {
-                for j in 0..len {
-                    body.push(b'a' + u8::try_from((step * 17 + j) % 26).expect("alphabet index"), alloc);
-                }
+            for j in 0..len {
+                body.push(b'a' + u8::try_from((step * 17 + j) % 26).expect("alphabet index"), alloc);
             }
             let mode = if path.ends_with(".sh") { 0o100755 } else { 0o100644 };
 
@@ -1286,11 +1260,9 @@ fn run_wal_crash_recovery_dst<P: Planted<GitEnginePlant>>(plant: P) {
                 let wal_reader = WalReader::parse(&disk.durable_wal, ws_cur.wal_valid_len).expect("wal");
                 let compacted = compact_wal_to_slab_v2(existing_idx, wal_reader, next_slab_id, alloc)
                     .expect("compact");
-                {
-                    disk.durable_slabs.push((next_slab_id, copy_bytes(&compacted.slab_bytes, alloc)), alloc);
-                    disk.live_index = Some(copy_bytes(&compacted.index_bytes, alloc));
-                    disk.durable_index = Some(copy_bytes(&compacted.index_bytes, alloc));
-                }
+                disk.durable_slabs.push((next_slab_id, copy_bytes(&compacted.slab_bytes, alloc)), alloc);
+                disk.live_index = Some(copy_bytes(&compacted.index_bytes, alloc));
+                disk.durable_index = Some(copy_bytes(&compacted.index_bytes, alloc));
                 next_slab_id += 1;
                 disk.live_wal = { copy_bytes(&compacted.fresh_wal_bytes, alloc) };
                 disk.sync_wal();

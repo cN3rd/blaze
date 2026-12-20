@@ -2958,12 +2958,12 @@ mod tests {
             log.record(key_of(i));
         }
         let mut drained = { crate::guarded::Scratch::new(alloc) };
-        { log.drain(&mut drained, alloc); }
+        log.drain(&mut drained, alloc);
         assert_eq!(drained.len(), 300);
 
         // Second drain with no new records yields 0 keys.
         let mut empty = { crate::guarded::Scratch::new(alloc) };
-        { log.drain(&mut empty, alloc); }
+        log.drain(&mut empty, alloc);
         assert!(empty.is_empty());
 
         // Incremental wave after drain yields only newly recorded keys across chunk rollovers.
@@ -2972,7 +2972,7 @@ mod tests {
         }
         { log.drain(&mut empty, alloc); }
         assert_eq!(empty.len(), 200);
-        { drained.extend_from_slice(&empty, alloc); }
+        drained.extend_from_slice(&empty, alloc);
         drained.sort_unstable_by_key(|k| k.0.0);
         for i in 0..500u32 {
             assert!(drained.binary_search_by_key(&key_of(i).0.0, |k| k.0.0).is_ok());

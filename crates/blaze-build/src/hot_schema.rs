@@ -404,22 +404,20 @@ fn build_struct_schema_inner<'a, F: HotSchemaFacts>(
         state_hasher.part(&u64::from(field_id).to_le_bytes());
         state_hasher.part(&field_type_digest);
 
-        {
-            schema.fields.push(HotFieldSchema {
-                name: LinearGuard::dismiss(fname).0,
-                field_id,
-                field_type_hash,
-                field_type_digest,
-                offset,
-                size: fsize,
-                align: falign,
-                is_pod: flags.is_pod,
-                has_default: flags.has_default,
-                needs_drop: flags.needs_drop,
-                is_immovable: flags.is_immovable,
-            },
-            alloc);
-        }
+        schema.fields.push(HotFieldSchema {
+            name: LinearGuard::dismiss(fname).0,
+            field_id,
+            field_type_hash,
+            field_type_digest,
+            offset,
+            size: fsize,
+            align: falign,
+            is_pod: flags.is_pod,
+            has_default: flags.has_default,
+            needs_drop: flags.needs_drop,
+            is_immovable: flags.is_immovable,
+        },
+        alloc);
     }
     if size % align != 0 {
         return Err(HotSchemaError::LayoutFailed { what: "struct size is not a multiple of its alignment" });
@@ -499,11 +497,9 @@ fn field_index<'a, 's>(
     alloc: Alloc<'a>,
 ) -> Result<Guarded<'a, CapVec<(&'s str, usize)>>, HotSchemaError> {
     let mut names = guard(CapVec::new(), alloc);
-    {
-        names.0.try_reserve(schema.fields.len(), alloc).map_err(HotSchemaError::Alloc)?;
-        for (index, field) in schema.fields.as_slice().iter().enumerate() {
-            names.0.push((field.name(), index), alloc);
-        }
+    names.0.try_reserve(schema.fields.len(), alloc).map_err(HotSchemaError::Alloc)?;
+    for (index, field) in schema.fields.as_slice().iter().enumerate() {
+        names.0.push((field.name(), index), alloc);
     }
     names.0.as_mut_slice().sort_unstable_by_key(|entry| entry.0);
     if names.0.as_slice().windows(2).any(|pair| matches!(pair, [a, b] if a.0 == b.0)) {
@@ -585,9 +581,7 @@ pub fn diff_hot_schemas<'a, 's>(
             } else {
                 HotFieldDeltaKind::Unchanged
             };
-            {
-                deltas.0.push(HotFieldDelta { name: nf.name(), field_id: nf.field_id, kind }, alloc);
-            }
+            deltas.0.push(HotFieldDelta { name: nf.name(), field_id: nf.field_id, kind }, alloc);
         } else {
             any_change = true;
             if !nf.has_default {
@@ -610,17 +604,15 @@ pub fn diff_hot_schemas<'a, 's>(
     for of in old.fields.as_slice() {
         if new_names.0.as_slice().binary_search_by(|entry| entry.0.cmp(of.name.as_str())).is_err() {
             any_change = true;
-            {
-                deltas.0.push(HotFieldDelta {
-                    name: of.name(),
-                    field_id: of.field_id,
-                    kind: HotFieldDeltaKind::Removed {
-                        old_offset: of.offset,
-                        needs_drop: of.needs_drop,
-                    },
+            deltas.0.push(HotFieldDelta {
+                name: of.name(),
+                field_id: of.field_id,
+                kind: HotFieldDeltaKind::Removed {
+                    old_offset: of.offset,
+                    needs_drop: of.needs_drop,
                 },
-                alloc);
-            }
+            },
+            alloc);
         }
     }
 

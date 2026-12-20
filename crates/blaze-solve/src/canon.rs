@@ -1508,7 +1508,7 @@ mod tests {
         let mut deferred = Vec::new_in(alloc);
         assert!(!tys.unify(plain, ptr, crate::tys::Relate::Structural, &mut deferred)?);
         let mut words = guard(cap::Vec::new(), alloc);
-        { Canon::new_in(alloc).term_into(&tys, &mut words.0, ptr, alloc)?; }
+        Canon::new_in(alloc).term_into(&tys, &mut words.0, ptr, alloc)?;
         let mut decoder = Decode::new_in(alloc);
         assert!(decoder.run(&mut tys, &words.0)?.is_none());
         assert_eq!(decoder.take_ty(), Some(ptr));
@@ -1537,7 +1537,7 @@ mod tests {
         let mut c = Canon::new_in(alloc);
         let mut words = guard(cap::Vec::new(), alloc);
         for t in [a, b, a, param, late, other] {
-            { c.term_into(&tys, &mut words.0, t, alloc)?; }
+            c.term_into(&tys, &mut words.0, t, alloc)?;
         }
         assert_eq!(c.orig.as_slice(), &[a, b]);
         let mut d = Decode::new_in(alloc);
@@ -1554,7 +1554,7 @@ mod tests {
         assert!(d.run(&mut tys, &[T_CANON, MAX_VARS, 0]).is_err());
         assert!(d.stacks.slots.is_empty());
         assert!(d.run(&mut tys, &[T_RE_PLACEHOLDER, u32::MAX, 0]).is_err());
-        { d.stacks.slots.extend_from_slice(&[a, b], alloc); }
+        d.stacks.slots.extend_from_slice(&[a, b], alloc);
         assert!(d.run(&mut tys, &[T_CANON, 1, var_kind_word(VarKind::Region)]).is_err());
         Ok(())
     }

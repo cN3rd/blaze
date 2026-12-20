@@ -48,7 +48,7 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
         if key == owner { continue; }
         if let Some(method) = super::inferable_receiver(r.names, r.store, key)? {
             if !work.0.iter().any(|&(existing, _, _)| existing == key) {
-                { work.0.push((key, method.adt, method.whole), alloc) };
+                work.0.push((key, method.adt, method.whole), alloc);
             }
         }
     }
@@ -72,58 +72,50 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
         }
 
         let Ok(body) = lower_member(r.names, prepared, r.keys, r.store, method_key) else {
-            {
-                summaries.0.push(NodeSummary {
-                    key: method_key,
-                    whole,
-                    direct: FieldView::EMPTY,
-                    callee_uses: Covariant::new(Vec::new(), alloc),
-                    escapes_whole: true,
-                },
-                alloc);
-            }
+            summaries.0.push(NodeSummary {
+                key: method_key,
+                whole,
+                direct: FieldView::EMPTY,
+                callee_uses: Covariant::new(Vec::new(), alloc),
+                escapes_whole: true,
+            },
+            alloc);
             continue;
         };
 
         let lv = body.lowered.view();
         let Ok(spell) = Spelling::of(&lv) else {
-            {
-                summaries.0.push(NodeSummary {
-                    key: method_key,
-                    whole,
-                    direct: FieldView::EMPTY,
-                    callee_uses: Covariant::new(Vec::new(), alloc),
-                    escapes_whole: true,
-                },
-                alloc);
-            }
+            summaries.0.push(NodeSummary {
+                key: method_key,
+                whole,
+                direct: FieldView::EMPTY,
+                callee_uses: Covariant::new(Vec::new(), alloc),
+                escapes_whole: true,
+            },
+            alloc);
             continue;
         };
         let scope = body.scope(&spell);
         let Ok((done, report)) = check_body_keyed(r, &body, &scope, None, None, None) else {
-            {
-                summaries.0.push(NodeSummary {
-                    key: method_key,
-                    whole,
-                    direct: FieldView::EMPTY,
-                    callee_uses: Covariant::new(Vec::new(), alloc),
-                    escapes_whole: true,
-                },
-                alloc);
-            }
+            summaries.0.push(NodeSummary {
+                key: method_key,
+                whole,
+                direct: FieldView::EMPTY,
+                callee_uses: Covariant::new(Vec::new(), alloc),
+                escapes_whole: true,
+            },
+            alloc);
             continue;
         };
         if !done.diags.is_empty() {
-            {
-                summaries.0.push(NodeSummary {
-                    key: method_key,
-                    whole,
-                    direct: FieldView::EMPTY,
-                    callee_uses: Covariant::new(Vec::new(), alloc),
-                    escapes_whole: true,
-                },
-                alloc);
-            }
+            summaries.0.push(NodeSummary {
+                key: method_key,
+                whole,
+                direct: FieldView::EMPTY,
+                callee_uses: Covariant::new(Vec::new(), alloc),
+                escapes_whole: true,
+            },
+            alloc);
             continue;
         }
 
@@ -139,7 +131,7 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
                         && work.0.len() < MAX_INFER_METHODS
                         && !work.0.iter().any(|&(wk, _, _)| wk == callee_k)
                     {
-                        { work.0.push((callee_k, next.adt, next.whole), alloc) };
+                        work.0.push((callee_k, next.adt, next.whole), alloc);
                     }
                 }
             }
@@ -163,7 +155,7 @@ pub(super) fn gather_callee_param_views<'n, 'a, S: NamesSource<'n>>(
     let mut views = { guard(Vec::with_capacity(n, alloc), alloc) };
     for s in summaries {
         let init = if s.escapes_whole { s.whole } else { s.direct };
-        { views.0.push(init, alloc) };
+        views.0.push(init, alloc);
     }
     let views = views.0.as_mut_slice();
 

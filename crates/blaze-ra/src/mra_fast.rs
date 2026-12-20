@@ -253,7 +253,7 @@ impl<'a> Snippet<'a> {
     #[inline]
     fn push(&mut self, op: MOp, flags: MInstFlags, vdef: u32, vuse: u32, note: u32) {
         let alloc = self.insts.allocator();
-        { self.insts.0.push(RevInst { op, flags, vdef, vuse, note }, alloc); }
+        self.insts.0.push(RevInst { op, flags, vdef, vuse, note }, alloc);
     }
 
     #[inline]
@@ -919,7 +919,7 @@ pub(super) fn lower_parallel_copy_locs(
     let alloc = work.slots.allocator();
     let empty = CopySlot { writer: NONE_U32, readers: 0 };
     if work.slots.len() < 64 {
-        { work.slots.0.resize(64, empty, alloc); }
+        work.slots.0.resize(64, empty, alloc);
     }
     for (i, &(dst, _)) in pending.as_slice().iter().enumerate() {
         let d = work.index(dst);
@@ -927,7 +927,7 @@ pub(super) fn lower_parallel_copy_locs(
             return Err(MRaError::InvalidParallelCopy { inst });
         }
         if d >= work.slots.len() {
-            { work.slots.0.resize(d + 1, empty, alloc); }
+            work.slots.0.resize(d + 1, empty, alloc);
         }
         let slot = work.slots.as_mut_slice().get_mut(d).ok_or(invalid)?;
         if slot.writer != NONE_U32 {
@@ -954,7 +954,7 @@ pub(super) fn lower_parallel_copy_locs(
     for &(dst, _) in pending.as_slice().iter() {
         let slot = work.slots.as_slice().get(work.index(dst)).ok_or(invalid)?;
         if slot.writer != NONE_U32 && slot.readers == 0 {
-            { work.ready.0.push(slot.writer, alloc); }
+            work.ready.0.push(slot.writer, alloc);
         }
     }
 
@@ -991,7 +991,7 @@ pub(super) fn lower_parallel_copy_locs(
             if slot.readers == 0 {
                 scratch &= !scratch_bit(consumed);
                 if slot.writer != NONE_U32 {
-                    { work.ready.0.push(slot.writer, alloc); }
+                    work.ready.0.push(slot.writer, alloc);
                 }
             }
         }
@@ -1028,7 +1028,7 @@ pub fn allocate_mfunc_fast_with_traffic<'a>(
     opts: MRaOpts<'_>,
     alloc: Alloc<'a>,
 ) -> Result<(MRaOut, TpdeRaStats), MRaError> {
-    { allocate_fast(func, opts, None, alloc) }
+    allocate_fast(func, opts, None, alloc)
 }
 
 pub fn allocate_mfunc_tpde_forward<'a>(
@@ -1037,7 +1037,7 @@ pub fn allocate_mfunc_tpde_forward<'a>(
     free_on_last_use: bool,
     alloc: Alloc<'a>,
 ) -> Result<(MRaOut, TpdeRaStats), MRaError> {
-    { allocate_fast(func, opts, Some(free_on_last_use), alloc) }
+    allocate_fast(func, opts, Some(free_on_last_use), alloc)
 }
 
 fn allocate_fast<'a>(
@@ -2152,7 +2152,7 @@ impl ForwardBlock<'_, '_, '_> {
             let bank = usize::from(matches!(self.size(v)?, MemSize::Q128));
             let free = self.free_slots.get_mut(bank).ok_or(MRaError::FunctionTooLarge)?;
             let alloc = free.allocator();
-            { free.0.push(off, alloc); }
+            free.0.push(off, alloc);
             slice_set(self.regs.vreg_spill_off, vi, NONE_U32);
             self.stats.recycled_spill_slots = self.stats.recycled_spill_slots.saturating_add(1);
         }
@@ -2319,7 +2319,7 @@ impl ForwardBlock<'_, '_, '_> {
                     continue;
                 }
                 let alloc = pending.allocator();
-                { pending.0.push((destination, source), alloc); }
+                pending.0.push((destination, source), alloc);
             }
             let protected = live_before | live_after | out.protected;
             lower_parallel_copy_locs(inst, pending, copy_workspace, protected, |d, s, live| {
@@ -2547,7 +2547,7 @@ mod tests {
             let mut state: [usize; 7] = core::array::from_fn(|i| i);
             let mut expected = state;
             for &(d, s) in moves {
-                { pending.0.push((reg(d), reg(s)), alloc); }
+                pending.0.push((reg(d), reg(s)), alloc);
                 expected[usize::from(d)] = usize::from(s);
             }
             let mut count = 0;

@@ -459,7 +459,7 @@ impl<'a> StageBProgram<'a> {
                         // Later references use indices, so only the first takes the name.
                         let Some((key, bytes)) = declared.get_mut(decl) else { return Ok(None) };
                         let name = core::mem::replace(bytes, blaze_own::Vec::new_in(shared));
-                        { work.push((*key, name), alloc); }
+                        work.push((*key, name), alloc);
                         indices.insert(symbol.0, index);
                         index
                     }
@@ -803,7 +803,7 @@ pub fn patch_dirty_code_records<'a>(
     // Reject duplicate symbols BEFORE filtering unchanged records so duplicates cannot hide.
     let mut seen_symbols = { Scratch::with_capacity(records.len(), alloc) };
     for &(symbol, _) in records {
-        { seen_symbols.push(symbol, alloc); }
+        seen_symbols.push(symbol, alloc);
     }
     seen_symbols.sort_unstable();
     if let Some(dup) = seen_symbols.windows(2).find(|w| w[0] == w[1]) {

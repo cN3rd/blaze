@@ -113,12 +113,10 @@ fn appendix_a_reads_and_writes_back() {
         ("826161a161626163", ["a".to_value(alloc), map_value(alloc, [("b", "c".to_value(alloc))])].to_value(alloc)),
         ("a56161614161626142616361436164614461656145", map_value(alloc, [("a", "A"), ("b", "B"), ("c", "C"), ("d", "D"), ("e", "E")].map(|(k, v)| (k, v.to_value(alloc))))),
     ];
-    {
-        for (text, value) in ints {
-            let bytes = hex(text, alloc);
-            assert_eq!(read(&bytes, alloc), *value, "{text}");
-            assert_eq!(to_vec_in(value, alloc).as_slice(), bytes.as_slice(), "{text}");
-        }
+    for (text, value) in ints {
+        let bytes = hex(text, alloc);
+        assert_eq!(read(&bytes, alloc), *value, "{text}");
+        assert_eq!(to_vec_in(value, alloc).as_slice(), bytes.as_slice(), "{text}");
     }
     let bytes = Value::Bytes(Vec::from_array_in([1u8, 2, 3, 4], alloc));
     assert_eq!(read(&[0x44, 0x01, 0x02, 0x03, 0x04], alloc), bytes);
@@ -292,18 +290,16 @@ fn deep_nesting_reads_writes_copies_and_drops() {
     let frame = must_ok(Frame::with_reserve(4usize << 30, Tag::Codegen), "reserve frame");
     let erased = Erased::new(&frame);
     let alloc = erased.handle();
-    {
-        for (n, limits) in [(128, Limits::DEFAULT), (1_000_000, Limits { most_depth: 1_000_000, ..Limits::DEFAULT })] {
-            let bytes = nested(n, alloc);
-            let value = must_ok(read_in(&bytes, limits, alloc), "read nested value");
-            assert_eq!(to_vec_in(&value, alloc).as_slice(), bytes.as_slice(), "write(read(bytes)) is the bytes");
-            let copy = value.copy_in(alloc);
-            assert_eq!(to_vec_in(&copy, alloc).as_slice(), bytes.as_slice(), "the copy writes the same");
-            let too_deep = nested(n + 1, alloc);
-            assert_eq!(must_err(read_in(&too_deep, limits, alloc), "enforce read limit").why, why::TOO_DEEP);
-            drop(value);
-            drop(copy);
-        }
+    for (n, limits) in [(128, Limits::DEFAULT), (1_000_000, Limits { most_depth: 1_000_000, ..Limits::DEFAULT })] {
+        let bytes = nested(n, alloc);
+        let value = must_ok(read_in(&bytes, limits, alloc), "read nested value");
+        assert_eq!(to_vec_in(&value, alloc).as_slice(), bytes.as_slice(), "write(read(bytes)) is the bytes");
+        let copy = value.copy_in(alloc);
+        assert_eq!(to_vec_in(&copy, alloc).as_slice(), bytes.as_slice(), "the copy writes the same");
+        let too_deep = nested(n + 1, alloc);
+        assert_eq!(must_err(read_in(&too_deep, limits, alloc), "enforce read limit").why, why::TOO_DEEP);
+        drop(value);
+        drop(copy);
     }
 }
 
@@ -627,11 +623,9 @@ fn round_trip<'a>(tape: &Tape, alloc: Alloc<'a>, plant: impl Planted<CborPlant>)
     {
         let mut bytes = cap::Vec::new();
         write_into_planted(&v, alloc, plant, |head, payload| {
-            {
-                bytes.reserve(head.as_bytes().len().saturating_add(payload.len()), alloc);
-                bytes.extend_from_slice(head.as_bytes(), alloc);
-                bytes.extend_from_slice(payload, alloc);
-            }
+            bytes.reserve(head.as_bytes().len().saturating_add(payload.len()), alloc);
+            bytes.extend_from_slice(head.as_bytes(), alloc);
+            bytes.extend_from_slice(payload, alloc);
         });
         // `check` takes what was written, as the reader below must (and refuses a planted breach
         // with the reader's error).

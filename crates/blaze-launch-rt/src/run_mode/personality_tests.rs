@@ -69,7 +69,7 @@ fn record(alloc: Alloc<'static>) -> Guarded<'static, cap::Vec<u8>> {
     }
     declare(&mut r, &BasicDeclares).expect("the record declares");
     let sealed = seal(r).expect("the record seals");
-    { encoded_record(&sealed, alloc) }
+    encoded_record(&sealed, alloc)
 }
 
 /// The store: one record.
@@ -98,7 +98,7 @@ struct Sim {
 
 impl Memory for Sim {
     fn stub(&mut self, slot: SlotId) -> Result<(), RunModeError> {
-        { self.stubbed.get_mut().0.push(slot, self.alloc); }
+        self.stubbed.get_mut().0.push(slot, self.alloc);
         Ok(())
     }
 
@@ -134,7 +134,7 @@ impl Memory for Sim {
             Step::Copy => {
                 if let Some((_, bytes, _)) = placing.entry {
                     let kept = guard({ cap::Vec::from_slice(bytes, self.alloc) }, self.alloc);
-                    { self.entries.get_mut().0.push((placing.slot, kept), self.alloc); }
+                    self.entries.get_mut().0.push((placing.slot, kept), self.alloc);
                 }
             }
             Step::Register => { self.registered.get_mut().0.push(placing.slot, self.alloc) },

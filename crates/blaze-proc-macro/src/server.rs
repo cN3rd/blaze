@@ -1447,7 +1447,7 @@ impl Server {
                 Tok::Open { delim, open, close, .. } => {
                     tokens.open(delim, ctx).map_err(ProduceError::Stream)?;
                     origins.push(origin(open)?);
-                    { closes.0.push((delim, close, at), alloc) };
+                    closes.0.push((delim, close, at), alloc);
                 }
                 Tok::Close { delim } => {
                     let Some((expected, close, _)) = closes.0.pop() else {
@@ -1955,12 +1955,10 @@ mod tests {
 
         // Collect (LitKind, body) for every literal imported into the proc-macro server stream.
         let mut lits = super::guard(super::CapVec::new(), alloc);
-        {
-            for tok in &server.input {
-                if let Tok::Literal { kind, sym, suffix, .. } = *tok {
-                    assert!(suffix.is_none());
-                    lits.0.push((kind, server.sym_text(sym)), alloc);
-                }
+        for tok in &server.input {
+            if let Tok::Literal { kind, sym, suffix, .. } = *tok {
+                assert!(suffix.is_none());
+                lits.0.push((kind, server.sym_text(sym)), alloc);
             }
         }
         assert_eq!(

@@ -279,9 +279,7 @@ pub fn want_digest_in<'n, N: crate::front2::source::NamesSource<'n>>(names: N, k
         let origin = |key| opaque_origin(names, keys, store, key);
         let digest = head_record::reader_digest_with_origins(head, store.tys.view(), alloc, &origin)
             .map_err(|error| HeadDigestError::Record { want, at, error })?;
-        {
-            digests.push(digest, alloc);
-        }
+        digests.push(digest, alloc);
     }
     Ok(digest_of_heads(digests.len(), digests.iter().copied()))
 }

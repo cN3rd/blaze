@@ -981,13 +981,11 @@ impl<'a> TpdeLivenessPlan<'a> {
         let mut loop_depth = { scratch_vec(cap::Vec::with_capacity(n, alloc), alloc) };
         let mut is_loop_phi = { scratch_vec(cap::Vec::with_capacity(n, alloc), alloc) };
         for s in specs {
-            {
-                first_rpo.0.push(s.first_rpo, alloc);
-                last_rpo.0.push(s.last_rpo, alloc);
-                use_count.0.push(s.use_count, alloc);
-                loop_depth.0.push(s.loop_depth, alloc);
-                is_loop_phi.0.push(u8::from(s.is_loop_phi), alloc);
-            };
+            first_rpo.0.push(s.first_rpo, alloc);
+            last_rpo.0.push(s.last_rpo, alloc);
+            use_count.0.push(s.use_count, alloc);
+            loop_depth.0.push(s.loop_depth, alloc);
+            is_loop_phi.0.push(u8::from(s.is_loop_phi), alloc);
         }
 
         let (pinned_reg, saved_pairs, pinned_loop_phis) = select_pinned_regs(
@@ -3725,7 +3723,7 @@ mod tests {
                     MOp::BCond { cond: MCond::Eq, target }
                 };
                 must_ok(sink.emit_inst(branch, MInstFlags::TERMINATOR, &[]));
-                { sink.emitted_mut().code.resize(distance, 0, alloc); }
+                sink.emitted_mut().code.resize(distance, 0, alloc);
                 must_ok(sink.begin_block(target, false));
                 must_ok(sink.emit_inst(MOp::Ret, MInstFlags::TERMINATOR, &[]));
                 let result = sink.finish_emitted();

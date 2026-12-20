@@ -1249,7 +1249,7 @@ fn blocks_after_elision(
                 } else {
                     DropBlock::Separate
                 };
-                { pending.push(idx(target), alloc); }
+                pending.push(idx(target), alloc);
             } else {
                 *mark = DropBlock::Separate;
             }
@@ -5878,100 +5878,98 @@ mod tests {
     #[test]
     fn only_proven_or_consumed_drops_emit_no_instructions_even_with_cleanup() {
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for (bump, layout, consumed, elided, shared) in [
-                (true, NeedsDrop::No, false, true, false),
-                (true, NeedsDrop::No, false, true, true),
-                (true, NeedsDrop::DropWithBumpElidable, false, true, false),
-                (true, NeedsDrop::Yes, false, false, false),
-                (true, NeedsDrop::MaybePoly, false, false, false),
-                (false, NeedsDrop::No, false, false, false),
-                (false, NeedsDrop::Yes, true, false, false),
-            ] {
-                let mut tys = PortableTys::new();
-                let unit = tys.push(PortableTy::Unit, alloc);
-                let scalar = tys.push(PortableTy::I8, alloc);
-                let mut body = AirBodyBuilder::new(tys);
-                add_local(&mut body, unit, LocalKind::Return, alloc);
-                let value = add_local(&mut body, scalar, LocalKind::Param(0), alloc);
-                add_local(&mut body, scalar, LocalKind::Param(1), alloc);
-                let start = u32::from(shared);
+        for (bump, layout, consumed, elided, shared) in [
+            (true, NeedsDrop::No, false, true, false),
+            (true, NeedsDrop::No, false, true, true),
+            (true, NeedsDrop::DropWithBumpElidable, false, true, false),
+            (true, NeedsDrop::Yes, false, false, false),
+            (true, NeedsDrop::MaybePoly, false, false, false),
+            (false, NeedsDrop::No, false, false, false),
+            (false, NeedsDrop::Yes, true, false, false),
+        ] {
+            let mut tys = PortableTys::new();
+            let unit = tys.push(PortableTy::Unit, alloc);
+            let scalar = tys.push(PortableTy::I8, alloc);
+            let mut body = AirBodyBuilder::new(tys);
+            add_local(&mut body, unit, LocalKind::Return, alloc);
+            let value = add_local(&mut body, scalar, LocalKind::Param(0), alloc);
+            add_local(&mut body, scalar, LocalKind::Param(1), alloc);
+            let start = u32::from(shared);
+            if shared {
+                body.cases.push(blaze_typeck::typed_body::SwitchCase { value: 1, target: AirBlock(1) }, alloc);
+                add_statement(&mut body, StmtKind::SwitchInt {
+                    on: Operand::Copy(value), cases: Range { start: 0, end: 1 }, otherwise: AirBlock(2),
+                },
+                alloc);
+                end_block(&mut body, 0, alloc);
+            }
+            add_statement(&mut body, StmtKind::DropWith {
+                place: value, ctx: Local(2), is_bump_alloc: bump, needs_drop: false,
+                next: AirBlock(start + 1), unwind: Unwind::Cleanup(AirBlock(start + 2)),
+            },
+            alloc);
+            end_block(&mut body, start, alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
+            end_block(&mut body, start + 1, alloc);
+            add_statement(&mut body, StmtKind::Resume, alloc);
+            body.blocks.push(BlockDecl {
+                stmts: Range { start: start + 2, end: start + 3 }, kind: AirBlockKind::Cleanup,
+            },
+            alloc);
+            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let Ok(checked) = body.verify() else { panic!("invalid contextual drop fixture") };
+            let mut facts = DropFacts {
+                flags: DropFlags::default(),
+                fields: [FieldLayout::byte(Some(scalar), 0); 4],
+                live: [DropStep::Field(DropField { place: value, flagged: false }); 4],
+                live_len: 0, drop_row: u32::MAX, heap_row: start,
+                skip_context: consumed, layout_override: Some((scalar, layout)),
+            };
+            let lowered = match lower_stage_a_to_b(
+                &checked, &mut facts, StageBOpts { ptr_bits: 64, conv: Conv::C, coroutine_ty: None },
+                alloc,
+            ) {
+                Ok(lir) => lir,
+                Err(error) => panic!("contextual drop lowering failed: {error:?}"),
+            };
+            assert_eq!(lowered.stats().elided_bump_drops, u32::from(elided));
+            let view = lowered.view();
+            if elided || consumed {
+                assert!(view.slots.is_empty());
+                assert!(view.refs.is_empty());
+                assert_eq!(view.blocks(), 1 + usize::from(shared));
+                assert_eq!(view.block(Block(0)).len(), view.params(Block(0)).len() + 1);
+                assert_eq!(view.op(view.terminator(Block(start))), Op::Return);
                 if shared {
-                    body.cases.push(blaze_typeck::typed_body::SwitchCase { value: 1, target: AirBlock(1) }, alloc);
-                    add_statement(&mut body, StmtKind::SwitchInt {
-                        on: Operand::Copy(value), cases: Range { start: 0, end: 1 }, otherwise: AirBlock(2),
-                    },
-                    alloc);
-                    end_block(&mut body, 0, alloc);
+                    assert_eq!(view.op(view.terminator(Block(0))), Op::Switch);
                 }
-                add_statement(&mut body, StmtKind::DropWith {
-                    place: value, ctx: Local(2), is_bump_alloc: bump, needs_drop: false,
-                    next: AirBlock(start + 1), unwind: Unwind::Cleanup(AirBlock(start + 2)),
-                },
-                alloc);
-                end_block(&mut body, start, alloc);
-                add_statement(&mut body, StmtKind::Return, alloc);
-                end_block(&mut body, start + 1, alloc);
-                add_statement(&mut body, StmtKind::Resume, alloc);
-                body.blocks.push(BlockDecl {
-                    stmts: Range { start: start + 2, end: start + 3 }, kind: AirBlockKind::Cleanup,
-                },
-                alloc);
-                let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
-                let Ok(checked) = body.verify() else { panic!("invalid contextual drop fixture") };
-                let mut facts = DropFacts {
-                    flags: DropFlags::default(),
-                    fields: [FieldLayout::byte(Some(scalar), 0); 4],
-                    live: [DropStep::Field(DropField { place: value, flagged: false }); 4],
-                    live_len: 0, drop_row: u32::MAX, heap_row: start,
-                    skip_context: consumed, layout_override: Some((scalar, layout)),
+            } else {
+                assert_eq!(view.refs.len(), 1);
+                assert_eq!(view.op(view.terminator(Block(0))), Op::Invoke);
+            }
+            if elided {
+                // A shared join also has a path that must retain its initialized flag.
+                assert_eq!(value, PlaceId(1));
+                facts.flags = DropFlags {
+                    places: &[PlaceId(1)],
+                    affected: &[Range { start: 0, end: 0 }, Range { start: 0, end: 1 }],
                 };
-                let lowered = match lower_stage_a_to_b(
+                let Ok(flagged) = lower_stage_a_to_b(
                     &checked, &mut facts, StageBOpts { ptr_bits: 64, conv: Conv::C, coroutine_ty: None },
                     alloc,
-                ) {
-                    Ok(lir) => lir,
-                    Err(error) => panic!("contextual drop lowering failed: {error:?}"),
-                };
-                assert_eq!(lowered.stats().elided_bump_drops, u32::from(elided));
-                let view = lowered.view();
-                if elided || consumed {
-                    assert!(view.slots.is_empty());
-                    assert!(view.refs.is_empty());
-                    assert_eq!(view.blocks(), 1 + usize::from(shared));
-                    assert_eq!(view.block(Block(0)).len(), view.params(Block(0)).len() + 1);
-                    assert_eq!(view.op(view.terminator(Block(start))), Op::Return);
-                    if shared {
-                        assert_eq!(view.op(view.terminator(Block(0))), Op::Switch);
-                    }
-                } else {
-                    assert_eq!(view.refs.len(), 1);
-                    assert_eq!(view.op(view.terminator(Block(0))), Op::Invoke);
+                ) else { panic!("flagged contextual drop lowering failed") };
+                let view = flagged.view();
+                assert!(view.refs.is_empty());
+                assert_eq!(view.blocks(), if shared { 3 } else { 1 });
+                let mut stores = view.block(Block(start)).filter(|&i| view.op(i) == Op::Store);
+                if !shared {
+                    assert!(stores.next().is_some()); // Parameter initialization.
                 }
-                if elided {
-                    // A shared join also has a path that must retain its initialized flag.
-                    assert_eq!(value, PlaceId(1));
-                    facts.flags = DropFlags {
-                        places: &[PlaceId(1)],
-                        affected: &[Range { start: 0, end: 0 }, Range { start: 0, end: 1 }],
-                    };
-                    let Ok(flagged) = lower_stage_a_to_b(
-                        &checked, &mut facts, StageBOpts { ptr_bits: 64, conv: Conv::C, coroutine_ty: None },
-                        alloc,
-                    ) else { panic!("flagged contextual drop lowering failed") };
-                    let view = flagged.view();
-                    assert!(view.refs.is_empty());
-                    assert_eq!(view.blocks(), if shared { 3 } else { 1 });
-                    let mut stores = view.block(Block(start)).filter(|&i| view.op(i) == Op::Store);
-                    if !shared {
-                        assert!(stores.next().is_some()); // Parameter initialization.
-                    }
-                    let Some(clear) = stores.next() else { panic!("missing drop flag clear") };
-                    let zero = view.operands(clear).value().index();
-                    assert_eq!(view.op(zero), Op::Iconst);
-                    assert_eq!(view.operands(zero).imm(), 0);
-                    assert_eq!(stores.next(), None);
-                }
+                let Some(clear) = stores.next() else { panic!("missing drop flag clear") };
+                let zero = view.operands(clear).value().index();
+                assert_eq!(view.op(zero), Op::Iconst);
+                assert_eq!(view.operands(zero).imm(), 0);
+                assert_eq!(stores.next(), None);
             }
         }
     }
@@ -6062,59 +6060,57 @@ mod tests {
     #[test]
     fn wide_pointer_comparisons_use_data_and_metadata() {
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for op in [BinOp::Eq, BinOp::Ne, BinOp::Lt, BinOp::Le, BinOp::Gt, BinOp::Ge] {
-                let mut types = PortableTys::new();
-                let boolean = types.push(PortableTy::Bool, alloc);
-                let byte = types.push(PortableTy::U8, alloc);
-                let slice = types.push(PortableTy::Slice(byte), alloc);
-                let wide = types.push(PortableTy::SharedRef(slice), alloc);
-                let mut body = AirBodyBuilder::new(types);
-                let dest = add_local(&mut body, boolean, LocalKind::Return, alloc);
-                let lhs = add_local(&mut body, wide, LocalKind::Param(0), alloc);
-                let rhs = add_local(&mut body, wide, LocalKind::Param(1), alloc);
-                add_statement(&mut body, StmtKind::Assign {
-                    dest, value: Value::Binary { op, lhs: Operand::Copy(lhs), rhs: Operand::Copy(rhs) },
-                },
-                alloc);
-                add_statement(&mut body, StmtKind::Return, alloc);
-                end_block(&mut body, 0, alloc);
-                let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
-                let mut facts = DispatchFacts {
-                    enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
+        for op in [BinOp::Eq, BinOp::Ne, BinOp::Lt, BinOp::Le, BinOp::Gt, BinOp::Ge] {
+            let mut types = PortableTys::new();
+            let boolean = types.push(PortableTy::Bool, alloc);
+            let byte = types.push(PortableTy::U8, alloc);
+            let slice = types.push(PortableTy::Slice(byte), alloc);
+            let wide = types.push(PortableTy::SharedRef(slice), alloc);
+            let mut body = AirBodyBuilder::new(types);
+            let dest = add_local(&mut body, boolean, LocalKind::Return, alloc);
+            let lhs = add_local(&mut body, wide, LocalKind::Param(0), alloc);
+            let rhs = add_local(&mut body, wide, LocalKind::Param(1), alloc);
+            add_statement(&mut body, StmtKind::Assign {
+                dest, value: Value::Binary { op, lhs: Operand::Copy(lhs), rhs: Operand::Copy(rhs) },
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
+            end_block(&mut body, 0, alloc);
+            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let mut facts = DispatchFacts {
+                enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
+            };
+            let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+                Ok(lowered) => lowered,
+                Err(err) => panic!("Stage B lowering failed: {err:?}"),
+            };
+            let ptr = |data: u64| Val::Ptr { slot: Val::NO_SLOT, offset: i128::from(data) };
+            for (lhs, rhs) in [
+                ((1, 3), (1, 3)),
+                ((1, 3), (1, u64::MAX)),
+                ((1, u64::MAX), (1, 3)),
+                ((1, 3), (u64::MAX, 2)),
+                ((u64::MAX, 2), (1, 3)),
+            ] {
+                let expected = match op {
+                    BinOp::Eq => lhs == rhs,
+                    BinOp::Ne => lhs != rhs,
+                    BinOp::Lt => lhs < rhs,
+                    BinOp::Le => lhs <= rhs,
+                    BinOp::Gt => lhs > rhs,
+                    BinOp::Ge => lhs >= rhs,
+                    BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem
+                    | BinOp::BitXor | BinOp::BitAnd | BinOp::BitOr | BinOp::Shl | BinOp::Shr
+                    | BinOp::Cmp | BinOp::Offset => unreachable!(),
                 };
-                let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
-                    Ok(lowered) => lowered,
-                    Err(err) => panic!("Stage B lowering failed: {err:?}"),
+                let args = [ptr(lhs.0), Val::Int(u128::from(lhs.1)), ptr(rhs.0), Val::Int(u128::from(rhs.1))];
+                let result = match run_in(lowered.view(), &args, 256, alloc) {
+                    Ok(value) => value,
+                    Err(err) => panic!("LIR evaluation failed: {err:?}"),
                 };
-                let ptr = |data: u64| Val::Ptr { slot: Val::NO_SLOT, offset: i128::from(data) };
-                for (lhs, rhs) in [
-                    ((1, 3), (1, 3)),
-                    ((1, 3), (1, u64::MAX)),
-                    ((1, u64::MAX), (1, 3)),
-                    ((1, 3), (u64::MAX, 2)),
-                    ((u64::MAX, 2), (1, 3)),
-                ] {
-                    let expected = match op {
-                        BinOp::Eq => lhs == rhs,
-                        BinOp::Ne => lhs != rhs,
-                        BinOp::Lt => lhs < rhs,
-                        BinOp::Le => lhs <= rhs,
-                        BinOp::Gt => lhs > rhs,
-                        BinOp::Ge => lhs >= rhs,
-                        BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem
-                        | BinOp::BitXor | BinOp::BitAnd | BinOp::BitOr | BinOp::Shl | BinOp::Shr
-                        | BinOp::Cmp | BinOp::Offset => unreachable!(),
-                    };
-                    let args = [ptr(lhs.0), Val::Int(u128::from(lhs.1)), ptr(rhs.0), Val::Int(u128::from(rhs.1))];
-                    let result = match run_in(lowered.view(), &args, 256, alloc) {
-                        Ok(value) => value,
-                        Err(err) => panic!("LIR evaluation failed: {err:?}"),
-                    };
-                    assert!(matches!(result, Outcome::Returned(values)
-                        if values.as_slice() == [Val::Int(u128::from(expected))]));
-                }
+                assert!(matches!(result, Outcome::Returned(values)
+                    if values.as_slice() == [Val::Int(u128::from(expected))]));
             }
         }
     }
@@ -6325,54 +6321,52 @@ mod tests {
     #[test]
     fn tail_call_lowers_to_direct_or_indirect_terminator() {
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for indirect in [false, true] {
-                let mut types = PortableTys::new();
-                let int = types.push(PortableTy::I32, alloc);
-                let ptr = types.push(PortableTy::RawConst(int), alloc);
-                let mut body = AirBodyBuilder::new(types);
-                add_local(&mut body, int, LocalKind::Return, alloc);
-                let arg = add_local(&mut body, int, LocalKind::Param(0), alloc);
-                let (callee, witness, expected) = if indirect {
-                    let pointer = add_local(&mut body, ptr, LocalKind::Param(1), alloc);
-                    (Callee::Value(Operand::Copy(pointer)), WitnessPlan::Indirect { conv: Conv::C }, Op::TailCallIndirect)
-                } else {
-                    body.refs.push(RefEntry {
-                        key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,
-                    },
-                    alloc);
-                    (
-                        Callee::FnItem { item: ItemId(0), args: EMPTY },
-                        WitnessPlan::Monomorphic { reference: 0, pass_witnesses: false, conv: Conv::C },
-                        Op::TailCall,
-                    )
-                };
-                body.callees.push(callee, alloc);
-                body.operands.push(Operand::Copy(arg), alloc);
-                add_statement(&mut body, StmtKind::TailCall { callee: CalleeId(0), args: Range { start: 0, end: 1 } }, alloc);
-                end_block(&mut body, 0, alloc);
-                let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
-                let mut facts = DispatchFacts { enum_: None, niche: false, witness, captures: &[], coroutine: None };
-                let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
-                    Ok(lowered) => lowered,
-                    Err(err) => panic!("Stage B lowering failed: {err:?}"),
-                };
-                let view = lowered.view();
-                let inst = view.ops.len() - 1;
-                assert_eq!(view.op(inst), expected);
-                let mut operands = view.operands(inst);
-                if indirect {
-                    assert_eq!(view.ty(operands.value()), Ty::PTR);
-                } else {
-                    operands.reference();
-                }
-                let sig = view.sig(operands.sig());
-                assert_eq!(Ty(sig.rets[0].ty), Ty::I32);
-                let args = operands.values();
-                assert_eq!(args.len(), 1);
-                assert_eq!(view.ty(args.get(0)), Ty::I32);
+        for indirect in [false, true] {
+            let mut types = PortableTys::new();
+            let int = types.push(PortableTy::I32, alloc);
+            let ptr = types.push(PortableTy::RawConst(int), alloc);
+            let mut body = AirBodyBuilder::new(types);
+            add_local(&mut body, int, LocalKind::Return, alloc);
+            let arg = add_local(&mut body, int, LocalKind::Param(0), alloc);
+            let (callee, witness, expected) = if indirect {
+                let pointer = add_local(&mut body, ptr, LocalKind::Param(1), alloc);
+                (Callee::Value(Operand::Copy(pointer)), WitnessPlan::Indirect { conv: Conv::C }, Op::TailCallIndirect)
+            } else {
+                body.refs.push(RefEntry {
+                    key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,
+                },
+                alloc);
+                (
+                    Callee::FnItem { item: ItemId(0), args: EMPTY },
+                    WitnessPlan::Monomorphic { reference: 0, pass_witnesses: false, conv: Conv::C },
+                    Op::TailCall,
+                )
+            };
+            body.callees.push(callee, alloc);
+            body.operands.push(Operand::Copy(arg), alloc);
+            add_statement(&mut body, StmtKind::TailCall { callee: CalleeId(0), args: Range { start: 0, end: 1 } }, alloc);
+            end_block(&mut body, 0, alloc);
+            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let mut facts = DispatchFacts { enum_: None, niche: false, witness, captures: &[], coroutine: None };
+            let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+                Ok(lowered) => lowered,
+                Err(err) => panic!("Stage B lowering failed: {err:?}"),
+            };
+            let view = lowered.view();
+            let inst = view.ops.len() - 1;
+            assert_eq!(view.op(inst), expected);
+            let mut operands = view.operands(inst);
+            if indirect {
+                assert_eq!(view.ty(operands.value()), Ty::PTR);
+            } else {
+                operands.reference();
             }
+            let sig = view.sig(operands.sig());
+            assert_eq!(Ty(sig.rets[0].ty), Ty::I32);
+            let args = operands.values();
+            assert_eq!(args.len(), 1);
+            assert_eq!(view.ty(args.get(0)), Ty::I32);
         }
     }
 
@@ -7209,35 +7203,33 @@ mod tests {
         use blaze_lir::interp::{EvalMem, EvalOutcome, NoCallees, SimVal, eval};
 
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for signed in [false, true] {
-                let mut types = PortableTys::new();
-                let float = types.push(PortableTy::F32, alloc);
-                let narrow = types.push(PortableTy::BitInt { signed, bits: 5 }, alloc);
-                let mut body = AirBodyBuilder::new(types);
-                let ret = add_local(&mut body, narrow, LocalKind::Return, alloc);
-                let param = add_local(&mut body, float, LocalKind::Param(0), alloc);
-                add_statement(&mut body, StmtKind::Assign {
-                    dest: ret,
-                    value: Value::Cast { kind: CastKind::FloatToInt, operand: Operand::Copy(param), ty: narrow },
-                },
-                alloc);
-                add_statement(&mut body, StmtKind::Return, alloc);
-                end_block(&mut body, 0, alloc);
-                let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
-                let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-                let mut facts = BitfieldFacts { header_fields: &[], pair_fields: &[] };
-                let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
-                    Ok(lowered) => lowered,
-                    Err(err) => panic!("Stage B lowering failed: {err:?}"),
-                };
-                for (input, i5, u5) in [(-17.0f32, 0xf0u128, 0u128), (10.75, 10, 10), (32.0, 15, 31)] {
-                    let mut mem = LinearGuard::new(EvalMem::new(), |m| m.drop_with(alloc));
-                    let args = [SimVal::Scalar(u128::from(input.to_bits()))];
-                    let report = eval(lowered.view(), &args, &mut mem, &NoCallees, alloc);
-                    let expected = if signed { i5 } else { u5 };
-                    assert!(matches!(report.outcome, EvalOutcome::Returned([val, _], 1) if val & 0xff == expected));
-                }
+        for signed in [false, true] {
+            let mut types = PortableTys::new();
+            let float = types.push(PortableTy::F32, alloc);
+            let narrow = types.push(PortableTy::BitInt { signed, bits: 5 }, alloc);
+            let mut body = AirBodyBuilder::new(types);
+            let ret = add_local(&mut body, narrow, LocalKind::Return, alloc);
+            let param = add_local(&mut body, float, LocalKind::Param(0), alloc);
+            add_statement(&mut body, StmtKind::Assign {
+                dest: ret,
+                value: Value::Cast { kind: CastKind::FloatToInt, operand: Operand::Copy(param), ty: narrow },
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
+            end_block(&mut body, 0, alloc);
+            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
+            let mut facts = BitfieldFacts { header_fields: &[], pair_fields: &[] };
+            let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
+                Ok(lowered) => lowered,
+                Err(err) => panic!("Stage B lowering failed: {err:?}"),
+            };
+            for (input, i5, u5) in [(-17.0f32, 0xf0u128, 0u128), (10.75, 10, 10), (32.0, 15, 31)] {
+                let mut mem = LinearGuard::new(EvalMem::new(), |m| m.drop_with(alloc));
+                let args = [SimVal::Scalar(u128::from(input.to_bits()))];
+                let report = eval(lowered.view(), &args, &mut mem, &NoCallees, alloc);
+                let expected = if signed { i5 } else { u5 };
+                assert!(matches!(report.outcome, EvalOutcome::Returned([val, _], 1) if val & 0xff == expected));
             }
         }
     }
@@ -7706,60 +7698,58 @@ mod tests {
         use blaze_typeck::typed_body::ref_kind;
 
         let alloc = blaze_own::testing::heap().alloc();
-        {
-            for expected in [Op::Store, Op::Return, Op::Expose] {
-                let mut types = PortableTys::new();
-                let ty = if expected == Op::Store {
-                    // Pointer-sized niche enum, e.g. an extern-weak optional function pointer.
-                    types.push(PortableTy::Adt { item: ItemId(1), args: EMPTY }, alloc)
-                } else if expected == Op::Return {
-                    let byte = types.push(PortableTy::U8, alloc);
-                    types.push(PortableTy::RawConst(byte), alloc)
-                } else {
-                    types.push(PortableTy::Usize, alloc)
-                };
-                let mut body = AirBodyBuilder::new(types);
-                body.refs.push(RefEntry::new(blaze_ids::Fingerprint(1), EMPTY, 0, ref_kind::STATIC, 0), alloc);
-                if expected == Op::Store {
-                    body.refs.push(RefEntry::new(blaze_ids::Fingerprint(2), EMPTY, 0, ref_kind::ADT, 0), alloc);
-                }
-                let ret = add_local(&mut body, ty, LocalKind::Return, alloc);
-                body.consts.push(ConstDecl { ty, kind: ConstKind::StaticAddr(ItemId(0)) }, alloc);
-                add_statement(&mut body, StmtKind::Assign {
-                    dest: ret, value: Value::Use(Operand::Const(ConstId(0))),
-                },
-                alloc);
-                add_statement(&mut body, StmtKind::Return, alloc);
-                end_block(&mut body, 0, alloc);
-                let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
-                let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
-                let lowered = match lower_stage_a_to_b(&checked, &mut StaticAddrFacts, OPTS, alloc) {
-                    Ok(lowered) => lowered,
-                    Err(err) => panic!("Stage B lowering failed: {err:?}"),
-                };
-                let view = lowered.view();
-                let Some(addr) = (0..view.len()).find(|&i| view.op(i) == Op::DataAddr) else {
-                    panic!("missing static address");
-                };
-                let mut observed = false;
-                for inst in 0..view.len() {
-                    let op = view.op(inst);
-                    let mut operands = view.operands(inst);
-                    if op == expected {
-                        observed |= if op == Op::Return {
-                            operands.values().iter().any(|v| v.index() == addr)
-                        } else {
-                            operands.value().index() == addr
-                        };
-                    } else if op == Op::Load {
-                        assert_ne!(operands.value().index(), addr);
-                    } else if matches!(op, Op::Memcpy | Op::Memmove) {
-                        let _dest = operands.value();
-                        assert_ne!(operands.value().index(), addr);
-                    }
-                }
-                assert!(observed, "expected {expected:?} of the static address");
+        for expected in [Op::Store, Op::Return, Op::Expose] {
+            let mut types = PortableTys::new();
+            let ty = if expected == Op::Store {
+                // Pointer-sized niche enum, e.g. an extern-weak optional function pointer.
+                types.push(PortableTy::Adt { item: ItemId(1), args: EMPTY }, alloc)
+            } else if expected == Op::Return {
+                let byte = types.push(PortableTy::U8, alloc);
+                types.push(PortableTy::RawConst(byte), alloc)
+            } else {
+                types.push(PortableTy::Usize, alloc)
+            };
+            let mut body = AirBodyBuilder::new(types);
+            body.refs.push(RefEntry::new(blaze_ids::Fingerprint(1), EMPTY, 0, ref_kind::STATIC, 0), alloc);
+            if expected == Op::Store {
+                body.refs.push(RefEntry::new(blaze_ids::Fingerprint(2), EMPTY, 0, ref_kind::ADT, 0), alloc);
             }
+            let ret = add_local(&mut body, ty, LocalKind::Return, alloc);
+            body.consts.push(ConstDecl { ty, kind: ConstKind::StaticAddr(ItemId(0)) }, alloc);
+            add_statement(&mut body, StmtKind::Assign {
+                dest: ret, value: Value::Use(Operand::Const(ConstId(0))),
+            },
+            alloc);
+            add_statement(&mut body, StmtKind::Return, alloc);
+            end_block(&mut body, 0, alloc);
+            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
+            let lowered = match lower_stage_a_to_b(&checked, &mut StaticAddrFacts, OPTS, alloc) {
+                Ok(lowered) => lowered,
+                Err(err) => panic!("Stage B lowering failed: {err:?}"),
+            };
+            let view = lowered.view();
+            let Some(addr) = (0..view.len()).find(|&i| view.op(i) == Op::DataAddr) else {
+                panic!("missing static address");
+            };
+            let mut observed = false;
+            for inst in 0..view.len() {
+                let op = view.op(inst);
+                let mut operands = view.operands(inst);
+                if op == expected {
+                    observed |= if op == Op::Return {
+                        operands.values().iter().any(|v| v.index() == addr)
+                    } else {
+                        operands.value().index() == addr
+                    };
+                } else if op == Op::Load {
+                    assert_ne!(operands.value().index(), addr);
+                } else if matches!(op, Op::Memcpy | Op::Memmove) {
+                    let _dest = operands.value();
+                    assert_ne!(operands.value().index(), addr);
+                }
+            }
+            assert!(observed, "expected {expected:?} of the static address");
         }
     }
 

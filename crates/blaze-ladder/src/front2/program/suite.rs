@@ -148,11 +148,9 @@ impl<'n> Front2Program<'n> {
         let mut listed = Covariant::new(CapVec::new(), alloc);
         for i in 0..tests.len() {
             let row = tests.row(i).map_err(SuiteError::Record)?.ok_or(SuiteError::Record(TestsRecordError::Row { row: i, what: "a row inside the count" }))?;
-            {
-                listed.push((i, row.bench), alloc);
-                if !row.bench {
-                    roots.push(row.key, alloc);
-                }
+            listed.push((i, row.bench), alloc);
+            if !row.bench {
+                roots.push(row.key, alloc);
             }
         }
         // A suite of given files: no package and no proc-macro runner, so no body sources.
@@ -179,9 +177,7 @@ impl<'n> Front2Program<'n> {
                     },
                 }
             };
-            {
-                rows.push(SuiteRow { path: row.path, test, ignore: row.ignore, should_panic: row.should_panic, entry }, alloc);
-            }
+            rows.push(SuiteRow { path: row.path, test, ignore: row.ignore, should_panic: row.should_panic, entry }, alloc);
         }
         let mut nodes = {
             let mut nodes = Covariant::new(CapVec::with_capacity(program.edges.len() * 2 + 1, alloc), alloc);
@@ -233,7 +229,7 @@ impl<'n, 'r, 'a> Suite<'n, 'r, 'a> {
             let slot = seen.get_mut(word)?;
             if *slot & bit == 0 {
                 *slot |= bit;
-                { work.push(i, alloc); }
+                work.push(i, alloc);
             }
             Some(())
         };

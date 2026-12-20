@@ -94,7 +94,7 @@ pub fn import<'a>(
         { CompactVec::<(Cond, u16)>::try_with_capacity(rows.min(256) + 1, alloc).map_err(CondError::from)? },
         move |v: CompactVec<(Cond, u16)>| v.drop_with(alloc),
     );
-    { made.try_push((Cond::TRUE, u16::MAX), alloc).map_err(|r| CondError::Alloc(r.why))? };
+    made.try_push((Cond::TRUE, u16::MAX), alloc).map_err(|r| CondError::Alloc(r.why))?;
     for (i, record) in (1..=rows32).zip(records) {
         let &[a, b, c, d, e, f, g, h, ..] = record else { return Err(bad_len) };
         let key = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
@@ -118,7 +118,7 @@ pub fn import<'a>(
         }
         let lo = if low & 1 == 1 { lc.not() } else { lc };
         let node = bdd.mk(arena, var.index(), lo, hc)?;
-        { made.try_push((node, var.index()), alloc).map_err(|r| CondError::Alloc(r.why))? };
+        made.try_push((node, var.index()), alloc).map_err(|r| CondError::Alloc(r.why))?;
     }
     let &(rc, _) = made.last().ok_or(bad_len)?;
     let cond = if root & 1 == 1 { rc.not() } else { rc };

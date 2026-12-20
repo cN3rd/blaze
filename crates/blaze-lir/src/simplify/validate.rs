@@ -184,7 +184,7 @@ impl ValidationReport {
             EvalOutcome::Inconclusive => self.inconclusive_cases += 1,
             EvalOutcome::Counterexample(ce) => {
                 if let Some(old) = blaze_own::replace_linear(&mut self.counterexample, Some(ce)) {
-                    { old.args.free(alloc) }
+                    old.args.free(alloc)
                 }
             }
         }

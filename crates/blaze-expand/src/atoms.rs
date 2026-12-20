@@ -649,9 +649,7 @@ mod tests {
         }
         let built = builder.finish();
         let mut rows = guard(CapVec::<u8>::new(), alloc);
-        {
-            built.rows(&interned.0, &mut rows.0, alloc);
-        }
+        built.rows(&interned.0, &mut rows.0, alloc);
         Ok((built, rows))
     }
 
@@ -668,9 +666,7 @@ mod tests {
         for _ in 0..count {
             let (kind, text) = token(tape)?;
             stream.push(kind, text, ctx).map_err(|_| harness("a token was not pushed"))?;
-            {
-                tokens.0.push((kind, text), alloc);
-            }
+            tokens.0.push((kind, text), alloc);
         }
         let (one, one_rows) = written(&tokens.0, false, 1, plant)?;
         let (two, two_rows) = written(&tokens.0, true, tape.below(u64::MAX, "seed"), plant)?;
@@ -738,9 +734,7 @@ mod tests {
         assert_eq!(builder.intern(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "caf\u{e9}"), Ok(a));
         let built = builder.finish();
         let mut rows = guard(CapVec::<u8>::new(), alloc);
-        {
-            built.rows(&[a, b, a], &mut rows.0, alloc);
-        }
+        built.rows(&[a, b, a], &mut rows.0, alloc);
         let atoms = crate::ok(Atoms::of(&built.atoms, &built.text));
         assert_eq!(atoms.len(), 2);
         assert_eq!(atoms.atom(built.ids[0]), Some((TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "caf\u{e9}")));
@@ -750,9 +744,7 @@ mod tests {
         assert!(matches!(Atoms::of(&built.atoms, cut), Err(AtomsError::TextNotUtf8(error)) if error.error_len().is_none()));
         let copy = |bytes: &[u8]| { guard(CapVec::from_slice(bytes, alloc), alloc) };
         let mut longer = copy(&built.text);
-        {
-            longer.0.push(b'x', alloc);
-        }
+        longer.0.push(b'x', alloc);
         assert_eq!(Atoms::of(&built.atoms, &longer.0).err(), Some(AtomsError::TextLeft { end: 5, len: 6 }));
         let ident = crate::ok(usize::try_from(built.ids[0])) * super::ATOM;
         let mut word = copy(&built.atoms);

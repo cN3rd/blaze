@@ -2014,7 +2014,7 @@ impl<'p, 'a> Lay<'p, 'a> {
 }
 
 pub fn lay<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: Alloc<'a>) -> Result<Image<'a>, LayoutError<'a>> {
-    { lay_image(plan, inputs, layout, alloc) }
+    lay_image(plan, inputs, layout, alloc)
 }
 
 fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: Alloc<'a>) -> Result<Image<'a>, LayoutError<'a>> {

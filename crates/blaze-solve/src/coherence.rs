@@ -685,7 +685,7 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
         }
         let arity = crate::index(h.generics + item.own_generics);
         if arity > is_const.0.len() {
-            { is_const.0.try_resize(arity, false, alloc).map_err(SolveError::Allocation)?; }
+            is_const.0.try_resize(arity, false, alloc).map_err(SolveError::Allocation)?;
         }
         let marks = is_const.0.get_mut(..arity).ok_or(SolveError::Limit(Limit::Arena))?;
         scan(&[item.value], item.own_generics, marks)?;
@@ -780,18 +780,16 @@ fn orphan_check_inner<T: Tys, F: Facts>(
             let params = vars.get(prefix..).ok_or(SolveError::Limit(Limit::Arena))?;
             let mut first = None;
             let (_, work) = &mut buffers.0;
-            {
-                fold::visit_cap(&*tys, work, t, |x, k| {
-                    if first.is_some() {
-                        return false;
-                    }
-                    if let TyKind::Infer(Var { kind: VarKind::Ty | VarKind::Int | VarKind::Float, .. }) = k {
-                        first = params.iter().position(|&v| v == x);
-                    }
-                    true
-                },
-                alloc)?;
-            }
+            fold::visit_cap(&*tys, work, t, |x, k| {
+                if first.is_some() {
+                    return false;
+                }
+                if let TyKind::Infer(Var { kind: VarKind::Ty | VarKind::Int | VarKind::Float, .. }) = k {
+                    first = params.iter().position(|&v| v == x);
+                }
+                true
+            },
+            alloc)?;
             match first {
                 Some(i) => Ok(Orphan::UncoveredParam(crate::error::row(i)?)),
                 // An uncovered term holds a variable, and the only variables are the impl's.
@@ -872,10 +870,8 @@ fn overlap_inner<'a, T: Tys, F: Facts>(
                 VarKind::Ty
             };
             let fresh = tys.fresh(kind)?;
-            {
-                goals.0.try_push((Pred::Projection { alias, term: fresh }, 0), alloc)
-                    .map_err(|e| SolveError::Allocation(e.why))?;
-            }
+            goals.0.try_push((Pred::Projection { alias, term: fresh }, 0), alloc)
+                .map_err(|e| SolveError::Allocation(e.why))?;
             if !tys.unify(fresh, other, Relate::Lazy, &mut deferred)? {
                 return Ok(Overlap::Disjoint);
             }
@@ -884,12 +880,12 @@ fn overlap_inner<'a, T: Tys, F: Facts>(
     for (i, &wc) in ha.where_clauses.iter().enumerate() {
         let bound = ha.where_clause_bounds.get(i).copied().unwrap_or(0);
         let pred = crate::assembly::import_pred(tys, &mut s, ha.portable, wc, va.as_slice())?;
-        { goals.0.try_push((pred, bound), alloc).map_err(|e| SolveError::Allocation(e.why))?; }
+        goals.0.try_push((pred, bound), alloc).map_err(|e| SolveError::Allocation(e.why))?;
     }
     for (i, &wc) in hb.where_clauses.iter().enumerate() {
         let bound = hb.where_clause_bounds.get(i).copied().unwrap_or(0);
         let pred = crate::assembly::import_pred(tys, &mut s, hb.portable, wc, vb.as_slice())?;
-        { goals.0.try_push((pred, bound), alloc).map_err(|e| SolveError::Allocation(e.why))?; }
+        goals.0.try_push((pred, bound), alloc).map_err(|e| SolveError::Allocation(e.why))?;
     }
     let env = solver.env(tys, facts, &[], reads)?;
     let mut pending = goals;
@@ -958,7 +954,7 @@ mod tests {
         let world = crate::testing::world::World::build(&[])?;
         let mut reads = crate::readlog::ReadLog::new_in(alloc);
         let mut buffers = guard((cap::Vec::new(), cap::Vec::new()), alloc);
-        { buffers.0.0.push(Ty::NONE, alloc); }
+        buffers.0.0.push(Ty::NONE, alloc);
         let args = List { start: 0, len: u32::MAX };
         let result = orphan_walk(&tys, &Ask::new(&world), &mut reads, &mut buffers, Ty::NONE, args, InCrate::Local);
         assert_eq!(result, Err(Stop::Error(SolveError::Limit(Limit::Walk))));

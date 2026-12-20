@@ -174,7 +174,7 @@ pub struct TestReachabilityMap<'a> {
 impl<'a> TestReachabilityMap<'a> {
     pub fn empty(config_digest: ConfigDigest, alloc: Alloc<'a>) -> Self {
         let mut offsets = { Scratch::with_capacity(1, alloc) };
-        { offsets.push(0, alloc); }
+        offsets.push(0, alloc);
         Self {
             config_digest,
             node_items: { Scratch::new(alloc) },
@@ -482,14 +482,14 @@ impl<'a> TestConeBuilder<'a> {
         let mut all_items: Scratch<'a, (ItemKey, ItemDigest, bool)> =
             { Scratch::with_capacity(self.items.len().saturating_add(extra_len), alloc) };
         for &(item, digest) in self.items.iter() {
-            { all_items.push((item, digest, true), alloc); }
+            all_items.push((item, digest, true), alloc);
         }
         for &(caller, callee) in self.edges.iter() {
-            { all_items.push((caller, ItemDigest::default(), false), alloc); }
-            { all_items.push((callee, ItemDigest::default(), false), alloc); }
+            all_items.push((caller, ItemDigest::default(), false), alloc);
+            all_items.push((callee, ItemDigest::default(), false), alloc);
         }
         for entry in self.tests.iter() {
-            { all_items.push((entry.test_item, ItemDigest::default(), false), alloc); }
+            all_items.push((entry.test_item, ItemDigest::default(), false), alloc);
         }
         // Explicit digests sort before synthetic placeholders (`true > false` -> descending bool),
         // with digest tie-breaking for total-order determinism regardless of insertion order.
@@ -519,7 +519,7 @@ impl<'a> TestConeBuilder<'a> {
                 node_items.binary_search_by_key(&callee.0, |k| k.0),
             ) {
                 if let (Ok(c_u32), Ok(t_u32)) = (u32::try_from(c_idx), u32::try_from(t_idx)) {
-                    { rev_pairs.push((t_u32, c_u32), alloc); }
+                    rev_pairs.push((t_u32, c_u32), alloc);
                 }
             }
         }
@@ -528,7 +528,7 @@ impl<'a> TestConeBuilder<'a> {
 
         let mut offsets = { Scratch::with_capacity(node_count + 1, alloc) };
         let mut callers = { Scratch::with_capacity(rev_pairs.len(), alloc) };
-        { offsets.push(0u32, alloc); }
+        offsets.push(0u32, alloc);
         let mut cursor = 0usize;
         for callee in 0..node_count {
             let callee_u32 = u32::try_from(callee).unwrap_or(u32::MAX);
@@ -784,17 +784,15 @@ fn compute_affected_tests_inner<'a>(
     if mode == TestSelectionMode::ForceAll {
         let mut executed = 0u64;
         for entry in map.tests.iter() {
-            {
-                decisions.push(AffectedDecision {
-                    test_item: entry.test_item,
-                    test_id: entry.test_id,
-                    suite_idx: entry.suite_idx,
-                    row_idx: entry.row_idx,
-                    run: true,
-                    reason: AffectReason::ForceAll,
-                },
-                alloc);
-            }
+            decisions.push(AffectedDecision {
+                test_item: entry.test_item,
+                test_id: entry.test_id,
+                suite_idx: entry.suite_idx,
+                row_idx: entry.row_idx,
+                run: true,
+                reason: AffectReason::ForceAll,
+            },
+            alloc);
             executed = executed.saturating_add(1);
         }
         return AffectedPlan {
@@ -813,17 +811,15 @@ fn compute_affected_tests_inner<'a>(
     if config_changed {
         let mut executed = 0u64;
         for entry in map.tests.iter() {
-            {
-                decisions.push(AffectedDecision {
-                    test_item: entry.test_item,
-                    test_id: entry.test_id,
-                    suite_idx: entry.suite_idx,
-                    row_idx: entry.row_idx,
-                    run: true,
-                    reason: AffectReason::ConfigChanged,
-                },
-                alloc);
-            }
+            decisions.push(AffectedDecision {
+                test_item: entry.test_item,
+                test_id: entry.test_id,
+                suite_idx: entry.suite_idx,
+                row_idx: entry.row_idx,
+                run: true,
+                reason: AffectReason::ConfigChanged,
+            },
+            alloc);
             executed = executed.saturating_add(1);
         }
         return AffectedPlan {
@@ -838,9 +834,9 @@ fn compute_affected_tests_inner<'a>(
     let node_count = map.node_items.len();
     let word_count = (node_count / 64 + usize::from(node_count % 64 != 0)).max(1);
     let mut direct_bits: Scratch<'a, u64> = { Scratch::with_capacity(word_count, alloc) };
-    { direct_bits.resize(word_count, 0, alloc); }
+    direct_bits.resize(word_count, 0, alloc);
     let mut visited_bits: Scratch<'a, u64> = { Scratch::with_capacity(word_count, alloc) };
-    { visited_bits.resize(word_count, 0, alloc); }
+    visited_bits.resize(word_count, 0, alloc);
 
     // Queue entries: (dense_node_idx, hop_depth).
     let mut queue: Scratch<'a, (u32, u32)> = { Scratch::new(alloc) };
@@ -851,7 +847,7 @@ fn compute_affected_tests_inner<'a>(
             let idx = usize::try_from(node).unwrap_or(usize::MAX);
             bit_set(direct_bits.as_mut_slice(), idx);
             if bit_set(visited_bits.as_mut_slice(), idx) {
-                { queue.push((node, 0), alloc); }
+                queue.push((node, 0), alloc);
             }
         } else {
             unknown_changed = true;
@@ -862,7 +858,7 @@ fn compute_affected_tests_inner<'a>(
             let idx = usize::try_from(node).unwrap_or(usize::MAX);
             bit_set(direct_bits.as_mut_slice(), idx);
             if bit_set(visited_bits.as_mut_slice(), idx) {
-                { queue.push((node, 0), alloc); }
+                queue.push((node, 0), alloc);
             }
         }
     }
@@ -882,7 +878,7 @@ fn compute_affected_tests_inner<'a>(
             let idx = usize::try_from(caller).unwrap_or(usize::MAX);
             if bit_set(visited_bits.as_mut_slice(), idx) {
                 visited_nodes = visited_nodes.saturating_add(1);
-                { queue.push((caller, next_depth), alloc); }
+                queue.push((caller, next_depth), alloc);
             }
         }
     }
@@ -906,7 +902,7 @@ fn compute_affected_tests_inner<'a>(
                     match entry.last_state {
                         TestPassState::Passed { pass_digest } => {
                             let expected = forward.as_mut().and_then(|cone| {
-                                { cone.digest(map, idx, generation, alloc) }
+                                cone.digest(map, idx, generation, alloc)
                             });
                             if pass_digest != PassDigest::default() && expected == Some(pass_digest) {
                                 (false, AffectReason::UnaffectedSkipped)
@@ -1067,9 +1063,7 @@ pub fn moved_postings<'a>(
         for postings in suites {
             named.clear();
             postings.tests_of(ask, &mut named);
-            {
-                pairs.extend_from_iter(named.iter().map(|&test| (ask, test)), alloc);
-            }
+            pairs.extend_from_iter(named.iter().map(|&test| (ask, test)), alloc);
         }
     }
     if pairs.is_empty() {
@@ -1240,7 +1234,7 @@ mod tests {
             row_idx: 1,
             last_state: TestPassState::Failed,
         };
-        { map.tests.push(failed, alloc); }
+        map.tests.push(failed, alloc);
         let mut padded = { map.encode(alloc) };
         if let Some(byte) = padded.last_mut() {
             *byte = 1;

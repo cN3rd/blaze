@@ -1427,7 +1427,7 @@ fn build_candidate_witness_counted<'a, F: Allocator>(
             let start = dfs.len();
             flow.for_each_succ(s, |q| {
                 if q.index() < num_points && !bit_get(&reachable_at_point, q.index()) {
-                    { dfs.push((q, false), alloc); }
+                    dfs.push((q, false), alloc);
                 }
             });
             dfs[start..].reverse();

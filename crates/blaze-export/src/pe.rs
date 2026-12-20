@@ -506,10 +506,8 @@ impl ImageSink for PeVecImageSink<'_, '_> {
         len: usize,
         write: impl FnOnce(&mut [u8]) -> Result<R, ExportError>,
     ) -> Result<Result<R, ExportError>, Self::Error> {
-        {
-            self.out.clear();
-            self.out.try_reserve_exact(len, self.alloc).map_err(PeEmitError::Alloc)?;
-        }
+        self.out.clear();
+        self.out.try_reserve_exact(len, self.alloc).map_err(PeEmitError::Alloc)?;
         match VecImageSink::new(self.out, self.alloc).write_image(len, write) {
             Ok(image) => Ok(image),
             Err(never) => match never {},
@@ -3824,17 +3822,13 @@ mod tests {
         let bss_sym = Symbol::of_name("bss_buf");
 
         let mut x64_e = Emitted::new_in(alloc);
-        {
-            x64_e.code.extend_from_slice(&[0xB8, 42, 0, 0, 0, 0xC3], alloc);
-        }
+        x64_e.code.extend_from_slice(&[0xB8, 42, 0, 0, 0, 0xC3], alloc);
         let x64_sealed = ok(seal_x86_64(x64_e), "seal x64 main");
         let x64_rec_bytes = encoded(&x64_sealed, alloc);
 
         let mut a64_e = Emitted::new_in(alloc);
-        {
-            a64_e.code.extend_from_slice(&0x5280_0540u32.to_le_bytes(), alloc); // mov w0, #42
-            a64_e.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
-        }
+        a64_e.code.extend_from_slice(&0x5280_0540u32.to_le_bytes(), alloc); // mov w0, #42
+        a64_e.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes(), alloc); // ret
         let a64_sealed = ok(seal(a64_e), "seal a64 main");
         let a64_rec_bytes = encoded(&a64_sealed, alloc);
 
@@ -3902,12 +3896,10 @@ mod tests {
             let mut exe1 = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
             let mut exe2 = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
             let write_exe = |out: &mut Vec<u8>| {
-                {
-                    export_records_par_vec(
-                        &prog, &[], None, platform, ElfLinkMode::DynamicGlibc, out, None, &SequentialExportRunner,
-                        alloc,
-                    )
-                }
+                export_records_par_vec(
+                    &prog, &[], None, platform, ElfLinkMode::DynamicGlibc, out, None, &SequentialExportRunner,
+                    alloc,
+                )
             };
             let (sum1, _, _) = ok(write_exe(&mut exe1), "export windows exe #1");
             let (sum2, _, _) = ok(write_exe(&mut exe2), "export windows exe #2");

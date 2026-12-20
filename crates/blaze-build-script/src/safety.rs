@@ -1282,7 +1282,7 @@ mod tests {
     };
 
     fn scan<'a>(src: &str, alloc: Alloc<'a>) -> Guarded<'a, Vec<SourceFinding>> {
-        { guard(scan_source_for_unsafe(src, alloc), alloc) }
+        guard(scan_source_for_unsafe(src, alloc), alloc)
     }
 
     #[test]
@@ -1424,7 +1424,7 @@ mod tests {
                     "non-UTF8 boundary span {:?} for source {src:?}",
                     h
                 );
-                { got.push((h.line, h.col, h.kind), alloc) };
+                got.push((h.line, h.col, h.kind), alloc);
             }
             assert_eq!(got.as_slice(), expected, "source: {src:?}");
         }

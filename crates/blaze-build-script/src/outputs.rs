@@ -413,7 +413,7 @@ pub enum FileError {
 impl<'a> Outputs<'a> {
     /// No outputs yet of a script run with `OUT_DIR` at `out_dir`.
     pub fn new_in(out_dir: &str, alloc: Alloc<'a>) -> Outputs<'a> {
-        { Self::empty(out_dir, alloc) }
+        Self::empty(out_dir, alloc)
     }
 
     fn empty(out_dir: &str, alloc: Alloc<'a>) -> Self {
@@ -447,7 +447,7 @@ impl<'a> Outputs<'a> {
 
     /// The instructions of a script's whole standard output, run with `OUT_DIR` at `out_dir`.
     pub fn read(output: &[u8], out_dir: &str, limits: OutputLimits, alloc: Alloc<'a>) -> Result<Outputs<'a>, OutputError> {
-        { Self::parse_output(output, out_dir, limits, alloc) }
+        Self::parse_output(output, out_dir, limits, alloc)
     }
 
     fn parse_output(output: &[u8], out_dir: &str, limits: OutputLimits, alloc: Alloc<'a>) -> Result<Self, OutputError> {

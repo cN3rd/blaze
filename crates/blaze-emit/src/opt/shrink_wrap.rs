@@ -413,7 +413,7 @@ fn clean_inst(func: &MFunc<'_>, i: usize, saved: u64, entry: Option<&mut EntryCo
 }
 
 pub fn shrink_wrap_mfunc<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) -> ShrinkWrapStats {
-    { try_shrink_wrap(func, alloc).unwrap_or_default() }
+    try_shrink_wrap(func, alloc).unwrap_or_default()
 }
 
 fn try_shrink_wrap<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) -> Option<ShrinkWrapStats> {

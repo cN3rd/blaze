@@ -203,39 +203,37 @@ fn project<'a>(
     b.flags = view.flags;
     b.origins = view.origins;
     b.lir.head = view.lir.head;
-    {
-        for &id in view.tys.list_words() {
-            b.tys.push_list(&[AirTy(id)], alloc);
-        }
-        for (index, _) in (0u32..).zip(view.tys.words()) {
-            let ty = view.tys.get(AirTy(index)).ok_or_else(invalid)?;
-            let copy = if let PortableTy::ConstValue { ty, bits } = ty {
-                b.tys.push_const(ty, view.tys.const_bits(bits).ok_or_else(invalid)?, alloc)
-            } else {
-                b.tys.push(ty, alloc)
-            };
-            if copy.0 != index { return Err(invalid()); }
-        }
-        b.refs.extend_from_slice(view.refs, alloc);
-        b.local_items.extend_from_slice(view.local_items, alloc);
-        b.data.extend_from_slice(view.data, alloc);
-        b.locals.extend_from_slice(view.locals, alloc);
-        b.places.extend_from_slice(view.places, alloc);
-        b.consts.extend_from_slice(view.consts, alloc);
-        b.callees.extend_from_slice(view.callees, alloc);
-        b.blocks.extend_from_slice(view.blocks, alloc);
-        b.statements.extend_from_slice(view.statements, alloc);
-        b.operands.extend_from_slice(view.operands, alloc);
-        b.asm_outputs.extend_from_slice(view.asm_outputs, alloc);
-        b.cases.extend_from_slice(view.cases, alloc);
-        b.loans.extend_from_slice(view.loans, alloc);
-        b.subsets.extend_from_slice(view.subsets, alloc);
-        b.lir.refs.extend_from_slice(view.lir.refs, alloc);
-        b.lir.asms.extend_from_slice(view.lir.asms, alloc);
-        b.lir.asm_pieces.extend_from_slice(view.lir.asm_pieces, alloc);
-        b.lir.asm_operands.extend_from_slice(view.lir.asm_operands, alloc);
-        b.lir.asm_text.extend_from_slice(view.lir.asm_text, alloc);
+    for &id in view.tys.list_words() {
+        b.tys.push_list(&[AirTy(id)], alloc);
     }
+    for (index, _) in (0u32..).zip(view.tys.words()) {
+        let ty = view.tys.get(AirTy(index)).ok_or_else(invalid)?;
+        let copy = if let PortableTy::ConstValue { ty, bits } = ty {
+            b.tys.push_const(ty, view.tys.const_bits(bits).ok_or_else(invalid)?, alloc)
+        } else {
+            b.tys.push(ty, alloc)
+        };
+        if copy.0 != index { return Err(invalid()); }
+    }
+    b.refs.extend_from_slice(view.refs, alloc);
+    b.local_items.extend_from_slice(view.local_items, alloc);
+    b.data.extend_from_slice(view.data, alloc);
+    b.locals.extend_from_slice(view.locals, alloc);
+    b.places.extend_from_slice(view.places, alloc);
+    b.consts.extend_from_slice(view.consts, alloc);
+    b.callees.extend_from_slice(view.callees, alloc);
+    b.blocks.extend_from_slice(view.blocks, alloc);
+    b.statements.extend_from_slice(view.statements, alloc);
+    b.operands.extend_from_slice(view.operands, alloc);
+    b.asm_outputs.extend_from_slice(view.asm_outputs, alloc);
+    b.cases.extend_from_slice(view.cases, alloc);
+    b.loans.extend_from_slice(view.loans, alloc);
+    b.subsets.extend_from_slice(view.subsets, alloc);
+    b.lir.refs.extend_from_slice(view.lir.refs, alloc);
+    b.lir.asms.extend_from_slice(view.lir.asms, alloc);
+    b.lir.asm_pieces.extend_from_slice(view.lir.asm_pieces, alloc);
+    b.lir.asm_operands.extend_from_slice(view.lir.asm_operands, alloc);
+    b.lir.asm_text.extend_from_slice(view.lir.asm_text, alloc);
     for stmt in b.statements.as_mut_slice() {
         if stmt.span.hi != u32::MAX { continue; }
         let order = overlay.orders.get(crate::index(stmt.span.lo)).ok_or_else(invalid)?;

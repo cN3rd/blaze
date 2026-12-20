@@ -857,62 +857,60 @@ fn flash_attention_respects_numeric_policy_and_emits_msl41_and_wgsl_zero_leaks()
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
-    {
-        for (policy, causal) in [
-            (NumericPolicy::STRICT, false),
-            (NumericPolicy::FLASH_F32, false),
-            (NumericPolicy::FLASH_F32, true),
-        ] {
-            let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
-            let q = graph.input(0, Shape::d2(128, 32), ScalarTy::F32, policy, alloc);
-            let k = graph.input(1, Shape::d2(128, 32), ScalarTy::F32, policy, alloc);
-            let v = graph.input(2, Shape::d2(128, 32), ScalarTy::F32, policy, alloc);
-            let qk = graph.matmul(q, k, true, policy, alloc);
-            let scaled = graph.scale(qk, 0.125, policy, alloc);
-            let masked = if causal { graph.causal_mask(scaled, policy, alloc) } else { scaled };
-            let probs = graph.softmax(masked, 1, policy, alloc);
-            let output = graph.matmul(probs, v, false, policy, alloc);
-            graph.set_output(output, alloc);
-            assert!(graph.verify().is_ok(), "attention input graph");
-            let stats = optimize_graph(&mut graph, alloc);
-            assert!(graph.verify().is_ok(), "optimized attention graph");
-            if policy == NumericPolicy::STRICT {
-                assert_eq!(stats.flash_attention_fused, 0);
-                assert!(stats.refused_by_numeric_contract > 0);
-                assert!(matches!(graph.node(output).map(|node| node.op), Some(ComputeOp::MatMul { .. })));
-                continue;
-            }
-            assert_eq!(stats.flash_attention_fused, 1);
-            assert!(matches!(graph.node(output).map(|node| node.op),
-                Some(ComputeOp::FusedFlashAttention { causal: actual_causal, seq_len: 128, head_dim: 32, scale_bits, .. })
-                    if actual_causal == causal && scale_bits == 0.125_f32.to_bits()));
-            let mut source = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
-            emit_compute_msl_for_target(
-                &graph,
-                None,
-                "attention",
-                MslTarget::Msl41NeuralAccelerator,
-                Msl41ElemMode::FromGraph,
-                &mut Sink(&mut source, alloc),
-            )?;
-            assert!(source.as_str().contains("matmul2d"));
-            assert!(source.as_str().contains("cooperative_tensor"));
-            assert_eq!(source.as_str().contains("threadgroup "), causal);
-            assert_eq!(source.as_str().contains("threadgroup_barrier"), causal);
-            let (groups, threads) = msl_dispatch_grid_for_target(
-                &graph,
-                None,
-                MslTarget::Msl41NeuralAccelerator,
-                Msl41ElemMode::FromGraph,
-                3,
-            );
-            assert_eq!(groups, [if causal { 4 } else { 1 }, 3, 1]);
-            assert_eq!(threads, [if causal { 128 } else { 256 }, 1, 1]);
-            source.clear();
-            emit_compute_wgsl(&graph, None, "attention", &mut Sink(&mut source, alloc))?;
-            assert!(source.as_str().contains("@compute"));
-            assert!(source.as_str().contains("workgroupBarrier"));
+    for (policy, causal) in [
+        (NumericPolicy::STRICT, false),
+        (NumericPolicy::FLASH_F32, false),
+        (NumericPolicy::FLASH_F32, true),
+    ] {
+        let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
+        let q = graph.input(0, Shape::d2(128, 32), ScalarTy::F32, policy, alloc);
+        let k = graph.input(1, Shape::d2(128, 32), ScalarTy::F32, policy, alloc);
+        let v = graph.input(2, Shape::d2(128, 32), ScalarTy::F32, policy, alloc);
+        let qk = graph.matmul(q, k, true, policy, alloc);
+        let scaled = graph.scale(qk, 0.125, policy, alloc);
+        let masked = if causal { graph.causal_mask(scaled, policy, alloc) } else { scaled };
+        let probs = graph.softmax(masked, 1, policy, alloc);
+        let output = graph.matmul(probs, v, false, policy, alloc);
+        graph.set_output(output, alloc);
+        assert!(graph.verify().is_ok(), "attention input graph");
+        let stats = optimize_graph(&mut graph, alloc);
+        assert!(graph.verify().is_ok(), "optimized attention graph");
+        if policy == NumericPolicy::STRICT {
+            assert_eq!(stats.flash_attention_fused, 0);
+            assert!(stats.refused_by_numeric_contract > 0);
+            assert!(matches!(graph.node(output).map(|node| node.op), Some(ComputeOp::MatMul { .. })));
+            continue;
         }
+        assert_eq!(stats.flash_attention_fused, 1);
+        assert!(matches!(graph.node(output).map(|node| node.op),
+            Some(ComputeOp::FusedFlashAttention { causal: actual_causal, seq_len: 128, head_dim: 32, scale_bits, .. })
+                if actual_causal == causal && scale_bits == 0.125_f32.to_bits()));
+        let mut source = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+        emit_compute_msl_for_target(
+            &graph,
+            None,
+            "attention",
+            MslTarget::Msl41NeuralAccelerator,
+            Msl41ElemMode::FromGraph,
+            &mut Sink(&mut source, alloc),
+        )?;
+        assert!(source.as_str().contains("matmul2d"));
+        assert!(source.as_str().contains("cooperative_tensor"));
+        assert_eq!(source.as_str().contains("threadgroup "), causal);
+        assert_eq!(source.as_str().contains("threadgroup_barrier"), causal);
+        let (groups, threads) = msl_dispatch_grid_for_target(
+            &graph,
+            None,
+            MslTarget::Msl41NeuralAccelerator,
+            Msl41ElemMode::FromGraph,
+            3,
+        );
+        assert_eq!(groups, [if causal { 4 } else { 1 }, 3, 1]);
+        assert_eq!(threads, [if causal { 128 } else { 256 }, 1, 1]);
+        source.clear();
+        emit_compute_wgsl(&graph, None, "attention", &mut Sink(&mut source, alloc))?;
+        assert!(source.as_str().contains("@compute"));
+        assert!(source.as_str().contains("workgroupBarrier"));
     }
     counting.assert_empty();
     Ok(())

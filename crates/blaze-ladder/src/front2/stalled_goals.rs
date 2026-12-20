@@ -493,10 +493,8 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             for step in steps {
                 let tc::WhyReached::CoroutineSlot { coroutine, slot } = step.reached else { continue };
                 let Some(h) = held.iter().find(|h| h.coroutine == coroutine && h.slot == slot) else { continue };
-                {
-                    notes.extend_from_iter(h.declared.iter().map(|at| DiagNote { what: NoteKind::HeldValue, start: at.start, end: at.end }), alloc);
-                    notes.extend_from_iter(h.awaits.iter().map(|at| DiagNote { what: NoteKind::HeldAcross, start: at.start, end: at.end }), alloc);
-                }
+                notes.extend_from_iter(h.declared.iter().map(|at| DiagNote { what: NoteKind::HeldValue, start: at.start, end: at.end }), alloc);
+                notes.extend_from_iter(h.awaits.iter().map(|at| DiagNote { what: NoteKind::HeldAcross, start: at.start, end: at.end }), alloc);
             }
             // With no chain, the failed field's storage as the decision named it.
             if steps.is_empty() {
@@ -718,9 +716,7 @@ fn main() {}
                 if let tc::Expr::AsyncBlock { .. } = x {
                     let block = tc::ExprId(crate::must_ok(u32::try_from(i), "block index"));
                     let at = *crate::must_some(view.expr_ranges.get(block.ix()), "the block's range");
-                    {
-                        interiors.refused.push((block, tc::CheckError::FutureWitness { reason: PLANTED_WITNESS_REFUSAL, at }), alloc);
-                    }
+                    interiors.refused.push((block, tc::CheckError::FutureWitness { reason: PLANTED_WITNESS_REFUSAL, at }), alloc);
                 }
             }
             let exec = crate::must_some(tc::CheckedExecBody::from_published(&view, done), "published fixture");

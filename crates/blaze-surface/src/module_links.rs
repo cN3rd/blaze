@@ -352,9 +352,7 @@ impl<'n> LinksBuilder<'n> {
     /// cell (rustc's `Duplicate` is the solve's finding, not a second row), and two names under
     /// one key is a collision of the key, never a merge (rule 21).
     pub fn write<'o>(&self, alloc: Alloc<'o>) -> Result<RecordBytes<'o>, BuildError> {
-        {
-            self.write_record(alloc)
-        }
+        self.write_record(alloc)
     }
 
     fn write_record<'o>(&self, alloc: Alloc<'o>) -> Result<RecordBytes<'o>, BuildError>
@@ -880,9 +878,7 @@ impl<'a> ImportsBuilder<'a> {
     }
 
     pub fn write<'o>(&mut self, alloc: Alloc<'o>) -> Result<RecordBytes<'o>, BuildError> {
-        {
-            self.write_record(alloc)
-        }
+        self.write_record(alloc)
     }
 
     fn write_record<'o>(&mut self, alloc: Alloc<'o>) -> Result<RecordBytes<'o>, BuildError>

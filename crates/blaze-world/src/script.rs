@@ -93,7 +93,7 @@ impl<'w> ScriptRecords<'w> {
         let mut served = crate::Scoped::new(Vec::new(), alloc);
         for (unit, bytes) in records {
             let outputs = OutputsRef::open(bytes).map_err(|why| ScriptRecordsError::NotARecord { unit, why })?;
-            { served.push(Served { unit, outputs }, alloc); }
+            served.push(Served { unit, outputs }, alloc);
         }
         served.sort_unstable_by_key(|s| s.unit);
         for (a, b) in served.iter().zip(served.iter().skip(1)) {

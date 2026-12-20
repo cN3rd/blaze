@@ -1047,9 +1047,7 @@ impl<'k, 'a> MemberUnitIndex<'k, 'a> {
                 match unit_counts.0.get_mut(&sig) {
                     Some(count) => *count = count.saturating_add(1),
                     None => {
-                        {
-                            unit_counts.0.insert(sig, 1u32, alloc);
-                        }
+                        unit_counts.0.insert(sig, 1u32, alloc);
                     }
                 }
             }
@@ -1059,9 +1057,7 @@ impl<'k, 'a> MemberUnitIndex<'k, 'a> {
             match by_sig.0.get_mut(&sig) {
                 Some(slot) => *slot = MemberRowSlot::Ambiguous,
                 None => {
-                    {
-                        by_sig.0.insert(sig, MemberRowSlot::One(r), alloc);
-                    }
+                    by_sig.0.insert(sig, MemberRowSlot::One(r), alloc);
                 }
             }
         }
@@ -1086,9 +1082,7 @@ impl<'k, 'a> MemberUnitIndex<'k, 'a> {
                 match unit_counts.0.get_mut(&sig) {
                     Some(count) => *count = count.saturating_add(1),
                     None => {
-                        {
-                            unit_counts.0.insert(sig, 1u32, alloc);
-                        }
+                        unit_counts.0.insert(sig, 1u32, alloc);
                     }
                 }
             }
@@ -1100,9 +1094,7 @@ impl<'k, 'a> MemberUnitIndex<'k, 'a> {
                 match by_sig.0.get_mut(&sig) {
                     Some(slot) => *slot = MemberRowSlot::Ambiguous,
                     None => {
-                        {
-                            by_sig.0.insert(sig, MemberRowSlot::One(r), alloc);
-                        }
+                        by_sig.0.insert(sig, MemberRowSlot::One(r), alloc);
                     }
                 }
             }
@@ -1204,7 +1196,7 @@ fn test_map(
                 u32::try_from(row).map_err(|_| RunNamesError::TestMap { unit, why: "its crate index exceeds u32" })?
             }
         };
-        { bytes.extend_from_slice(&row.to_le_bytes(), alloc); }
+        bytes.extend_from_slice(&row.to_le_bytes(), alloc);
     }
     Ok(bytes)
 }
@@ -1310,11 +1302,11 @@ fn rows_of<'f, 'm>(
     let mut scripts = { Scratch::new(alloc) };
     for at in 0..CrateGraph::len(&list) {
         if let Some(input) = answered.crate_input(at, blaze_drive::key::crate_scope_name(&list.key(at))) {
-            { rows.push((at, input), alloc); }
+            rows.push((at, input), alloc);
         }
         if let Ok(Some(script)) = crate::body_types::owner_script(&list, at) {
             if let Some(input) = answered.script_input(at, script) {
-                { scripts.push((at, input), alloc); }
+                scripts.push((at, input), alloc);
             }
         }
     }
@@ -1439,16 +1431,14 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
             unit.kind,
             blaze_unit_graph::record::ScannedKind::IntegrationTest { .. } | blaze_unit_graph::record::ScannedKind::Bench { .. }
         );
-        {
-            if expose_bins {
-                bin_packages.0.insert(package, alloc);
-            }
-            suites.push((
-                Found::Stood(answer, blaze_own::Share::share(&snapshot)),
-                TestUnit { at, key, package, target, tests, edition, expose_bins },
-            ),
-            alloc);
+        if expose_bins {
+            bin_packages.0.insert(package, alloc);
         }
+        suites.push((
+            Found::Stood(answer, blaze_own::Share::share(&snapshot)),
+            TestUnit { at, key, package, target, tests, edition, expose_bins },
+        ),
+        alloc);
     }
     // Collect advertised workspace `[[bin]]` targets for packages with selected integration/bench
     // suites, propagating missing or unreadable engine records rather than silently omitting them.
@@ -1493,13 +1483,11 @@ fn tests_of<'s, 'f: 's, 'm: 's, 'c: 's>(
                 return Err(RunNamesError::TestMap { unit: index, why: "the mapped binary crate does not belong to this unit" });
             }
             let bin_name = crate::work::held_str(bin_name, frame);
-            {
-                bins.push((
-                    Found::Stood(answer, blaze_own::Share::share(&snapshot)),
-                    BinUnit { at, key, package, bin_name, edition: records.edition },
-                ),
-                alloc);
-            }
+            bins.push((
+                Found::Stood(answer, blaze_own::Share::share(&snapshot)),
+                BinUnit { at, key, package, bin_name, edition: records.edition },
+            ),
+            alloc);
         }
     }
     suites.sort_unstable_by(|(_, a), (_, b)| (a.package, a.target, a.key).cmp(&(b.package, b.target, b.key)));
@@ -1574,13 +1562,13 @@ pub(crate) fn program_of<'m>(
     let mut crates = { Scratch::with_capacity(scope.readers().len(), alloc) };
     let mut scripts = { Scratch::new(alloc) };
     for at in scope.crates() {
-        { crates.push((at, input_of(at)?), alloc); }
+        crates.push((at, input_of(at)?), alloc);
         // A row naming a script of no kind, or a script with no row in the answer, is refused
         // by name at the crate's first `env!` ([`RunEnvs`]), never here: a crate whose bodies
         // read no environment needs none.
         if let Ok(Some(script)) = crate::body_types::owner_script(&list, at) {
             if let Some(input) = answered.script_input(at, script) {
-                { scripts.push((at, input), alloc); }
+                scripts.push((at, input), alloc);
             }
         }
     }

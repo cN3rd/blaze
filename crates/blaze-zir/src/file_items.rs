@@ -135,7 +135,7 @@ impl OutlineScratch<'_> {
         bodies: Bodies,
         alloc: Alloc<'a>,
     ) -> Outline<'a> {
-        { self.outline_with_extensions(text, edition, bodies, Extensions::NONE, alloc) }
+        self.outline_with_extensions(text, edition, bodies, Extensions::NONE, alloc)
     }
 
     /// [`OutlineScratch::outline_with`] with blaze syntax extensions on the parser
@@ -227,7 +227,7 @@ pub fn outline_tokens<'a>(
         parser_edition(edition),
         &mut scratch,
     )?;
-    { Ok(scratch.into_outline(alloc)) }
+    Ok(scratch.into_outline(alloc))
 }
 
 pub use walk::rows::{DelimToken, LitToken, TokenColumns, TokensRefused};
@@ -278,9 +278,7 @@ pub fn outline_with_syntax<'a>(
     verification: parser::VerificationEnabled,
     alloc: Alloc<'a>,
 ) -> Outline<'a> {
-    {
-        source_outline::<SideBySide, ByTokens>(text, edition, bodies, extensions, verification, alloc)
-    }
+    source_outline::<SideBySide, ByTokens>(text, edition, bodies, extensions, verification, alloc)
 }
 
 /// [`outline_with_extensions`] using the blaze syntax extensions declared in `text`'s leading

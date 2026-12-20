@@ -175,7 +175,7 @@ const _: () = assert!(core::mem::size_of::<RawSpan>() == 24);
 /// tracks `KEY=VAL` prefixes, wrapper commands (`sudo`, `env`, `time`), subcommand CLIs,
 /// flags, and flag values.
 pub fn tokenize_command_spans<'a>(source: &str, alloc: Alloc<'a>) -> Vec<CommandToken<'a>> {
-    { tokenize(source, alloc) }
+    tokenize(source, alloc)
 }
 
 fn tokenize<'a>(source: &str, alloc: Alloc<'a>) -> Vec<CommandToken<'a>> {
@@ -556,9 +556,7 @@ pub fn explain_token_in<'a>(
     builtin_summary: Option<&str>,
     alloc: Alloc<'a>,
 ) -> Option<TokenExplanation<'a>> {
-    {
-        explain_token(tok, spec, man_summary, builtin_summary, alloc)
-    }
+    explain_token(tok, spec, man_summary, builtin_summary, alloc)
 }
 
 fn explain_token<'a>(
@@ -1295,24 +1293,22 @@ mod tests {
 
         // Build git-log man spec
         let mut spec = CliSpec::empty_in("git log", SpecSource::Man, alloc);
-        {
-            spec.flags.push(make_flag(
-                Some("--max-count"),
-                Some("-n"),
-                Some("<number>"),
-                "Limit the number of commits to output",
-                alloc,
-            ),
-            alloc);
-            spec.flags.push(make_flag(
-                Some("--stat"),
-                None,
-                None,
-                "Generate a diffstat",
-                alloc,
-            ),
-            alloc);
-        }
+        spec.flags.push(make_flag(
+            Some("--max-count"),
+            Some("-n"),
+            Some("<number>"),
+            "Limit the number of commits to output",
+            alloc,
+        ),
+        alloc);
+        spec.flags.push(make_flag(
+            Some("--stat"),
+            None,
+            None,
+            "Generate a diffstat",
+            alloc,
+        ),
+        alloc);
 
         // Subcommand explanation from man_summary
         let sub_exp =
@@ -1360,24 +1356,22 @@ mod tests {
         assert_eq!(toks[2].for_flag.as_deref(), Some("-rf"));
 
         let mut spec = CliSpec::empty_in("rm", SpecSource::Man, alloc);
-        {
-            spec.flags.push(make_flag(
-                Some("--recursive"),
-                Some("-r"),
-                None,
-                "Remove directories and their contents recursively",
-                alloc,
-            ),
-            alloc);
-            spec.flags.push(make_flag(
-                Some("--force"),
-                Some("-f"),
-                None,
-                "Ignore nonexistent files and never prompt",
-                alloc,
-            ),
-            alloc);
-        }
+        spec.flags.push(make_flag(
+            Some("--recursive"),
+            Some("-r"),
+            None,
+            "Remove directories and their contents recursively",
+            alloc,
+        ),
+        alloc);
+        spec.flags.push(make_flag(
+            Some("--force"),
+            Some("-f"),
+            None,
+            "Ignore nonexistent files and never prompt",
+            alloc,
+        ),
+        alloc);
 
         let exp = must_some(explain_token_in(&toks[1], Some(&spec), None, None, alloc));
         assert_eq!(exp.badge, "FLAG");
@@ -1416,24 +1410,22 @@ mod tests {
         assert!(toks[5].for_flag.is_none());
 
         let mut spec = CliSpec::empty_in("git clone", SpecSource::Help, alloc);
-        {
-            spec.flags.push(make_flag(
-                Some("--depth"),
-                None,
-                Some("<depth>"),
-                "Create a shallow clone with history truncated to <depth> commits",
-                alloc,
-            ),
-            alloc);
-            spec.flags.push(make_flag(
-                Some("--origin"),
-                Some("-o"),
-                Some("<name>"),
-                "Use <name> instead of origin to track upstream",
-                alloc,
-            ),
-            alloc);
-        }
+        spec.flags.push(make_flag(
+            Some("--depth"),
+            None,
+            Some("<depth>"),
+            "Create a shallow clone with history truncated to <depth> commits",
+            alloc,
+        ),
+        alloc);
+        spec.flags.push(make_flag(
+            Some("--origin"),
+            Some("-o"),
+            Some("<name>"),
+            "Use <name> instead of origin to track upstream",
+            alloc,
+        ),
+        alloc);
 
         let depth_exp = must_some(explain_token_in(&toks[2], Some(&spec), None, None, alloc));
         assert_eq!(depth_exp.badge, "FLAG");
@@ -1542,13 +1534,11 @@ mod tests {
 
         let toks = tokenize_command_spans("cargo test", alloc);
         let mut spec = CliSpec::empty_in("cargo", SpecSource::Help, alloc);
-        {
-            spec.subcommands.push(SubcommandSpec {
-                name: String::from_str("test", alloc),
-                description: String::from_str("Execute all unit and integration tests", alloc),
-            },
-            alloc);
-        }
+        spec.subcommands.push(SubcommandSpec {
+            name: String::from_str("test", alloc),
+            description: String::from_str("Execute all unit and integration tests", alloc),
+        },
+        alloc);
         let sub_exp = must_some(explain_token_in(&toks[1], Some(&spec), None, None, alloc));
         assert_eq!(sub_exp.badge, "SUBCOMMAND");
         assert_eq!(sub_exp.title.as_str(), "cargo test");
@@ -1561,16 +1551,14 @@ mod tests {
         // Unknown command with a parsed spec falls back to flag/subcommand count summary
         let custom_toks = tokenize_command_spans("mytool --fast", alloc);
         let mut custom_spec = CliSpec::empty_in("mytool", SpecSource::Fish, alloc);
-        {
-            custom_spec.flags.push(make_flag(
-                Some("--fast"),
-                None,
-                None,
-                "Enable fast mode",
-                alloc,
-            ),
-            alloc);
-        }
+        custom_spec.flags.push(make_flag(
+            Some("--fast"),
+            None,
+            None,
+            "Enable fast mode",
+            alloc,
+        ),
+        alloc);
         let cmd_exp =
             must_some(explain_token_in(&custom_toks[0], Some(&custom_spec), None, None, alloc));
         assert_eq!(cmd_exp.badge, "COMMAND");

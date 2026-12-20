@@ -2034,10 +2034,8 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
         let no_room = |error| FsError::new(FsOp::Entries, &self.base, FsKind::Stopped(
             scratch_oom(error, "bstd::fs::entries_many"),
         ));
-        {
-            tags.try_reserve(cap, alloc).map_err(no_room)?;
-            meta.try_reserve(cap, alloc).map_err(no_room)?;
-        }
+        tags.try_reserve(cap, alloc).map_err(no_room)?;
+        meta.try_reserve(cap, alloc).map_err(no_room)?;
 
         let submit_one = |io: &Io, base: &DirName, opt_path: Option<&Path>| {
             let (dir_name, path_owned) = match opt_path {
@@ -2052,10 +2050,8 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
         let mut next = 0usize;
         while next < dirs.len() && tags.len() < cap {
             let (tag, dir_name, path_owned) = submit_one(&self.io, &self.base, dirs[next]);
-            {
-                tags.push(tag, alloc);
-                meta.push((next, dir_name, path_owned), alloc);
-            }
+            tags.push(tag, alloc);
+            meta.push((next, dir_name, path_owned), alloc);
             next += 1;
         }
 
@@ -2089,10 +2085,8 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
             }
             if next < dirs.len() {
                 let (tag, dn, po) = submit_one(&self.io, &self.base, dirs[next]);
-                {
-                    tags.push(tag, alloc);
-                    meta.push((next, dn, po), alloc);
-                }
+                tags.push(tag, alloc);
+                meta.push((next, dn, po), alloc);
                 next += 1;
             }
         }
@@ -2207,12 +2201,10 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
             let Ok(sub) = Path::new(prefix) else {
                 return Err(FsError::new(op, name, FsKind::Confined(Confined::PrefixNotPath)));
             };
-            {
-                prefixes.try_reserve(1, alloc).map_err(|error| {
-                    FsError::new(op, name, FsKind::Stopped(scratch_oom(error, "bstd::fs confined prefixes")))
-                })?;
-                prefixes.push(sub, alloc);
-            }
+            prefixes.try_reserve(1, alloc).map_err(|error| {
+                FsError::new(op, name, FsKind::Stopped(scratch_oom(error, "bstd::fs confined prefixes")))
+            })?;
+            prefixes.push(sub, alloc);
         }
         let looks = self.looks(cx, prefixes.iter().chain(core::iter::once(path)))?;
         for (i, sub) in prefixes.iter().enumerate() {
@@ -2346,9 +2338,7 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
         let no_room = |error| FsError::new(FsOp::Read, &self.base, FsKind::Stopped(
             scratch_oom(error, "bstd::fs::read_all_many"),
         ));
-        {
-            names.try_reserve(paths.len(), alloc).map_err(no_room)?;
-        }
+        names.try_reserve(paths.len(), alloc).map_err(no_room)?;
         for (i, path) in paths.iter().enumerate() {
             let name = self.beneath(path);
             match looks.get(i) {
@@ -2376,10 +2366,8 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
         let cap = paths.len().min(WINDOW);
         let mut tags = LinearGuard::new(CapVec::<Tag>::new(), move |v| v.drop_with(alloc));
         let mut indices = LinearGuard::new(CapVec::<usize>::new(), move |v| v.drop_with(alloc));
-        {
-            tags.try_reserve(cap, alloc).map_err(no_room)?;
-            indices.try_reserve(cap, alloc).map_err(no_room)?;
-        }
+        tags.try_reserve(cap, alloc).map_err(no_room)?;
+        indices.try_reserve(cap, alloc).map_err(no_room)?;
         let mut next = 0usize;
         let mut total = 0usize;
         let submit_one = |io: &Io, name: &FileName| {
@@ -2387,10 +2375,8 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
             io.submit(|tag| Effect::ReadAll { file, tag })
         };
         while next < names.len() && tags.len() < cap {
-            {
-                tags.push(submit_one(&self.io, &names[next]), alloc);
-                indices.push(next, alloc);
-            }
+            tags.push(submit_one(&self.io, &names[next]), alloc);
+            indices.push(next, alloc);
             next += 1;
         }
         while !tags.is_empty() {
@@ -2424,10 +2410,8 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
                 }
             }
             if next < names.len() {
-                {
-                    tags.push(submit_one(&self.io, &names[next]), alloc);
-                    indices.push(next, alloc);
-                }
+                tags.push(submit_one(&self.io, &names[next]), alloc);
+                indices.push(next, alloc);
                 next += 1;
             }
         }

@@ -163,10 +163,8 @@ pub fn read_record_v2_planted<'b, P: Planted<GitEnginePlant>>(
         return Err(GitError { file: file_tag, at: offset, kind: ErrorKind::Malformed });
     }
     read_record(bytes, offset, max_bytes, file_tag, skip_crc_plant, plant, |decoded| {
-        {
-            out.clear();
-            out.extend_from_slice(decoded, alloc);
-        }
+        out.clear();
+        out.extend_from_slice(decoded, alloc);
     },
     alloc)
 }
@@ -324,9 +322,7 @@ impl<'b> SlabV2Reader<'b> {
         alloc: Alloc<'a>,
         out: &mut cap::Vec<u8>,
     ) -> Result<RecordV2<'b>, GitError> {
-        {
-            self.read_at_planted(offset, max_bytes, out, NoPlant, alloc)
-        }
+        self.read_at_planted(offset, max_bytes, out, NoPlant, alloc)
     }
 
     pub fn read_at_planted<P: Planted<GitEnginePlant>>(
@@ -841,18 +837,16 @@ impl<'b> WalReader<'b> {
         out: &mut cap::Vec<u8>,
         plant: P,
     ) -> Result<RecordV2<'b>, GitError> {
-        {
-            read_record_v2_planted(
-                self.bytes,
-                offset,
-                max_bytes,
-                GitFile::Wal,
-                GitEnginePlant::SkipWalCrcCheck,
-                out,
-                plant,
-                alloc,
-            )
-        }
+        read_record_v2_planted(
+            self.bytes,
+            offset,
+            max_bytes,
+            GitFile::Wal,
+            GitEnginePlant::SkipWalCrcCheck,
+            out,
+            plant,
+            alloc,
+        )
     }
 
     /// Scans and verifies every committed record in `WAL_HEADER_LEN..valid_len` (`NoPlant`).
@@ -956,9 +950,7 @@ pub fn compact_wal_to_slab_v2<'a>(
     new_slab_id: u16,
     alloc: Alloc<'a>,
 ) -> Result<CompactedWal<'a>, GitError> {
-    {
-        compact_wal(existing_index, wal, new_slab_id, alloc)
-    }
+    compact_wal(existing_index, wal, new_slab_id, alloc)
 }
 
 fn compact_wal<'a>(

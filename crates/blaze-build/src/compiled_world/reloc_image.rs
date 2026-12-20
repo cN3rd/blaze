@@ -532,7 +532,7 @@ impl RelocWorldWriter<'_> {
 
     /// Replace the destination using its original allocator. A failed write leaves no verified image.
     pub fn write_to(&self, out: &mut CapVec<u8>, alloc: Alloc<'_>) -> Result<(), RelocError> {
-        { self.pack(out, None, alloc) }
+        self.pack(out, None, alloc)
     }
 
     /// Supply an Ed25519 signer holding the publisher's private key.

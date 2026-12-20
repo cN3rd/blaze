@@ -360,7 +360,7 @@ pub(crate) fn save_opt_cas_with_inlined<D: Driver>(
     for &(callee_sym, callee_lir_digest) in inlined_callees {
         // Never publish inlined code unless every dependency can be checked.
         let Some(callee_base_key) = base_key_of(&callee_sym) else { return Ok(false) };
-        { deps.push(OptInlinedDep { callee_sym, callee_base_key, callee_lir_digest }, alloc); }
+        deps.push(OptInlinedDep { callee_sym, callee_base_key, callee_lir_digest }, alloc);
     }
     let manifest = encode_opt_inlined_deps_in(&deps, alloc);
     if !deps.is_empty() && manifest.is_none() {
@@ -421,7 +421,7 @@ pub(super) fn load_opt_cas_for_machine_with_deps<'m, D: Driver>(
             if deps.iter().all(|d| base_key_of(&d.callee_sym) == Some(d.callee_base_key)) {
                 let mut pairs = { Scratch::with_capacity(deps.len(), alloc) };
                 for d in deps.iter() {
-                    { pairs.push((d.callee_sym, d.callee_lir_digest), alloc); }
+                    pairs.push((d.callee_sym, d.callee_lir_digest), alloc);
                 }
                 let ptr = opt_ptr_key_with_inlined(symbol, base_code_key, isa, features, producer, pairs.as_slice());
                 match load_opt_cas(lent, ptr, isa)? {
@@ -683,7 +683,7 @@ pub(crate) fn scan_exit_image<'f, 'r, 'a, 'm: 'f, 's, F: Front, D: Driver>(
     let mut rows = ByHash::new_in(alloc);
     let mut probes = { Scratch::new(alloc) };
     for group in needs.first().groups() {
-        { probes.push(group.code.symbol.0, alloc); }
+        probes.push(group.code.symbol.0, alloc);
         rows.insert(group.code.symbol.0, group.code);
     }
     resolve_image_opt_override(
@@ -705,7 +705,7 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
     let alloc = roots.get().1;
     let mut complete = true;
     let mut pending = { Scratch::new(alloc) };
-    { pending.extend_from_iter(probes, alloc); }
+    pending.extend_from_iter(probes, alloc);
     let mut selected = Covariant::new(CapVec::new(), alloc);
     let mut required = { Scratch::new(alloc) };
     let mut next = 0;
@@ -740,7 +740,7 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
         };
         if let Some(needs) = live.as_deref_mut() {
             required.clear();
-            { required.extend_from_iter(selected.iter().map(|pair| pair.0), alloc); }
+            required.extend_from_iter(selected.iter().map(|pair| pair.0), alloc);
             // Only the selected manifest contributes inline dependencies.
             // Direct calls may also reference a speculative publication.
             for index in 0..view.targets() {
@@ -749,12 +749,12 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
                     && !rows.contains_key(&target.symbol.0)
                     && !cold.as_ref().map_or(false, |set| set.contains(&target.symbol.0))
                 {
-                    { required.push(target.symbol.0, alloc); }
+                    required.push(target.symbol.0, alloc);
                 }
             }
             blaze_ladder::code_records::statics::each_code_static_named(&view, |datum| {
                 if let Some(owner) = needs.image_datum_owner(&datum.0) {
-                    { required.push(owner, alloc); }
+                    required.push(owner, alloc);
                 }
             });
             // Manifest and target order are canonical. Each newly retained
@@ -765,7 +765,7 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'a, 'm: 'f, F: Front, D: Driver
                 }
                 if let Some(dep) = needs.image_dependency(target)? {
                     rows.insert(*target, dep);
-                    { pending.push(*target, alloc); }
+                    pending.push(*target, alloc);
                 }
             }
             // A full list cannot certify a dependency beyond its row cap.

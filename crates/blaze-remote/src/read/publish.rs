@@ -155,12 +155,12 @@ pub fn publish_bound<'a>(
             })?;
             index.extend_from_slice(raw);
             index.extend_from_slice(&crate::segment::value_digest(entry.tag, payload).0);
-            { keys.push(entry.key, alloc); }
+            keys.push(entry.key, alloc);
         }
         let page_size = crate::index(page_entries);
         let chunks = index.chunks(page_size * REMOTE_ENTRY);
         let mut digests = LinearGuard::new({ cap::Vec::<ContentId>::try_with_capacity(chunks.len(), alloc)? }, |v| v.drop_with(alloc));
-        { digests.extend_from_iter(chunks.map(form::page_digest), alloc); }
+        digests.extend_from_iter(chunks.map(form::page_digest), alloc);
         let summary = form::encode_summary(described.digest, keys.as_slice(), page_entries, digests.as_slice(), alloc)
             .map_err(|error| match error {
                 form::EncodeError::Invalid(what) => PublishError::Entry { segment: described.digest, index: described.count, what },
@@ -183,7 +183,7 @@ pub fn publish_bound<'a>(
             summary_len: crate::wide(summary.bytes.len()),
             wire_len: crate::wide(wire.len()),
         };
-        { rows.try_push(item, alloc).map_err(|error| error.why)?; }
+        rows.try_push(item, alloc).map_err(|error| error.why)?;
         let mut whole = Vec::try_with_capacity_in(bytes.len(), alloc)?;
         whole.extend_from_slice(bytes);
         emit(Sealed { object: Object::Segment(described.digest), bytes: whole })?;
@@ -296,7 +296,7 @@ pub fn seal_pack_index<'a>(
             index_at: described.index_at,
             count: described.count,
         };
-        { pack_segs.try_push(item, alloc).map_err(|error| error.why)?; }
+        pack_segs.try_push(item, alloc).map_err(|error| error.why)?;
         let run = records(bytes, described.index_at, described.count)?;
         for (i, raw) in (0..described.count).zip(run) {
             let entry = Entry::decode(raw).map_err(|what| PublishError::Entry {
@@ -313,7 +313,7 @@ pub fn seal_pack_index<'a>(
                 seg_idx,
                 tag: entry.tag,
             };
-            { pack_recs.try_push(item, alloc).map_err(|error| error.why)?; }
+            pack_recs.try_push(item, alloc).map_err(|error| error.why)?;
         }
     }
     let size = crate::pack::pack_index_len(pack_segs.len(), pack_recs.len()).map_err(PublishError::Pack)?;

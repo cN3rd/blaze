@@ -78,20 +78,18 @@ fn format_machine_spec_bytes<'a>(
     alloc: Alloc<'a>,
 ) -> Guarded<'a, String> {
     let mut out = guard(String::new(), alloc);
-    {
-        out.get_mut().push_str("coind:", alloc);
-        out.get_mut().push_str(name, alloc);
-        for (prefix, widths) in [("|state:[", state_widths), ("|event:[", event_widths)] {
-            out.get_mut().push_str(prefix, alloc);
-            for (i, &(field, width)) in widths.iter().enumerate() {
-                if i > 0 {
-                    out.get_mut().push(',', alloc);
-                }
-                let part = format_scratch(alloc, format_args!("{field}:u{width}"));
-                out.get_mut().push_str(part.as_str(), alloc);
+    out.get_mut().push_str("coind:", alloc);
+    out.get_mut().push_str(name, alloc);
+    for (prefix, widths) in [("|state:[", state_widths), ("|event:[", event_widths)] {
+        out.get_mut().push_str(prefix, alloc);
+        for (i, &(field, width)) in widths.iter().enumerate() {
+            if i > 0 {
+                out.get_mut().push(',', alloc);
             }
-            out.get_mut().push(']', alloc);
+            let part = format_scratch(alloc, format_args!("{field}:u{width}"));
+            out.get_mut().push_str(part.as_str(), alloc);
         }
+        out.get_mut().push(']', alloc);
     }
     out
 }
@@ -137,11 +135,9 @@ fn add_state_frames<'a>(
     alloc: Alloc<'a>,
 ) -> Guarded<'a, Vec<BvId>> {
     let mut frames = guard(Vec::new(), alloc);
-    {
-        for frame in 0..count {
-            let prefix = format_scratch(alloc, format_args!("s{frame}::"));
-            append_named_vars(b, prefix.as_str(), widths, frames.get_mut(), alloc);
-        }
+    for frame in 0..count {
+        let prefix = format_scratch(alloc, format_args!("s{frame}::"));
+        append_named_vars(b, prefix.as_str(), widths, frames.get_mut(), alloc);
     }
     frames
 }
@@ -156,9 +152,7 @@ fn extract_ce_param_values<'a>(
         let value = lookup_bv(ce, name)
             .or_else(|| ce.bv_values.as_slice().get(pos).map(|entry| entry.2))?
             & width_mask(width);
-        {
-            vals.get_mut().push(value, alloc);
-        }
+        vals.get_mut().push(value, alloc);
     }
     Some(vals)
 }
@@ -798,9 +792,7 @@ pub fn prove_coinductive_k_induction<'a, S: TransitionSystem>(
 
         match prove_bv(&base_b, opts, alloc) {
             BvVerdict::Proved(cert) => {
-                {
-                    base_certs.get_mut().push(cert, alloc);
-                }
+                base_certs.get_mut().push(cert, alloc);
             }
             BvVerdict::Refuted(counterexample) => {
                 return KIndVerdict::ReachableViolation {
@@ -1584,13 +1576,11 @@ struct ObsEquivPool<'a> {
 impl<'a> ObsEquivPool<'a> {
     fn new_in(stride: usize, alloc: Alloc<'a>) -> Self {
         let cap = 2048usize;
-        {
-            Self {
-                nodes: guard(Vec::with_capacity(512, alloc), alloc),
-                sig_data: guard(Vec::with_capacity(512 * stride.min(128), alloc), alloc),
-                stride,
-                buckets: guard(Vec::from_elem(0u32, cap, alloc), alloc),
-            }
+        Self {
+            nodes: guard(Vec::with_capacity(512, alloc), alloc),
+            sig_data: guard(Vec::with_capacity(512 * stride.min(128), alloc), alloc),
+            stride,
+            buckets: guard(Vec::from_elem(0u32, cap, alloc), alloc),
         }
     }
 
@@ -1622,9 +1612,7 @@ impl<'a> ObsEquivPool<'a> {
             return None;
         }
         if self.stride == 0 {
-            {
-                self.nodes.get_mut().push(expr, alloc);
-            }
+            self.nodes.get_mut().push(expr, alloc);
             return Some(true);
         }
         let count = self.nodes.len().checked_add(1)?;
@@ -1639,10 +1627,8 @@ impl<'a> ObsEquivPool<'a> {
             if entry == 0 {
                 let Ok(id) = len32(count) else { return None };
                 *self.buckets.get_mut().as_mut_slice().get_mut(slot)? = id;
-                {
-                    self.nodes.get_mut().push(expr, alloc);
-                    self.sig_data.get_mut().extend_from_slice(outs, alloc);
-                }
+                self.nodes.get_mut().push(expr, alloc);
+                self.sig_data.get_mut().extend_from_slice(outs, alloc);
                 return Some(true);
             }
             if self.sig_slice(idx(entry - 1))? == outs {
@@ -1784,9 +1770,7 @@ fn seed_initial_corpus<'a>(
         if eval_b.eval_pred(req_pred, eval_env, &[])
             && !corpus_contains(corpus.as_slice(), num_params, corpus_len, row)
         {
-            {
-                corpus.get_mut().extend_from_slice(row, alloc);
-            }
+            corpus.get_mut().extend_from_slice(row, alloc);
             corpus_len += 1;
         }
     }
@@ -1851,9 +1835,7 @@ fn enumerate_candidate_for_corpus<'a>(
     // Every depth shares one corpus, pool, and budget. Stop at the first passing candidate.
     let mut consider = |expr, store: bool, pool: &mut ObsEquivPool<'a>, checked: &mut u32| {
         *checked = checked.checked_add(1)?;
-        {
-            eval_expr_across_corpus(expr, out_width, corpus, num_params, corpus_len, pool, scratch_outs, alloc)?;
-        }
+        eval_expr_across_corpus(expr, out_width, corpus, num_params, corpus_len, pool, scratch_outs, alloc)?;
         if scratch_outs.len() != corpus_len {
             return None;
         }

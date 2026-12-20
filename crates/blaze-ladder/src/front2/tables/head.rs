@@ -1161,7 +1161,7 @@ fn finish_with_scratch<'n, 'a, N: NamesSource<'n>>(
     for w in needed.iter().copied() {
         let c = cell_of(names, w)?;
         if c != want {
-            { reads.push(c, alloc); }
+            reads.push(c, alloc);
         }
     }
     reads.sort_unstable_by_key(|w| want_bytes(*w));
@@ -2266,7 +2266,7 @@ pub fn reads_seen<'a, H: HeadSource>(reads: &[Want], source: &mut H, alloc: Allo
     let mut out = { Covariant::new(CapVec::with_capacity(reads.len(), alloc), alloc) };
     for w in reads.iter().copied() {
         let meaning = source.frozen(w)?.meaning();
-        { out.push((w, meaning), alloc); }
+        out.push((w, meaning), alloc);
     }
     Ok(out)
 }
@@ -3136,7 +3136,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
                     // publication. ClearScratchGuard releases it on error or unwind.
                     let head = OwnedHead::read(top, f.bytes)?;
                     if replay {
-                        { provisional.push(self.kept.len(), alloc); }
+                        provisional.push(self.kept.len(), alloc);
                     }
                     let early = provisional.is_empty() && self.known.is_some_and(|known| {
                         known.publish_frozen(top, &head.bytes, head.view().meaning(), &f.reads, &f.consts)
@@ -3194,7 +3194,7 @@ impl<'n, 'a, N: NamesSource<'n>> SeededHeads<'n, 'a, N> {
                         match slot.take() {
                             Some(mut frame) => {
                                 let needs = core::mem::replace(&mut frame.noted, Covariant::new(CapVec::new(), alloc));
-                                { noted.push(needs, alloc); }
+                                noted.push(needs, alloc);
                                 self.recycle_frame(frame);
                             }
                             None => { noted.push(Covariant::new(CapVec::new(), alloc), alloc); },

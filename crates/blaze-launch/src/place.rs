@@ -173,11 +173,9 @@ fn intern(
             what: "pool hash table size overflow",
             value: crate::wide(next),
         })?;
-        {
-            slots.try_reserve_exact(capacity - slots.len(), handle).map_err(pool_allocation)?;
-            slots.clear();
-            slots.resize(capacity, NO_ENTRY, handle);
-        }
+        slots.try_reserve_exact(capacity - slots.len(), handle).map_err(pool_allocation)?;
+        slots.clear();
+        slots.resize(capacity, NO_ENTRY, handle);
         for (i, e) in entries.iter().enumerate() {
             let slot = bucket(entries, slots, e.through, e.to);
             *slots.get_mut(slot).ok_or(invalid_slot)? = i;

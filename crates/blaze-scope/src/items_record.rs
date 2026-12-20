@@ -1579,9 +1579,7 @@ fn encode_with_effects_par<'b, H: buckets::HeadNames>(
     par: &impl ItemsPar,
     alloc: Alloc<'b>,
 ) -> Result<RecordBytes<'b>, ItemsRecordError> {
-    {
-        encode_in(names, heads, include_grain, effects, par, alloc)
-    }
+    encode_in(names, heads, include_grain, effects, par, alloc)
 }
 
 struct ItemWork<'n> {

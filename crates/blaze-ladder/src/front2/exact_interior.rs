@@ -97,9 +97,7 @@ pub fn exact_interiors<'n, 'a, S: NamesSource<'n>>(
             Ok(parts) => BlockInterior::Exact(Covariant::new({ Vec::from_slice(&parts, alloc) }, alloc)),
             Err(why) => BlockInterior::Refused(why),
         };
-        {
-            blocks.push((block, got), alloc);
-        }
+        blocks.push((block, got), alloc);
     }
     Ok(Some(Exacts { blocks }))
 }

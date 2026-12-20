@@ -284,9 +284,7 @@ pub fn hash_type_schema<F: SchemaFacts>(
     root: PTy,
     alloc: Alloc<'_>,
 ) -> Result<[u8; 32], SchemaHashError> {
-    {
-        hash_type_schema_inner(facts, tys, root, alloc)
-    }
+    hash_type_schema_inner(facts, tys, root, alloc)
 }
 
 fn hash_type_schema_inner<F: SchemaFacts>(

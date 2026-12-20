@@ -978,35 +978,33 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        {
-            for ty in [ScalarTy::Bool, ScalarTy::I32, ScalarTy::U32] {
-                for fused in [false, true] {
-                    let mut graph = ComputeGraph::new();
-                    let policy = NumericPolicy::FLASH_F32;
-                    let input = graph.input(0, Shape::d2(2, 3), ScalarTy::F16, policy, alloc);
-                    let node = if fused {
-                        graph.push_node(ComputeNode {
-                            op: ComputeOp::FusedMapReduce {
-                                input,
-                                map_op: ElemOp::Cast,
-                                reduce_op: MonoidOp::Add,
-                                axis: 1,
-                            },
-                            shape: Shape::d1(2),
-                            ty,
-                            policy,
+        for ty in [ScalarTy::Bool, ScalarTy::I32, ScalarTy::U32] {
+            for fused in [false, true] {
+                let mut graph = ComputeGraph::new();
+                let policy = NumericPolicy::FLASH_F32;
+                let input = graph.input(0, Shape::d2(2, 3), ScalarTy::F16, policy, alloc);
+                let node = if fused {
+                    graph.push_node(ComputeNode {
+                        op: ComputeOp::FusedMapReduce {
+                            input,
+                            map_op: ElemOp::Cast,
+                            reduce_op: MonoidOp::Add,
+                            axis: 1,
                         },
-                        alloc)
-                    } else {
-                        graph.cast(input, ty, policy, alloc)
-                    };
-                    graph.set_output(node, alloc);
-                    assert_eq!(
-                        check_npu_eligible(&graph, u64::MAX),
-                        Err(NpuIneligibleReason::UnsupportedScalarTy { node, ty })
-                    );
-                    graph.free(alloc);
-                }
+                        shape: Shape::d1(2),
+                        ty,
+                        policy,
+                    },
+                    alloc)
+                } else {
+                    graph.cast(input, ty, policy, alloc)
+                };
+                graph.set_output(node, alloc);
+                assert_eq!(
+                    check_npu_eligible(&graph, u64::MAX),
+                    Err(NpuIneligibleReason::UnsupportedScalarTy { node, ty })
+                );
+                graph.free(alloc);
             }
         }
         counting.assert_empty();
@@ -1017,19 +1015,17 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        {
-            for factor in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 65536.0, 1.0e-9] {
-                let mut graph = ComputeGraph::new();
-                let policy = NumericPolicy::STRICT;
-                let x = graph.input(0, Shape::d1(8), ScalarTy::F16, policy, alloc);
-                let y = graph.scale(x, factor, policy, alloc);
-                graph.set_output(y, alloc);
-                assert_eq!(
-                    check_npu_eligible(&graph, u64::MAX),
-                    Err(NpuIneligibleReason::UnsupportedOp { node: y, op: "FP16 scale" })
-                );
-                graph.free(alloc);
-            }
+        for factor in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 65536.0, 1.0e-9] {
+            let mut graph = ComputeGraph::new();
+            let policy = NumericPolicy::STRICT;
+            let x = graph.input(0, Shape::d1(8), ScalarTy::F16, policy, alloc);
+            let y = graph.scale(x, factor, policy, alloc);
+            graph.set_output(y, alloc);
+            assert_eq!(
+                check_npu_eligible(&graph, u64::MAX),
+                Err(NpuIneligibleReason::UnsupportedOp { node: y, op: "FP16 scale" })
+            );
+            graph.free(alloc);
         }
         counting.assert_empty();
     }
@@ -1039,31 +1035,28 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
-        {
-            // Adjacent FP16 values, closer than the former absolute tolerance.
-            for scale in [0.125_f32, 0.12493896484375_f32] {
-                let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
-                let policy = NumericPolicy::FLASH_F32;
-                let shape = Shape::d2(128, 64);
-                let q = graph.input(0, shape, ScalarTy::F32, policy, alloc);
-                let k = graph.input(1, shape, ScalarTy::F32, policy, alloc);
-                let v = graph.input(2, shape, ScalarTy::F32, policy, alloc);
-                let logits = graph.matmul(q, k, true, policy, alloc);
-                let scaled = graph.scale(logits, scale, policy, alloc);
-                let probs = graph.softmax(scaled, 1, policy, alloc);
-                let output = graph.matmul(probs, v, false, policy, alloc);
-                graph.set_output(output, alloc);
-                assert_eq!(optimize_graph(&mut graph, alloc).flash_attention_fused, 1);
-                // Four [128, 64] tensors fit in 64 KiB. Explicit [128, 128]
-                // score tensors must be included for non-native attention.
-                assert_eq!(check_npu_eligible(&graph, 65_536).is_ok(), scale == 0.125);
-                let proof = check_npu_eligible(&graph, u64::MAX).map_err(AneEmitError::Ineligible)?;
-                let mut source = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
-                emit_ane_mil(&graph, &proof, &mut Sink(&mut source, alloc))?;
-                assert_eq!(source.as_str().contains("scaled_dot_product_attention("), scale == 0.125);
-                if scale != 0.125 {
-                    assert!(source.as_str().contains("val=fp16(0.12493896484375000)"));
-                }
+        for scale in [0.125_f32, 0.12493896484375_f32] {
+            let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
+            let policy = NumericPolicy::FLASH_F32;
+            let shape = Shape::d2(128, 64);
+            let q = graph.input(0, shape, ScalarTy::F32, policy, alloc);
+            let k = graph.input(1, shape, ScalarTy::F32, policy, alloc);
+            let v = graph.input(2, shape, ScalarTy::F32, policy, alloc);
+            let logits = graph.matmul(q, k, true, policy, alloc);
+            let scaled = graph.scale(logits, scale, policy, alloc);
+            let probs = graph.softmax(scaled, 1, policy, alloc);
+            let output = graph.matmul(probs, v, false, policy, alloc);
+            graph.set_output(output, alloc);
+            assert_eq!(optimize_graph(&mut graph, alloc).flash_attention_fused, 1);
+            // Four [128, 64] tensors fit in 64 KiB. Explicit [128, 128]
+            // score tensors must be included for non-native attention.
+            assert_eq!(check_npu_eligible(&graph, 65_536).is_ok(), scale == 0.125);
+            let proof = check_npu_eligible(&graph, u64::MAX).map_err(AneEmitError::Ineligible)?;
+            let mut source = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+            emit_ane_mil(&graph, &proof, &mut Sink(&mut source, alloc))?;
+            assert_eq!(source.as_str().contains("scaled_dot_product_attention("), scale == 0.125);
+            if scale != 0.125 {
+                assert!(source.as_str().contains("val=fp16(0.12493896484375000)"));
             }
         }
         counting.assert_empty();

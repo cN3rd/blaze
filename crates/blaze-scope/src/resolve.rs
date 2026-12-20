@@ -479,9 +479,7 @@ impl<'a> Tables<'a> {
             }
             Some(have) => {
                 have.extend(list);
-                {
-                    stable_order(have.as_mut_slice(), |a, b| (a.written_by, a.item.0).cmp(&(b.written_by, b.item.0)), alloc);
-                }
+                stable_order(have.as_mut_slice(), |a, b| (a.written_by, a.item.0).cmp(&(b.written_by, b.item.0)), alloc);
             }
         }
     }
@@ -2323,10 +2321,8 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
     let mut root_changed = false;
     if !added_externs.is_empty() {
         let prelude = &mut crate_root_record.0.extern_prelude;
-        {
-            prelude.extend_from_slice(&added_externs, alloc);
-            stable_order(prelude.as_mut_slice(), |a, b| a.0.cmp(b.0), alloc);
-        }
+        prelude.extend_from_slice(&added_externs, alloc);
+        stable_order(prelude.as_mut_slice(), |a, b| a.0.cmp(b.0), alloc);
         crate::guarded::dedup_sorted_by_key(prelude, |it| it.0);
         root_changed = true;
     }
@@ -2466,7 +2462,7 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
     let chains = module_chains(walked.chain(made.iter().map(|(&key, m)| (key, m.info.parent))), |_| None, bump)
         .map_err(|error| NamesError::Cells { krate: input.name, error })?;
     let mut sorted_run_notes = { run_notes.into_vec(alloc) };
-    { stable_order(sorted_run_notes.as_mut_slice(), |a, b| note_sort_key(a).cmp(&note_sort_key(b)), alloc); }
+    stable_order(sorted_run_notes.as_mut_slice(), |a, b| note_sort_key(a).cmp(&note_sort_key(b)), alloc);
     notes.extend(sorted_run_notes);
     // Read the graph even for a reused tree. The finished root may contain
     // macro-written aliases and omits nameable but unimported sysroot crates.
@@ -2937,7 +2933,7 @@ pub fn solve_held_body_scratch<'a, S: SourceTexts<'a>>(
         shadowed_init: _,
     } = run;
     let mut notes = { notes.into_vec(alloc) };
-    { stable_order(notes.as_mut_slice(), |a, b| note_sort_key(a).cmp(&note_sort_key(b)), alloc); }
+    stable_order(notes.as_mut_slice(), |a, b| note_sort_key(a).cmp(&note_sort_key(b)), alloc);
     let made = made.into_map(alloc);
     let chains = module_chains(made.iter().map(|(&key, m)| (key, m.info.parent)), |k| c.chains.get(&k).map(|v| v.as_slice()), bump)
         .map_err(|error| BodySolveError::Cells { body: at, error })?;
@@ -3479,7 +3475,7 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
         shadowed_init: _,
     } = run;
     let mut notes = { notes.into_vec(alloc) };
-    { stable_order(notes.as_mut_slice(), |a, b| note_sort_key(a).cmp(&note_sort_key(b)), alloc); }
+    stable_order(notes.as_mut_slice(), |a, b| note_sort_key(a).cmp(&note_sort_key(b)), alloc);
     let made = made.into_map(alloc);
     let chains = module_chains(made.iter().map(|(&key, m)| (key, m.info.parent)), |k| host.names.chain(k), bump)
         .map_err(|error| BodySolveError::Cells { body: at, error })?;
@@ -3717,16 +3713,14 @@ fn root_record_of<'a>(
     if let Some(name) = plan.injected.filter(|name| {
         input.edition == Edition::E2015 || (!attrs.no_implicit_prelude && !root_binds_type(&root_decls.0, name))
     }) {
-        {
-            root_decls.0.extern_crates.push(ExternCrateDecl {
-                target: ExternTarget::Dep(name),
-                rename: Rename::Same,
-                vis: WrittenVis::Private,
-                macro_use: blaze_surface::MacroUse::None,
-                pos: 0,
-            },
-            alloc);
-        }
+        root_decls.0.extern_crates.push(ExternCrateDecl {
+            target: ExternTarget::Dep(name),
+            rename: Rename::Same,
+            vis: WrittenVis::Private,
+            macro_use: blaze_surface::MacroUse::None,
+            pos: 0,
+        },
+        alloc);
     }
     let root_input = RootInput {
         krate: input.key,
@@ -4362,9 +4356,7 @@ fn bind_blaze_prelude<'a>(
             pos = pos.checked_add(1).ok_or(TreeRecordError::TooLong { what: "Blaze prelude import position" })?;
             let path = crate::task::to_path(false, &["crate", source, name], krate, alloc);
             let leaf = UseForm::Named { rename: Rename::Same, types_only: false };
-            {
-                decls.uses.push(UseDecl { path, leaf, vis: WrittenVis::Pub, pos }, alloc);
-            }
+            decls.uses.push(UseDecl { path, leaf, vis: WrittenVis::Pub, pos }, alloc);
             part.use_locs.push(module_loc);
         }
     }
