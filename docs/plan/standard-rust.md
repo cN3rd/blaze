@@ -51,7 +51,7 @@ elaboration, linear checks, `using` inference). Under rustc it is manual memory 
 | 0 | Outside checker: stock-rustc CI job; stale tests caught up with their APIs | done; three stale tests need their owners ([rust-build.md](../rust-build.md#check)) |
 | 0.5 | Subsystem audit: what the CLI does not need, proposed for deletion | proposal: [standard-rust-audit.md](standard-rust-audit.md) |
 | 1 | Cargo/rustc build path: syntax lowered by codemods; documented; rules updated | done |
-| 2 | Allocator model: measure allocations per warm edit and peak memory per request; pilot std + `mimalloc` against context-held `bumpalo` arenas on a leaf crate and a hot core slice; write an ADR | next |
+| 2 | Allocator model: measure allocations per warm edit and peak memory per request; pilot; write an ADR | decided: [allocator-model.md](design/allocator-model.md); pilot on `blaze-enc-x64` landed |
 | 3 | Replace in-house crates with ecosystem crates, leaf-first (table below) | |
 | 4 | `#[blaze::..]` attributes, case by case (table below); then drop `register_tool` | |
 | 5 | Allocator migration per the ADR, by codemod: drop `alloc` parameters, `cap::Vec` → `Vec`, `LinearGuard`/`DropWith` → `Drop` | |
