@@ -124,14 +124,14 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 self.ld(X10, b);
                 let scratch = self.scratch;
                 let mut to_end = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<u32>::new(), |v| {
-                    { let alloc = scratch; v.free(); }
+                    { let alloc = scratch; v.free(alloc); }
                 });
                 for (off, size) in pieces(n) {
                     // (`mem` takes `FAR`, `x16`, for an offset past its immediates, never `x0`, `x1`.)
                     self.mem(true, size, X0, X9, off);
                     self.mem(true, size, X1, X10, off);
                     self.put(enc::cmp(X0, X1));
-                    { let alloc = scratch; to_end.push(self.here()); }
+                    { let alloc = scratch; to_end.push(self.here(), alloc); }
                     self.put(enc::b_cond(Cond::Ne, 0));
                 }
                 for &at in to_end.iter() {

@@ -210,7 +210,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         let mut placed: [Option<Placed>; OPERANDS_MOST] = [None; OPERANDS_MOST];
         let scratch = self.scratch;
         let mut syms = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<SymTarget>::new(), |v| {
-            { let alloc = scratch; v.free(); }
+            { let alloc = scratch; v.free(alloc); }
         });
         let (mut x_used, mut v_used) = (0u32, 0u32);
         let (mut next_input, mut next_member) = (0usize, 0u32);
@@ -229,7 +229,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     let Ok(sym) = u32::try_from(syms.len()) else {
                         return Err(unsupported(inst, op, "the inline assembly symbol index exceeds u32"));
                     };
-                    { let alloc = scratch; syms.push(target); }
+                    { let alloc = scratch; syms.push(target, alloc); }
                     *slot = Some(Placed { bank: Bank::X, reg: 0, class: false, sym, input: None, member: None });
                     continue;
                 }
@@ -361,7 +361,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     };
                     let to = Label::Literal(index);
                     { let alloc = self.scratch;
-                        self.patches.push(Patch { at: s.at, field: Field::Imm19, to });
+                        self.patches.push(Patch { at: s.at, field: Field::Imm19, to }, alloc);
                     }
                     self.note_pending(patch, Field::Imm19, to);
                 }

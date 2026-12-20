@@ -111,14 +111,14 @@ fn arguments(
                 if outgoing.is_some() {
                     send_gpr(code, p, r, slot, alloc);
                 } else {
-                    receive(code, ty, r, slot);
+                    receive(code, ty, r, slot, alloc);
                 }
             }
             X64ArgLoc::Xmm(r) => {
                 if outgoing.is_some() {
                     x64::load_fp_disp(code, ty == Ty::F64, r, RBP, slot, alloc);
                 } else {
-                    receive(code, ty, r, slot);
+                    receive(code, ty, r, slot, alloc);
                 }
             }
             X64ArgLoc::Stack(off) => {
@@ -183,7 +183,7 @@ fn results(
             x64::setcc_zext(code, Cc::B, R10, alloc);
             x64::store_disp(&mut (&mut *code, alloc), 8, R10, RBP, flag);
             if let Some(p) = ok {
-                receive(code, Ty(p.ty), RAX, first);
+                receive(code, Ty(p.ty), RAX, first, alloc);
             }
         }
         return;
@@ -211,7 +211,7 @@ fn results(
             if gp == 1 { RAX } else { RDX }
         };
         if !returning {
-            receive(code, ty, reg, slot);
+            receive(code, ty, reg, slot, alloc);
         } else if float {
             x64::load_fp_disp(code, ty == Ty::F64, reg, RBP, slot, alloc);
         } else {
@@ -264,7 +264,7 @@ fn edge(
     }
     if Some(target) != next_block {
         let disp = x64::jmp_rel32(&mut (&mut *code, alloc));
-        patches.push((disp, target));
+        patches.push((disp, target), alloc);
     }
     Ok(())
 }
@@ -274,16 +274,16 @@ fn edge(
 fn postorder<'a>(view: View<'_>, alloc: Alloc<'a>) -> Result<ScratchVecGuard<'a, u32>, Bail> {
     let mut seen = [false; MAX_BLOCKS];
     let seen = seen.get_mut(..view.blocks()).ok_or(Bail::Limit)?;
-    let mut order = { guard_scratch(cap::Vec::with_capacity(view.blocks()), alloc) };
-    let mut work = { guard_scratch(cap::Vec::with_capacity(view.blocks()), alloc) };
-    { work.0.push((0u32, false)); }
+    let mut order = { guard_scratch(cap::Vec::with_capacity(view.blocks(), alloc), alloc) };
+    let mut work = { guard_scratch(cap::Vec::with_capacity(view.blocks(), alloc), alloc) };
+    { work.0.push((0u32, false), alloc); }
     while let Some((b, exit)) = work.0.pop() {
         if exit {
-            { order.0.push(b); }
+            { order.0.push(b, alloc); }
         } else if !core::mem::replace(seen.get_mut(to_idx(b)).ok_or(Bail::Abi)?, true) {
-            { work.0.push((b, true)); }
+            { work.0.push((b, true), alloc); }
             blaze_lir::cfg::for_each_succ(&view, b, |succ| {
-                { work.0.push((succ, false)); }
+                { work.0.push((succ, false), alloc); }
             });
         }
     }
@@ -313,19 +313,19 @@ fn emit_body<'a>(
     let (abi, entry_carry) = signature(sig)?;
     let high_words = view.tys.iter().rposition(|&t| Ty(t) == Ty::I128).map_or(0, |i| i + 1);
     let mut locals = u32_of(view.len() + high_words) * 8;
-    let mut slots = guard_scratch(cap::Vec::<i32>::with_capacity(view.slots.len()), alloc);
+    let mut slots = guard_scratch(cap::Vec::<i32>::with_capacity(view.slots.len(), alloc), alloc);
     for slot in view.slots {
         if slot.align > 4 || slot.size > MAX_FRAME {
             return Err(Bail::Limit);
         }
         // The low address of a downward-growing allocation must be aligned.
         locals = align_u32(locals + slot.size, 1 << slot.align).ok_or(Bail::Limit)?;
-        slots.0.push(-locals.cast_signed());
+        slots.0.push(-locals.cast_signed(), alloc);
     }
     if locals > MAX_FRAME {
         return Err(Bail::Limit);
     }
-    let mut code = guard_scratch(cap::Vec::<u8>::with_capacity(32 + view.len() * 16), alloc);
+    let mut code = guard_scratch(cap::Vec::<u8>::with_capacity(32 + view.len() * 16, alloc), alloc);
     let mut out = Emitted::new_in(alloc);
     out.is_x86_64 = true;
     x64::push_r64(&mut (&mut code.0, alloc), RBP);
@@ -344,12 +344,12 @@ fn emit_body<'a>(
     let offsets: &mut [(usize, u32)] = if view.blocks() == 1 {
         &mut entry
     } else {
-        table.0.reserve_exact(view.blocks());
+        table.0.reserve_exact(view.blocks(), alloc);
         // #3710: source ordinals count original Unreachable terminators, including
         // dead blocks. The DFS and the machine layout can both differ from this order.
         let mut ordinal = 0u32;
         for b in 0..view.blocks() {
-            table.0.push((0usize, ordinal));
+            table.0.push((0usize, ordinal), alloc);
             ordinal += u32::from(view.op(view.terminator(Block(u32_of(b)))) == Op::Unreachable);
         }
         table.as_mut_slice()
@@ -387,7 +387,7 @@ fn emit_body<'a>(
                 }
                 if callee.rets.len() == 2 {
                     if second.is_empty() {
-                        second.0.resize(view.len(), 0);
+                        second.0.resize(view.len(), 0, alloc);
                     }
                     locals = align_u32(locals, 8).ok_or(Bail::Limit)? + 8;
                     *second.as_mut_slice().get_mut(i).ok_or(Bail::Abi)? = -locals.cast_signed();
@@ -519,7 +519,7 @@ fn relocated_call<'a>(
         CallMode::GotSlot => (x64::call_rip_got(&mut (&mut *code, alloc)), RelocKind::GotPc32),
         CallMode::DirectBl => (x64::call_rel32(&mut (&mut *code, alloc)), RelocKind::Pc32),
     };
-    out.relocs.push(Reloc { at: u32_of(disp), in_relro: false, kind, target, addend: -4 });
+    out.relocs.push(Reloc { at: u32_of(disp), in_relro: false, kind, target, addend: -4 }, alloc);
 }
 
 /// Inputs are zero-extended bit patterns, including sub-word ints and f32.
@@ -916,7 +916,8 @@ fn scalar<'a>(
                         emit_x64_fp_to_i128(code, signed, double, |buf, name| {
                             let target = out.outside(name);
                             relocated_call(buf, out, call_mode, target, alloc);
-                        }).map_err(Bail::Error)?;
+                        },
+                        alloc).map_err(Bail::Error)?;
                         x64::store_disp(&mut (&mut *code, alloc), 8, RDX, RBP, hi);
                         x64::mov_rr(&mut (&mut *code, alloc), true, R10, RAX);
                     } else {

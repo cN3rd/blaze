@@ -344,7 +344,7 @@ impl<S: ByteSink> State<'_, S> {
     fn define_label(&mut self, num: u32, alloc: Alloc<'_>) -> Result<(), &'static str> {
         let here = self.code.bytes_mut().len();
         let last = here.checked_add(1).and_then(NonZeroUsize::new).ok_or("x86-64 label offset overflow")?;
-        let old = self.labels.insert(num, LocalLabel { last: Some(last), pending: None });
+        let old = self.labels.insert(num, LocalLabel { last: Some(last), pending: None }, alloc);
         let mut pending = old.and_then(|label| label.pending);
         while let Some(i) = pending {
             let &(disp_at, previous) = self.forward.get(i.get() - 1).ok_or("invalid x86-64 forward label index")?;
@@ -361,10 +361,10 @@ impl<S: ByteSink> State<'_, S> {
             let previous = if let Some(label) = self.labels.get_mut(&num) {
                 label.pending.replace(index)
             } else {
-                self.labels.insert(num, LocalLabel { last: None, pending: Some(index) });
+                self.labels.insert(num, LocalLabel { last: None, pending: Some(index) }, alloc);
                 None
             };
-            self.forward.push((disp_at, previous));
+            self.forward.push((disp_at, previous), alloc);
             Ok(())
         } else {
             let target = self
@@ -380,7 +380,7 @@ impl<S: ByteSink> State<'_, S> {
         let Ok(disp_at) = u32::try_from(disp_at) else {
             return Err("an x86-64 `asm!` symbol displacement offset past u32");
         };
-        self.sym_sites.push(SymSite { disp_at, sym });
+        self.sym_sites.push(SymSite { disp_at, sym }, alloc);
         Ok(())
     }
 }
@@ -395,7 +395,7 @@ pub(super) fn assemble<'b, 'a, S: ByteSink>(
     alloc: Alloc<'a>,
 ) -> Result<AsmEffects, &'static str> {
     let mut labels = LinearGuard::new(cap::BTreeMap::<u32, LocalLabel>::new(), |map| map.drop_with(alloc));
-    let mut forward = scratch_vec(cap::Vec::new());
+    let mut forward = scratch_vec(cap::Vec::new(), alloc);
     let mut st = State {
         effects: AsmEffects::default(),
         got_mode,
@@ -425,14 +425,14 @@ pub(super) fn assemble<'b, 'a, S: ByteSink>(
                 continue;
             }
             (b'\n' | b';', _) => {
-                statement(stmt.get(..len).ok_or("invalid x86-64 statement length")?, &mut st)?;
+                statement(stmt.get(..len).ok_or("invalid x86-64 statement length")?, &mut st, alloc)?;
                 len = 0;
             }
             (_, Some(_) | None) => push(&mut stmt, &mut len, byte)?,
         }
         i += 1;
     }
-    statement(stmt.get(..len).ok_or("invalid x86-64 statement length")?, &mut st)?;
+    statement(stmt.get(..len).ok_or("invalid x86-64 statement length")?, &mut st, alloc)?;
     if st.labels.values().any(|label| label.pending.is_some()) {
         return Err("an undefined forward local label in an x86-64 `asm!` template");
     }

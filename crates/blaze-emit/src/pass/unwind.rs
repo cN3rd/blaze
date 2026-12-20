@@ -79,9 +79,9 @@ impl<A: Allocator> Rows<A> {
     #[blaze::consumes]
     pub(crate) fn free(self) {
         { let alloc = self.alloc.handle();
-            self.calls.free();
-            self.cleanup.free();
-            self.rows.free();
+            self.calls.free(alloc);
+            self.cleanup.free(alloc);
+            self.rows.free(alloc);
         }
     }
 }
@@ -94,8 +94,8 @@ pub(crate) fn into_record<A: Allocator>(rows: &Rows<A>, record: &mut Emitted<'_>
     record.frame = word;
     record.unwind_frame = Some(Frame::PLAIN);
     for &row in rows.rows.iter() {
-        record.unwind.push(row);
-        record.pads.push(row.pad());
+        record.unwind.push(row, alloc);
+        record.pads.push(row.pad(), alloc);
     }
     Ok(())
 }
@@ -119,15 +119,15 @@ impl<A: Allocator> Pass<'_, '_, A> {
             };
         };
         rows.cleanup.clear();
-        { let alloc = rows.alloc.handle(); rows.cleanup.resize(blocks, false); }
+        { let alloc = rows.alloc.handle(); rows.cleanup.resize(blocks, false, alloc); }
         let scratch = self.scratch;
         let mut todo = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<Block>::new(), |v| {
-            { let alloc = scratch; v.free(); }
+            { let alloc = scratch; v.free(alloc); }
         });
         for (block, cleanup) in (0..count).map(Block).zip(rows.cleanup.iter_mut()) {
             if matches!(view.block_kind(block), BlockKind::Cleanup | BlockKind::Terminate) {
                 *cleanup = true;
-                { let alloc = scratch; todo.push(block); }
+                { let alloc = scratch; todo.push(block, alloc); }
             }
         }
         while let Some(block) = todo.pop() {
@@ -141,7 +141,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 };
                 if !*cleanup && !view.block_kind(next).is_landing() {
                     *cleanup = true;
-                    { let alloc = scratch; todo.push(next); }
+                    { let alloc = scratch; todo.push(next, alloc); }
                 }
             });
             successors?;
@@ -194,7 +194,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                 }
             },
         };
-        { let alloc = rows.alloc.handle(); rows.calls.push(Call { at, landing }); }
+        { let alloc = rows.alloc.handle(); rows.calls.push(Call { at, landing }, alloc); }
     }
 
     /// After an `invoke`'s call and its results: the edge to the block it returns to.
@@ -220,7 +220,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         // `call_routine` ends with the `blr`.
         let at = self.here() - INST;
         if let Some(form) = self.record.as_deref_mut() {
-            { let alloc = form.unwind.alloc.handle(); form.unwind.calls.push(Call { at, landing: None }); }
+            { let alloc = form.unwind.alloc.handle(); form.unwind.calls.push(Call { at, landing: None }, alloc); }
         }
     }
 
@@ -251,7 +251,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
                     Row { start: call.at, len: INST, landing, action }
                 }
             };
-            { let alloc = rows.alloc.handle(); rows.rows.push(row); }
+            { let alloc = rows.alloc.handle(); rows.rows.push(row, alloc); }
         }
         Ok(())
     }

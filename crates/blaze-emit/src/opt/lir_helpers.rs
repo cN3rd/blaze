@@ -319,15 +319,16 @@ impl DataOutput<'_, '_> {
                 item: p.item_key(),
                 site: p.site,
                 field,
-            });
+            },
+            alloc);
         }
         Ok(())
     }
 
     fn push_word(&mut self, word: Word, alloc: Alloc<'_>) {
         match self {
-            Self::Emitted(out) => out.words.push(word),
-            Self::Selected(out, _) | Self::Direct(out, _) => out.words.0.push(word),
+            Self::Emitted(out) => out.words.push(word, alloc),
+            Self::Selected(out, _) | Self::Direct(out, _) => out.words.0.push(word, alloc),
         }
     }
 }
@@ -425,14 +426,14 @@ pub(super) fn place_data_rows<'a>(
             }
             {
                 for _ in cur..start {
-                    bytes.push(0);
+                    bytes.push(0, alloc);
                 }
                 *align_pow = (*align_pow).max(pow);
                 let payload = tables.data_bytes_of(row);
                 if !direct && payload.is_empty() {
-                    bytes.extend_from_slice(&[0; 8]);
+                    bytes.extend_from_slice(&[0; 8], alloc);
                 } else {
-                    bytes.extend_from_slice(payload);
+                    bytes.extend_from_slice(payload, alloc);
                 }
             }
             *slot = Some(start);
@@ -481,7 +482,7 @@ pub(super) fn place_data_rows<'a>(
                         targets.intern_outside(of, space, allow_c, names, inst)
                     }
                 }.map_err(Tier)?;
-                { out.push_word(Word { at, target, addend: r.addend }); }
+                { out.push_word(Word { at, target, addend: r.addend }, alloc); }
             }
             if direct {
                 { out.place_positions(tables, row, start, alloc)?; }
@@ -492,7 +493,7 @@ pub(super) fn place_data_rows<'a>(
                 .ok_or(Unsupported("missing data relro offset"))?;
             // Match the record placer's wrapping address arithmetic in every tier.
             let addend = i64::from(off).wrapping_add(addend);
-            { out.push_word(Word { at, target: OWN_RELRO, addend }); }
+            { out.push_word(Word { at, target: OWN_RELRO, addend }, alloc); }
         }
         offsets.get(root.index()).copied().flatten().ok_or(Unsupported(
             if direct { "data placement failed" } else { "missing root data relro offset" },

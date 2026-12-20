@@ -39,8 +39,8 @@ fn run(cx: &Cx, io: Io, heap: bstd::mem::Heap) -> Result<Status, Error> {
     let frame = cx.frame();
     let erased = blaze_own::Erased::new(frame);
     let raw = { let alloc = erased.handle();
-        let mut raw = Scratch::new();
-        raw.extend_from_iter(args.each());
+        let mut raw = Scratch::new(alloc);
+        raw.extend_from_iter(args.each(), alloc);
         raw
     };
     let norm = normalize_tool_argv("repl", &["repl", "eval"], raw.as_slice(), erased.handle());

@@ -156,9 +156,9 @@ pub(crate) fn emit_record_sourced<'a>(
     }
     {
         let mut record = Emitted::new_in(alloc);
-        record.code.extend_from_slice(&out.bytes);
-        record.relro.extend_from_slice(&form.relro);
-        record.position_slots.extend_from_slice(&form.positions);
+        record.code.extend_from_slice(&out.bytes, alloc);
+        record.relro.extend_from_slice(&form.relro, alloc);
+        record.position_slots.extend_from_slice(&form.positions, alloc);
         // What each part asks of its placement: the most its data rows' alignments (pass/sites.rs).
         record.code_align = form.code_align;
         record.relro_align = form.relro_align;
@@ -173,19 +173,20 @@ pub(crate) fn emit_record_sourced<'a>(
                         return Err(RecordEmitError::Emit(EmitError::Record { why: "relro site names a missing data row" }));
                     };
                     let addend = i64::from(offset);
-                    record.relocs.push(Reloc { at: row.at, in_relro: false, kind: RelocKind::Page21, target: OWN_RELRO, addend });
+                    record.relocs.push(Reloc { at: row.at, in_relro: false, kind: RelocKind::Page21, target: OWN_RELRO, addend }, alloc);
                     record.relocs.push(Reloc {
                         at: low_at,
                         in_relro: false,
                         kind: RelocKind::PageOff12 { scale: 0 },
                         target: OWN_RELRO,
                         addend,
-                    });
+                    },
+                    alloc);
                 }
                 SiteTo::Import(to) => {
                     let target = target_of(&mut record, names, to, 0)?;
-                    record.relocs.push(Reloc { at: row.at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
-                    record.relocs.push(Reloc { at: low_at, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
+                    record.relocs.push(Reloc { at: row.at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
+                    record.relocs.push(Reloc { at: low_at, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
                 }
             }
         }
@@ -196,7 +197,7 @@ pub(crate) fn emit_record_sourced<'a>(
                 WordTo::OwnRelro => OWN_RELRO,
                 WordTo::Import(to) => target_of(&mut record, names, to, row.addend)?,
             };
-            record.words.push(Word { at: row.at, target, addend: row.addend });
+            record.words.push(Word { at: row.at, target, addend: row.addend }, alloc);
         }
         if (func.head.attrs & blaze_lir::func::FnAttrs::NAKED) == 0 {
             pass::unwind::into_record(&form.unwind, &mut record, alloc).map_err(RecordEmitError::Emit)?;
@@ -205,7 +206,7 @@ pub(crate) fn emit_record_sourced<'a>(
             let Some(&(at, held)) = form.unreachables.get(crate::scalar::to_idx(source.ordinal)) else {
                 return Err(RecordEmitError::TrapOrdinal { ordinal: source.ordinal, unreachables: crate::scalar::u32_or_max(form.unreachables.len()) });
             };
-            record.traps.push(TrapRow { at, kind: source.kind, site: source.site, held, subject: source.subject });
+            record.traps.push(TrapRow { at, kind: source.kind, site: source.site, held, subject: source.subject }, alloc);
         }
         Ok((record, form.insts, called))
     }

@@ -813,12 +813,12 @@ impl<'a> TpdeLivenessPlan<'a> {
         // successors in post-order DFS; reversing places natural loop bodies immediately after
         // their headers and sinks loop exits after the loop body.
         let mut rpo_order = {
-            let mut rpo_order = scratch_vec(cap::Vec::with_capacity(cfg.rpo.len()));
-            let mut visited = scratch_vec(cap::Vec::from_elem(0u8, blocks));
-            let mut stack = scratch_vec(cap::Vec::with_capacity(blocks));
+            let mut rpo_order = scratch_vec(cap::Vec::with_capacity(cfg.rpo.len(), alloc), alloc);
+            let mut visited = scratch_vec(cap::Vec::from_elem(0u8, blocks, alloc), alloc);
+            let mut stack = scratch_vec(cap::Vec::with_capacity(blocks, alloc), alloc);
             if let Some(root) = visited.as_mut_slice().first_mut() {
                 *root = 1;
-                stack.0.push((0, 0));
+                stack.0.push((0, 0), alloc);
                 while let Some((b, step)) = stack.0.pop() {
                     let succs = cfg.succs(b);
                     // A switch may have thousands of successors. Walk its operand order
@@ -830,13 +830,13 @@ impl<'a> TpdeLivenessPlan<'a> {
                         succs.get(step).copied()
                     };
                     if let Some(s) = next_succ {
-                        stack.0.push((b, step + 1));
+                        stack.0.push((b, step + 1), alloc);
                         let si = to_idx(s);
                         if visited.as_mut_slice().get_mut(si).is_some_and(|slot| core::mem::replace(slot, 1) == 0) {
-                            stack.0.push((s, 0));
+                            stack.0.push((s, 0), alloc);
                         }
                     } else {
-                        rpo_order.0.push(b);
+                        rpo_order.0.push(b, alloc);
                     }
                 }
             }
@@ -844,9 +844,9 @@ impl<'a> TpdeLivenessPlan<'a> {
         };
         rpo_order.as_mut_slice().reverse();
 
-        let mut rpo_rank = { scratch_vec(cap::Vec::from_elem(NONE, blocks)) };
-        let mut block_preds = { scratch_vec(cap::Vec::from_elem(0u32, blocks)) };
-        let mut block_loop_depth = { scratch_vec(cap::Vec::from_elem(0u32, blocks)) };
+        let mut rpo_rank = { scratch_vec(cap::Vec::from_elem(NONE, blocks, alloc), alloc) };
+        let mut block_preds = { scratch_vec(cap::Vec::from_elem(0u32, blocks, alloc), alloc) };
+        let mut block_loop_depth = { scratch_vec(cap::Vec::from_elem(0u32, blocks, alloc), alloc) };
         for (rank, &b) in rpo_order.as_slice().iter().enumerate() {
             let bi = to_idx(b);
             crate::scalar::set_at(rpo_rank.as_mut_slice(), bi, crate::scalar::u32_or_max(rank));
@@ -855,12 +855,12 @@ impl<'a> TpdeLivenessPlan<'a> {
         }
 
         // Kohn-style coarse `[first_rpo, last_rpo]` liveness + reachable use counts.
-        let mut first_rpo = { scratch_vec(cap::Vec::from_elem(NONE, num_vals)) };
-        let mut last_rpo = { scratch_vec(cap::Vec::from_elem(0u32, num_vals)) };
-        let mut use_count = { scratch_vec(cap::Vec::from_elem(0u32, num_vals)) };
-        let mut max_loop_depth = { scratch_vec(cap::Vec::from_elem(0u32, num_vals)) };
-        let mut is_loop_phi = { scratch_vec(cap::Vec::from_elem(0u8, num_vals)) };
-        let mut max_latch_rpo = { scratch_vec(cap::Vec::from_elem(NONE, rpo_order.len())) };
+        let mut first_rpo = { scratch_vec(cap::Vec::from_elem(NONE, num_vals, alloc), alloc) };
+        let mut last_rpo = { scratch_vec(cap::Vec::from_elem(0u32, num_vals, alloc), alloc) };
+        let mut use_count = { scratch_vec(cap::Vec::from_elem(0u32, num_vals, alloc), alloc) };
+        let mut max_loop_depth = { scratch_vec(cap::Vec::from_elem(0u32, num_vals, alloc), alloc) };
+        let mut is_loop_phi = { scratch_vec(cap::Vec::from_elem(0u8, num_vals, alloc), alloc) };
+        let mut max_latch_rpo = { scratch_vec(cap::Vec::from_elem(NONE, rpo_order.len(), alloc), alloc) };
 
         for (rank_usize, &b) in rpo_order.as_slice().iter().enumerate() {
             let r = crate::scalar::u32_or_max(rank_usize);
@@ -975,18 +975,18 @@ impl<'a> TpdeLivenessPlan<'a> {
     /// exact same deterministic `X19..=X22` loop-φ pinner as [`Self::analyze_lir`].
     pub fn from_vreg_specs(specs: &[VRegLivenessSpec], alloc: Alloc<'a>) -> Self {
         let n = specs.len();
-        let mut first_rpo = { scratch_vec(cap::Vec::with_capacity(n)) };
-        let mut last_rpo = { scratch_vec(cap::Vec::with_capacity(n)) };
-        let mut use_count = { scratch_vec(cap::Vec::with_capacity(n)) };
-        let mut loop_depth = { scratch_vec(cap::Vec::with_capacity(n)) };
-        let mut is_loop_phi = { scratch_vec(cap::Vec::with_capacity(n)) };
+        let mut first_rpo = { scratch_vec(cap::Vec::with_capacity(n, alloc), alloc) };
+        let mut last_rpo = { scratch_vec(cap::Vec::with_capacity(n, alloc), alloc) };
+        let mut use_count = { scratch_vec(cap::Vec::with_capacity(n, alloc), alloc) };
+        let mut loop_depth = { scratch_vec(cap::Vec::with_capacity(n, alloc), alloc) };
+        let mut is_loop_phi = { scratch_vec(cap::Vec::with_capacity(n, alloc), alloc) };
         for s in specs {
             {
-                first_rpo.0.push(s.first_rpo);
-                last_rpo.0.push(s.last_rpo);
-                use_count.0.push(s.use_count);
-                loop_depth.0.push(s.loop_depth);
-                is_loop_phi.0.push(u8::from(s.is_loop_phi));
+                first_rpo.0.push(s.first_rpo, alloc);
+                last_rpo.0.push(s.last_rpo, alloc);
+                use_count.0.push(s.use_count, alloc);
+                loop_depth.0.push(s.loop_depth, alloc);
+                is_loop_phi.0.push(u8::from(s.is_loop_phi), alloc);
             };
         }
 
@@ -1043,13 +1043,13 @@ impl TpdeLivenessPlan<'_> {
 impl Drop for TpdeLivenessPlan<'_> {
     fn drop(&mut self) {
         { let alloc = self.alloc;
-            self.rpo_order.clear_and_free();
-            self.block_preds.clear_and_free();
-            self.block_loop_depth.clear_and_free();
-            self.first_rpo.clear_and_free();
-            self.last_rpo.clear_and_free();
-            self.use_count.clear_and_free();
-            self.pinned_reg.clear_and_free();
+            self.rpo_order.clear_and_free(alloc);
+            self.block_preds.clear_and_free(alloc);
+            self.block_loop_depth.clear_and_free(alloc);
+            self.first_rpo.clear_and_free(alloc);
+            self.last_rpo.clear_and_free(alloc);
+            self.use_count.clear_and_free(alloc);
+            self.pinned_reg.clear_and_free(alloc);
         }
     }
 }
@@ -1095,7 +1095,7 @@ fn select_pinned_regs<'a>(
         }
     }
 
-    let mut pinned_reg = { scratch_vec(cap::Vec::from_elem(NONE_REG, num_vals)) };
+    let mut pinned_reg = { scratch_vec(cap::Vec::from_elem(NONE_REG, num_vals, alloc), alloc) };
     let mut pinned_count: usize = 0;
     let mut pinned_loop_phis: u32 = 0;
     for (cand, reg) in candidates.iter().flatten().zip(PIN_POOL) {
@@ -1288,8 +1288,8 @@ impl<'a> DirectEncodeSink<'a> {
             pinned_loop_phis,
             rem_uses,
             pinned_reg,
-            val_reg: guard_scratch(cap::Vec::from_elem(NONE_REG, vreg_count), alloc),
-            spill_off: guard_scratch(cap::Vec::from_elem(NONE, vreg_count), alloc),
+            val_reg: guard_scratch(cap::Vec::from_elem(NONE_REG, vreg_count, alloc), alloc),
+            spill_off: guard_scratch(cap::Vec::from_elem(NONE, vreg_count, alloc), alloc),
             spill_base,
             spill_count: 0,
             regs: [RegSlot::EMPTY; 16],
@@ -1408,15 +1408,15 @@ impl<'a> DirectEncodeSink<'a> {
                     enc::sub_imm(VAL_TMP, VAL_TMP, 1, false),
                     enc::cbnz(VAL_TMP, -3),
                 ] {
-                    { let alloc = out.allocator(); out.code.extend_from_slice(&word.to_le_bytes()); }
+                    { let alloc = out.allocator(); out.code.extend_from_slice(&word.to_le_bytes(), alloc); }
                 }
                 if lo != 0 {
-                    { let alloc = out.allocator(); out.code.extend_from_slice(&enc::sub_imm(SP, SP, lo, false).to_le_bytes()); }
+                    { let alloc = out.allocator(); out.code.extend_from_slice(&enc::sub_imm(SP, SP, lo, false).to_le_bytes(), alloc); }
                     write_word(out.code.as_mut_slice(), self.frame_patch_at + 4, enc::str(Size::X, ZR, SP, 0))?;
                 }
                 let resume = i64::from(self.frame_patch_at) + 4 - i64::from(u32_of(out.code.len()).ok_or(TierError::TooLarge { tier: TierName::Fast, what: "TPDE code bytes" })?);
                 let back = Field::Imm26.patch(enc::b(0), resume).ok_or(error)?;
-                { let alloc = out.allocator(); out.code.extend_from_slice(&back.to_le_bytes()); }
+                { let alloc = out.allocator(); out.code.extend_from_slice(&back.to_le_bytes(), alloc); }
             } else if lo != 0 {
                 write_word(
                     out.code.as_mut_slice(),
@@ -1479,7 +1479,7 @@ impl<'a> DirectEncodeSink<'a> {
 
     #[inline]
     fn put(&mut self, word: u32) {
-        { let alloc = self.out.allocator(); self.out.code.extend_from_slice(&word.to_le_bytes()); }
+        { let alloc = self.out.allocator(); self.out.code.extend_from_slice(&word.to_le_bytes(), alloc); }
     }
 
     fn emit_prologue(&mut self) {
@@ -1519,14 +1519,14 @@ impl<'a> DirectEncodeSink<'a> {
 
     fn push_vreg_slot(&mut self, uses: u32) {
         { let alloc = self.rem_uses.allocator();
-            self.rem_uses.0.push(uses);
+            self.rem_uses.0.push(uses, alloc);
         };
         { let alloc = self.pinned_reg.allocator();
-            self.pinned_reg.0.push(NONE_REG);
+            self.pinned_reg.0.push(NONE_REG, alloc);
         };
         { let alloc = self.out.allocator();
-            self.val_reg.0.push(NONE_REG);
-            self.spill_off.0.push(NONE);
+            self.val_reg.0.push(NONE_REG, alloc);
+            self.spill_off.0.push(NONE, alloc);
         };
     }
 
@@ -1972,7 +1972,7 @@ impl<'a> DirectEncodeSink<'a> {
     fn record_notes(&mut self, at: u32, notes: &[MNoteKind]) {
         for &note in notes {
             if let MNoteKind::Reloc { kind, target, addend } = note {
-                { let alloc = self.out.allocator(); self.out.relocs.push(Reloc { at, in_relro: false, kind, target, addend }); }
+                { let alloc = self.out.allocator(); self.out.relocs.push(Reloc { at, in_relro: false, kind, target, addend }, alloc); }
             }
         }
     }
@@ -1981,9 +1981,9 @@ impl<'a> DirectEncodeSink<'a> {
         let at = self.here();
         { let alloc = self.out.allocator();
             if self.fixups.is_empty() {
-                self.fixups.0.reserve(32);
+                self.fixups.0.reserve(32, alloc);
             }
-            self.fixups.0.push(BranchFixup { at, field, target_block: target.0 });
+            self.fixups.0.push(BranchFixup { at, field, target_block: target.0 }, alloc);
         };
         self.put(word);
     }
@@ -2172,7 +2172,7 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
     fn new_block(&mut self, _align16: bool) -> MBlock {
         let id = u32::try_from(self.block_at.len()).unwrap_or(u32::MAX);
         { let alloc = self.out.allocator();
-            self.block_at.0.push(NONE);
+            self.block_at.0.push(NONE, alloc);
         };
         MBlock(id)
     }
@@ -2184,7 +2184,7 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
         let bi = to_idx(block.0);
         { let alloc = self.out.allocator();
             while self.block_at.len() <= bi {
-                self.block_at.0.push(NONE);
+                self.block_at.0.push(NONE, alloc);
             }
         };
         if align16 {
@@ -2259,12 +2259,12 @@ impl<'a> MInstSink<'a> for DirectEncodeSink<'a> {
             }
             { let alloc = self.out.allocator();
                 while self.copy_locations.len() <= di.max(si) {
-                    self.copy_locations.0.push(CopyLocation::default());
+                    self.copy_locations.0.push(CopyLocation::default(), alloc);
                 }
                 if self.moves.is_empty() {
-                    self.moves.0.reserve(pairs.len());
+                    self.moves.0.reserve(pairs.len(), alloc);
                 }
-                self.moves.0.push(dst_loc);
+                self.moves.0.push(dst_loc, alloc);
             };
             if self.copy_locations.as_slice().get(di).ok_or(INVALID_SLOT)?.source.is_some() {
                 return Err(TierError::Refused {

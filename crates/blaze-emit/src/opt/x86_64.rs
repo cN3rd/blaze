@@ -671,7 +671,7 @@ impl<'a, const WIDTH: u32> SpillSlotPool<'a, WIDTH> {
                 return base;
             }
             let base: u32 = *num_spills;
-            { tree.bases.0.push(base); }
+            { tree.bases.0.push(base, alloc); }
             *num_spills += WIDTH;
             base
         };
@@ -683,11 +683,11 @@ impl<'a, const WIDTH: u32> SpillSlotPool<'a, WIDTH> {
             span *= 2;
         }
         let mut tree: SpillTree<'a> = SpillTree {
-            bases: { scratch_vec(cap::Vec::with_capacity(span)) },
-            min_until: { scratch_vec(cap::Vec::with_capacity(2 * span - 1)) },
+            bases: { scratch_vec(cap::Vec::with_capacity(span, alloc), alloc) },
+            min_until: { scratch_vec(cap::Vec::with_capacity(2 * span - 1, alloc), alloc) },
         };
         let base: u32 = claim_in(&mut tree, span);
-        { self.trees.0.push(tree); }
+        { self.trees.0.push(tree, alloc); }
         base
     }
 }
@@ -703,7 +703,7 @@ impl SpillTree<'_> {
         let mut first: usize = 0;
         loop {
             if node == self.min_until.len() {
-                self.min_until.0.push(end);
+                self.min_until.0.push(end, alloc);
             }
             if span == 1 {
                 set_at(self.min_until.as_mut_slice(), node, end);
@@ -1731,11 +1731,11 @@ pub(crate) fn emit_symbol_addr<'a>(
         Some(RefKind::Vtable) => (Outside::Vtable(rec.place), Space::Vtable, false),
         Some(RefKind::Data) => {
             if rows.is_empty() {
-                rows.resize(view.datas.len(), None);
+                rows.resize(view.datas.len(), None, alloc);
             }
             let off = lir_helpers::place_data_row(rec.place, view, names, rows.as_mut_slice(), out, inst, alloc)?;
             let at = u32_of(x64::lea_rip_rel(code, rd, alloc));
-            out.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::Pc32, target: OWN_RELRO, addend: i64::from(off) - 4 });
+            out.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::Pc32, target: OWN_RELRO, addend: i64::from(off) - 4 }, alloc);
             return Ok(());
         }
         Some(RefKind::Tls) | None => {
@@ -1744,7 +1744,7 @@ pub(crate) fn emit_symbol_addr<'a>(
     };
     let target = resolve_x64_outside(names, of, space, allow_c, out, inst)?;
     let at = u32_of(x64::mov_rip_got(code, rd, alloc));
-    out.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPc32, target, addend: -4 });
+    out.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPc32, target, addend: -4 }, alloc);
     Ok(())
 }
 
@@ -1775,8 +1775,8 @@ fn queue_x64_pair(
     };
     let Some((d0, d1)) = halves(dst) else { return false };
     let Some((s0, s1)) = halves(src) else { return false };
-    moves.push((d0, s0));
-    moves.push((d1, s1));
+    moves.push((d0, s0), alloc);
+    moves.push((d1, s1), alloc);
     true
 }
 
@@ -1893,7 +1893,7 @@ fn emit_parallel_x64(
         let empty = Writer { readers: 0, next: n };
         let mut local = [empty; 16];
         let heap_len = if n > local.len() { n } else { 0 };
-        let mut large = scratch_vec(cap::Vec::from_elem(empty, heap_len));
+        let mut large = scratch_vec(cap::Vec::from_elem(empty, heap_len, alloc), alloc);
         let writers = if n <= local.len() {
             local.get_mut(..n).ok_or_else(invalid)?
         } else {
@@ -2047,17 +2047,17 @@ fn emit_x64_copies(
                 x64::store_fp_disp(buf, true, XMM15, frame_reg, spill_off(spill_base, d), alloc);
             }
             (Xmm(reg), Vector(slot, width)) => {
-                width.load(buf, false, reg, frame_reg, spill_off(spill_base, slot));
+                width.load(buf, false, reg, frame_reg, spill_off(spill_base, slot), alloc);
             }
             (Vector(slot, width), Xmm(reg)) => {
-                width.store(buf, false, reg, frame_reg, spill_off(spill_base, slot));
+                width.store(buf, false, reg, frame_reg, spill_off(spill_base, slot), alloc);
             }
             (Vector(to, dw), Vector(from, sw)) => {
                 if dw != sw {
                     return Err(invalid());
                 }
-                sw.load(buf, false, XMM15, frame_reg, spill_off(spill_base, from));
-                dw.store(buf, false, XMM15, frame_reg, spill_off(spill_base, to));
+                sw.load(buf, false, XMM15, frame_reg, spill_off(spill_base, from), alloc);
+                dw.store(buf, false, XMM15, frame_reg, spill_off(spill_base, to), alloc);
             }
             (Gpr(_) | GprSpill(_), Xmm(_) | XmmSpill(_) | Vector(..))
             | (Xmm(_) | XmmSpill(_) | Vector(..), Gpr(_) | GprSpill(_))
@@ -2198,7 +2198,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         for (dst_reg, arg_v) in arg_regs.into_iter().zip(args) {
             let src = at_loc(self.loc_of, to_idx(arg_v));
             if src != X64Loc::None {
-                gpr_m.push((X64Loc::Gpr(dst_reg), src));
+                gpr_m.push((X64Loc::Gpr(dst_reg), src), alloc);
             }
         }
         emit_x64_copies(buf, gpr_m, self.frame_reg, self.spill_base, self.move_width, alloc)?;
@@ -2222,7 +2222,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
             CallMode::DirectBl => (x64::call_rel32(&mut (&mut *buf, alloc)), RelocKind::Pc32),
             CallMode::GotSlot => (x64::call_rip_got(&mut (&mut *buf, alloc)), RelocKind::GotPc32),
         };
-        { let alloc = out.allocator(); out.relocs.push(Reloc { at: u32_of(disp), in_relro: false, kind, target, addend: -4 }); }
+        { let alloc = out.allocator(); out.relocs.push(Reloc { at: u32_of(disp), in_relro: false, kind, target, addend: -4 }, alloc); }
         if record_unwind {
             { let alloc = out.allocator();
                 out.unwind.push(blaze_code::unwind::Row {
@@ -2230,7 +2230,8 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
                     len: u32_of(buf.len()) - start,
                     landing: 0,
                     action: blaze_code::unwind::Action::Continue,
-                });
+                },
+                alloc);
             }
         }
     }
@@ -2273,8 +2274,8 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
     ) -> Result<(), TierError> {
         if let X64Loc::GprPair(lo, hi) = dst {
             moves.clear();
-            moves.push((X64Loc::Gpr(lo), X64Loc::Gpr(RAX)));
-            moves.push((X64Loc::Gpr(hi), X64Loc::Gpr(RDX)));
+            moves.push((X64Loc::Gpr(lo), X64Loc::Gpr(RAX)), alloc);
+            moves.push((X64Loc::Gpr(hi), X64Loc::Gpr(RDX)), alloc);
             emit_x64_copies(buf, moves, self.frame_reg, self.spill_base, self.move_width, alloc)?;
         } else if let X64Loc::PairSpill(s0, s1) = dst {
             x64::store_disp(&mut (&mut *buf, alloc), 8, RAX, self.frame_reg, spill_off(self.spill_base, s0));
@@ -2591,7 +2592,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
         let (slot, width) = loc.vec_spill().ok_or(TierError::Refused {
             tier: TIER, inst: Some(v), what: "expected x64 Vec",
         })?;
-        width.load(buf, false, scratch, self.frame_reg, spill_off(self.spill_base, slot));
+        width.load(buf, false, scratch, self.frame_reg, spill_off(self.spill_base, slot), alloc);
         Ok(scratch)
     }
 
@@ -2609,7 +2610,7 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
 
     fn store_vec_spill(&self, buf: &mut cap::Vec<u8>, r: XReg, sp: Option<(u32, VecW)>, alloc: Alloc<'_>) {
         if let Some((s, vw)) = sp {
-            vw.store(buf, false, r, self.frame_reg, spill_off(self.spill_base, s));
+            vw.store(buf, false, r, self.frame_reg, spill_off(self.spill_base, s), alloc);
         }
     }
 
@@ -2701,12 +2702,12 @@ impl<'b, 'a> X64EmitCtx<'b, 'a> {
                             inst: Some(sv),
                             what: "missing const edge arg",
                         })?;
-                        cw.push((dst, cval));
+                        cw.push((dst, cval), alloc);
                     } else {
-                        moves.push((dst, src));
+                        moves.push((dst, src), alloc);
                     }
                 }
-                X64Loc::Xmm(_) | X64Loc::XmmSpill(_) | X64Loc::VecSpill(_) | X64Loc::Vec256Spill(_) | X64Loc::Vec512Spill(_) => moves.push((dst, src)),
+                X64Loc::Xmm(_) | X64Loc::XmmSpill(_) | X64Loc::VecSpill(_) | X64Loc::Vec256Spill(_) | X64Loc::Vec512Spill(_) => moves.push((dst, src), alloc),
                 X64Loc::GprPair(..) | X64Loc::XmmPair(..) | X64Loc::PairSpill(..) => {
                     if !queue_x64_pair(moves, dst, src, alloc) {
                         return Err(TierError::Refused { tier: TIER, inst: Some(sv), what: "invalid x64 pair edge argument" });
@@ -2925,7 +2926,7 @@ fn emit_opt_x64_inner<'a>(
     // call must stay in this frame so that a second exception terminates.
     let mut cleanup = guard_scratch(cap::Vec::new(), alloc);
     if (0..blocks).any(|b| view.block_kind(Block(u32_of(b))).is_landing()) {
-        { cleanup.0.resize(blocks, false); }
+        { cleanup.0.resize(blocks, false, alloc); }
         super::misel::mark_cleanup_blocks(&view, cleanup.as_mut_slice(), |_| true, alloc)?;
     }
     let mut tail_calls = detect_tail_calls_x64(&view, call_mode == CallMode::DirectBl, alloc);
@@ -3023,24 +3024,24 @@ fn emit_opt_x64_inner<'a>(
         const X64_FRAME_LIMIT: u64 = 0x7fff_ffff;
         let packed = crate::pass::frame::pack_slots(view, slot_base, X64_FRAME_LIMIT, alloc)
             .map_err(|err| super::slot_error(TIER, err))?;
-        let mut packed_slots = { scratch_vec(cap::Vec::<i32>::with_capacity(packed.slot_at.len())) };
+        let mut packed_slots = { scratch_vec(cap::Vec::<i32>::with_capacity(packed.slot_at.len(), alloc), alloc) };
         for &off in packed.slot_at.as_slice() {
             let Ok(off_i32) = i32::try_from(off) else {
                 return Err(FRAME_OVERFLOW);
             };
-            { packed_slots.0.push(off_i32); }
+            { packed_slots.0.push(off_i32, alloc); }
         }
         (packed_slots, packed.end)
     } else {
         let mut linear_cursor = slot_base;
-        let mut linear_slots = { scratch_vec(cap::Vec::<i32>::with_capacity(view.slots.len())) };
+        let mut linear_slots = { scratch_vec(cap::Vec::<i32>::with_capacity(view.slots.len(), alloc), alloc) };
         for slot in view.slots {
             let align = 1u64 << slot.align.min(12);
             linear_cursor = align_u64(linear_cursor, align).ok_or(FRAME_OVERFLOW)?;
             let Ok(off) = i32::try_from(linear_cursor) else {
                 return Err(FRAME_OVERFLOW);
             };
-            { linear_slots.0.push(off); }
+            { linear_slots.0.push(off, alloc); }
             linear_cursor += u64::from(slot.size);
         }
         (linear_slots, linear_cursor)
@@ -4297,26 +4298,26 @@ fn emit_x64_body<'a>(
     stack_protector: StackProtectorMode,
     alloc: Alloc<'a>,
 ) -> Result<Emitted<'a>, TierError> {
-    let mut code = scratch_vec(cap::Vec::with_capacity(len * 6 + 32));
+    let mut code = scratch_vec(cap::Vec::with_capacity(len * 6 + 32, alloc), alloc);
     let mut patches =
-        scratch_vec(cap::Vec::with_capacity(block_order.len().saturating_mul(2)));
-    let mut jt_patches = scratch_vec(cap::Vec::<JumpTablePatch>::new());
-    let mut guard_patches = scratch_vec(cap::Vec::new());
+        scratch_vec(cap::Vec::with_capacity(block_order.len().saturating_mul(2), alloc), alloc);
+    let mut jt_patches = scratch_vec(cap::Vec::<JumpTablePatch>::new(), alloc);
+    let mut guard_patches = scratch_vec(cap::Vec::new(), alloc);
     let mut out = Emitted::new_in(alloc);
     out.is_x86_64 = true;
 
-    let mut saved_cs = scratch_vec(cap::Vec::<XReg>::with_capacity(7));
+    let mut saved_cs = scratch_vec(cap::Vec::<XReg>::with_capacity(7, alloc), alloc);
     // Frame::x64_prologue and x64_frame_program describe the SysV pushes in
     // order. Keep any additional Win64 saves below that common prefix.
     for &r in SYSV64_ABI.callee_saved_gprs.iter().chain(&[RDI, RSI]) {
         if at_bool(used_callee, to_idx(r)) {
-            saved_cs.0.push(r);
+            saved_cs.0.push(r, alloc);
         }
     }
-    let mut saved_cs_xmm = scratch_vec(cap::Vec::<XReg>::with_capacity(10));
+    let mut saved_cs_xmm = scratch_vec(cap::Vec::<XReg>::with_capacity(10, alloc), alloc);
     for &x in func_abi.all_callee_saved_xmms() {
         if at_bool(used_callee_xmm, to_idx(x)) {
-            saved_cs_xmm.0.push(x);
+            saved_cs_xmm.0.push(x, alloc);
         }
     }
     let func_sig = view.sig(SigId(view.head.sig));
@@ -4467,7 +4468,7 @@ fn emit_x64_body<'a>(
         for (i, &reg) in SYSV64_ABI.arg_gprs.iter().enumerate() {
             x64::store_disp(&mut (&mut code.0, alloc), 8, reg, RBP, va.save_rbp + i32_of(i * 8));
         }
-        code.0.extend_from_slice(&[0x84, 0xc0]); // test al, al
+        code.0.extend_from_slice(&[0x84, 0xc0], alloc); // test al, al
         let skip_xmm = x64::jcc_rel32(&mut (&mut code.0, alloc), Cc::E);
         for (i, &reg) in SYSV64_ABI.arg_fps.iter().enumerate() {
             x64::movdqu_store(&mut (&mut code.0, alloc), reg, RBP, va.save_rbp + i32_of(VA_FP_BASE + i * 16));
@@ -4476,10 +4477,10 @@ fn emit_x64_body<'a>(
     }
 
     // Marshal SysV64 / Win64 entry arguments (registers + incoming stack slots + byval) into allocated locs.
-    let mut moves = scratch_vec(cap::Vec::<(X64Loc, X64Loc)>::with_capacity(16));
-    let mut const_writes = scratch_vec(cap::Vec::<(X64Loc, u64)>::with_capacity(8));
-    let mut remat = scratch_vec(cap::Vec::<(XReg, u32)>::new());
-    let mut win64_byval_reg_leas = scratch_vec(cap::Vec::<(XReg, i32)>::new());
+    let mut moves = scratch_vec(cap::Vec::<(X64Loc, X64Loc)>::with_capacity(16, alloc), alloc);
+    let mut const_writes = scratch_vec(cap::Vec::<(X64Loc, u64)>::with_capacity(8, alloc), alloc);
+    let mut remat = scratch_vec(cap::Vec::<(XReg, u32)>::new(), alloc);
+    let mut win64_byval_reg_leas = scratch_vec(cap::Vec::<(XReg, i32)>::new(), alloc);
     {
         #[derive(Clone, Copy)]
         enum IncomingStack {
@@ -4489,7 +4490,7 @@ fn emit_x64_body<'a>(
         }
         let (mut gi, mut fi, mut sb) = (0usize, 0usize, 0u32);
         let mut stack_loads =
-            scratch_vec(cap::Vec::with_capacity(func_sig.params.len()));
+            scratch_vec(cap::Vec::with_capacity(func_sig.params.len(), alloc), alloc);
         for (k, p) in (entry_params.start..entry_params.end).enumerate() {
             let Some(param_rec) = func_sig.params.get(k) else {
                 continue;
@@ -4502,7 +4503,7 @@ fn emit_x64_body<'a>(
             }
             match arg {
                 X64ArgLoc::Gpr(reg) | X64ArgLoc::Win64ByvalGpr { reg, .. } => {
-                    moves.0.push((dst, X64Loc::Gpr(reg)));
+                    moves.0.push((dst, X64Loc::Gpr(reg)), alloc);
                 }
                 X64ArgLoc::GprPair(lo, hi) => {
                     if !queue_x64_pair(&mut moves.0, dst, X64Loc::GprPair(lo, hi), alloc) {
@@ -4511,12 +4512,12 @@ fn emit_x64_body<'a>(
                         });
                     }
                 }
-                X64ArgLoc::Xmm(reg) => moves.0.push((dst, X64Loc::Xmm(reg))),
+                X64ArgLoc::Xmm(reg) => moves.0.push((dst, X64Loc::Xmm(reg)), alloc),
                 X64ArgLoc::Stack(off) | X64ArgLoc::Win64ByvalStack { stack_off: off, .. } => {
-                    stack_loads.0.push(IncomingStack::Scalar(p, off));
+                    stack_loads.0.push(IncomingStack::Scalar(p, off), alloc);
                 }
-                X64ArgLoc::StackPair(off) => stack_loads.0.push(IncomingStack::Pair(p, off)),
-                X64ArgLoc::SysVByval { stack_off, .. } => stack_loads.0.push(IncomingStack::ByvalAddr(p, stack_off)),
+                X64ArgLoc::StackPair(off) => stack_loads.0.push(IncomingStack::Pair(p, off), alloc),
+                X64ArgLoc::SysVByval { stack_off, .. } => stack_loads.0.push(IncomingStack::ByvalAddr(p, stack_off), alloc),
             }
         }
         emit_x64_copies(&mut code.0, &mut moves.0, frame_reg, spill_base, move_width, alloc)?;
@@ -4640,7 +4641,7 @@ fn emit_x64_body<'a>(
                 }
             }
             let first_target = out.targets.len();
-            if asm::emit(&mut ctx, &mut out, &mut code.0, inst)? {
+            if asm::emit(&mut ctx, &mut out, &mut code.0, inst, alloc)? {
                 index_x64_outsides(&mut ctx.c_routines, &out, first_target);
                 inst += 1;
                 continue;
@@ -4740,9 +4741,9 @@ fn emit_x64_body<'a>(
             row.landing = u32_of(at_usize(block_byte_off, to_idx(row.landing)));
         }
     }
-    out.pads.reserve(out.unwind.len());
+    out.pads.reserve(out.unwind.len(), alloc);
     for row in out.unwind.iter() {
-        out.pads.push(row.pad());
+        out.pads.push(row.pad(), alloc);
     }
 
     if !guard_patches.is_empty() {
@@ -4751,7 +4752,7 @@ fn emit_x64_body<'a>(
         let at = stack_protect::emit_x86_64_fail_block(&mut (&mut code.0, alloc), got);
         let target = resolve_x64_c_routine(stack_protect::STACK_CHK_FAIL, &mut out, &mut ctx.c_routines);
         let kind = if got { RelocKind::GotPc32 } else { RelocKind::Pc32 };
-        out.relocs.push(Reloc { at: u32_of(at), in_relro: false, kind, target, addend: -4 });
+        out.relocs.push(Reloc { at: u32_of(at), in_relro: false, kind, target, addend: -4 }, alloc);
         for &disp_at in guard_patches.as_slice() {
             patch_x64_delta(code.as_mut_slice(), disp_at, disp_at + 4, cold_offset)?;
         }
@@ -4849,11 +4850,11 @@ fn emit_conversion_lanes(
     let output = u8_of(to / 8);
     let bytes = sw.bytes() + dw.bytes();
     x64::alu_ri(&mut (&mut *code, alloc), true, 5, RSP, bytes);
-    sw.store(code, false, vs, RSP, 0);
+    sw.store(code, false, vs, RSP, 0, alloc);
     if dst.bits(64) < 128 {
         // Define the unused high bytes before reloading a whole XMM.
         x64::vec_int_bin(code, 0xef, XMM14, XMM14, alloc);
-        dw.store(code, false, XMM14, RSP, sw.bytes());
+        dw.store(code, false, XMM14, RSP, sw.bytes(), alloc);
     }
     for lane in 0..i32_of(src.lanes()) {
         let src_off = lane * i32::from(input);
@@ -4879,7 +4880,7 @@ fn emit_conversion_lanes(
         }
         x64::store_fp_disp(code, to == 64, XMM14, RSP, dst_off, alloc);
     }
-    dw.load(code, false, vd, RSP, sw.bytes());
+    dw.load(code, false, vd, RSP, sw.bytes(), alloc);
     x64::alu_ri(&mut (&mut *code, alloc), true, 0, RSP, bytes);
     Ok(())
 }
@@ -5050,8 +5051,8 @@ fn emit_x64_vec_inst<'a>(
                 if win64 {
                     x64::alu_ri(&mut (&mut code.0, alloc), true, 5, RSP, bytes);
                 }
-                aw.store(&mut code.0, false, va, RSP, a_off);
-                aw.store(&mut code.0, false, vb, RSP, b_off);
+                aw.store(&mut code.0, false, va, RSP, a_off, alloc);
+                aw.store(&mut code.0, false, vb, RSP, b_off, alloc);
                 for (i, &k) in (0i32..).zip(mask) {
                     if k >= 2 * n {
                         return Err(refuse("an x86-64 shuffle lane past both operands"));
@@ -5068,7 +5069,7 @@ fn emit_x64_vec_inst<'a>(
                 if small_vec_ty(output_ty).is_some() {
                     x64::load_fp_disp(&mut code.0, true, vd, RSP, out_off, alloc);
                 } else {
-                    dw.load(&mut code.0, false, vd, RSP, out_off);
+                    dw.load(&mut code.0, false, vd, RSP, out_off, alloc);
                 }
                 if win64 {
                     x64::alu_ri(&mut (&mut code.0, alloc), true, 0, RSP, bytes);
@@ -5233,7 +5234,7 @@ fn emit_x64_vec_inst<'a>(
                         } else if bits <= 64 {
                             x64::load_fp_disp(&mut code.0, bits == 64, vd, base, off, alloc);
                         } else {
-                            vw.load(&mut code.0, has_avx2, vd, base, off);
+                            vw.load(&mut code.0, has_avx2, vd, base, off, alloc);
                         }
                         ctx.store_vec_spill(&mut code.0, vd, sp, alloc);
                     }
@@ -5328,13 +5329,13 @@ fn emit_x64_vec_inst<'a>(
                             ctx.load_gpr(&mut code.0, val_v, R10, alloc)?
                         };
                         x64::alu_ri(&mut (&mut code.0, alloc), true, 5, RSP, vec_bytes);
-                        vw.store(&mut code.0, false, vs, RSP, 0);
+                        vw.store(&mut code.0, false, vs, RSP, 0, alloc);
                         if vfp {
                             x64::store_fp_disp(&mut code.0, vsize == 3, value, RSP, lane_off, alloc);
                         } else {
                             x64::store_disp(&mut (&mut code.0, alloc), lane_u8, value, RSP, lane_off);
                         }
-                        vw.load(&mut code.0, false, vd, RSP, 0);
+                        vw.load(&mut code.0, false, vd, RSP, 0, alloc);
                         x64::alu_ri(&mut (&mut code.0, alloc), true, 0, RSP, vec_bytes);
                         ctx.store_vec_spill(&mut code.0, vd, sp, alloc);
                     }
@@ -5403,8 +5404,8 @@ fn emit_x64_vec_inst<'a>(
                             let ext = if op == Op::Shl { 4u8 } else if op == Op::Lshr { 5 } else { 7 };
                             x64::push_r64(&mut (&mut code.0, alloc), RCX);
                             x64::alu_ri(&mut (&mut code.0, alloc), true, 5, RSP, 2 * vec_bytes);
-                            vw.store(&mut code.0, has_avx2, va, RSP, 0);
-                            vw.store(&mut code.0, has_avx2, vb, RSP, vec_bytes);
+                            vw.store(&mut code.0, has_avx2, va, RSP, 0, alloc);
+                            vw.store(&mut code.0, has_avx2, vb, RSP, vec_bytes, alloc);
                             for k in 0..lanes {
                                 let off = k * lane_bytes;
                                 x64::load_disp(&mut (&mut code.0, alloc), lane_u8, R10, RSP, off);
@@ -5416,7 +5417,7 @@ fn emit_x64_vec_inst<'a>(
                                 x64::shift_cl(&mut code.0, lane_bits == 64, ext, R10, alloc);
                                 x64::store_disp(&mut (&mut code.0, alloc), lane_u8, R10, RSP, off);
                             }
-                            vw.load(&mut code.0, has_avx2, vd, RSP, 0);
+                            vw.load(&mut code.0, has_avx2, vd, RSP, 0, alloc);
                             x64::alu_ri(&mut (&mut code.0, alloc), true, 0, RSP, 2 * vec_bytes);
                             x64::pop_r64(&mut (&mut code.0, alloc), RCX);
                         }
@@ -5712,7 +5713,7 @@ fn emit_x64_vec_inst<'a>(
                     } else if bits <= 64 {
                         x64::store_fp_disp(&mut code.0, bits == 64, vs, base, off, alloc);
                     } else {
-                        vw.store(&mut code.0, has_avx2, vs, base, off);
+                        vw.store(&mut code.0, has_avx2, vs, base, off, alloc);
                     }
                     return Ok((code, true));
                 }
@@ -5912,7 +5913,8 @@ pub(crate) fn emit_x64_intrinsic_trap<'a>(
             site: ordinal.map(|ord| (0, ord)),
             held: Held::Unknown,
             subject: None,
-        });
+        },
+        alloc);
     }
     x64::ud2(&mut (&mut *buf, alloc));
     Ok(())
@@ -6572,6 +6574,7 @@ fn emit_x64_i128_inst<'a>(
             crate::lower_shared::emit_x64_fp_to_i128(
                 &mut code.0, op == Op::FptoSi, double,
                 |buf, name| ctx.emit_runtime_call(buf, out, name, ctx.record_continue, alloc),
+                alloc,
             )?;
             ctx.store_i128_result(&mut code.0, gpr_moves, dst_loc, alloc)?;
         }
@@ -7047,7 +7050,7 @@ fn emit_x64_alu_mem_inst<'a>(
                     })?;
                     let double = bytes == 8;
                     let (dst, sp) = if is_fp { ctx.dst_xmm(inst)? } else { ctx.dst_gpr(inst)? };
-                    let addr = X64ScalarAddr::resolve(ctx, &mut code.0, inst, op)?;
+                    let addr = X64ScalarAddr::resolve(ctx, &mut code.0, inst, op, alloc)?;
                     if is_fp {
                         let (base, off) = addr.base_disp(&mut code.0, alloc);
                         x64::load_fp_disp(&mut code.0, double, dst, base, off, alloc);
@@ -7077,7 +7080,7 @@ fn emit_x64_alu_mem_inst<'a>(
                         what: "unsupported x86-64 store type",
                     })?;
                     let double = bytes == 8;
-                    let addr = X64ScalarAddr::resolve(ctx, &mut code.0, inst, op)?;
+                    let addr = X64ScalarAddr::resolve(ctx, &mut code.0, inst, op, alloc)?;
                     if is_fp {
                         let rv = ctx.load_xmm(&mut code.0, val, double, XMM14, alloc)?;
                         let (base, off) = addr.base_disp(&mut code.0, alloc);
@@ -7548,7 +7551,7 @@ fn emit_x64_alu_mem_inst<'a>(
                 }
                 Op::DataAddr | Op::FuncAddr => {
                     let (rd, sp) = ctx.dst_gpr(inst)?;
-                    let mut rows = scratch_vec(cap::Vec::new());
+                    let mut rows = scratch_vec(cap::Vec::new(), alloc);
                     let first_target = out.targets.len();
                     emit_symbol_addr(&mut code.0, out, &view, names, inst, rd, &mut rows.0, alloc)?;
                     index_x64_outsides(&mut ctx.c_routines, out, first_target);
@@ -7566,7 +7569,7 @@ fn emit_x64_alu_mem_inst<'a>(
                     let idx_t = resolve_x64_outside(names, Outside::Tls(rec.place), Space::Tls, false, out, inst)?;
                     let getter_t = resolve_x64_outside(names, Outside::TlsGetter, Space::Func, true, out, inst)?;
                     let d_desc = u32_of(x64::mov_rip_got(&mut code.0, RDI, alloc));
-                    out.relocs.push(Reloc { at: d_desc, in_relro: false, kind: RelocKind::GotPc32, target: desc_t, addend: -4 });
+                    out.relocs.push(Reloc { at: d_desc, in_relro: false, kind: RelocKind::GotPc32, target: desc_t, addend: -4 }, alloc);
                     x64::load_disp(&mut (&mut code.0, alloc), 8, R10, RDI, blaze_code::tls::DESC_ROOT);
                     // Sign-extend bit 62 over the `ROOT_OWN` flag bit (bit 63).
                     x64::shift_ri(&mut code.0, true, 4, R10, 1, alloc);
@@ -7575,7 +7578,7 @@ fn emit_x64_alu_mem_inst<'a>(
                     x64::alu_rr(&mut (&mut code.0, alloc), true, 0x01, RDX, R10);
                     x64::load_disp(&mut (&mut code.0, alloc), 8, R11, RDX, 0);
                     let d_idx = u32_of(x64::mov_rip_got(&mut code.0, RSI, alloc));
-                    out.relocs.push(Reloc { at: d_idx, in_relro: false, kind: RelocKind::GotPc32, target: idx_t, addend: -4 });
+                    out.relocs.push(Reloc { at: d_idx, in_relro: false, kind: RelocKind::GotPc32, target: idx_t, addend: -4 }, alloc);
                     x64::test_rr(&mut (&mut code.0, alloc), true, R11, R11);
                     let no_table = x64::jcc_rel32(&mut (&mut code.0, alloc), Cc::E);
                     x64::load_disp(&mut (&mut code.0, alloc), 8, R10, R11, blaze_code::tls::TABLE_LEN);
@@ -7637,7 +7640,7 @@ fn emit_x64_alu_mem_inst<'a>(
                         });
                         if let Some((value, imm)) = pair {
                             let src = ctx.load_gpr(&mut code.0, value, R10, alloc)?;
-                            encoding.emit_imm(&mut code.0, w64, rd, src, imm);
+                            encoding.emit_imm(&mut code.0, w64, rd, src, imm, alloc);
                         } else {
                             let rl = ctx.load_gpr(&mut code.0, lhs, R10, alloc)?;
                             let rr = ctx.load_gpr(&mut code.0, rhs, R11, alloc)?;
@@ -8559,7 +8562,7 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
     let loc = at_loc(loc_of, inst);
     let jump_unless_next = |buf: &mut cap::Vec<u8>, pending: &mut cap::Vec<Rel32Patch>, target_block: u32| {
         if next_block != Some(to_idx(target_block)) {
-            pending.push(Rel32Patch { disp_at: x64::jmp_rel32(&mut (&mut *buf, alloc)), target_block });
+            pending.push(Rel32Patch { disp_at: x64::jmp_rel32(&mut (&mut *buf, alloc)), target_block }, alloc);
         }
     };
     let require_fp = |what: &'static str| {
@@ -8811,8 +8814,8 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                     let (a_v, b_v) = ctx.binary_args(inst);
                     let (vd, sp) = ctx.dst_xmm(inst)?;
                     moves.clear();
-                    moves.push((X64Loc::Xmm(0), at_loc(loc_of, to_idx(a_v))));
-                    moves.push((X64Loc::Xmm(1), at_loc(loc_of, to_idx(b_v))));
+                    moves.push((X64Loc::Xmm(0), at_loc(loc_of, to_idx(a_v))), alloc);
+                    moves.push((X64Loc::Xmm(1), at_loc(loc_of, to_idx(b_v))), alloc);
                     emit_x64_copies(&mut code.0, moves, frame_reg, spill_base, move_width, alloc)?;
                     let name = if double { "fmod" } else { "fmodf" };
                     ctx.emit_runtime_call(&mut code.0, out, name, ctx.record_continue, alloc);
@@ -8862,7 +8865,7 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                     let is_tail = !is_invoke && (is_explicit_tail || at_bool(&tail_calls, inst));
                     if let (true, Some(disp)) = (is_tail, ctx.stack_guard_disp) {
                         // R11 also carries an indirect tail target after argument moves.
-                        guard_patches.push(stack_protect::emit_x86_64_epilogue_check(&mut (&mut code.0, alloc), disp, LINUX_X86_64_CANARY_OFFSET));
+                        guard_patches.push(stack_protect::emit_x86_64_epilogue_check(&mut (&mut code.0, alloc), disp, LINUX_X86_64_CANARY_OFFSET), alloc);
                     }
                     let direct_target = if is_direct {
                         let rec = view.reference(RefId(at_u32(view.extra, at)));
@@ -8880,9 +8883,9 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                         let cv = at_u32(view.extra, at);
                         let target = at_loc(loc_of, to_idx(cv));
                         if target == X64Loc::None {
-                            remat.push((R11, cv));
+                            remat.push((R11, cv), alloc);
                         } else {
-                            moves.push((X64Loc::Gpr(R11), target));
+                            moves.push((X64Loc::Gpr(R11), target), alloc);
                         }
                     }
                     let out_stack_base = call_abi.shadow_bytes();
@@ -8908,9 +8911,9 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                                 let dst = X64Loc::Gpr(reg);
                                 let src = at_loc(loc_of, avi);
                                 if src == X64Loc::None {
-                                    remat.push((reg, av));
+                                    remat.push((reg, av), alloc);
                                 } else {
-                                    moves.push((dst, src));
+                                    moves.push((dst, src), alloc);
                                 }
                             }
                             X64ArgLoc::GprPair(r_lo, r_hi) => {
@@ -8919,7 +8922,7 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                                 }
                             }
                             X64ArgLoc::Xmm(reg) => {
-                                moves.push((X64Loc::Xmm(reg), at_loc(loc_of, avi)));
+                                moves.push((X64Loc::Xmm(reg), at_loc(loc_of, avi)), alloc);
                             }
                             X64ArgLoc::Stack(stack_off) => {
                                 let off = out_stack_base.wrapping_add(i32_of(stack_off));
@@ -8958,7 +8961,7 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                                 win64_byval_cur = win64_byval_cur.saturating_add(u64::from(size));
                                 let src_r = ctx.load_gpr(&mut code.0, av, R11, alloc)?;
                                 X64EmitCtx::emit_byval_copy(&mut code.0, copy_off, src_r, size, alloc)?;
-                                win64_byval_reg_leas.push((reg, copy_off));
+                                win64_byval_reg_leas.push((reg, copy_off), alloc);
                             }
                             X64ArgLoc::Win64ByvalStack { stack_off, size, align } => {
                                 let a = (1u64 << align.min(12)).max(16);
@@ -8998,11 +9001,11 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                             match call_mode {
                                 CallMode::DirectBl => {
                                     let disp_at = u32_of(x64::jmp_rel32(&mut (&mut code.0, alloc)));
-                                    out.relocs.push(Reloc { at: disp_at, in_relro: false, kind: RelocKind::Pc32, target, addend: -4 });
+                                    out.relocs.push(Reloc { at: disp_at, in_relro: false, kind: RelocKind::Pc32, target, addend: -4 }, alloc);
                                 }
                                 CallMode::GotSlot => {
                                     let disp_at = u32_of(x64::jmp_rip_got(&mut (&mut code.0, alloc)));
-                                    out.relocs.push(Reloc { at: disp_at, in_relro: false, kind: RelocKind::GotPc32, target, addend: -4 });
+                                    out.relocs.push(Reloc { at: disp_at, in_relro: false, kind: RelocKind::GotPc32, target, addend: -4 }, alloc);
                                 }
                             }
                         } else {
@@ -9023,7 +9026,7 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                         // offsets are known (`emit_x64_body` step 6).
                         let unwind_b = at_u32(view.extra, at + 3);
                         let action = landing_action(view.block_kind(Block(unwind_b)))?;
-                        out.unwind.push(blaze_code::unwind::Row { start: call_start, len: call_len, landing: unwind_b, action });
+                        out.unwind.push(blaze_code::unwind::Row { start: call_start, len: call_len, landing: unwind_b, action }, alloc);
                     } else if ctx.record_continue {
                         // In a function with landing pads, the personality reads a call no row
                         // covers as "terminate": an ordinary call unwinds on.
@@ -9032,7 +9035,8 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                             len: call_len,
                             landing: 0,
                             action: blaze_code::unwind::Action::Continue,
-                        });
+                        },
+                        alloc);
                     }
                     if loc != X64Loc::None && ty != Ty::NONE {
                         // Capture CF before narrowing the value (AND destroys CF).
@@ -9072,8 +9076,8 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                                 }
                                 X64Loc::XmmPair(d0, d1) => {
                                     moves.clear();
-                                    moves.push((X64Loc::Xmm(d0), X64Loc::Xmm(0)));
-                                    moves.push((X64Loc::Xmm(d1), X64Loc::Xmm(1)));
+                                    moves.push((X64Loc::Xmm(d0), X64Loc::Xmm(0)), alloc);
+                                    moves.push((X64Loc::Xmm(d1), X64Loc::Xmm(1)), alloc);
                                     emit_x64_copies(&mut code.0, moves, frame_reg, spill_base, move_width, alloc)?;
                                 }
                                 X64Loc::PairSpill(s0, s1) => {
@@ -9178,14 +9182,14 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                     let then_falls_through = next_block == Some(to_idx(then_b)) && then_b != else_b;
                     if else_argc == 0 && (then_argc != 0 || then_falls_through) {
                         let disp_at = x64::jcc_rel32(&mut (&mut code.0, alloc), cc.invert());
-                        patches.push(Rel32Patch { disp_at, target_block: else_b });
+                        patches.push(Rel32Patch { disp_at, target_block: else_b }, alloc);
                         if then_argc != 0 {
                             ctx.emit_edge_x64(&mut code.0, moves, const_writes, then_b, at + 3, then_argc, alloc)?;
                         }
                         jump_unless_next(&mut code.0, patches, then_b);
                     } else if then_argc == 0 {
                         let disp_at = x64::jcc_rel32(&mut (&mut code.0, alloc), cc);
-                        patches.push(Rel32Patch { disp_at, target_block: then_b });
+                        patches.push(Rel32Patch { disp_at, target_block: then_b }, alloc);
                         if else_argc != 0 {
                             ctx.emit_edge_x64(&mut code.0, moves, const_writes, else_b, else_at + 2, else_argc, alloc)?;
                         }
@@ -9194,7 +9198,7 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                         let skip_then = x64::jcc_rel32(&mut (&mut code.0, alloc), cc.invert());
                         ctx.emit_edge_x64(&mut code.0, moves, const_writes, then_b, at + 3, then_argc, alloc)?;
                         let jmp_t = x64::jmp_rel32(&mut (&mut code.0, alloc));
-                        patches.push(Rel32Patch { disp_at: jmp_t, target_block: then_b });
+                        patches.push(Rel32Patch { disp_at: jmp_t, target_block: then_b }, alloc);
                         let else_start = code.len();
                         patch_x64_delta(code.as_mut_slice(), skip_then, skip_then + 4, else_start)?;
                         ctx.emit_edge_x64(&mut code.0, moves, const_writes, else_b, else_at + 2, else_argc, alloc)?;
@@ -9251,21 +9255,21 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                             patch_rel32(code.as_mut_slice(), ja_default, stub)?;
                             ctx.emit_edge_x64(&mut code.0, moves, const_writes, default_block, at + 3, default_argc, alloc)?;
                             let dj = x64::jmp_rel32(&mut (&mut code.0, alloc));
-                            patches.push(Rel32Patch { disp_at: dj, target_block: default_block });
+                            patches.push(Rel32Patch { disp_at: dj, target_block: default_block }, alloc);
                             Some(stub)
                         } else {
-                            patches.push(Rel32Patch { disp_at: ja_default, target_block: default_block });
+                            patches.push(Rel32Patch { disp_at: ja_default, target_block: default_block }, alloc);
                             None
                         };
 
                         let table_base = code.len();
                         patch_x64_delta(code.as_mut_slice(), lea_disp, lea_disp + 4, table_base)?;
-                        let mut targets = scratch_vec(cap::Vec::from_elem(default_block, span));
-                        let mut is_default_slot = scratch_vec(cap::Vec::new());
+                        let mut targets = scratch_vec(cap::Vec::from_elem(default_block, span, alloc), alloc);
+                        let mut is_default_slot = scratch_vec(cap::Vec::new(), alloc);
                         if default_stub_off.is_some() {
-                            is_default_slot.0.resize(span, true);
+                            is_default_slot.0.resize(span, true, alloc);
                         }
-                        jt_patches.reserve(span);
+                        jt_patches.reserve(span, alloc);
                         let mut pos = cases_at + 1;
                         for _ in 0..num_cases {
                             let mut case_val = 0u64;
@@ -9284,7 +9288,7 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                         }
                         for slot in 0..span {
                             let entry_at = code.len();
-                            code.0.extend_from_slice(&0i32.to_le_bytes());
+                            code.0.extend_from_slice(&0i32.to_le_bytes(), alloc);
                             // Inline stubs already have a final offset. Only block starts need fixups.
                             if let Some(stub) = default_stub_off.filter(|_| at_bool(is_default_slot.as_slice(), slot)) {
                                 patch_x64_delta(code.as_mut_slice(), entry_at, table_base, stub)?;
@@ -9293,7 +9297,8 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                                     entry_at,
                                     table_base,
                                     target_block: at_u32(targets.as_slice(), slot),
-                                });
+                                },
+                                alloc);
                             }
                         }
                     } else {
@@ -9341,12 +9346,12 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                             };
                             if case_argc == 0 {
                                 let d = x64::jcc_rel32(&mut (&mut code.0, alloc), Cc::E);
-                                patches.push(Rel32Patch { disp_at: d, target_block: case_block });
+                                patches.push(Rel32Patch { disp_at: d, target_block: case_block }, alloc);
                             } else {
                                 let skip = x64::jcc_rel32(&mut (&mut code.0, alloc), Cc::Ne);
                                 ctx.emit_edge_x64(&mut code.0, moves, const_writes, case_block, case_args_start, case_argc, alloc)?;
                                 let d = x64::jmp_rel32(&mut (&mut code.0, alloc));
-                                patches.push(Rel32Patch { disp_at: d, target_block: case_block });
+                                patches.push(Rel32Patch { disp_at: d, target_block: case_block }, alloc);
                                 let next_case = code.len();
                                 patch_x64_delta(code.as_mut_slice(), skip, skip + 4, next_case)?;
                             }
@@ -9391,14 +9396,14 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                             if is_fp_ty(rty).is_some() {
                                 let dst = X64Loc::Xmm(if fr == 0 { 0 } else { 1 });
                                 fr += 1;
-                                moves.push((dst, src));
+                                moves.push((dst, src), alloc);
                             } else {
                                 let reg = if gr == 0 { RAX } else { RDX };
                                 gr += 1;
                                 if src == X64Loc::None {
-                                    remat.push((reg, rv));
+                                    remat.push((reg, rv), alloc);
                                 } else {
-                                    moves.push((X64Loc::Gpr(reg), src));
+                                    moves.push((X64Loc::Gpr(reg), src), alloc);
                                 }
                             }
                         }
@@ -9452,13 +9457,13 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                         }
                     }
                     if let Some(disp) = ctx.stack_guard_disp {
-                        guard_patches.push(stack_protect::emit_x86_64_epilogue_check(&mut (&mut code.0, alloc), disp, LINUX_X86_64_CANARY_OFFSET));
+                        guard_patches.push(stack_protect::emit_x86_64_epilogue_check(&mut (&mut code.0, alloc), disp, LINUX_X86_64_CANARY_OFFSET), alloc);
                     }
                     ctx.emit_epilogue(&mut code.0, alloc);
                     // Stack checks and ADD RSP overwrite CF. Publish it last,
                     // directly from the low bit for a dynamic i1.
                     if let Some(tag) = constant_tag {
-                        code.0.push(if tag == 0 { 0xf8 } else { 0xf9 }); // clc / stc
+                        code.0.push(if tag == 0 { 0xf8 } else { 0xf9 }, alloc); // clc / stc
                     } else if ctx.entry_carry {
                         let tag = if retc == 1 { RAX } else { RDX };
                         x64::shift_ri(&mut code.0, false, 5, tag, 1, alloc);
@@ -9487,7 +9492,7 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                         x64::lea_base_disp(&mut (&mut code.0, alloc), true, R11, RBP, va.save_rbp);
                         x64::store_disp(&mut (&mut code.0, alloc), 8, R11, dst, 16);
                     } else if name == b"llvm.x86.sse2.pause" {
-                        code.0.extend_from_slice(&[0xF3, 0x90]);
+                        code.0.extend_from_slice(&[0xF3, 0x90], alloc);
                     } else if name == b"llvm.x86.xgetbv" {
                         let (rd, sp) = ctx.dst_gpr(inst)?;
                         let xcr_v = at_u32(view.extra, at + 2);
@@ -9503,7 +9508,7 @@ fn emit_x64_fp_call_ctrl_inst<'a>(
                         x64::push_r64(&mut (&mut code.0, alloc), RDX);
                         x64::mov_rr(&mut (&mut code.0, alloc), false, RCX, R10);
                         // `xgetbv`: reads XCR[ECX] into EDX:EAX.
-                        code.0.extend_from_slice(&[0x0F, 0x01, 0xD0]);
+                        code.0.extend_from_slice(&[0x0F, 0x01, 0xD0], alloc);
                         x64::shift_ri(&mut code.0, true, 4, RDX, 32, alloc);
                         x64::mov_rr(&mut (&mut code.0, alloc), false, R10, RAX);
                         x64::alu_rr(&mut (&mut code.0, alloc), true, 0x09, R10, RDX);

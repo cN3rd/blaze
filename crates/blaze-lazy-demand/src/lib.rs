@@ -71,7 +71,7 @@ fn scratch<'f, T>(
     arena: Arena<'f>,
     capacity: usize,
 ) -> Option<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'f>> {
-    let buffer = { let alloc = arena.alloc(); cap::Vec::try_with_capacity(capacity) };
+    let buffer = { let alloc = arena.alloc(); cap::Vec::try_with_capacity(capacity, alloc) };
     let Ok(values) = buffer else { return None };
     Some(LinearGuard::new(values, |v| v.drop_in_bump()))
 }
@@ -277,7 +277,7 @@ pub struct DemandPlan<'f> {
 fn sorted_names<'f>(arena: Arena<'f>, names: impl Iterator<Item = Name>) -> Result<&'f [Name], AllocFailure> {
     { let alloc = arena.alloc();
         let mut sorted = guarded(cap::Vec::new(), arena.alloc());
-        sorted.try_extend_from_iter(names)?;
+        sorted.try_extend_from_iter(names, alloc)?;
         sorted.sort_unstable();
         sorted.dedup();
         let slice = arena.try_put_slice(sorted.as_slice())?;
@@ -311,8 +311,8 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
             let mod_count = modules_in.len();
             let item_count = items_in.len();
 
-            let modules = guarded(cap::Vec::try_from_slice(modules_in)?, erased.handle());
-            let items = guarded(cap::Vec::try_from_slice(items_in)?, erased.handle());
+            let modules = guarded(cap::Vec::try_from_slice(modules_in, alloc)?, erased.handle());
+            let items = guarded(cap::Vec::try_from_slice(items_in, alloc)?, erased.handle());
 
             let mod_edges = Adjacency::new(
                 mod_count,
@@ -325,15 +325,15 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                 storage,
             )?;
 
-            let mut crate_mods = guarded(cap::Vec::try_with_capacity(mod_count)?, erased.handle());
+            let mut crate_mods = guarded(cap::Vec::try_with_capacity(mod_count, alloc)?, erased.handle());
             for (idx, m) in modules.iter().enumerate() {
-                crate_mods.push((m.crate_id, idx));
+                crate_mods.push((m.crate_id, idx), alloc);
             }
             crate_mods.sort_unstable();
 
-            let mut item_id_map = guarded(cap::Vec::try_with_capacity(item_count)?, erased.handle());
+            let mut item_id_map = guarded(cap::Vec::try_with_capacity(item_count, alloc)?, erased.handle());
             for (idx, item) in items.iter().enumerate() {
-                item_id_map.push((item.item_id, idx));
+                item_id_map.push((item.item_id, idx), alloc);
             }
             item_id_map.sort_unstable();
             let lookup_item = |id: ItemId| -> Option<usize> {
@@ -597,31 +597,31 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
             let item_count = self.items.len();
             if !self.complete {
                 // Even a conservative cone is a sorted set of item IDs.
-                let mut all = guarded(cap::Vec::try_with_capacity(item_count)?, arena.alloc());
+                let mut all = guarded(cap::Vec::try_with_capacity(item_count, alloc)?, arena.alloc());
                 for item in self.items.iter() {
-                    all.push(item.item_id);
+                    all.push(item.item_id, alloc);
                 }
                 all.sort_unstable();
                 all.dedup();
                 let slice = arena.try_put_slice(all.as_slice())?;
                 return Ok(slice);
             }
-            let mut id_to_slot = guarded(cap::Vec::<(u32, usize)>::try_with_capacity(item_count)?, arena.alloc());
+            let mut id_to_slot = guarded(cap::Vec::<(u32, usize)>::try_with_capacity(item_count, alloc)?, arena.alloc());
             for (slot, item) in self.items.iter().enumerate() {
-                id_to_slot.push((item.item_id.0, slot));
+                id_to_slot.push((item.item_id.0, slot), alloc);
             }
             id_to_slot.sort_unstable_by_key(|&(id, _)| id);
 
             let mut visited: BTreeSet<usize, Alloc<'f>> = BTreeSet::new_in(arena.alloc());
-            let mut queue = guarded(cap::Vec::<usize>::try_with_capacity(edited.len())?, arena.alloc());
-            let mut out = guarded(cap::Vec::try_with_capacity(edited.len())?, arena.alloc());
+            let mut queue = guarded(cap::Vec::<usize>::try_with_capacity(edited.len(), alloc)?, arena.alloc());
+            let mut out = guarded(cap::Vec::try_with_capacity(edited.len(), alloc)?, arena.alloc());
 
             for &id in edited.iter() {
                 if let Ok(pos) = id_to_slot.binary_search_by_key(&id.0, |&(k, _)| k) {
                     if let Some(&(_, slot)) = id_to_slot.get(pos) {
                         if visited.try_insert(slot).map_err(|r| r.why)? {
-                            queue.try_push(slot).map_err(|r| r.why)?;
-                            out.try_push(id).map_err(|r| r.why)?;
+                            queue.try_push(slot, alloc).map_err(|r| r.why)?;
+                            out.try_push(id, alloc).map_err(|r| r.why)?;
                         }
                     }
                 }
@@ -632,8 +632,8 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                 for &dep_slot in self.item_rev.row(u) {
                     if let Some(item) = self.items.get(dep_slot) {
                         if visited.try_insert(dep_slot).map_err(|r| r.why)? {
-                            queue.try_push(dep_slot).map_err(|r| r.why)?;
-                            out.try_push(item.item_id).map_err(|r| r.why)?;
+                            queue.try_push(dep_slot, alloc).map_err(|r| r.why)?;
+                            out.try_push(item.item_id, alloc).map_err(|r| r.why)?;
                         }
                     }
                 }
@@ -656,7 +656,7 @@ pub fn filter_planned_by_demand<'f>(
     frame: &'f impl Provide<'f, Arena<'f>>,
 ) -> Result<(&'f [Planned], u32), AllocFailure> {
     let arena = frame.provide();
-    let buffer = { let alloc = arena.alloc(); cap::Vec::try_with_capacity(planned.len())? };
+    let buffer = { let alloc = arena.alloc(); cap::Vec::try_with_capacity(planned.len(), alloc)? };
     let mut kept = guarded(buffer, arena.alloc());
     let mut skipped_heads = 0u32;
     for &task in planned.iter() {
@@ -666,7 +666,7 @@ pub fn filter_planned_by_demand<'f>(
             skipped_heads = skipped_heads.saturating_add(1);
             continue;
         }
-        { let alloc = arena.alloc(); kept.push(task); }
+        { let alloc = arena.alloc(); kept.push(task, alloc); }
     }
     let slice = arena.try_put_slice(kept.as_slice())?;
     Ok((slice, skipped_heads))
@@ -750,7 +750,8 @@ where
                 has_foreign_implicit_impl: false,
                 fail_closed: FailClosedScope::None,
                 head_count: f.sig_count,
-            });
+            },
+            alloc);
         }
         let Ok(graph) = LazyModuleGraph::build(specs.as_slice(), &[], &[], &[], arena.alloc()) else { return None };
         let Ok(plan) = graph.solve_in(DemandMode::AllWorkspace, arena) else { return None };
@@ -775,20 +776,20 @@ where
     let mut mod_by_stem = scratch(arena, n)?;
 
     for (idx, f) in files.iter().enumerate() {
-        by_file_name.push((f.file_name, idx));
+        by_file_name.push((f.file_name, idx), alloc);
         if f.is_crate_root {
-            crate_root_by_id.push((f.crate_id.0, idx));
+            crate_root_by_id.push((f.crate_id.0, idx), alloc);
             if !f.crate_name.is_empty() {
-                crate_roots_by_name.push((f.crate_name, idx));
+                crate_roots_by_name.push((f.crate_name, idx), alloc);
             }
             for &alias in f.crate_aliases.iter() {
                 if !alias.is_empty() {
-                    crate_roots_by_name.push((alias, idx));
+                    crate_roots_by_name.push((alias, idx), alloc);
                 }
             }
         }
         if let Some(stem) = module_stem_from_path(f.path) {
-            mod_by_stem.push((stem, idx));
+            mod_by_stem.push((stem, idx), alloc);
         }
     }
     by_file_name.sort_unstable();
@@ -806,7 +807,7 @@ where
 
     // Cached lazy text loader.
     let mut texts = scratch(arena, n)?;
-    texts.resize(n, None::<&'a str>);
+    texts.resize(n, None::<&'a str>, alloc);
     let mut ensure_text = |idx: usize| -> Option<&'a str> {
         let slot = texts.get_mut(idx)?;
         if slot.is_none() {
@@ -821,9 +822,9 @@ where
     }
     let mut mod_edges = scratch(arena, child_count)?;
     let mut pulled = scratch(arena, n)?;
-    pulled.resize(n, false);
+    pulled.resize(n, false, alloc);
     let mut glob_expanded = scratch(arena, n)?;
-    glob_expanded.resize(n, false);
+    glob_expanded.resize(n, false, alloc);
     let mut queue = scratch(arena, n)?;
     let mut glob_queue = scratch(arena, n)?;
     let mut entry_seeded = false;
@@ -949,7 +950,8 @@ where
             has_foreign_implicit_impl,
             fail_closed: FailClosedScope::None,
             head_count: f.sig_count,
-        });
+        },
+        alloc);
 
         if f.is_entry_file || has_soundness_root || has_foreign_implicit_impl {
             enqueue_module(idx, &mut pulled, &mut queue, alloc)?;
@@ -996,7 +998,7 @@ where
             // `extern crate foo as bar;` aliases BEFORE inspecting any `use` item (so `pub use
             // m02::f;` preceding `pub mod m02;` always resolves cleanly!).
             let mut matched_children = scratch(arena, f.child_files.len())?;
-            matched_children.resize(f.child_files.len(), false);
+            matched_children.resize(f.child_files.len(), false, alloc);
             let Ok(mut local_mod_map) = Vec::try_with_capacity_in(f.child_files.len(), alloc) else { return None };
             let mut local_crate_aliases = Vec::<(&'a str, usize), _>::new_in(alloc);
 
@@ -1095,10 +1097,10 @@ where
             }
 
             // Publish this file's complete batch, including stem matches and repeated declarations.
-            if declared_children.try_reserve(local_mod_map.len()).is_err() {
+            if declared_children.try_reserve(local_mod_map.len(), alloc).is_err() {
                 return None;
             }
-            declared_children.extend_from_iter(local_mod_map.iter().map(|&(name, child)| (idx, name, child)));
+            declared_children.extend_from_iter(local_mod_map.iter().map(|&(name, child)| (idx, name, child)), alloc);
             // Keep source order among duplicate bindings, including ambiguous aliases.
             if local_mod_map.try_sort_stable_by(|a, b| a.0.cmp(b.0), alloc).is_err()
                 || local_crate_aliases.try_sort_stable_by(|a, b| a.0.cmp(b.0), alloc).is_err()
@@ -1172,20 +1174,20 @@ where
                                     let roots = range_in_sorted_by_key(crate_roots_by_name.as_slice(), target_mod);
                                     let aliases = range_in_sorted_by_key(local_crate_aliases.as_slice(), target_mod);
                                     let count = children.len().checked_add(aliases.len())?.checked_add(roots.len())?;
-                                    if reexports.try_reserve(count).is_err() {
+                                    if reexports.try_reserve(count, alloc).is_err() {
                                         return None;
                                     }
                                     for &(_, target) in children.iter().chain(aliases.iter()).chain(roots.iter()) {
-                                        reexports.push((idx, exported, Some(target), seg_slice));
+                                        reexports.push((idx, exported, Some(target), seg_slice), alloc);
                                     }
                                 }
                                 if reexports.len() == before {
                                     let children = range_in_sorted_by_key(local_mod_map.as_slice(), path_ref.leaf);
-                                    if reexports.try_reserve(children.len().max(1)).is_err() {
+                                    if reexports.try_reserve(children.len().max(1), alloc).is_err() {
                                         return None;
                                     }
                                     for &(_, child_idx) in children {
-                                        reexports.push((idx, exported, Some(child_idx), seg_slice));
+                                        reexports.push((idx, exported, Some(child_idx), seg_slice), alloc);
                                     }
                                 }
                                 if reexports.len() == before {
@@ -1193,7 +1195,7 @@ where
                                     // `mod api { pub mod deep; } pub use api::deep::f;` or alias
                                     // chains `pub use m02 as sub; pub use sub::f;`): expand all
                                     // segments on demand whenever `exported` is mentioned!
-                                    reexports.push((idx, exported, None, seg_slice));
+                                    reexports.push((idx, exported, None, seg_slice), alloc);
                                 }
                             }
                         } else {
@@ -1384,7 +1386,7 @@ fn push_module_edge(
     }
     let (Ok(from), Ok(to)) = (u32::try_from(from), u32::try_from(to)) else { return None };
     let edge = ModuleEdge { from: ModuleId(from), to: ModuleId(to), kind };
-    if edges.try_push(edge).is_err() {
+    if edges.try_push(edge, alloc).is_err() {
         return None;
     }
     Some(())
@@ -1601,12 +1603,12 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
         let storage = alloc;
         let erased = Erased::new(storage);
         { let alloc = erased.handle();
-            let units = guarded(cap::Vec::try_from_slice(units_in)?, erased.handle());
+            let units = guarded(cap::Vec::try_from_slice(units_in, alloc)?, erased.handle());
 
-            let mut id_to_slot = guarded(cap::Vec::try_with_capacity(n)?, erased.handle());
+            let mut id_to_slot = guarded(cap::Vec::try_with_capacity(n, alloc)?, erased.handle());
             for (slot, u) in units.iter().enumerate() {
                 let Ok(index) = u32::try_from(slot) else { return Err(CycleError::InvalidGraph) };
-                id_to_slot.push((u.id.0, index));
+                id_to_slot.push((u.id.0, index), alloc);
             }
             id_to_slot.sort_unstable_by_key(|&(id, _)| id);
             // Two slots sharing an ID cannot be completed independently.
@@ -1639,11 +1641,11 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
             }
 
             // Kahn topological sort to detect cycles and compute bottom-up critical heights.
-            let mut deg_copy = guarded(cap::Vec::try_from_slice(in_degree.as_slice())?, erased.handle());
-            let mut topo = guarded(cap::Vec::try_with_capacity(n)?, erased.handle());
+            let mut deg_copy = guarded(cap::Vec::try_from_slice(in_degree.as_slice(), alloc)?, erased.handle());
+            let mut topo = guarded(cap::Vec::try_with_capacity(n, alloc)?, erased.handle());
             for (idx, &deg) in deg_copy.iter().enumerate() {
                 if deg == 0 {
-                    topo.push(idx);
+                    topo.push(idx, alloc);
                 }
             }
             let mut head = 0usize;
@@ -1654,7 +1656,7 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
                     let degree = deg_copy.get_mut(v).ok_or(CycleError::InvalidGraph)?;
                     *degree = degree.checked_sub(1).ok_or(CycleError::InvalidGraph)?;
                     if *degree == 0 {
-                        topo.push(v);
+                        topo.push(v, alloc);
                     }
                 }
             }
@@ -1682,7 +1684,7 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
                 *count = count.saturating_add(1);
             }
 
-            let ready_heap = cap::Vec::try_with_capacity(n)?;
+            let ready_heap = cap::Vec::try_with_capacity(n, alloc)?;
             let mut coord = StreamingCoordinator {
                 storage,
                 units: LinearGuard::dismiss(units),
@@ -1850,7 +1852,7 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
 
     fn heap_push(&mut self, slot: u32) {
         let erased = Erased::new(&self.storage);
-        { let alloc = erased.handle(); self.ready_heap.push(slot); }
+        { let alloc = erased.handle(); self.ready_heap.push(slot, alloc); }
         let mut idx = self.ready_heap.len().saturating_sub(1);
         while idx > 0 {
             let parent = idx.saturating_sub(1) / 2;
@@ -1960,11 +1962,12 @@ impl<A: Allocator + Copy> LiveStreamingSession<A> {
                     stage: stream_stage,
                     item_id: ItemId(id_u32),
                     weight: 1,
-                }).map_err(|r| r.why)?;
-                name_to_unit.try_push((task.name, uid)).map_err(|r| r.why)?;
+                },
+                alloc).map_err(|r| r.why)?;
+                name_to_unit.try_push((task.name, uid), alloc).map_err(|r| r.why)?;
                 match stream_stage {
-                    StreamStage::Heads => file_heads.try_push((task.file, uid)).map_err(|r| r.why)?,
-                    StreamStage::Bodies => file_bodies.try_push((task.file, uid)).map_err(|r| r.why)?,
+                    StreamStage::Heads => file_heads.try_push((task.file, uid), alloc).map_err(|r| r.why)?,
+                    StreamStage::Bodies => file_bodies.try_push((task.file, uid), alloc).map_err(|r| r.why)?,
                     StreamStage::Outline | StreamStage::Names => {}
                 }
             }
@@ -1979,7 +1982,7 @@ impl<A: Allocator + Copy> LiveStreamingSession<A> {
                 let lo = file_heads.partition_point(|&(f, _)| f < file);
                 let hi = file_heads.partition_point(|&(f, _)| f <= file);
                 if let Some(&(_, first_head)) = file_heads.get(lo..hi).and_then(|heads| heads.first()) {
-                    edges.try_push(WorkEdge { from: first_head, to: body_uid }).map_err(|r| r.why)?;
+                    edges.try_push(WorkEdge { from: first_head, to: body_uid }, alloc).map_err(|r| r.why)?;
                 }
             }
 
@@ -2122,7 +2125,7 @@ fn enqueue_once(
     if *flag {
         return Ok(false);
     }
-    queue.try_push(slot).map_err(|r| r.why)?;
+    queue.try_push(slot, alloc).map_err(|r| r.why)?;
     *flag = true;
     Ok(true)
 }
@@ -2157,15 +2160,15 @@ impl<T: Copy, A: Allocator + Copy> Adjacency<T, A> {
                     *count = count.saturating_add(1);
                 }
             }
-            let mut offsets = guarded(cap::Vec::try_with_capacity(rows.saturating_add(1))?, erased.handle());
+            let mut offsets = guarded(cap::Vec::try_with_capacity(rows.saturating_add(1), alloc)?, erased.handle());
             let mut total = 0usize;
             for count in cursor.iter_mut() {
-                offsets.push(total);
+                offsets.push(total, alloc);
                 let start = total;
                 total = total.saturating_add(*count);
                 *count = start;
             }
-            offsets.push(total);
+            offsets.push(total, alloc);
             let mut values = guarded(cap::Vec::try_from_elem(empty, total, alloc)?, erased.handle());
             for (from, value) in edges {
                 if let Some(pos) = cursor.get_mut(from) {
@@ -2320,7 +2323,7 @@ fn tokenize_non_ws<'a>(
         ) {
             continue;
         }
-        if tokens.try_push((tok.kind, slice.get(start..pos)?)).is_err() {
+        if tokens.try_push((tok.kind, slice.get(start..pos)?), alloc).is_err() {
             return None;
         }
     }
@@ -2579,7 +2582,7 @@ fn impl_header_needs_eager_pull<'a, 'f>(
                 {
                     let ident = strip_raw_prefix(word);
                     if ident != "const" {
-                        if ({ let alloc = arena.alloc(); generic_params.try_push(ident) }).is_err() {
+                        if ({ let alloc = arena.alloc(); generic_params.try_push(ident, alloc) }).is_err() {
                             return None;
                         }
                         expect_param = false;
@@ -2716,7 +2719,7 @@ fn parse_use_paths<'a, 'f>(
             is_glob,
             has_crate_or_super_root,
         };
-        if ({ let alloc = arena.alloc(); out.try_push(path) }).is_err() {
+        if ({ let alloc = arena.alloc(); out.try_push(path, alloc) }).is_err() {
             return None;
         }
         Some(())
@@ -2733,7 +2736,7 @@ fn parse_use_paths<'a, 'f>(
                 } else if word == "as" {
                     saw_as = true;
                 } else {
-                    if ({ let alloc = arena.alloc(); prefix.try_push(word) }).is_err() {
+                    if ({ let alloc = arena.alloc(); prefix.try_push(word, alloc) }).is_err() {
                         return None;
                     }
                     seg_pushed_since_split = true;
@@ -2744,7 +2747,7 @@ fn parse_use_paths<'a, 'f>(
                 seg_pushed_since_split = true;
             }
             TokenKind::OpenBrace => {
-                if group_stack.len() >= 128 || ({ let alloc = arena.alloc(); group_stack.try_push(prefix.len()) }).is_err() {
+                if group_stack.len() >= 128 || ({ let alloc = arena.alloc(); group_stack.try_push(prefix.len(), alloc) }).is_err() {
                     return None;
                 }
                 seg_pushed_since_split = false;
@@ -2817,7 +2820,7 @@ fn scan_idents_and_macros_in_slice<'a>(
             TokenKind::Ident => {
                 let word = slice.get(start..pos)?;
                 if !is_rust_keyword(word) {
-                    if idents_out.try_push(word).is_err() {
+                    if idents_out.try_push(word, alloc).is_err() {
                         return None;
                     }
                     last_ident = Some(word);
@@ -2828,7 +2831,7 @@ fn scan_idents_and_macros_in_slice<'a>(
             TokenKind::RawIdent => {
                 let unraw = strip_raw_prefix(slice.get(start..pos)?);
                 if !unraw.is_empty() {
-                    if idents_out.try_push(unraw).is_err() {
+                    if idents_out.try_push(unraw, alloc).is_err() {
                         return None;
                     }
                     last_ident = Some(unraw);
@@ -2838,7 +2841,7 @@ fn scan_idents_and_macros_in_slice<'a>(
             }
             TokenKind::Bang => {
                 if let Some(mac) = last_ident.take() {
-                    if macros_out.try_push(mac).is_err() {
+                    if macros_out.try_push(mac, alloc).is_err() {
                         return None;
                     }
                 }
@@ -3136,7 +3139,8 @@ mod tests {
                 has_foreign_implicit_impl: false,
                 fail_closed: FailClosedScope::None,
                 head_count: 1,
-            });
+            },
+            alloc);
             items.push(ItemSpec {
                 item_id: ItemId(0),
                 module_id: ModuleId(0),
@@ -3144,7 +3148,8 @@ mod tests {
                 is_entry_root: true,
                 is_soundness_root: false,
                 fail_closed_mod: false,
-            });
+            },
+            alloc);
 
             modules.push(ModuleSpec {
                 crate_id: CrateId(1),
@@ -3154,12 +3159,14 @@ mod tests {
                 has_foreign_implicit_impl: false,
                 fail_closed: FailClosedScope::None,
                 head_count: 1,
-            });
+            },
+            alloc);
             mod_edges.push(ModuleEdge {
                 from: ModuleId(0),
                 to: ModuleId(1),
                 kind: EdgeKind::ExternCrate,
-            });
+            },
+            alloc);
 
             for i in 0u32..100u32 {
                 let mid = ModuleId(i + 2);
@@ -3172,12 +3179,14 @@ mod tests {
                     has_foreign_implicit_impl: false,
                     fail_closed: FailClosedScope::None,
                     head_count: 2,
-                });
+                },
+                alloc);
                 mod_edges.push(ModuleEdge {
                     from: ModuleId(1),
                     to: mid,
                     kind: EdgeKind::SubmoduleDecl,
-                });
+                },
+                alloc);
                 let tag = blaze_own::text::format(&frame, format_args!("dep_lib::m{i:02}::f"));
                 items.push(ItemSpec {
                     item_id: ItemId(i + 1),
@@ -3186,7 +3195,8 @@ mod tests {
                     is_entry_root: false,
                     is_soundness_root: false,
                     fail_closed_mod: false,
-                });
+                },
+                alloc);
             }
             let big_mod = ModuleId(52);
             let big_mod_child = ModuleId(102);
@@ -3198,15 +3208,17 @@ mod tests {
                 has_foreign_implicit_impl: false,
                 fail_closed: FailClosedScope::None,
                 head_count: 3,
-            });
+            },
+            alloc);
             mod_edges.push(ModuleEdge {
                 from: big_mod,
                 to: big_mod_child,
                 kind: EdgeKind::SubmoduleDecl,
-            });
+            },
+            alloc);
 
-            item_edges.push(ItemEdge { from: ItemId(0), to: ItemId(1) });
-            item_edges.push(ItemEdge { from: ItemId(0), to: ItemId(2) });
+            item_edges.push(ItemEdge { from: ItemId(0), to: ItemId(1) }, alloc);
+            item_edges.push(ItemEdge { from: ItemId(0), to: ItemId(2) }, alloc);
 
             let graph = LazyModuleGraph::build(
                 modules.as_slice(),
@@ -3227,7 +3239,8 @@ mod tests {
                 from: ModuleId(0),
                 to: big_mod,
                 kind: EdgeKind::GlobImport,
-            });
+            },
+            alloc);
             let glob_graph = LazyModuleGraph::build(
                 modules.as_slice(),
                 items.as_slice(),
@@ -3269,11 +3282,11 @@ mod tests {
                 writeln!(lib_src, "pub mod m{i:02};").map_err(|_| "write test source")?;
                 let p = blaze_own::text::format(&frame, format_args!("dep_lib/src/m{i:02}.rs"));
                 let p_str: &str = p.into_bump_str();
-                mod_paths.push(p_str);
-                child_names.push(file_name(p_str));
+                mod_paths.push(p_str, alloc);
+                child_names.push(file_name(p_str), alloc);
                 let s = blaze_own::text::format(&frame, format_args!("pub fn f{i:02}() -> u32 {{ {i} }}\n"));
                 let s_str: &str = s.into_bump_str();
-                mod_srcs.push(s_str);
+                mod_srcs.push(s_str, alloc);
             }
         }
         let main_two = "use dep_lib::m00::f00;\nfn main() { let _ = f00() + dep_lib::m01::f01(); }\n";
@@ -3294,13 +3307,13 @@ mod tests {
             { let alloc = arena_alloc;
                 let mut all_paths = scratch(frame.arena(), 102).ok_or("frame scratch")?;
                 let mut all_texts = scratch(frame.arena(), 102).ok_or("frame scratch")?;
-                all_paths.push("app/src/main.rs");
-                all_texts.push(main_src);
-                all_paths.push("dep_lib/src/lib.rs");
-                all_texts.push(lib_src);
+                all_paths.push("app/src/main.rs", alloc);
+                all_texts.push(main_src, alloc);
+                all_paths.push("dep_lib/src/lib.rs", alloc);
+                all_texts.push(lib_src, alloc);
                 for i in 0..100 {
-                    all_paths.push(mod_paths[i]);
-                    all_texts.push(mod_srcs[i]);
+                    all_paths.push(mod_paths[i], alloc);
+                    all_texts.push(mod_srcs[i], alloc);
                 }
 
                 let mut encoded_views = scratch(frame.arena(), 102).ok_or("frame scratch")?;
@@ -3317,7 +3330,7 @@ mod tests {
                             arena_alloc,
                         )
                         .map_err(|_| "outline serializes")?;
-                    encoded_views.push(bytes);
+                    encoded_views.push(bytes, alloc);
                 }
 
                 let mut inputs = scratch(frame.arena(), 102).ok_or("frame scratch")?;
@@ -3336,7 +3349,8 @@ mod tests {
                         view,
                         child_files: children,
                         sig_count,
-                    });
+                    },
+                    alloc);
                 }
 
                 let mut reads = 0u32;
@@ -3426,25 +3440,28 @@ mod tests {
                     stage: StreamStage::Names,
                     item_id: ItemId(c),
                     weight: names_ms,
-                });
-                durations_ns.push(u64::from(names_ms) * 1_000_000);
+                },
+                alloc);
+                durations_ns.push(u64::from(names_ms) * 1_000_000, alloc);
                 units.push(WorkUnit {
                     id: WorkUnitId(base + 1),
                     stage: StreamStage::Heads,
                     item_id: ItemId(c),
                     weight: heads_ms,
-                });
-                durations_ns.push(u64::from(heads_ms) * 1_000_000);
+                },
+                alloc);
+                durations_ns.push(u64::from(heads_ms) * 1_000_000, alloc);
                 units.push(WorkUnit {
                     id: WorkUnitId(base + 2),
                     stage: StreamStage::Bodies,
                     item_id: ItemId(c),
                     weight: bodies_ms,
-                });
-                durations_ns.push(u64::from(bodies_ms) * 1_000_000);
+                },
+                alloc);
+                durations_ns.push(u64::from(bodies_ms) * 1_000_000, alloc);
 
-                edges.push(WorkEdge { from: WorkUnitId(base), to: WorkUnitId(base + 1) });
-                edges.push(WorkEdge { from: WorkUnitId(base + 1), to: WorkUnitId(base + 2) });
+                edges.push(WorkEdge { from: WorkUnitId(base), to: WorkUnitId(base + 1) }, alloc);
+                edges.push(WorkEdge { from: WorkUnitId(base + 1), to: WorkUnitId(base + 2) }, alloc);
             }
         }
         let mut coord = StreamingCoordinator::new(units.as_slice(), edges.as_slice(), &frame)
@@ -3534,7 +3551,8 @@ mod tests {
                     has_foreign_implicit_impl: false,
                     fail_closed: FailClosedScope::None,
                     head_count: 1,
-                });
+                },
+                alloc);
                 items.push(ItemSpec {
                     item_id: ItemId(m),
                     module_id: ModuleId(m),
@@ -3542,26 +3560,30 @@ mod tests {
                     is_entry_root: m == 0,
                     is_soundness_root: false,
                     fail_closed_mod: false,
-                });
+                },
+                alloc);
                 planned_all.push(Planned {
                     name: sname,
                     phase: Phase::new(Stage::Heads, 0),
                     source: src,
                     file: fname,
-                });
+                },
+                alloc);
                 planned_all.push(Planned {
                     name: bname,
                     phase: Phase::new(Stage::Bodies, 0),
                     source: src,
                     file: fname,
-                });
+                },
+                alloc);
             }
             planned_all.push(Planned {
                 name: impl_name("lib"),
                 phase: Phase::new(Stage::Heads, 0),
                 source: ContentId::of("impl source", b"lib"),
                 file: file_name("lib/src/m01.rs"),
-            });
+            },
+            alloc);
         }
         let item_edges = [ItemEdge { from: ItemId(0), to: ItemId(1) }];
         let graph = LazyModuleGraph::build(
@@ -3638,7 +3660,8 @@ mod tests {
                             has_foreign_implicit_impl: false,
                             fail_closed: FailClosedScope::None,
                             head_count: 1,
-                        });
+                        },
+                        alloc);
                     }
                 } else {
                     modules.push(ModuleSpec {
@@ -3649,7 +3672,8 @@ mod tests {
                         has_foreign_implicit_impl: false,
                         fail_closed: FailClosedScope::None,
                         head_count: 20,
-                    });
+                    },
+                    alloc);
                 }
 
                 for i in 0u32..20u32 {
@@ -3662,7 +3686,8 @@ mod tests {
                         is_entry_root: i == 0,
                         is_soundness_root: false,
                         fail_closed_mod: false,
-                    });
+                    },
+                    alloc);
                 }
 
                 LazyModuleGraph::build(
@@ -3690,11 +3715,11 @@ mod tests {
                     let i = u32::try_from(idx).map_err(|_| "small")?;
                     let w = 10 + (i % 5) * 3;
                     let base = i * 3;
-                    units.push(WorkUnit { id: WorkUnitId(base), stage: StreamStage::Names, item_id: ItemId(i), weight: w });
-                    units.push(WorkUnit { id: WorkUnitId(base + 1), stage: StreamStage::Heads, item_id: ItemId(i), weight: w });
-                    units.push(WorkUnit { id: WorkUnitId(base + 2), stage: StreamStage::Bodies, item_id: ItemId(i), weight: w * 2 });
-                    edges.push(WorkEdge { from: WorkUnitId(base), to: WorkUnitId(base + 1) });
-                    edges.push(WorkEdge { from: WorkUnitId(base + 1), to: WorkUnitId(base + 2) });
+                    units.push(WorkUnit { id: WorkUnitId(base), stage: StreamStage::Names, item_id: ItemId(i), weight: w }, alloc);
+                    units.push(WorkUnit { id: WorkUnitId(base + 1), stage: StreamStage::Heads, item_id: ItemId(i), weight: w }, alloc);
+                    units.push(WorkUnit { id: WorkUnitId(base + 2), stage: StreamStage::Bodies, item_id: ItemId(i), weight: w * 2 }, alloc);
+                    edges.push(WorkEdge { from: WorkUnitId(base), to: WorkUnitId(base + 1) }, alloc);
+                    edges.push(WorkEdge { from: WorkUnitId(base + 1), to: WorkUnitId(base + 2) }, alloc);
                 }
                 for e in item_edges.iter() {
                     let from_idx = usize::try_from(e.from.0).map_err(|_| "idx")?;
@@ -3703,7 +3728,8 @@ mod tests {
                         edges.push(WorkEdge {
                             from: WorkUnitId(e.to.0 * 3 + 1),
                             to: WorkUnitId(e.from.0 * 3 + 2),
-                        });
+                        },
+                        alloc);
                     }
                 }
                 StreamingCoordinator::new(units.as_slice(), edges.as_slice(), frame).map_err(|_| "acyclic")
@@ -3746,7 +3772,7 @@ mod tests {
                     }
                     if let Some(uid) = coord.pop_next(now) {
                         let u = *coord.unit(uid).ok_or("unit")?;
-                        { let alloc = frame.arena().alloc(); order.push((u.item_id, u.stage)); }
+                        { let alloc = frame.arena().alloc(); order.push((u.item_id, u.stage), alloc); }
                         let dur = u64::from(u.weight) * 1_000_000;
                         *slot = Some((uid, dur, now + dur));
                     }

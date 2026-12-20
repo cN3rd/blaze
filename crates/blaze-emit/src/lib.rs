@@ -225,7 +225,7 @@ pub mod aarch64_spectre {
         match policy {
             SpectrePolicy::Off => 0,
             SpectrePolicy::Slh | SpectrePolicy::Strict => {
-                push_word(code, BTI_C);
+                push_word(code, BTI_C, alloc);
                 4
             }
         }
@@ -241,14 +241,14 @@ pub mod aarch64_spectre {
         match policy {
             SpectrePolicy::Off => 0,
             SpectrePolicy::Slh => {
-                push_word(code, BTI_C);
-                push_word(code, SB);
+                push_word(code, BTI_C, alloc);
+                push_word(code, SB, alloc);
                 8
             }
             SpectrePolicy::Strict => {
-                push_word(code, BTI_C);
-                push_word(code, MSR_SSBS_0);
-                push_word(code, SB);
+                push_word(code, BTI_C, alloc);
+                push_word(code, MSR_SSBS_0, alloc);
+                push_word(code, SB, alloc);
                 12
             }
         }
@@ -263,8 +263,8 @@ pub mod aarch64_spectre {
         match policy {
             SpectrePolicy::Off | SpectrePolicy::Slh => 0,
             SpectrePolicy::Strict => {
-                push_word(code, MSR_SSBS_1);
-                push_word(code, SB);
+                push_word(code, MSR_SSBS_1, alloc);
+                push_word(code, SB, alloc);
                 8
             }
         }
@@ -285,7 +285,7 @@ pub mod aarch64_spectre {
         cond: u8,
         alloc: Alloc<'_>,
     ) -> usize {
-        push_word(code, encode_csel_x(rd, rn, rm, cond));
+        push_word(code, encode_csel_x(rd, rn, rm, cond), alloc);
         4 + emit_csdb_if_enabled(code, policy, alloc)
     }
 
@@ -298,7 +298,7 @@ pub mod aarch64_spectre {
         match policy {
             SpectrePolicy::Off => 0,
             SpectrePolicy::Slh | SpectrePolicy::Strict => {
-                push_word(code, CSDB);
+                push_word(code, CSDB, alloc);
                 4
             }
         }

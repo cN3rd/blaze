@@ -483,7 +483,7 @@ fn vreg_counters<'a>(func: &MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<'a, 
     if !func.is_ssa || func.vreg_class().is_empty() {
         return guard_scratch(Vec::new(), alloc);
     }
-    { scratch_vec(Vec::from_elem(0u32, func.vreg_class().len())) }
+    { scratch_vec(Vec::from_elem(0u32, func.vreg_class().len(), alloc), alloc) }
 }
 
 fn compute_vreg_counts<'a>(func: &MFunc<'_>, alloc: Alloc<'a>, role: VRegRole) -> ScratchVecGuard<'a, u32> {
@@ -956,7 +956,7 @@ fn nzcv_live_out<'a>(func: &mut MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<
         for i in func.block_inst_range(blk) {
             let op = op_at(func, i);
             if op.reads_flags() {
-                { pending.0.push(blk); }
+                { pending.0.push(blk, alloc); }
                 break;
             }
             if op.writes_flags() {
@@ -969,12 +969,12 @@ fn nzcv_live_out<'a>(func: &mut MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<
         return guard_scratch(Vec::new(), alloc);
     }
     if has_indirect_or_unwind_cfg(func) {
-        return { scratch_vec(Vec::from_elem(true, n)) };
+        return { scratch_vec(Vec::from_elem(true, n, alloc), alloc) };
     }
     if func.block_preds_off.len() != n + 1 {
         func.rebuild_cfg(alloc);
     }
-    let mut live = { scratch_vec(Vec::from_elem(false, n)) };
+    let mut live = { scratch_vec(Vec::from_elem(false, n, alloc), alloc) };
     while let Some(blk) = pending.0.pop() {
         for &pred in func.block_preds(blk) {
             let p = to_idx(pred.0);
@@ -988,7 +988,7 @@ fn nzcv_live_out<'a>(func: &mut MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<
                 .take_while(|op| !op.is_conditional_branch())
                 .any(|op| op.writes_flags());
             if !killed {
-                { pending.0.push(pred); }
+                { pending.0.push(pred, alloc); }
             }
         }
     }
@@ -1117,10 +1117,10 @@ fn cse_global_multi_inst_mov_imm<'a>(
     let n_order = func.block_order.len();
 
     // Build `block_pos[blk]` and detect loop blocks + any back-edge into `entry_blk`.
-    let mut block_pos = { scratch_vec(Vec::from_elem(u32::MAX, num_blocks)) };
-    let mut in_loop = { scratch_vec(Vec::with_capacity(num_blocks)) };
+    let mut block_pos = { scratch_vec(Vec::from_elem(u32::MAX, num_blocks, alloc), alloc) };
+    let mut in_loop = { scratch_vec(Vec::with_capacity(num_blocks, alloc), alloc) };
     for b in 0..num_blocks {
-        { in_loop.0.push(func.block_align16.get(b).copied().unwrap_or(false)); }
+        { in_loop.0.push(func.block_align16.get(b).copied().unwrap_or(false), alloc); }
     }
     for (ord_pos, &blk) in func.block_order.iter().enumerate() {
         let bi = to_idx(blk.0);
@@ -1249,7 +1249,7 @@ fn cse_global_multi_inst_mov_imm<'a>(
     }
 
     // Record `old_v -> hoisted_v` remap and delete all matching original `MovImm` instructions.
-    let mut remap = { scratch_vec(Vec::from_elem(u32::MAX, func.vreg_class().len())) };
+    let mut remap = { scratch_vec(Vec::from_elem(u32::MAX, func.vreg_class().len(), alloc), alloc) };
     for ord_pos in 0..n_order {
         let Some(&blk) = func.block_order.get(ord_pos) else {
             continue;
@@ -1358,14 +1358,14 @@ fn elide_ssa_moves<'a>(
     }
     let n_vregs = func.vreg_class().len();
     let def_counts = compute_vreg_counts(func, alloc, VRegRole::Def);
-    let mut eligible = { scratch_vec(Vec::from_elem(true, n_vregs)) };
+    let mut eligible = { scratch_vec(Vec::from_elem(true, n_vregs, alloc), alloc) };
     match kind {
         CopyKind::Narrow32 => mark_narrow_move_eligibility(func, eligible.as_mut_slice()),
         CopyKind::Wide => exclude_phi_destinations(func, eligible.as_mut_slice()),
     }
     let want_wide = kind == CopyKind::Wide;
 
-    let mut remap = { scratch_vec(Vec::from_elem(u32::MAX, n_vregs)) };
+    let mut remap = { scratch_vec(Vec::from_elem(u32::MAX, n_vregs, alloc), alloc) };
     let mut elided_any = false;
     for i in 0..func.ops.len() {
         if is_protected(func, i) {
@@ -1467,7 +1467,7 @@ struct ZeroUpper32<'a> {
 impl<'a> ZeroUpper32<'a> {
     fn new(func: &MFunc<'_>, alloc: Alloc<'a>) -> Self {
         let vreg_gen = if func.is_ssa && !func.vreg_class().is_empty() {
-            { scratch_vec(Vec::from_elem(0u32, func.vreg_class().len())) }
+            { scratch_vec(Vec::from_elem(0u32, func.vreg_class().len(), alloc), alloc) }
         } else {
             guard_scratch(Vec::new(), alloc)
         };
@@ -2783,8 +2783,8 @@ fn compute_post_ra_live_out_gprs<'a>(
         func.rebuild_cfg(alloc);
     }
 
-    let mut live_in = { scratch_vec(Vec::from_elem(0u32, num_blocks)) };
-    let mut live_out = { scratch_vec(Vec::from_elem(0u32, num_blocks)) };
+    let mut live_in = { scratch_vec(Vec::from_elem(0u32, num_blocks, alloc), alloc) };
+    let mut live_out = { scratch_vec(Vec::from_elem(0u32, num_blocks, alloc), alloc) };
 
     let ret_mask = (func.ret_live_gprs & ALL_GPRS_MASK) | (1u32 << 30);
     for _ in 0..MAX_LIVENESS_ITERS {
@@ -3198,7 +3198,7 @@ fn peephole_post_ra_backward_copy_fold(
 ) {
     let live_out_bits: u32 = live_out_mask.unwrap_or(ALL_GPRS_MASK);
     let mut live: u32 = live_out_bits;
-    { let alloc = live_after.allocator(); live_after.0.resize(end.saturating_sub(start), ALL_GPRS_MASK); }
+    { let alloc = live_after.allocator(); live_after.0.resize(end.saturating_sub(start), ALL_GPRS_MASK, alloc); }
     for i in (start..end).rev() {
         set(live_after.as_mut_slice(), i - start, live);
         live = step_gpr_liveness_backward(func, i, live, live_out_bits);
@@ -3342,14 +3342,14 @@ fn mopt_cross_block_mov_imm_post_ra<'a>(
         func.rebuild_cfg(alloc);
     }
 
-    let mut ord_pos = { scratch_vec(Vec::from_elem(u32::MAX, num_blocks)) };
+    let mut ord_pos = { scratch_vec(Vec::from_elem(u32::MAX, num_blocks, alloc), alloc) };
     for (pos, &blk) in func.block_order.iter().enumerate() {
         set(ord_pos.as_mut_slice(), to_idx(blk.0), u32_of(pos).unwrap_or(u32::MAX));
     }
 
     const EMPTY_TABLE: [ImmCseSlot; CROSS_BLOCK_IMM_SLOTS] =
         [ImmCseSlot::EMPTY; CROSS_BLOCK_IMM_SLOTS];
-    let mut exit_tables = { scratch_vec(Vec::from_elem(EMPTY_TABLE, num_blocks)) };
+    let mut exit_tables = { scratch_vec(Vec::from_elem(EMPTY_TABLE, num_blocks, alloc), alloc) };
 
     // Empty blocks still forward the intersection to their successors.
     for bi in 0..func.block_order.len() {
@@ -4254,8 +4254,8 @@ fn prune_unreachable_empty_blocks<'a>(
         func.rebuild_cfg(alloc);
     }
 
-    let mut keep = { scratch_vec(Vec::from_elem(false, num_blocks)) };
-    let mut worklist = { scratch_vec(Vec::with_capacity(func.block_order.len())) };
+    let mut keep = { scratch_vec(Vec::from_elem(false, num_blocks, alloc), alloc) };
+    let mut worklist = { scratch_vec(Vec::with_capacity(func.block_order.len(), alloc), alloc) };
 
     for (ord_pos, &blk) in func.block_order.iter().enumerate() {
         let b = to_idx(blk.0);
@@ -4264,7 +4264,7 @@ fn prune_unreachable_empty_blocks<'a>(
             && !at(keep.as_slice(), b, true)
         {
             set(keep.as_mut_slice(), b, true);
-            { worklist.0.push(blk); }
+            { worklist.0.push(blk, alloc); }
         }
     }
 
@@ -4273,7 +4273,7 @@ fn prune_unreachable_empty_blocks<'a>(
             let s = to_idx(succ.0);
             if s < num_blocks && !at(keep.as_slice(), s, true) {
                 set(keep.as_mut_slice(), s, true);
-                { worklist.0.push(succ); }
+                { worklist.0.push(succ, alloc); }
             }
         }
     }
@@ -4381,7 +4381,7 @@ fn mopt_branch_tail_merge_post_ra<'a>(
     }
 
     // Never redirect or delete a block targeted by a protected (`PINNED`/noted) branch.
-    let mut has_protected_ref = { scratch_vec(Vec::from_elem(false, num_blocks)) };
+    let mut has_protected_ref = { scratch_vec(Vec::from_elem(false, num_blocks, alloc), alloc) };
     for i in 0..func.ops.len() {
         if is_protected(func, i) {
             if let Some(target) = op_at(func, i).branch_target() {
@@ -4463,7 +4463,8 @@ fn mopt_branch_tail_merge_post_ra<'a>(
                 prefix_len: prefix_len_u8,
                 is_ft_to_target,
                 has_ft_pred,
-            });
+            },
+            alloc);
         }
     }
 
@@ -4472,8 +4473,8 @@ fn mopt_branch_tail_merge_post_ra<'a>(
     }
 
     // Group candidates by `target` in ascending `ord_pos` via an O(N) intrusive bucket list.
-    let mut first_for_target = { scratch_vec(Vec::from_elem(u32::MAX, num_blocks)) };
-    let mut next_in_bucket = { scratch_vec(Vec::from_elem(u32::MAX, cands.len())) };
+    let mut first_for_target = { scratch_vec(Vec::from_elem(u32::MAX, num_blocks, alloc), alloc) };
+    let mut next_in_bucket = { scratch_vec(Vec::from_elem(u32::MAX, cands.len(), alloc), alloc) };
     for ci in (0..cands.len()).rev() {
         let Some(cand) = cands.as_slice().get(ci) else {
             continue;
@@ -4486,7 +4487,7 @@ fn mopt_branch_tail_merge_post_ra<'a>(
         }
     }
 
-    let mut redirect = { scratch_vec(Vec::from_elem(u32::MAX, num_blocks)) };
+    let mut redirect = { scratch_vec(Vec::from_elem(u32::MAX, num_blocks, alloc), alloc) };
     let mut merged_any = false;
 
     for t in 0..num_blocks {
@@ -4964,8 +4965,8 @@ fn mopt_branch_opt<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>, stats: &mut MOptS
         return;
     }
 
-    let mut next_in_order = { scratch_vec(Vec::from_elem(u32::MAX, num_blocks)) };
-    let mut block_ord_pos = { scratch_vec(Vec::from_elem(u32::MAX, num_blocks)) };
+    let mut next_in_order = { scratch_vec(Vec::from_elem(u32::MAX, num_blocks, alloc), alloc) };
+    let mut block_ord_pos = { scratch_vec(Vec::from_elem(u32::MAX, num_blocks, alloc), alloc) };
     refresh_order_maps(func, next_in_order.as_mut_slice(), block_ord_pos.as_mut_slice());
 
     // 4a. Thread branches targeting empty pass-through blocks (bounded hops <= 16).
@@ -5127,7 +5128,7 @@ fn mopt_branch_opt<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>, stats: &mut MOptS
             refresh_order_maps(func, next_in_order.as_mut_slice(), block_ord_pos.as_mut_slice());
         }
 
-        let mut inverted_p = { scratch_vec(Vec::from_elem(false, num_blocks)) };
+        let mut inverted_p = { scratch_vec(Vec::from_elem(false, num_blocks, alloc), alloc) };
 
         while relocations < MAX_BLOCK_RELOCATIONS {
             let mut did_move = false;
@@ -5269,7 +5270,7 @@ fn mopt_fuse_addsub_cbz_post_ra(
         let mut flag_live = false;
         let mut reaches_ret = false;
         for k in (start..end).rev() {
-            { suffix.0.push((flag_live, reaches_ret)); }
+            { suffix.0.push((flag_live, reaches_ret), alloc); }
             let op = op_at(func, k);
             if matches!(op, MOp::Nop) {
                 continue;
@@ -5358,10 +5359,10 @@ fn compact_nops<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) {
         return;
     }
 
-    let mut old_to_new = { scratch_vec(Vec::with_capacity(old_len.saturating_add(1))) };
+    let mut old_to_new = { scratch_vec(Vec::with_capacity(old_len.saturating_add(1), alloc), alloc) };
     let mut dst: usize = 0;
     for src in 0..old_len {
-        { old_to_new.0.push(u32_of(dst).unwrap_or(u32::MAX)); }
+        { old_to_new.0.push(u32_of(dst).unwrap_or(u32::MAX), alloc); }
         if !matches!(op_at(func, src), MOp::Nop) || is_protected(func, src) {
             if dst != src {
                 copy_inst_slot(func, dst, src);
@@ -5369,7 +5370,7 @@ fn compact_nops<'a>(func: &mut MFunc<'a>, alloc: Alloc<'a>) {
             dst += 1;
         }
     }
-    { old_to_new.0.push(u32_of(dst).unwrap_or(u32::MAX)); }
+    { old_to_new.0.push(u32_of(dst).unwrap_or(u32::MAX), alloc); }
 
     { let alloc = func.allocator();
         func.ops.truncate(dst);
