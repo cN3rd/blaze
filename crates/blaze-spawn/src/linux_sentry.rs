@@ -602,7 +602,7 @@ impl<'a> LinuxSentry<'a> {
         let mut argv_owned = GuardedVec::with_capacity_in(argv.len(), self.alloc)
             .map_err(allocation_errno).map_err(LinuxSentryError::VfsError)?;
         for &a in argv {
-            let arg = { let alloc = self.alloc; GuardedString::try_from_str(a) }
+            let arg = { let alloc = self.alloc; GuardedString::try_from_str(a, alloc) }
                 .map_err(allocation_errno).map_err(LinuxSentryError::VfsError)?;
             argv_owned.push(arg);
         }
@@ -1912,7 +1912,7 @@ impl<'a> LinuxSentry<'a> {
             Err(e) => return neg_errno(e),
         };
         let base_dir = if raw_path.as_str().starts_with('/') {
-            GuardedString::from_str("/")
+            GuardedString::from_str("/", alloc)
         } else {
             match self.dir_for_at(pid, dirfd) {
                 Ok(d) => d,
@@ -2045,12 +2045,12 @@ impl<'a> LinuxSentry<'a> {
             "/proc/self/maps" => {
                 let text = p.addr_space.format_proc_maps();
                 Some(OpenFileKind::ProcFile {
-                    content: GuardedVec::from_slice(text.as_bytes()),
+                    content: GuardedVec::from_slice(text.as_bytes(), alloc),
                     offset: 0,
                 })
             }
             "/proc/self/cmdline" => {
-                let mut content = GuardedVec::new();
+                let mut content = GuardedVec::new(alloc);
                 for arg in p.argv.iter() {
                     content.extend_from_slice(arg.as_bytes());
                     content.push(0);
@@ -2058,7 +2058,7 @@ impl<'a> LinuxSentry<'a> {
                 Some(OpenFileKind::ProcFile { content, offset: 0 })
             }
             "/proc/self/stat" => {
-                let mut line = GuardedString::new();
+                let mut line = GuardedString::new(alloc);
                 let ppid = p.ppid;
                 if writeln!(line, "{pid} (guest) R {ppid} {pid} {pid} 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 0 0 0")
                     .is_err()
@@ -2066,7 +2066,7 @@ impl<'a> LinuxSentry<'a> {
                     return Err(ENOMEM);
                 }
                 Some(OpenFileKind::ProcFile {
-                    content: GuardedVec::from_slice(line.as_bytes()),
+                    content: GuardedVec::from_slice(line.as_bytes(), alloc),
                     offset: 0,
                 })
             }
@@ -2088,7 +2088,7 @@ impl<'a> LinuxSentry<'a> {
         if first > last || flags & !CLOSE_RANGE_CLOEXEC != 0 {
             return neg_errno(EINVAL);
         }
-        let mut to_close = GuardedVec::new();
+        let mut to_close = GuardedVec::new(alloc);
         let Some(p) = self.fd_table_mut(pid) else {
             return neg_errno(EBADF);
         };
@@ -2146,7 +2146,7 @@ impl<'a> LinuxSentry<'a> {
         match desc.kind {
             OpenFileKind::DevNull => 0,
             OpenFileKind::DevZero => {
-                let Ok(zeros) = GuardedVec::from_elem(0u8, capped) else {
+                let Ok(zeros) = GuardedVec::from_elem(0u8, capped, alloc) else {
                     return neg_errno(ENOMEM);
                 };
                 match self.write_guest_bytes(pid, buf_va, zeros.as_slice()) {
@@ -2318,7 +2318,7 @@ impl<'a> LinuxSentry<'a> {
         };
         let offset = peek_offset.unwrap_or(0);
         let take = capped.min(queue.len().saturating_sub(offset));
-        let Ok(mut out) = GuardedVec::with_capacity(take) else {
+        let Ok(mut out) = GuardedVec::with_capacity(take, alloc) else {
             return neg_errno(ENOMEM);
         };
         for &byte in queue.iter().skip(offset).take(take) {
@@ -2364,7 +2364,7 @@ impl<'a> LinuxSentry<'a> {
         } else {
             want.min(1024 * 1024)
         };
-        let Ok(mut data) = GuardedVec::from_elem(0u8, capped) else {
+        let Ok(mut data) = GuardedVec::from_elem(0u8, capped, alloc) else {
             return neg_errno(ENOMEM);
         };
         if capped > 0 {
@@ -2889,9 +2889,9 @@ impl<'a> LinuxSentry<'a> {
         }
         let (entries, cur_idx): (GuardedVec<'a, (GuardedString<'a>, u64, u8)>, usize) = match desc.kind {
             OpenFileKind::Directory { ref path, dir_index } => {
-                let mut list = GuardedVec::new();
-                list.push((GuardedString::from_str("."), 1, DT_DIR));
-                list.push((GuardedString::from_str(".."), 1, DT_DIR));
+                let mut list = GuardedVec::new(alloc);
+                list.push((GuardedString::from_str(".", alloc), 1, DT_DIR));
+                list.push((GuardedString::from_str("..", alloc), 1, DT_DIR));
                 let children = match self.vfs.list_dir(path.as_str()) {
                     Ok(children) => children,
                     Err(errno) => return neg_errno(errno),
@@ -2906,16 +2906,16 @@ impl<'a> LinuxSentry<'a> {
                 }
                 if path.as_str() == "/dev" {
                     for dev_name in ["null", "zero", "urandom", "tty"] {
-                        list.push((GuardedString::from_str(dev_name), 0xD000, DT_CHR));
+                        list.push((GuardedString::from_str(dev_name, alloc), 0xD000, DT_CHR));
                     }
                 }
                 (list, dir_index)
             }
             OpenFileKind::ProcFdDir { dir_index } => {
-                let mut list = GuardedVec::new();
+                let mut list = GuardedVec::new(alloc);
                 if let Some(p) = self.fd_table(pid) {
                     for &open_fd in p.fds.keys() {
-                        let mut s = GuardedString::new();
+                        let mut s = GuardedString::new(alloc);
                         if write!(s, "{open_fd}").is_err() {
                             return neg_errno(ENOSPC);
                         }
@@ -2939,7 +2939,7 @@ impl<'a> LinuxSentry<'a> {
             | OpenFileKind::Socket(_) => return neg_errno(ENOTDIR),
         };
 
-        let mut buf = GuardedVec::new();
+        let mut buf = GuardedVec::new(alloc);
         let mut idx = cur_idx;
         while let Some((name, ino, dt)) = entries.get(idx) {
             let Some(next) = idx.checked_add(1) else {
@@ -3118,19 +3118,19 @@ impl<'a> LinuxSentry<'a> {
                 Some(OpenFileKind::RegularFile { path, .. } | OpenFileKind::Directory { path, .. }) => {
                     path.clone()
                 }
-                Some(OpenFileKind::Stdio { .. }) => GuardedString::from_str("/dev/tty"),
-                Some(OpenFileKind::Pipe { .. }) => GuardedString::from_str("pipe:[0]"),
-                Some(OpenFileKind::Socket(_)) => GuardedString::from_str("socket:[0]"),
-                Some(OpenFileKind::DevNull) => GuardedString::from_str("/dev/null"),
-                Some(OpenFileKind::DevZero) => GuardedString::from_str("/dev/zero"),
-                Some(OpenFileKind::DevTty { .. }) => GuardedString::from_str("/dev/tty"),
-                Some(OpenFileKind::DevUrandom) => GuardedString::from_str("/dev/urandom"),
-                Some(OpenFileKind::ProcFdDir { .. }) => GuardedString::from_str("/proc/self/fd"),
+                Some(OpenFileKind::Stdio { .. }) => GuardedString::from_str("/dev/tty", alloc),
+                Some(OpenFileKind::Pipe { .. }) => GuardedString::from_str("pipe:[0]", alloc),
+                Some(OpenFileKind::Socket(_)) => GuardedString::from_str("socket:[0]", alloc),
+                Some(OpenFileKind::DevNull) => GuardedString::from_str("/dev/null", alloc),
+                Some(OpenFileKind::DevZero) => GuardedString::from_str("/dev/zero", alloc),
+                Some(OpenFileKind::DevTty { .. }) => GuardedString::from_str("/dev/tty", alloc),
+                Some(OpenFileKind::DevUrandom) => GuardedString::from_str("/dev/urandom", alloc),
+                Some(OpenFileKind::ProcFdDir { .. }) => GuardedString::from_str("/proc/self/fd", alloc),
                 Some(OpenFileKind::ProcFile { .. }
                     | OpenFileKind::MemFd { .. }
                     | OpenFileKind::Epoll { .. }
                     | OpenFileKind::EventFd { .. }
-                    | OpenFileKind::TimerFd { .. }) => GuardedString::from_str("anon_inode:[blaze]"),
+                    | OpenFileKind::TimerFd { .. }) => GuardedString::from_str("anon_inode:[blaze]", alloc),
                 None => return neg_errno(ENOENT),
             }
         } else {
@@ -3175,7 +3175,7 @@ impl<'a> LinuxSentry<'a> {
         if needed > cap {
             return neg_errno(ERANGE);
         }
-        let Ok(mut bytes) = GuardedVec::with_capacity(needed) else {
+        let Ok(mut bytes) = GuardedVec::with_capacity(needed, alloc) else {
             return neg_errno(ENOMEM);
         };
         bytes.extend_from_slice(cwd.as_bytes());
@@ -3689,7 +3689,7 @@ impl<'a> LinuxSentry<'a> {
         let Some(src) = tail.get(..take) else {
             return neg_errno(EINVAL);
         };
-        let chunk = GuardedVec::from_slice(src);
+        let chunk = GuardedVec::from_slice(src, alloc);
         let written = match self.vfs.pwrite_file(out_path.as_str(), dst_off, chunk.as_slice(), self.virtual_ns) {
             Ok(n) => n,
             Err(e) => return neg_errno(e),
@@ -3727,7 +3727,7 @@ impl<'a> LinuxSentry<'a> {
             return neg_errno(EINVAL);
         }
         let desc_id = self.alloc_open_file(
-            OpenFileKind::MemFd { name, data: GuardedVec::new(), offset: 0 },
+            OpenFileKind::MemFd { name, data: GuardedVec::new(alloc), offset: 0 },
             O_RDWR,
         );
         let cloexec = (flags & MFD_CLOEXEC) != 0;
@@ -3980,7 +3980,7 @@ impl<'a> LinuxSentry<'a> {
         if sz < 64 || sz > 256 {
             return self.resume_with_x0(tid, neg_errno(EINVAL));
         }
-        let Ok(mut raw) = GuardedVec::from_elem(0u8, sz) else {
+        let Ok(mut raw) = GuardedVec::from_elem(0u8, sz, alloc) else {
             return self.resume_with_x0(tid, neg_errno(ENOMEM));
         };
         if let Err(e) = self.read_guest_bytes(pid, args_va, raw.as_mut_slice()) {
@@ -4242,10 +4242,10 @@ impl<'a> LinuxSentry<'a> {
             if interp_entry.kind != VfsEntryKind::File || interp_entry.mode & 0o111 == 0 {
                 return self.resume_with_x0(tid, neg_errno(EACCES));
             }
-            let mut new_argv = GuardedVec::new();
-            new_argv.push(GuardedString::from_str(interp));
+            let mut new_argv = GuardedVec::new(alloc);
+            new_argv.push(GuardedString::from_str(interp, alloc));
             if let Some(arg) = opt_arg {
-                new_argv.push(GuardedString::from_str(arg));
+                new_argv.push(GuardedString::from_str(arg, alloc));
             }
             new_argv.push(resolved);
             for arg in argv_owned.into_iter().skip(1) {
@@ -4301,13 +4301,13 @@ impl<'a> LinuxSentry<'a> {
         if final_argv.len() > MAX_EXEC_ARGS || envp_owned.len() > MAX_EXEC_ARGS {
             return self.resume_with_x0(tid, neg_errno(ENOSPC));
         }
-        let Ok(mut argv_refs) = GuardedVec::with_capacity(final_argv.len()) else {
+        let Ok(mut argv_refs) = GuardedVec::with_capacity(final_argv.len(), alloc) else {
             return self.resume_with_x0(tid, neg_errno(ENOMEM));
         };
         for a in final_argv.iter() {
             argv_refs.push(a.as_str());
         }
-        let Ok(mut envp_refs) = GuardedVec::with_capacity(envp_owned.len()) else {
+        let Ok(mut envp_refs) = GuardedVec::with_capacity(envp_owned.len(), alloc) else {
             return self.resume_with_x0(tid, neg_errno(ENOMEM));
         };
         for e in envp_owned.iter() {
@@ -4375,7 +4375,7 @@ impl<'a> LinuxSentry<'a> {
             fds.retain(|_, slot| !slot.cloexec);
             survivor.fd_table = Some(self.install_copied_table(fds));
         } else {
-            let mut closed = GuardedVec::new();
+            let mut closed = GuardedVec::new(alloc);
             table.fds.retain(|_, slot| {
                 if slot.cloexec {
                     closed.push(slot.desc_id);
@@ -4800,7 +4800,7 @@ impl<'a> LinuxSentry<'a> {
             return neg_errno(EMFILE);
         }
         let desc_id = self.alloc_open_file(
-            OpenFileKind::Epoll { interests: GuardedVec::new() },
+            OpenFileKind::Epoll { interests: GuardedVec::new(alloc) },
             O_RDWR,
         );
         let cloexec = (flags & O_CLOEXEC) != 0;
@@ -5659,7 +5659,7 @@ impl<'a> LinuxSentry<'a> {
         let Ok(capped) = usize::try_from(count) else {
             return neg_errno(crate::linux_abi::EOVERFLOW);
         };
-        let Ok(mut out) = GuardedVec::with_capacity(capped) else {
+        let Ok(mut out) = GuardedVec::with_capacity(capped, alloc) else {
             return neg_errno(ENOMEM);
         };
         let mut ctr = self.prng_counter;
@@ -5720,8 +5720,8 @@ impl<'a> LinuxSentry<'a> {
                 connected: false,
                 shutdown_rd: false,
                 shutdown_wr: false,
-                local_addr: GuardedVec::new(),
-                peer_addr: GuardedVec::new(),
+                local_addr: GuardedVec::new(alloc),
+                peer_addr: GuardedVec::new(alloc),
                 rx_buf: ByteQueue::new_in(self.alloc),
             }),
             open_flags,
@@ -5944,7 +5944,7 @@ impl<'a> LinuxSentry<'a> {
         if want > MAX_NET_BYTES {
             return self.resume_with_x0(tid, neg_errno(EINVAL));
         }
-        let Ok(mut data) = GuardedVec::from_elem(0u8, want) else {
+        let Ok(mut data) = GuardedVec::from_elem(0u8, want, alloc) else {
             return self.resume_with_x0(tid, neg_errno(ENOMEM));
         };
         if want > 0 {
@@ -6062,7 +6062,7 @@ impl<'a> LinuxSentry<'a> {
         if cnt > MAX_IOV_COUNT {
             return self.resume_with_x0(tid, neg_errno(EINVAL));
         }
-        let mut data = GuardedVec::new();
+        let mut data = GuardedVec::new(alloc);
         let mut iva = hdr.msg_iov;
         for _ in 0..cnt {
             let mut iraw = [0u8; 16];
@@ -6186,7 +6186,7 @@ impl<'a> LinuxSentry<'a> {
         let Ok(len) = usize::try_from(optlen) else {
             return self.resume_with_x0(tid, neg_errno(EINVAL));
         };
-        let Ok(mut optval) = GuardedVec::from_elem(0u8, len) else {
+        let Ok(mut optval) = GuardedVec::from_elem(0u8, len, alloc) else {
             return self.resume_with_x0(tid, neg_errno(ENOMEM));
         };
         if len > 0 {
@@ -6724,7 +6724,7 @@ impl<'a> LinuxSentry<'a> {
     }
 
     fn read_cstr_array(&self, pid: u32, arr_va: u64, alloc: Alloc<'a>) -> Result<GuardedVec<'a, GuardedString<'a>>, u16> {
-        let mut out = GuardedVec::new();
+        let mut out = GuardedVec::new(alloc);
         if arr_va == 0 {
             return Ok(out);
         }
@@ -6747,7 +6747,7 @@ impl<'a> LinuxSentry<'a> {
         if len > 128 {
             return Err(EINVAL);
         }
-        let mut buf = GuardedVec::from_elem(0u8, len).map_err(allocation_errno)?;
+        let mut buf = GuardedVec::from_elem(0u8, len, alloc).map_err(allocation_errno)?;
         if len > 0 {
             self.read_guest_bytes(pid, addr_va, buf.as_mut_slice())?;
         }

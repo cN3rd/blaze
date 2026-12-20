@@ -253,15 +253,15 @@ impl<A: Allocator + Clone, P: Planted<GitFetchPlant>> Drop for PlantedIndex<'_, 
     fn drop(&mut self) {
         { let alloc = self.alloc.handle();
             while let Some(slot) = self.slots.pop() {
-                slot.bytes.free();
+                slot.bytes.free(alloc);
             }
-            self.slots.clear_and_free();
-            self.now.clear_and_free();
-            self.next.clear_and_free();
-            self.delta.clear_and_free();
-            self.chain.clear_and_free();
-            self.by_oid.clear_and_free();
-            self.entries.clear_and_free();
+            self.slots.clear_and_free(alloc);
+            self.now.clear_and_free(alloc);
+            self.next.clear_and_free(alloc);
+            self.delta.clear_and_free(alloc);
+            self.chain.clear_and_free(alloc);
+            self.by_oid.clear_and_free(alloc);
+            self.entries.clear_and_free(alloc);
         }
     }
 }
@@ -318,7 +318,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
             return Err(fail(8, None, PackWhy::Header));
         }
         { let alloc = index.alloc.handle();
-            index.entries.try_reserve_exact(rows).map_err(|e| fail(8, None, PackWhy::Alloc(e)))?;
+            index.entries.try_reserve_exact(rows, alloc).map_err(|e| fail(8, None, PackWhy::Alloc(e)))?;
         }
         let total = index.walk(count)?;
         index.resolve_all(total)?;
@@ -365,7 +365,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
                 }
             };
             let used = { let alloc = self.alloc.handle();
-                inflate(pack, pos, raw, &mut self.now).map_err(refuse)?
+                inflate(pack, pos, raw, &mut self.now, alloc).map_err(refuse)?
             };
             let (kind, size, oid) = match base {
                 Base::Whole => {
@@ -388,7 +388,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
             };
             let entry = Entry { at, data: pos, raw, base, base_at, size, kind, oid, depth: 0 };
             { let alloc = self.alloc.handle();
-                self.entries.try_push(entry).map_err(|refused| refuse(PackWhy::Alloc(refused.why)))?;
+                self.entries.try_push(entry, alloc).map_err(|refused| refuse(PackWhy::Alloc(refused.why)))?;
             }
             pos += used;
         }
@@ -414,10 +414,10 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
         // as a next link until it leaves the depth buckets for the last time.
         let mut heads = crate::scratch::<u32>(scratch.handle());
         { let alloc = self.alloc.handle();
-            self.by_oid.try_resize(self.entries.len(), NO_BASE).map_err(fail)?;
+            self.by_oid.try_resize(self.entries.len(), NO_BASE, alloc).map_err(fail)?;
         }
         { let alloc = scratch.handle();
-            heads.try_push(NO_BASE).map_err(|r| fail(r.why))?;
+            heads.try_push(NO_BASE, alloc).map_err(|r| fail(r.why))?;
             for (row, entry) in self.entries.iter().enumerate() {
                 let Ok(at) = u32::try_from(row) else {
                     return Err(PackError { entry: None, at: 8, why: PackWhy::Header });
@@ -426,7 +426,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
                     self.by_oid[row] = heads[0];
                     heads[0] = at;
                 } else {
-                    waiting.try_push(at).map_err(|r| fail(r.why))?;
+                    waiting.try_push(at, alloc).map_err(|r| fail(r.why))?;
                 }
             }
         }
@@ -489,7 +489,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
                     let bucket = usize::from(row.depth);
                     if bucket == heads.len() {
                         { let alloc = scratch.handle();
-                            heads.try_push(NO_BASE).map_err(|r| fail(r.why))?;
+                            heads.try_push(NO_BASE, alloc).map_err(|r| fail(r.why))?;
                         }
                     }
                     self.by_oid[idx(index)] = heads[bucket];
@@ -524,7 +524,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
             if let Some(slot) = self.cached(cur) {
                 self.now.clear();
                 { let alloc = self.alloc.handle();
-                    self.now.try_extend_from_slice(&self.slots[slot].bytes).map_err(PackWhy::Alloc)?;
+                    self.now.try_extend_from_slice(&self.slots[slot].bytes, alloc).map_err(PackWhy::Alloc)?;
                 }
                 self.stats.hits += 1;
                 break;
@@ -532,7 +532,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
             let entry = self.entries[idx(cur)];
             if let Base::Whole = entry.base {
                 { let alloc = self.alloc.handle();
-                    inflate(self.pack, entry.data, entry.raw, &mut self.now)?;
+                    inflate(self.pack, entry.data, entry.raw, &mut self.now, alloc)?;
                 }
                 self.stats.inflated += entry.raw;
                 self.stats.misses += 1;
@@ -545,7 +545,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
                 return Err(PackWhy::DepthOver { most: self.limits.most_depth });
             }
             { let alloc = self.alloc.handle();
-                self.chain.try_push(cur).map_err(|refused| PackWhy::Alloc(refused.why))?;
+                self.chain.try_push(cur, alloc).map_err(|refused| PackWhy::Alloc(refused.why))?;
             }
             cur = entry.base_at;
         }
@@ -554,13 +554,13 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
             let entry = self.entries[idx(delta_at)];
             let handle = self.alloc.handle();
             { let alloc = handle;
-                inflate(self.pack, entry.data, entry.raw, &mut self.delta)?;
+                inflate(self.pack, entry.data, entry.raw, &mut self.delta, alloc)?;
             }
             self.stats.inflated += entry.raw;
             self.next.clear();
             let next = &mut self.next;
             apply(&self.now, &self.delta, self.limits.most_object, self.plant, |chunk| {
-                { let alloc = handle; next.try_extend_from_slice(chunk) }
+                { let alloc = handle; next.try_extend_from_slice(chunk, alloc) }
             })?;
             swap_linear(&mut self.now, &mut self.next);
             self.keep(delta_at)?;
@@ -589,15 +589,15 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
             let gone = self.slots.remove_swap(oldest);
             self.held -= gone.bytes.len().widen_to::<u64>();
             { let alloc = self.alloc.handle();
-                gone.bytes.free();
+                gone.bytes.free(alloc);
             }
         }
         { let alloc = self.alloc.handle();
             // Reserve the slot first so no fallible operation can strand its bytes.
-            self.slots.try_reserve(1).map_err(PackWhy::Alloc)?;
+            self.slots.try_reserve(1, alloc).map_err(PackWhy::Alloc)?;
             let used = self.tick + 1;
-            let bytes = cap::Vec::try_from_slice(self.now.as_slice()).map_err(PackWhy::Alloc)?;
-            self.slots.push(Slot { entry, used, bytes });
+            let bytes = cap::Vec::try_from_slice(self.now.as_slice(), alloc).map_err(PackWhy::Alloc)?;
+            self.slots.push(Slot { entry, used, bytes }, alloc);
             self.tick = used;
         }
         self.held += len;
@@ -734,7 +734,7 @@ pub(crate) fn inflate(pack: &[u8], data: usize, raw: u64, out: &mut cap::Vec<u8>
     out.clear();
     let input = pack.get(data..).ok_or(PackWhy::Header)?;
     let size = inflated_len(input, raw)?;
-    out.try_resize(size, 0).map_err(PackWhy::Alloc)?;
+    out.try_resize(size, 0, alloc).map_err(PackWhy::Alloc)?;
     let result = inflate_into(input, out.as_mut_slice());
     if result.is_err() {
         out.clear();

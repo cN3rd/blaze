@@ -86,7 +86,7 @@ impl<'a> Rows<'a> {
     #[inline]
     fn push(&mut self, v: crate::index::Vacant, kind: u8, a: u32, b: u32, flags: Flags, alloc: Alloc<'_>) -> u32 {
         let Some(id) = row(self.rows.len()) else { full(self.name) };
-        self.rows.push(Row { a, b, kind, flags });
+        self.rows.push(Row { a, b, kind, flags }, alloc);
         let rows = &self.rows;
         self.index.fill(v, id, |r| {
             let r = rows[ix(r)];
@@ -481,7 +481,7 @@ impl<'a> Tys<'a> {
     pub fn with_capacity_in(types: usize, alloc: Alloc<'a>) -> Tys<'a> {
         let types = types.max(64);
         let mut slices = guard(Lists::new(), alloc);
-        { slices.0.push_slice(&[]); }
+        { slices.0.push_slice(&[], alloc); }
         let mut t = Tys {
             alloc,
             props: TyProperties::new_in(alloc),
@@ -504,19 +504,19 @@ impl<'a> Tys<'a> {
         // The empty list is row 0 and never in the index: `list_finish` answers it first.
         // Install the arena's destructor before the first fallible column allocation.
         {
-            t.ty.rows.reserve_exact(types);
-            t.re.rows.reserve_exact(types / 4);
-            t.ct.rows.reserve_exact(16);
-            t.markers.reserve_exact(types);
-            t.list_start.reserve_exact(types / 2);
-            t.list_len.reserve_exact(types / 2);
-            t.list_flags.reserve_exact(types / 2);
-            t.pool.reserve_exact(types);
-            t.items.reserve_exact(types / 4);
-            t.scalars.reserve_exact(16);
-            t.list_start.push(0);
-            t.list_len.push(0);
-            t.list_flags.push(Flags::default());
+            t.ty.rows.reserve_exact(types, alloc);
+            t.re.rows.reserve_exact(types / 4, alloc);
+            t.ct.rows.reserve_exact(16, alloc);
+            t.markers.reserve_exact(types, alloc);
+            t.list_start.reserve_exact(types / 2, alloc);
+            t.list_len.reserve_exact(types / 2, alloc);
+            t.list_flags.reserve_exact(types / 2, alloc);
+            t.pool.reserve_exact(types, alloc);
+            t.items.reserve_exact(types / 4, alloc);
+            t.scalars.reserve_exact(16, alloc);
+            t.list_start.push(0, alloc);
+            t.list_len.push(0, alloc);
+            t.list_flags.push(Flags::default(), alloc);
         }
         for tag in TAG_TY..=TAG_CONST {
             for i in 0..PRESETS[ix(tag)] {
@@ -558,8 +558,8 @@ impl<'a> Tys<'a> {
                     assert!(crate::quant_ty::SubByteInt::of_code(a).is_some(), "blaze-ty: invalid integer payload");
                 }
                 let f = self.row_flags(kind::ty_d(kind), kind == ty::BOUND, a, b);
-                let id = { let alloc = self.alloc; self.ty.push(v, kind, a, b, f) };
-                { let alloc = self.alloc; self.markers.push(0); }
+                let id = { let alloc = self.alloc; self.ty.push(v, kind, a, b, f, alloc) };
+                { let alloc = self.alloc; self.markers.push(0, alloc); }
                 self.init_props(Ty(id));
                 Ty(id)
             }
@@ -572,7 +572,7 @@ impl<'a> Tys<'a> {
             Probe::Found(id) => Region(id),
             Probe::Vacant(v) => {
                 let f = self.row_flags(kind::re_d(kind), kind == re::BOUND, a, b);
-                { let alloc = self.alloc; Region(self.re.push(v, kind, a, b, f)) }
+                { let alloc = self.alloc; Region(self.re.push(v, kind, a, b, f, alloc)) }
             }
         }
     }
@@ -583,7 +583,7 @@ impl<'a> Tys<'a> {
             Probe::Found(id) => Const(id),
             Probe::Vacant(v) => {
                 let f = self.row_flags(kind::ct_d(kind), kind == ct::BOUND, a, b);
-                { let alloc = self.alloc; Const(self.ct.push(v, kind, a, b, f)) }
+                { let alloc = self.alloc; Const(self.ct.push(v, kind, a, b, f, alloc)) }
             }
         }
     }
@@ -663,7 +663,7 @@ impl<'a> Tys<'a> {
 
     #[inline(always)]
     pub fn list_push(&mut self, a: Arg) {
-        { let alloc = self.alloc; self.pool.push(a); }
+        { let alloc = self.alloc; self.pool.push(a, alloc); }
     }
 
     /// Interns the elements pushed since `mark`; a list already in the arena gives its id and
@@ -701,9 +701,9 @@ impl<'a> Tys<'a> {
                     f = f.with_child(self.node_flags(self.pool[i].node()), false);
                 }
                 { let alloc = self.alloc;
-                    self.list_start.push(start);
-                    self.list_len.push(n);
-                    self.list_flags.push(f);
+                    self.list_start.push(start, alloc);
+                    self.list_len.push(n, alloc);
+                    self.list_flags.push(f, alloc);
                 }
                 self.init_list_props(List(id));
                 let (pool, starts, lens) = (&self.pool, &self.list_start, &self.list_len);
@@ -730,7 +730,7 @@ impl<'a> Tys<'a> {
                 let Some(id) = row(lists.len()) else { full("type slices") };
                 assert!(tys.iter().all(|ty| ix(ty.index()) < self.ty.len()), "blaze-ty: invalid type slice member");
                 let alloc = self.alloc;
-                { lists.push_slice(tys); }
+                { lists.push_slice(tys, alloc); }
                 self.slice_index.fill(slot, id, |i| hash(lists.row(ix(i))));
                 TyListId(id)
             }
@@ -748,7 +748,7 @@ impl<'a> Tys<'a> {
     /// Interns a list of arguments.
     pub fn mk_list(&mut self, args: &[Arg]) -> List {
         let m = self.list_mark();
-        { let alloc = self.alloc; self.pool.extend_from_slice(args); }
+        { let alloc = self.alloc; self.pool.extend_from_slice(args, alloc); }
         self.list_finish(m)
     }
 
@@ -756,7 +756,7 @@ impl<'a> Tys<'a> {
     pub fn mk_ty_list(&mut self, tys: &[Ty]) -> List {
         let m = self.list_mark();
         for t in tys {
-            { let alloc = self.alloc; self.pool.push(t.arg()); }
+            { let alloc = self.alloc; self.pool.push(t.arg(), alloc); }
         }
         self.list_finish(m)
     }
@@ -769,7 +769,7 @@ impl<'a> Tys<'a> {
             Probe::Found(id) => Def(id),
             Probe::Vacant(v) => {
                 let Some(id) = row(self.items.len()) else { full("item") };
-                { let alloc = self.alloc; self.items.push(key); }
+                { let alloc = self.alloc; self.items.push(key, alloc); }
                 let items = &self.items;
                 self.item_index.fill(v, id, |r| item_hash(&items[ix(r)]));
                 Def(id)
@@ -791,7 +791,7 @@ impl<'a> Tys<'a> {
             Probe::Found(id) => id,
             Probe::Vacant(slot) => {
                 let Some(id) = row(self.scalars.len()) else { full("scalar") };
-                { let alloc = self.alloc; self.scalars.push(v); }
+                { let alloc = self.alloc; self.scalars.push(v, alloc); }
                 let scalars = &self.scalars;
                 self.scalar_index.fill(slot, id, |r| hash::wide(scalars[ix(r)]));
                 id

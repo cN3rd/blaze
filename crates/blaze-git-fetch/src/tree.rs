@@ -268,7 +268,7 @@ fn walk<S, B: Allocator + Clone>(
                 files_left = files_left.checked_sub(1)
                     .ok_or_else(|| refuse(TreeWhy::FilesOver { most: limits.most_files }))?;
             }
-            ({ let alloc = storage.handle(); names.try_push(name) })
+            ({ let alloc = storage.handle(); names.try_push(name, alloc) })
                 .map_err(|r| refuse(TreeWhy::Alloc(r.why)))?;
         }
         // Check every sibling before delivering any, including symlink/directory
@@ -283,7 +283,7 @@ fn walk<S, B: Allocator + Clone>(
         Ok(Open { tree, pos: 0, path_len: path.len() })
     };
     let first = open(source, root, b"", 0)?;
-    ({ let alloc = storage.handle(); stack.try_push(first) })
+    ({ let alloc = storage.handle(); stack.try_push(first, alloc) })
         .map_err(|r| at_root(TreeWhy::Alloc(r.why)))?;
     while let Some(top) = stack.as_mut_slice().last_mut() {
         if top.pos == top.tree.len() {
@@ -296,16 +296,16 @@ fn walk<S, B: Allocator + Clone>(
             .ok_or_else(|| TreeError::new(path.as_slice(), TreeWhy::Entry))?;
         top.pos += next;
         if base > 0 {
-            ({ let alloc = storage.handle(); path.try_push(b'/') })
+            ({ let alloc = storage.handle(); path.try_push(b'/', alloc) })
                 .map_err(|r| TreeError::new(&[], TreeWhy::Alloc(r.why)))?;
         }
-        ({ let alloc = storage.handle(); path.try_extend_from_slice(name) })
+        ({ let alloc = storage.handle(); path.try_extend_from_slice(name, alloc) })
             .map_err(|e| TreeError::new(&[], TreeWhy::Alloc(e)))?;
         let refuse = |why| TreeError::new(path.as_slice(), why);
         let mode = match mode {
             0o040000 => {
                 let child = open(source, oid, path.as_slice(), stack.len())?;
-                ({ let alloc = storage.handle(); stack.try_push(child) })
+                ({ let alloc = storage.handle(); stack.try_push(child, alloc) })
                     .map_err(|r| refuse(TreeWhy::Alloc(r.why)))?;
                 continue;
             }

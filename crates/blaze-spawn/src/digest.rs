@@ -71,9 +71,9 @@ where
         }
         prev = Some(path);
         let Ok(len) = u32::try_from(path.len()) else { return Err(TreeError::PathTooLong { at }) };
-        scratch.try_extend_from_slice(&len.to_le_bytes()).map_err(TreeError::NoRoom)?;
-        scratch.try_extend_from_slice(path).map_err(TreeError::NoRoom)?;
-        scratch.try_extend_from_slice(&file_digest(bytes).0).map_err(TreeError::NoRoom)?;
+        scratch.try_extend_from_slice(&len.to_le_bytes(), alloc).map_err(TreeError::NoRoom)?;
+        scratch.try_extend_from_slice(path, alloc).map_err(TreeError::NoRoom)?;
+        scratch.try_extend_from_slice(&file_digest(bytes).0, alloc).map_err(TreeError::NoRoom)?;
     }
     Ok(ContentId::of(TREE_DOMAIN, scratch.as_slice()))
 }

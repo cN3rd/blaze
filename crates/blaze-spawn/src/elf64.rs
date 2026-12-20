@@ -330,7 +330,7 @@ pub fn load_elf64<'a>(
         return Err(ElfError::BadPhdrTable);
     }
 
-    let mut segments: GuardedVec<'a, LoadSegment<'a>> = GuardedVec::new();
+    let mut segments: GuardedVec<'a, LoadSegment<'a>> = GuardedVec::new(alloc);
     let mut interp_path: Option<GuardedString<'a>> = None;
     let mut tls: Option<TlsTemplate> = None;
     let mut tls_bytes: &[u8] = &[];
@@ -415,7 +415,7 @@ pub fn load_elf64<'a>(
                     map_len,
                     data_vaddr,
                     prot: phdr.linux_prot(),
-                    file_bytes: GuardedVec::try_from_slice(seg_slice).map_err(ElfError::Allocation)?,
+                    file_bytes: GuardedVec::try_from_slice(seg_slice, alloc).map_err(ElfError::Allocation)?,
                     memsz: phdr.p_memsz,
                 }).map_err(|refused| ElfError::Allocation(refused.why))?;
             }
@@ -444,7 +444,7 @@ pub fn load_elf64<'a>(
                     return Err(ElfError::BadPhdrTable);
                 }
                 let Ok(text) = core::str::from_utf8(trimmed) else { return Err(ElfError::InterpInvalidUtf8) };
-                interp_path = Some(GuardedString::try_from_str(text).map_err(ElfError::Allocation)?);
+                interp_path = Some(GuardedString::try_from_str(text, alloc).map_err(ElfError::Allocation)?);
             }
             PT_TLS => {
                 let vaddr =
@@ -597,7 +597,7 @@ pub fn build_initial_stack<'a>(
     {
         return Err(ElfError::StackOverflow);
     }
-    let mut stack = GuardedVec::with_capacity(total_bytes).map_err(ElfError::Allocation)?;
+    let mut stack = GuardedVec::with_capacity(total_bytes, alloc).map_err(ElfError::Allocation)?;
     let Ok(argc) = u64::try_from(params.argv.len()) else { return Err(ElfError::StackOverflow) };
     stack.extend_from_slice(&argc.to_le_bytes());
     let Ok(header_len) = u64::try_from(header_bytes) else { return Err(ElfError::StackOverflow) };
@@ -721,7 +721,7 @@ pub fn build_process_image<'a>(
             map_len: LINUX_PAGE_SIZE,
             data_vaddr: reserved_base,
             prot: PROT_READ,
-            file_bytes: GuardedVec::try_from_slice(table).map_err(ElfError::Allocation)?,
+            file_bytes: GuardedVec::try_from_slice(table, alloc).map_err(ElfError::Allocation)?,
             memsz,
         }).map_err(|refused| ElfError::Allocation(refused.why))?;
     }

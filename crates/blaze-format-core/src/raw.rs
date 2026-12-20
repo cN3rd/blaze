@@ -188,7 +188,7 @@ pub(crate) fn try_copy_into_blocks(bytes: &[u8], alloc: Alloc<'_>) -> Result<Cap
 }
 
 pub(crate) fn copy_into_blocks(bytes: &[u8], alloc: Alloc<'_>) -> CapVec<Block> {
-    let slots = CapVec::from_elem(MaybeUninit::uninit(), block_count(bytes.len()));
+    let slots = CapVec::from_elem(MaybeUninit::uninit(), block_count(bytes.len()), alloc);
     // SAFETY: slots holds exactly the rounded source length in blocks.
     unsafe { initialize_blocks(bytes, slots) }
 }

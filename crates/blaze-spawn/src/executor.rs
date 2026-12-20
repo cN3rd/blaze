@@ -135,6 +135,6 @@ impl Executor for Off {
         _files: &dyn Files,
         alloc: Alloc<'_>,
     ) -> Result<SpawnAnswer, SpawnRefused> {
-        Err(SpawnRefused::NoSandbox { program: String::from_str(&request.program.name), why: self.why })
+        Err(SpawnRefused::NoSandbox { program: String::from_str(&request.program.name, alloc), why: self.why })
     }
 }

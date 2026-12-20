@@ -27,7 +27,7 @@ impl<'a> ByteQueue<'a> {
 
     pub(crate) fn append(&mut self, bytes: &[u8]) -> Result<(), AllocFailure> {
         // The exact size hint reserves the complete batch before writing the first byte.
-        { let alloc = self.0.1; self.0.0.try_extend(bytes.iter().copied()) }
+        { let alloc = self.0.1; self.0.0.try_extend(bytes.iter().copied(), alloc) }
     }
 
     pub(crate) fn pop_front(&mut self) -> Option<u8> {
@@ -51,7 +51,7 @@ impl Clone for ByteQueue<'_> {
     fn clone(&self) -> Self {
         let alloc = self.0.1;
         let mut copy = Self::new_in(alloc);
-        { copy.0.0.extend(self.iter().copied()) }
+        { copy.0.0.extend(self.iter().copied(), alloc) }
         copy
     }
 }
@@ -77,17 +77,17 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        { Self::new() }
+        { Self::new(alloc) }
     }
 
     /// Reserve at most 1 MiB up front. Grow beyond that only as elements arrive.
     pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         let limit = (1usize << 20) / core::mem::size_of::<T>().max(1);
-        Ok(Self(guard(Vec::try_with_capacity(capacity.min(limit))?, alloc)))
+        Ok(Self(guard(Vec::try_with_capacity(capacity.min(limit), alloc)?, alloc)))
     }
 
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        { Self::with_capacity(capacity) }
+        { Self::with_capacity(capacity, alloc) }
     }
 
     pub fn as_slice(&self) -> &[T] {
@@ -125,11 +125,11 @@ impl<'a, T> GuardedVec<'a, T> {
     // Leave element parameters unmarked so Blaze rejects raw linear values.
     // Teardown runs ordinary element drops and only frees the outer buffer.
     pub fn try_push(&mut self, value: T) -> Result<(), blaze_own::Refused<T>> {
-        { let alloc = self.alloc(); self.0.0.try_push(value) }
+        { let alloc = self.alloc(); self.0.0.try_push(value, alloc) }
     }
 
     pub(crate) fn push(&mut self, value: T) {
-        { let alloc = self.alloc(); self.0.0.push(value) }
+        { let alloc = self.alloc(); self.0.0.push(value, alloc) }
     }
 
     pub fn pop(&mut self) -> Option<T> {
@@ -137,14 +137,14 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub(crate) fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        { let alloc = self.alloc(); self.0.0.try_reserve(additional) }
+        { let alloc = self.alloc(); self.0.0.try_reserve(additional, alloc) }
     }
 
     pub fn insert_shift(&mut self, index: usize, value: T) -> Result<(), InsertError> {
         if index > self.len() {
             return Err(InsertError::OutOfBounds { index, len: self.len() });
         }
-        let result = { let alloc = self.alloc(); self.0.0.try_insert_shift(index, value) };
+        let result = { let alloc = self.alloc(); self.0.0.try_insert_shift(index, value, alloc) };
         result.map_err(|refused| InsertError::Allocation(refused.why))
     }
 
@@ -190,15 +190,15 @@ impl<'a, T> GuardedVec<'a, T> {
 
 impl<'a, T: Clone> GuardedVec<'a, T> {
     pub fn try_from_slice(values: &[T], alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        Ok(Self(guard(Vec::try_from_slice(values)?, alloc)))
+        Ok(Self(guard(Vec::try_from_slice(values, alloc)?, alloc)))
     }
 
     pub(crate) fn from_slice(values: &[T], alloc: Alloc<'a>) -> Self {
-        Self(guard(Vec::from_slice(values), alloc))
+        Self(guard(Vec::from_slice(values, alloc), alloc))
     }
 
     pub(crate) fn from_slice_in(values: &[T], alloc: Alloc<'a>) -> Self {
-        { Self::from_slice(values) }
+        { Self::from_slice(values, alloc) }
     }
 
     pub fn from_elem(value: T, len: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
@@ -206,15 +206,15 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
     }
 
     pub fn try_extend_from_slice(&mut self, values: &[T]) -> Result<(), AllocFailure> {
-        { let alloc = self.alloc(); self.0.0.try_extend_from_slice(values) }
+        { let alloc = self.alloc(); self.0.0.try_extend_from_slice(values, alloc) }
     }
 
     pub(crate) fn extend_from_slice(&mut self, values: &[T]) {
-        { let alloc = self.alloc(); self.0.0.extend_from_slice(values) }
+        { let alloc = self.alloc(); self.0.0.extend_from_slice(values, alloc) }
     }
 
     pub fn resize(&mut self, len: usize, value: T) -> Result<(), AllocFailure> {
-        { let alloc = self.alloc(); self.0.0.try_resize(len, value) }
+        { let alloc = self.alloc(); self.0.0.try_resize(len, value, alloc) }
     }
 }
 
@@ -282,19 +282,19 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        { Self::new() }
+        { Self::new(alloc) }
     }
 
     pub fn try_from_str(text: &str, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        Ok(Self(guard(String::try_from_str(text)?, alloc)))
+        Ok(Self(guard(String::try_from_str(text, alloc)?, alloc)))
     }
 
     pub(crate) fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
-        Self(guard(String::from_str(text), alloc))
+        Self(guard(String::from_str(text, alloc), alloc))
     }
 
     pub(crate) fn from_str_in(text: &str, alloc: Alloc<'a>) -> Self {
-        { Self::from_str(text) }
+        { Self::from_str(text, alloc) }
     }
 
     pub fn as_str(&self) -> &str {
@@ -314,19 +314,19 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn try_push_str(&mut self, text: &str) -> Result<(), AllocFailure> {
-        { let alloc = self.0.1; self.0.0.try_push_str(text) }
+        { let alloc = self.0.1; self.0.0.try_push_str(text, alloc) }
     }
 
     pub fn try_push(&mut self, ch: char) -> Result<(), AllocFailure> {
-        { let alloc = self.0.1; self.0.0.try_push(ch) }
+        { let alloc = self.0.1; self.0.0.try_push(ch, alloc) }
     }
 
     pub(crate) fn push_str(&mut self, text: &str) {
-        { let alloc = self.0.1; self.0.0.push_str(text) }
+        { let alloc = self.0.1; self.0.0.push_str(text, alloc) }
     }
 
     pub(crate) fn push(&mut self, ch: char) {
-        { let alloc = self.0.1; self.0.0.push(ch) }
+        { let alloc = self.0.1; self.0.0.push(ch, alloc) }
     }
 }
 

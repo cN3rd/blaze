@@ -494,62 +494,62 @@ pub trait Put {
 impl Put for Vec<u8> {
     #[inline]
     fn put_u8(&mut self, value: u8, alloc: Alloc<'_>) {
-        self.push(value);
+        self.push(value, alloc);
     }
 
     #[inline]
     fn put_u16(&mut self, value: u16, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_le_bytes());
+        self.extend_from_slice(&value.to_le_bytes(), alloc);
     }
 
     #[inline]
     fn put_u32(&mut self, value: u32, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_le_bytes());
+        self.extend_from_slice(&value.to_le_bytes(), alloc);
     }
 
     #[inline]
     fn put_u64(&mut self, value: u64, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_le_bytes());
+        self.extend_from_slice(&value.to_le_bytes(), alloc);
     }
 
     #[inline]
     fn put_u128(&mut self, value: u128, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_le_bytes());
+        self.extend_from_slice(&value.to_le_bytes(), alloc);
     }
 
     #[inline]
     fn put_i8(&mut self, value: i8, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_ne_bytes());
+        self.extend_from_slice(&value.to_ne_bytes(), alloc);
     }
 
     #[inline]
     fn put_i16(&mut self, value: i16, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_le_bytes());
+        self.extend_from_slice(&value.to_le_bytes(), alloc);
     }
 
     #[inline]
     fn put_i32(&mut self, value: i32, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_le_bytes());
+        self.extend_from_slice(&value.to_le_bytes(), alloc);
     }
 
     #[inline]
     fn put_i64(&mut self, value: i64, alloc: Alloc<'_>) {
-        self.extend_from_slice(&value.to_le_bytes());
+        self.extend_from_slice(&value.to_le_bytes(), alloc);
     }
 
     #[inline]
     fn put_uleb(&mut self, value: u64, alloc: Alloc<'_>) {
-        leb::write_u64_in(self, value);
+        leb::write_u64_in(self, value, alloc);
     }
 
     #[inline]
     fn put_sleb(&mut self, value: i64, alloc: Alloc<'_>) {
-        leb::write_i64_in(self, value);
+        leb::write_i64_in(self, value, alloc);
     }
 
     #[inline]
     fn put_bytes(&mut self, bytes: &[u8], alloc: Alloc<'_>) {
-        self.extend_from_slice(bytes);
+        self.extend_from_slice(bytes, alloc);
     }
 
     #[inline]
@@ -559,9 +559,9 @@ impl Put for Vec<u8> {
         };
         let need = bytes.len().checked_add(size_of::<u32>())
             .ok_or(PutError::Length { len: bytes.len() })?;
-        self.try_reserve(need).map_err(PutError::Allocation)?;
-        self.put_u32(len);
-        self.put_bytes(bytes);
+        self.try_reserve(need, alloc).map_err(PutError::Allocation)?;
+        self.put_u32(len, alloc);
+        self.put_bytes(bytes, alloc);
         Ok(())
     }
 
@@ -569,17 +569,17 @@ impl Put for Vec<u8> {
     fn put_bytes_u64(&mut self, bytes: &[u8], alloc: Alloc<'_>) {
         // Infallible Put retains the allocator's failure policy, but fails before
         // publishing a prefix. The payload is at most isize::MAX bytes.
-        self.reserve(bytes.len().saturating_add(size_of::<u64>()));
-        self.put_u64(crate::derive_record::usize_to_u64(bytes.len()));
-        self.extend_from_slice(bytes);
+        self.reserve(bytes.len().saturating_add(size_of::<u64>()), alloc);
+        self.put_u64(crate::derive_record::usize_to_u64(bytes.len()), alloc);
+        self.extend_from_slice(bytes, alloc);
     }
 
     #[inline]
     fn put_bytes_uleb(&mut self, bytes: &[u8], alloc: Alloc<'_>) {
         let len = crate::derive_record::usize_to_u64(bytes.len());
-        self.reserve(bytes.len().saturating_add(leb::len_u64(len)));
-        leb::write_u64_in(self, len);
-        self.extend_from_slice(bytes);
+        self.reserve(bytes.len().saturating_add(leb::len_u64(len)), alloc);
+        leb::write_u64_in(self, len, alloc);
+        self.extend_from_slice(bytes, alloc);
     }
 
     #[inline]
@@ -588,9 +588,9 @@ impl Put for Vec<u8> {
             return Err(PutError::EmbeddedNul { at });
         }
         let need = bytes.len().checked_add(1).ok_or(PutError::Length { len: bytes.len() })?;
-        self.try_reserve(need).map_err(PutError::Allocation)?;
-        self.put_bytes(bytes);
-        self.put_u8(0);
+        self.try_reserve(need, alloc).map_err(PutError::Allocation)?;
+        self.put_bytes(bytes, alloc);
+        self.put_u8(0, alloc);
         Ok(())
     }
 
@@ -599,8 +599,8 @@ impl Put for Vec<u8> {
         let len = self.len();
         let error = PutError::Padding { len, multiple };
         let end = crate::writer::padded_len(len, multiple).ok_or(error)?;
-        self.try_reserve(end - len).map_err(PutError::Allocation)?;
-        self.resize(end, 0);
+        self.try_reserve(end - len, alloc).map_err(PutError::Allocation)?;
+        self.resize(end, 0, alloc);
         Ok(())
     }
 

@@ -57,7 +57,7 @@ pub fn write_list_with<R: AsRef<[u8]>>(
 ) -> Result<(), WriteError> {
     let start = out.len();
     let result = (|| {
-        out.try_extend_from_slice(&[0; HEAD]).map_err(WriteError::Allocation)?;
+        out.try_extend_from_slice(&[0; HEAD], alloc).map_err(WriteError::Allocation)?;
         let mut note_len = Ok(0_u32);
         let encoded = note(&mut |chunk| {
             note_len = note_len.and_then(|written| {
@@ -65,7 +65,7 @@ pub fn write_list_with<R: AsRef<[u8]>>(
                     return Err(WriteError::NoteTooLong);
                 };
                 let next = written.checked_add(len).ok_or(WriteError::NoteTooLong)?;
-                out.try_extend_from_slice(chunk).map_err(WriteError::Allocation)?;
+                out.try_extend_from_slice(chunk, alloc).map_err(WriteError::Allocation)?;
                 Ok(next)
             });
             note_len.map(|_| ())
@@ -79,8 +79,8 @@ pub fn write_list_with<R: AsRef<[u8]>>(
             let Ok(len) = u32::try_from(read.len()) else {
                 return Err(WriteError::NameTooLong);
             };
-            out.try_extend_from_slice(&len.to_le_bytes()).map_err(WriteError::Allocation)?;
-            out.try_extend_from_slice(read).map_err(WriteError::Allocation)?;
+            out.try_extend_from_slice(&len.to_le_bytes(), alloc).map_err(WriteError::Allocation)?;
+            out.try_extend_from_slice(read, alloc).map_err(WriteError::Allocation)?;
         }
         // Only appends are possible after reserving the complete header.
         for (dst, byte) in out.iter_mut().skip(start).zip(header(base, note_len, count)) {

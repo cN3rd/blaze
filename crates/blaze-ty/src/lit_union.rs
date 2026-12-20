@@ -338,7 +338,7 @@ pub struct LiteralUnionSet<'a, 's> {
 
 impl Drop for LiteralUnionSet<'_, '_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc; self.atoms.clear_and_free(); }
+        { let alloc = self.alloc; self.atoms.clear_and_free(alloc); }
     }
 }
 
@@ -352,13 +352,13 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
     /// Constructs a 1-atom literal singleton set (`"GET"`, `200`, `true`).
     #[inline]
     pub fn singleton(atom: LiteralAtom<'s>, alloc: Alloc<'a>) -> Self {
-        Self { atoms: { Vec::from_slice(&[atom]) }, alloc }
+        Self { atoms: { Vec::from_slice(&[atom], alloc) }, alloc }
     }
 
     /// Canonicalizes an unordered slice of literal atoms into a sorted, deduplicated
     /// [`LiteralUnionSet`].
     pub fn from_atoms(raw: &[LiteralAtom<'s>], alloc: Alloc<'a>) -> Result<Self, LiteralUnionError> {
-        let atoms = { Vec::from_slice(raw) };
+        let atoms = { Vec::from_slice(raw, alloc) };
         Self { atoms, alloc }.canonicalize()
     }
 
@@ -366,9 +366,9 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
     pub fn from_strs(raw: &[&'s str], alloc: Alloc<'a>) -> Result<Self, LiteralUnionError> {
         let mut set = Self::empty(alloc);
         {
-            set.atoms.reserve_exact(raw.len());
+            set.atoms.reserve_exact(raw.len(), alloc);
             for &s in raw {
-                set.atoms.push(LiteralAtom::Str(s));
+                set.atoms.push(LiteralAtom::Str(s), alloc);
             }
         }
         set.canonicalize()
@@ -378,9 +378,9 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
     pub fn from_ints(raw: &[i128], alloc: Alloc<'a>) -> Result<Self, LiteralUnionError> {
         let mut set = Self::empty(alloc);
         {
-            set.atoms.reserve_exact(raw.len());
+            set.atoms.reserve_exact(raw.len(), alloc);
             for &v in raw {
-                set.atoms.push(LiteralAtom::Int(v));
+                set.atoms.push(LiteralAtom::Int(v), alloc);
             }
         }
         set.canonicalize()
@@ -397,7 +397,7 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
 
     /// Clones this set into allocator `alloc`.
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> LiteralUnionSet<'b, 's> {
-        let atoms = { Vec::from_slice(self.atoms.as_slice()) };
+        let atoms = { Vec::from_slice(self.atoms.as_slice(), alloc) };
         LiteralUnionSet { atoms, alloc }
     }
 
@@ -478,30 +478,30 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
         let b = other.atoms.as_slice();
         let mut set = LiteralUnionSet::empty(alloc);
         let out = &mut set.atoms;
-        { out.reserve_exact(a.len().saturating_add(b.len())); }
+        { out.reserve_exact(a.len().saturating_add(b.len()), alloc); }
         let (mut i, mut j) = (0usize, 0usize);
         while i < a.len() && j < b.len() {
             match a[i].cmp(&b[j]) {
                 core::cmp::Ordering::Less => {
-                    { out.push(a[i]); }
+                    { out.push(a[i], alloc); }
                     i += 1;
                 }
                 core::cmp::Ordering::Greater => {
-                    { out.push(b[j]); }
+                    { out.push(b[j], alloc); }
                     j += 1;
                 }
                 core::cmp::Ordering::Equal => {
-                    { out.push(a[i]); }
+                    { out.push(a[i], alloc); }
                     i += 1;
                     j += 1;
                 }
             }
         }
         if let Some(rest) = a.get(i..) {
-            { out.extend_from_slice(rest); }
+            { out.extend_from_slice(rest, alloc); }
         }
         if let Some(rest) = b.get(j..) {
-            { out.extend_from_slice(rest); }
+            { out.extend_from_slice(rest, alloc); }
         }
         if out.len() > MAX_LITERAL_UNION_ATOMS {
             return Err(LiteralUnionError::TooManyMembers { count: out.len() });
@@ -518,14 +518,14 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
         let a = self.atoms.as_slice();
         let b = other.atoms.as_slice();
         let mut set = LiteralUnionSet::empty(alloc);
-        { set.atoms.reserve_exact(a.len().min(b.len())); }
+        { set.atoms.reserve_exact(a.len().min(b.len()), alloc); }
         let (mut i, mut j) = (0usize, 0usize);
         while i < a.len() && j < b.len() {
             match a[i].cmp(&b[j]) {
                 core::cmp::Ordering::Less => i += 1,
                 core::cmp::Ordering::Greater => j += 1,
                 core::cmp::Ordering::Equal => {
-                    { set.atoms.push(a[i]); }
+                    { set.atoms.push(a[i], alloc); }
                     i += 1;
                     j += 1;
                 }
@@ -545,12 +545,12 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
         let a = self.atoms.as_slice();
         let b = other.atoms.as_slice();
         let mut set = LiteralUnionSet::empty(alloc);
-        { set.atoms.reserve_exact(a.len()); }
+        { set.atoms.reserve_exact(a.len(), alloc); }
         let (mut i, mut j) = (0usize, 0usize);
         while i < a.len() && j < b.len() {
             match a[i].cmp(&b[j]) {
                 core::cmp::Ordering::Less => {
-                    { set.atoms.push(a[i]); }
+                    { set.atoms.push(a[i], alloc); }
                     i += 1;
                 }
                 core::cmp::Ordering::Greater => {
@@ -563,7 +563,7 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
             }
         }
         if let Some(rest) = a.get(i..) {
-            { set.atoms.extend_from_slice(rest); }
+            { set.atoms.extend_from_slice(rest, alloc); }
         }
         set
     }
@@ -576,12 +576,12 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
             Ok(pos) => {
                 let mut set = Self::empty(alloc);
                 {
-                    set.atoms.reserve_exact(a.len().saturating_sub(1));
+                    set.atoms.reserve_exact(a.len().saturating_sub(1), alloc);
                     if let Some(head) = a.get(..pos) {
-                        set.atoms.extend_from_slice(head);
+                        set.atoms.extend_from_slice(head, alloc);
                     }
                     if let Some(tail) = a.get(pos + 1..) {
-                        set.atoms.extend_from_slice(tail);
+                        set.atoms.extend_from_slice(tail, alloc);
                     }
                 }
                 set
@@ -774,7 +774,7 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
                     .str_to_tag_u16(rest)
                     .ok_or(LiteralUnionError::InvalidWireValue);
             }
-            let mut decoded = guard({ let alloc = self.alloc; Vec::with_capacity(rest.len()) }, self.alloc);
+            let mut decoded = guard({ let alloc = self.alloc; Vec::with_capacity(rest.len(), alloc) }, self.alloc);
             return self.escaped_tag(rest.as_bytes(), &mut decoded.0);
         }
         if !is_rfc8259_json_int(trimmed) {
@@ -799,14 +799,14 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
                         return Err(LiteralUnionError::InvalidWireValue);
                     };
                     match esc {
-                        b'"' => decoded.push(b'"'),
-                        b'\\' => decoded.push(b'\\'),
-                        b'/' => decoded.push(b'/'),
-                        b'b' => decoded.push(0x08),
-                        b'f' => decoded.push(0x0C),
-                        b'n' => decoded.push(b'\n'),
-                        b'r' => decoded.push(b'\r'),
-                        b't' => decoded.push(b'\t'),
+                        b'"' => decoded.push(b'"', alloc),
+                        b'\\' => decoded.push(b'\\', alloc),
+                        b'/' => decoded.push(b'/', alloc),
+                        b'b' => decoded.push(0x08, alloc),
+                        b'f' => decoded.push(0x0C, alloc),
+                        b'n' => decoded.push(b'\n', alloc),
+                        b'r' => decoded.push(b'\r', alloc),
+                        b't' => decoded.push(b'\t', alloc),
                         b'u' => {
                             let first = json_hex_unit(&bytes[i + 1..])?;
                             i += 4;
@@ -823,12 +823,12 @@ impl<'a, 's> LiteralUnionSet<'a, 's> {
                                 first
                             };
                             let ch = char::from_u32(scalar).ok_or(LiteralUnionError::InvalidWireValue)?;
-                            decoded.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
+                            decoded.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes(), alloc);
                         }
                         _ => return Err(LiteralUnionError::InvalidWireValue),
                     }
                 } else {
-                    decoded.push(bytes[i]);
+                    decoded.push(bytes[i], alloc);
                 }
                 i += 1;
             }

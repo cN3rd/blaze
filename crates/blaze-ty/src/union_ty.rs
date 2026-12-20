@@ -437,7 +437,7 @@ fn may_overlap_with_stack(
         Ok(())
     };
     charge(1)?;
-    stack.try_push((a, b))?;
+    stack.try_push((a, b), alloc)?;
 
     while let Some((x, y)) = stack.pop() {
         if x == y {
@@ -522,7 +522,7 @@ fn may_overlap_with_stack(
                 charge(l1.len())?;
                 for (a1, a2) in l1.iter().zip(l2.iter()) {
                     if let (Some(t1), Some(t2)) = (a1.ty(), a2.ty()) {
-                        stack.try_push((t1, t2))?;
+                        stack.try_push((t1, t2), alloc)?;
                     } else if let (Some(c1), Some(c2)) = (a1.konst(), a2.konst()) {
                         if let (ConstKind::Value(t1, v1), ConstKind::Value(t2, v2)) =
                             (tys.const_kind(c1), tys.const_kind(c2))
@@ -530,7 +530,7 @@ fn may_overlap_with_stack(
                             if v1 != v2 {
                                 return Ok(false);
                             }
-                            stack.try_push((t1, t2))?;
+                            stack.try_push((t1, t2), alloc)?;
                         }
                     }
                 }
@@ -541,12 +541,12 @@ fn may_overlap_with_stack(
                     return Ok(false);
                 }
                 charge(1)?;
-                stack.try_push((t1, t2))?;
+                stack.try_push((t1, t2), alloc)?;
             }
             (TyKind::OutRef(_, t1), TyKind::OutRef(_, t2))
             | (TyKind::Slice(t1), TyKind::Slice(t2)) => {
                 charge(1)?;
-                stack.try_push((t1, t2))?;
+                stack.try_push((t1, t2), alloc)?;
             }
             (TyKind::Pat(b1, r1), TyKind::Pat(b2, r2)) => {
                 let rigid = |f: Flags| f.is_ground() && !f.has(Flags::ALIAS | Flags::ERROR);
@@ -554,7 +554,7 @@ fn may_overlap_with_stack(
                     return Ok(false);
                 }
                 charge(1)?;
-                stack.try_push((b1, b2))?;
+                stack.try_push((b1, b2), alloc)?;
             }
             (TyKind::Array(t1, c1), TyKind::Array(t2, c2)) => {
                 if let (ConstKind::Value(a, v1), ConstKind::Value(b, v2)) =
@@ -564,10 +564,10 @@ fn may_overlap_with_stack(
                         return Ok(false);
                     }
                     charge(1)?;
-                    stack.try_push((a, b))?;
+                    stack.try_push((a, b), alloc)?;
                 }
                 charge(1)?;
-                stack.try_push((t1, t2))?;
+                stack.try_push((t1, t2), alloc)?;
             }
             (TyKind::Record(h1, _), TyKind::Record(h2, _)) if h1 != h2 => return Ok(false),
             (TyKind::FnPtr(_, h1), TyKind::FnPtr(_, h2)) if h1 != h2 => return Ok(false),
@@ -581,7 +581,7 @@ fn may_overlap_with_stack(
                 charge(s1.len())?;
                 for (a1, a2) in s1.iter().zip(s2.iter()) {
                     if let (Some(t1), Some(t2)) = (a1.ty(), a2.ty()) {
-                        stack.try_push((t1, t2))?;
+                        stack.try_push((t1, t2), alloc)?;
                     }
                 }
             }
@@ -714,18 +714,18 @@ impl<'a> UnionTy<'a> {
     ) -> Result<Self, UnionError> {
         let mut union = Self::empty(alloc);
         let disjoint_bounds = &mut union.disjoint_bounds;
-        ({ disjoint_bounds.try_reserve(raw_bounds.len()) })?;
+        ({ disjoint_bounds.try_reserve(raw_bounds.len(), alloc) })?;
         for &b in raw_bounds {
-            ({ disjoint_bounds.try_push(DisjointBound::new(cx, b.lhs, b.rhs, alloc)) })?;
+            ({ disjoint_bounds.try_push(DisjointBound::new(cx, b.lhs, b.rhs, alloc), alloc) })?;
         }
         disjoint_bounds.sort_unstable();
         disjoint_bounds.dedup();
 
         let members = &mut union.members;
-        ({ members.try_reserve(raw_members.len()) })?;
+        ({ members.try_reserve(raw_members.len(), alloc) })?;
         visit_union_members(cx, raw_members, policy, alloc, |cx, ty| {
             let key = erase_regions(cx, ty, alloc);
-            ({ members.try_push(UnionMember { key, ty }) })?;
+            ({ members.try_push(UnionMember { key, ty }, alloc) })?;
             Ok(())
         })?;
         // Use a deterministic representative when two members differ only by lifetime.
@@ -968,10 +968,10 @@ impl<'a> UnionTy<'a> {
                 let rest = self.members.get(pos + 1..).ok_or(UnionError::UnknownMember { key: erased_key })?;
                 let mut residual = Self::empty(alloc);
                 {
-                    residual.members.try_reserve(rem_len)?;
-                    residual.members.try_extend_from_slice(head)?;
-                    residual.members.try_extend_from_slice(rest)?;
-                    residual.disjoint_bounds.try_extend_from_slice(&self.disjoint_bounds)?;
+                    residual.members.try_reserve(rem_len, alloc)?;
+                    residual.members.try_extend_from_slice(head, alloc)?;
+                    residual.members.try_extend_from_slice(rest, alloc)?;
+                    residual.disjoint_bounds.try_extend_from_slice(&self.disjoint_bounds, alloc)?;
                 }
                 Ok(NarrowResult::Union(residual))
             }
@@ -1011,7 +1011,7 @@ impl<'a> UnionTy<'a> {
         alloc: Alloc<'a>,
     ) -> Result<NarrowResult<'a>, UnionError> {
         let mut keep = guard(cap::Vec::new(), alloc);
-        ({ keep.0.try_resize(self.members.len(), true) })?;
+        ({ keep.0.try_resize(self.members.len(), true, alloc) })?;
 
         for &ty in matched {
             let key = erase_regions(cx, ty, alloc);
@@ -1136,7 +1136,7 @@ impl<'a> UnionTy<'a> {
     /// Computes the optimal local-tag layout from a slice of [`MemberLayout`] descriptors (order
     /// independent). Rejects missing or conflicting descriptors and invalid layout arithmetic.
     pub fn compute_layout(&self, layouts: &[MemberLayout]) -> Result<UnionLayout, UnionLayoutError> {
-        let copy = { let alloc = self.alloc; cap::Vec::try_from_slice(layouts) }
+        let copy = { let alloc = self.alloc; cap::Vec::try_from_slice(layouts, alloc) }
             .map_err(UnionLayoutError::AllocationRefused)?;
         let mut ordered = guard(copy, self.alloc);
         ordered.0.sort_unstable_by_key(|l| l.key);
@@ -1184,9 +1184,9 @@ impl<'a> UnionTy<'a> {
     /// sorted tag order.
     pub fn to_ty(&self, cx: &mut TyCx<'_>) -> Ty {
         let scratch = cx.tys.allocator();
-        let mut tys = guard({ let alloc = scratch; cap::Vec::with_capacity(self.members.len()) }, scratch);
+        let mut tys = guard({ let alloc = scratch; cap::Vec::with_capacity(self.members.len(), alloc) }, scratch);
         for m in self.members.iter() {
-            { let alloc = scratch; tys.0.push(m.ty); }
+            { let alloc = scratch; tys.0.push(m.ty, alloc); }
         }
         let list = cx.tys.mk_ty_list(&tys.0);
         cx.tys.union(list)
@@ -1229,10 +1229,10 @@ impl<'a> UnionTy<'a> {
         };
         let mut residual = UnionTy::empty(alloc);
         {
-            residual.members.try_reserve(2 + retained.clone().count())?;
-            residual.members.try_extend_from_slice(&[first, second])?;
-            residual.members.try_extend_from_iter(retained)?;
-            residual.disjoint_bounds.try_extend_from_slice(&self.disjoint_bounds)?;
+            residual.members.try_reserve(2 + retained.clone().count(), alloc)?;
+            residual.members.try_extend_from_slice(&[first, second], alloc)?;
+            residual.members.try_extend_from_iter(retained, alloc)?;
+            residual.disjoint_bounds.try_extend_from_slice(&self.disjoint_bounds, alloc)?;
         }
         Ok(NarrowResult::Union(residual))
     }
@@ -1313,9 +1313,9 @@ fn visit_union_members<'cx>(
         if let TyKind::Union(list) = cx.tys.ty_kind(ty) {
             // Shared subgraphs need one visit for deduplication or two to witness
             // duplicates. Further expansion can cost exponentially many visits.
-            let first = { seen.0.try_insert((ty, false)) }?;
+            let first = { seen.0.try_insert((ty, false), alloc) }?;
             let repeat = !first && policy == DuplicatePolicy::RejectDuplicate
-                && ({ seen.0.try_insert((ty, true)) })?;
+                && ({ seen.0.try_insert((ty, true), alloc) })?;
             if first || repeat {
                 for &arg in cx.tys.list(list) {
                     pending.try_push(arg.ty().ok_or(UnionError::UnknownMember { key: ty })?)?;
@@ -1495,7 +1495,7 @@ pub fn check_match_exhaustiveness<A: Allocator>(
     let member_count = union_ty.members.len();
     let mut coverage = guard(cap::Vec::new(), scratch);
     let covered = &mut coverage.0;
-    ({ let alloc = scratch; covered.try_resize(member_count, false) })?;
+    ({ let alloc = scratch; covered.try_resize(member_count, false, alloc) })?;
     let mut remaining = member_count;
     let mut dead_arms = guard(cap::Vec::new(), scratch);
     let dead_scratch = &mut dead_arms.0;
@@ -1507,7 +1507,7 @@ pub fn check_match_exhaustiveness<A: Allocator>(
                 let pos = union_ty.member_index(key)?;
                 let slot = covered.get_mut_at(pos).ok_or(UnionError::UnknownMember { key })?;
                 if *slot {
-                    ({ let alloc = scratch; dead_scratch.try_push(arm_idx) })?;
+                    ({ let alloc = scratch; dead_scratch.try_push(arm_idx, alloc) })?;
                 } else if !arm.guarded {
                     *slot = true;
                     remaining -= 1;
@@ -1515,7 +1515,7 @@ pub fn check_match_exhaustiveness<A: Allocator>(
             }
             MatchArmKind::CatchAll => {
                 if remaining == 0 {
-                    ({ let alloc = scratch; dead_scratch.try_push(arm_idx) })?;
+                    ({ let alloc = scratch; dead_scratch.try_push(arm_idx, alloc) })?;
                 } else if !arm.guarded {
                     for slot in covered.iter_mut() {
                         *slot = true;
@@ -1568,7 +1568,7 @@ pub struct ParametricUnionTy<'a> {
 
 impl Drop for ParametricUnionTy<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc; self.members.clear_and_free(); }
+        { let alloc = self.alloc; self.members.clear_and_free(alloc); }
     }
 }
 
@@ -1576,7 +1576,7 @@ impl<'a> ParametricUnionTy<'a> {
     /// Constructs a parametric union from raw member types (preserving type parameters without
     /// requiring `T != U` bounds up front; `!` is dropped immediately).
     pub fn from_members(raw: &[Ty], alloc: Alloc<'a>) -> Self {
-        let mut members = { cap::Vec::from_slice(raw) };
+        let mut members = { cap::Vec::from_slice(raw, alloc) };
         members.retain_mut(|ty| *ty != Ty::NEVER);
         Self { members, alloc }
     }
@@ -1626,7 +1626,7 @@ pub struct ErrorSetInfer<'a> {
 
 impl Drop for ErrorSetInfer<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc; self.collected.clear_and_free(); }
+        { let alloc = self.alloc; self.collected.clear_and_free(alloc); }
     }
 }
 
@@ -1639,7 +1639,7 @@ impl<'a> ErrorSetInfer<'a> {
     /// Records a single error type produced by an expression (`?`, `Err(e)`).
     pub fn record_member(&mut self, ty: Ty) {
         if ty != Ty::NEVER {
-            { let alloc = self.alloc; self.collected.push(ty); }
+            { let alloc = self.alloc; self.collected.push(ty, alloc); }
         }
     }
 

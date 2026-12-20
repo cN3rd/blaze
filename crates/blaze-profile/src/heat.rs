@@ -204,14 +204,14 @@ impl<'id> WeightedPatriciaTree<'id> {
             return Err(HeatError::TooManySymbols);
         }
         let fresh = LEAF | offset;
-        self.leaves.try_reserve(1).map_err(HeatError::Allocation)?;
+        self.leaves.try_reserve(1, alloc).map_err(HeatError::Allocation)?;
         let Some(root) = self.root else {
-            self.leaves.push(item);
+            self.leaves.push(item, alloc);
             self.root = Some(fresh);
             return Ok(());
         };
         // Reserve both slabs before changing any counts, links or lengths.
-        self.branches.try_reserve(1).map_err(HeatError::Allocation)?;
+        self.branches.try_reserve(1, alloc).map_err(HeatError::Allocation)?;
         let key = item.rank();
         let mut node = root;
         while let Some(b) = self.branch(node) {
@@ -237,13 +237,14 @@ impl<'id> WeightedPatriciaTree<'id> {
         }
         let (weight, count) = self.totals(node)?;
         let children = if direction(&key, bit)? == 0 { [fresh, node] } else { [node, fresh] };
-        self.leaves.push(item);
+        self.leaves.push(item, alloc);
         self.branches.push(Branch {
             bit,
             children,
             subtree_weight: weight + u128::from(item.weight),
             subtree_count: count + 1,
-        });
+        },
+        alloc);
         match parent {
             Some((p, side)) => {
                 let child = self.branches.as_mut_slice().get_mut(index(p)?)

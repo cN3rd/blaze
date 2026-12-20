@@ -176,7 +176,7 @@ pub struct IntPatTy<'a> {
 
 impl Drop for IntPatTy<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc; self.ranges.clear_and_free(); }
+        { let alloc = self.alloc; self.ranges.clear_and_free(alloc); }
     }
 }
 
@@ -204,7 +204,7 @@ impl<'a> IntPatTy<'a> {
         }
         let mut pattern = Self {
             base, bit_width, signed, alloc,
-            ranges: { Vec::from_slice(raw) },
+            ranges: { Vec::from_slice(raw, alloc) },
         };
         let ranges = &mut pattern.ranges;
         ranges.sort_unstable();
@@ -222,7 +222,7 @@ impl<'a> IntPatTy<'a> {
                 true
             }
         });
-        { ranges.push(pending); }
+        { ranges.push(pending, alloc); }
         Ok(pattern)
     }
 
@@ -349,13 +349,13 @@ impl<'a> IntPatTy<'a> {
     /// Interns this integer pattern type directly into `cx.tys` as a first-class `ty::PAT` node
     /// (`TyKind::Pat(base, ranges)`).
     pub fn intern_into(&self, cx: &mut TyCx<'_>, scratch: Alloc<'_>) -> Ty {
-        let mut args = guard({ let alloc = scratch; Vec::<Arg>::with_capacity(self.ranges.len() * 2) }, scratch);
+        let mut args = guard({ let alloc = scratch; Vec::<Arg>::with_capacity(self.ranges.len() * 2, alloc) }, scratch);
         { let alloc = scratch;
             for r in self.ranges.iter() {
                 let lo_bits = u128::from_ne_bytes(r.lo.to_ne_bytes());
                 let hi_bits = u128::from_ne_bytes(r.hi.to_ne_bytes());
-                args.0.push(cx.tys.const_value(self.base, lo_bits).arg());
-                args.0.push(cx.tys.const_value(self.base, hi_bits).arg());
+                args.0.push(cx.tys.const_value(self.base, lo_bits).arg(), alloc);
+                args.0.push(cx.tys.const_value(self.base, hi_bits).arg(), alloc);
             }
         }
         let list = cx.tys.mk_list(&args.0);
@@ -622,7 +622,7 @@ pub struct ConstSetPatTy<'a, 's> {
 
 impl Drop for ConstSetPatTy<'_, '_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc; self.values.clear_and_free(); }
+        { let alloc = self.alloc; self.values.clear_and_free(alloc); }
     }
 }
 
@@ -644,7 +644,7 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
         if raw.is_empty() {
             return Err(PatTyError::EmptyPattern);
         }
-        let mut set = Self { base, alloc, values: { Vec::from_slice(raw) } };
+        let mut set = Self { base, alloc, values: { Vec::from_slice(raw, alloc) } };
         set.values.sort_unstable();
         set.values.dedup();
         Ok(set)
@@ -729,12 +729,12 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
         let mut rem = ConstSetPatTy {
             base: self.base,
             alloc,
-            values: { Vec::with_capacity(self.values.len() - 1) },
+            values: { Vec::with_capacity(self.values.len() - 1, alloc) },
         };
         {
             for (i, &m) in self.values.iter().enumerate() {
                 if i != idx {
-                    rem.values.push(m);
+                    rem.values.push(m, alloc);
                 }
             }
         }
@@ -748,10 +748,10 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
         covered: &[ConstPatMember<'_>],
         alloc: Alloc<'b>,
     ) -> GuardedVec<'b, ConstPatMember<'s>> {
-        let mut ordered = guard({ Vec::with_capacity(covered.len()) }, alloc);
+        let mut ordered = guard({ Vec::with_capacity(covered.len(), alloc) }, alloc);
         {
             for c in covered {
-                ordered.0.push(c.bytes);
+                ordered.0.push(c.bytes, alloc);
             }
         }
         ordered.0.sort_unstable();
@@ -780,19 +780,19 @@ impl<'a, 's> ConstSetPatTy<'a, 's> {
     /// Because `self.values` is canonically sorted and deduplicated, two sets with the same
     /// members in different declaration orders intern to the exact same `Ty` id.
     pub fn intern_into(&self, cx: &mut TyCx<'_>, scratch: Alloc<'_>) -> Ty {
-        let mut digests = guard({ let alloc = scratch; Vec::with_capacity(self.values.len()) }, scratch);
+        let mut digests = guard({ let alloc = scratch; Vec::with_capacity(self.values.len(), alloc) }, scratch);
         { let alloc = scratch;
             for &m in self.values.iter() {
-                digests.0.push(m.digest128());
+                digests.0.push(m.digest128(), alloc);
             }
         }
         digests.0.sort_unstable();
         assert!(digests.0.windows(2).all(|w| w[0] != w[1]), "distinct pattern members share a digest");
-        let mut args = guard({ let alloc = scratch; Vec::with_capacity(digests.0.len() + 1) }, scratch);
+        let mut args = guard({ let alloc = scratch; Vec::with_capacity(digests.0.len() + 1, alloc) }, scratch);
         { let alloc = scratch;
-            args.0.push(Ty::NEVER.arg());
+            args.0.push(Ty::NEVER.arg(), alloc);
             for &digest in digests.0.iter() {
-                args.0.push(cx.tys.const_value(IdxIntTy::U128.to_ty(), digest).arg());
+                args.0.push(cx.tys.const_value(IdxIntTy::U128.to_ty(), digest).arg(), alloc);
             }
         }
         let list = cx.tys.mk_list(&args.0);
@@ -1055,7 +1055,7 @@ pub struct SoaColumnLayout<'a, 's> {
 
 impl Drop for SoaColumnLayout<'_, '_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc; self.columns.clear_and_free(); }
+        { let alloc = self.alloc; self.columns.clear_and_free(alloc); }
     }
 }
 
@@ -1075,13 +1075,13 @@ impl<'a, 's> SoaColumnLayout<'a, 's> {
         }
         let mut layout = Self {
             row_ty, shared_len, alloc,
-            columns: { Vec::with_capacity(fields.len()) },
+            columns: { Vec::with_capacity(fields.len(), alloc) },
         };
         let mut names = GuardedVec::with_capacity_in(fields.len(), alloc);
         {
             for (&(name, elem_ty), ordinal) in fields.iter().zip(0u16..) {
                 names.push((name, ordinal));
-                layout.columns.push(SoaColumnField { name, ordinal, elem_ty, len: shared_len });
+                layout.columns.push(SoaColumnField { name, ordinal, elem_ty, len: shared_len }, alloc);
             }
         }
         names.sort_unstable();

@@ -295,8 +295,8 @@ impl SpawnAnswer {
             },
             |value| value.drop_with(alloc),
         );
-        answer.stdout.try_extend_from_slice(stdout).map_err(Malformed::Allocation)?;
-        answer.stderr.try_extend_from_slice(stderr).map_err(Malformed::Allocation)?;
+        answer.stdout.try_extend_from_slice(stdout, alloc).map_err(Malformed::Allocation)?;
+        answer.stderr.try_extend_from_slice(stderr, alloc).map_err(Malformed::Allocation)?;
         take.record_list(&mut answer.written, |take| {
             let path = take.str("written")?;
             let bytes = match take.u8()? {
@@ -305,25 +305,27 @@ impl SpawnAnswer {
                 2..=u8::MAX => return Err(Malformed::NotCanonical { field: "written" }),
             };
             let path = LinearGuard::new(
-                String::try_from_str(path).map_err(Malformed::Allocation)?,
+                String::try_from_str(path, alloc).map_err(Malformed::Allocation)?,
                 |text| text.drop_with(alloc),
             );
             let bytes = match bytes {
-                Some(data) => Some(Vec::try_from_slice(data).map_err(Malformed::Allocation)?),
+                Some(data) => Some(Vec::try_from_slice(data, alloc).map_err(Malformed::Allocation)?),
                 None => None,
             };
             Ok(Written { path: LinearGuard::dismiss(path), bytes })
-        })?;
+        },
+        alloc)?;
         take.record_list(&mut answer.seen, |take| {
             let kind = take.u8()?;
             let path = take.str("seen")?;
             match kind {
-                1 => Ok(Seen::Read { digest: take.id()?, path: String::try_from_str(path).map_err(Malformed::Allocation)? }),
-                2 => Ok(Seen::Miss { path: String::try_from_str(path).map_err(Malformed::Allocation)? }),
-                3 => Ok(Seen::List { digest: take.id()?, path: String::try_from_str(path).map_err(Malformed::Allocation)? }),
+                1 => Ok(Seen::Read { digest: take.id()?, path: String::try_from_str(path, alloc).map_err(Malformed::Allocation)? }),
+                2 => Ok(Seen::Miss { path: String::try_from_str(path, alloc).map_err(Malformed::Allocation)? }),
+                3 => Ok(Seen::List { digest: take.id()?, path: String::try_from_str(path, alloc).map_err(Malformed::Allocation)? }),
                 0 | 4..=u8::MAX => Err(Malformed::NotCanonical { field: "seen" }),
             }
-        })?;
+        },
+        alloc)?;
         take.end()?;
         if !strictly_sorted_written(&answer.written) {
             return Err(Malformed::Unsorted { field: "written" });

@@ -508,10 +508,10 @@ impl<'a> LayoutByteMap<'a> {
         let n = Cast::<u32, usize>::widen(size);
         let mut map = Self::zst(align, alloc);
         {
-            map.bytes.try_resize(n, BitValidity::AllBitsValid)?;
+            map.bytes.try_resize(n, BitValidity::AllBitsValid, alloc)?;
             if size > 0 {
-                map.spans.try_reserve_exact(1)?;
-                map.spans.try_push(FieldSpan { offset: 0, len: size, field: 0, ty })?;
+                map.spans.try_reserve_exact(1, alloc)?;
+                map.spans.try_push(FieldSpan { offset: 0, len: size, field: 0, ty }, alloc)?;
             }
         }
         Ok(map)
@@ -533,17 +533,19 @@ impl<'a> LayoutByteMap<'a> {
                 BitValidity::AllBitsValid,
                 BitValidity::Restricted { valid_ranges: b2 },
                 BitValidity::ZeroValidOnly,
-            ])?;
-            map.constraints.try_reserve_exact(1)?;
+            ],
+            alloc)?;
+            map.constraints.try_reserve_exact(1, alloc)?;
             map.constraints.try_push(ScalarConstraint {
                 offset: 0,
                 len: 4,
                 field: 0,
                 ty: Ty::CHAR,
                 kind: ScalarConstraintKind::UnicodeScalar,
-            })?;
-            map.spans.try_reserve_exact(1)?;
-            map.spans.try_push(FieldSpan { offset: 0, len: 4, field: 0, ty: Ty::CHAR })?;
+            },
+            alloc)?;
+            map.spans.try_reserve_exact(1, alloc)?;
+            map.spans.try_push(FieldSpan { offset: 0, len: 4, field: 0, ty: Ty::CHAR }, alloc)?;
         }
         Ok(map)
     }
@@ -571,10 +573,10 @@ impl<'a> LayoutByteMap<'a> {
             BitValidity::Restricted { valid_ranges }
         };
         {
-            map.bytes.try_reserve_exact(1)?;
-            map.bytes.try_push(validity)?;
-            map.spans.try_reserve_exact(1)?;
-            map.spans.try_push(FieldSpan { offset: 0, len: 1, field: 0, ty })?;
+            map.bytes.try_reserve_exact(1, alloc)?;
+            map.bytes.try_push(validity, alloc)?;
+            map.spans.try_reserve_exact(1, alloc)?;
+            map.spans.try_push(FieldSpan { offset: 0, len: 1, field: 0, ty }, alloc)?;
         }
         Ok(map)
     }
@@ -619,7 +621,7 @@ impl<'a> LayoutByteMap<'a> {
         }
         let n = Cast::<u32, usize>::widen(size);
         let mut map = Self::zst(align, alloc);
-        { map.bytes.try_resize(n, BitValidity::InvalidPadding)?; }
+        { map.bytes.try_resize(n, BitValidity::InvalidPadding, alloc)?; }
         map.flags.non_exhaustive_enum = true;
         Ok(map)
     }
@@ -656,7 +658,7 @@ impl<'a> LayoutByteMap<'a> {
         if total == 0 {
             return Ok(map);
         }
-        { map.bytes.try_reserve_exact(total_usize)?; }
+        { map.bytes.try_reserve_exact(total_usize, alloc)?; }
         let mut idx = 0u32;
         while idx < count {
             let base = idx.checked_mul(stride).ok_or(PodViolation::LayoutOverflow)?;
@@ -668,14 +670,14 @@ impl<'a> LayoutByteMap<'a> {
 
     fn append_layout(&mut self, child: &LayoutByteMap<'_>, base: u32, field: Option<u32>) -> Result<(), PodViolation> {
         { let alloc = self.alloc;
-            self.bytes.try_extend_from_slice(child.bytes())?;
+            self.bytes.try_extend_from_slice(child.bytes(), alloc)?;
             for &c in child.constraints() {
                 let offset = base.checked_add(c.offset).ok_or(PodViolation::LayoutOverflow)?;
-                self.constraints.try_push(ScalarConstraint { offset, field: field.unwrap_or(c.field), ..c })?;
+                self.constraints.try_push(ScalarConstraint { offset, field: field.unwrap_or(c.field), ..c }, alloc)?;
             }
             for &s in child.spans.as_slice() {
                 let offset = base.checked_add(s.offset).ok_or(PodViolation::LayoutOverflow)?;
-                self.spans.try_push(FieldSpan { offset, field: field.unwrap_or(s.field), ..s })?;
+                self.spans.try_push(FieldSpan { offset, field: field.unwrap_or(s.field), ..s }, alloc)?;
             }
         }
         Ok(())
@@ -735,7 +737,7 @@ impl<'a> LayoutByteMap<'a> {
                 return Err(PodViolation::LayoutOverflow);
             }
             {
-                map.bytes.try_resize(Cast::<u32, usize>::widen(aligned), BitValidity::InvalidPadding)?;
+                map.bytes.try_resize(Cast::<u32, usize>::widen(aligned), BitValidity::InvalidPadding, alloc)?;
             }
             cursor = aligned;
 
@@ -756,7 +758,7 @@ impl<'a> LayoutByteMap<'a> {
             return Err(PodViolation::LayoutOverflow);
         }
         {
-            map.bytes.try_resize(Cast::<u32, usize>::widen(total), BitValidity::InvalidPadding)?;
+            map.bytes.try_resize(Cast::<u32, usize>::widen(total), BitValidity::InvalidPadding, alloc)?;
         }
 
         map.align = final_align;
@@ -808,7 +810,8 @@ impl<'a> LayoutByteMap<'a> {
                 field,
                 ty,
                 kind: ScalarConstraintKind::NonZero,
-            })?;
+            },
+            alloc)?;
         }
         if let [first] = self.bytes.as_mut_slice() {
             if *first == BitValidity::AllBitsValid {
@@ -833,7 +836,8 @@ impl<'a> LayoutByteMap<'a> {
                 field,
                 ty,
                 kind: ScalarConstraintKind::RestrictedMultiByte { zero_valid },
-            })?;
+            },
+            alloc)?;
         }
         Ok(())
     }

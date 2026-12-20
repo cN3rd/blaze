@@ -15,8 +15,8 @@ pub(crate) fn try_push_linear<T: for<'a> DropWith<Alloc<'a>>>(
 ) -> Result<(), AllocFailure> {
     // Keep ownership through the only operation that can allocate or unwind.
     let value = LinearGuard::new(value, |v| v.drop_with(alloc));
-    vec.try_reserve(1)?;
-    vec.push(LinearGuard::dismiss(value));
+    vec.try_reserve(1, alloc)?;
+    vec.push(LinearGuard::dismiss(value), alloc);
     Ok(())
 }
 
@@ -35,7 +35,7 @@ pub(crate) fn sorted_set_try_insert<T: Ord + Copy>(
 ) -> Result<bool, AllocFailure> {
     match set.as_slice().binary_search(&value) {
         Ok(_) => Ok(false),
-        Err(at) => set.try_insert_shift(at, value)
+        Err(at) => set.try_insert_shift(at, value, alloc)
             .map(|()| true)
             .map_err(|refused| refused.why),
     }
@@ -62,6 +62,6 @@ pub(crate) fn sorted_map_try_insert<K: Ord + Copy, V>(
         },
         Err(at) => at,
     };
-    map.try_insert_shift(at, (key, value))?;
+    map.try_insert_shift(at, (key, value), alloc)?;
     Ok(None)
 }

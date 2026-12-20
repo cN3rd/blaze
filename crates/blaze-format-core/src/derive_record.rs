@@ -316,7 +316,7 @@ fn extend_checked(
     bytes: &[u8],
     alloc: Alloc<'_>,
 ) -> Result<(), DeriveRecordError> {
-    out.try_extend_from_slice(bytes).map_err(DeriveRecordError::AllocFailed)
+    out.try_extend_from_slice(bytes, alloc).map_err(DeriveRecordError::AllocFailed)
 }
 
 #[inline]
@@ -342,7 +342,7 @@ fn pad_zeros_to(
     let additional = pad.checked_add(payload_len)
         .ok_or(DeriveRecordError::LengthOverflow { field })?;
     // Reserve both parts before publishing any padding.
-    out.try_reserve(additional).map_err(DeriveRecordError::AllocFailed)?;
+    out.try_reserve(additional, alloc).map_err(DeriveRecordError::AllocFailed)?;
     if pad == 0 {
         return Ok(());
     }
@@ -392,7 +392,7 @@ pub fn write_preamble(
     schema_hash: SchemaHash,
     alloc: Alloc<'_>,
 ) -> Result<(), DeriveRecordError> {
-    out.try_reserve(PREAMBLE_LEN).map_err(DeriveRecordError::AllocFailed)?;
+    out.try_reserve(PREAMBLE_LEN, alloc).map_err(DeriveRecordError::AllocFailed)?;
     extend_checked(out, &magic, alloc)?;
     extend_checked(out, &version.to_le_bytes(), alloc)?;
     extend_checked(out, &flags.to_le_bytes(), alloc)?;
@@ -1257,7 +1257,7 @@ impl<T: ScalarRow> SortedPodRow for T {
 #[inline]
 fn write_descriptor(plan: EncodePlan, out: &mut ByteVec<u8>, alloc: Alloc<'_>) -> Result<(), DeriveRecordError>
 {
-    out.try_reserve(DESCRIPTOR_LEN).map_err(DeriveRecordError::AllocFailed)?;
+    out.try_reserve(DESCRIPTOR_LEN, alloc).map_err(DeriveRecordError::AllocFailed)?;
     extend_checked(out, &usize_to_u64(plan.offset).to_le_bytes(), alloc)?;
     extend_checked(out, &usize_to_u64(plan.count).to_le_bytes(), alloc)
 }
@@ -1643,7 +1643,7 @@ impl<R: PodRow> FieldSpec for Rows<R> {
         out: &mut ByteVec<u8>,
         alloc: Alloc<'_>,
     ) -> Result<(), DeriveRecordError> {
-        write_rows_payload::<R>(field, input, plan, record_start, out)
+        write_rows_payload::<R>(field, input, plan, record_start, out, alloc)
     }
 
     fn open_full<'b>(
@@ -1738,7 +1738,7 @@ impl<R: SortedPodRow> FieldSpec for SortedRows<R> {
         out: &mut ByteVec<u8>,
         alloc: Alloc<'_>,
     ) -> Result<(), DeriveRecordError> {
-        write_rows_payload::<R>(field, input, plan, record_start, out)
+        write_rows_payload::<R>(field, input, plan, record_start, out, alloc)
     }
 
     fn open_full<'b>(

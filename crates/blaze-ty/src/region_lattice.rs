@@ -372,7 +372,7 @@ pub struct RegionLattice<'a> {
 
 impl Drop for RegionLattice<'_> {
     fn drop(&mut self) {
-        { let alloc = self.alloc; self.parents.clear_and_free(); }
+        { let alloc = self.alloc; self.parents.clear_and_free(alloc); }
     }
 }
 
@@ -391,7 +391,7 @@ impl<'a> RegionLattice<'a> {
             Some(row) => self.parents[ix(row)] = parent,
             None => {
                 let Ok(row) = u32::try_from(self.parents.len()) else { panic!("region parent table exhausted") };
-                { let alloc = self.alloc; self.parents.push(parent); }
+                { let alloc = self.alloc; self.parents.push(parent, alloc); }
                 self.rows.insert(child.key(), row);
             }
         }

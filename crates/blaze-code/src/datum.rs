@@ -194,9 +194,9 @@ fn release_names(#[blaze::consumes] names: Names<'_>) {
 impl Drop for Datum<'_> {
     fn drop(&mut self) {
         { let alloc = self.names.alloc;
-            self.bytes.clear_and_free();
-            self.targets.clear_and_free();
-            self.words.clear_and_free();
+            self.bytes.clear_and_free(alloc);
+            self.targets.clear_and_free(alloc);
+            self.words.clear_and_free(alloc);
         }
     }
 }
@@ -218,7 +218,7 @@ impl<'a> Datum<'a> {
     /// ([`DatumError::NoName`]).
     pub fn target(&mut self, target: Target) -> u32 {
         let index = target_index(self.targets.len());
-        { let alloc = self.names.alloc; self.targets.push(target); }
+        { let alloc = self.names.alloc; self.targets.push(target, alloc); }
         index
     }
 
@@ -241,8 +241,8 @@ impl<'a> Datum<'a> {
             let start = u32::try_from(self.names.text.len()).unwrap_or(u32::MAX);
             let len = u32::try_from(name.len()).unwrap_or(u32::MAX);
             { let alloc = self.names.alloc;
-                self.names.text.extend_from_slice(name.as_bytes());
-                let _ = self.names.index.insert(symbol, (start, len));
+                self.names.text.extend_from_slice(name.as_bytes(), alloc);
+                let _ = self.names.index.insert(symbol, (start, len), alloc);
             }
         }
         self.target(Target { space, symbol })
@@ -280,18 +280,18 @@ impl<'a> Datum<'a> {
         for t in targets.iter() {
             allowed(*t)?;
         }
-        let mut order = LinearGuard::new(Vec::<u32>::with_capacity(targets.len()), |v| v.drop_with(alloc));
+        let mut order = LinearGuard::new(Vec::<u32>::with_capacity(targets.len(), alloc), |v| v.drop_with(alloc));
         for i in 0..targets.len() {
-            order.push(target_index(i));
+            order.push(target_index(i), alloc);
         }
         order.sort_unstable_by(|&a, &b| targets[datum_index(a)].cmp(&targets[datum_index(b)]));
-        let mut renumber = LinearGuard::new(Vec::from_elem(0u32, targets.len()), |v| v.drop_with(alloc));
-        let mut sorted = LinearGuard::new(Vec::with_capacity(targets.len()), |v| v.drop_with(alloc));
+        let mut renumber = LinearGuard::new(Vec::from_elem(0u32, targets.len(), alloc), |v| v.drop_with(alloc));
+        let mut sorted = LinearGuard::new(Vec::with_capacity(targets.len(), alloc), |v| v.drop_with(alloc));
         for &old in order.iter() {
             let old = datum_index(old);
             let t = targets[old];
             if sorted.last() != Some(&t) {
-                sorted.push(t);
+                sorted.push(t, alloc);
             }
             renumber[old] = target_index(sorted.len() - 1);
         }
@@ -325,8 +325,8 @@ impl<'a> Datum<'a> {
                 return Err(DatumError::Names { why: "a C name contains NUL" });
             }
             let at = section_count(kept.text.len());
-            kept.text.extend_from_slice(text);
-            kept.rows.push((at, name_len));
+            kept.text.extend_from_slice(text, alloc);
+            kept.rows.push((at, name_len), alloc);
         }
         if matches!(place, Place::Zeroed { .. }) && !kept.rows.is_empty() {
             return Err(DatumError::ZeroedHolds);

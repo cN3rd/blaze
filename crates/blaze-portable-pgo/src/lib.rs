@@ -315,19 +315,19 @@ impl<'id> PortablePgo<'id> {
 
         let bodies = LinearGuard::new(
             canonicalize_bodies(raw_bodies, alloc, sum_instead_of_max, skip_sort)?,
-            move |v: Vec<BodyObservation>| { let alloc = scratch_alloc; v.free() },
+            move |v: Vec<BodyObservation>| { let alloc = scratch_alloc; v.free(alloc) },
         );
         let calls = LinearGuard::new(
             canonicalize_calls(raw_calls, alloc, sum_instead_of_max, skip_sort)?,
-            move |v: Vec<CallSiteObservation>| { let alloc = scratch_alloc; v.free() },
+            move |v: Vec<CallSiteObservation>| { let alloc = scratch_alloc; v.free(alloc) },
         );
         let indirects = LinearGuard::new(
             canonicalize_indirects(raw_indirects, alloc, sum_instead_of_max, skip_sort)?,
-            move |v: Vec<IndirectObservation>| { let alloc = scratch_alloc; v.free() },
+            move |v: Vec<IndirectObservation>| { let alloc = scratch_alloc; v.free(alloc) },
         );
         let branches = LinearGuard::new(
             canonicalize_branches(raw_branches, alloc, sum_instead_of_max, skip_sort)?,
-            move |v: Vec<BranchObservation>| { let alloc = scratch_alloc; v.free() },
+            move |v: Vec<BranchObservation>| { let alloc = scratch_alloc; v.free(alloc) },
         );
 
         Ok(PortablePgo {
@@ -362,11 +362,11 @@ impl<'id> PortablePgo<'id> {
 
         let bodies = LinearGuard::new(
             join_bodies(self.bodies.as_slice(), other.bodies.as_slice(), alloc, sum_instead_of_max)?,
-            move |v: Vec<BodyObservation>| { let alloc = scratch_alloc; v.free() },
+            move |v: Vec<BodyObservation>| { let alloc = scratch_alloc; v.free(alloc) },
         );
         let calls = LinearGuard::new(
             join_calls(self.calls.as_slice(), other.calls.as_slice(), alloc, sum_instead_of_max)?,
-            move |v: Vec<CallSiteObservation>| { let alloc = scratch_alloc; v.free() },
+            move |v: Vec<CallSiteObservation>| { let alloc = scratch_alloc; v.free(alloc) },
         );
         let indirects = LinearGuard::new(
             join_indirects(
@@ -375,7 +375,7 @@ impl<'id> PortablePgo<'id> {
                 alloc,
                 sum_instead_of_max,
             )?,
-            move |v: Vec<IndirectObservation>| { let alloc = scratch_alloc; v.free() },
+            move |v: Vec<IndirectObservation>| { let alloc = scratch_alloc; v.free(alloc) },
         );
         let branches = LinearGuard::new(
             join_branches(
@@ -384,7 +384,7 @@ impl<'id> PortablePgo<'id> {
                 alloc,
                 sum_instead_of_max,
             )?,
-            move |v: Vec<BranchObservation>| { let alloc = scratch_alloc; v.free() },
+            move |v: Vec<BranchObservation>| { let alloc = scratch_alloc; v.free(alloc) },
         );
 
         Ok(PortablePgo {
@@ -430,10 +430,10 @@ impl<'id> PortablePgo<'id> {
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let scratch_allocator = Erased::new(alloc.alloc());
         let scratch_alloc = scratch_allocator.handle();
-        { let alloc = scratch_alloc; self.bodies.free() };
-        { let alloc = scratch_alloc; self.calls.free() };
-        { let alloc = scratch_alloc; self.indirects.free() };
-        { let alloc = scratch_alloc; self.branches.free() };
+        { let alloc = scratch_alloc; self.bodies.free(alloc) };
+        { let alloc = scratch_alloc; self.calls.free(alloc) };
+        { let alloc = scratch_alloc; self.indirects.free(alloc) };
+        { let alloc = scratch_alloc; self.branches.free(alloc) };
     }
 }
 
@@ -551,7 +551,7 @@ impl<'a> VerifiedPortablePgo<'a> {
         let scratch_alloc = scratch_allocator.handle();
         let mut bodies = LinearGuard::new(
             alloc_vec(alloc, self.body_count)?,
-            move |v: Vec<BodyObservation>| { let alloc = scratch_alloc; v.free() },
+            move |v: Vec<BodyObservation>| { let alloc = scratch_alloc; v.free(alloc) },
         );
         for obs in self.bodies() {
             ({ let alloc = scratch_alloc; push_row(&mut bodies, obs, alloc) })?;
@@ -559,7 +559,7 @@ impl<'a> VerifiedPortablePgo<'a> {
 
         let mut calls = LinearGuard::new(
             alloc_vec(alloc, self.call_count)?,
-            move |v: Vec<CallSiteObservation>| { let alloc = scratch_alloc; v.free() },
+            move |v: Vec<CallSiteObservation>| { let alloc = scratch_alloc; v.free(alloc) },
         );
         for obs in self.calls() {
             ({ let alloc = scratch_alloc; push_row(&mut calls, obs, alloc) })?;
@@ -567,7 +567,7 @@ impl<'a> VerifiedPortablePgo<'a> {
 
         let mut indirects = LinearGuard::new(
             alloc_vec(alloc, self.indirect_count)?,
-            move |v: Vec<IndirectObservation>| { let alloc = scratch_alloc; v.free() },
+            move |v: Vec<IndirectObservation>| { let alloc = scratch_alloc; v.free(alloc) },
         );
         for obs in self.indirects() {
             ({ let alloc = scratch_alloc; push_row(&mut indirects, obs, alloc) })?;
@@ -575,7 +575,7 @@ impl<'a> VerifiedPortablePgo<'a> {
 
         let mut branches = LinearGuard::new(
             alloc_vec(alloc, self.branch_count)?,
-            move |v: Vec<BranchObservation>| { let alloc = scratch_alloc; v.free() },
+            move |v: Vec<BranchObservation>| { let alloc = scratch_alloc; v.free(alloc) },
         );
         for obs in self.branches() {
             ({ let alloc = scratch_alloc; push_row(&mut branches, obs, alloc) })?;
@@ -748,54 +748,54 @@ pub fn encode_blzpgo(
         return Err(PortablePgoError::TooLarge);
     }
 
-    let Ok(out) = Vec::try_with_capacity(total_len) else {
+    let Ok(out) = Vec::try_with_capacity(total_len, alloc) else {
         return Err(PortablePgoError::AllocFailure);
     };
     let mut out = LinearGuard::new(out, move |v: Vec<u8>| v.drop_with(alloc));
 
-    push_bytes(&mut out, &PORTABLE_PGO_MAGIC)?;
-    push_bytes(&mut out, &PORTABLE_PGO_VERSION.to_le_bytes())?;
-    push_bytes(&mut out, &0u32.to_le_bytes())?;
-    push_bytes(&mut out, &body_count_u32.to_le_bytes())?;
-    push_bytes(&mut out, &call_count_u32.to_le_bytes())?;
-    push_bytes(&mut out, &indirect_count_u32.to_le_bytes())?;
-    push_bytes(&mut out, &branch_count_u32.to_le_bytes())?;
+    push_bytes(&mut out, &PORTABLE_PGO_MAGIC, alloc)?;
+    push_bytes(&mut out, &PORTABLE_PGO_VERSION.to_le_bytes(), alloc)?;
+    push_bytes(&mut out, &0u32.to_le_bytes(), alloc)?;
+    push_bytes(&mut out, &body_count_u32.to_le_bytes(), alloc)?;
+    push_bytes(&mut out, &call_count_u32.to_le_bytes(), alloc)?;
+    push_bytes(&mut out, &indirect_count_u32.to_le_bytes(), alloc)?;
+    push_bytes(&mut out, &branch_count_u32.to_le_bytes(), alloc)?;
 
     for obs in pgo.bodies.as_slice() {
         push_body_key(&mut out, obs.key, alloc)?;
         push_source_bucket(&mut out, obs.source, alloc)?;
-        push_bytes(&mut out, &obs.count.to_le_bytes())?;
+        push_bytes(&mut out, &obs.count.to_le_bytes(), alloc)?;
     }
 
     for obs in pgo.calls.as_slice() {
         push_body_key(&mut out, obs.key.caller, alloc)?;
-        push_bytes(&mut out, &obs.key.site_ordinal.to_le_bytes())?;
-        push_bytes(&mut out, &[0u8; 4])?;
+        push_bytes(&mut out, &obs.key.site_ordinal.to_le_bytes(), alloc)?;
+        push_bytes(&mut out, &[0u8; 4], alloc)?;
         push_body_key(&mut out, obs.key.callee, alloc)?;
         push_source_bucket(&mut out, obs.source, alloc)?;
-        push_bytes(&mut out, &obs.count.to_le_bytes())?;
+        push_bytes(&mut out, &obs.count.to_le_bytes(), alloc)?;
     }
 
     for obs in pgo.indirects.as_slice() {
         push_body_key(&mut out, obs.key.caller, alloc)?;
-        push_bytes(&mut out, &obs.key.site_ordinal.to_le_bytes())?;
-        push_bytes(&mut out, &[0u8; 4])?;
+        push_bytes(&mut out, &obs.key.site_ordinal.to_le_bytes(), alloc)?;
+        push_bytes(&mut out, &[0u8; 4], alloc)?;
         push_body_key(&mut out, obs.key.target, alloc)?;
         push_source_bucket(&mut out, obs.source, alloc)?;
-        push_bytes(&mut out, &obs.count.to_le_bytes())?;
+        push_bytes(&mut out, &obs.count.to_le_bytes(), alloc)?;
     }
 
     for obs in pgo.branches.as_slice() {
         push_body_key(&mut out, obs.key.body, alloc)?;
-        push_bytes(&mut out, &obs.key.block_ordinal.to_le_bytes())?;
-        push_bytes(&mut out, &[0u8; 4])?;
+        push_bytes(&mut out, &obs.key.block_ordinal.to_le_bytes(), alloc)?;
+        push_bytes(&mut out, &[0u8; 4], alloc)?;
         push_source_bucket(&mut out, obs.source, alloc)?;
-        push_bytes(&mut out, &obs.taken.to_le_bytes())?;
-        push_bytes(&mut out, &obs.not_taken.to_le_bytes())?;
+        push_bytes(&mut out, &obs.taken.to_le_bytes(), alloc)?;
+        push_bytes(&mut out, &obs.not_taken.to_le_bytes(), alloc)?;
     }
 
     let digest = ContentId::of(PORTABLE_PGO_TRAILER_DOMAIN, out.as_slice()).0;
-    push_bytes(&mut out, &digest)?;
+    push_bytes(&mut out, &digest, alloc)?;
 
     Ok(LinearGuard::dismiss(out))
 }
@@ -1358,10 +1358,10 @@ impl<'id> ProjectedPortableWeights<'id> {
     #[inline]
     #[blaze::consumes]
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
-        { let scratch_alloc = Erased::new(alloc.alloc()); { let alloc = scratch_alloc.handle(); self.bodies.free() } };
-        { let scratch_alloc = Erased::new(alloc.alloc()); { let alloc = scratch_alloc.handle(); self.calls.free() } };
-        { let scratch_alloc = Erased::new(alloc.alloc()); { let alloc = scratch_alloc.handle(); self.indirects.free() } };
-        { let scratch_alloc = Erased::new(alloc.alloc()); { let alloc = scratch_alloc.handle(); self.branches.free() } };
+        { let scratch_alloc = Erased::new(alloc.alloc()); { let alloc = scratch_alloc.handle(); self.bodies.free(alloc) } };
+        { let scratch_alloc = Erased::new(alloc.alloc()); { let alloc = scratch_alloc.handle(); self.calls.free(alloc) } };
+        { let scratch_alloc = Erased::new(alloc.alloc()); { let alloc = scratch_alloc.handle(); self.indirects.free(alloc) } };
+        { let scratch_alloc = Erased::new(alloc.alloc()); { let alloc = scratch_alloc.handle(); self.branches.free(alloc) } };
     }
 }
 
@@ -1418,7 +1418,7 @@ fn project_iters<'id, A: Allocator>(
         let scratch_alloc = scratch_allocator.handle();
     let mut bodies = LinearGuard::new(
         Vec::new(),
-        move |v: Vec<ProjectedBodyWeight>| { let alloc = scratch_alloc; v.free() },
+        move |v: Vec<ProjectedBodyWeight>| { let alloc = scratch_alloc; v.free(alloc) },
     );
     let mut total_body_weight: u64 = 0;
     for obs in body_iter {
@@ -1438,7 +1438,7 @@ fn project_iters<'id, A: Allocator>(
 
     let mut calls = LinearGuard::new(
         Vec::new(),
-        move |v: Vec<ProjectedCallWeight>| { let alloc = scratch_alloc; v.free() },
+        move |v: Vec<ProjectedCallWeight>| { let alloc = scratch_alloc; v.free(alloc) },
     );
     let mut total_call_weight: u64 = 0;
     for obs in call_iter {
@@ -1458,7 +1458,7 @@ fn project_iters<'id, A: Allocator>(
 
     let mut indirects = LinearGuard::new(
         Vec::new(),
-        move |v: Vec<ProjectedIndirectWeight>| { let alloc = scratch_alloc; v.free() },
+        move |v: Vec<ProjectedIndirectWeight>| { let alloc = scratch_alloc; v.free(alloc) },
     );
     for obs in indirect_iter {
         let w = obs.count.saturating_mul(weights.weight_for(obs.source));
@@ -1476,7 +1476,7 @@ fn project_iters<'id, A: Allocator>(
 
     let mut branches = LinearGuard::new(
         Vec::new(),
-        move |v: Vec<ProjectedBranchWeight>| { let alloc = scratch_alloc; v.free() },
+        move |v: Vec<ProjectedBranchWeight>| { let alloc = scratch_alloc; v.free(alloc) },
     );
     for obs in branch_iter {
         let mult = weights.weight_for(obs.source);
@@ -1517,7 +1517,7 @@ fn alloc_vec<'id, T, A: Allocator>(
 ) -> Result<Vec<T>, PortablePgoError> {
     let scratch_allocator = Erased::new(alloc.alloc());
     let scratch_alloc = scratch_allocator.handle();
-    let Ok(rows) = ({ let alloc = scratch_alloc; Vec::try_with_capacity(cap) }) else {
+    let Ok(rows) = ({ let alloc = scratch_alloc; Vec::try_with_capacity(cap, alloc) }) else {
         return Err(PortablePgoError::AllocFailure);
     };
     Ok(rows)
@@ -1525,7 +1525,7 @@ fn alloc_vec<'id, T, A: Allocator>(
 
 #[inline]
 fn push_row<T: Copy>(rows: &mut Vec<T>, row: T, alloc: Alloc<'_>) -> Result<(), PortablePgoError> {
-    let Ok(()) = rows.try_push(row) else {
+    let Ok(()) = rows.try_push(row, alloc) else {
         return Err(PortablePgoError::AllocFailure);
     };
     Ok(())
@@ -1550,7 +1550,7 @@ fn canonicalize_bodies<'id, A: Allocator>(
         let scratch_alloc = scratch_allocator.handle();
     let mut out = LinearGuard::new(
         alloc_vec(alloc, raw.len())?,
-        move |v: Vec<BodyObservation>| { let alloc = scratch_alloc; v.free() },
+        move |v: Vec<BodyObservation>| { let alloc = scratch_alloc; v.free(alloc) },
     );
     for &obs in raw {
         if obs.count > 0 {
@@ -1579,7 +1579,7 @@ fn canonicalize_calls<'id, A: Allocator>(
         let scratch_alloc = scratch_allocator.handle();
     let mut out = LinearGuard::new(
         alloc_vec(alloc, raw.len())?,
-        move |v: Vec<CallSiteObservation>| { let alloc = scratch_alloc; v.free() },
+        move |v: Vec<CallSiteObservation>| { let alloc = scratch_alloc; v.free(alloc) },
     );
     for &obs in raw {
         if obs.count > 0 {
@@ -1608,7 +1608,7 @@ fn canonicalize_indirects<'id, A: Allocator>(
         let scratch_alloc = scratch_allocator.handle();
     let mut out = LinearGuard::new(
         alloc_vec(alloc, raw.len())?,
-        move |v: Vec<IndirectObservation>| { let alloc = scratch_alloc; v.free() },
+        move |v: Vec<IndirectObservation>| { let alloc = scratch_alloc; v.free(alloc) },
     );
     for &obs in raw {
         if obs.count > 0 {
@@ -1637,7 +1637,7 @@ fn canonicalize_branches<'id, A: Allocator>(
         let scratch_alloc = scratch_allocator.handle();
     let mut out = LinearGuard::new(
         alloc_vec(alloc, raw.len())?,
-        move |v: Vec<BranchObservation>| { let alloc = scratch_alloc; v.free() },
+        move |v: Vec<BranchObservation>| { let alloc = scratch_alloc; v.free(alloc) },
     );
     for &obs in raw {
         if obs.taken > 0 || obs.not_taken > 0 {
@@ -1705,7 +1705,7 @@ fn join_sorted<'id, T: Copy, A: Allocator>(
     let max_out = lhs.len().saturating_add(rhs.len()).min(cap_limit);
     let mut out = LinearGuard::new(
         alloc_vec(alloc, max_out)?,
-        move |v: Vec<T>| { let alloc = scratch_alloc; v.free() },
+        move |v: Vec<T>| { let alloc = scratch_alloc; v.free(alloc) },
     );
     let mut i: usize = 0;
     let mut j: usize = 0;
@@ -1860,7 +1860,7 @@ fn push_bytes(
     bytes: &[u8],
     alloc: Alloc<'_>,
 ) -> Result<(), PortablePgoError> {
-    let Ok(()) = out.try_extend_from_slice(bytes) else {
+    let Ok(()) = out.try_extend_from_slice(bytes, alloc) else {
         return Err(PortablePgoError::AllocFailure);
     };
     Ok(())
@@ -1872,8 +1872,8 @@ fn push_body_key(
     key: PortableBodyKey,
     alloc: Alloc<'_>,
 ) -> Result<(), PortablePgoError> {
-    push_bytes(out, &key.item_body_digest)?;
-    push_bytes(out, &key.cfg_shape_digest)
+    push_bytes(out, &key.item_body_digest, alloc)?;
+    push_bytes(out, &key.cfg_shape_digest, alloc)
 }
 
 #[inline]
@@ -1882,8 +1882,8 @@ fn push_source_bucket(
     source: PgoSourceBucket,
     alloc: Alloc<'_>,
 ) -> Result<(), PortablePgoError> {
-    push_bytes(out, &[source.tag(), 0, 0, 0])?;
-    push_bytes(out, &source.id().to_le_bytes())
+    push_bytes(out, &[source.tag(), 0, 0, 0], alloc)?;
+    push_bytes(out, &source.id().to_le_bytes(), alloc)
 }
 
 #[inline]

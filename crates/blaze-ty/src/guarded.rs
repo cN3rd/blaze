@@ -47,7 +47,7 @@ const _: () = assert!(core::mem::size_of::<GuardedVec<'static, u8>>() <= 4 * cor
 impl<T> Drop for GuardedVec<'_, T> {
     #[inline]
     fn drop(&mut self) {
-        { let alloc = self.1; self.0.clear_and_free(); }
+        { let alloc = self.1; self.0.clear_and_free(alloc); }
     }
 }
 
@@ -66,13 +66,13 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        let vec = { Vec::<T>::with_capacity(capacity) };
+        let vec = { Vec::<T>::with_capacity(capacity, alloc) };
         Self(vec, alloc)
     }
 
     #[inline]
     pub(crate) fn try_with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        let vec = { Vec::<T>::try_with_capacity(capacity) }?;
+        let vec = { Vec::<T>::try_with_capacity(capacity, alloc) }?;
         Ok(Self(vec, alloc))
     }
 
@@ -98,12 +98,12 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub fn push(&mut self, value: T) {
-        { let alloc = self.1; self.0.push(value) }
+        { let alloc = self.1; self.0.push(value, alloc) }
     }
 
     #[inline]
     pub(crate) fn try_push(&mut self, value: T) -> Result<(), blaze_own::Refused<T>> {
-        { let alloc = self.1; self.0.try_push(value) }
+        { let alloc = self.1; self.0.try_push(value, alloc) }
     }
 
     #[inline]
@@ -111,7 +111,7 @@ impl<'a, T> GuardedVec<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.resize(len, value) }
+        { let alloc = self.1; self.0.resize(len, value, alloc) }
     }
 
     #[inline]

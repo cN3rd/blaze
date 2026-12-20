@@ -515,9 +515,9 @@ impl PackTable<'_> {
             let count = idx(self.idx.len());
             let mut offsets = crate::scratch::<(u64, u32)>(storage);
             { let alloc = storage;
-                offsets.try_reserve(count).map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e))))?;
+                offsets.try_reserve(count, alloc).map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e))))?;
                 for at in 0..self.idx.len() {
-                    offsets.push((self.idx.offset(at, self.pack_end)?, at));
+                    offsets.push((self.idx.offset(at, self.pack_end)?, at), alloc);
                 }
             }
             offsets.as_mut_slice().sort_unstable();
@@ -579,7 +579,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
     ) -> Result<ObjectDb<'i, A>, (u64, StoreWhy)> {
         let storage = Erased::new(alloc);
         let mut parsed = crate::scratch::<PackTable<'i>>(storage.handle());
-        ({ let alloc = storage.handle(); parsed.try_reserve(packs.len()) })
+        ({ let alloc = storage.handle(); parsed.try_reserve(packs.len(), alloc) })
             .map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e))))?;
         let mut remaining = limits.most_objects;
         for &(idx_bytes, pack_len) in packs {
@@ -593,7 +593,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
             idx.verify_ordering()?;
             // No nested offsets are allocated until locate runs on a completed database.
             { let alloc = storage.handle();
-                parsed.push(PackTable { idx, pack_end: pack_len - 20, sorted_offsets: None });
+                parsed.push(PackTable { idx, pack_end: pack_len - 20, sorted_offsets: None }, alloc);
             }
         }
         let mut locations = crate::scratch::<(usize, u32)>(storage.handle());
@@ -601,10 +601,10 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
             let count = idx(limits.most_objects - remaining);
             let tables = parsed.as_slice();
             { let alloc = storage.handle();
-                locations.try_reserve(count).map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e))))?;
+                locations.try_reserve(count, alloc).map_err(|e| (0, StoreWhy::Entry(PackWhy::Alloc(e))))?;
                 for (pack, table) in tables.iter().enumerate() {
                     for row in 0..table.idx.len() {
-                        locations.push((pack, row));
+                        locations.push((pack, row), alloc);
                     }
                 }
             }
@@ -728,7 +728,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
                     if chain.len() >= usize::from(self.limits.most_depth) {
                         return Err((cur_at, StoreWhy::Entry(PackWhy::DepthOver { most: self.limits.most_depth })));
                     }
-                    ({ let alloc = storage.handle(); chain.try_push((cur_pack, cur_at, head)) })
+                    ({ let alloc = storage.handle(); chain.try_push((cur_pack, cur_at, head), alloc) })
                         .map_err(|r| (cur_at, StoreWhy::Entry(PackWhy::Alloc(r.why))))?;
                     cur_at = match cur_at.checked_sub(back) {
                         Some(base) if base >= 12 => base,
@@ -739,7 +739,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
                     if chain.len() >= usize::from(self.limits.most_depth) {
                         return Err((cur_at, StoreWhy::Entry(PackWhy::DepthOver { most: self.limits.most_depth })));
                     }
-                    ({ let alloc = storage.handle(); chain.try_push((cur_pack, cur_at, head)) })
+                    ({ let alloc = storage.handle(); chain.try_push((cur_pack, cur_at, head), alloc) })
                         .map_err(|r| (cur_at, StoreWhy::Entry(PackWhy::Alloc(r.why))))?;
                     // Cross-pack or loose base lookup across the entire object DB.
                     let mut loose_raw = Vec::new_in(self.alloc);
@@ -774,7 +774,7 @@ impl<'i, A: Allocator + Copy> ObjectDb<'i, A> {
                 return Err((delta_at, StoreWhy::Entry(PackWhy::Header)));
             }
             let input = entry_input(&window, &head, self.limits.most_object).map_err(|why| (delta_at, why))?;
-            let used = { let alloc = storage.handle(); pack::inflate(input, 0, head.size, &mut delta) }
+            let used = { let alloc = storage.handle(); pack::inflate(input, 0, head.size, &mut delta, alloc) }
                 .map_err(|why| (delta_at, StoreWhy::Entry(why)))?;
             check_consumed(input, used).map_err(|why| (delta_at, why))?;
             apply_delta(out, &delta, self.limits.most_object, &mut next).map_err(|why| (delta_at, why))?;

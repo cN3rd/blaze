@@ -447,17 +447,17 @@ pub fn canonicalize_dir_path(raw: &str, alloc: Alloc<'_>) -> Result<String, Prof
     };
 
     let mut out = LinearGuard::new(
-        String::try_with_capacity(raw.len())?,
+        String::try_with_capacity(raw.len(), alloc)?,
         |s| s.drop_with(alloc),
     );
 
     let is_windows_drive = drive.is_some();
     if let Some(upper) = drive {
-        out.try_push(char::from(upper))?;
-        out.try_push(':')?;
-        out.try_push('/')?;
+        out.try_push(char::from(upper), alloc)?;
+        out.try_push(':', alloc)?;
+        out.try_push('/', alloc)?;
     } else {
-        out.try_push('/')?;
+        out.try_push('/', alloc)?;
     }
 
     let rest = raw.get(prefix_len..).ok_or(ProfileError::InvalidPath)?;
@@ -495,10 +495,10 @@ pub fn canonicalize_dir_path(raw: &str, alloc: Alloc<'_>) -> Result<String, Prof
             return Err(ProfileError::InvalidPath);
         }
         if !first {
-            out.try_push('/')?;
+            out.try_push('/', alloc)?;
         }
         first = false;
-        out.try_push_str(segment)?;
+        out.try_push_str(segment, alloc)?;
     }
 
     Ok(LinearGuard::dismiss(out))
@@ -762,7 +762,7 @@ impl<'id> GenerationLog<'id> {
             .ok_or(ProfileError::GenerationIdOverflow)?;
         let erased = Erased::new(brand.alloc());
         { let alloc = erased.handle();
-            self.append(brand, id, self.active_gen, false, updates, None)?;
+            self.append(brand, id, self.active_gen, false, updates, None, alloc)?;
         }
         self.next_gen_id = next;
         self.active_gen = Some(id);
@@ -781,7 +781,7 @@ impl<'id> GenerationLog<'id> {
         expected: Option<GenerationHash>,
         alloc: Alloc<'_>,
     ) -> Result<(), ProfileError> {
-        self.generations.try_reserve(1)?;
+        self.generations.try_reserve(1, alloc)?;
         self.gen_index.try_reserve(brand, 1)?;
         let start = self.nodes.len();
         let leaf_start = self.leaves.len();
@@ -805,7 +805,7 @@ impl<'id> GenerationLog<'id> {
                 }
             }
             let index = self.generations.len();
-            self.generations.try_push(Snapshot { id, parent, pinned, root })?;
+            self.generations.try_push(Snapshot { id, parent, pinned, root }, alloc)?;
             if let Err(refused) = self.gen_index.try_insert(brand, id, index) {
                 let _ = self.generations.pop();
                 return Err(ProfileError::AllocFailed(refused.why));
@@ -842,7 +842,7 @@ impl<'id> GenerationLog<'id> {
             Ok(i)
         } else {
             let i = self.nodes.len();
-            self.nodes.try_push(node)?;
+            self.nodes.try_push(node, alloc)?;
             Ok(i)
         }
     }
@@ -866,7 +866,8 @@ impl<'id> GenerationLog<'id> {
             first: left.first,
             len: left.len.checked_add(right.len).ok_or(ProfileError::SlabOverflow)?,
             branch: Some(branch),
-        })
+        },
+        alloc)
     }
 
     // Patricia insertion splits at the first differing bit. With no unary
@@ -914,13 +915,13 @@ impl<'id> GenerationLog<'id> {
                 first
             } else {
                 let first = self.leaves.len();
-                self.leaves.try_reserve(1)?;
+                self.leaves.try_reserve(1, alloc)?;
                 let binding = CommandBinding {
                     _brand: brand,
-                    command_name: String::try_from_str(name)?,
+                    command_name: String::try_from_str(name, alloc)?,
                     app_hash,
                 };
-                if let Err(refused) = self.leaves.try_push(binding) {
+                if let Err(refused) = self.leaves.try_push(binding, alloc) {
                     refused.value.drop_with(alloc);
                     return Err(ProfileError::AllocFailed(refused.why));
                 }
@@ -929,7 +930,8 @@ impl<'id> GenerationLog<'id> {
             let leaf = self.write_node(reuse, Node {
                 hash: generation_hash(b"BZEX01.radix.leaf", &[name.as_bytes(), app_hash.as_bytes()]),
                 first, len: 1, branch: None,
-            })?;
+            },
+            alloc)?;
             if split == KEY_BITS {
                 leaf
             } else {
@@ -1037,15 +1039,15 @@ impl<'id> GenerationLog<'id> {
             Err(insert_at) => {
                 let pin_brand = alloc.brand();
                 { let alloc = handle;
-                    self.dir_pins.try_reserve(1)?;
-                    let cmd = String::try_from_str(command_name)?;
+                    self.dir_pins.try_reserve(1, alloc)?;
+                    let cmd = String::try_from_str(command_name, alloc)?;
                     let pin = DirectoryPin {
                         _brand: pin_brand,
                         dir: LinearGuard::dismiss(canonical),
                         command_name: cmd,
                         app_hash,
                     };
-                    if let Err(refused) = self.dir_pins.try_insert_shift(insert_at, pin) {
+                    if let Err(refused) = self.dir_pins.try_insert_shift(insert_at, pin, alloc) {
                         refused.value.drop_with(handle);
                         return Err(ProfileError::AllocFailed(refused.why));
                     }
@@ -1220,7 +1222,7 @@ impl<'id> GenerationLog<'id> {
 
         // Stage all fallible work before changing any published root.
         let mut survivors = LinearGuard::new(
-            CompactVec::try_with_capacity(self.generations.len())?,
+            CompactVec::try_with_capacity(self.generations.len(), alloc)?,
             |v| v.drop_with(alloc),
         );
         let mut index = LinearGuard::new(
@@ -1230,18 +1232,18 @@ impl<'id> GenerationLog<'id> {
             |m| m.free(brand),
         );
         let mut nodes = LinearGuard::new(
-            CompactVec::try_with_capacity(self.nodes.len())?,
+            CompactVec::try_with_capacity(self.nodes.len(), alloc)?,
             |v| v.drop_with(alloc),
         );
         let mut leaves = LinearGuard::new(
-            CompactVec::try_with_capacity(self.leaves.len())?,
+            CompactVec::try_with_capacity(self.leaves.len(), alloc)?,
             |v| v.drop_with(alloc),
         );
         for _ in self.nodes.as_slice() {
-            nodes.try_push(None::<usize>)?;
+            nodes.try_push(None::<usize>, alloc)?;
         }
         for _ in self.leaves.as_slice() {
-            leaves.try_push(None::<usize>)?;
+            leaves.try_push(None::<usize>, alloc)?;
         }
         let mut removed = 0;
         let mut stack = Frontier::new(None);
@@ -1251,7 +1253,7 @@ impl<'id> GenerationLog<'id> {
                 continue;
             }
             index.try_insert(brand, g.id, survivors.len())?;
-            survivors.try_push(g)?;
+            survivors.try_push(g, alloc)?;
             stack.visit_leaves(
                 g.root,
                 self.nodes.as_slice(),
@@ -1355,7 +1357,7 @@ impl<'id> GenerationLog<'id> {
             }
             previous = Some(name);
         }
-        self.append(brand, id, parent, pinned, updates.iter().copied(), Some(expected_root_hash))
+        self.append(brand, id, parent, pinned, updates.iter().copied(), Some(expected_root_hash), alloc)
     }
 
     pub(crate) fn push_verified_wire_dir_pin(
@@ -1381,15 +1383,15 @@ impl<'id> GenerationLog<'id> {
                 return Err(ProfileError::WireUnsortedDirectoryPins);
             }
         }
-        self.dir_pins.try_reserve(1)?;
-        let cmd = String::try_from_str(command_name)?;
+        self.dir_pins.try_reserve(1, alloc)?;
+        let cmd = String::try_from_str(command_name, alloc)?;
         let pin = DirectoryPin {
             _brand: brand,
             dir: LinearGuard::dismiss(canonical),
             command_name: cmd,
             app_hash,
         };
-        if let Err(refused) = self.dir_pins.try_push(pin) {
+        if let Err(refused) = self.dir_pins.try_push(pin, alloc) {
             refused.value.drop_with(alloc);
             return Err(ProfileError::AllocFailed(refused.why));
         }

@@ -571,16 +571,16 @@ impl<A: Allocator> Drop for PgoSiteTable<A> {
     fn drop(&mut self) {
         let owner = Erased::new(&self.alloc);
         { let alloc = owner.handle();
-            self.sites.clear_and_free();
-            self.bodies.clear_and_free();
-            self.indirect_sites.clear_and_free();
-            self.identities.clear_and_free();
+            self.sites.clear_and_free(alloc);
+            self.bodies.clear_and_free(alloc);
+            self.indirect_sites.clear_and_free(alloc);
+            self.identities.clear_and_free(alloc);
         }
     }
 }
 
 fn scratch<'a, T>(capacity: usize, cx: Alloc<'a>) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + 'a> {
-    let rows = { let alloc = cx; Vec::with_capacity(capacity) };
+    let rows = { let alloc = cx; Vec::with_capacity(capacity, alloc) };
     LinearGuard::new(rows, move |rows: Vec<T>| rows.drop_with(cx))
 }
 
@@ -652,21 +652,21 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
         let owner = Erased::new(alloc);
         let mut table = Self::empty(default_weight, alloc);
         { let alloc = owner.handle();
-            table.sites.extend_from_slice(raw_sites);
-            table.bodies.extend_from_slice(raw_bodies);
-            table.indirect_sites.reserve_exact(raw_indirect.len());
+            table.sites.extend_from_slice(raw_sites, alloc);
+            table.bodies.extend_from_slice(raw_bodies, alloc);
+            table.indirect_sites.reserve_exact(raw_indirect.len(), alloc);
             for &raw in raw_indirect {
                 let mut entry = raw;
                 entry.normalize();
                 let [first, _] = entry.top_targets;
                 if entry.total_count > 0 && first.count > 0 {
-                    table.indirect_sites.push(entry);
+                    table.indirect_sites.push(entry, alloc);
                 }
             }
-            table.identities.reserve_exact(raw_identities.len());
+            table.identities.reserve_exact(raw_identities.len(), alloc);
             for &id in raw_identities {
                 if id.is_valid() {
-                    table.identities.push(id);
+                    table.identities.push(id, alloc);
                 }
             }
         }
@@ -677,7 +677,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
         let owner = Erased::new(self.alloc);
         let cx = owner.handle();
         match self.canonicalize::<core::convert::Infallible>(cx, |candidates, targets| {
-            { let alloc = cx; candidates.extend_from_slice(targets) };
+            { let alloc = cx; candidates.extend_from_slice(targets, alloc) };
             Ok(())
         }) {
             Ok(table) => table,
@@ -687,7 +687,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
 
     fn try_finish(self, cx: Alloc<'_>) -> Result<Self, AllocFailure> {
         self.canonicalize(cx, |candidates, targets| {
-            { let alloc = cx; candidates.try_extend_from_slice(targets) }
+            { let alloc = cx; candidates.try_extend_from_slice(targets, alloc) }
         })
     }
 
@@ -992,21 +992,21 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
         let mut old_to_new = scratch::<(BodyId, MatchConfidence, Option<BodyId>, u64)>(current.len(), cx);
         let mut table = Self::empty(self.default_weight, alloc);
         { let alloc = cx;
-            table.bodies.reserve_exact(self.bodies.len().saturating_add(current.len()));
-            table.sites.reserve_exact(self.sites.len());
-            table.indirect_sites.reserve_exact(self.indirect_sites.len());
-            table.identities.reserve_exact(self.identities.len().saturating_add(current.len()));
+            table.bodies.reserve_exact(self.bodies.len().saturating_add(current.len()), alloc);
+            table.sites.reserve_exact(self.sites.len(), alloc);
+            table.indirect_sites.reserve_exact(self.indirect_sites.len(), alloc);
+            table.identities.reserve_exact(self.identities.len().saturating_add(current.len()), alloc);
 
             for &cur in current {
-                current_bodies.push(cur.body);
+                current_bodies.push(cur.body, alloc);
                 if cur.is_valid() {
-                    table.identities.push(cur);
+                    table.identities.push(cur, alloc);
                 }
                 let sym = (cur.item_path_hash != [0u8; 32]).then_some(cur.item_path_hash);
                 let cfg = (cur.cfg_shape_digest != [0u8; 32]).then_some(cur.cfg_shape_digest);
                 let hit = self.match_body(cur.body, sym, cfg, policy, &mut stats);
                 if let Some(m) = hit {
-                    old_to_new.push((m.matched_body, m.confidence, Some(cur.body), m.decayed_weight));
+                    old_to_new.push((m.matched_body, m.confidence, Some(cur.body), m.decayed_weight), alloc);
                 }
             }
 
@@ -1020,7 +1020,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
                     Some(body) => body,
                     None => continue,
                 };
-                table.bodies.push(BodyWeight { body: cur_body, weight });
+                table.bodies.push(BodyWeight { body: cur_body, weight }, alloc);
                 if confidence == MatchConfidence::StaleSymbol {
                     continue;
                 }
@@ -1028,7 +1028,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
                 for s in self.sites.iter().skip(s_start).take_while(|s| s.caller == old) {
                     let w = policy.decay_weight(s.weight, confidence);
                     if w > 0 || confidence == MatchConfidence::Exact {
-                        table.sites.push(SiteEntry { caller: cur_body, site_inst: s.site_inst, weight: w });
+                        table.sites.push(SiteEntry { caller: cur_body, site_inst: s.site_inst, weight: w }, alloc);
                     }
                 }
 
@@ -1046,7 +1046,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
                             }
                         }
                         remapped.normalize();
-                        table.indirect_sites.push(remapped);
+                        table.indirect_sites.push(remapped, alloc);
                     }
                 }
             }
@@ -1054,22 +1054,22 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
             // Retain untouched entries for bodies not overwritten by `current`.
             for &b in self.bodies.iter() {
                 if current_bodies.binary_search(&b.body).is_err() {
-                    table.bodies.push(b);
+                    table.bodies.push(b, alloc);
                 }
             }
             for &s in self.sites.iter() {
                 if current_bodies.binary_search(&s.caller).is_err() {
-                    table.sites.push(s);
+                    table.sites.push(s, alloc);
                 }
             }
             for &ind in self.indirect_sites.iter() {
                 if current_bodies.binary_search(&ind.caller).is_err() {
-                    table.indirect_sites.push(ind);
+                    table.indirect_sites.push(ind, alloc);
                 }
             }
             for &id in self.identities.iter() {
                 if current_bodies.binary_search(&id.body).is_err() {
-                    table.identities.push(id);
+                    table.identities.push(id, alloc);
                 }
             }
         }
@@ -1137,39 +1137,40 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
         let owner = Erased::new(alloc);
         let mut table = Self::empty(fresh.default_weight, alloc);
         { let alloc = owner.handle();
-            table.sites.reserve_exact(self.sites.len().saturating_add(fresh.sites.len()));
+            table.sites.reserve_exact(self.sites.len().saturating_add(fresh.sites.len()), alloc);
             for s in self.sites.iter() {
                 let decayed = scale_count(s.weight, decay_num, den);
                 if decayed > 0 {
-                    table.sites.push(SiteEntry { caller: s.caller, site_inst: s.site_inst, weight: decayed });
+                    table.sites.push(SiteEntry { caller: s.caller, site_inst: s.site_inst, weight: decayed }, alloc);
                 }
             }
-            table.sites.extend_from_slice(&fresh.sites);
+            table.sites.extend_from_slice(&fresh.sites, alloc);
 
-            table.bodies.reserve_exact(self.bodies.len().saturating_add(fresh.bodies.len()));
+            table.bodies.reserve_exact(self.bodies.len().saturating_add(fresh.bodies.len()), alloc);
             for b in self.bodies.iter() {
                 let decayed = scale_count(b.weight, decay_num, den);
                 if decayed > 0 {
-                    table.bodies.push(BodyWeight { body: b.body, weight: decayed });
+                    table.bodies.push(BodyWeight { body: b.body, weight: decayed }, alloc);
                 }
             }
-            table.bodies.extend_from_slice(&fresh.bodies);
+            table.bodies.extend_from_slice(&fresh.bodies, alloc);
 
             table.indirect_sites.reserve_exact(
                 self.indirect_sites.len().saturating_add(fresh.indirect_sites.len()),
+                alloc,
             );
             for ind in self.indirect_sites.iter() {
                 if let Some(decayed) = ind.decayed(decay_num, decay_den) {
-                    table.indirect_sites.push(decayed);
+                    table.indirect_sites.push(decayed, alloc);
                 }
             }
-            table.indirect_sites.extend_from_slice(&fresh.indirect_sites);
+            table.indirect_sites.extend_from_slice(&fresh.indirect_sites, alloc);
 
-            table.identities.reserve_exact(self.identities.len().saturating_add(fresh.identities.len()));
-            table.identities.extend_from_slice(&fresh.identities);
+            table.identities.reserve_exact(self.identities.len().saturating_add(fresh.identities.len()), alloc);
+            table.identities.extend_from_slice(&fresh.identities, alloc);
             for &id in self.identities.iter() {
                 if fresh.identity_of(id.body).is_none() {
-                    table.identities.push(id);
+                    table.identities.push(id, alloc);
                 }
             }
         }
@@ -1309,7 +1310,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
         let owner = Erased::new(alloc);
         let mut table = Self::empty(default_weight, alloc);
         { let alloc = owner.handle();
-            table.sites.try_reserve_exact(nsites).map_err(PgoRecordError::Allocation)?;
+            table.sites.try_reserve_exact(nsites, alloc).map_err(PgoRecordError::Allocation)?;
             for _ in 0..nsites {
                 let caller = BodyId(take(&mut input)?);
                 let site_inst = u32::from_le_bytes(take(&mut input)?);
@@ -1318,9 +1319,9 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
                     return Err(PgoRecordError::MalformedEntry);
                 }
                 table.total_site_weight = table.total_site_weight.saturating_add(weight);
-                table.sites.push(SiteEntry { caller, site_inst, weight });
+                table.sites.push(SiteEntry { caller, site_inst, weight }, alloc);
             }
-            table.bodies.try_reserve_exact(nbodies).map_err(PgoRecordError::Allocation)?;
+            table.bodies.try_reserve_exact(nbodies, alloc).map_err(PgoRecordError::Allocation)?;
             for _ in 0..nbodies {
                 let body = BodyId(take(&mut input)?);
                 let weight = u64::from_le_bytes(take(&mut input)?);
@@ -1328,9 +1329,9 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
                     return Err(PgoRecordError::MalformedEntry);
                 }
                 table.total_body_weight = table.total_body_weight.saturating_add(weight);
-                table.bodies.push(BodyWeight { body, weight });
+                table.bodies.push(BodyWeight { body, weight }, alloc);
             }
-            table.indirect_sites.try_reserve_exact(nindirect).map_err(PgoRecordError::Allocation)?;
+            table.indirect_sites.try_reserve_exact(nindirect, alloc).map_err(PgoRecordError::Allocation)?;
             for _ in 0..nindirect {
                 let caller = take(&mut input)?;
                 let site_inst = u32::from_le_bytes(take(&mut input)?);
@@ -1352,9 +1353,9 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
                 }) {
                     return Err(PgoRecordError::MalformedEntry);
                 }
-                table.indirect_sites.push(entry);
+                table.indirect_sites.push(entry, alloc);
             }
-            table.identities.try_reserve_exact(nidentities).map_err(PgoRecordError::Allocation)?;
+            table.identities.try_reserve_exact(nidentities, alloc).map_err(PgoRecordError::Allocation)?;
             for _ in 0..nidentities {
                 let identity = BodyIdentity {
                     body: BodyId(take(&mut input)?),
@@ -1364,7 +1365,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
                 if !identity.is_valid() || table.identities.last().is_some_and(|prev| prev.body >= identity.body) {
                     return Err(PgoRecordError::MalformedEntry);
                 }
-                table.identities.push(identity);
+                table.identities.push(identity, alloc);
             }
             if !input.is_empty() {
                 return Err(PgoRecordError::LengthMismatch);
@@ -1399,29 +1400,30 @@ impl ProjectedPortableWeights<'_> {
         let cx = owner.handle();
         let mut table = PgoSiteTable::empty(default_weight, alloc);
         { let alloc = cx;
-            table.bodies.try_reserve_exact(self.bodies.len())?;
+            table.bodies.try_reserve_exact(self.bodies.len(), alloc)?;
             for b in self.bodies() {
                 if let Some(body) = resolve_body(b.key) {
-                    table.bodies.try_push(BodyWeight { body, weight: b.weight }).map_err(|e| e.why)?;
+                    table.bodies.try_push(BodyWeight { body, weight: b.weight }, alloc).map_err(|e| e.why)?;
                 }
             }
-            table.sites.try_reserve_exact(self.calls.len())?;
+            table.sites.try_reserve_exact(self.calls.len(), alloc)?;
             for c in self.calls() {
                 if let Some(caller) = resolve_body(c.key.caller) {
                     table.sites.try_push(SiteEntry {
                         caller,
                         site_inst: c.key.site_ordinal,
                         weight: c.weight,
-                    }).map_err(|e| e.why)?;
+                    },
+                    alloc).map_err(|e| e.why)?;
                 }
             }
-            table.indirect_sites.try_reserve_exact(self.indirects.len())?;
+            table.indirect_sites.try_reserve_exact(self.indirects.len(), alloc)?;
             for ind in self.indirects() {
                 if let Some(caller) = resolve_body(ind.key.caller) {
                     let entry = IndirectSiteEntry::projected(
                         caller, ind.key.site_ordinal, resolve_body(ind.key.target), ind.weight,
                     );
-                    table.indirect_sites.try_push(entry).map_err(|e| e.why)?;
+                    table.indirect_sites.try_push(entry, alloc).map_err(|e| e.why)?;
                 }
             }
         }
@@ -1443,9 +1445,9 @@ impl ProjectedPortableWeights<'_> {
         let mut stats = StaleMatchStats::ZERO;
         let mut old_to_new = scratch::<(PortableBodyKey, MatchConfidence, Option<BodyId>, u64)>(0, cx);
         { let alloc = cx;
-            table.bodies.try_reserve_exact(targets.len())?;
-            table.identities.try_reserve_exact(targets.len())?;
-            old_to_new.try_reserve_exact(targets.len())?;
+            table.bodies.try_reserve_exact(targets.len(), alloc)?;
+            table.identities.try_reserve_exact(targets.len(), alloc)?;
+            old_to_new.try_reserve_exact(targets.len(), alloc)?;
             for &(body, query) in targets {
                 let id = BodyIdentity {
                     body,
@@ -1453,7 +1455,7 @@ impl ProjectedPortableWeights<'_> {
                     cfg_shape_digest: query.key.cfg_shape_digest,
                 };
                 if id.is_valid() {
-                    table.identities.try_push(id).map_err(|e| e.why)?;
+                    table.identities.try_push(id, alloc).map_err(|e| e.why)?;
                 }
                 // Body observations are optional. Give exact site evidence
                 // precedence over stale rows instead of adding both profiles.
@@ -1462,19 +1464,19 @@ impl ProjectedPortableWeights<'_> {
                 if exact_sites {
                     stats.record_hit(MatchConfidence::Exact);
                     let weight = self.body_weight(query.key);
-                    old_to_new.try_push((query.key, MatchConfidence::Exact, Some(body), weight))
+                    old_to_new.try_push((query.key, MatchConfidence::Exact, Some(body), weight), alloc)
                         .map_err(|e| e.why)?;
                     continue;
                 }
                 let hit = self.match_body_with_symbol_map(query, &symbol_of_key, policy, &mut stats);
                 if let Some(m) = hit {
-                    old_to_new.try_push((m.matched_key, m.confidence, Some(body), m.decayed_weight))
+                    old_to_new.try_push((m.matched_key, m.confidence, Some(body), m.decayed_weight), alloc)
                         .map_err(|e| e.why)?;
                 }
                 // The wire sections are independent. An exact caller or target
                 // can appear in site observations without any body observation.
                 if !hit.is_some_and(|m| m.confidence == MatchConfidence::Exact) {
-                    old_to_new.try_push((query.key, MatchConfidence::Exact, Some(body), 0))
+                    old_to_new.try_push((query.key, MatchConfidence::Exact, Some(body), 0), alloc)
                         .map_err(|e| e.why)?;
                 }
             }
@@ -1485,7 +1487,7 @@ impl ProjectedPortableWeights<'_> {
                     None => continue,
                 };
                 if weight > 0 {
-                    table.bodies.try_push(BodyWeight { body, weight }).map_err(|e| e.why)?;
+                    table.bodies.try_push(BodyWeight { body, weight }, alloc).map_err(|e| e.why)?;
                 }
                 // Symbol-only matches may have shifted site ordinals.
                 if confidence == MatchConfidence::StaleSymbol {
@@ -1499,7 +1501,8 @@ impl ProjectedPortableWeights<'_> {
                             caller: body,
                             site_inst: c.key.site_ordinal,
                             weight,
-                        }).map_err(|e| e.why)?;
+                        },
+                        alloc).map_err(|e| e.why)?;
                     }
                 }
                 let start = self.indirects.partition_point(|ind| ind.key.caller < old);
@@ -1511,7 +1514,7 @@ impl ProjectedPortableWeights<'_> {
                     let w = policy.decay_weight(ind.weight, confidence);
                     if w > 0 {
                         let entry = IndirectSiteEntry::projected(body, ind.key.site_ordinal, target, w);
-                        table.indirect_sites.try_push(entry).map_err(|e| e.why)?;
+                        table.indirect_sites.try_push(entry, alloc).map_err(|e| e.why)?;
                     }
                 }
             }
