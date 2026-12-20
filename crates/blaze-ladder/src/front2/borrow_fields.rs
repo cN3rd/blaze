@@ -2018,6 +2018,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                 let mut hstack = Covariant::new(Vec::new(), alloc);
                 for (s_nth, sc) in def.supertraits.iter().enumerate() {
                     let held_alloc = self.alloc;
+                    let held_alloc0 = self.alloc;
                     let s_regs = || -> Option<Covariant<'a, Vec<Region>>> {
                         let nth32 = u32::try_from(s_nth).ok()?;
                         let cv = tr_cregs?.iter().find(|c| c.nth == nth32)?;
@@ -2036,7 +2037,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                     }
                                     let pi = usize::try_from(p).ok()?;
                                     let &owner_r = tr_regs.as_ref().map(|values| values.as_slice())?.get(pi)?;
-                                    { let alloc = self.alloc;
+                                    { let alloc = held_alloc0;
                                         v.push(owner_r, alloc);
                                     }
                                 }
@@ -2178,6 +2179,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                         h.u32(sat_u32(ap.clauses.len()));
                         for (a_nth, ac) in ap.clauses.iter().enumerate() {
                             let held_alloc = self.alloc;
+                            let held_alloc0 = self.alloc;
                             let a_regs = || -> Option<Covariant<'a, Vec<Region>>> {
                                 if !same_lts {
                                     return None;
@@ -2203,7 +2205,7 @@ impl<'a, 'f> InstDropEval<'a, 'f> {
                                                 return None;
                                             };
                                             let &owner_r = tr_regs.as_ref().map(|values| values.as_slice())?.get(pi)?;
-                                            { let alloc = self.alloc;
+                                            { let alloc = held_alloc0;
                                                 v.push(owner_r, alloc);
                                             }
                                         }
