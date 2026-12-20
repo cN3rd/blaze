@@ -688,6 +688,24 @@ impl<T> VecIdx<T, usize> {
     }
 }
 
+impl<'a, T, I: LenIdx> IntoIterator for &'a VecIdx<T, I> {
+    type Item = &'a T;
+    type IntoIter = core::slice::Iter<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.as_slice().iter()
+    }
+}
+
+impl<'a, T, I: LenIdx> IntoIterator for &'a mut VecIdx<T, I> {
+    type Item = &'a mut T;
+    type IntoIter = core::slice::IterMut<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.as_mut_slice().iter_mut()
+    }
+}
+
 impl<T, I: LenIdx> VecIdx<T, I> {
     /// Creates an empty vector with zero allocations (requires no `Alloc` capability).
     #[inline]
