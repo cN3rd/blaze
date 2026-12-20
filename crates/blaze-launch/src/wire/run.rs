@@ -106,8 +106,11 @@ impl<'a> PanicPayload<'a> {
 /// The two-argument form only reports panics to the supplied synchronous reporter.
 #[macro_export]
 macro_rules! blaze_test_entry {
+    // The one-argument form does not call the two-argument one by `$crate::blaze_test_entry!`:
+    // a path to an exported macro is refused inside this crate, whose root carries a tool
+    // attribute (its tests expand this macro too).
     ($entry:expr) => {{
-        let () = $crate::blaze_test_entry!($entry, |text: &str| {
+        let report = |text: &str| {
             // SAFETY: the completion launcher must bind a non-unwinding C callback
             // that borrows the UTF-8 bytes only for the duration of this call.
             unsafe extern "C" {
@@ -116,7 +119,16 @@ macro_rules! blaze_test_entry {
             // SAFETY: even an empty &str has a non-null data pointer. The borrow
             // keeps all text.len() bytes live and immutable during the synchronous copy.
             unsafe { __blaze_test_panic_v1(text.as_ptr(), text.len()) }
-        });
+        };
+        let () = match ::std::panic::catch_unwind($entry) {
+            ::core::result::Result::Ok(value) => value,
+            ::core::result::Result::Err(payload) => {
+                if let ::core::option::Option::Some(text) = $crate::wire::run::PanicPayload::text(payload.as_ref()) {
+                    report(text);
+                }
+                ::std::panic::resume_unwind(payload)
+            }
+        };
         // SAFETY: the completion launcher must bind a non-unwinding C callback
         // taking no arguments and returning void.
         unsafe extern "C" {

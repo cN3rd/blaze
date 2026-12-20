@@ -25,7 +25,7 @@ use blaze_sim::{Broke, Tape};
 use super::{cases, same};
 use crate::{
     AllocFailure, Arena, BindCol, BrandedAlloc, BucketBuilder, BucketCounts, DropWith, Erased,
-    Inline, LenMismatch, cap, soa,
+    Inline, LenMismatch, cap,
     testing::{Counting, CountingBump, TestHeap, every_failure},
     with_shared_len, with_soa_branded, with_soa_branded_mut,
 };

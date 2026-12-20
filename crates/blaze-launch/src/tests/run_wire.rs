@@ -402,7 +402,7 @@ fn guest_reports_only_the_escaping_string_and_resumes_the_original_panic() {
     use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
 
     let mut reports = Vec::new();
-    let returned = crate::blaze_test_entry!(|| {
+    let returned = blaze_test_entry!(|| {
         assert!(catch_unwind(|| panic!("caught")).is_err());
         42
     }, |text: &str| reports.push(text.to_owned()));
@@ -411,13 +411,13 @@ fn guest_reports_only_the_escaping_string_and_resumes_the_original_panic() {
 
     let long = "x".repeat(PANIC_PAYLOAD_MAX + 1);
     let escaped = catch_unwind(AssertUnwindSafe(|| {
-        crate::blaze_test_entry!(|| panic_any(long.clone()), |text: &str| reports.push(text.to_owned()))
+        blaze_test_entry!(|| panic_any(long.clone()), |text: &str| reports.push(text.to_owned()))
     })).expect_err("the guest must resume the panic");
     assert_eq!(escaped.downcast_ref::<String>(), Some(&long));
     assert_eq!(reports, [long]);
 
     let opaque = catch_unwind(AssertUnwindSafe(|| {
-        crate::blaze_test_entry!(|| panic_any(17u32), |text: &str| reports.push(text.to_owned()))
+        blaze_test_entry!(|| panic_any(17u32), |text: &str| reports.push(text.to_owned()))
     })).expect_err("non-string panic");
     assert_eq!(opaque.downcast_ref::<u32>(), Some(&17));
     assert_eq!(reports.len(), 1);

@@ -71,6 +71,8 @@ pub mod place;
 pub mod record;
 pub mod sink;
 pub mod telemetry;
+// `macro_use`: the tests name `blaze_test_entry!` by textual scope (see `wire::run`).
+#[macro_use]
 pub mod wire;
 
 #[cfg(test)]

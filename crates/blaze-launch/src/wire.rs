@@ -26,6 +26,7 @@ pub mod fault;
 pub mod hot_patch;
 mod native;
 mod personality;
+#[macro_use]
 pub mod run;
 mod thread_locals;
 pub mod tier_up;

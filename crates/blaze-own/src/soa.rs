@@ -1560,6 +1560,18 @@ impl<C: Columns + Copy, A: Allocator> CopyRows<C, A> for Soa<C, A> {
     }
 }
 
+/// Identity type function used by [`soa!`]'s generated impls: a bound written as
+/// `<T as Defer<'id>>::Is: Trait` means `T: Trait` but names `'id`, so an unsatisfied one
+/// only disables the impl instead of being rejected as a trivially false bound.
+#[doc(hidden)]
+pub trait Defer<'a> {
+    type Is: ?Sized;
+}
+
+impl<T: ?Sized> Defer<'_> for T {
+    type Is = T;
+}
+
 /// Names a [`Soa`]: a row struct, its vector, a row of references, and a slice accessor per
 /// field (`field: Type => cols / cols_mut`; `macro_rules!` cannot make a plural, so the names
 /// are given). Up to [`MOST_FIELDS`] fields. Everything it writes is safe code over [`Soa`].
@@ -1568,12 +1580,6 @@ impl<C: Columns + Copy, A: Allocator> CopyRows<C, A> for Soa<C, A> {
 /// `pub struct Entry<'a>, Entries<'a>, EntryRef<'a> { ... }`.
 #[macro_export]
 macro_rules! soa {
-    // Only the borrowed handle lives for this call. The allocation belongs to the
-    // underlying allocator, whose invariant brand is carried by the generated table.
-    (@with_alloc $brand:ident, $body:expr) => {{
-        let erased = $crate::Erased::new($brand.alloc());
-        { let alloc = erased.handle(); $body }
-    }};
     (
         $(#[$meta:meta])*
         $vis:vis struct $Row:ident, $Vec:ident, $Ref:ident {
@@ -1602,6 +1608,8 @@ macro_rules! soa {
             raw: $crate::soa::Soa<($($ty,)+), A>,
         }
 
+        // `pub` methods are the table's API at whatever reach the caller gives the type (`$vis`).
+        #[allow(unreachable_pub)]
         impl $Row {
             #[doc(hidden)]
             const __SOA_FIELDS: &'static [&'static str] = &[$(stringify!($field)),+];
@@ -1620,6 +1628,7 @@ macro_rules! soa {
             }
         }
 
+        #[allow(unreachable_pub)]
         impl<'a> $Ref<'a> {
             #[doc(hidden)]
             #[inline]
@@ -1628,6 +1637,7 @@ macro_rules! soa {
             }
         }
 
+        #[allow(unreachable_pub)]
         impl<A: $crate::soa::Allocator> $Vec<A> {
             pub fn new_in(alloc: A) -> $Vec<A> {
                 $Vec { raw: $crate::soa::Soa::new_in(alloc) }
@@ -1788,6 +1798,7 @@ macro_rules! soa {
 
         // Bounded through `A` / `B` (a bound on the row tuple alone would be a trivial bound, an
         // error for a row with a non-`Copy` / non-`Clone` field), so such a row goes without these.
+        #[allow(unreachable_pub)]
         impl<A: $crate::soa::Allocator> $Vec<A> {
             /// `len` copies of `row` in `alloc`, as [`Soa::from_elem_in`]($crate::soa::Soa::from_elem_in).
             #[track_caller]
@@ -1944,6 +1955,7 @@ macro_rules! soa {
             _brand: ::core::marker::PhantomData<$crate::Brand<'id>>,
         }
 
+        #[allow(unreachable_pub)]
         impl $Row {
             #[doc(hidden)]
             const __SOA_FIELDS: &'static [&'static str] = &[$(stringify!($field)),+];
@@ -1962,6 +1974,7 @@ macro_rules! soa {
             }
         }
 
+        #[allow(unreachable_pub)]
         impl<'a> $Ref<'a> {
             #[doc(hidden)]
             #[inline]
@@ -1970,6 +1983,7 @@ macro_rules! soa {
             }
         }
 
+        #[allow(unreachable_pub)]
         impl<'id> $Vec<'id> {
             #[inline]
             pub const fn new() -> $Vec<'id> {
@@ -1983,7 +1997,7 @@ macro_rules! soa {
                 capacity: usize,
             ) -> $Vec<'id> {
                 $Vec {
-                    raw: $crate::soa!(@with_alloc alloc, $crate::cap::Soa::with_capacity(capacity, alloc)),
+                    raw: { let erased = $crate::Erased::new(alloc.alloc()); let handle = erased.handle(); $crate::cap::Soa::with_capacity(capacity, handle) },
                     _brand: ::core::marker::PhantomData,
                 }
             }
@@ -1994,7 +2008,7 @@ macro_rules! soa {
                 capacity: usize,
             ) -> ::core::result::Result<$Vec<'id>, $crate::AllocFailure> {
                 ::core::result::Result::Ok($Vec {
-                    raw: $crate::soa!(@with_alloc alloc, $crate::cap::Soa::try_with_capacity(capacity, alloc))?,
+                    raw: { let erased = $crate::Erased::new(alloc.alloc()); let handle = erased.handle(); $crate::cap::Soa::try_with_capacity(capacity, handle) }?,
                     _brand: ::core::marker::PhantomData,
                 })
             }
@@ -2021,7 +2035,7 @@ macro_rules! soa {
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 additional: usize,
             ) {
-                $crate::soa!(@with_alloc alloc, self.raw.reserve(additional, alloc));
+                { let erased = $crate::Erased::new(alloc.alloc()); let handle = erased.handle(); self.raw.reserve(additional, handle) };
             }
 
             #[inline]
@@ -2030,7 +2044,7 @@ macro_rules! soa {
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 additional: usize,
             ) -> ::core::result::Result<(), $crate::AllocFailure> {
-                $crate::soa!(@with_alloc alloc, self.raw.try_reserve(additional, alloc))
+                { let erased = $crate::Erased::new(alloc.alloc()); let handle = erased.handle(); self.raw.try_reserve(additional, handle) }
             }
 
             #[inline]
@@ -2040,7 +2054,7 @@ macro_rules! soa {
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 #[blaze::consumes] row: $Row,
             ) {
-                $crate::soa!(@with_alloc alloc, self.raw.push(row.__into_columns(), alloc));
+                { let erased = $crate::Erased::new(alloc.alloc()); let handle = erased.handle(); self.raw.push(row.__into_columns(), handle) };
             }
 
             #[inline]
@@ -2049,7 +2063,7 @@ macro_rules! soa {
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 #[blaze::consumes] row: $Row,
             ) -> ::core::result::Result<(), $crate::Refused<$Row>> {
-                $crate::soa!(@with_alloc alloc, self.raw.try_push(row.__into_columns(), alloc)).map_err(|refused| $crate::Refused {
+                { let erased = $crate::Erased::new(alloc.alloc()); let handle = erased.handle(); self.raw.try_push(row.__into_columns(), handle) }.map_err(|refused| $crate::Refused {
                     value: $Row::__from_columns(refused.value),
                     why: refused.why,
                 })
@@ -2087,7 +2101,7 @@ macro_rules! soa {
                 row: usize,
                 #[blaze::consumes] new: $Row,
             ) {
-                $crate::soa!(@with_alloc alloc, self.raw.insert_shift(row, new.__into_columns(), alloc));
+                { let erased = $crate::Erased::new(alloc.alloc()); let handle = erased.handle(); self.raw.insert_shift(row, new.__into_columns(), handle) };
             }
 
             #[track_caller]
@@ -2116,10 +2130,9 @@ macro_rules! soa {
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 mut keep: impl FnMut($Ref<'_>) -> bool,
             ) {
-                $crate::soa!(@with_alloc alloc, self.raw.retain(|rows, row| {
+                { let erased = $crate::Erased::new(alloc.alloc()); let handle = erased.handle(); self.raw.retain(|rows, row| {
                     rows.get(row).is_some_and(|columns| keep($Ref::__from_columns(columns)))
-                },
-                alloc));
+                }, handle) };
             }
 
             pub fn sort_by_key<K: Ord, A: $crate::soa::Allocator>(
@@ -2127,10 +2140,9 @@ macro_rules! soa {
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 mut key: impl FnMut($Ref<'_>) -> K,
             ) {
-                $crate::soa!(@with_alloc alloc, self.raw.sort_by_key(|rows, row| {
+                { let erased = $crate::Erased::new(alloc.alloc()); let handle = erased.handle(); self.raw.sort_by_key(|rows, row| {
                     rows.get(row).map(|columns| key($Ref::__from_columns(columns)))
-                },
-                alloc));
+                }, handle) };
             }
 
             pub fn iter(
@@ -2157,7 +2169,7 @@ macro_rules! soa {
             #[inline]
             #[blaze::consumes]
             pub fn free<A: $crate::soa::Allocator>(self, alloc: &$crate::BrandedAlloc<'id, A>) {
-                $crate::soa!(@with_alloc alloc, self.raw.free(alloc));
+                { let erased = $crate::Erased::new(alloc.alloc()); let handle = erased.handle(); self.raw.free(handle) };
             }
 
             #[track_caller]
@@ -2256,9 +2268,11 @@ macro_rules! soa {
             }
         }
 
+        // Rust rejects an unsatisfiable bound over concrete types (`trivial_bounds`). Routing it
+        // through `Defer<'id>` names the impl's lifetime, and it normalizes to the same bound.
         impl<'id> core::fmt::Debug for $Vec<'id>
         where
-            $crate::cap::Soa<($($ty,)+)>: core::fmt::Debug,
+            <$crate::cap::Soa<($($ty,)+)> as $crate::soa::Defer<'id>>::Is: core::fmt::Debug,
         {
             fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 core::fmt::Debug::fmt(&self.raw, f)
