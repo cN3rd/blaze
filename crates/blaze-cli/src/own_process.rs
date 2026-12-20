@@ -302,7 +302,7 @@ fn fleet_binding(ptr: CasKey, bytes: &[u8], isa: Isa, alloc: Alloc<'_>) -> Resul
         decode_opt_inlined_deps_in(bytes, alloc).ok_or("fleet inline dependencies failed verification")?;
         OPT_DEPS_REC_DOMAIN
     } else {
-        let view = read_record(bytes, alloc).map_err(|_| "fleet Tier-1 record failed verification")?;
+        let view = read_record(bytes).map_err(|_| "fleet Tier-1 record failed verification")?;
         if !cache::opt_target_matches(isa, view.is_x86_64()) {
             return Err("fleet Tier-1 record failed verification");
         }
@@ -336,7 +336,7 @@ fn hydrate_fleet_pgo<D: Driver>(
     stats: &mut FleetJumpStartStats,
     warmed: &mut GuardedVec<'_, FleetBinding>,
 ) -> Result<(), &'static str> {
-    let mut records = { Scratch::new() };
+    let mut records = { Scratch::new(alloc) };
     let verified = (|| {
         // Header followed by one BPG3 payload and up to 4096 pointer/address/payload rows.
         let header = bytes.get(..48).ok_or("fleet snapshot header is truncated")?;
@@ -369,7 +369,7 @@ fn hydrate_fleet_pgo<D: Driver>(
                 return Err("fleet Tier-1 record failed verification");
             }
             previous = Some(ptr.0);
-            { records.push((binding, code)); }
+            { records.push((binding, code), alloc); }
             rest = tail;
         }
         if !rest.is_empty() {
@@ -1313,7 +1313,8 @@ fn plan_opt_probes<'id>(
                     symbol_digest: slot.symbol_digest,
                     code_key: slot.code_key,
                     desired_tier: slot.tier,
-                }));
+                }),
+                alloc);
             }
             true
         }
@@ -1724,7 +1725,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         };
         let mut needs = Needs::new(alloc);
         let mut ahead = wire_out(alloc);
-        let mut placed = { Scratch::new() };
+        let mut placed = { Scratch::new(alloc) };
         let boot_geom = match crate::boot_image::Geometry::for_host() {
             Ok(geom) => Some(geom),
             Err(why @ crate::boot_image::BootImageError::InvalidGeometry { .. }) => {
@@ -1855,7 +1856,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         closed_crates_digest,
                     });
                     {
-                        placed.extend_from_iter(rows.groups());
+                        placed.extend_from_iter(rows.groups(), alloc);
                     }
                     let extent = crate::boot_image::find_and_materialize(cx, &extent_dir, lent, img_key)
                         .map_err(OwnError::BootImage)?;
@@ -1903,7 +1904,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             let code_key = row.key.0.0;
                             if base_keys.insert(symbol_digest, row).is_none() {
                                 {
-                                    probes.push(CurrentSlotSpec { symbol_digest, code_key, desired_tier: PlacedTier::Sota });
+                                    probes.push(CurrentSlotSpec { symbol_digest, code_key, desired_tier: PlacedTier::Sota }, alloc);
                                 }
                                 if checkpoint.is_some() {
                                     previous.push(PlacedSlotRecord { symbol_digest, code_key, tier: PlacedTier::Fast, sota_scanned: false });
@@ -1949,7 +1950,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                     }
                                 }
                             }
-                            let mut img_buf = { Scratch::new() };
+                            let mut img_buf = { Scratch::new(alloc) };
                             boot_miss.get_or_insert(BootImageMissReason::OptChanged);
                             boot_build = crate::boot_image::build_from_today_groups_with_opt(
                                 today_head,
@@ -2053,7 +2054,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             let mut hit_head = None;
             if let Some(geom) = boot_geom {
                 let closed_groups = if closed.is_empty() {
-                    { Scratch::new() }
+                    { Scratch::new(alloc) }
                 } else {
                     crate::boot_image::filter_standing_groups(symbols.closed_groups(&closed), alloc)
                 };
@@ -2081,7 +2082,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                         };
                         if let Some((keys, view)) = mapped_image(extent.as_ref(), fresh_head.line.symbol.0, geom, true, None)? {
                             {
-                                placed.extend_from_slice(closed_groups.as_slice());
+                                placed.extend_from_slice(closed_groups.as_slice(), alloc);
                             }
                             boot_image = attach_image(
                                 &view, &mut boot_build, &mut placed, &mut needs, &mut tier_table, brand_alloc, alloc,
@@ -2136,12 +2137,12 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             for g in closed_groups.iter() {
                                 let v = g.view();
                                 let mut data = Covariant::new(CapVec::new(), alloc);
-                                { data.extend_from_iter(v.data()); }
+                                { data.extend_from_iter(v.data(), alloc); }
                                 let mut named = Covariant::new(CapVec::new(), alloc);
-                                { named.extend_from_iter(v.named()); }
+                                { named.extend_from_iter(v.named(), alloc); }
                                 let mut values = Covariant::new(CapVec::new(), alloc);
                                 for chunk in v.values() {
-                                    { values.extend_from_slice(chunk); }
+                                    { values.extend_from_slice(chunk, alloc); }
                                 }
                                 let code = g.code();
                                 combined_owned.push(crate::run_parent::OwnedGroup { data, named, values, code });
@@ -2191,7 +2192,8 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                         symbol_digest: symbol.0,
                                         code_key,
                                         desired_tier: if hot { PlacedTier::Sota } else { PlacedTier::Fast },
-                                    });
+                                    },
+                                    alloc);
                                 }
                                 if let Some(row) = index.and_then(|idx| idx.baseline(symbol.0)) {
                                     previous.push(row);
@@ -2219,7 +2221,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                             }
                             let opt_arg = (!pre_opt.is_empty()).then_some(&pre_opt);
                             let (img_front, img_store) = lazy.image_sources();
-                            let mut img_buf = { Scratch::new() };
+                            let mut img_buf = { Scratch::new(alloc) };
                             let mut combined_groups = GuardedVec::with_capacity_in(combined_owned.len() + unchanged_ws.len(), alloc);
                             for og in combined_owned.iter() {
                                 combined_groups.push(og.as_group());
@@ -2263,7 +2265,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                                 }
                                 unchanged_ws.truncate(kept);
                                 {
-                                    placed.extend_from_iter(closed_groups.iter().copied().filter(|g| bound.contains_key(&g.code().symbol.0)));
+                                    placed.extend_from_iter(closed_groups.iter().copied().filter(|g| bound.contains_key(&g.code().symbol.0)), alloc);
                                 }
                                 lazy.note_boot_image_loaded(placed.as_slice());
                                 lazy.note_boot_image_overlay_loaded(unchanged_ws.as_slice());
@@ -2489,7 +2491,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     let mut blzlir_cas_keys = Covariant::new(CapVec::new(), alloc);
     let mut pending_typed_batches: GuardedVec<'static, WorkerTypedBatch> = GuardedVec::new_in(shared.local());
     let mut pending_dep_air: GuardedVec<'static, DepBodyIrRecord> = GuardedVec::new_in(shared.local());
-    let mut hit_program_air = { Scratch::new() };
+    let mut hit_program_air = { Scratch::new(alloc) };
     drop(pre_front_span);
     let jit_loop_t0 = launch.clock.now().since_start();
     let pre_front_ms = u64::try_from(jit_loop_t0.saturating_sub(pre_front_t0).as_millis()).unwrap_or(u64::MAX);
@@ -2797,11 +2799,11 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     }
     // Encode this run's start list before dropping `lazy` so we can build & persist both the
     // full `Held::Today` and `Closed` prefix `WarmBootImage`s while `lazy.image_sources()` is live.
-    let mut bytes = { Scratch::new() };
+    let mut bytes = { Scratch::new(alloc) };
     let encoded_list = if reuse_list {
         Ok(())
     } else {
-        { needs.first().encode(&today.certificate, head, &mut bytes) }
+        { needs.first().encode(&today.certificate, head, &mut bytes, alloc) }
     };
     // Verifying a cached record can add a proof without compiling any code.
     // Taking the cache moves its handles. Only Held::Other has inherited proofs.
@@ -2888,7 +2890,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 Some(keys)
             } else {
                 let opt = (!image_opts.is_empty()).then_some(image_opts);
-                let mut buf = { Scratch::new() };
+                let mut buf = { Scratch::new(alloc) };
                 let built = match source {
                     ImageGroups::Full => crate::boot_image::build_from_groups_with_opt(
                         head, needs.first().groups(), img_front, img_store, opt, no_tierup_arg, geom, closed, alloc, &mut buf,
@@ -3199,10 +3201,10 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 walked.push(rec_key);
             }
         } else {
-            let mut call_counts = { Scratch::new() };
+            let mut call_counts = { Scratch::new(alloc) };
             tier_table.for_each_heat(|sym, calls| {
                 {
-                    call_counts.push((sym, calls));
+                    call_counts.push((sym, calls), alloc);
                 }
             });
             match crate::pgo_store::record_jit_pgo_observations(
@@ -3634,7 +3636,7 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
             baseline, selected_deps, roots, alloc,
         ).map_err(ParentError::OptStore)? {
             OptLookup::Hit((ptr, rec, bytes)) => {
-                { roots.push((ptr, rec)); }
+                { roots.push((ptr, rec), alloc); }
                 Ok(Some(bytes))
             }
             OptLookup::Miss => Ok(None),
@@ -3676,13 +3678,13 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
             if !tiers.opt_bindings.contains_key(&ptr.0) {
                 tiers.bind_opt(alloc, ptr, rec);
             }
-            { let alloc = out.get().1; out.push((ptr, rec)); }
+            { let alloc = out.get().1; out.push((ptr, rec), alloc); }
         }
     }
 
     fn collect_captured_blzlir_keys(&self, out: &mut Covariant<'_, CapVec<CasKey>>) {
         for &key in self.captured_blzlir_keys.borrow().iter() {
-            { let alloc = out.get().1; out.push(key); }
+            { let alloc = out.get().1; out.push(key, alloc); }
         }
     }
 
@@ -3703,10 +3705,10 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
         match self.lent.put(&cas_key, Namespace::LOCAL, tag, lir_bytes) {
             Ok(_) => {
                 let mut keys = self.captured_blzlir_keys.borrow_mut();
-                { let alloc = keys.get().1; keys.push(cas_key); }
+                { let alloc = keys.get().1; keys.push(cas_key, alloc); }
                 let base_ptr = blzlir_base_ptr_key(symbol.0, base_key, self.producer, self.isa, self.machine.features);
                 match self.lent.point(tag, &base_ptr, &cas_key) {
-                    Ok(_) => { let alloc = keys.get().1; keys.push(base_ptr); },
+                    Ok(_) => { let alloc = keys.get().1; keys.push(base_ptr, alloc); },
                     Err(why) => self.defer_error(ParentError::OptStore(why)),
                 }
             }
@@ -4060,7 +4062,7 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
     }
 
     fn bind_opt(&mut self, alloc: &BrandedAlloc<'id, Alloc<'_>>, ptr: CasKey, rec: CasKey) {
-        { let alloc = *alloc.alloc(); self.opt_bindings.insert(ptr.0, rec.0); }
+        { let alloc = *alloc.alloc(); self.opt_bindings.insert(ptr.0, rec.0, alloc); }
     }
 
     fn bind_opts(&mut self, alloc: &BrandedAlloc<'id, Alloc<'_>>, added: &[(CasKey, CasKey)]) {
@@ -4101,8 +4103,8 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
         }
         let idx = self.cols.len();
         { let alloc = *alloc.alloc();
-            self.cols.push((sym, SymbolTierFlags::EMPTY, 0, 0, 0, PROMOTED_NONE));
-            self.index.insert(sym, idx);
+            self.cols.push((sym, SymbolTierFlags::EMPTY, 0, 0, 0, PROMOTED_NONE), alloc);
+            self.index.insert(sym, idx, alloc);
         }
         idx
     }
@@ -4182,7 +4184,7 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
         if (*flags & (SymbolTierFlags::LOADED_NO_TIERUP | SymbolTierFlags::NEWLY_NO_TIERUP)).is_empty() {
             *flags |= SymbolTierFlags::NEWLY_NO_TIERUP;
             if !flags.contains(SymbolTierFlags::HAS_PROMOTED) {
-                { let alloc = *alloc.alloc(); self.changed_rows.push(row); }
+                { let alloc = *alloc.alloc(); self.changed_rows.push(row, alloc); }
             }
         }
     }
@@ -4207,7 +4209,7 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
             inlined_start: self.promoted_inlined.len(),
             inlined_len: inlined_callees.len(),
         };
-        { let alloc = *alloc.alloc(); self.promoted_inlined.extend_from_slice(inlined_callees); }
+        { let alloc = *alloc.alloc(); self.promoted_inlined.extend_from_slice(inlined_callees, alloc); }
         let row = self.ensure_row(alloc, sym);
         if let Some(overlay) = self.overlay.as_mut() {
             overlay.insert(sym);
@@ -4215,11 +4217,11 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
         let pidx = self.cols.column::<TIER_PROMOTED>()[row];
         if pidx == PROMOTED_NONE {
             let new_idx = self.promoted.len();
-            { let alloc = *alloc.alloc(); self.promoted.push(prom); }
+            { let alloc = *alloc.alloc(); self.promoted.push(prom, alloc); }
             self.cols.column_mut::<TIER_PROMOTED>()[row] = new_idx;
             let flags = &mut self.cols.column_mut::<TIER_FLAGS>()[row];
             if !flags.contains(SymbolTierFlags::NEWLY_NO_TIERUP) {
-                { let alloc = *alloc.alloc(); self.changed_rows.push(row); }
+                { let alloc = *alloc.alloc(); self.changed_rows.push(row, alloc); }
             }
             *flags |= SymbolTierFlags::HAS_PROMOTED;
         } else {
@@ -4260,7 +4262,7 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
         let row = self.ensure_row(alloc, sym);
         let slot = &mut self.cols.column_mut::<TIER_HEAT>()[row];
         if *slot == 0 {
-            { let alloc = *alloc.alloc(); self.heated_rows.push(row); }
+            { let alloc = *alloc.alloc(); self.heated_rows.push(row, alloc); }
         }
         if calls > *slot {
             *slot = calls;
@@ -4542,8 +4544,8 @@ struct PromotedOpt<'a, 't> {
 }
 
 fn inlined_symbols<'a>(deps: &[([u8; 32], [u8; 32])], alloc: Alloc<'a>) -> Scratch<'a, [u8; 32]> {
-    let mut symbols = { Scratch::with_capacity(deps.len()) };
-    { symbols.extend_from_iter(deps.iter().map(|&(sym, _)| sym)); }
+    let mut symbols = { Scratch::with_capacity(deps.len(), alloc) };
+    { symbols.extend_from_iter(deps.iter().map(|&(sym, _)| sym), alloc); }
     symbols
 }
 
@@ -5104,7 +5106,7 @@ impl<'a, 'b> VerifiedPromotion<'a, 'b> {
                 return Ok(None);
             };
             if !inlined_out.as_slice().contains(&slot) {
-                { let alloc = inlined_out.get().1; inlined_out.push(slot); }
+                { let alloc = inlined_out.get().1; inlined_out.push(slot, alloc); }
             }
         }
         match resolve_opt_values_in(lazy, sym, code_bytes, values_out) {
@@ -5127,7 +5129,7 @@ fn append_tier_up_ready(
     alloc: Alloc<'_>,
     out: &mut WireOut<Alloc<'_>>,
 ) -> Result<(), LoopError> {
-    let mut buf: Scratch<'_, u8> = { Scratch::new() };
+    let mut buf: Scratch<'_, u8> = { Scratch::new(alloc) };
     let msg = TierUpDown::Ready(TierUpReady {
         slot,
         symbol: WireSymbol(symbol),
@@ -5149,7 +5151,7 @@ fn append_tier_up_skip(
     alloc: Alloc<'_>,
     out: &mut WireOut<Alloc<'_>>,
 ) -> Result<(), LoopError> {
-    let mut buf: Scratch<'_, u8> = { Scratch::new() };
+    let mut buf: Scratch<'_, u8> = { Scratch::new(alloc) };
     let msg = TierUpDown::Skip { slot, symbol: WireSymbol(symbol) };
     msg.encode_into(*seq, &mut (&mut *buf, alloc)).map_err(ParentError::Wire).map_err(LoopError::Parent)?;
     *seq = seq.wrapping_add(1);
@@ -6128,7 +6130,7 @@ fn persist_tier_up<'r, 'a, 'm, 't, 'id, F: Front, D: Driver>(
         }
         return false;
     };
-    let code_bytes = match read_record(code_bytes, alloc) {
+    let code_bytes = match read_record(code_bytes) {
         Ok(view) => view.verified_bytes(),
         Err(why) => {
             front.defer_error(ParentError::Decode { symbol: sym, why });
@@ -6199,7 +6201,7 @@ where
         let blzlir_bytes = hit.retain(blzlir_cas_keys);
         if let Some(cache) = blzlir_cache {
             cache.insert(CodeSymbol(sym), blzlir_bytes);
-            let mut direct_callees = { Scratch::new() };
+            let mut direct_callees = { Scratch::new(alloc) };
             {
                 scan_blzlir_direct_callees(blzlir_bytes, MAX_TIER1_CALLEE_PROBES, &mut direct_callees, alloc);
             }
@@ -6577,7 +6579,7 @@ where
                 let depth = if let Some(job) = state.replay.as_mut().and_then(|prior| {
                     prior.next(lazy, needs, limit, shared, &mut state.new_cached_ready)
                 }) {
-                    { state.new_spec_jobs.push((job, 0)) };
+                    { state.new_spec_jobs.push((job, 0), alloc) };
                     1
                 } else if state.new_cached_ready.len() != cached_start {
                     1
@@ -6874,7 +6876,7 @@ where
                             blzlir_cas_keys,
                             alloc,
                         ) {
-                            let proof = read_record(&ready.code_bytes, alloc)
+                            let proof = read_record(&ready.code_bytes)
                                 .map_err(|why| LoopError::Parent(ParentError::Decode { symbol: symbol.0, why }))?
                                 .verified_bytes();
                             let resolved = resolve_opt_values_in(lazy, symbol.0, proof, &mut ready.values)
@@ -7076,7 +7078,7 @@ where
     } else if promote && tier_table.has_pgo_weights() {
         let mut raw = Covariant::new(CapVec::new(), alloc);
         tier_table.for_each(&mut |sym, weight| {
-            { raw.push((sym, weight)); }
+            { raw.push((sym, weight), alloc); }
         });
         let budget = blaze_run::pgo_warmup::WarmupBudget {
             max_jobs: raw.len().min(run_parent::MAX_WARMUP_FRONTIER_STEPS),
@@ -7900,7 +7902,7 @@ mod tests {
     }
 
     fn encode_tier_up<'a>(slot: Slot, sym: [u8; 32], id: u64, alloc: Alloc<'a>) -> Scratch<'a, u8> {
-        let mut buf: Scratch<'_, u8> = { Scratch::new() };
+        let mut buf: Scratch<'_, u8> = { Scratch::new(alloc) };
         TierUpUp::Request(TierUpRequest { slot, symbol: WireSymbol(sym) })
             .encode_into(id, &mut (&mut *buf, alloc))
             .must("encode TierUpUp::Request");
@@ -7915,7 +7917,7 @@ mod tests {
             line: EntryLine { form: EntryForm::Unit, symbol: CodeSymbol(rows[0].symbol.0) },
             personality: None,
         };
-        let mut bytes = { Scratch::new() };
+        let mut bytes = { Scratch::new(alloc) };
         {
             start_list::encode_lines(&cert, head, rows, &mut bytes, alloc).must("encode start list");
         }
@@ -8264,9 +8266,9 @@ mod tests {
         let mut rec = Emitted::new_in(alloc);
         {
             for _ in 0..blaze_ids::extent::STORE_EXTENT_ALIGNMENT / 4 {
-                rec.code.extend_from_slice(&0xd503_201fu32.to_le_bytes());
+                rec.code.extend_from_slice(&0xd503_201fu32.to_le_bytes(), alloc);
             }
-            rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
+            rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc);
         }
         let bytes = encoded(&seal(rec).must("seal"), alloc);
         let (target, wrote) = save_opt_cas(&lent, ptr, bytes.as_slice()).must("admit extent");
@@ -8304,8 +8306,8 @@ mod tests {
 
         let mut rec = Emitted::new_in(alloc);
         {
-            rec.code.extend_from_slice(&0xd280_0540u32.to_le_bytes()); // mov x0, #42
-            rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
+            rec.code.extend_from_slice(&0xd280_0540u32.to_le_bytes(), alloc); // mov x0, #42
+            rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
         }
         let mut code_bytes = Vec::new_in(alloc);
         encode(&seal(rec).must("seal"), &mut code_bytes);
@@ -8480,7 +8482,7 @@ mod tests {
             compile_blzlir_to_opt_in(blzlir_bytes, machine, &mut worker_frame, &worker_out)
                 .must("opt compilation of arena BLZLIR03 must succeed");
         assert_eq!(blaze_blake3::hash(code_bytes), record_id);
-        let view = read_record(code_bytes, alloc).must("sealed opt bzcode10 record");
+        let view = read_record(code_bytes).must("sealed opt bzcode10 record");
         assert_eq!(view.position_slots(), 0);
         assert!(!view.code().is_empty());
 
@@ -8655,7 +8657,7 @@ mod tests {
             let mut front = SimFront::new(&[M_MAIN], &DST_FORM, FACT, DIGEST);
             front.statics = |entry, out| {
                 if matches!(sim_item(entry)?, M_A | M_B) {
-                    { let alloc = out.get().1; out.push(WireSymbol(sym_of(M_S))); }
+                    { let alloc = out.get().1; out.push(WireSymbol(sym_of(M_S)), alloc); }
                 }
                 Ok(())
             };
@@ -8918,15 +8920,16 @@ mod tests {
 
         let mut emitted = Emitted::new_in(alloc);
         {
-            emitted.code.extend_from_slice(&0x1400_0000u32.to_le_bytes()); // b
-            emitted.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
+            emitted.code.extend_from_slice(&0x1400_0000u32.to_le_bytes(), alloc); // b
+            emitted.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); // ret
             emitted.relocs.push(Reloc {
                 at: 0,
                 in_relro: false,
                 kind: RelocKind::Branch26,
                 target: blaze_code::record::OWN_CODE,
                 addend: 4,
-            });
+            },
+            alloc);
         }
         let mut code = Vec::new_in(alloc);
         encode(&seal(emitted).must("seal relocatable code"), &mut code);
@@ -9327,7 +9330,7 @@ mod tests {
             ) -> Result<(), LoopError> {
                 *self.compile_counts.entry(job.symbol).or_insert(0) += 1;
                 let delay = u8::try_from(((self.seed.wrapping_mul(13) ^ u64::from(job.symbol[0]) ^ u64::from(worker.0)) % 3) + 2).must("delay is 2..=4");
-                { let alloc = self.in_flight.get().1; self.in_flight.push((worker, job, delay)); }
+                { let alloc = self.in_flight.get().1; self.in_flight.push((worker, job, delay), alloc); }
                 if self.in_flight.len() > self.peak_in_flight {
                     self.peak_in_flight = self.in_flight.len();
                 }
@@ -9690,14 +9693,14 @@ mod tests {
         let needs = placed_needs([3; 32], &rows, alloc);
         let bytes = fleet_test_code_record(alloc);
         let record_id = blaze_blake3::hash(&bytes);
-        let code_bytes = read_record(&bytes, alloc).must("code").verified_bytes();
+        let code_bytes = read_record(&bytes).must("code").verified_bytes();
         let mut values = Covariant::new(CapVec::new(), alloc);
         let mut inlined = Covariant::new(CapVec::new(), alloc);
         let prom = PromotedOpt { record_id, code_bytes, inlined_callees: &[callee, callee] };
         let ready = VerifiedPromotion::resolve(caller, prom, &mut lazy, &needs, &mut values, &mut inlined)
             .must("resolve").must("declared callee");
         assert_eq!(ready.inlined, &[Slot(1)]);
-        { values.push(42); }
+        { values.push(42, alloc); }
         let missing = PromotedOpt { record_id, code_bytes, inlined_callees: &[callee, sym_of(3)] };
         assert!(VerifiedPromotion::resolve(caller, missing, &mut lazy, &needs, &mut values, &mut inlined)
             .must("resolve").is_none());
@@ -9728,8 +9731,8 @@ mod tests {
         let counting = blaze_own::testing::Counting::new(blaze_own::testing::heap().alloc());
         let a = fleet_test_code_record(blaze_own::testing::heap().alloc());
         let b = fleet_test_code_record(blaze_own::testing::heap().alloc());
-        let code_a = read_record(&a, alloc).must("code A").verified_bytes();
-        let code_b = read_record(&b, alloc).must("code B").verified_bytes();
+        let code_a = read_record(&a).must("code A").verified_bytes();
+        let code_b = read_record(&b).must("code B").verified_bytes();
         let erased = blaze_own::Erased::new(&counting);
         BrandedAlloc::scope(erased.handle(), |alloc| {
             let mut table = LinearGuard::new(SymbolTierTable::new(), |t: SymbolTierTable<'_, '_>| {
@@ -9821,7 +9824,7 @@ mod tests {
         // Build two distinct valid minimal `CodeRecord` payloads representing v1 and v2.
         let make_rec = |ret_word: u32| -> blaze_ladder::code_records::EncodedRecord<'_> {
             let mut rec = Emitted::new_in(alloc);
-            { rec.code.extend_from_slice(&ret_word.to_le_bytes()); }
+            { rec.code.extend_from_slice(&ret_word.to_le_bytes(), alloc); }
             let mut out = Vec::new_in(alloc);
             encode(&seal(rec).must("seal"), &mut out);
             out
@@ -10032,7 +10035,7 @@ mod tests {
                     TierUpDispatch::FromCachedLir { .. } => self.cached_dispatches += 1,
                     TierUpDispatch::LowerAndOptimize { .. } => self.lower_dispatches += 1,
                 }
-                { let alloc = self.in_flight_tier_ups.get().1; self.in_flight_tier_ups.push((worker, job)); }
+                { let alloc = self.in_flight_tier_ups.get().1; self.in_flight_tier_ups.push((worker, job), alloc); }
                 Ok(true)
             }
             fn try_recv_tier_up(&mut self) -> Option<TierUpOutcome<'t>> {
@@ -10305,14 +10308,14 @@ mod tests {
         let row = start_list::Row {
             symbol: WireSymbol(sym), key: CodeKey(ContentId([2; 32])), record: RecordId([3; 32]),
         };
-        let mut list = { Scratch::new() };
+        let mut list = { Scratch::new(alloc) };
         {
-            start_list::encode(&cert, head, &[start_list::Group::code(row)], &mut list).must("baseline");
+            start_list::encode(&cert, head, &[start_list::Group::code(row)], &mut list, alloc).must("baseline");
         }
         start_list::write(&lent, &name, None, &list).must("keep baseline");
         let code = fleet_test_code_record(alloc);
         let record_id = blaze_blake3::hash(&code);
-        let mut bytes = { Scratch::new() };
+        let mut bytes = { Scratch::new(alloc) };
         build_image(head, &[GroupInput {
             symbol: sym, record_id, code_bytes: &code, proof: None, values: &[], datums: &[],
             names_tls_desc: false, slot_flags: SLOT_FLAG_OPT,
@@ -10322,10 +10325,10 @@ mod tests {
         );
         let key = key_for(target.producer_bytes, target.machine.features, &list);
         let keys = save_cas(&lent, key, &bytes).must("publish image");
-        let mut edited = { Scratch::new() };
+        let mut edited = { Scratch::new(alloc) };
         let changed = start_list::Row { key: CodeKey(ContentId([8; 32])), ..row };
         {
-            start_list::encode(&cert, head, &[start_list::Group::code(changed)], &mut edited).must("changed code key");
+            start_list::encode(&cert, head, &[start_list::Group::code(changed)], &mut edited, alloc).must("changed code key");
         }
         let edited_key = key_for(target.producer_bytes, target.machine.features, &edited);
         assert!(load_cas(&lent, edited_key).must("changed baseline").is_none());
@@ -10377,7 +10380,7 @@ mod tests {
             assert!(!image_matches_opt(&view, &candidates, alloc, |_| unreachable!()).must("missing promotion"));
             for symbol in [sym, [0xee; 32]] {
                 candidates.insert(symbol, OptOverride::new(
-                    row, &[], read_record(&code, alloc).must("candidate").verified_bytes(), &[],
+                    row, &[], read_record(&code).must("candidate").verified_bytes(), &[],
                 ));
             }
             assert!(image_matches_opt(&view, &candidates, alloc, |_| unreachable!()).must("ignore absent caller"));
@@ -10400,8 +10403,8 @@ mod tests {
                     CertMatch::Today, &mut probes, current, branded,
                 ).must("no rescan or rebuild"));
                 let mut needs = Needs::new(alloc);
-                let mut placed = { Scratch::new() };
-                { placed.extend_from_iter(rows.groups()); }
+                let mut placed = { Scratch::new(alloc) };
+                { placed.extend_from_iter(rows.groups(), alloc); }
                 let mut build = BootImageBuild::default();
                 let outcome = attach_image(&view, &mut build, &mut placed, &mut needs, &mut tiers, branded, alloc)
                     .must("attach without wire placement");
@@ -10421,15 +10424,15 @@ mod tests {
                 assert_eq!(needs.first().groups().next().must("baseline").code, row);
                 assert_eq!(needs.start_tally(run_parent::Built::No, run_parent::ListHeld::Today).resolved, 0);
                 let mut body = blaze_tier::record::Emitted::new_in(alloc);
-                { body.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); }
+                { body.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes(), alloc); }
                 let mut replacement = Vec::new_in(alloc);
                 blaze_tier::record::encode(&blaze_tier::record::seal(body).must("replacement"), &mut replacement);
-                let proof = read_record(&replacement, alloc).must("replacement").verified_bytes();
+                let proof = read_record(&replacement).must("replacement").verified_bytes();
                 let mut changed = ByHash::new_in(alloc);
                 changed.insert(sym, OptOverride::new(row, &[], proof, &[]));
                 assert!(!image_matches_opt(&view, &changed, alloc, |_| unreachable!()).must("same count, new record"));
                 let mut fresh = LinearGuard::new(SymbolTierTable::new(), |t: SymbolTierTable<'_, '_>| t.drop_with(branded));
-                fresh.record_promoted(branded, sym, record_id, read_record(&code, alloc).must("promotion").verified_bytes(), &[sym]);
+                fresh.record_promoted(branded, sym, record_id, read_record(&code).must("promotion").verified_bytes(), &[sym]);
                 assert_eq!(fresh.promoted_of(&sym).must("promotion").record_id, record_id);
                 fresh.record_promoted(branded, sym, blaze_blake3::hash(&replacement), proof, &[]);
                 assert!(fresh.promoted_of(&sym).must("replacement").inlined_callees.is_empty());
@@ -10460,7 +10463,7 @@ mod tests {
             names_tls_desc: false,
             slot_flags: 0,
         };
-        let mut bytes = { Scratch::new() };
+        let mut bytes = { Scratch::new(alloc) };
         build_image(head, &[group], geom, false, alloc, &mut bytes).must("build image");
         let keys = save_cas(&lent, ImageKey(ContentId([2; 32])), &bytes).must("save image");
         let extent = (keys, blaze_core::Mapping::copy(&bytes));
@@ -10680,14 +10683,16 @@ mod tests {
                         symbol_digest: row.symbol_digest,
                         code_key: row.code_key,
                         desired_tier: super::PlacedTier::Fast,
-                    });
+                    },
+                    alloc);
                 }
             }
             probes[1].code_key = [4; 32];
             {
                 probes.push(super::CurrentSlotSpec {
                     symbol_digest: [3; 32], code_key: [5; 32], desired_tier: super::PlacedTier::Sota,
-                });
+                },
+                alloc);
             }
             assert!(super::plan_opt_probes(prev, super::CertMatch::Other, &mut probes, id1, branded).must("patch"));
             assert_eq!(probes.len(), 2);
@@ -10907,7 +10912,7 @@ mod tests {
             {
                 for n in (1u8..=64).rev() {
                     let value = if n == 17 { 201 } else { n + 64 };
-                    fresh.insert(key(n).0, key(value).0);
+                    fresh.insert(key(n).0, key(value).0, alloc);
                 }
             }
             assert_eq!(tiers.opt_bindings.len(), 64);
@@ -10927,7 +10932,7 @@ mod tests {
         let publish = |n: u8| {
             let binding = (CasKey(ContentId([n; 32])), CasKey(ContentId([7; 32])));
             let mut bindings = LtHashMap::new();
-            { bindings.insert(binding.0.0, binding.1.0); }
+            { bindings.insert(binding.0.0, binding.1.0, alloc); }
             let root = publish_sota_writes(&lent, shape, None, epoch, &bindings).must("marker");
             bindings.drop_with(alloc);
             root
@@ -10969,7 +10974,7 @@ mod tests {
                 tiers.save_opt(sym, || save_opt_cas(&lent, ptr, &code).map(|(_, wrote)| wrote));
                 assert!(tiers.wrote_new_opt);
                 tiers.record_promoted(
-                    branded, sym, blaze_blake3::hash(&code), read_record(&code, alloc).must("verified opt").verified_bytes(), &[],
+                    branded, sym, blaze_blake3::hash(&code), read_record(&code).must("verified opt").verified_bytes(), &[],
                 );
                 let overlay = tiers.overlay.must("attached");
                 assert_eq!(overlay.len, usize::from(n));

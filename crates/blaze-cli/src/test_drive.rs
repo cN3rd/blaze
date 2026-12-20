@@ -841,7 +841,7 @@ impl<'a, D: blaze_core::Driver> CacheAnswers<'a, '_, '_, D> {
 impl<D: blaze_core::Driver> Answers for CacheAnswers<'_, '_, '_, D> {
     fn answer<'s>(&'s mut self, suite: SuiteId, test: TestId, entered: &[FnName], reads: &[ReadName], digests: &mut cap::Vec<(ReadName, ReadDigest)>, alloc: Alloc<'_>) -> Result<(Address, AtAddress<'s>), RunError> {
         self.drain_sink();
-        self.cache.answer(suite, test, entered, reads, digests)
+        self.cache.answer(suite, test, entered, reads, digests, alloc)
     }
 }
 
@@ -1065,7 +1065,7 @@ fn drive_pending<'a, 'r, 'm, 'z, Z: Zygotes, D: blaze_core::Driver>(
     mut tui: Option<&mut TestTuiBridge<'_, '_>>,
     alloc: Alloc<'a>,
 ) -> Result<Status, DriveError> {
-    let mut effects: Scratch<'a, Effect<'a>> = { Scratch::new() };
+    let mut effects: Scratch<'a, Effect<'a>> = { Scratch::new(alloc) };
     for _ in 0..steps_left {
         if runner.terminated()? {
             let by = runner.stopped_by();
@@ -1090,7 +1090,7 @@ fn drive_pending<'a, 'r, 'm, 'z, Z: Zygotes, D: blaze_core::Driver>(
                     }
                     match refuse.refusal(*row).map_err(DriveError::One)? {
                         Some(why) => {
-                            let mut line = { Scratch::new() };
+                            let mut line = { Scratch::new(alloc) };
                             writeln!(crate::test_loop::Text(&mut line, alloc), "blaze test: {why}").map_err(|_| DriveError::Print)?;
                             machine.row_detail(*row, line);
                             let now = runner.zygotes().now();
@@ -1201,7 +1201,7 @@ impl<'o> OutputStream<'o> {
         }
         let owner = self.tail.get().1;
         { let alloc = owner;
-            self.tail.extend_from_slice(bytes);
+            self.tail.extend_from_slice(bytes, alloc);
         }
     }
 }
@@ -1265,8 +1265,8 @@ impl RunOutcome {
             keep: Err(NotKept::Untraced),
             keep_detail: None,
             panic_text: Covariant::new(cap::String::new(), heap),
-            entered: { let alloc = heap; Scratch::new() },
-            reads: { let alloc = heap; Scratch::new() },
+            entered: { let alloc = heap; Scratch::new(alloc) },
+            reads: { let alloc = heap; Scratch::new(alloc) },
         }
     }
 }
@@ -1533,8 +1533,8 @@ impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
         let running = std::vec::Vec::new_in(*proof.allocator());
         Ok(OneEach {
             runs, signals, now, alloc, heap, suite: SuiteId(0), width: 0,
-            pending: { Scratch::new() }, batch: { Scratch::new() }, running, failed: None, failed_unowned: None, longest: None,
-            not_served: { Scratch::new() },
+            pending: { Scratch::new(alloc) }, batch: { Scratch::new(alloc) }, running, failed: None, failed_unowned: None, longest: None,
+            not_served: { Scratch::new(alloc) },
         })
     }
 
@@ -1546,7 +1546,7 @@ impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
     fn bin_not_run(&mut self, row: u32, why: crate::test_bins::BinServeError) -> Result<(), RunError> {
         if let Some(at) = self.running.iter().position(|running| running.row == row) {
             let Running { test, .. } = self.running.swap_remove(at);
-            { let alloc = self.alloc; self.batch.push(Item::NotServed { row, test, why }); }
+            { let alloc = self.alloc; self.batch.push(Item::NotServed { row, test, why }, alloc); }
             return Ok(());
         }
         let ended = |item: &Item| matches!(item, Item::Ended { row: of, .. } if *of == row);
@@ -1685,7 +1685,7 @@ impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
                     return Err(RunError::Seam { call: "serving a test process", errno: 0, suite: Some(self.suite) });
                 }
             };
-            { let alloc = self.alloc; self.batch.push(item); }
+            { let alloc = self.alloc; self.batch.push(item, alloc); }
         }
         Ok(())
     }
@@ -1695,7 +1695,7 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
     fn start(&mut self, suite: SuiteId, width: u32) -> Result<Start, RunError> {
         self.suite = suite;
         self.width = bstd::int::idx(width);
-        { let alloc = self.alloc; self.pending.push(Item::Ready); }
+        { let alloc = self.alloc; self.pending.push(Item::Ready, alloc); }
         Ok(Start::Running)
     }
 
@@ -1726,8 +1726,8 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
 
     fn end(&mut self) -> Result<(), RunError> {
         { let alloc = self.alloc;
-            self.pending.push(Item::Closed);
-            self.pending.push(Item::Exited(ZygoteExit::Exited { code: 0 }));
+            self.pending.push(Item::Closed, alloc);
+            self.pending.push(Item::Exited(ZygoteExit::Exited { code: 0 }), alloc);
         }
         Ok(())
     }
@@ -1745,7 +1745,7 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
             } else {
                 self.pending.reverse();
                 while let Some(item) = self.pending.pop() {
-                    { let alloc = self.alloc; self.batch.push(item); }
+                    { let alloc = self.alloc; self.batch.push(item, alloc); }
                 }
             }
         }
@@ -1781,9 +1781,9 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
             let runs = self.runs;
             let not_served = &mut self.not_served;
             let alloc = self.alloc;
-            let pumped = runs.pump_bins(&mut |row, why| { not_served.push((row, why)); });
+            let pumped = runs.pump_bins(&mut |row, why| { not_served.push((row, why), alloc); });
             // Each test a binary was not served to gets its own NOT RUN first; the others go on.
-            let mut refused = core::mem::replace(&mut self.not_served, { Scratch::new() });
+            let mut refused = core::mem::replace(&mut self.not_served, { Scratch::new(alloc) });
             refused.reverse();
             while let Some((row, why)) = refused.pop() {
                 if let Err(stop) = self.bin_not_run(row, why) {
@@ -1965,12 +1965,12 @@ mod pool_tests {
         let mut wave = SuiteWave::new(1, alloc);
         let mut steps = MAX_CACHED_PASSTHROUGH_STEPS;
         let chain = |parent: [u8; 32]| {
-            let mut edges = SuiteEdges::new();
+            let mut edges = SuiteEdges::new(alloc);
             let next = parent[0] + 1;
             for (id, path) in [(99, "core::panicking::panic_fmt"), (next, "suite::hot")] {
                 let item = ItemKey(u128::from(id));
                 if !Locality::cold(item, None, || Named::Path(path.into())) {
-                    edges.push((usize::from(id), [id; 32], item));
+                    edges.push((usize::from(id), [id; 32], item), alloc);
                 }
             }
             edges
@@ -1988,10 +1988,10 @@ mod pool_tests {
         let (_, promoted) = wave.next(&mut steps, chain).expect("demand reopens the horizon");
         wave.frontier.finish_speculative(promoted, true);
         let wide = |_: [u8; 32]| {
-            let mut edges = SuiteEdges::new();
+            let mut edges = SuiteEdges::new(alloc);
             for row in 0..=COLD_PREFETCH_FANOUT {
                 let id = u8::try_from(row + 10).expect("small fanout");
-                edges.push((row, [id; 32], ItemKey(u128::from(id))));
+                edges.push((row, [id; 32], ItemKey(u128::from(id))), alloc);
             }
             edges
         };
@@ -2111,8 +2111,8 @@ mod pool_tests {
                 let heap = blaze_own::testing::heap().alloc();
                 Err(OneError::BinServe(crate::test_bins::BinServeError {
                     owner: self.owner,
-                    package: { let alloc = heap; Covariant::new(cap::String::from_str("binapp"), heap) },
-                    bin: { let alloc = heap; Covariant::new(cap::String::from_str("helper"), heap) },
+                    package: { let alloc = heap; Covariant::new(cap::String::from_str("binapp", alloc), heap) },
+                    bin: { let alloc = heap; Covariant::new(cap::String::from_str("helper", alloc), heap) },
                     why: crate::test_bins::BinServeWhy::Protocol("injected failure"),
                 }))
             }
@@ -2198,8 +2198,8 @@ mod pool_tests {
                 self.told.set(self.told.get() | bit);
                 not_served(row, crate::test_bins::BinServeError {
                     owner: Some((0, row)),
-                    package: { let alloc = heap; Covariant::new(cap::String::from_str("bgit"), heap) },
-                    bin: { let alloc = heap; Covariant::new(cap::String::from_str("bgit"), heap) },
+                    package: { let alloc = heap; Covariant::new(cap::String::from_str("bgit", alloc), heap) },
+                    bin: { let alloc = heap; Covariant::new(cap::String::from_str("bgit", alloc), heap) },
                     why,
                 });
                 any = true;
@@ -2342,8 +2342,8 @@ mod pool_tests {
             run: blaze_run::CheckoutKey([1; 32]),
             suites: 1,
         };
-        let mut asked: Scratch<'static, blaze_run::plan::Asked<'_>> = { let alloc = g; Scratch::new() };
-        let mut owners: Scratch<'static, SuiteId> = { let alloc = g; Scratch::new() };
+        let mut asked: Scratch<'static, blaze_run::plan::Asked<'_>> = { let alloc = g; Scratch::new(alloc) };
+        let mut owners: Scratch<'static, SuiteId> = { let alloc = g; Scratch::new(alloc) };
         for row in 0..count {
             let mut bytes = [0u8; 32];
             bytes[0] = 0x55;
@@ -2360,16 +2360,17 @@ mod pool_tests {
                     ignore: None,
                     bench: false,
                     should_panic: blaze_run::plan::ShouldPanic::No,
-                });
-                owners.push(SuiteId(0));
+                },
+                alloc);
+                owners.push(SuiteId(0), alloc);
             }
         }
         let owners_slice = owners.as_slice();
         let heads = [Head::EMPTY];
         let mut runner = Runner::new(pool, &config.plan, TestHost::Macos, g);
         let mut machine = TestLoop::new(config, g).expect("test loop");
-        let mut out: Scratch<'static, Effect<'static>> = { let alloc = g; Scratch::new() };
-        let mut effects: Scratch<'static, Effect<'static>> = { let alloc = g; Scratch::new() };
+        let mut out: Scratch<'static, Effect<'static>> = { let alloc = g; Scratch::new(alloc) };
+        let mut effects: Scratch<'static, Effect<'static>> = { let alloc = g; Scratch::new(alloc) };
         machine
             .begin_inventory(asked, owners_slice, &heads, Postings::EMPTY, &[], 0, runner.zygotes().now(), &mut out)
             .expect("begin inventory");
@@ -2383,7 +2384,7 @@ mod pool_tests {
                 match effect {
                     Effect::Run { .. } | Effect::Kill { .. } => runner.effect(effect)?,
                     Effect::Print { text: bytes } => {
-                        { let alloc = g; text.push_str(core::str::from_utf8(bytes.as_slice()).expect("utf8 output")); }
+                        { let alloc = g; text.push_str(core::str::from_utf8(bytes.as_slice()).expect("utf8 output"), alloc); }
                     }
                     Effect::Done { status } => done = Some(*status),
                     Effect::Open { .. } | Effect::Moved { .. } | Effect::Look { .. }
@@ -2906,10 +2907,10 @@ impl<'q, 'h, 'p, 's, 'n> SuitePrefetch<'q, 'h, 'p, 's, 'n> {
         lent: &'q CommandLent, cx: &'q Cx, tables: Alloc<'static>,
     ) -> Self {
         { let alloc = tables;
-            let mut slots = Scratch::with_capacity(count);
-            slots.extend_from_iter((0..count).map(|_| None));
-            let mut suites = Scratch::with_capacity(caches.len());
-            suites.extend_from_iter(caches.iter().map(|_| None));
+            let mut slots = Scratch::with_capacity(count, alloc);
+            slots.extend_from_iter((0..count).map(|_| None), alloc);
+            let mut suites = Scratch::with_capacity(caches.len(), alloc);
+            suites.extend_from_iter(caches.iter().map(|_| None), alloc);
             Self { code, base, slots, suites, caches, lent, cx, tables }
         }
     }
@@ -3195,10 +3196,10 @@ pub(crate) struct Launched<'c, 'h, 'l, 'a, 'p, 's, 'n, 'q> {
 /// while keeping wall clock on `:os` so `SystemTime::now()` remains `NotKept::Clock`.
 fn format_test_provider<'a>(test: LibKey, alloc: Alloc<'a>) -> Covariant<'a, cap::String> {
     let seed = ContentId::of("blaze test provider seed 1", &test.0.0).0;
-    let mut out = Covariant::new(cap::String::with_capacity(2 + 64 + 3), alloc);
-    out.push_str("1:");
-    out.push_str(blaze_hex::encode_array_str(&seed, &mut [0; 64]));
-    out.push_str(":os");
+    let mut out = Covariant::new(cap::String::with_capacity(2 + 64 + 3, alloc), alloc);
+    out.push_str("1:", alloc);
+    out.push_str(blaze_hex::encode_array_str(&seed, &mut [0; 64]), alloc);
+    out.push_str(":os", alloc);
     out
 }
 
@@ -3206,7 +3207,7 @@ fn format_test_provider<'a>(test: LibKey, alloc: Alloc<'a>) -> Covariant<'a, cap
 #[cfg(any(target_os = "macos", test))]
 fn base_profile<'a, 's>(temp: &'s str, control: Option<&'s str>, alloc: Alloc<'a>) -> Result<Covariant<'a, cap::String>, blaze_run::child::ChildError<'s>> {
     let profile = blaze_run::child::seatbelt(temp, control, alloc)?;
-    { Ok(Covariant::new(cap::String::from_str(profile.as_str()), alloc)) }
+    { Ok(Covariant::new(cap::String::from_str(profile.as_str(), alloc), alloc)) }
 }
 
 /// The test profile with the one grant a native image needs: `dlopen` maps `<store>/<64 hex>`
@@ -3220,11 +3221,11 @@ fn with_native<'a>(mut profile: Covariant<'a, cap::String>, store: &str, native:
     }
     let owner = profile.get().1;
     { let alloc = owner;
-        profile.push_str("(allow file-map-executable (literal \"");
-        profile.push_str(store);
-        profile.push_str("/");
-        profile.push_str(send.hex);
-        profile.push_str("\"))\n");
+        profile.push_str("(allow file-map-executable (literal \"", alloc);
+        profile.push_str(store, alloc);
+        profile.push_str("/", alloc);
+        profile.push_str(send.hex, alloc);
+        profile.push_str("\"))\n", alloc);
     }
     Ok(profile)
 }
@@ -3240,9 +3241,9 @@ fn with_boot_image<'a>(mut profile: Covariant<'a, cap::String>, image_path: &str
     }
     let owner = profile.get().1;
     { let alloc = owner;
-        profile.push_str("(allow file-read-data file-read-metadata (literal \"");
-        profile.push_str(image_path);
-        profile.push_str("\"))\n");
+        profile.push_str("(allow file-read-data file-read-metadata (literal \"", alloc);
+        profile.push_str(image_path, alloc);
+        profile.push_str("\"))\n", alloc);
     }
     Ok(profile)
 }
@@ -3256,9 +3257,9 @@ fn with_unwound<'a>(mut profile: Covariant<'a, cap::String>, unwound: Option<&st
     }
     let owner = profile.get().1;
     { let alloc = owner;
-        profile.push_str("(allow file-write* (literal \"");
-        profile.push_str(path);
-        profile.push_str("\"))\n");
+        profile.push_str("(allow file-write* (literal \"", alloc);
+        profile.push_str(path, alloc);
+        profile.push_str("\"))\n", alloc);
     }
     Ok(profile)
 }
@@ -3357,10 +3358,10 @@ impl StderrCapture<'_> {
     fn tail_bytes<'a>(&self, cx: &Cx, alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, OneError> {
         let want_u64 = self.bytes.min(OUTPUT_CAP.widen_to::<u64>());
         let want = usize::try_from(want_u64).map_err(|_| OneError::CaptureBounds)?;
-        let mut buf = { Scratch::with_capacity(want) };
+        let mut buf = { Scratch::with_capacity(want, alloc) };
         if !self.spilled {
             let start = self.prefix.len().checked_sub(want).ok_or_else(|| OneError::CaptureBounds)?;
-            { buf.extend_from_slice(self.prefix.get(start..).ok_or_else(|| OneError::CaptureBounds)?); }
+            { buf.extend_from_slice(self.prefix.get(start..).ok_or_else(|| OneError::CaptureBounds)?, alloc); }
             return Ok(buf);
         }
         let prefix_len_u64 = self.prefix.len().widen_to::<u64>();
@@ -3368,7 +3369,7 @@ impl StderrCapture<'_> {
         let mut file_off = 0u64;
         if start < prefix_len_u64 {
             let prefix_start = usize::try_from(start).map_err(|_| OneError::CaptureBounds)?;
-            { buf.extend_from_slice(self.prefix.get(prefix_start..).ok_or_else(|| OneError::CaptureBounds)?); }
+            { buf.extend_from_slice(self.prefix.get(prefix_start..).ok_or_else(|| OneError::CaptureBounds)?, alloc); }
         } else {
             file_off = start - prefix_len_u64;
         }
@@ -3387,7 +3388,7 @@ impl StderrCapture<'_> {
             if n == 0 {
                 return Err(OneError::ShortCapture { read: prefix_len_u64.checked_add(off).ok_or_else(|| OneError::CaptureBounds)?, written: self.bytes });
             }
-            { buf.extend_from_slice(slice.get(..n).ok_or_else(|| OneError::CaptureBounds)?); }
+            { buf.extend_from_slice(slice.get(..n).ok_or_else(|| OneError::CaptureBounds)?, alloc); }
             read += n;
         }
         Ok(buf)
@@ -3533,9 +3534,9 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
             send.load_mode == crate::engine_native::NativeLoadMode::Eager || !self.tests.harnessed()
         });
         let (mut keep, mut keep_detail): (Result<(), NotKept>, Option<Covariant<'static, cap::String>>) = if !self.tests.harnessed() {
-            (Err(NotKept::Untraced), Some({ let alloc = self.tables; Covariant::new(cap::String::from_str("custom harness"), self.tables) }))
+            (Err(NotKept::Untraced), Some({ let alloc = self.tables; Covariant::new(cap::String::from_str("custom harness", alloc), self.tables) }))
         } else if eager_native {
-            (Err(NotKept::Foreign), Some({ let alloc = self.tables; Covariant::new(cap::String::from_str("eager native image"), self.tables) }))
+            (Err(NotKept::Foreign), Some({ let alloc = self.tables; Covariant::new(cap::String::from_str("eager native image", alloc), self.tables) }))
         } else {
             (Ok(()), None)
         };
@@ -3582,7 +3583,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
             let digest = blaze_own::text::format(frame, core::format_args!("{}", blaze_hex::Hex(&image.record.0.0)));
             boot_path = Some(blaze_own::text::format(frame, core::format_args!("{}/{}", self.boot.path, digest.as_str())));
             boot_digest = Some(digest);
-            { let alloc = self.cache_alloc; self.boot.roots.borrow_mut().push(image.root); }
+            { let alloc = self.cache_alloc; self.boot.roots.borrow_mut().push(image.root, alloc); }
         }
         let boot_image_hit = boot_path.is_some();
         // The slab owns initial slot numbering and its personality. Native words on a hit
@@ -3606,7 +3607,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
                 return Err(test_parent_error_places(&mut *self.suite_cache.borrow_mut(), cause));
             }
         }
-        let mut entered_fns: Scratch<'_, crate::test_cache::EnteredFn<'_>> = { let alloc = self.cache_alloc; Scratch::new() };
+        let mut entered_fns: Scratch<'_, crate::test_cache::EnteredFn<'_>> = { let alloc = self.cache_alloc; Scratch::new(alloc) };
         // If this test is already impure at launch (eager native C image or custom harness), batch
         // pre-publish the suite's warm functions into `ahead` before spawning.
         //
@@ -3638,7 +3639,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         // Borrow `self.bins` strictly synchronously here to materialize per-row read-only stubs
         // (`owner=<suite>:<row>` inside the read-only sidecar — zero extra guest env vars!) and
         // snapshot `CARGO_BIN_EXE_*` into `frame` (never across `.await`, rule 27).
-        let mut bin_env_pairs = { Scratch::new() };
+        let mut bin_env_pairs = { Scratch::new(alloc) };
         let mut bin_map_text = None;
         let mut bin_dir_text: Option<String<&Frame>> = None;
         #[cfg(target_os = "linux")]
@@ -3813,7 +3814,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         let mut reply_at = 0usize;
         let mut write_since: Option<Duration> = None;
         let mut open = true;
-        let mut calls = { Scratch::new() };
+        let mut calls = { Scratch::new(alloc) };
         let mut published = 0;
         let mut service_time = Duration::ZERO;
         let mut torn = None;
@@ -4180,7 +4181,8 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
                             {
                                 calls.push(FirstCall {
                                     symbol, elapsed, made: counts.made, found: counts.found, unkeyed: counts.unkeyed,
-                                });
+                                },
+                                alloc);
                             }
                         }
                         Some(ChildAnswer::Waiting(need)) => {
@@ -4318,9 +4320,9 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
                 let tail = stderr.tail_bytes(cx, alloc)?;
                 {
                     for chunk in tail.utf8_chunks() {
-                        lossy.push_str(chunk.valid());
+                        lossy.push_str(chunk.valid(), alloc);
                         if !chunk.invalid().is_empty() {
-                            lossy.push('\u{FFFD}');
+                            lossy.push('\u{FFFD}', alloc);
                         }
                     }
                 }
@@ -4361,16 +4363,16 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         }
         if entered_fns.is_empty() && keep.is_ok() {
             keep = Err(NotKept::Untraced);
-            keep_detail = Some({ let alloc = self.tables; Covariant::new(cap::String::from_str("no traced functions entered"), self.tables) });
+            keep_detail = Some({ let alloc = self.tables; Covariant::new(cap::String::from_str("no traced functions entered", alloc), self.tables) });
         }
         codes_guard.finish()?;
         if let Some((key, geom)) = probe.filter(|_| !boot_image_hit && !calls.is_empty()) {
-            let mut symbols = { Scratch::with_capacity(calls.len().min(suite_cache::WARM_CAP)) };
+            let mut symbols = { Scratch::with_capacity(calls.len().min(suite_cache::WARM_CAP), alloc) };
             {
-                symbols.extend_from_iter(calls.iter().take(suite_cache::WARM_CAP).map(|call| call.symbol));
+                symbols.extend_from_iter(calls.iter().take(suite_cache::WARM_CAP).map(|call| call.symbol), alloc);
             }
-            let mut image = { Scratch::new() };
-            let mut frontier = { Scratch::new() };
+            let mut image = { Scratch::new(alloc) };
+            let mut frontier = { Scratch::new(alloc) };
             let bound = self.suite_cache.borrow().build_warm_boot_image(
                 head, geom, Some(symbols.as_slice()), alloc, &mut image, &mut frontier,
             ).map_err(OneError::BootImage)?;
@@ -4378,11 +4380,11 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
                 let (_, root) = crate::boot_image::save_warm_image(
                     cx, self.boot.records_dir(cx, frame)?, self.lent, key, image.as_slice(), frontier.as_slice(),
                 ).map_err(OneError::BootImage)?;
-                { let alloc = self.cache_alloc; self.boot.roots.borrow_mut().push(root); }
+                { let alloc = self.cache_alloc; self.boot.roots.borrow_mut().push(root, alloc); }
             }
         }
         entered_fns.sort_unstable_by_key(|e| e.symbol);
-        let mut entered = { let alloc = self.tables; Scratch::with_capacity(entered_fns.len()) };
+        let mut entered = { let alloc = self.tables; Scratch::with_capacity(entered_fns.len(), alloc) };
         if !entered_fns.is_empty() {
             let mut sink = self.entered_sink.borrow_mut();
             entered_fns.reverse();
@@ -4390,11 +4392,11 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
                 if entered.last() == Some(&entry.symbol) {
                     continue;
                 }
-                { let alloc = self.tables; entered.push(entry.symbol); }
-                { let alloc = self.cache_alloc; sink.push((self.suite, entry)); }
+                { let alloc = self.tables; entered.push(entry.symbol, alloc); }
+                { let alloc = self.cache_alloc; sink.push((self.suite, entry), alloc); }
             }
         }
-        Ok(RunOutcome { how: ended, keep, keep_detail, panic_text, entered, reads: { let alloc = self.tables; Scratch::new() } })
+        Ok(RunOutcome { how: ended, keep, keep_detail, panic_text, entered, reads: { let alloc = self.tables; Scratch::new(alloc) } })
     }
 
     /// Formats one signaled test child's diagnostic report (shared by `run_captured` and
@@ -4633,7 +4635,7 @@ impl<'a> ChildCompletion<'a> {
                 if needs_text && message.is_none() {
                     return missing();
                 }
-                let text = { Covariant::new(cap::String::from_str(message.unwrap_or("")), alloc) };
+                let text = { Covariant::new(cap::String::from_str(message.unwrap_or(""), alloc), alloc) };
                 (How::Reported(Said::Panicked { at: None }), text)
             }
             Self::Other(how) => (how, Covariant::new(cap::String::new(), alloc)),
@@ -5306,8 +5308,8 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
     let mut owners_bump: Vec<SuiteId, blaze_own::Bump<'a>> = Vec::with_capacity_in(capacity, bump);
     let mut suite_meta_bump: Vec<SuiteTuiMeta<'a>, blaze_own::Bump<'a>> = Vec::with_capacity_in(specs.len(), bump);
     let mut suite_cone_meta_bump = Vec::with_capacity_in(specs.len(), bump);
-    let mut rows = { Scratch::with_capacity(capacity) };
-    let mut row_meta: Scratch<'a, (TestId, SuiteId, bool, bool)> = { Scratch::with_capacity(capacity) };
+    let mut rows = { Scratch::with_capacity(capacity, alloc) };
+    let mut row_meta: Scratch<'a, (TestId, SuiteId, bool, bool)> = { Scratch::with_capacity(capacity, alloc) };
     let mut filtered = 0u32;
     for (index, spec) in specs.iter().enumerate() {
         let unit = spec.unit;
@@ -5351,8 +5353,8 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
             }
             suite_selected = suite_selected.saturating_add(1);
             {
-                row_meta.push((row.test, suite_id, row.ignore.is_some(), row.bench));
-                rows.push(row);
+                row_meta.push((row.test, suite_id, row.ignore.is_some(), row.bench), alloc);
+                rows.push(row, alloc);
             }
             owners_bump.push(suite_id);
             prior_not_kept.push(heads.get(index).and_then(|head| head.row(row.test))
@@ -5368,10 +5370,10 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
 
     let most = STEPS_FIXED.saturating_add(STEPS_PER_TEST.saturating_mul(rows.len()));
     let mut machine = TestLoop::new(config, alloc)?;
-    let mut out_effects: Scratch<'a, Effect<'a>> = { Scratch::new() };
-    let mut effects: Scratch<'a, Effect<'a>> = { Scratch::new() };
-    let mut pending_runs: Scratch<'a, Effect<'a>> = { Scratch::new() };
-    let mut looked_misses: Scratch<'a, TestId> = { Scratch::new() };
+    let mut out_effects: Scratch<'a, Effect<'a>> = { Scratch::new(alloc) };
+    let mut effects: Scratch<'a, Effect<'a>> = { Scratch::new(alloc) };
+    let mut pending_runs: Scratch<'a, Effect<'a>> = { Scratch::new(alloc) };
+    let mut looked_misses: Scratch<'a, TestId> = { Scratch::new(alloc) };
     machine.begin_inventory(rows, owners, heads, postings, moved.as_slice(), filtered, now(), &mut out_effects)?;
     machine.step(Event::Checked { errors: check_errors }, now(), &mut out_effects)?;
     let mut steps_used = 0usize;
@@ -5389,15 +5391,15 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
                 Effect::Look { suite, test, row } => {
                     let found = look_test_pass(&machine, &cache, suite, test, row, print, alloc)?;
                     if !found {
-                        { looked_misses.push(test); }
+                        { looked_misses.push(test, alloc); }
                     }
                     machine.step(Event::Looked { test, found }, now(), &mut out_effects)?;
                 }
                 Effect::Run { suite, test, row, deadline } => {
-                    pending_runs.push(Effect::Run { suite, test, row, deadline });
+                    pending_runs.push(Effect::Run { suite, test, row, deadline }, alloc);
                 },
                 Effect::Kill { suite, test } => {
-                    pending_runs.push(Effect::Kill { suite, test });
+                    pending_runs.push(Effect::Kill { suite, test }, alloc);
                 },
                 Effect::File { suite, test, address, slot, ref bytes, ref output } => {
                     if let Some(output) = output {
@@ -5534,11 +5536,12 @@ impl<'a, 'm> DirtySuites<'a, 'm, bstd::io::LentDriver> {
         let total_fronts = suites.len().saturating_add(bins.len());
         let snapshot = crate::store::StoreSnapshot::from_lent(lent).map_err(DriveError::PolyCodeSnapshot)?;
         let backing_poly_code = crate::engine_seeds::StandingPolyCodeBacking::handle(snapshot, heap.shared());
-        let mut fronts: Scratch<'static, SuiteFront> = { let alloc = heap.alloc(); Scratch::with_capacity(total_fronts) };
+        let mut fronts: Scratch<'static, SuiteFront> = { let alloc = heap.alloc(); Scratch::with_capacity(total_fronts, alloc) };
         { let alloc = heap.alloc();
             fronts.extend_from_iter((0..total_fronts).map(|_| {
                 SuiteFront::new(heap.shared(), self.backing_heads.clone(), Some(backing_poly_code.clone()))
-            }));
+            }),
+            alloc);
         }
         let backing_heads = self.backing_heads.as_ref();
         let status = match CODES {
@@ -5566,13 +5569,13 @@ impl<'a, 'm> DirtySuites<'a, 'm, bstd::io::LentDriver> {
         // can authorize reuse, and filtered or refused rows have no verdict.
         use crate::affected_tests::TestPassState;
         use blaze_run::plan::Outcome;
-        let mut outcomes = { let alloc = self.alloc; Scratch::with_capacity(self.machine.entries().len()) };
+        let mut outcomes = { let alloc = self.alloc; Scratch::with_capacity(self.machine.entries().len(), alloc) };
         for entry in self.machine.entries() {
             let flat = self.machine.ordinal(entry.test)?;
             let missing = || DriveError::One(OneError::NoRow { row: flat });
             let at = usize::try_from(flat).map_err(|_| missing())?;
             let location = self.locations.get(at).ok_or_else(missing)?;
-            { let alloc = self.alloc; outcomes.push(((location.suite.0, location.row), entry.outcome)); }
+            { let alloc = self.alloc; outcomes.push(((location.suite.0, location.row), entry.outcome), alloc); }
         }
         outcomes.sort_unstable_by_key(|&(key, _)| key);
         for (index, suite) in suites.iter().enumerate() {
@@ -5656,7 +5659,7 @@ fn pooled<'h, 'id: 'h, 'p>(
     let total_suites = suites.len().saturating_add(bins.len());
     let _ = u32::try_from(total_suites).map_err(|_| DriveError::TooManyRows { count: total_suites })?;
 
-    let mut sides: Scratch<'static, Option<SuiteSource<'_>>> = { let alloc = heap.alloc(); Scratch::with_capacity(total_suites) };
+    let mut sides: Scratch<'static, Option<SuiteSource<'_>>> = { let alloc = heap.alloc(); Scratch::with_capacity(total_suites, alloc) };
     for (index, suite) in suites.iter().enumerate() {
         let front = fronts.get(index);
         { let alloc = heap.alloc();
@@ -5666,7 +5669,8 @@ fn pooled<'h, 'id: 'h, 'p>(
                 make_watch,
                 front,
                 impl_shelf: suite.names.impl_shelf,
-            }));
+            }),
+            alloc);
         }
     }
     for (idx, bin) in bins.iter().enumerate() {
@@ -5678,7 +5682,8 @@ fn pooled<'h, 'id: 'h, 'p>(
                 make_watch,
                 front,
                 impl_shelf: bin.names.impl_shelf,
-            }));
+            }),
+            alloc);
         }
     }
     let test_children: usize = suites.iter().map(|suite| suite.as_ref().map_or(0, |suite| suite.unit.tests.len())).sum();
@@ -6030,7 +6035,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
         #[cfg(not(target_os = "linux"))]
         visible: true,
         dir: core::cell::OnceCell::new(),
-        roots: RefCell::new({ Scratch::new() }),
+        roots: RefCell::new({ Scratch::new(alloc) }),
     };
     // 2. The launcher beside this binary, the spawner, the command's environment.
     let exe = host.exe().map_err(DriveError::Missing)?;
@@ -6039,8 +6044,8 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
         return Err(one(OneError::NoLauncher { launcher: Box::from(launcher.as_str()), exe: Box::from(&*exe) }));
     }
     let spawner = host.spawner().map_err(DriveError::Missing)?;
-    let mut vars = { Scratch::new() };
-    { vars.extend_from_iter(env.each()); }
+    let mut vars = { Scratch::new(alloc) };
+    { vars.extend_from_iter(env.each(), alloc); }
     let sock_nonce = u64::try_from(clock.now().since_start().as_nanos()).unwrap_or(0)
         ^ (u64::from(host.pid()).rotate_left(32));
     let bin_fronts = fronts.get(suites.len()..).unwrap_or(&[]);
@@ -6078,23 +6083,23 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
         None
     };
     let temps_root = home_root.format_subpath(TEMPS, frame);
-    let mut dirs = { Scratch::with_capacity(suites.len()) };
+    let mut dirs = { Scratch::with_capacity(suites.len(), alloc) };
     for (index, suite) in suites.iter().enumerate() {
         if suite.is_some() {
             let dir = LazySuiteDir::new(&mine, index);
             let temp = blaze_own::text::format(frame, core::format_args!("{}/{}/{index}", temps_root.as_str(), command.as_str()));
-            { dirs.push(Some((dir, temp))); }
+            { dirs.push(Some((dir, temp)), alloc); }
         } else {
-            { dirs.push(None); }
+            { dirs.push(None, alloc); }
         }
     }
     // 3. Lazy per-suite `SuiteCache` shells (`load_verified` deferred until a suite runs a test),
     // allocated ONLY for dirty suites.
     let mut child_base = 0usize;
-    let entered_sink: RefCell<Scratch<'a, (SuiteId, crate::test_cache::EnteredFn<'a>)>> = RefCell::new({ Scratch::new() });
-    let read_sink: RefCell<Scratch<'a, (SuiteId, crate::test_cache::RecordedRead<'a>)>> = RefCell::new({ Scratch::new() });
-    let mut suite_caches = { Scratch::with_capacity(suites.len()) };
-    let mut roots_caches = { Scratch::with_capacity(suites.len()) };
+    let entered_sink: RefCell<Scratch<'a, (SuiteId, crate::test_cache::EnteredFn<'a>)>> = RefCell::new({ Scratch::new(alloc) });
+    let read_sink: RefCell<Scratch<'a, (SuiteId, crate::test_cache::RecordedRead<'a>)>> = RefCell::new({ Scratch::new(alloc) });
+    let mut suite_caches = { Scratch::with_capacity(suites.len(), alloc) };
+    let mut roots_caches = { Scratch::with_capacity(suites.len(), alloc) };
     let share_front = pool.is_some() || backing_heads.is_some();
     for (index, suite) in suites.iter().enumerate() {
         match suite {
@@ -6102,14 +6107,14 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
                 let sf = share_front.then(|| fronts.get(index).map(SuiteFront::handle)).flatten();
                 let sc = suite_cache::SuiteCache::new(suite.names, suite.builder, typed, tables, make_watch, sf);
                 {
-                    suite_caches.push(Some(RefCell::new(sc)));
-                    roots_caches.push(Some(RefCell::new(RootsCache::new(alloc))));
+                    suite_caches.push(Some(RefCell::new(sc)), alloc);
+                    roots_caches.push(Some(RefCell::new(RootsCache::new(alloc))), alloc);
                 }
             }
             None => {
                 {
-                    suite_caches.push(None);
-                    roots_caches.push(None);
+                    suite_caches.push(None, alloc);
+                    roots_caches.push(None, alloc);
                 }
             }
         }
@@ -6117,14 +6122,14 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
     let prefetch = Cell::new(pool.filter(|&(_, _, _, _, slots)| slots != 0).map(|(code, _, _, base, slots)| SuitePrefetch::new(
         code, base, slots, suite_caches.as_slice(), lent, cx, tables,
     )));
-    let mut launches = { Scratch::with_capacity(suites.len()) };
-    let mut checks = { Scratch::with_capacity(suites.len()) };
+    let mut launches = { Scratch::with_capacity(suites.len(), alloc) };
+    let mut checks = { Scratch::with_capacity(suites.len(), alloc) };
     let pool_clock = PoolClock::Bstd(clock);
     for (index, ((suite, suite_cache), roots_cache)) in suites.iter().zip(suite_caches.iter()).zip(roots_caches.iter()).enumerate() {
         let Some(suite) = suite else {
             {
-                launches.push(None);
-                checks.push(None);
+                launches.push(None, alloc);
+                checks.push(None, alloc);
             }
             continue;
         };
@@ -6161,7 +6166,8 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
                 expose_bins: unit.expose_bins,
                 roots_cache,
                 grants_wire,
-            }));
+            }),
+            alloc);
         }
         child_base += tests.len();
         {
@@ -6174,7 +6180,8 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
                 roots_cache,
                 roots_alloc: alloc,
                 said: Covariant::new(cap::String::new(), alloc),
-            }));
+            }),
+            alloc);
         }
     }
     let now = || Nanos(u64::try_from(clock.now().since_start().as_nanos()).unwrap_or(u64::MAX));
@@ -6197,8 +6204,8 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
     let zygotes = crate::jit_test_runner::HybridJitZygotes::new(one_each, &sfi_probe, pool_width, alloc);
     let mut runner = Runner::new(zygotes, &config.plan, TestHost::THIS, alloc);
     let mut verified_loaded = {
-        let mut loaded = Scratch::with_capacity(suites.len());
-        loaded.resize(suites.len(), false);
+        let mut loaded = Scratch::with_capacity(suites.len(), alloc);
+        loaded.resize(suites.len(), false, alloc);
         loaded
     };
     let mut on_run = |flat: u32, active_cache: &mut crate::test_cache::TestCache<'a, 'm, D>| {
@@ -6595,14 +6602,14 @@ mod should_panic_tests {
             };
             output.push(case.output);
             let mut text = Covariant::new(cap::String::new(), heap);
-            { let alloc = heap; text.push_str(case.panic_text); }
+            { let alloc = heap; text.push_str(case.panic_text, alloc); }
             Ok(RunOutcome {
                 how: case.how,
                 keep: Err(NotKept::Untraced),
                 keep_detail: None,
                 panic_text: text,
-                entered: { let alloc = heap; Scratch::new() },
-                reads: { let alloc = heap; Scratch::new() },
+                entered: { let alloc = heap; Scratch::new(alloc) },
+                reads: { let alloc = heap; Scratch::new(alloc) },
             })
         }
     }
@@ -6627,8 +6634,8 @@ mod should_panic_tests {
             run: blaze_run::CheckoutKey([2; 32]),
             suites: 1,
         };
-        let mut asked: Scratch<'static, blaze_run::plan::Asked<'_>> = { let alloc = g; Scratch::new() };
-        let mut owners: Scratch<'static, SuiteId> = { let alloc = g; Scratch::new() };
+        let mut asked: Scratch<'static, blaze_run::plan::Asked<'_>> = { let alloc = g; Scratch::new(alloc) };
+        let mut owners: Scratch<'static, SuiteId> = { let alloc = g; Scratch::new(alloc) };
         for (row, case) in cases.iter().enumerate() {
             let mut bytes = [0u8; 32];
             bytes[0] = 0x77;
@@ -6640,8 +6647,9 @@ mod should_panic_tests {
                     ignore: None,
                     bench: false,
                     should_panic: case.should_panic,
-                });
-                owners.push(SuiteId(0));
+                },
+                alloc);
+                owners.push(SuiteId(0), alloc);
             }
         }
         let owners_slice = owners.as_slice();
@@ -6660,8 +6668,8 @@ mod should_panic_tests {
         };
         let mut runner = Runner::new(pool, &config.plan, TestHost::Macos, g);
         let mut machine = TestLoop::new(config, g)?;
-        let mut out: Scratch<'static, Effect<'static>> = { let alloc = g; Scratch::new() };
-        let mut effects: Scratch<'static, Effect<'static>> = { let alloc = g; Scratch::new() };
+        let mut out: Scratch<'static, Effect<'static>> = { let alloc = g; Scratch::new(alloc) };
+        let mut effects: Scratch<'static, Effect<'static>> = { let alloc = g; Scratch::new(alloc) };
         machine.begin_inventory(asked, owners_slice, &heads, Postings::EMPTY, &[], 0, runner.zygotes().now(), &mut out)?;
         machine.step(Event::Checked { errors: 0 }, runner.zygotes().now(), &mut out)?;
         let mut text = Covariant::new(cap::String::new(), g);
@@ -6674,7 +6682,7 @@ mod should_panic_tests {
                     Effect::Run { .. } | Effect::Kill { .. } => runner.effect(effect)?,
                     Effect::Print { text: bytes } => {
                         if let Ok(valid) = core::str::from_utf8(bytes.as_slice()) {
-                            { let alloc = g; text.push_str(valid); }
+                            { let alloc = g; text.push_str(valid, alloc); }
                         }
                     }
                     Effect::Done { status } => done = Some(*status),
@@ -7020,9 +7028,9 @@ mod zero_spawn_tests {
             let tabled = self.items.get(idx).copied().unwrap_or(ItemKey(0));
             let code_key = self.keys.get(idx).copied().unwrap_or([0; 32]);
             let suite = SuiteId(row);
-            let mut name = { let alloc = self.alloc; Scratch::with_capacity(20) };
+            let mut name = { let alloc = self.alloc; Scratch::with_capacity(20, alloc) };
             { let alloc = self.alloc;
-                name.extend_from_slice(&instance_name_bytes(tabled));
+                name.extend_from_slice(&instance_name_bytes(tabled), alloc);
                 self.entered_sink.borrow_mut().push((
                     suite,
                     crate::test_cache::EnteredFn {
@@ -7031,18 +7039,19 @@ mod zero_spawn_tests {
                         tabled,
                         name,
                     },
-                ));
+                ),
+                alloc);
             }
             let heap = blaze_own::testing::heap().alloc();
-            let mut entered = { let alloc = heap; Scratch::new() };
-            { let alloc = heap; entered.push(sym); }
+            let mut entered = { let alloc = heap; Scratch::new(alloc) };
+            { let alloc = heap; entered.push(sym, alloc); }
             Ok(RunOutcome {
                 how: How::Reported(Said::Returned),
                 keep: Ok(()),
                 keep_detail: None,
                 panic_text: Covariant::new(cap::String::new(), heap),
                 entered,
-                reads: { let alloc = heap; Scratch::new() },
+                reads: { let alloc = heap; Scratch::new(alloc) },
             })
         }
     }
@@ -7131,8 +7140,8 @@ mod zero_spawn_tests {
             assert_eq!(dirty.suite_meta[1].total, 0);
             assert!(dirty.suite_cone_meta[1].is_none());
             assert!(dirty.cache.suite_cert(SuiteId(1)).is_none());
-            let entered = RefCell::new({ let alloc = dirty.alloc; Scratch::new() });
-            let reads = RefCell::new({ let alloc = dirty.alloc; Scratch::new() });
+            let entered = RefCell::new({ let alloc = dirty.alloc; Scratch::new(alloc) });
+            let reads = RefCell::new({ let alloc = dirty.alloc; Scratch::new(alloc) });
             let runs = CountingPureRun {
                 spawns: Cell::new(0), syms: [FnName([7; 32]); 2], items: [item_of(S0, 1); 2],
                 keys: [[8; 32]; 2], entered_sink: &entered, alloc: dirty.alloc,
@@ -7162,7 +7171,7 @@ mod zero_spawn_tests {
 
         let mut summary = Covariant::new(cap::String::new(), heap);
         let mut print = |bytes: &[u8]| {
-            { let alloc = heap; summary.push_str(expect_ok(core::str::from_utf8(bytes))); }
+            { let alloc = heap; summary.push_str(expect_ok(core::str::from_utf8(bytes)), alloc); }
             Ok(())
         };
         let PreparedSuites::Done(status) = expect_ok(prepare_suites_with(
@@ -7262,7 +7271,7 @@ mod zero_spawn_tests {
             let mut cold_out = Covariant::new(cap::String::new(), heap);
             let mut cold_print = |bytes: &[u8]| -> Result<(), DriveError> {
                 if let Ok(text) = core::str::from_utf8(bytes) {
-                    { let alloc = heap; cold_out.push_str(text); }
+                    { let alloc = heap; cold_out.push_str(text, alloc); }
                 }
                 Ok(())
             };
@@ -7272,8 +7281,8 @@ mod zero_spawn_tests {
             assert!(dirty1.is_suite_dirty(0) && dirty1.is_suite_dirty(1), "both suites dirty on cold run");
             assert_eq!(dirty1.pending_count(), 2);
 
-            let entered_sink: RefCell<Scratch<'_, (SuiteId, crate::test_cache::EnteredFn<'_>)>> = RefCell::new({ let alloc = dirty1.alloc; Scratch::new() });
-            let read_sink: RefCell<Scratch<'_, (SuiteId, crate::test_cache::RecordedRead<'_>)>> = RefCell::new({ let alloc = dirty1.alloc; Scratch::new() });
+            let entered_sink: RefCell<Scratch<'_, (SuiteId, crate::test_cache::EnteredFn<'_>)>> = RefCell::new({ let alloc = dirty1.alloc; Scratch::new(alloc) });
+            let read_sink: RefCell<Scratch<'_, (SuiteId, crate::test_cache::RecordedRead<'_>)>> = RefCell::new({ let alloc = dirty1.alloc; Scratch::new(alloc) });
             {
                 let mock_runs = CountingPureRun {
                     spawns: Cell::new(0),
@@ -7334,7 +7343,7 @@ mod zero_spawn_tests {
         let mut warm_out = Covariant::new(cap::String::new(), heap);
         let mut warm_print = |bytes: &[u8]| -> Result<(), DriveError> {
             if let Ok(text) = core::str::from_utf8(bytes) {
-                { let alloc = heap; warm_out.push_str(text); }
+                { let alloc = heap; warm_out.push_str(text, alloc); }
             }
             Ok(())
         };
@@ -7358,7 +7367,7 @@ mod zero_spawn_tests {
         let mut err_out = Covariant::new(cap::String::new(), heap);
         let mut err_print = |bytes: &[u8]| -> Result<(), DriveError> {
             if let Ok(text) = core::str::from_utf8(bytes) {
-                { let alloc = heap; err_out.push_str(text); }
+                { let alloc = heap; err_out.push_str(text, alloc); }
             }
             Ok(())
         };
@@ -7386,7 +7395,7 @@ mod zero_spawn_tests {
         let mut partial_out = Covariant::new(cap::String::new(), heap);
         let mut partial_print = |bytes: &[u8]| -> Result<(), DriveError> {
             if let Ok(text) = core::str::from_utf8(bytes) {
-                { let alloc = heap; partial_out.push_str(text); }
+                { let alloc = heap; partial_out.push_str(text, alloc); }
             }
             Ok(())
         };
@@ -7493,8 +7502,8 @@ mod zero_spawn_tests {
             run: blaze_run::CheckoutKey([0x44; 32]),
             suites: 1,
         };
-        let mut asked: Scratch<'static, blaze_run::plan::Asked<'_>> = { let alloc = heap; Scratch::new() };
-        let mut owners: Scratch<'static, SuiteId> = { let alloc = heap; Scratch::new() };
+        let mut asked: Scratch<'static, blaze_run::plan::Asked<'_>> = { let alloc = heap; Scratch::new(alloc) };
+        let mut owners: Scratch<'static, SuiteId> = { let alloc = heap; Scratch::new(alloc) };
         for row in 0..TOTAL {
             let mut bytes = [0u8; 32];
             bytes[0] = 0x77;
@@ -7506,8 +7515,9 @@ mod zero_spawn_tests {
                     ignore: None,
                     bench: false,
                     should_panic: blaze_run::plan::ShouldPanic::No,
-                });
-                owners.push(SuiteId(0));
+                },
+                alloc);
+                owners.push(SuiteId(0), alloc);
             }
         }
         let heads = [Head::EMPTY];
@@ -7520,20 +7530,20 @@ mod zero_spawn_tests {
         };
         let mut runner = Runner::new(pool, &config.plan, TestHost::Macos, heap);
         let mut machine = TestLoop::new(config, heap).expect("test loop");
-        let mut pending: Scratch<'static, Effect<'static>> = { let alloc = heap; Scratch::new() };
+        let mut pending: Scratch<'static, Effect<'static>> = { let alloc = heap; Scratch::new(alloc) };
         machine
             .begin_inventory(asked, owners.as_slice(), &heads, Postings::EMPTY, &[], 0, runner.zygotes().now(), &mut pending)
             .expect("begin inventory");
         machine.step(Event::Checked { errors: 0 }, runner.zygotes().now(), &mut pending).expect("checked");
 
-        let entered_sink: RefCell<Scratch<'static, (SuiteId, crate::test_cache::EnteredFn<'static>)>> = RefCell::new({ let alloc = heap; Scratch::new() });
-        let read_sink: RefCell<Scratch<'static, (SuiteId, crate::test_cache::RecordedRead<'static>)>> = RefCell::new({ let alloc = heap; Scratch::new() });
+        let entered_sink: RefCell<Scratch<'static, (SuiteId, crate::test_cache::EnteredFn<'static>)>> = RefCell::new({ let alloc = heap; Scratch::new(alloc) });
+        let read_sink: RefCell<Scratch<'static, (SuiteId, crate::test_cache::RecordedRead<'static>)>> = RefCell::new({ let alloc = heap; Scratch::new(alloc) });
         let mut refuse = NoRefusal;
         let mut on_run = |_row: u32, _cache: &mut crate::test_cache::TestCache<'_, '_, Sim>| Ok::<(), DriveError>(());
         let mut printed = Covariant::new(cap::String::new(), heap);
         let mut print = |bytes: &[u8]| -> Result<(), DriveError> {
             if let Ok(s) = core::str::from_utf8(bytes) {
-                { let alloc = heap; printed.push_str(s); }
+                { let alloc = heap; printed.push_str(s, alloc); }
             }
             Ok(())
         };
@@ -7702,8 +7712,8 @@ mod zero_spawn_tests {
             run: blaze_run::CheckoutKey([9; 32]),
             suites: 1,
         };
-        let mut asked = { let alloc = heap; Scratch::with_capacity(bstd::int::idx(TOTAL)) };
-        let mut owners = { let alloc = heap; Scratch::with_capacity(bstd::int::idx(TOTAL)) };
+        let mut asked = { let alloc = heap; Scratch::with_capacity(bstd::int::idx(TOTAL), alloc) };
+        let mut owners = { let alloc = heap; Scratch::with_capacity(bstd::int::idx(TOTAL), alloc) };
         for i in 0..TOTAL {
             { let alloc = heap;
                 asked.push(Asked {
@@ -7712,8 +7722,9 @@ mod zero_spawn_tests {
                     ignore: None,
                     bench: false,
                     should_panic: blaze_run::plan::ShouldPanic::No,
-                });
-                owners.push(SuiteId(0));
+                },
+                alloc);
+                owners.push(SuiteId(0), alloc);
             }
         }
         let heads = [Head::EMPTY];
@@ -7736,7 +7747,7 @@ mod zero_spawn_tests {
             Ok(machine) => machine,
             Err(err) => panic!("test loop: {err:?}"),
         };
-        let mut pending: Scratch<'static, Effect<'static>> = { let alloc = heap; Scratch::new() };
+        let mut pending: Scratch<'static, Effect<'static>> = { let alloc = heap; Scratch::new(alloc) };
         if machine
             .begin_inventory(asked, owners.as_slice(), &heads, Postings::EMPTY, &[], 0, runner.zygotes().now(), &mut pending)
             .is_err()
@@ -7747,8 +7758,8 @@ mod zero_spawn_tests {
             panic!("checked");
         }
 
-        let entered_sink: RefCell<Scratch<'static, (SuiteId, crate::test_cache::EnteredFn<'static>)>> = RefCell::new({ let alloc = heap; Scratch::new() });
-        let read_sink: RefCell<Scratch<'static, (SuiteId, crate::test_cache::RecordedRead<'static>)>> = RefCell::new({ let alloc = heap; Scratch::new() });
+        let entered_sink: RefCell<Scratch<'static, (SuiteId, crate::test_cache::EnteredFn<'static>)>> = RefCell::new({ let alloc = heap; Scratch::new(alloc) });
+        let read_sink: RefCell<Scratch<'static, (SuiteId, crate::test_cache::RecordedRead<'static>)>> = RefCell::new({ let alloc = heap; Scratch::new(alloc) });
         let mut refuse = NoRefusal;
         let mut on_run = |_row: u32, _cache: &mut crate::test_cache::TestCache<'_, '_, Sim>| Ok::<(), DriveError>(());
         let mut print = |_bytes: &[u8]| -> Result<(), DriveError> { Ok(()) };
@@ -7815,29 +7826,31 @@ mod zero_spawn_tests {
                 let tabled = self.items.get(idx).copied().unwrap_or(ItemKey(0));
                 let code_key = self.keys.get(idx).copied().unwrap_or([0; 32]);
                 let suite = SuiteId(row);
-                let mut name = { let alloc = self.alloc; Scratch::with_capacity(20) };
+                let mut name = { let alloc = self.alloc; Scratch::with_capacity(20, alloc) };
                 { let alloc = self.alloc;
-                    name.extend_from_slice(&instance_name_bytes(tabled));
+                    name.extend_from_slice(&instance_name_bytes(tabled), alloc);
                     self.entered_sink.borrow_mut().push((
                         suite,
                         crate::test_cache::EnteredFn { symbol: sym, code_key, tabled, name },
-                    ));
+                    ),
+                    alloc);
                 }
                 let heap = blaze_own::testing::heap().alloc();
-                let mut entered = { let alloc = heap; Scratch::new() };
-                { let alloc = heap; entered.push(sym); }
-                let mut reads = { let alloc = heap; Scratch::new() };
+                let mut entered = { let alloc = heap; Scratch::new(alloc) };
+                { let alloc = heap; entered.push(sym, alloc); }
+                let mut reads = { let alloc = heap; Scratch::new(alloc) };
                 let keep = if row == 0 {
                     let rname = ReadKind::FileBytes.read_name("fixtures/a.json");
-                    { let alloc = heap; reads.push(rname); }
+                    { let alloc = heap; reads.push(rname, alloc); }
                     { let alloc = self.alloc;
                         self.read_sink.borrow_mut().push((
                             suite,
                             RecordedRead {
                                 kind: ReadKind::FileBytes,
-                                target: { let alloc = self.alloc; Covariant::new(cap::String::from_str("fixtures/a.json"), self.alloc) },
+                                target: { let alloc = self.alloc; Covariant::new(cap::String::from_str("fixtures/a.json", alloc), self.alloc) },
                             },
-                        ));
+                        ),
+                        alloc);
                     }
                     Ok(())
                 } else {
@@ -7929,7 +7942,7 @@ mod zero_spawn_tests {
             let mut out = Covariant::new(cap::String::new(), heap);
             let mut print = |bytes: &[u8]| -> Result<(), DriveError> {
                 if let Ok(s) = core::str::from_utf8(bytes) {
-                    { let alloc = heap; out.push_str(s); }
+                    { let alloc = heap; out.push_str(s, alloc); }
                 }
                 Ok(())
             };
@@ -7937,8 +7950,8 @@ mod zero_spawn_tests {
             let Ok(PreparedSuites::Dirty(mut dirty)) = prepare_suites_with_opts(&specs, &ids, &cert, tools_digest, cfg, 0, &[], &lent1, opts, &clock, &mut print, blaze_own::testing::bump()) else {
                 panic!("cold must be dirty");
             };
-            let entered_sink: RefCell<Scratch<'_, (SuiteId, crate::test_cache::EnteredFn<'_>)>> = RefCell::new({ let alloc = dirty.alloc; Scratch::new() });
-            let read_sink: RefCell<Scratch<'_, (SuiteId, RecordedRead<'_>)>> = RefCell::new({ let alloc = dirty.alloc; Scratch::new() });
+            let entered_sink: RefCell<Scratch<'_, (SuiteId, crate::test_cache::EnteredFn<'_>)>> = RefCell::new({ let alloc = dirty.alloc; Scratch::new(alloc) });
+            let read_sink: RefCell<Scratch<'_, (SuiteId, RecordedRead<'_>)>> = RefCell::new({ let alloc = dirty.alloc; Scratch::new(alloc) });
             {
                 let runs = ReadAndClockRuns {
                     spawns: Cell::new(0),
@@ -7969,7 +7982,7 @@ mod zero_spawn_tests {
             let mut out = Covariant::new(cap::String::new(), heap);
             let mut print = |bytes: &[u8]| -> Result<(), DriveError> {
                 if let Ok(s) = core::str::from_utf8(bytes) {
-                    { let alloc = heap; out.push_str(s); }
+                    { let alloc = heap; out.push_str(s, alloc); }
                 }
                 Ok(())
             };
@@ -7989,7 +8002,7 @@ mod zero_spawn_tests {
             let mut out = Covariant::new(cap::String::new(), heap);
             let mut print = |bytes: &[u8]| -> Result<(), DriveError> {
                 if let Ok(s) = core::str::from_utf8(bytes) {
-                    { let alloc = heap; out.push_str(s); }
+                    { let alloc = heap; out.push_str(s, alloc); }
                 }
                 Ok(())
             };
@@ -8285,15 +8298,15 @@ mod process_per_test_tests {
             run: blaze_run::CheckoutKey([0x55; 32]),
             suites: 1,
         };
-        let mut asked: Scratch<'static, Asked<'_>> = { let alloc = heap; Scratch::with_capacity(paths.len()) };
-        let mut owners: Scratch<'static, SuiteId> = { let alloc = heap; Scratch::with_capacity(paths.len()) };
+        let mut asked: Scratch<'static, Asked<'_>> = { let alloc = heap; Scratch::with_capacity(paths.len(), alloc) };
+        let mut owners: Scratch<'static, SuiteId> = { let alloc = heap; Scratch::with_capacity(paths.len(), alloc) };
         for (idx, &path) in paths.iter().enumerate() {
             let mut bytes = [0u8; 32];
             bytes[0] = 0x66;
             bytes[1] = u8::try_from(idx).unwrap_or(u8::MAX);
             { let alloc = heap;
-                asked.push(Asked { test: TestId(bytes), path, ignore: None, should_panic: ShouldPanic::No, bench: false });
-                owners.push(SuiteId(0));
+                asked.push(Asked { test: TestId(bytes), path, ignore: None, should_panic: ShouldPanic::No, bench: false }, alloc);
+                owners.push(SuiteId(0), alloc);
             }
         }
         let heads = [Head::EMPTY];
@@ -8313,7 +8326,7 @@ mod process_per_test_tests {
             Ok(m) => m,
             Err(err) => panic!("TestLoop: {err:?}"),
         };
-        let mut out: Scratch<'static, Effect<'static>> = { let alloc = heap; Scratch::new() };
+        let mut out: Scratch<'static, Effect<'static>> = { let alloc = heap; Scratch::new(alloc) };
         let now = runner.zygotes().now();
         if let Err(err) = machine.begin_inventory(asked, owners.as_slice(), &heads, Postings::EMPTY, &[], 0, now, &mut out) {
             panic!("begin_inventory: {err:?}");
@@ -8404,14 +8417,14 @@ mod process_per_test_tests {
                 Err(err) => panic!("open empty test cache: {err:?}"),
             }
         };
-        let entered_sink: RefCell<Scratch<'static, (SuiteId, crate::test_cache::EnteredFn<'static>)>> = RefCell::new({ let alloc = heap; Scratch::new() });
-        let read_sink: RefCell<Scratch<'static, (SuiteId, crate::test_cache::RecordedRead<'static>)>> = RefCell::new({ let alloc = heap; Scratch::new() });
+        let entered_sink: RefCell<Scratch<'static, (SuiteId, crate::test_cache::EnteredFn<'static>)>> = RefCell::new({ let alloc = heap; Scratch::new(alloc) });
+        let read_sink: RefCell<Scratch<'static, (SuiteId, crate::test_cache::RecordedRead<'static>)>> = RefCell::new({ let alloc = heap; Scratch::new(alloc) });
         let mut refuse = NoRefusal;
         let mut on_run = |_row: u32, _cache: &mut crate::test_cache::TestCache<'_, '_, Sim>| Ok::<(), DriveError>(());
         let mut printed = Covariant::new(cap::String::new(), heap);
         let mut print = |bytes: &[u8]| -> Result<(), DriveError> {
             if let Ok(s) = core::str::from_utf8(bytes) {
-                { let alloc = heap; printed.push_str(s); }
+                { let alloc = heap; printed.push_str(s, alloc); }
             }
             Ok(())
         };

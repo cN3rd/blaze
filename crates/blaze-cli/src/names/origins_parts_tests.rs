@@ -35,17 +35,17 @@ fn a_store_loads_origins_are_two_parts_and_no_copy() {
     let alloc = bump.alloc();
     let payloads = payloads(&names);
     let snapshot = kept(&names, true);
-    let mut read = { Scratch::with_capacity(names.crates().len()) };
+    let mut read = { Scratch::with_capacity(names.crates().len(), alloc) };
     for (c, payload) in names.crates().iter().zip(payloads.iter()) {
         let records = match crate_records(scope_name(c.key), payload, c.key, bump) {
             Ok(records) => records,
             Err(e) => panic!("crate '{}': {e}", c.name),
         };
-        { read.push(records); }
+        { read.push(records, alloc); }
     }
     let packages = {
-        let mut packages = Scratch::with_capacity(read.len());
-        packages.resize(read.len(), "/");
+        let mut packages = Scratch::with_capacity(read.len(), alloc);
+        packages.resize(read.len(), "/", alloc);
         packages
     };
     let counting = Erased::new(Counting::new(&frame));
@@ -53,7 +53,7 @@ fn a_store_loads_origins_are_two_parts_and_no_copy() {
 
     // Control: a block made in the counter is counted.
     let before = counting.inner().allocations();
-    let probe = { let alloc = counting.handle(); Scratch::<u8>::with_capacity(1) };
+    let probe = { let alloc = counting.handle(); Scratch::<u8>::with_capacity(1, alloc) };
     drop(probe);
     assert_eq!(counting.inner().allocations(), before + 1, "control: the counter does not count");
 

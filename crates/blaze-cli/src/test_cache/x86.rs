@@ -200,14 +200,14 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut rec = Emitted::new_in(alloc);
-            rec.code.extend_from_slice(before_disp);
-            rec.code.extend_from_slice(&[0; 4]);
-            rec.code.extend_from_slice(after_disp);
+            rec.code.extend_from_slice(before_disp, alloc);
+            rec.code.extend_from_slice(&[0; 4], alloc);
+            rec.code.extend_from_slice(after_disp, alloc);
             let target = rec.outside(name);
             let Ok(at) = u32::try_from(before_disp.len()) else {
                 panic!("call fixture offset exceeds u32: {}", before_disp.len());
             };
-            rec.relocs.push(Reloc { at, kind, in_relro: false, target, addend: -4 });
+            rec.relocs.push(Reloc { at, kind, in_relro: false, target, addend: -4 }, alloc);
             let sealed = match seal(rec) {
                 Ok(sealed) => sealed,
                 Err(error) => panic!("invalid x86 call record for {name}: {error}"),

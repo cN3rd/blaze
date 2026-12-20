@@ -123,7 +123,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
             return Ok(false);
         }
         out_buf
-            .try_extend_from_slice(self.ribbon_wire.as_slice())
+            .try_extend_from_slice(self.ribbon_wire.as_slice(), alloc)
             .map_err(|_| RemoteCasClientError::AllocFailure)?;
         Ok(true)
     }
@@ -162,12 +162,12 @@ impl RemoteCasTransport for RecordingAuthTransport {
             );
             let diff = LinearGuard::new(
                 server
-                    .subtract(client)
+                    .subtract(client, alloc)
                     .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?,
                 move |s: RatelessSketch| s.drop_with(alloc),
             );
             let outcome = diff
-                .peel()
+                .peel(alloc)
                 .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?;
             let msg = LinearGuard::new(
                 IbltMessage::ReconcileResp { seed, outcome },
@@ -178,7 +178,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
                     .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?,
                 move |v: blaze_own::cap::Vec<u8>| v.drop_with(alloc),
             );
-            return out_buf.try_extend_from_slice(wire.as_slice())
+            return out_buf.try_extend_from_slice(wire.as_slice(), alloc)
                 .map_err(|_| RemoteCasClientError::AllocFailure);
         }
 
@@ -213,7 +213,7 @@ impl RemoteCasTransport for RecordingAuthTransport {
                 .map_err(RemoteCasClientError::Cas)?,
             move |v: blaze_own::cap::Vec<u8>| v.drop_with(alloc),
         );
-        out_buf.try_extend_from_slice(resp.as_slice())
+        out_buf.try_extend_from_slice(resp.as_slice(), alloc)
             .map_err(|_| RemoteCasClientError::AllocFailure)
     }
 }
@@ -242,7 +242,7 @@ impl LocalCasRecordSink for SingleRecordSink {
         alloc: blaze_own::Alloc<'_>,
     ) -> Result<bool, RemoteCasClientError> {
         if let Some((_, bytes)) = self.stored.as_ref().filter(|(k, _)| k == key) {
-            out.try_extend_from_slice(bytes.as_slice())
+            out.try_extend_from_slice(bytes.as_slice(), alloc)
                 .map_err(|_| RemoteCasClientError::AllocFailure)?;
             return Ok(true);
         }
@@ -342,10 +342,10 @@ fn logged_in_attaches_bearer_auth_on_ribbon_and_iblt_without_leaking_secret() {
         let erased = Erased::new(alloc.alloc());
         let ribbon_wire = { let alloc = erased.handle();
             let filter = must_ok(RibbonFilter::from_keys(&[remote_key], alloc), "ribbon");
-            let wire = must_ok(filter.encode(), "encode ribbon");
+            let wire = must_ok(filter.encode(alloc), "encode ribbon");
             let copied = wire.as_slice().to_vec();
             wire.drop_with(alloc);
-            filter.free();
+            filter.free(alloc);
             copied
         };
         let mut transport = RecordingAuthTransport::new(ribbon_wire, remote_key, payload);

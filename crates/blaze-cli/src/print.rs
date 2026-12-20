@@ -921,7 +921,7 @@ fn finding_about<'f>(cx: &Cx, l: &Listed<'f>, text: &[u8], file: Option<&str>, s
                     .map_err(|_| CliError::Text { what: "could not render a fileless finding" })?;
             } else {
                 let plain = Plain { id: l.id.as_str(), severity, code: l.code(), path: about.as_str(), text: None, start: 0, end: 0, message, fix: None };
-                { written(&mut line.0, &plain, shown.view)?; }
+                { written(&mut line.0, &plain, shown.view, alloc)?; }
             }
             Ok(line)
         });
@@ -977,8 +977,8 @@ fn count(shown: &mut Shown<'_>, severity: Severity, root: bool, fixable: bool) {
 /// One plain finding into `line` in `view`.
 fn written(line: &mut String, plain: &Plain<'_>, view: View, alloc: Alloc<'_>) -> Result<(), CliError> {
     let done = match view {
-        View::Json => plain::json(line, plain),
-        View::Agent | View::Person => plain::agent(line, plain),
+        View::Json => plain::json(line, plain, alloc),
+        View::Agent | View::Person => plain::agent(line, plain, alloc),
     };
     done.map_err(|_| CliError::Text { what: "a fix's range is outside its file" })
 }
@@ -1035,7 +1035,7 @@ fn drawing<'a>(
     if shown.view != View::Person {
         let plain = Plain { id, severity, code: name, path, text: Some(text), start, end, message, fix: fix.map(|(edit, _)| (edit, reason.as_str())) };
         let mut line = guard(String::new(), alloc);
-        written(&mut line.0, &plain, shown.view)?;
+        written(&mut line.0, &plain, shown.view, alloc)?;
         return Ok(line);
     }
     let absolute = crate::guarded::format_scratch(alloc, format_args!("{}/{path}", shown.root));
@@ -1058,9 +1058,9 @@ fn drawing<'a>(
     let mut drawn = guard(String::new(), alloc);
     // A blank line between frames.
     if frame_gap(shown) {
-        drawn.0.push_str("\n");
+        drawn.0.push_str("\n", alloc);
     }
-    render(&mut drawn.0, &input, shown.caps)
+    render(&mut drawn.0, &input, shown.caps, alloc)
         .map_err(|_| CliError::Text { what: "a finding's range is outside its file" })?;
     // The reason under the frame, for a fix (the frame's preview shows the edit).
     if fix.is_some() {
@@ -1098,7 +1098,7 @@ pub(crate) fn note_from<W: AsRef<str>>(
         { let alloc = erased.handle();
             match shown.view {
                 View::Json => plain::json_note(&mut line.0, words.as_ref(), alloc),
-                View::Person | View::Agent => blaze_report::frame::note(&mut line.0, words.as_ref(), shown.caps),
+                View::Person | View::Agent => blaze_report::frame::note(&mut line.0, words.as_ref(), shown.caps, alloc),
             }
         }
         Ok(line)
@@ -1147,9 +1147,9 @@ pub fn refused(cx: &Cx, words: &str, shown: &Shown<'_>, frame: &Frame, out: &Out
         match shown.view {
             View::Json => plain::json_refused(&mut line.0, words, alloc),
             View::Person | View::Agent => {
-                line.0.push_str("refused: ");
-                line.0.push_str(words);
-                line.0.push_str("\n");
+                line.0.push_str("refused: ", alloc);
+                line.0.push_str(words, alloc);
+                line.0.push_str("\n", alloc);
             }
         }
     }
@@ -1181,14 +1181,14 @@ pub fn closing(
     let mut line = guard(String::new(), alloc);
     // The fixes' ids, each once, in the order printed: `--fix` applies the one, or `all`.
     let ids = {
-        let mut ids = crate::guarded::Scratch::new();
+        let mut ids = crate::guarded::Scratch::new(alloc);
         if shown.replay_fixes.is_empty() {
-            ids.reserve(shown.fixes.len());
-            let mut seen = crate::guarded::guard(blaze_hash::cap::Set::with_capacity(shown.fixes.len()), alloc);
+            ids.reserve(shown.fixes.len(), alloc);
+            let mut seen = crate::guarded::guard(blaze_hash::cap::Set::with_capacity(shown.fixes.len(), alloc), alloc);
             for id in shown.fixes.iter() {
                 let name = id.as_str();
-                if seen.0.insert(name) {
-                    ids.push(name);
+                if seen.0.insert(name, alloc) {
+                    ids.push(name, alloc);
                 }
             }
         }
@@ -1212,17 +1212,17 @@ pub fn closing(
             return Ok(());
         }
         if shown.caps.form == Form::Frames && shown.counts.failures + shown.counts.errors + shown.counts.warnings + shown.counts.notes > 0 {
-            line.0.push_str("\n");
+            line.0.push_str("\n", alloc);
         }
-        closing_line(&mut line.0, &Closing { counts: shown.counts, checked, nanos, changed, fixes: Fixes::Command, coverage, fix_with }, shown.caps);
+        closing_line(&mut line.0, &Closing { counts: shown.counts, checked, nanos, changed, fixes: Fixes::Command, coverage, fix_with }, shown.caps, alloc);
         if let Some(tail) = tail {
             if line.as_str().ends_with('\n') {
                 let len = line.as_str().len();
                 line.0.truncate(len - 1);
             }
-            line.0.push_str(if shown.caps.unicode { " · " } else { " - " });
-            line.0.push_str(tail);
-            line.0.push_str("\n");
+            line.0.push_str(if shown.caps.unicode { " · " } else { " - " }, alloc);
+            line.0.push_str(tail, alloc);
+            line.0.push_str("\n", alloc);
         }
     }
     out.write_all(cx, line.as_bytes())?;

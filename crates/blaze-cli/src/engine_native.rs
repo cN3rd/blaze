@@ -665,10 +665,10 @@ fn send_of<'w>(cx: &Cx, key: Key, payload: &[u8], crates: &[CrateIn<'_>], platfo
         let alloc = erased.handle();
         // Index only requested spellings, preserving the first matching export in link order.
         let mut exports = {
-            let mut requested = crate::guarded::guard(blaze_hash::cap::Map::with_capacity(names.len()), alloc);
+            let mut requested = crate::guarded::guard(blaze_hash::cap::Map::with_capacity(names.len(), alloc), alloc);
             for i in 0..names.len() {
                 let Some(name) = names.get(i) else { return Err(refused("a word's name is past its table")) };
-                requested.0.insert(name, None::<blaze_id::ItemKey>);
+                requested.0.insert(name, None::<blaze_id::ItemKey>, alloc);
             }
             requested
         };
@@ -967,8 +967,8 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
     let erased = blaze_own::Erased::new(scratch);
     let alloc = erased.handle();
     let mut handed = {
-        let mut handed = crate::guarded::Scratch::with_capacity(closure.len());
-        handed.extend_from_iter(closure.iter().map(|c| c.key.0.0));
+        let mut handed = crate::guarded::Scratch::with_capacity(closure.len(), alloc);
+        handed.extend_from_iter(closure.iter().map(|c| c.key.0.0), alloc);
         handed
     };
     handed.sort_unstable();
@@ -978,7 +978,7 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
     // place before any crate's C runs: a reader's `OUT_DIR` spellings are found among them
     // (native_runner_c.rs `dep_out`).
     let mut ran: crate::guarded::Scratch<'_, (usize, ScriptIn<'m>)> = {
-        crate::guarded::Scratch::with_capacity(order.len())
+        crate::guarded::Scratch::with_capacity(order.len(), alloc)
     };
     for r in order.iter().copied() {
         let package = list.name(r);
@@ -989,10 +989,10 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
         let Some(name) = native_image::script_name(bytes) else { return Err(NativeError::ScriptKind { package: held(package, ask) }) };
         let Some(run) = names(name) else { return Err(NativeError::NoScript { package: held(package, ask), script: name }) };
         let payload = native_image::payload_in_place(cx, store, &run).map_err(NativeError::Store)?;
-        { ran.push((r, ScriptIn { name, out: run.out, payload })); }
+        { ran.push((r, ScriptIn { name, out: run.out, payload }), alloc); }
     }
     let mut done: crate::guarded::Scratch<'_, (usize, ScriptIn<'s>)> = {
-        crate::guarded::Scratch::with_capacity(ran.len())
+        crate::guarded::Scratch::with_capacity(ran.len(), alloc)
     };
     let deferred_total: u32 = if c_tasks.is_some() {
         let count = ran
@@ -1056,7 +1056,7 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
                 }
             }
         };
-        { done.push((r, script)); }
+        { done.push((r, script), alloc); }
     }
     // done was filled in reverse order, skipping crates without scripts.
     let mut scripts = done.iter().rev().copied().peekable();
@@ -1192,7 +1192,7 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
                 }
             };
             if matches_platform {
-                { inits.push((init.item, init.priority)); }
+                { inits.push((init.item, init.priority), alloc); }
             }
         }
     }
@@ -1241,12 +1241,12 @@ fn referenced_exports<'s>(
     if !image.words.is_empty() {
         let strip_underscore = image.platform == Platform::MacosArm64;
         let mut needed = {
-            crate::guarded::guard(blaze_hash::cap::Set::with_capacity(image.words.len()), alloc)
+            crate::guarded::guard(blaze_hash::cap::Set::with_capacity(image.words.len(), alloc), alloc)
         };
         let mut seen = crate::guarded::guard(blaze_hash::cap::Set::new(), alloc);
         for &word in image.words.iter() {
             let name = if strip_underscore { word.strip_prefix(b"_").unwrap_or(word) } else { word };
-            { needed.0.insert(name); }
+            { needed.0.insert(name, alloc); }
         }
         for krate in linked {
             for export in krate.links.exports.iter() {
@@ -1258,9 +1258,9 @@ fn referenced_exports<'s>(
                 let symbol = blaze_ladder::symbols::fn_symbol(checker, blaze_typeck::List::EMPTY, blaze_typeck::PTys::EMPTY, alloc)
                     .map_err(|why| (export.name, why))?;
                 {
-                    exports.push(blaze_export::CExport { name: raw_name, symbol });
-                    if seen.0.insert(export.item) {
-                        items.push(export.item);
+                    exports.push(blaze_export::CExport { name: raw_name, symbol }, alloc);
+                    if seen.0.insert(export.item, alloc) {
+                        items.push(export.item, alloc);
                     }
                 }
             }
@@ -1338,7 +1338,7 @@ pub(crate) fn layout_native_module_crates<'s>(
                 }
             };
             if matches_platform {
-                { inits.push((init.item, init.priority)); }
+                { inits.push((init.item, init.priority), alloc); }
             }
         }
     }
@@ -1510,30 +1510,30 @@ fn image_in_with_payload<'s, 'w>(
     let erased = blaze_own::Erased::new(scratch);
     let alloc = erased.handle();
     let (mut tables, mut outputs) = {
-        (crate::guarded::Scratch::with_capacity(crates.len()), crate::guarded::Scratch::with_capacity(crates.len()))
+        (crate::guarded::Scratch::with_capacity(crates.len(), alloc), crate::guarded::Scratch::with_capacity(crates.len(), alloc))
     };
     for c in crates.iter() {
         match native_links::open_table(c.table, alloc) {
-            Ok(Table::Links(links)) => { tables.push(links); },
+            Ok(Table::Links(links)) => { tables.push(links, alloc); },
             Ok(Table::Refused(words)) => return Err(NativeError::TableRefused { package: held(c.package, ask), words: held(words, ask) }),
             Err(why) => return Err(NativeError::TableForm { package: held(c.package, ask), why }),
         }
         match c.script {
-            None => { outputs.push(None); },
+            None => { outputs.push(None, alloc); },
             Some(script) => match native_image::script_outputs(script.payload, ask.home_root) {
                 Ok((opened, area)) => {
                     // Held in the scratch frame for as long as the link reads the outputs.
                     let area: &blaze_world::StoredFiles = blaze_own::Box::into_bump_ref(blaze_own::Box::new_in(area, scratch));
-                    { outputs.push(Some((script.out, opened.with_area(area)))); }
+                    { outputs.push(Some((script.out, opened.with_area(area))), alloc); }
                 }
                 Err(why) => return Err(NativeError::Script { package: held(c.package, ask), script: script.name, why }),
             },
         }
     }
     let linked = {
-        let mut linked = crate::guarded::Scratch::with_capacity(crates.len());
+        let mut linked = crate::guarded::Scratch::with_capacity(crates.len(), alloc);
         for ((c, &output), links) in crates.iter().zip(outputs.iter()).zip(tables.iter()) {
-            linked.push(ProgramCrate { package: c.package, outputs: output, links });
+            linked.push(ProgramCrate { package: c.package, outputs: output, links }, alloc);
         }
         linked
     };
@@ -1567,11 +1567,11 @@ fn image_in_with_payload<'s, 'w>(
     // so two programs sharing a native closure write identical record bytes under one key
     // (rule 21, rule 25).
     let reads = {
-        let mut reads = crate::guarded::Scratch::with_capacity(crates.len() * 2);
+        let mut reads = crate::guarded::Scratch::with_capacity(crates.len() * 2, alloc);
         for c in crates.iter().filter(|c| contributes_native(c)) {
-            reads.push((c.links, native_links::table_digest(c.table)));
+            reads.push((c.links, native_links::table_digest(c.table)), alloc);
             if let Some(script) = c.script {
-                reads.push((script.name, script.out));
+                reads.push((script.name, script.out), alloc);
             }
         }
         reads
@@ -1640,7 +1640,7 @@ struct ResolvedStubs<'s> {
 /// Linux asks for none. A stub missing or unread is refused by name ([`NativeError::Stub`]).
 fn stubs_read<'s, 'w>(cx: &Cx, asked: &[Asked<'s>], sdk: Option<blaze_apple_sdk::Sdk<'_>>, ask: &NativeAsk<'w>, scratch: &'s Frame) -> Result<ResolvedStubs<'s>, NativeError<'w>> {
     let erased = blaze_own::Erased::new(scratch);
-    let mut entries = { let alloc = erased.handle(); crate::guarded::Scratch::with_capacity(asked.len()) };
+    let mut entries = { let alloc = erased.handle(); crate::guarded::Scratch::with_capacity(asked.len(), alloc) };
     let mut installs = Vec::with_capacity_in(asked.len(), scratch);
     for one in asked {
         let Source::Stub(at) = one.source else { continue };
@@ -1670,7 +1670,7 @@ fn stubs_read<'s, 'w>(cx: &Cx, asked: &[Asked<'s>], sdk: Option<blaze_apple_sdk:
         installs.push(at.linked(bytes.as_slice()).map_err(|why| refused(StubWhy::Form(why)))?);
         let mut entry = blaze_ids::Hasher::new("blaze-cli Darwin SDK relative stub and content 1");
         entry.part(at.folder().as_bytes()).part(file_name.as_str().as_bytes()).part(bytes.as_slice());
-        { let alloc = erased.handle(); entries.push(entry.finish()); }
+        { let alloc = erased.handle(); entries.push(entry.finish(), alloc); }
     }
     // program_libraries deduplicates by kind and name. Sort only the fixed-width hashes,
     // preserving the link order of the borrowed install names.

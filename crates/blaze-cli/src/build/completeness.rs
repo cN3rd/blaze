@@ -163,8 +163,8 @@ impl<'a> Drain<'a> {
             }
         };
         let target_crates = {
-            let mut targets = crate::guarded::Scratch::new();
-            targets.extend_from_iter(self.crates.package_crates(self.package));
+            let mut targets = crate::guarded::Scratch::new(alloc);
+            targets.extend_from_iter(self.crates.package_crates(self.package), alloc);
             targets
         };
         let stats = drain_records(

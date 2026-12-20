@@ -541,8 +541,8 @@ fn local_only(
     reason: &str,
 ) -> Result<fetch_task::Made<'static>, CliError> {
     let mut tries = { let alloc = env.heap.alloc();
-        let mut tries = crate::guarded::Scratch::new();
-        tries.push(Try { place: STORE_PLACE, miss: Miss::Absent });
+        let mut tries = crate::guarded::Scratch::new(alloc);
+        tries.push(Try { place: STORE_PLACE, miss: Miss::Absent }, alloc);
         tries
     };
     if held_record(cx, root, unit)? || adopt_local(cx, root, cargo, env, unit, &mut tries)? {
@@ -753,7 +753,7 @@ fn load_git_folder_odb(
     let pack_dir = db.join(&folder_path).join(&objects).join(&pack);
     match git.entries_confined(cx, &pack_dir) {
         Ok(Some(entries)) => {
-            let mut packs = { let alloc = global; crate::guarded::Scratch::new() };
+            let mut packs = { let alloc = global; crate::guarded::Scratch::new(alloc) };
             let mut folder_packs: usize = 0;
             let mut folder_idx_bytes: u64 = 0;
             let mut failed = false;
@@ -832,17 +832,17 @@ fn load_git_folder_odb(
                     failed = true;
                     break;
                 }
-                let mut idx_bytes = { let alloc = global; crate::guarded::Scratch::new() };
+                let mut idx_bytes = { let alloc = global; crate::guarded::Scratch::new(alloc) };
                 { let alloc = global;
                     idx_bytes
-                        .try_extend_from_slice(raw.as_slice())
+                        .try_extend_from_slice(raw.as_slice(), alloc)
                         .map_err(|_| CliError::Text { what: "a cargo git pack .idx could not be allocated" })?;
                 }
                 folder_packs = folder_packs.saturating_add(1);
                 folder_idx_bytes = actual_total;
                 { let alloc = global;
                     packs
-                        .try_push(GitPackEntry { pack_path, idx_bytes, pack_len })
+                        .try_push(GitPackEntry { pack_path, idx_bytes, pack_len }, alloc)
                         .map_err(|_| CliError::Text { what: "a cargo git pack entry could not be allocated" })?;
                 }
             }
@@ -853,7 +853,7 @@ fn load_git_folder_odb(
             }
         }
         // No `objects/pack` directory yet: loose objects under `objects/` may still hold the commit.
-        Ok(None) => Ok(GitDbOdb::Ready { packs: { let alloc = global; crate::guarded::Scratch::new() } }),
+        Ok(None) => Ok(GitDbOdb::Ready { packs: { let alloc = global; crate::guarded::Scratch::new(alloc) } }),
         Err(error) if error.stopped().is_some() => Err(CliError::Fs(error)),
         Err(_) => Ok(GitDbOdb::Unreadable),
     }
@@ -887,7 +887,7 @@ impl LookedGit {
                 return Ok(LookedGit::Closed { shown, miss: ClosedMiss::Unreadable });
             }
         };
-        let mut folders = { let alloc = global; crate::guarded::Scratch::new() };
+        let mut folders = { let alloc = global; crate::guarded::Scratch::new(alloc) };
         for (name, kind) in entries.iter() {
             // Only real directories under `git/db`: symlinks are never traversed.
             if kind != bstd::fs::EntryKind::Dir {
@@ -897,7 +897,7 @@ impl LookedGit {
             place.str(shown.as_str()).str("/");
             let name_at = place.as_str().len();
             place.str(name);
-            { let alloc = global; folders.push(GitDbFolder { shown: place, name_at }); }
+            { let alloc = global; folders.push(GitDbFolder { shown: place, name_at }, alloc); }
         }
         if folders.is_empty() {
             shown.str(" (no repository folder in it)");
@@ -935,14 +935,14 @@ impl Looked {
                 return Ok(Looked::Closed { shown, miss: Miss::Unreadable });
             }
         };
-        let mut folders = { let alloc = global; crate::guarded::Scratch::new() };
+        let mut folders = { let alloc = global; crate::guarded::Scratch::new(alloc) };
         // In the listing's order: sorted by the names' bytes (`Dir::entries`).
         for (name, _) in entries.iter().filter(|(name, _)| local::crates_io_folder(name)) {
             let mut place = blaze_own::String::new_in(global);
             place.str(shown.as_str()).str("/");
             let at = place.as_str().len();
             place.str(name);
-            { let alloc = global; folders.push((place, at)); }
+            { let alloc = global; folders.push((place, at), alloc); }
         }
         if folders.is_empty() {
             shown.str(" (no crates.io folder in it)");
@@ -988,7 +988,7 @@ fn adopt_local_crate<'c>(
     let looked: &'c Looked = cargo.looked(cx, env)?;
     let (registry, folders) = match looked {
         Looked::Closed { shown, miss } => {
-            { let alloc = env.heap.alloc(); tries.push(Try { place: shown.as_str(), miss: miss.clone() }) };
+            { let alloc = env.heap.alloc(); tries.push(Try { place: shown.as_str(), miss: miss.clone() }, alloc) };
             return Ok(false);
         }
         Looked::Open { registry, folders } => (registry, folders),
@@ -996,7 +996,7 @@ fn adopt_local_crate<'c>(
     let archive = match local::archive_name(unit) {
         Ok(archive) => archive,
         Err(refused) => {
-            { let alloc = env.heap.alloc(); tries.push(Try { place: local::CARGO_CACHE, miss: Miss::Refused(refused) }) };
+            { let alloc = env.heap.alloc(); tries.push(Try { place: local::CARGO_CACHE, miss: Miss::Refused(refused) }, alloc) };
             return Ok(false);
         }
     };
@@ -1009,23 +1009,23 @@ fn adopt_local_crate<'c>(
         let len = match registry.stat(cx, &path) {
             Ok(Some(meta)) if !meta.dir => meta.len,
             Ok(_) => {
-                { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Absent }) };
+                { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Absent }, alloc) };
                 continue;
             }
             Err(_) => {
-                { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Unreadable }) };
+                { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Unreadable }, alloc) };
                 continue;
             }
         };
         let Ok(len) = usize::try_from(len) else {
-            { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Unreadable }) };
+            { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Unreadable }, alloc) };
             continue;
         };
         let scratch = Frame::with_reserve(len.max(1 << 16).saturating_add(1 << 16), bstd::mem::Tag::Other)
             .map_err(|_| CliError::Text { what: "the frame a cargo archive is read in could not be reserved" })?;
         let mut bytes = Bytes::new_in(&scratch, "an archive in cargo's cache, checked against the lock");
         if registry.read_all(cx, &path, &mut bytes).is_err() {
-            { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Unreadable }) };
+            { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Unreadable }, alloc) };
             continue;
         }
         match local::adopt(unit, bytes.as_slice(), &blaze_fetch::fetch::Limits::REAL.unpack, env.heap.alloc()) {
@@ -1033,7 +1033,7 @@ fn adopt_local_crate<'c>(
                 write_record(cx, root, &record_path(&unit.key())?, record.as_slice())?;
                 return Ok(true);
             }
-            Err(refused) => { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Refused(refused) }) },
+            Err(refused) => { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Refused(refused) }, alloc) },
         }
     }
     Ok(false)
@@ -1159,7 +1159,7 @@ fn adopt_local_git<'c>(
     };
     let (git, db_shown, folders) = match looked {
         LookedGit::Closed { shown, miss } => {
-            { let alloc = env.heap.alloc(); tries.push(Try { place: shown.as_str(), miss: miss.to_miss() }) };
+            { let alloc = env.heap.alloc(); tries.push(Try { place: shown.as_str(), miss: miss.to_miss() }, alloc) };
             return Ok(false);
         }
         LookedGit::Open { git, shown, folders } => (git, shown, folders),
@@ -1186,21 +1186,21 @@ fn adopt_local_git<'c>(
         let packs = match cached_odb.as_ref() {
             Some((_, GitDbOdb::Ready { packs })) => packs.as_slice(),
             Some((_, GitDbOdb::Unreadable)) | None => {
-                { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Unreadable }) };
+                { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Unreadable }, alloc) };
                 continue;
             }
         };
         let Ok(folder_path) = Path::new(folder_name) else {
-            { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Unreadable }) };
+            { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Unreadable }, alloc) };
             continue;
         };
         let objects_dir = db.join(&folder_path).join(&objects);
         let alloc = env.heap.alloc();
         let tables = {
-            let mut tables = crate::guarded::Scratch::new();
+            let mut tables = crate::guarded::Scratch::new(alloc);
             for entry in packs.iter() {
                 tables
-                    .try_push((entry.idx_bytes.as_slice(), entry.pack_len))
+                    .try_push((entry.idx_bytes.as_slice(), entry.pack_len), alloc)
                     .map_err(|_| CliError::Text { what: "a cargo git pack table could not be allocated" })?;
             }
             tables
@@ -1241,12 +1241,12 @@ fn adopt_local_git<'c>(
             Err(refused) if refused.is_alloc() => {
                 return Err(CliError::Text { what: "a cargo git record could not be allocated" });
             }
-            Err(_) if source.io_failed => { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Unreadable }) },
-            Err(refused) => { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Refused(refused) }) },
+            Err(_) if source.io_failed => { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Unreadable }, alloc) },
+            Err(refused) => { let alloc = env.heap.alloc(); tries.push(Try { place, miss: Miss::Refused(refused) }, alloc) },
         }
     }
     if !matched {
-        { let alloc = env.heap.alloc(); tries.push(Try { place: db_shown.as_str(), miss: Miss::Absent }) };
+        { let alloc = env.heap.alloc(); tries.push(Try { place: db_shown.as_str(), miss: Miss::Absent }, alloc) };
     }
     Ok(false)
 }
@@ -1475,7 +1475,7 @@ impl<D: blaze_core::Driver> blaze_fetch::auth::CredentialProcess for CoreCredent
                 // ProcessOutput scrubs stdout on teardown.
                 return Ok(ProcessOutput {
                     exit_code: code,
-                    stdout: blaze_own::cap::Vec::from_slice(exit.stdout.as_slice()),
+                    stdout: blaze_own::cap::Vec::from_slice(exit.stdout.as_slice(), alloc),
                     stderr,
                 });
             }
@@ -1982,8 +1982,8 @@ mod net {
                 }
             }
             let mut tries = { let alloc = self.env.heap.alloc();
-                let mut tries = crate::guarded::Scratch::new();
-                tries.push(Try { place: STORE_PLACE, miss: Miss::Absent });
+                let mut tries = crate::guarded::Scratch::new(alloc);
+                tries.push(Try { place: STORE_PLACE, miss: Miss::Absent }, alloc);
                 tries
             };
             match adopt_local(self.cx, self.root, &mut *self.cargo, self.env, unit, &mut tries) {

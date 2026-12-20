@@ -210,7 +210,7 @@ pub(crate) fn extract_file<'a>(
     alloc: Alloc<'a>,
 ) -> Scratch<'a, Doctest<'a>> {
     let blocks = collect_doc_blocks(source, alloc);
-    let mut out = { Scratch::new() };
+    let mut out = { Scratch::new(alloc) };
     for block in blocks.iter() {
         extract_fenced_blocks(file_path, block, default_edition, &mut out, alloc);
     }
@@ -224,14 +224,14 @@ fn collect_doc_blocks<'a>(source: &str, alloc: Alloc<'a>) -> Scratch<'a, DocBloc
     let len = bytes.len();
     let mut i = 0usize;
     let mut line: u32 = 1;
-    let mut blocks = { Scratch::new() };
+    let mut blocks = { Scratch::new(alloc) };
     // Current contiguous doc block and whether it is inner (`//!`, `/*!`, `#![doc = ...]`).
     let mut cur: Option<(bool, DocBlock<'a>)> = None;
 
     let flush = |cur: &mut Option<(bool, DocBlock<'a>)>, blocks: &mut Vec<DocBlock<'a>>| {
         if let Some((_, block)) = cur.take().filter(|(_, block)| !block.lines.is_empty()) {
             {
-                blocks.push(block);
+                blocks.push(block, alloc);
             }
         }
     };
@@ -245,9 +245,9 @@ fn collect_doc_blocks<'a>(source: &str, alloc: Alloc<'a>) -> Scratch<'a, DocBloc
         if cur.as_ref().map_or(false, |(cur_inner, _)| *cur_inner != inner) {
             flush(cur, blocks);
         }
-        let (_, block) = cur.get_or_insert_with(|| { (inner, DocBlock { lines: Scratch::new() }) });
+        let (_, block) = cur.get_or_insert_with(|| { (inner, DocBlock { lines: Scratch::new(alloc) }) });
         {
-            block.lines.push(DocLine { line: doc_line, source_at, text: Covariant::new(String::from_str(text), alloc) });
+            block.lines.push(DocLine { line: doc_line, source_at, text: Covariant::new(String::from_str(text, alloc), alloc) }, alloc);
         }
     };
 
@@ -377,11 +377,11 @@ fn push_block_comment_lines<'a>(
     if cur.as_ref().map_or(false, |(cur_inner, _)| *cur_inner != inner) {
         if let Some((_, block)) = cur.take().filter(|(_, block)| !block.lines.is_empty()) {
             {
-                blocks.push(block);
+                blocks.push(block, alloc);
             }
         }
     }
-    let (_, block) = cur.get_or_insert_with(|| { (inner, DocBlock { lines: Scratch::new() }) });
+    let (_, block) = cur.get_or_insert_with(|| { (inner, DocBlock { lines: Scratch::new(alloc) }) });
     let mut line_no = start_line;
     for (idx, raw) in text.split('\n').enumerate() {
         let mut s = raw.strip_suffix('\r').unwrap_or(raw);
@@ -394,7 +394,7 @@ fn push_block_comment_lines<'a>(
             s = s.strip_prefix(' ').unwrap_or(s);
         }
         {
-            block.lines.push(DocLine { line: line_no, source_at, text: Covariant::new(String::from_str(s), alloc) });
+            block.lines.push(DocLine { line: line_no, source_at, text: Covariant::new(String::from_str(s, alloc), alloc) }, alloc);
         }
         line_no = line_no.saturating_add(1);
     }
@@ -492,7 +492,7 @@ fn parse_raw_string_literal<'a>(
                 h += 1;
             }
             if h == hashes {
-                let text = Covariant::new({ String::from_str(&source[content_start..i]) }, alloc);
+                let text = Covariant::new({ String::from_str(&source[content_start..i], alloc) }, alloc);
                 return Some((text, i + 1 + hashes, line));
             }
         }
@@ -522,13 +522,13 @@ fn parse_quoted_string_literal<'a>(
         if b == b'\\' && i + 1 < len {
             i += 1;
             match bytes[i] {
-                b'n' => out.push('\n'),
-                b'r' => out.push('\r'),
-                b't' => out.push('\t'),
-                b'\\' => out.push('\\'),
-                b'"' => out.push('"'),
-                b'\'' => out.push('\''),
-                b'0' => out.push('\0'),
+                b'n' => out.push('\n', alloc),
+                b'r' => out.push('\r', alloc),
+                b't' => out.push('\t', alloc),
+                b'\\' => out.push('\\', alloc),
+                b'"' => out.push('"', alloc),
+                b'\'' => out.push('\'', alloc),
+                b'0' => out.push('\0', alloc),
                 b'\n' | b'\r' if bytes[i] == b'\n' || bytes.get(i + 1) == Some(&b'\n') => {
                     skip_ws_lines(bytes, &mut i, &mut line);
                     continue;
@@ -539,7 +539,7 @@ fn parse_quoted_string_literal<'a>(
                     if high > 7 {
                         return None;
                     }
-                    out.push(char::from_u32(high * 16 + low)?);
+                    out.push(char::from_u32(high * 16 + low)?, alloc);
                     i += 2;
                 }
                 b'u' if i + 1 < len && bytes[i + 1] == b'{' => {
@@ -559,7 +559,7 @@ fn parse_quoted_string_literal<'a>(
                     if digits == 0 || i == len {
                         return None;
                     }
-                    out.push(char::from_u32(code)?);
+                    out.push(char::from_u32(code)?, alloc);
                 }
                 _ => return None,
             }
@@ -571,7 +571,7 @@ fn parse_quoted_string_literal<'a>(
         }
         // Advance one full UTF-8 character.
         let ch = source.get(i..)?.chars().next()?;
-        out.push(ch);
+        out.push(ch, alloc);
         i += ch.len_utf8();
     }
     None
@@ -619,7 +619,7 @@ fn parse_fence_info<'a>(info: &str, alloc: Alloc<'a>) -> FenceAttrs<'a> {
             "edition2024" => edition = Some(DoctestEdition::E2024),
             other if is_error_code_token(other) => {
                 {
-                    expected_codes.push(Covariant::new(String::from_str(other), alloc));
+                    expected_codes.push(Covariant::new(String::from_str(other, alloc), alloc), alloc);
                 }
             }
             // Any unrecognized language/tag (e.g. `text`, `sh`, `bash`, `toml`, `json`, `c`,
@@ -684,9 +684,9 @@ fn extract_fenced_blocks<'a>(
                 }
                 {
                     if !raw_code.0.is_empty() {
-                        raw_code.0.push('\n');
+                        raw_code.0.push('\n', alloc);
                     }
-                    raw_code.0.push_str(inner_text);
+                    raw_code.0.push_str(inner_text, alloc);
                 }
                 idx += 1;
             }
@@ -701,7 +701,7 @@ fn extract_fenced_blocks<'a>(
             let has_main = contains_fn_main(code.0.as_str());
             {
                 out.push(Doctest {
-                    file: guard(String::from_str(file_path), alloc),
+                    file: guard(String::from_str(file_path, alloc), alloc),
                     line: fence_line,
                     source_at,
                     kind: attrs.kind,
@@ -710,7 +710,8 @@ fn extract_fenced_blocks<'a>(
                     raw_code,
                     code,
                     has_main,
-                });
+                },
+                alloc);
             }
             continue;
         }
@@ -723,20 +724,20 @@ fn extract_fenced_blocks<'a>(
 pub(crate) fn wrap_for_check<'a>(doctest: &Doctest<'_>, alloc: Alloc<'a>) -> Guarded<'a, String> {
     let (attrs, body) = split_crate_attrs(doctest.code.0.as_str(), alloc);
     let mut out = guard(String::new(), alloc);
-    out.0.push_str(attrs.0.as_str());
+    out.0.push_str(attrs.0.as_str(), alloc);
     if doctest.has_main || contains_no_main_attr(attrs.0.as_str()) {
-        out.0.push_str(body.0.as_str());
+        out.0.push_str(body.0.as_str(), alloc);
         return out;
     }
     let no_std = contains_no_std_attr(attrs.0.as_str());
     let ret_result = !no_std && snippet_returns_result(body.0.as_str());
     if ret_result {
-        out.0.push_str("#[allow(unused)]\nfn main() -> ::core::result::Result<(), ::std::boxed::Box<dyn ::std::error::Error>> {\n");
+        out.0.push_str("#[allow(unused)]\nfn main() -> ::core::result::Result<(), ::std::boxed::Box<dyn ::std::error::Error>> {\n", alloc);
     } else {
-        out.0.push_str("#[allow(unused)]\nfn main() {\n");
+        out.0.push_str("#[allow(unused)]\nfn main() {\n", alloc);
     }
-    out.0.push_str(body.0.as_str());
-    out.0.push_str("}\n");
+    out.0.push_str(body.0.as_str(), alloc);
+    out.0.push_str("}\n", alloc);
     out
 }
 
@@ -746,14 +747,14 @@ pub(crate) fn wrap_for_test<'a>(doctest: &Doctest<'_>, alloc: Alloc<'a>) -> Guar
     let (attrs, body) = split_crate_attrs(doctest.code.0.as_str(), alloc);
     let should_panic = matches!(doctest.kind, DoctestKind::ShouldPanic);
     let mut out = guard(String::new(), alloc);
-    out.0.push_str(attrs.0.as_str());
+    out.0.push_str(attrs.0.as_str(), alloc);
     if doctest.has_main && !contains_no_main_attr(attrs.0.as_str()) {
-        out.0.push_str("mod __blaze_dt {\n");
-        out.0.push_str("    #[allow(unused)]\n");
-        out.0.push_str(body.0.as_str());
-        out.0.push_str("    #[test]\n");
+        out.0.push_str("mod __blaze_dt {\n", alloc);
+        out.0.push_str("    #[allow(unused)]\n", alloc);
+        out.0.push_str(body.0.as_str(), alloc);
+        out.0.push_str("    #[test]\n", alloc);
         if should_panic {
-            out.0.push_str("    #[should_panic]\n");
+            out.0.push_str("    #[should_panic]\n", alloc);
         }
         out.0.push_str(
             "    fn __blaze_doctest() {\n\
@@ -769,34 +770,36 @@ pub(crate) fn wrap_for_test<'a>(doctest: &Doctest<'_>, alloc: Alloc<'a>) -> Guar
              \x20       __BlazeTerm::__check(main());\n\
              \x20   }\n\
              }\n",
+            alloc,
         );
         return out;
     }
 
     let no_std = contains_no_std_attr(attrs.0.as_str());
     let ret_result = !no_std && snippet_returns_result(body.0.as_str());
-    out.0.push_str("#[test]\n");
+    out.0.push_str("#[test]\n", alloc);
     if should_panic {
-        out.0.push_str("#[should_panic]\n");
+        out.0.push_str("#[should_panic]\n", alloc);
     }
-    out.0.push_str("#[allow(unused)]\nfn __blaze_doctest() {\n");
+    out.0.push_str("#[allow(unused)]\nfn __blaze_doctest() {\n", alloc);
     if ret_result {
-        out.0.push_str("    fn __body() -> ::core::result::Result<(), ::std::boxed::Box<dyn ::std::error::Error>> {\n");
+        out.0.push_str("    fn __body() -> ::core::result::Result<(), ::std::boxed::Box<dyn ::std::error::Error>> {\n", alloc);
     } else {
-        out.0.push_str("    fn __body() {\n");
+        out.0.push_str("    fn __body() {\n", alloc);
     }
-    out.0.push_str(body.0.as_str());
-    out.0.push_str("    }\n");
+    out.0.push_str(body.0.as_str(), alloc);
+    out.0.push_str("    }\n", alloc);
     if ret_result {
         out.0.push_str(
             "    if let ::core::result::Result::Err(e) = __body() {\n\
              \x20       panic!(\"doctest returned Err({:?})\", e);\n\
              \x20   }\n",
+            alloc,
         );
     } else {
-        out.0.push_str("    __body();\n");
+        out.0.push_str("    __body();\n", alloc);
     }
-    out.0.push_str("}\n");
+    out.0.push_str("}\n", alloc);
     out
 }
 
@@ -846,8 +849,8 @@ fn scan_external_mods<'s, 'f, 'a>(
             Some((&source[start..end], matches!(token.kind, TokenKind::Ident | TokenKind::RawIdent)))
         })
         .peekable();
-    let mut out = Scratch::new();
-    let mut scopes = Scratch::new();
+    let mut out = Scratch::new(alloc);
+    let mut scopes = Scratch::new(alloc);
     let mut dir = child_dir;
     let mut path_base = parent_dir;
     let mut conditional = false;
@@ -923,9 +926,9 @@ fn scan_external_mods<'s, 'f, 'a>(
                     None
                 };
                 if body == ";" {
-                    out.push(ExternalMod { name, dir, explicit, conditional: conditional || cfg_pending });
+                    out.push(ExternalMod { name, dir, explicit, conditional: conditional || cfg_pending }, alloc);
                 } else if body == "{" {
-                    scopes.push((dir, path_base, conditional));
+                    scopes.push((dir, path_base, conditional), alloc);
                     dir = match explicit {
                         Some(path) => path,
                         None => join_rel(dir, name, "", frame)?,
@@ -935,7 +938,7 @@ fn scan_external_mods<'s, 'f, 'a>(
                 }
             }
         } else if word == "{" {
-            scopes.push((dir, path_base, conditional));
+            scopes.push((dir, path_base, conditional), alloc);
         } else if word == "}" {
             if let Some(scope) = scopes.pop() {
                 (dir, path_base, conditional) = scope;
@@ -1001,8 +1004,8 @@ pub(crate) fn discover_lib_targets<'a>(
                             Need::Listing(dir) => {
                                 let listing = crate::sweep::list_dir(cx, root, dir.as_str(), frame)?;
                                 let entries = listing.as_ref().map(|listing| { let alloc = erased.handle();
-                                    let mut entries = Scratch::with_capacity(listing.len());
-                                    entries.extend_from_iter(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }));
+                                    let mut entries = Scratch::with_capacity(listing.len(), alloc);
+                                    entries.extend_from_iter(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }), alloc);
                                     entries
                                 });
                                 layout.listing(dir.as_str(), entries.as_ref().map(|rows| rows.as_slice()));
@@ -1018,10 +1021,10 @@ pub(crate) fn discover_lib_targets<'a>(
         units
     };
 
-    let mut out = { Scratch::new() };
+    let mut out = { Scratch::new(alloc) };
     let mut selected = {
-        let mut names = Scratch::with_capacity(selected_packages.len());
-        names.extend_from_slice(selected_packages);
+        let mut names = Scratch::with_capacity(selected_packages.len(), alloc);
+        names.extend_from_slice(selected_packages, alloc);
         names
     };
     selected.sort_unstable();
@@ -1042,13 +1045,14 @@ pub(crate) fn discover_lib_targets<'a>(
         let version = member.version.as_ref().map_or("0.0.0", |v| v.as_str());
         {
             out.push(LibDoctestTarget {
-                package: Covariant::new(String::from_str(member.name.as_str()), alloc),
-                version: Covariant::new(String::from_str(version), alloc),
-                crate_name: Covariant::new(String::from_str(lib.name.as_str()), alloc),
-                pkg_dir: Covariant::new(String::from_str(member.dir.as_str()), alloc),
-                lib_root: Covariant::new(String::from_str(lib.root.as_str()), alloc),
+                package: Covariant::new(String::from_str(member.name.as_str(), alloc), alloc),
+                version: Covariant::new(String::from_str(version, alloc), alloc),
+                crate_name: Covariant::new(String::from_str(lib.name.as_str(), alloc), alloc),
+                pkg_dir: Covariant::new(String::from_str(member.dir.as_str(), alloc), alloc),
+                lib_root: Covariant::new(String::from_str(lib.root.as_str(), alloc), alloc),
                 edition,
-            });
+            },
+            alloc);
         }
     }
     out.sort_by(|a, b| a.package.as_str().cmp(b.package.as_str()));
@@ -1066,10 +1070,10 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
 ) -> Result<Scratch<'a, (&'f str, Covariant<'a, String>)>, CliError> {
     // A path is shared by the worklist, visited set and sorted output.
     let mut visited = guard(blaze_hash::cap::Set::new(), alloc);
-    let mut results = { Scratch::new() };
-    let mut queue = { Scratch::new() };
+    let mut results = { Scratch::new(alloc) };
+    let mut queue = { Scratch::new(alloc) };
     {
-        queue.push((join_rel("", lib_root, "", frame)?, true, false));
+        queue.push((join_rel("", lib_root, "", frame)?, true, false), alloc);
     }
 
     // A missing candidate is normal (foo.rs or foo/mod.rs). Once queued,
@@ -1096,7 +1100,7 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
             Err(err) => return Err(err.into()),
         }
         {
-            let _ = visited.0.insert(file_rel);
+            let _ = visited.0.insert(file_rel, alloc);
         }
         let source = core::str::from_utf8(bytes.as_slice())
             .map_err(|_| CliError::Text { what: "a doctest source file is not UTF-8" })?;
@@ -1122,26 +1126,26 @@ pub(crate) fn collect_crate_sources<'a, 'f>(
             if let Some(joined) = module.explicit {
                 let is_mod_rs = joined.ends_with("/mod.rs") || joined == "mod.rs";
                 {
-                    queue.push((joined, is_mod_rs, child_conditional));
+                    queue.push((joined, is_mod_rs, child_conditional), alloc);
                 }
                 continue;
             }
             let cand_file = join_rel(module.dir, module.name, ".rs", frame)?;
             if is_file(cand_file)? {
                 {
-                    queue.push((cand_file, false, child_conditional));
+                    queue.push((cand_file, false, child_conditional), alloc);
                 }
                 continue;
             }
             let cand_mod = join_rel(module.dir, module.name, "/mod.rs", frame)?;
             if is_file(cand_mod)? {
                 {
-                    queue.push((cand_mod, true, child_conditional));
+                    queue.push((cand_mod, true, child_conditional), alloc);
                 }
             }
         }
         {
-            results.push((file_rel, Covariant::new(String::from_str(source), alloc)));
+            results.push((file_rel, Covariant::new(String::from_str(source, alloc), alloc)), alloc);
         }
     }
     results.sort_unstable_by_key(|row| row.0);
@@ -1182,15 +1186,15 @@ fn rel_path_to_pkg<'a>(depth: usize, pkg_dir: &str, alloc: Alloc<'a>) -> Covaria
     let mut s = Covariant::new(String::new(), alloc);
     for idx in 0..depth {
         if idx > 0 {
-            s.push('/');
+            s.push('/', alloc);
         }
-        s.push_str("..");
+        s.push_str("..", alloc);
     }
     if !pkg_dir.is_empty() {
         if !s.is_empty() {
-            s.push('/');
+            s.push('/', alloc);
         }
-        s.push_str(pkg_dir);
+        s.push_str(pkg_dir, alloc);
     }
     s
 }
@@ -1339,7 +1343,7 @@ fn doctest_parents(
     alloc: Alloc<'_>,
 ) -> impl FnMut(usize) -> (ContentId, usize) {
     let mut items = outline.items().iter().peekable();
-    let mut active: Scratch<'_, &blaze_surface::Item> = { Scratch::new() };
+    let mut active: Scratch<'_, &blaze_surface::Item> = { Scratch::new(alloc) };
     let mut crate_hash = None;
     move |at| {
         while active.last().is_some_and(|item| bstd::int::idx(item.range.end) <= at) {
@@ -1347,7 +1351,7 @@ fn doctest_parents(
         }
         while let Some(item) = items.next_if(|item| bstd::int::idx(item.range.start) <= at) {
             if at < bstd::int::idx(item.range.end) {
-                { active.push(item); }
+                { active.push(item, alloc); }
             }
         }
         if let Some(item) = active.last() {
@@ -1413,7 +1417,7 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
     let root = &located.root;
 
     let libs = discover_lib_targets(cx, root, selected_packages, located.manifest.or(flags.manifest_path), frame, alloc)?;
-    let mut cases = { Scratch::new() };
+    let mut cases = { Scratch::new(alloc) };
     for lib in libs.iter() {
         let files = collect_crate_sources(cx, root, lib.lib_root.as_str(), frame, alloc)?;
         for &(file_rel, ref source) in files.iter() {
@@ -1426,7 +1430,7 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
             for dt in extracted {
                 let (parent, parent_at) = parent_of(dt.source_at);
                 {
-                    cases.push((lib, dt, parent, parent_at));
+                    cases.push((lib, dt, parent, parent_at), alloc);
                 }
             }
         }
@@ -1625,9 +1629,9 @@ fn execute_single_doctest(
     let mut lock_text = Covariant::new(String::new(), alloc);
     match root_lock {
         Some(existing) => {
-            { lock_text.push_str(existing); }
+            { lock_text.push_str(existing, alloc); }
             if !lock_text.as_str().ends_with('\n') {
-                { lock_text.push('\n'); }
+                { lock_text.push('\n', alloc); }
             }
             blaze_own::text::format_into(&mut lock_text, format_args!(
                 "\n[[package]]\nname = \"{package}\"\nversion = \"0.0.0\"\ndependencies = [\n \"{}\",\n]\n",

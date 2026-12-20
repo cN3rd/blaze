@@ -541,7 +541,7 @@ pub(crate) fn command(
             crate::prebuilt_run::collect_configured_peers(flags.swarm_peers.as_slice(), env_peers, alloc)
                 .map_err(|e| crate::prebuilt_run::stream_error_to_cli(&e))?
         } else {
-            crate::guarded::Scratch::new()
+            crate::guarded::Scratch::new(alloc)
         }
     };
     if command == Command::Run {
@@ -985,10 +985,10 @@ fn body_ids_last_ptr(
 /// Deterministic, checkout-path-free workspace identity derived from member `(name, /0/... root)`
 /// entries in `list`, shared across worktrees of the same repository (rules 25, 36).
 pub(crate) fn workspace_anchor_id(list: &blaze_world::crate_list::CrateList<'_>, alloc: Alloc<'_>) -> Option<ContentId> {
-    let mut members = { crate::guarded::Scratch::new() };
+    let mut members = { crate::guarded::Scratch::new(alloc) };
     for at in 0..list.len() {
         if list.member(at) {
-            { members.push((list.name(at), list.root(at))); }
+            { members.push((list.name(at), list.root(at)), alloc); }
         }
     }
     if members.is_empty() {
@@ -1156,15 +1156,15 @@ impl PageReuseOracle<'_> {
         let skipped = |place: Option<&blaze_engine::pages::FilePlace>| {
             place.map_or(false, |p| (p.flags & crate::engine_check::PLACE_SKIPPED) != 0)
         };
-        let mut diff = { crate::guarded::Scratch::new() };
+        let mut diff = { crate::guarded::Scratch::new(alloc) };
         for (&file, place) in curr.places.iter() {
             if skipped(Some(place)) != skipped(prev.places.get(&file)) {
-                { diff.push(file); }
+                { diff.push(file, alloc); }
             }
         }
         for (&file, place) in prev.places.iter() {
             if skipped(Some(place)) && !curr.places.contains_key(&file) {
-                { diff.push(file); }
+                { diff.push(file, alloc); }
             }
         }
         diff.sort_unstable();
@@ -1193,8 +1193,8 @@ impl PageReuseOracle<'_> {
         }
         let words = (page_count / 64 + usize::from(page_count % 64 != 0)).max(1);
         let mut changed_pages = {
-            let mut changed_pages = crate::guarded::Scratch::with_capacity(words);
-            changed_pages.resize(words, 0u64);
+            let mut changed_pages = crate::guarded::Scratch::with_capacity(words, alloc);
+            changed_pages.resize(words, 0u64, alloc);
             changed_pages
         };
         for (idx, (pk, ck)) in prev_pages.iter().zip(curr_pages.iter()).enumerate() {
@@ -1446,8 +1446,8 @@ fn build_page_reuse_oracle<'a, 'm>(
     let page_count = curr.page_count();
     let words = (page_count / 64 + usize::from(page_count % 64 != 0)).max(1);
     let mut changed_pages = {
-        let mut changed_pages = crate::guarded::Scratch::with_capacity(words);
-        changed_pages.resize(words, 0u64);
+        let mut changed_pages = crate::guarded::Scratch::with_capacity(words, alloc);
+        changed_pages.resize(words, 0u64, alloc);
         changed_pages
     };
     let ug_shard = ug_page / blaze_engine::pages::RADIX_LEAF_PAGES;
@@ -1526,12 +1526,12 @@ pub(crate) fn validate_crate_graph_invariants<'n, C: crate::run_ids::CrateTable<
 
     // 1. Placement & 8-byte `CrateItemKey` prefix uniqueness (O(V log V)).
     use crate::guarded::Scratch;
-    let mut prefixes = { Scratch::with_capacity(n) };
+    let mut prefixes = { Scratch::with_capacity(n, alloc) };
     for at in 0..n {
         if let crate::run_ids::Place::Unplaced { why } = crates.place(at) {
             return Err(RunIdsError::Unplaced { krate: crates.name(at), why });
         }
-        { prefixes.push((crates.key(at).prefix(), at)); }
+        { prefixes.push((crates.key(at).prefix(), at), alloc); }
     }
     prefixes.sort_unstable_by_key(|&(prefix, _)| prefix);
     if let Some(pair) = prefixes.windows(2).find(|pair| pair[0].0 == pair[1].0) {
@@ -1546,16 +1546,16 @@ pub(crate) fn validate_crate_graph_invariants<'n, C: crate::run_ids::CrateTable<
 
     // 2. Bounds check on every dependency edge + iterative 3-color cycle detection (O(V + E)).
     let (mut state, mut deps, mut stack) = {
-        let mut state = Scratch::new();
-        state.resize(n, UNSEEN);
-        (state, Scratch::new(), Scratch::new())
+        let mut state = Scratch::new(alloc);
+        state.resize(n, UNSEEN, alloc);
+        (state, Scratch::new(alloc), Scratch::new(alloc))
     };
 
     for root in 0..n {
         if state.get(root).copied() == Some(DONE) {
             continue;
         }
-        { stack.push((root, false)); }
+        { stack.push((root, false), alloc); }
         while let Some((at, expanded)) = stack.pop() {
             let Some(&at_state) = state.get(at) else {
                 continue;
@@ -1570,9 +1570,9 @@ pub(crate) fn validate_crate_graph_invariants<'n, C: crate::run_ids::CrateTable<
                 if let Some(slot) = state.get_mut(at) {
                     *slot = OPEN;
                 }
-                { stack.push((at, true)); }
+                { stack.push((at, true), alloc); }
                 deps.clear();
-                crates.each_dep(at, &mut |dep| { deps.push(dep); });
+                crates.each_dep(at, &mut |dep| { deps.push(dep, alloc); });
                 for &dep in deps.iter() {
                     let Some(&dep_state) = state.get(dep) else {
                         return Err(RunIdsError::NoRow { krate: crates.name(at), dep });
@@ -1581,7 +1581,7 @@ pub(crate) fn validate_crate_graph_invariants<'n, C: crate::run_ids::CrateTable<
                         return Err(RunIdsError::Cycle { krate: crates.name(dep) });
                     }
                     if dep_state == UNSEEN {
-                        { stack.push((dep, false)); }
+                        { stack.push((dep, false), alloc); }
                     }
                 }
             } else if let Some(slot) = state.get_mut(at) {
@@ -2369,13 +2369,13 @@ pub(crate) fn native_image_for_cached<'r>(
         let erased = blaze_own::Erased::new(frame);
         let scratch = erased.handle();
         let mut handed = { let alloc = scratch;
-            let mut handed = crate::guarded::Scratch::with_capacity(closure.len());
-            handed.extend_from_iter(closure.iter().map(|c| c.key.0.0));
+            let mut handed = crate::guarded::Scratch::with_capacity(closure.len(), alloc);
+            handed.extend_from_iter(closure.iter().map(|c| c.key.0.0), alloc);
             handed
         };
         handed.sort_unstable();
         let order = crate::native_image::closure(list, root, handed.as_slice(), frame);
-        let mut inputs = { let alloc = scratch; crate::guarded::Scratch::with_capacity(order.len()) };
+        let mut inputs = { let alloc = scratch; crate::guarded::Scratch::with_capacity(order.len(), alloc) };
         let mut any_deferred_c = false;
         let checkout_root = standing.place.served.root_text();
         for &r in order.iter() {
@@ -2422,7 +2422,7 @@ pub(crate) fn native_image_for_cached<'r>(
                 }
                 crate::run_ids::Place::Unplaced { .. } => return Ok(None),
             };
-            { let alloc = scratch; inputs.push(MemoCrateInput { key, name: list.name(r), scope_at: scope_in.at, script, pkg }); }
+            { let alloc = scratch; inputs.push(MemoCrateInput { key, name: list.name(r), scope_at: scope_in.at, script, pkg }, alloc); }
         }
         let sdk = if any_deferred_c {
             if !standing.target.is_host() {
@@ -3116,9 +3116,9 @@ fn suite_closure<'a>(list: &blaze_world::crate_list::CrateList<'_>, test: usize,
         crate::engine_seeds::CrateAt { prefix: key.prefix(), key, names_at: None, member: list.member(at), closed: !list.member(at), toolchain: list.toolchain(at) }
     };
     {
-        let mut closure = crate::guarded::Scratch::with_capacity(list.len());
-        closure.push(at_of(test));
-        closure.extend_from_iter((0..list.len()).filter(|at| *at != test).map(at_of));
+        let mut closure = crate::guarded::Scratch::with_capacity(list.len(), alloc);
+        closure.push(at_of(test), alloc);
+        closure.extend_from_iter((0..list.len()).filter(|at| *at != test).map(at_of), alloc);
         closure
     }
 }
@@ -3595,9 +3595,9 @@ pub(crate) fn run_tests_status(
             specs.push(crate::test_drive::SuiteSpec { unit: *unit, builder, digests: Some(digests), grants_digest });
         }
         let bin_panic = blaze_ladder::panic_strategy::of_profile(profile);
-        let mut bin_digests = { crate::guarded::Scratch::new() };
+        let mut bin_digests = { crate::guarded::Scratch::new(alloc) };
         if let Some(ctx) = digest_ctx.as_ref().filter(|_| expose_bins) {
-            { bin_digests.reserve(inventory.bins.len()); }
+            { bin_digests.reserve(inventory.bins.len(), alloc); }
             for (_, bin_unit) in inventory.bins.iter() {
                 let bin_builder = crate::run_parent::builder_for(bin_unit.edition.name(), overflow, bin_panic, producer, isa).map_err(parent)?;
                 let bin_digest = crate::test_cache::compute_unit_closure_digest(
@@ -3612,7 +3612,7 @@ pub(crate) fn run_tests_status(
                     ctx,
                     alloc,
                 );
-                { bin_digests.push((bin_unit.bin_name, bin_digest.suite_cert)); }
+                { bin_digests.push((bin_unit.bin_name, bin_digest.suite_cert), alloc); }
             }
         }
         drop(digest_ctx);
@@ -3637,7 +3637,7 @@ pub(crate) fn run_tests_status(
                 continue;
             }
             let changed = suite_item_delta(cx, &mut standing, &ids, ids_snap.as_deref(), ContentId(prior), ids_bump)?;
-            { suite_changes.0.insert(prior, changed); }
+            { suite_changes.0.insert(prior, changed, alloc); }
         }
         let changed_items = |prior| {
             suite_changes.0.get(&prior).and_then(|items| items.as_ref().map(|v| v.as_slice()))
@@ -3952,8 +3952,8 @@ mod tests {
             *slot = blaze_drive::Key(blaze_ids::ContentId([0x20; 32]));
         }
 
-        let mut skipped = { crate::guarded::Scratch::new() };
-        { skipped.push(skipped_file); }
+        let mut skipped = { crate::guarded::Scratch::new(alloc) };
+        { skipped.push(skipped_file, alloc); }
         let oracle = super::PageReuseOracle::from_flat_pages(bits, &prev, &curr, skipped, alloc);
         assert!(oracle.is_some(), "oracle must construct when UnitGraph page is unchanged");
         if let Some(oracle) = oracle {
@@ -3979,7 +3979,7 @@ mod tests {
         if let Some(slot) = curr.get_mut(ug_page) {
             *slot = blaze_drive::Key(blaze_ids::ContentId([0x30; 32]));
         }
-        let ug_moved = super::PageReuseOracle::from_flat_pages(bits, &prev, &curr, { crate::guarded::Scratch::new() }, alloc);
+        let ug_moved = super::PageReuseOracle::from_flat_pages(bits, &prev, &curr, { crate::guarded::Scratch::new(alloc) }, alloc);
         assert!(ug_moved.is_some(), "changed UnitGraph page with moved UnitGraph row must still construct decoupled oracle");
         if let Some(oracle) = ug_moved {
             assert!(!oracle.unit_graph_unchanged(), "moved UnitGraph row must report unit_graph_unchanged=false");
@@ -3992,7 +3992,7 @@ mod tests {
         // Hash-bucket collision on `ug_page` when `Name::unit_graph()` row is unchanged:
         // oracle succeeds, marks `ug_page` changed (so colliding tasks re-read fresh), reports
         // `unit_graph_unchanged() == true`, and keeps all untouched pages reusable!
-        let colliding = super::PageReuseOracle::from_flat_pages_with_ug(bits, &prev, &curr, true, { crate::guarded::Scratch::new() }, alloc);
+        let colliding = super::PageReuseOracle::from_flat_pages_with_ug(bits, &prev, &curr, true, { crate::guarded::Scratch::new(alloc) }, alloc);
         assert!(colliding.is_some(), "ug_page hash-bucket collision with unchanged UnitGraph row must allow delta reuse");
         if let Some(oracle) = colliding {
             assert!(oracle.unit_graph_unchanged(), "ug_page collision with unchanged row must report unit_graph_unchanged=true");
@@ -4003,7 +4003,7 @@ mod tests {
             }
         }
         // Control: mismatched slice length returns None.
-        assert!(super::PageReuseOracle::from_flat_pages(bits, &prev[..8], &curr, { crate::guarded::Scratch::new() }, alloc).is_none());
+        assert!(super::PageReuseOracle::from_flat_pages(bits, &prev[..8], &curr, { crate::guarded::Scratch::new(alloc) }, alloc).is_none());
     }
 
     #[test]

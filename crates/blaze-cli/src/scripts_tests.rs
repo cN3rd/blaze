@@ -33,7 +33,7 @@ fn t(s: &str) -> Text<'static> {
 fn unit(package: u32, name: &str, kind: UnitKind<'static>, deps: &[u32], build_script: Option<u32>, links: Option<&str>) -> Unit<'static> {
     let alloc = blaze_own::testing::heap().alloc();
     let d = {
-        blaze_unit_graph::Scratch::from_iter(deps.iter().map(|&u| UnitDep { name: t("dep"), unit: UnitId(u) }))
+        blaze_unit_graph::Scratch::from_iter(deps.iter().map(|&u| UnitDep { name: t("dep"), unit: UnitId(u) }), alloc)
     };
     Unit {
         package: LockId(package),

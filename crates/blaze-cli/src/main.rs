@@ -1033,8 +1033,8 @@ pub(crate) fn parse_flags_in<'a>(
         return Ok(Flags::empty());
     }
     let argv = { let alloc = frame.arena().alloc();
-        let mut argv = guarded::Scratch::with_capacity(args.len());
-        argv.extend_from_iter(args.each().skip(1));
+        let mut argv = guarded::Scratch::with_capacity(args.len(), alloc);
+        argv.extend_from_iter(args.each().skip(1), alloc);
         argv
     };
     parse_command_words(argv.as_slice(), frame, package)
@@ -1781,8 +1781,8 @@ fn write_program_error(
     let frame = cx.frame();
     let erased = blaze_own::Erased::new(frame);
     let argv = { let alloc = frame.arena().alloc();
-        let mut argv = guarded::Scratch::with_capacity(args.len());
-        argv.extend_from_iter(args.each().skip(1).take_while(|word| *word != "--"));
+        let mut argv = guarded::Scratch::with_capacity(args.len(), alloc);
+        argv.extend_from_iter(args.each().skip(1).take_while(|word| *word != "--"), alloc);
         argv
     };
     let mut view = None;
@@ -1822,9 +1822,9 @@ fn write_run_diagnostic(
             let mut lines = words.lines();
             let headline = lines.next().unwrap_or("");
             {
-                let mut details = guarded::Scratch::new();
-                details.extend_from_iter(lines);
-                frame::message(&mut drawn.0, blaze_report::Severity::Error, headline, details.as_slice(), caps);
+                let mut details = guarded::Scratch::new(alloc);
+                details.extend_from_iter(lines, alloc);
+                frame::message(&mut drawn.0, blaze_report::Severity::Error, headline, details.as_slice(), caps, alloc);
             }
         }
     }
@@ -1843,9 +1843,9 @@ fn try_write_cli_parse_error(
 ) -> Result<bool, bstd::out::OutError> {
     let frame = cx.frame();
     let argv = { let alloc = frame.arena().alloc();
-        let mut argv = guarded::Scratch::with_capacity(args.len());
+        let mut argv = guarded::Scratch::with_capacity(args.len(), alloc);
         let guest = matches!(args.get(1), Some("run" | "test"));
-        argv.extend_from_iter(args.each().skip(1).take_while(|word| !guest || *word != "--"));
+        argv.extend_from_iter(args.each().skip(1).take_while(|word| !guest || *word != "--"), alloc);
         argv
     };
     let tail = argv.as_slice();
@@ -1961,8 +1961,8 @@ fn command(
     let Some(spec) = blaze_cli_spec::blaze_app::find_subcommand(sub) else {
         let frame = cx.frame();
         let argv = { let alloc = frame.arena().alloc();
-            let mut argv = guarded::Scratch::with_capacity(args.len());
-            argv.extend_from_iter(args.each());
+            let mut argv = guarded::Scratch::with_capacity(args.len(), alloc);
+            argv.extend_from_iter(args.each(), alloc);
             argv
         };
         let erased = blaze_own::Erased::new(frame);
@@ -2031,7 +2031,7 @@ fn command(
     let selected_packages = if matches!(spec.name, "check" | "build" | "patch") {
         extract_packages(effective_args, cx.frame())
     } else {
-        { let alloc = cx.frame().arena().alloc(); guarded::Scratch::new() }
+        { let alloc = cx.frame().arena().alloc(); guarded::Scratch::new(alloc) }
     };
     let packages = match &program_flags {
         Some(flags) => flags.packages.as_slice(),
@@ -2199,8 +2199,8 @@ fn rpc_command(
     let erased = blaze_own::Erased::new(frame);
     let alloc = erased.handle();
     let argv = { let alloc = frame.arena().alloc();
-        let mut argv = guarded::Scratch::with_capacity(args.len());
-        argv.extend_from_iter(args.each());
+        let mut argv = guarded::Scratch::with_capacity(args.len(), alloc);
+        argv.extend_from_iter(args.each(), alloc);
         argv
     };
     let parsed = match bstd::cli::parse_in(
@@ -2507,16 +2507,16 @@ fn explain(cx: &Cx, asked: Option<&str>, out: &Out) -> Result<Status, CliError> 
 /// checked), and is built only with `body_types::BORROWS_ARE_ERRORS` (work.rs `CHECK_STAGES`).
 fn check_coverage(names_held: bool, types_whole: bool, borrows_whole: bool, frame: &Frame) -> (guarded::Scratch<'_, &'static str>, guarded::Scratch<'_, &'static str>) {
     { let alloc = frame.arena().alloc();
-        let mut ran = guarded::Scratch::new();
-        let mut not = guarded::Scratch::new();
+        let mut ran = guarded::Scratch::new(alloc);
+        let mut not = guarded::Scratch::new(alloc);
         for (stage, built, _) in work::CHECK_STAGES {
             match built
                 && (names_held || stage != work::NAMES_STAGE)
                 && (types_whole || stage != work::TYPES_STAGE)
                 && ((types_whole && borrows_whole) || stage != work::BORROWS_STAGE)
             {
-                true => ran.push(stage),
-                false => not.push(stage),
+                true => ran.push(stage, alloc),
+                false => not.push(stage, alloc),
             }
         }
         (ran, not)

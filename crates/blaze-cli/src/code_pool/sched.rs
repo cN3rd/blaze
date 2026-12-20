@@ -249,9 +249,9 @@ impl BatchWalkDriver {
         let done_cap = NonZeroUsize::new(max_workers.saturating_mul(per_worker).max(16))
             .unwrap_or(NonZeroUsize::MIN);
         let inboxes = { let alloc = shared.local();
-            let mut inboxes: Scratch<'_, PoolQueue<CompileRequest<S::Grant>>> = Scratch::with_capacity(max_workers);
+            let mut inboxes: Scratch<'_, PoolQueue<CompileRequest<S::Grant>>> = Scratch::with_capacity(max_workers, alloc);
             for _ in 0..max_workers {
-                inboxes.push(pool_queue("blaze code_pool: walk worker inbox", inbox_cap, shared));
+                inboxes.push(pool_queue("blaze code_pool: walk worker inbox", inbox_cap, shared), alloc);
             }
             inboxes
         };
@@ -262,7 +262,7 @@ impl BatchWalkDriver {
         let active_slots = ActiveWorkerSlots::new_in(max_workers, reporter.is_active(), shared);
 
         let scope = cx.scope();
-        let mut tasks = { let alloc = heap.alloc(); Scratch::with_capacity(max_workers) };
+        let mut tasks = { let alloc = heap.alloc(); Scratch::with_capacity(max_workers, alloc) };
         for worker_id in 0..max_workers {
             let Some(jobs_ref) = inboxes.get(worker_id) else {
                 break;
@@ -295,7 +295,7 @@ impl BatchWalkDriver {
                     heap,
                 )
             }) {
-                Ok(task) => { let alloc = heap.alloc(); tasks.push(task) },
+                Ok(task) => { let alloc = heap.alloc(); tasks.push(task, alloc) },
                 Err(_) => break,
             }
         }
@@ -998,7 +998,7 @@ impl TieredJitDriver {
         let procs_side = ProcsSide::of(procs);
         let started_ns = clock.now_ns();
         let hand_wait = INTERACTIVE_HAND_WAIT;
-        let mut tasks = { let alloc = heap.alloc(); Scratch::with_capacity(total_slots) };
+        let mut tasks = { let alloc = heap.alloc(); Scratch::with_capacity(total_slots, alloc) };
 
         let mut compile_spawned = 0usize;
         for w in 0..compile_want {
@@ -1030,7 +1030,7 @@ impl TieredJitDriver {
                 ).map_err(|never| match never {})
             }) {
                 Ok(task) => {
-                    { let alloc = heap.alloc(); tasks.push(task) };
+                    { let alloc = heap.alloc(); tasks.push(task, alloc) };
                     check_jit_start(scope, clock, &mut tasks, || channels.close())?;
                     compile_spawned += 1;
                 }
@@ -1080,7 +1080,7 @@ impl TieredJitDriver {
                 },
             ) {
                 Ok(task) => {
-                    { let alloc = heap.alloc(); tasks.push(task) };
+                    { let alloc = heap.alloc(); tasks.push(task, alloc) };
                     check_jit_start(scope, clock, &mut tasks, || channels.close())?;
                     tier_up_spawned += 1;
                 }
@@ -1274,7 +1274,7 @@ impl CachedLirTierDriver {
             },
             shared,
         );
-        let mut tasks = { let alloc = heap.alloc(); Scratch::with_capacity(want) };
+        let mut tasks = { let alloc = heap.alloc(); Scratch::with_capacity(want, alloc) };
         let mut spawned = 0usize;
         for tw in 0..want {
             let chans = Arc::clone(&channels);
@@ -1301,7 +1301,7 @@ impl CachedLirTierDriver {
                 },
             ) {
                 Ok(task) => {
-                    { let alloc = heap.alloc(); tasks.push(task) };
+                    { let alloc = heap.alloc(); tasks.push(task, alloc) };
                     check_jit_start(scope, clock, &mut tasks, || channels.close())?;
                     spawned += 1;
                 }
@@ -1704,7 +1704,7 @@ impl MultiSuiteDriver {
         let procs_side = ProcsSide::of(procs);
         let hand_wait = config.hand_wait;
 
-        let mut tasks = { let alloc = heap.alloc(); Scratch::with_capacity(want_workers) };
+        let mut tasks = { let alloc = heap.alloc(); Scratch::with_capacity(want_workers, alloc) };
         for w in 0..want_workers {
             let chans = Arc::clone(&channels);
             match scope.must_overlap(
@@ -1731,7 +1731,7 @@ impl MultiSuiteDriver {
                     ).map_err(|never| match never {})
                 },
             ) {
-                Ok(task) => { let alloc = heap.alloc(); tasks.push(task) },
+                Ok(task) => { let alloc = heap.alloc(); tasks.push(task, alloc) },
                 Err(_) => break,
             }
         }
@@ -1768,8 +1768,8 @@ impl MultiSuiteDriver {
             }
         };
         let children = { let alloc = heap.alloc();
-            let mut slots = Scratch::with_capacity(config.children);
-            slots.resize(config.children, SuiteSlot::Fresh);
+            let mut slots = Scratch::with_capacity(config.children, alloc);
+            slots.resize(config.children, SuiteSlot::Fresh, alloc);
             slots
         };
 

@@ -145,7 +145,7 @@ impl<'e> DecodedEntry<'e> {
         self, front: &impl Front, out: &mut blaze_ladder::Covariant<'_, blaze_own::cap::Vec<Symbol>>,
     ) -> Result<(), EntryError> {
         let Some(view) = self.view else { return front.statics_named(self.bytes, out) };
-        view.each_static_named(|target| { let alloc = out.get().1; out.push(Symbol(target.0)) })
+        view.each_static_named(|target| { let alloc = out.get().1; out.push(Symbol(target.0), alloc) })
     }
 
     pub(crate) fn each_vtable(
@@ -283,11 +283,11 @@ pub(crate) fn admit_record<F: Front>(
                     return Err(unread(EntryError::VtablesOrder));
                 }
                 let digest = blaze_blake3::hash(bytes);
-                let held = siblings.records.try_get_or_insert_with(&digest, |id| (*id, { Scratch::new() }))
+                let held = siblings.records.try_get_or_insert_with(&digest, |id| (*id, { Scratch::new(alloc) }))
                     .map_err(|_| no_room(bytes.len()))?;
                 if held.is_empty() {
                     {
-                        held.try_extend_from_slice(bytes).map_err(|_| no_room(bytes.len()))?;
+                        held.try_extend_from_slice(bytes, alloc).map_err(|_| no_room(bytes.len()))?;
                     }
                 } else if held.as_slice() != bytes {
                     return Err(mismatch(under));
@@ -521,8 +521,8 @@ impl<'a> RunBytes<'a> {
     pub(crate) fn new(alloc: Alloc<'a>) -> RunBytes<'a> {
         RunBytes {
             sent: guard(Set::with_hasher(BuildKeyHasher::default()), alloc),
-            queued: { Scratch::new() },
-            bytes: { Scratch::new() },
+            queued: { Scratch::new(alloc) },
+            bytes: { Scratch::new(alloc) },
             taken: 0,
             codes: guard(Map::with_hasher(BuildKeyHasher::default()), alloc),
             by_key: guard(Map::with_hasher(BuildKeyHasher::default()), alloc),
@@ -536,14 +536,14 @@ impl<'a> RunBytes<'a> {
     /// Bytes precede the patch request on the wire and survive a slot refusal.
     pub(crate) fn note_patch_record(&mut self, record: RecordId) {
         { let alloc = self.sent.1;
-            self.sent.0.insert(record.0);
+            self.sent.0.insert(record.0, alloc);
         }
     }
 
     fn keep_code(&mut self, record: RecordId, key: CodeKey) {
         let alloc = self.codes.1;
         {
-            self.codes.0.insert(record.0, key);
+            self.codes.0.insert(record.0, key, alloc);
         }
     }
 
@@ -562,11 +562,11 @@ impl<'a> RunBytes<'a> {
         }
         let alloc = self.sent.1;
         {
-            self.bytes.try_reserve(bytes.len()).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
-            self.queued.try_reserve(1).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
-            self.bytes.extend_from_slice(bytes);
-            self.queued.push((id, self.bytes.len()));
-            self.sent.0.insert(id);
+            self.bytes.try_reserve(bytes.len(), alloc).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
+            self.queued.try_reserve(1, alloc).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
+            self.bytes.extend_from_slice(bytes, alloc);
+            self.queued.push((id, self.bytes.len()), alloc);
+            self.sent.0.insert(id, alloc);
         }
         Ok(())
     }
@@ -608,7 +608,7 @@ impl Folder for RunBytes<'_> {
     fn seed_key_record(&mut self, key: CodeKey, record: RecordId) {
         let alloc = self.by_key.1;
         {
-            self.by_key.0.insert(key.0.0, record);
+            self.by_key.0.insert(key.0.0, record, alloc);
         }
     }
 

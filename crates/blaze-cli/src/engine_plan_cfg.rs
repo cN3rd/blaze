@@ -64,8 +64,8 @@ impl<'o, 'h, 'g> PlanCuts<'o, 'h, 'g> {
     /// A lazy cut table over `outlined`, in `g`: allocates only empty slots until a file is asked.
     pub(crate) fn of(outlined: &'o [Outlined<'h>], g: Alloc<'g>) -> PlanCuts<'o, 'h, 'g> {
         let files = { let alloc = g;
-            let mut files = Scratch::with_capacity(outlined.len());
-            files.extend_from_iter((0..outlined.len()).map(|_| core::cell::OnceCell::new()));
+            let mut files = Scratch::with_capacity(outlined.len(), alloc);
+            files.extend_from_iter((0..outlined.len()).map(|_| core::cell::OnceCell::new()), alloc);
             files
         };
         PlanCuts { outlined, files, alloc: g }

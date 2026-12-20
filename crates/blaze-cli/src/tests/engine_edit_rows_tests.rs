@@ -110,7 +110,7 @@ fn count_in(lines: &[std::string::String], line: &str) -> usize {
 
 /// The lines `one` holds more times than `other` does (each distinct line once).
 fn only_in<'l>(one: &'l [std::string::String], other: &'l [std::string::String]) -> impl Iterator<Item = &'l str> {
-    answer_lines(one).enumerate().filter(move |(at, line)| answer_lines(one).position(|l| l == *line) == Some(*at) && count_in(one, line) > count_in(other, line), alloc).map(|(_, line)| line)
+    answer_lines(one).enumerate().filter(move |(at, line)| answer_lines(one).position(|l| l == *line) == Some(*at) && count_in(one, line) > count_in(other, line)).map(|(_, line)| line)
 }
 
 /// The same lines, each as many times, in any order (the standing rows' and a fresh run's

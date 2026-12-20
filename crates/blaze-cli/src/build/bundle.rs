@@ -305,7 +305,7 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
     let mut values = Vec::with_capacity_in(records.len(), alloc);
     for record in records.iter() {
         let symbol = record.symbol;
-        let mut row = { crate::guarded::Scratch::new() };
+        let mut row = { crate::guarded::Scratch::new(alloc) };
         let needs_personality = match record.publication {
             Some(result) => result.map_err(|why| crate::run_parent::ParentError::Unwind { symbol: symbol.0, why }),
             None => {
@@ -333,7 +333,7 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
     }
     let image_error = |why| box_err(ExportCliError::BundleImage(why), heap);
     let geometry = Geometry::for_host().map_err(image_error)?;
-    let mut boot_bytes = { let alloc = shared.local(); crate::guarded::Scratch::new() };
+    let mut boot_bytes = { let alloc = shared.local(); crate::guarded::Scratch::new(alloc) };
     build_image_par(head, groups.as_slice(), geometry, false, shared, cx, &mut boot_bytes).map_err(image_error)?;
     crate::boot_image::set_bundle_flags(
         boot_bytes.as_mut_slice(), roots.form, bundle_scope == BundleScope::Hot,

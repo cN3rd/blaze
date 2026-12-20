@@ -37,8 +37,8 @@ pub(crate) fn command(
 ) -> Result<Status, CliError> {
     let frame = cx.frame();
     let argv = { let alloc = frame.arena().alloc();
-        let mut argv = Scratch::with_capacity(args.len());
-        argv.extend_from_iter(args.each().skip(1));
+        let mut argv = Scratch::with_capacity(args.len(), alloc);
+        argv.extend_from_iter(args.each().skip(1), alloc);
         argv
     };
     let parsed = match bstd::cli::parse_in(

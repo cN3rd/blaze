@@ -378,9 +378,9 @@ impl<'n, 'm> Names<'n, 'm, '_> {
             let mut chain = blaze_own::String::new_in(self.frame);
             let mut at = Some(item);
             let erased = blaze_own::Erased::new(self.frame);
-            let mut names = { let alloc = erased.handle(); crate::guarded::Scratch::new() };
+            let mut names = { let alloc = erased.handle(); crate::guarded::Scratch::new(alloc) };
             while let Some(entry) = at {
-                { let alloc = erased.handle(); names.push(entry.name.map_or("_", |range| entry.text(text, range))); }
+                { let alloc = erased.handle(); names.push(entry.name.map_or("_", |range| entry.text(text, range)), alloc); }
                 at = entry.parent.map(|up| outline.item(up));
             }
             for (i, name) in names.iter().rev().enumerate() {
@@ -710,7 +710,7 @@ mod tests {
             .script(|host| {
                 let text = core::str::from_utf8(&host.out[before..]).expect("utf8 stdout");
                 {
-                    crate::guarded::guard(blaze_own::cap::String::from_str(text), alloc)
+                    crate::guarded::guard(blaze_own::cap::String::from_str(text, alloc), alloc)
                 }
             })
             .expect("simulated world");

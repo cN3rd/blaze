@@ -93,24 +93,24 @@ fn run<'o>(mode: CallScratch, text: &str, out: Alloc<'o>) -> Ran<'o> {
     let bytes = metered.finish(Label::of(format_args!("fixture")));
     let krate = names.krate(0);
     let record = blaze_scope::names_record::encode(blaze_own::Arena::of(bump), krate).unwrap_or_else(|e| panic!("the names record: {e:?}"));
-    let record = { let alloc = out; guard(Vec::from_slice(&record[..]), out) };
+    let record = { let alloc = out; guard(Vec::from_slice(&record[..], alloc), out) };
     let mut made = { let alloc = g;
-        let mut made = Scratch::with_capacity(krate.expansions.len());
-        made.extend_from_iter(krate.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, m.text, m.origins.ok()))));
+        let mut made = Scratch::with_capacity(krate.expansions.len(), alloc);
+        made.extend_from_iter(krate.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, m.text, m.origins.ok()))), alloc);
         made
     };
     made.sort_unstable_by_key(|(call, _, _)| *call);
     let texts = { let alloc = out;
-        let mut texts = Scratch::new();
+        let mut texts = Scratch::new(alloc);
         for (call, text, origins) in made.iter() {
-            texts.extend_from_slice(&call.0.0);
-            texts.extend_from_slice(text.as_bytes());
+            texts.extend_from_slice(&call.0.0, alloc);
+            texts.extend_from_slice(text.as_bytes(), alloc);
             match origins {
                 Some(bytes) => {
-                    texts.push(1);
-                    texts.extend_from_slice(bytes);
+                    texts.push(1, alloc);
+                    texts.extend_from_slice(bytes, alloc);
                 }
-                None => texts.push(0),
+                None => texts.push(0, alloc),
             }
         }
         texts
@@ -137,9 +137,10 @@ macro_rules! named {
     };
 }
 ",
+        alloc,
         );
         for at in 0..CALLS {
-            format_into(&mut text.0, format_args!("named!(S{at}, {at});\n"));
+            format_into(&mut text.0, format_args!("named!(S{at}, {at});\n"), alloc);
         }
         text
     };

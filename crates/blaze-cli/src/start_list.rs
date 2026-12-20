@@ -440,9 +440,9 @@ impl<'a> Rows<'a> {
     pub(crate) fn new_in(alloc: Alloc<'a>) -> Rows<'a> {
         {
             Rows {
-                data: crate::guarded::Scratch::new(),
-                named: crate::guarded::Scratch::new(),
-                values: crate::guarded::Scratch::new(),
+                data: crate::guarded::Scratch::new(alloc),
+                named: crate::guarded::Scratch::new(alloc),
+                values: crate::guarded::Scratch::new(alloc),
                 groups: crate::guarded::guard(blaze_own::cap::Vec::new(), alloc),
                 rows: 0,
             }
@@ -473,15 +473,16 @@ impl<'a> Rows<'a> {
         let at = (self.data.len(), self.named.len(), self.values.len());
         let alloc = self.groups.1;
         {
-            self.data.extend_from_slice(data);
-            self.named.extend_from_slice(named);
-            self.values.extend_from_slice(values);
+            self.data.extend_from_slice(data, alloc);
+            self.named.extend_from_slice(named, alloc);
+            self.values.extend_from_slice(values, alloc);
             self.groups.0.push(Spans {
                 data: span(at.0, self.data.len()),
                 named: span(at.1, self.named.len()),
                 values: span(at.2, self.values.len()),
                 code: row,
-            });
+            },
+            alloc);
         }
         self.rows += Rows::group_rows(data.len(), named.len(), values.len());
         Ok(())
@@ -538,7 +539,7 @@ pub(crate) fn encode(certificate: &Certificate, head: StartHead, groups: &[Group
 
 fn encode_groups<'g>(certificate: &Certificate, head: StartHead, groups: impl Iterator<Item = Group<'g>> + Clone, buffer: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), CapError> {
     let mut out = |bytes: &[u8]| {
-        { buffer.extend_from_slice(bytes); }
+        { buffer.extend_from_slice(bytes, alloc); }
     };
     let mut count = 0usize;
     for group in groups.clone() {
@@ -570,7 +571,7 @@ fn encode_groups<'g>(certificate: &Certificate, head: StartHead, groups: impl It
 #[cfg(test)]
 pub(crate) fn encode_lines<L: Copy + Into<Line>>(certificate: &Certificate, head: StartHead, rows: &[L], buffer: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), CapError> {
     let mut out = |bytes: &[u8]| {
-        { buffer.extend_from_slice(bytes); }
+        { buffer.extend_from_slice(bytes, alloc); }
     };
     if rows.len() > MOST_ROWS {
         let past = rows[MOST_ROWS..].iter().find_map(|past| Into::<Line>::into(*past).symbol());

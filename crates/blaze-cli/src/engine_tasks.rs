@@ -86,7 +86,7 @@ fn item_cells_in<'a, A: core::alloc::Allocator + Copy>(
 ) -> Result<(), core::num::TryFromIntError> {
     use blaze_surface::ItemIndex;
     let erased = blaze_own::Erased::new(scratch);
-    let mut groups = { let alloc = erased.handle(); crate::guarded::Scratch::with_capacity(member_hint) };
+    let mut groups = { let alloc = erased.handle(); crate::guarded::Scratch::with_capacity(member_hint, alloc) };
     let mut last_owner: Option<(ItemIndex, Name)> = None;
     for (index, entry) in view.items().enumerate() {
         let at = ItemIndex(u32::try_from(index)?);
@@ -105,7 +105,7 @@ fn item_cells_in<'a, A: core::alloc::Allocator + Copy>(
                 }
             };
             let group = member_entry(owner, item.kind(), blaze_scope::task::unraw(entry.name));
-            { let alloc = erased.handle(); groups.push((group, at.0, item.hash, signature)); }
+            { let alloc = erased.handle(); groups.push((group, at.0, item.hash, signature), alloc); }
         }
     }
     if !groups.is_empty() {

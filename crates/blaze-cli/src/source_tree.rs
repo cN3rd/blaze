@@ -1716,7 +1716,7 @@ mod tests {
             let formula = store.write_object(ObjectKind::Blob, b"formula bytes").expect("formula");
             let file_link = store.write_object(ObjectKind::Blob, b"../formula.rb").expect("file link");
             let dir_link = store.write_object(ObjectKind::Blob, target.as_bytes()).expect("directory link");
-            let mut scratch = { Scratch::new() };
+            let mut scratch = { Scratch::new(alloc) };
             ({
                 encode_tree_into(&[
                     TreeBuildEntry { mode: 0o120000, name: b"rg.rb", oid: file_link },
@@ -1798,7 +1798,7 @@ panic = "abort"
         let manifest = store.write_object(ObjectKind::Blob, manifest).expect("manifest blob");
         let lib = store.write_object(ObjectKind::Blob, lib).expect("lib blob");
         let helper = store.write_object(ObjectKind::Blob, helper).expect("helper blob");
-        let mut scratch = { Scratch::new() };
+        let mut scratch = { Scratch::new(alloc) };
         ({
             encode_tree_into(&[
                 TreeBuildEntry { mode: 0o100644, name: b"lib.rs", oid: lib },

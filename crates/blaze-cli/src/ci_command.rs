@@ -370,13 +370,13 @@ fn collect_check_items<'f>(
     allow_incomplete: bool,
     frame: &'f Frame,
 ) -> Result<(Scratch<'f, TodoItem<'f>>, Summary), CliError> {
-    let mut items = { let alloc = frame.arena().alloc(); Scratch::new() };
+    let mut items = { let alloc = frame.arena().alloc(); Scratch::new(alloc) };
     let mut summary = Summary::default();
 
     // Group listed indices by file path so each file is read at most once into a scratch frame.
     let mut indices = { let alloc = frame.arena().alloc();
-        let mut indices = Scratch::with_capacity(shown.listed.len());
-        indices.extend_from_iter(0..shown.listed.len());
+        let mut indices = Scratch::with_capacity(shown.listed.len(), alloc);
+        indices.extend_from_iter(0..shown.listed.len(), alloc);
         indices
     };
     indices.as_mut_slice().sort_by_key(|&i| shown.listed.get(i).and_then(|l| l.path));
@@ -409,10 +409,10 @@ fn collect_check_items<'f>(
         // Index once per file. Repeatedly scanning the file prefix for every finding
         // and fix is quadratic on files with diagnostics on most lines.
         let newlines = { let alloc = scratch.arena().alloc();
-            let mut newlines = Scratch::new();
+            let mut newlines = Scratch::new(alloc);
             if let Some(text) = text_opt {
                 let offsets = text.match_indices('\n').map(|(offset, _)| offset);
-                newlines.try_extend_from_iter(offsets).map_err(|why| CliError::Text {
+                newlines.try_extend_from_iter(offsets, alloc).map_err(|why| CliError::Text {
                     what: match why {
                         blaze_own::AllocFailure::CapacityOverflow { .. } => "blaze ci: line index exceeds address space",
                         blaze_own::AllocFailure::Refused { .. } => "blaze ci: file frame exhausted indexing lines",
@@ -495,7 +495,7 @@ fn collect_check_items<'f>(
                 None
             };
             { let alloc = frame.arena().alloc();
-                items.push(TodoItem { kind, file, line, col, code, message, suggestion, command });
+                items.push(TodoItem { kind, file, line, col, code, message, suggestion, command }, alloc);
             }
         }
     }
@@ -517,7 +517,8 @@ fn collect_check_items<'f>(
                     message: frame.alloc_str(msg.as_str()),
                     suggestion: None,
                     command: Some("blaze check --each"),
-                });
+                },
+                alloc);
             }
         }
     } else if (checked.status == crate::UNCHECKED_ITEMS || checked.status == crate::INCOMPLETE)
@@ -535,7 +536,8 @@ fn collect_check_items<'f>(
                     message: "blaze check left items unchecked",
                     suggestion: None,
                     command: Some("blaze check --each"),
-                });
+                },
+                alloc);
             }
         }
     }
@@ -553,7 +555,8 @@ fn collect_check_items<'f>(
                 message: "blaze check exited with failure status",
                 suggestion: None,
                 command: Some("blaze check"),
-            });
+            },
+            alloc);
         }
     }
 
@@ -1150,7 +1153,7 @@ pub(crate) fn run(
                                 let ann = format_github_annotation(&item, frame).map_err(report_error)?;
                                 out.line(cx, ann.as_str())?;
                             }
-                            { let alloc = frame.arena().alloc(); items.push(item); }
+                            { let alloc = frame.arena().alloc(); items.push(item, alloc); }
                         }
                         if ts.check_errors > 0 && tf == 0 {
                             let msg = blaze_own::text::format(frame, core::format_args!("the test build's check found {} error(s)", ts.check_errors));
@@ -1168,7 +1171,7 @@ pub(crate) fn run(
                                 let ann = format_github_annotation(&item, frame).map_err(report_error)?;
                                 out.line(cx, ann.as_str())?;
                             }
-                            { let alloc = frame.arena().alloc(); items.push(item); }
+                            { let alloc = frame.arena().alloc(); items.push(item, alloc); }
                         }
                         if ts.failed > 0 {
                             let msg = blaze_own::text::format(frame, core::format_args!("{} test(s) failed", ts.failed));
@@ -1186,7 +1189,7 @@ pub(crate) fn run(
                                 let ann = format_github_annotation(&item, frame).map_err(report_error)?;
                                 out.line(cx, ann.as_str())?;
                             }
-                            { let alloc = frame.arena().alloc(); items.push(item); }
+                            { let alloc = frame.arena().alloc(); items.push(item, alloc); }
                         }
                         if ts.not_run > 0 {
                             let msg = blaze_own::text::format(frame, core::format_args!("{} test(s) could not be run", ts.not_run));
@@ -1204,7 +1207,7 @@ pub(crate) fn run(
                                 let ann = format_github_annotation(&item, frame).map_err(report_error)?;
                                 out.line(cx, ann.as_str())?;
                             }
-                            { let alloc = frame.arena().alloc(); items.push(item); }
+                            { let alloc = frame.arena().alloc(); items.push(item, alloc); }
                         }
                     }
                     Err(error) => {
@@ -1228,7 +1231,7 @@ pub(crate) fn run(
                         } else {
                             out.line(cx, format_args!("test_failure [test-runner-error] {}", item.message))?;
                         }
-                        { let alloc = frame.arena().alloc(); items.push(item); }
+                        { let alloc = frame.arena().alloc(); items.push(item, alloc); }
                     }
                 }
             }

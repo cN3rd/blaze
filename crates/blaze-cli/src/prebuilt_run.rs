@@ -268,8 +268,8 @@ impl<D: Driver> Bzex01StreamingSession<'_, '_, D> {
                             continue;
                         }
                         if let Some(raw) = profile_cmd::profile_segment(profile, candidate) {
-                            let mut bytes = { let alloc = heap; Scratch::with_capacity(raw.len()) };
-                            { let alloc = heap; bytes.extend_from_slice(raw); }
+                            let mut bytes = { let alloc = heap; Scratch::with_capacity(raw.len(), alloc) };
+                            { let alloc = heap; bytes.extend_from_slice(raw, alloc); }
                             hits.push((candidate.index, bytes));
                         }
                     }
@@ -351,8 +351,8 @@ fn consume_bundle_segment<D: Driver>(
             .ok_or_else(|| ProfileCliError::Transport(StreamDriverError::InvalidStoreBundle))?;
         let pages = executable.as_deref_mut()
             .ok_or_else(|| ProfileCliError::Transport(StreamDriverError::InvalidStoreBundle))?;
-        let mut bytes = { let alloc = pages.alloc(); Scratch::new() };
-        ({ let alloc = pages.alloc(); bytes.try_extend_from_slice(payload) })
+        let mut bytes = { let alloc = pages.alloc(); Scratch::new(alloc) };
+        ({ let alloc = pages.alloc(); bytes.try_extend_from_slice(payload, alloc) })
             .map_err(|_| ProfileCliError::Transport(StreamDriverError::AllocFailure))?;
         pages.try_push((index, bytes))
             .map_err(|_| ProfileCliError::Transport(StreamDriverError::AllocFailure))?;
@@ -540,12 +540,12 @@ fn assemble_bundle_image(
     heap: StoreAlloc,
 ) -> Result<Scratch<'static, u8>, CliError> {
     pages.sort_unstable_by_key(|(index, _)| *index);
-    let mut binary = { let alloc = heap; Scratch::new() };
+    let mut binary = { let alloc = heap; Scratch::new(alloc) };
     for (expected, (index, page)) in pages.iter().enumerate() {
         if u32::try_from(expected) != Ok(*index) || page.is_empty() {
             return Err(invalid_store_bundle());
         }
-        ({ let alloc = heap; binary.try_extend_from_slice(page.as_slice()) })
+        ({ let alloc = heap; binary.try_extend_from_slice(page.as_slice(), alloc) })
             .map_err(|_| stream_error_to_cli(&StreamDriverError::AllocFailure))?;
     }
     // Consecutive indices alone cannot distinguish a full image from its prefix.
@@ -900,7 +900,7 @@ pub(crate) fn execute_verified_prebuilt<D: Driver>(
     let alloc = erased.handle();
 
     BrandedAlloc::scope(alloc, |ba| {
-        let mut binary_bytes = { Scratch::new() };
+        let mut binary_bytes = { Scratch::new(alloc) };
         let (executable, report) = stream_and_verify_prebuilt_payload(
             artifact,
             plan,
@@ -1195,8 +1195,8 @@ mod tests {
             .unwrap_or_else(|e| panic!("split prefix: {e:?}"));
         assert_eq!(split.header.executable_len, 3);
         let mut partial = BundlePages::new_in(heap.alloc());
-        let mut first = { let alloc = heap.alloc(); Scratch::new() };
-        { let alloc = heap.alloc(); first.push(b'a'); }
+        let mut first = { let alloc = heap.alloc(); Scratch::new(alloc) };
+        { let alloc = heap.alloc(); first.push(b'a', alloc); }
         partial.push((0, first));
         bstd::test::assert_err(assemble_bundle_image(partial, split.header.executable_len, heap.alloc()));
         pack_startup_store_bundle(
@@ -1773,7 +1773,7 @@ mod tests {
         assert!(src_a2 == PrebuiltSource::LocalCas);
         assert!(!fetching.get(), "a local hit must not start the fetching line");
         BrandedAlloc::scope(heap.alloc(), |alloc| {
-            let mut binary = { let alloc = heap.alloc(); Scratch::new() };
+            let mut binary = { let alloc = heap.alloc(); Scratch::new(alloc) };
             let (bytes, _) = stream_and_verify_prebuilt_payload(
                 &art_a2, &plan_a2, &[], &mut transport, &mut chunk_store, &mut binary, alloc,
             )

@@ -636,7 +636,7 @@ impl SliceOutputSink for SimSliceOutputSink<'_> {
         len: usize,
         emit: impl FnOnce(&Self::Writer<'_>) -> Result<R, ExportError>,
     ) -> Result<Result<R, ExportError>, Self::Error> {
-        let mut bytes = { let alloc = self.alloc; crate::guarded::Scratch::new() };
+        let mut bytes = { let alloc = self.alloc; crate::guarded::Scratch::new(alloc) };
         let result = MemSliceSink::new(&mut bytes, self.alloc)
             .write_slices(len, |writer| emit(&SimSliceWriter(*writer)))
             .map_err(|_| OutputIoWorkerError::SliceRange)?;
@@ -943,7 +943,7 @@ fn encode_slots(
     heap: &'static blaze_own::Heap,
 ) -> Result<blaze_ladder::Covariant<'static, blaze_own::cap::Vec<u8>>, CliError> {
     let alloc = heap.alloc();
-    ({ slots.encode() }).map(|bytes| blaze_ladder::Covariant::new(bytes, alloc)).map_err(|why| {
+    ({ slots.encode(alloc) }).map(|bytes| blaze_ladder::Covariant::new(bytes, alloc)).map_err(|why| {
         box_err(
             ExportCliError::Decode {
                 symbol: [0; 32],
@@ -1299,9 +1299,9 @@ fn scan_delta_changed_functions<'p>(
     alloc: blaze_own::Alloc<'static>,
 ) -> Result<crate::guarded::Scratch<'static, (CodeSymbol, RecordView<'p>)>, DeltaSkipNote>
 {
-    let mut seen_slots = crate::guarded::Scratch::with_capacity(prev_slots.slots().len());
-    seen_slots.resize(prev_slots.slots().len(), false);
-    let mut changed = crate::guarded::Scratch::new();
+    let mut seen_slots = crate::guarded::Scratch::with_capacity(prev_slots.slots().len(), alloc);
+    seen_slots.resize(prev_slots.slots().len(), false, alloc);
+    let mut changed = crate::guarded::Scratch::new(alloc);
     for f in functions {
         let Some(slot_idx) = prev_slots.slot_index(f.symbol) else {
             return Err(DeltaSkipNote::FunctionSetChanged);
@@ -1320,7 +1320,7 @@ fn scan_delta_changed_functions<'p>(
         }
         *seen = true;
         if blaze_export::raw_record_digest(f.record.bytes()) != meta.record_digest {
-            changed.push((f.symbol, f.record));
+            changed.push((f.symbol, f.record), alloc);
         }
     }
     Ok(changed)
@@ -1470,9 +1470,9 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
     };
     let fixed = SlotDirectory::new(&prev_slots).and_then(|dir| {
         let edits = {
-            let mut edits = Scratch::with_capacity(changed_len);
+            let mut edits = Scratch::with_capacity(changed_len, alloc);
             for &(symbol, record) in changed.as_slice() {
-                edits.push(PatchEdit::from_record(symbol, record));
+                edits.push(PatchEdit::from_record(symbol, record), alloc);
             }
             edits
         };
@@ -1530,8 +1530,8 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
 
     if simulated {
         let mut image = {
-            let mut image = Scratch::with_capacity(mapped.bytes().len());
-            image.extend_from_slice(mapped.bytes());
+            let mut image = Scratch::with_capacity(mapped.bytes().len(), alloc);
+            image.extend_from_slice(mapped.bytes(), alloc);
             image
         };
         drop(mapped);
@@ -1931,8 +1931,8 @@ pub(super) fn emit_bzov01_overlay_for_program(
     .map_err(|note| decode_err("BZOV01 dirty function scan", format_args!("{note}")))?;
 
     // Strict ABI-hash verification for every dirty function BEFORE activating any stubs or writing.
-    let mut overlay_entries = { Scratch::with_capacity(changed.len()) };
-    let mut need_activation = { Scratch::new() };
+    let mut overlay_entries = { Scratch::with_capacity(changed.len(), alloc) };
+    let mut need_activation = { Scratch::new(alloc) };
     for &(symbol, record) in changed.as_slice() {
         let slot = slots.slot_of(symbol).ok_or_else(|| {
             decode_err("BZOV01 symbol lookup", format_args!("function {symbol} absent from `{slots_path}`"))
@@ -1951,9 +1951,10 @@ pub(super) fn emit_bzov01_overlay_for_program(
                 symbol,
                 expected_abi_hash: abi_hash,
                 record,
-            });
+            },
+            alloc);
             if slot.at == slot.home_at {
-                need_activation.push(blaze_export::PatchEdit { symbol, record, abi_hash });
+                need_activation.push(blaze_export::PatchEdit { symbol, record, abi_hash }, alloc);
             }
         }
     }
@@ -2024,8 +2025,8 @@ pub(super) fn emit_bzov01_overlay_for_program(
         };
         if cx.is_simulated() {
             let mut image = {
-                let mut image = Scratch::with_capacity(mapped.bytes().len());
-                image.extend_from_slice(mapped.bytes());
+                let mut image = Scratch::with_capacity(mapped.bytes().len(), alloc);
+                image.extend_from_slice(mapped.bytes(), alloc);
                 image
             };
             drop(mapped);

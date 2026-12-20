@@ -865,7 +865,7 @@ impl<'t> Taken<'t> {
         Ok(Taken {
             frame,
             names: sweep::CapTexts::new(),
-            units: { let alloc = frame.arena().alloc(); crate::guarded::Scratch::new() },
+            units: { let alloc = frame.arena().alloc(); crate::guarded::Scratch::new(alloc) },
             journal: JournalUse::Used,
             events: 0,
             since: None,
@@ -918,7 +918,7 @@ impl<'t> Taken<'t> {
         let arena = self.frame.arena();
         let name_at = bstd::int::idx(self.names.push(&arena, ""));
         self.refuse(Refused::NoCursor);
-        { let alloc = self.frame.arena().alloc(); self.units.push(Unit { at: Where::Checkout, name: name_at, cursor: Some(journal), since: None, heard: None }); }
+        { let alloc = self.frame.arena().alloc(); self.units.push(Unit { at: Where::Checkout, name: name_at, cursor: Some(journal), since: None, heard: None }, alloc); }
         self.helper_place = Some(helper);
     }
 
@@ -931,7 +931,7 @@ impl<'t> Taken<'t> {
         let name_at = bstd::int::idx(self.names.push(&arena, ""));
         self.refuse(Refused::NoCursor);
         self.direct_sweep = true;
-        { let alloc = self.frame.arena().alloc(); self.units.push(Unit { at: Where::Checkout, name: name_at, cursor: None, since: None, heard: None }); }
+        { let alloc = self.frame.arena().alloc(); self.units.push(Unit { at: Where::Checkout, name: name_at, cursor: None, since: None, heard: None }, alloc); }
     }
 
     /// Zero-I/O direct-sweep constructor for [`crate::journal_ask::ReplayPolicy::use_direct_sweep`]:
@@ -942,7 +942,7 @@ impl<'t> Taken<'t> {
         let mut taken = Taken {
             frame,
             names: sweep::CapTexts::new(),
-            units: { let alloc = frame.arena().alloc(); crate::guarded::Scratch::new() },
+            units: { let alloc = frame.arena().alloc(); crate::guarded::Scratch::new(alloc) },
             journal: JournalUse::Used,
             events: 0,
             since: None,
@@ -1016,7 +1016,7 @@ impl<'t> Taken<'t> {
             }
             Err(error) => {
                 self.refuse(Refused::Failed(error));
-                { let alloc = self.frame.arena().alloc(); self.units.push(Unit { at, name: name_at, cursor: None, since, heard: None }); }
+                { let alloc = self.frame.arena().alloc(); self.units.push(Unit { at, name: name_at, cursor: None, since, heard: None }, alloc); }
                 return;
             }
         };
@@ -1056,7 +1056,7 @@ impl<'t> Taken<'t> {
                 };
             }
         }
-        { let alloc = self.frame.arena().alloc(); self.units.push(Unit { at, name: name_at, cursor, since, heard }); }
+        { let alloc = self.frame.arena().alloc(); self.units.push(Unit { at, name: name_at, cursor, since, heard }, alloc); }
     }
 
     /// What the journal says changed in the checkout, for a change-driven answer (E3: the git

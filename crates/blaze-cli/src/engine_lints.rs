@@ -1140,8 +1140,8 @@ fn lint_file_in(cx: &Cx, frame: &Frame, root: &Dir<ReadWrite>, job: &FileJob<'_>
     let path = core::str::from_utf8(job.text.path).map_err(|_| refused("its file's path is not UTF-8"))?;
     let erased = blaze_own::Erased::new(frame);
     let units = { let alloc = erased.handle();
-        let mut units = crate::guarded::Scratch::new();
-        units.extend_from_iter(iter_units(job.parts, job.task.planned.name));
+        let mut units = crate::guarded::Scratch::new(alloc);
+        units.extend_from_iter(iter_units(job.parts, job.task.planned.name), alloc);
         units
     };
     if let Some(in_hand) = job.in_hand {
@@ -1205,8 +1205,8 @@ fn lint_text_in(
     let erased = blaze_own::Erased::new(frame);
     let alloc = erased.handle();
     let entries = {
-        let mut entries = crate::guarded::Scratch::with_capacity(view.len());
-        entries.extend_from_iter(view.items().map(|one| one.item));
+        let mut entries = crate::guarded::Scratch::with_capacity(view.len(), alloc);
+        entries.extend_from_iter(view.items().map(|one| one.item), alloc);
         entries
     };
     // lint_units_sparse calls chain_of only with indices into these entries.
@@ -1215,9 +1215,9 @@ fn lint_text_in(
     let chain_of = |at: usize| work::stored_item_chain(view, blaze_surface::ItemIndex(at.trunc_u32()));
     // 1. Each unit kept by its key (zero-copy slice from `prior`), or asked (linear merge over
     // sorted `units` and `prior`).
-    let mut found = { crate::guarded::Scratch::new() };
+    let mut found = { crate::guarded::Scratch::new(alloc) };
     let mut asked: crate::guarded::Scratch<'_, AskedUnit> = {
-        crate::guarded::Scratch::new()
+        crate::guarded::Scratch::new(alloc)
     };
     if let Some(prior) = prior.filter(|prior| prior.under == *under) {
         let mut pu = 0usize;
@@ -1232,15 +1232,15 @@ fn lint_text_in(
                 }
                 if let Some(kept) = prior.found.get(pf).filter(|entry| entry.name == unit.name) {
                     let body = prior.found_body(kept).ok_or_else(|| refused(UNREAD))?;
-                    { found.push(MergedFound::Kept { name: kept.name, chain: kept.chain, body }); }
+                    { found.push(MergedFound::Kept { name: kept.name, chain: kept.chain, body }, alloc); }
                 }
             } else {
-                { asked.push((unit.name, unit.place)); }
+                { asked.push((unit.name, unit.place), alloc); }
             }
         }
     } else {
         {
-            asked.extend_from_iter(units.iter().map(|unit| (unit.name, unit.place)));
+            asked.extend_from_iter(units.iter().map(|unit| (unit.name, unit.place)), alloc);
         }
     }
     // 2. The asked units linted. The same marks the outline's parts were keyed with (work.rs
@@ -1258,7 +1258,7 @@ fn lint_text_in(
         };
         let rules = rules.unwrap_or(&EDITION_RULES);
         let mut did = {
-            blaze_ladder::Covariant::new(blaze_own::cap::Vec::with_capacity(asked.len()), alloc)
+            blaze_ladder::Covariant::new(blaze_own::cap::Vec::with_capacity(asked.len(), alloc), alloc)
         };
         crate::lints::lint_units_sparse::<crate::lints::Splitting, _>(cx, entries.as_slice(), &chain_of, text, path, subject, asked.as_slice(), rules, marks, alloc, Global, counts, &mut did)
             .map_err(|err| refused(err.as_str()))?;
@@ -1279,7 +1279,7 @@ fn lint_text_in(
                 words: unit_found.words,
                 fixes: unit_found.fixes,
             });
-            { found.push(fresh); }
+            { found.push(fresh, alloc); }
         }
     }
     // 4. The file's record, its found units in name order (kept zero-copy or linted, identical bytes).

@@ -37,9 +37,9 @@ pub(crate) fn checkout_outline<'a, 'h>(
     }
     let module = crate::sweep::module_slot_stem(real).and_then(|stem| {
         {
-            let mut slot = crate::guarded::Scratch::with_capacity(stem.len() + 3);
-            slot.extend_from_slice(stem.as_bytes());
-            slot.extend_from_slice(b".rs");
+            let mut slot = crate::guarded::Scratch::with_capacity(stem.len() + 3, alloc);
+            slot.extend_from_slice(stem.as_bytes(), alloc);
+            slot.extend_from_slice(b".rs", alloc);
             locate(Name::file(slot.as_slice()))
         }
     });
@@ -654,7 +654,7 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
             return Found::Unknown(*unread);
         }
         let unknown = |unread: Unread<'n>| {
-            { let alloc = self.frame.arena().alloc(); self.unread.borrow_mut().push(unread); }
+            { let alloc = self.frame.arena().alloc(); self.unread.borrow_mut().push(unread, alloc); }
             Found::Unknown(unread)
         };
         if let Some(source) = self.snapshot(inner) {
@@ -931,7 +931,7 @@ mod tests {
             env: None,
             envs: None,
             read: RefCell::new(std::vec::Vec::new()),
-            unread: RefCell::new({ let alloc = cx.frame().arena().alloc(); crate::guarded::Scratch::new() }),
+            unread: RefCell::new({ let alloc = cx.frame().arena().alloc(); crate::guarded::Scratch::new(alloc) }),
             data: RefCell::new(std::vec::Vec::new()),
             left: RefCell::new(std::vec::Vec::new()),
             procs,

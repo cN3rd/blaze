@@ -574,12 +574,12 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
             phase: Phase::Idle,
             closed: false,
             exited: None,
-            flights: { Scratch::new() },
-            timeouts: { Scratch::new() },
-            owed: { Scratch::new() },
-            asks: { Scratch::new() },
-            digests: { Scratch::new() },
-            order: { Scratch::new() },
+            flights: { Scratch::new(alloc) },
+            timeouts: { Scratch::new(alloc) },
+            owed: { Scratch::new(alloc) },
+            asks: { Scratch::new(alloc) },
+            digests: { Scratch::new(alloc) },
+            order: { Scratch::new(alloc) },
             answered: 0,
             plant: RunPlant::None,
         }
@@ -651,7 +651,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
         }
         if let Phase::Cannot(why) = self.phase {
             {
-                self.owed.push((test, why));
+                self.owed.push((test, why), alloc);
             }
             return Ok(());
         }
@@ -669,14 +669,14 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
             // [`CHANNEL_GRACE`] ([`Runner::watch`]), counts it as not answered.
             let asked = self.zygotes.now();
             {
-                self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false });
+                self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false }, alloc);
             }
             return Ok(());
         }
         self.zygotes.ask(row, test, self.budget)?;
         let asked = self.zygotes.now();
         {
-            self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false });
+            self.flights.push(Flight { test, row, deadline, asked, killed: false, expired: false }, alloc);
         }
         Ok(())
     }
@@ -745,7 +745,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
     pub(crate) fn step<'a, 'r>(&mut self, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Scratch<'a, Effect<'a>>) -> Result<(), RunError> {
         if !self.owed.is_empty() {
             let now = self.zygotes.now();
-            let empty = { let alloc = self.alloc; Scratch::new() };
+            let empty = { let alloc = self.alloc; Scratch::new(alloc) };
             let mut owed = core::mem::replace(&mut self.owed, empty);
             for &(test, why) in owed.iter() {
                 machine.step(Event::CannotRun { test, why }, now, out)?;
@@ -818,7 +818,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
                 Heard::Exited(_) => (4, 0, 0),
             };
             { let alloc = self.alloc;
-                self.order.push((rank, deadline, row, at));
+                self.order.push((rank, deadline, row, at), alloc);
             }
         }
         let drain_first = self.plant != RunPlant::ExitBeforeDrain;
@@ -846,8 +846,9 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
                         self.timeouts.push(Timeout {
                             row: end.row, test: end.test, deadline: flight.deadline, after, keep: end.keep,
                             micros: end.micros, digest: end.output.digest, total: end.output.total,
-                            tail: guard(CapVec::from_slice(end.output.tail), alloc),
-                        });
+                            tail: guard(CapVec::from_slice(end.output.tail, alloc), alloc),
+                        },
+                        alloc);
                     }
                 }
                 Heard::Ended(end) => {
@@ -1014,7 +1015,7 @@ fn ended<'a, 'r>(
     let mut killed = flight.killed;
     if !killed && matches!(end.how, How::TimedOut { .. }) {
         // The pool kept the allowance from the fork; the plan kills at its own deadline.
-        let mut kills = { let alloc = machine.alloc(); Scratch::new() };
+        let mut kills = { let alloc = machine.alloc(); Scratch::new(alloc) };
         machine.step(Event::Tick, flight.deadline, &mut kills)?;
         kills.reverse();
         while let Some(effect) = kills.pop() {
@@ -1024,7 +1025,7 @@ fn ended<'a, 'r>(
                     Some(other) => other.killed = true,
                     None => return Err(RunError::KillUnasked { suite, test }),
                 },
-                other => { let alloc = machine.alloc(); out.push(other); },
+                other => { let alloc = machine.alloc(); out.push(other, alloc); },
             }
         }
         if !killed {
@@ -1037,11 +1038,11 @@ fn ended<'a, 'r>(
     digests.clear();
     if !killed && matches!(end.how, How::Reported(_)) {
         {
-            asks.extend_from_iter(end.entered.iter().copied().map(Ask::Fn));
-            asks.extend_from_iter(end.reads.iter().copied().map(Ask::Read));
+            asks.extend_from_iter(end.entered.iter().copied().map(Ask::Fn), alloc);
+            asks.extend_from_iter(end.reads.iter().copied().map(Ask::Read), alloc);
         }
         let (address, held) = {
-            answers.answer(suite, end.test, end.entered, end.reads, digests)?
+            answers.answer(suite, end.test, end.entered, end.reads, digests, alloc)?
         };
         let ended = TestEnded {
             test: end.test,

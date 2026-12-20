@@ -89,7 +89,8 @@ fn hello<'a>(alloc: Alloc<'a>) -> (Lock<'a>, UnitGraph<'a>) {
     let cfg = Scratch::from_iter([
         CfgAtom::pair("target_os", "macos", alloc),
         CfgAtom::flag("unix", alloc),
-    ]);
+    ],
+    alloc);
     let member = Unit {
         package: lock.named("hello").next().expect("in the lock"),
         name: s("hello"),
@@ -100,17 +101,17 @@ fn hello<'a>(alloc: Alloc<'a>) -> (Lock<'a>, UnitGraph<'a>) {
         edition: PackageEdition { syntax: Syntax::Edition2021, blaze: None },
         crate_name: s("hello"),
         root: s("src/lib.rs"),
-        features: Scratch::from_iter([]),
+        features: Scratch::from_iter([], alloc),
         cfg,
-        deps: Scratch::from_iter([]),
+        deps: Scratch::from_iter([], alloc),
         build_script: None,
         links: None,
     };
     let graph = UnitGraph {
-        units: Scratch::from_iter([member]),
+        units: Scratch::from_iter([member], alloc),
         resolver: Resolver::V2,
-        meta: Scratch::from_iter([]),
-        left_out: Scratch::from_iter([]),
+        meta: Scratch::from_iter([], alloc),
+        left_out: Scratch::from_iter([], alloc),
     };
     (lock, graph)
 }
@@ -165,7 +166,7 @@ fn the_second_command_reads_the_library_features_record_and_never_walks() {
     write(&io, "Cargo.toml", "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
     write(&io, "src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
     let arena = TestArena::new(TestArenaOpts { chunk: 16 << 10 });
-    let (lock, graph) = { let alloc = arena.arena().alloc(); hello() };
+    let (lock, graph) = { let alloc = arena.arena().alloc(); hello(alloc) };
     let (toolchain, files) = blaze_world::fixture::shelf(TRIPLE, STAGED_STD, TARGET_CFG, a());
     let mut shelf = Memory(files.into_iter().collect());
     let b = arena.arena().bump();

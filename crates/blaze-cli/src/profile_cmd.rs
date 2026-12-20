@@ -739,7 +739,7 @@ pub(crate) fn read_http_range(
 ) -> Result<OwnedBytes, ProfileCliError> {
     let len = range.end.checked_sub(range.start).filter(|len| *len != 0)
         .ok_or_else(|| ProfileCliError::Input("invalid HTTP byte range"))?;
-    let mut bytes = { let alloc = heap; crate::guarded::Scratch::new() };
+    let mut bytes = { let alloc = heap; crate::guarded::Scratch::new(alloc) };
     transport.fetch_chunk_timed(
         ChunkSource::OriginCdn, url, ByteRange { offset: range.start, len }, &[0; 32], &mut bytes, heap,
     ).map_err(ProfileCliError::Transport)?;

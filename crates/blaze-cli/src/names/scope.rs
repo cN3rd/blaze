@@ -645,7 +645,7 @@ impl Par for FilePar<'_> {
                     let scope = self.cx.scope();
                     scope.narrow_workers(self.workers, bstd::task::Class::Foreground);
                     let helpers = par_workers.saturating_sub(1).min(miss_count.saturating_sub(1));
-                    let mut jobs = { blaze_own::cap::Vec::with_capacity(helpers) };
+                    let mut jobs = { blaze_own::cap::Vec::with_capacity(helpers, alloc) };
                     for _ in 0..helpers {
                         let job = scope.may_overlap("names: outline module file", 64 << 10, move |_| {
                             let mut local: std::vec::Vec<(usize, blaze_scope::resolve::SharedOutline<'static>), blaze_own::SharedAlloc<'static>> =
@@ -660,7 +660,7 @@ impl Par for FilePar<'_> {
                             }
                             Ok::<_, core::convert::Infallible>(local)
                         });
-                        { jobs.push(job); }
+                        { jobs.push(job, alloc); }
                     }
                     let mut miss_slots = blaze_scope::GuardedVec::from_iter_in(
                         (0..miss_count).map(|_| None), heap.local(),
@@ -736,7 +736,7 @@ impl Par for FilePar<'_> {
         let scope = self.cx.scope();
         scope.narrow_workers(self.workers, bstd::task::Class::Foreground);
         let helpers = par_workers.saturating_sub(1).min(n.saturating_sub(1));
-        let mut jobs = { blaze_own::cap::Vec::with_capacity(helpers) };
+        let mut jobs = { blaze_own::cap::Vec::with_capacity(helpers, alloc) };
         for _ in 0..helpers {
             let job = scope.may_overlap("names: outline module file", 64 << 10, move |_| {
                 let mut local: std::vec::Vec<(usize, blaze_scope::resolve::SharedOutline<'static>), blaze_own::SharedAlloc<'static>> =
@@ -752,7 +752,7 @@ impl Par for FilePar<'_> {
                 }
                 Ok::<_, core::convert::Infallible>(local)
             });
-            { jobs.push(job); }
+            { jobs.push(job, alloc); }
         }
         // Caller participates immediately via atomic index stealing (zero per-file spawn wait).
         let mut slots = blaze_scope::GuardedVec::from_iter_in((0..n).map(|_| None), heap.local());
@@ -897,7 +897,7 @@ fn blocks_differential(
                 env: env.map(|env| (job.at, env)),
                 envs: None,
                 read: RefCell::new(std::vec::Vec::new()),
-                unread: RefCell::new({ let alloc = own.arena().alloc(); crate::guarded::Scratch::new() }),
+                unread: RefCell::new({ let alloc = own.arena().alloc(); crate::guarded::Scratch::new(alloc) }),
                 data: RefCell::new(std::vec::Vec::new()),
                 left: RefCell::new(std::vec::Vec::new()),
                 procs: crate::job_texts::Procs::of(job.procs),
@@ -912,8 +912,8 @@ fn blocks_differential(
             // The differential's two solves take bytes and check them again: an oracle's path,
             // off the command's (`--block-scopes=bodies` only).
             let deps = {
-                let mut deps = crate::guarded::Scratch::with_capacity(job.deps.len());
-                deps.extend_from_iter(job.deps.iter().map(|proof| proof.bytes()));
+                let mut deps = crate::guarded::Scratch::with_capacity(job.deps.len(), alloc);
+                deps.extend_from_iter(job.deps.iter().map(|proof| proof.bytes()), alloc);
                 deps
             };
             let solved = blaze_scope::crate_scope::block_scopes_modules_side(&job.input, &deps, job.sysroot, &texts, job.at, &par, Prepares::new_in(bump), bump, out);
@@ -955,7 +955,7 @@ fn blocks_differential(
             env: env.map(|env| (job.at, env)),
             envs: None,
             read: RefCell::new(std::vec::Vec::new()),
-            unread: RefCell::new({ let alloc = own.arena().alloc(); crate::guarded::Scratch::new() }),
+            unread: RefCell::new({ let alloc = own.arena().alloc(); crate::guarded::Scratch::new(alloc) }),
             data: RefCell::new(std::vec::Vec::new()),
             left: RefCell::new(std::vec::Vec::new()),
             procs: crate::job_texts::Procs::of(job.procs),
@@ -968,8 +968,8 @@ fn blocks_differential(
         };
         let par = FilePar { bump, cx: &span, meter: metered, heap: job.kept, workers: job.workers, oracle: NamesOracle::Off, now, seen: RefCell::new(None), in_par_map: AtomicUsize::new(0), failure: blaze_core::lock::Lock::new("names.parallel_failure", None), block_scopes: blaze_scope::surface::BlockScopes::Modules, outlines: None };
         let deps = {
-            let mut deps = crate::guarded::Scratch::with_capacity(job.deps.len());
-            deps.extend_from_iter(job.deps.iter().map(|proof| proof.bytes()));
+            let mut deps = crate::guarded::Scratch::with_capacity(job.deps.len(), alloc);
+            deps.extend_from_iter(job.deps.iter().map(|proof| proof.bytes()), alloc);
             deps
         };
         let solved = blaze_scope::crate_scope::block_scopes_bodies_side(&modules, &job.input, &deps, job.sysroot, &texts, job.at, &par, Prepares::new_in(bump), bump);
@@ -1092,7 +1092,7 @@ fn resolve_single_pass(
         env: env.map(|env| (job.at, env)),
         envs: None,
         read: RefCell::new(std::vec::Vec::new()),
-        unread: RefCell::new({ let alloc = frame.arena().alloc(); crate::guarded::Scratch::new() }),
+        unread: RefCell::new({ let alloc = frame.arena().alloc(); crate::guarded::Scratch::new(alloc) }),
         data: RefCell::new(std::vec::Vec::new()),
         left: RefCell::new(std::vec::Vec::new()),
         procs: crate::job_texts::Procs::of(job.procs),
@@ -1229,11 +1229,12 @@ fn resolve_single_pass(
     // that fails behind one (written into it, or through a glob or import that failed into it)
     // waits on it, counted, never a finding (plan row A8, rule 19; blaze-scope waits_on.rs).
     let failed_deps = {
-        let mut failed_deps = crate::guarded::Scratch::new();
+        let mut failed_deps = crate::guarded::Scratch::new(alloc);
         failed_deps.extend_from_iter(job.input.deps.iter().filter_map(|(called, at)| {
             let (key, name) = blaze_scope::crate_scope::error_record_crate(job.deps.get(*at)?.bytes())?;
             Some(blaze_scope::waits_on::FailedDep { called: Some(*called), name, key })
-        }));
+        }),
+        alloc);
         failed_deps
     };
     let has_surface = !texts.read.borrow().is_empty() || !texts.unread.borrow().is_empty();

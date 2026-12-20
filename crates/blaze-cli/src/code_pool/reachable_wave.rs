@@ -268,8 +268,8 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
     pub(crate) fn new(alloc: Alloc<'a>, max_spec_inflight: usize) -> Self {
         Self {
             items: guard(Map::new(), alloc),
-            staged: { Scratch::new() },
-            workers: { Scratch::new() },
+            staged: { Scratch::new(alloc) },
+            workers: { Scratch::new(alloc) },
             parents: guard(VecDeque::new(), alloc),
             tail: None,
             calls: guard(Map::new(), alloc),
@@ -282,7 +282,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
 
     pub(crate) fn record_calls(&mut self, parent: Key, calls: Vec<Key, SharedAlloc<'static>>) {
         if !self.cancelled {
-            { let alloc = self.calls.1; self.calls.0.insert(parent, calls); }
+            { let alloc = self.calls.1; self.calls.0.insert(parent, calls, alloc); }
         }
     }
 
@@ -315,7 +315,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
     // exactly once. Cluster slots are hints invalidated lazily by promotion.
     fn replace(&mut self, symbol: Key, next: Option<Item>) {
         let old = match next {
-            Some(item) => { let alloc = self.items.1; self.items.0.insert(symbol, item) },
+            Some(item) => { let alloc = self.items.1; self.items.0.insert(symbol, item, alloc) },
             None => self.items.0.remove(&symbol),
         };
         let queued = |item: Item| item.phase == Phase::Queued;
@@ -345,7 +345,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
         if !self.admits(symbol, spec_depth) {
             return false;
         }
-        { let alloc = self.items.1; self.staged.push((spec_depth, locality, symbol)); }
+        { let alloc = self.items.1; self.staged.push((spec_depth, locality, symbol), alloc); }
         self.replace(symbol, Some(Item { phase: Phase::Queued, spec_depth }));
         true
     }
@@ -422,7 +422,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
         }
         self.replace(symbol, Some(Item { phase: Phase::Ready, spec_depth }));
         if spec_depth < COLD_SPEC_MAX_DEPTH {
-            { let alloc = self.parents.1; self.parents.0.push_back((symbol, spec_depth)); }
+            { let alloc = self.parents.1; self.parents.0.push_back((symbol, spec_depth), alloc); }
         }
     }
 
@@ -488,7 +488,8 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
                     local: guard(VecDeque::new(), alloc),
                     active: Cluster::default(),
                     busy: false,
-                });
+                },
+                alloc);
             }
         }
         self.staged.as_mut_slice().sort_unstable();
@@ -511,7 +512,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
             let Some(slot) = self.workers.as_mut_slice().get_mut(bstd::int::idx(owner.0)) else {
                 return self.cancel();
             };
-            { slot.local.0.push_back(cluster); }
+            { slot.local.0.push_back(cluster, alloc); }
         }
         self.staged.clear();
     }

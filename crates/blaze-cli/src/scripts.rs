@@ -185,8 +185,8 @@ pub(crate) fn subject(graph: &UnitGraph<'_>, script: UnitId, side: Side, alloc: 
     }
     let serves = graph.units.get(script_unit::served(graph, script)?.index())?;
     {
-        let mut features = crate::guarded::Scratch::with_capacity(serves.features.len());
-        features.extend_from_iter(serves.features.iter().map(|f| f.as_str()));
+        let mut features = crate::guarded::Scratch::with_capacity(serves.features.len(), alloc);
+        features.extend_from_iter(serves.features.iter().map(|f| f.as_str()), alloc);
         Some(blaze_world::script_subject(serves.name.as_str(), serves.version.as_str(), side, features.as_slice(), alloc))
     }
 }
@@ -410,12 +410,13 @@ pub(crate) fn parts(keys: impl Iterator<Item = (ContentId, ContentId, RanAs)>, s
 /// from, in `alloc`, in the same order.
 pub(crate) fn side_atoms<'a>(cfg: &[(&str, Option<&str>)], alloc: Alloc<'a>) -> crate::guarded::Scratch<'a, CfgAtom<'a>> {
     {
-        let mut atoms = crate::guarded::Scratch::with_capacity(cfg.len());
+        let mut atoms = crate::guarded::Scratch::with_capacity(cfg.len(), alloc);
         for (name, value) in cfg.iter() {
             atoms.push(match value {
                 Some(value) => CfgAtom::pair(name, value, alloc),
                 None => CfgAtom::flag(name, alloc),
-            });
+            },
+            alloc);
         }
         atoms
     }
@@ -2943,25 +2944,25 @@ fn rebase_read_subject<'a>(prefix: &str, subject: &str, alloc: Alloc<'a>) -> Opt
     if let Some((tag, rel)) = subject.split_once(':') {
         match tag {
             "file" | "stat" | "dir" => {
-                out.0.push_str(tag);
-                out.0.push(':');
-                out.0.push_str(prefix);
+                out.0.push_str(tag, alloc);
+                out.0.push(':', alloc);
+                out.0.push_str(prefix, alloc);
                 if !rel.is_empty() {
-                    out.0.push('/');
-                    out.0.push_str(rel);
+                    out.0.push('/', alloc);
+                    out.0.push_str(rel, alloc);
                 }
                 return Some(out);
             }
             "git" => {
                 if let Some((folder, rest)) = rel.split_once('\n') {
-                    out.0.push_str("git:");
-                    out.0.push_str(prefix);
+                    out.0.push_str("git:", alloc);
+                    out.0.push_str(prefix, alloc);
                     if !folder.is_empty() {
-                        out.0.push('/');
-                        out.0.push_str(folder);
+                        out.0.push('/', alloc);
+                        out.0.push_str(folder, alloc);
                     }
-                    out.0.push('\n');
-                    out.0.push_str(rest);
+                    out.0.push('\n', alloc);
+                    out.0.push_str(rest, alloc);
                     return Some(out);
                 }
             }
@@ -3081,14 +3082,14 @@ pub(crate) fn admit_reads_with_probes<'a>(
     match checkout_prefix {
         Some("") => reads::collect_reads(tree_reads, plant, status, cells).map_err(AdmitError::Unkept),
         Some(prefix) => {
-            let mut rebased = crate::guarded::Scratch::new();
+            let mut rebased = crate::guarded::Scratch::new(alloc);
             for (subject, digest) in tree_reads {
                 let text = rebase_read_subject(prefix, subject, alloc).unwrap_or_else(|| {
                     {
-                        crate::guarded::guard(blaze_own::cap::String::from_str(subject), alloc)
+                        crate::guarded::guard(blaze_own::cap::String::from_str(subject, alloc), alloc)
                     }
                 });
-                rebased.push((text, digest));
+                rebased.push((text, digest), alloc);
             }
             reads::collect_reads(rebased.iter().map(|(s, d)| (s.0.as_str(), *d)), plant, status, cells).map_err(AdmitError::Unkept)
         },
@@ -3214,7 +3215,7 @@ mod shared_command_probes_dst {
 
         let test_alloc = env.heap.alloc();
         let snapshot = |text: &str| { let alloc = test_alloc;
-            crate::guarded::guard(blaze_own::cap::String::from_str(text), test_alloc)
+            crate::guarded::guard(blaze_own::cap::String::from_str(text, alloc), test_alloc)
         };
         let test_shared = env.heap.shared();
         let open_c = |_cx: &Cx| -> Option<CProbeSetting> {

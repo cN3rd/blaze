@@ -463,13 +463,13 @@ pub(crate) fn seal_part_source_with_dep_probes<'s>(
 /// graph). Sorted by subject, each once.
 pub(crate) fn parts_of_subjects<'s>(graph_source: ContentId, subjects: impl Iterator<Item = ContentId>, alloc: Alloc<'s>) -> crate::guarded::Scratch<'s, (Name, ContentId)> {
     let coarse_graph = CoarseDigest::new(graph_source);
-    let mut parts = { crate::guarded::Scratch::new() };
+    let mut parts = { crate::guarded::Scratch::new(alloc) };
     scope(|snap| {
         for subject in subjects {
             let proof = seal_part_source(snap, coarse_graph, subject);
             let source = proof.key();
             proof.discard();
-            { parts.push((Name::new(Kind::MacroModule, subject), source)); }
+            { parts.push((Name::new(Kind::MacroModule, subject), source), alloc); }
         }
     });
     parts.sort_unstable_by_key(|(name, _)| name.subject);
