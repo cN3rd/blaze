@@ -155,7 +155,7 @@ pub(crate) fn unit(lock: &Lock<'static>, name: &str, kind: UnitKind<'static>, fo
     }
 }
 
-const RUST21: PackageEdition = PackageEdition { syntax: Syntax::Edition2021, blaze: None };
+const RUST21: PackageEdition = PackageEdition { syntax: Syntax::Edition2021 };
 const BLAZE: PackageEdition = PackageEdition { syntax: Syntax::Edition2024, blaze: Some(BlazeEdition::Blaze2026_11) };
 
 /// The graph, its units listed in the order `order` gives (a permutation of 0..9).
@@ -597,7 +597,7 @@ fn a_toolchain_crates_key_covers_its_target_and_dependencies() {
     assert_eq!(key(a, a.std()), key(same, same.std()));
     assert_ne!(key(a, a.std()), key(other_std, other_std.std()), "a changed std left its key unchanged");
     assert_ne!(key(a, a.core()), key(other_target, other_target.core()), "another target's cfg left core's key unchanged");
-    let rust = PackageEdition { syntax: Syntax::Edition2021, blaze: None };
+    let rust = PackageEdition { syntax: Syntax::Edition2021 };
     let implicit = |tc| crate::implicit_key(tc, blaze_unit_graph::implicit(rust, &UnitKind::Lib)).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(implicit(a), implicit(same));
     assert_ne!(implicit(a), implicit(other_std), "a changed std left a unit's implicit key unchanged");

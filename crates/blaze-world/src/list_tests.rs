@@ -34,7 +34,7 @@ const TRIPLE: &str = "aarch64-apple-darwin";
 const MACRO: &str = "wasm32-wasip1";
 const TARGET_CFG: &[(&str, Option<&str>)] = &[("target_os", Some("macos")), ("unix", None)];
 const MACRO_CFG: &[(&str, Option<&str>)] = &[("target_arch", Some("wasm32")), ("target_family", Some("wasm")), ("target_os", Some("wasi"))];
-const RUST21: PackageEdition = PackageEdition { syntax: Syntax::Edition2021, blaze: None };
+const RUST21: PackageEdition = PackageEdition { syntax: Syntax::Edition2021 };
 const BLAZE: PackageEdition = PackageEdition { syntax: Syntax::Edition2024, blaze: Some(BlazeEdition::Blaze2026_11) };
 
 fn a() -> Alloc<'static> {
@@ -803,7 +803,7 @@ version = "{version}"
 "#);
     let lock = StdBox::leak(StdBox::new(must_ok(Lock::read(text.as_bytes(), a()))));
     let mut dep = unit(lock, name, UnitKind::Lib, false, &[]);
-    dep.edition = PackageEdition { syntax: Syntax::Edition2024, blaze: None };
+    dep.edition = PackageEdition { syntax: Syntax::Edition2024 };
     dep.version = t(version);
     dep.crate_name = t("blaze_own");
     configure(&mut dep);

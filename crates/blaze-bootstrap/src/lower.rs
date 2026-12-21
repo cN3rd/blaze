@@ -646,7 +646,7 @@ pub trait LowerContext<'n> {
             At::File(file) => c.files.get(crate::index(file))?.path,
             At::Expansion(call) => c.tables.calls.get(&call)?.written,
         };
-        Some(edition::default_extensions_for_path(path, defaults))
+        Some(defaults)
     }
 
     /// A body-local item takes precedence over a module value or parameter.

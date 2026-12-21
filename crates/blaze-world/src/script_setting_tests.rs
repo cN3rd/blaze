@@ -97,7 +97,7 @@ fn hello(std: &str) -> World<'static> {
         Err(err) => panic!("the lock reads: {err:?}"),
     };
     let lock: &'static Lock<'static> = StdBox::leak(StdBox::new(lock));
-    let edition = PackageEdition { syntax: Syntax::Edition2021, blaze: None };
+    let edition = PackageEdition { syntax: Syntax::Edition2021 };
     let mut member = crate::tests::unit(lock, "hello", UnitKind::Lib, false, edition, &[], None);
     member.cfg.clear();
     member.cfg.push(CfgAtom::pair("target_os", "macos", a()));

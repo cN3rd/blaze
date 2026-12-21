@@ -2292,7 +2292,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
             crate_envs.push(if include { sources.crate_env(k) } else { None });
             let mut extensions = c.implicit.std.default_extensions();
             if let Some(root) = c.files.first() {
-                extensions = edition::default_extensions_for_path(root.path, extensions)
+                extensions = extensions
                     .with(blaze_zir::detect_blaze_extensions(root.text));
             }
             crate_extensions.push(extensions);

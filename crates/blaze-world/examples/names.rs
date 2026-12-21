@@ -825,7 +825,7 @@ impl blaze_scope::task::Par for Threads {
         }
         let parsed = par_map(self.0, files.len(), |i| {
             let (path, text) = files[i];
-            let extensions = edition::default_extensions_for_path(path, defaults);
+            let extensions = defaults;
             blaze_scope::resolve::SharedOutline::parse_with_defaults(text, edition, extensions, blaze_own::SharedAlloc::global())
         });
         for file in parsed {

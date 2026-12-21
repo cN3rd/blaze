@@ -179,7 +179,7 @@ impl FileEdition {
     const BLAZE_2027: u8 = 0x11;
 
     pub fn of_package(package: edition::PackageEdition) -> Self {
-        Self { syntax: syntax_of(package.syntax), blaze: package.blaze }
+        Self { syntax: syntax_of(package.syntax), blaze: None }
     }
 
     pub fn from_byte(byte: u8) -> Option<Self> {
@@ -200,9 +200,7 @@ impl FileEdition {
     }
 
     pub fn for_path(self, path: &str) -> Self {
-        if self.blaze.is_none() && edition::is_bl_file(path) {
-            Self { syntax: self.syntax, blaze: Some(edition::BlazeEdition::LATEST) }
-        } else {
+        {
             self
         }
     }
@@ -388,7 +386,7 @@ mod tests {
             ("2024", true),
         ] {
             let package = ::edition::PackageEdition::of_manifest(manifest)?;
-            let config = UnitDriverConfig::new(package.blaze);
+            let config = UnitDriverConfig::new(None);
             assert_eq!(config.allows_dir_modules(), enabled, "{manifest}");
             assert_eq!(config.allows_pub_signature_inference(), enabled, "{manifest}");
             assert_eq!(config.unifies_const_comptime_params(), enabled, "{manifest}");

@@ -235,7 +235,7 @@ fn script_manifest<'f>(
 /// Parse a single-file `.bl` or `.rs` script into its `Cargo.toml` and line-preserving source.
 pub fn synthesize<'f>(path: &str, raw_text: &str, alloc: Alloc<'f>) -> Synthesized<'f> {
     let package_name = sanitize_package_name(file_stem(path), alloc);
-    let is_bl = edition::is_bl_file(path);
+    let is_bl = false;
 
     // Scan only the prefix. A missing closing fence leaves the candidate block in the source.
     let lines = raw_text.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line));
