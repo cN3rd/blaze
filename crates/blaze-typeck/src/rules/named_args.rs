@@ -513,75 +513,12 @@ mod tests {
     use crate::portable::PNode;
     use crate::world::{Needs, Question, Reads};
 
-    fn positional_call<const N: usize>(
-        names: [Option<&str>; N], diagnostics: usize, fixes: usize,
-    ) -> Result<(), CheckError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut fx = Fx::new();
-        let u = fx.usize();
-        let unit = fx.unit();
-        let f = fx.func("f", 0, &[u; N], unit, [].into());
-        if names.contains(&Some("_")) {
-            // Legacy worlds can supply the wildcard key without the flag column.
-            fx.set_param_names(f, &names.map(|name| name.map(Name::of)));
-        } else {
-            fx.set_param_name_texts(f, &names);
-        }
-        let owner = fx.func("caller", 0, &[], unit, [].into());
-        fx.finish();
-        let mut body = Bb::new();
-        body.blaze_edition(Some(edition::BlazeEdition::Blaze2026_11));
-        let callee = body.path(&["f"]);
-        let args = names.map(|_| body.int(Some(IntSuffix::Uint(UintTy::Usize))));
-        let root = body.call(callee, &args);
-        let mut cx = crate::InferCtx::analysis_in(alloc);
-        let (out, report) = crate::check_with_named_args(
-            &body.view(owner, root), &fx, &mut cx, &Needs::new_in(alloc), &[], alloc,
-        )?;
-        let report = LinearGuard::new(report, |v| v.drop_with(alloc));
-        let crate::Outcome::Done(result) = out else {
-            return Err(CheckError::Malformed(Malformed::HoleInAnswer));
-        };
-        assert_eq!(result.diags.len(), diagnostics, "{names:?} {:?}", result.diags);
-        assert!(result.diags.iter().all(|d| d.code == DiagCode::AdjacentSameTypePositionalArgs));
-        assert_eq!(report.fixes.len(), fixes, "{names:?}");
-        Ok(())
-    }
+    
 
     #[test]
     fn raw_identifier_opt_out_uses_the_binding_name() {
         assert!(super::is_positional_opt_out_name("r#_offset"));
         assert!(!super::is_positional_opt_out_name("r#offset"));
-    }
-
-    #[test]
-    fn positional_exemptions_apply_only_to_complete_pairs_and_opted_out_slots() -> Result<(), CheckError> {
-        for pair in [
-            ["a", "b"], ["lhs", "rhs"], ["left", "right"], ["x", "y"], ["lo", "hi"],
-            ["min", "max"], ["first", "second"], ["p", "q"], ["u", "v"],
-            ["_offset", "_len"], ["_", "len"], ["offset", "_len"], ["r#_offset", "len"],
-            ["r#x", "y"],
-        ] {
-            positional_call(pair.map(Some), 0, 0)?;
-        }
-        positional_call(["offset", "_gap", "len"].map(Some), 0, 0)?;
-        positional_call(["_pad", "offset", "len"].map(Some), 1, 2)?;
-        for pair in [
-            ["offset", "len"], ["src", "dst"], ["start", "end"], ["width", "height"],
-            ["row", "col"], ["key", "val"], ["from", "to"], ["old", "new"], ["b", "a"],
-        ] {
-            positional_call(pair.map(Some), 1, 2)?;
-        }
-        positional_call(["a", "b", "c"].map(Some), 1, 3)?;
-        positional_call(["x", "y", "z"].map(Some), 1, 3)?;
-        positional_call(["src", "dst", "off", "len"].map(Some), 1, 4)
-    }
-
-    #[test]
-    fn anonymous_parameters_interrupt_positional_runs() -> Result<(), CheckError> {
-        positional_call([None, None], 0, 0)?;
-        positional_call([Some("offset"), None, Some("len")], 0, 0)?;
-        positional_call([None, Some("offset"), Some("len")], 1, 2)
     }
 
     #[test]

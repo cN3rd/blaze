@@ -45,7 +45,7 @@ impl Par for BootstrapPar<'_> {
             // A missing input leaves the corresponding slot empty, diagnosed below.
             let Some(inputs) = files.get(start..) else { return };
             for (slot, &(path, text)) in chunk.iter_mut().zip(inputs.iter()) {
-                let file_defaults = edition::default_extensions_for_path(path, defaults);
+                let file_defaults = defaults;
                 *slot = Some(SharedOutline::parse_with_defaults(text, edition, file_defaults, heap));
             }
         });

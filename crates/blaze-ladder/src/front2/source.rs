@@ -276,7 +276,7 @@ pub trait NamesSource<'n>: Copy {
 
     fn blaze_syntax(self, krate: usize) -> (parser::Extensions, parser::VerificationEnabled) {
         let mut defaults = self.std_is(krate).unwrap_or(blaze_unit_graph::StdIs::Rust).default_extensions();
-        if self.file_paths(krate, 0).is_some_and(|p| parser::is_bl_file(p.package.as_str())) {
+        if self.file_paths(krate, 0).is_some_and(|p| false) {
             defaults = defaults.with(parser::Extensions::ALL_BLAZE);
         }
         // The in-memory solve already parsed the root. Reuse its exact
@@ -2619,7 +2619,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
             return found;
         }
         let mut defaults = self.std_is(krate).unwrap_or(blaze_unit_graph::StdIs::Rust).default_extensions();
-        if self.file_paths(krate, 0).is_some_and(|p| parser::is_bl_file(p.package.as_str())) {
+        if self.file_paths(krate, 0).is_some_and(|p| false) {
             defaults = defaults.with(parser::Extensions::ALL_BLAZE);
         }
         // The read is outside the memo: a root that did not read files its error here and is not

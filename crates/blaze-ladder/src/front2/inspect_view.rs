@@ -786,12 +786,6 @@ struct UseBinding<'src, 'mem> {
 fn outline_for_edition<'a>(source: &str, edition: PackageEdition, alloc: Alloc<'a>) -> Outline<'a> {
     let surf_ed = to_surface_edition(edition.syntax);
     let mut ext = detect_blaze_extensions(source);
-    if edition.blaze.is_some() {
-        ext = ext
-            .with(Extensions::UNIQ)
-            .with(Extensions::RECORDS)
-            .with(Extensions::ERROR_UNIONS);
-    }
     outline_with_extensions(source, surf_ed, Bodies::Skipped, ext, alloc)
 }
 
@@ -1697,9 +1691,6 @@ fn shorten_reason<A: Allocator>(msg: &str, alloc: A) -> OwnString<A> {
 }
 
 fn edition_label(ed: PackageEdition) -> &'static str {
-    if ed.blaze.is_some() {
-        return "2024";
-    }
     match ed.syntax {
         edition::Edition::Edition2015 => "2015",
         edition::Edition::Edition2018 => "2018",

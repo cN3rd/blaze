@@ -1282,7 +1282,7 @@ mod tests {
     use edition::BlazeEdition;
 
     fn blaze_ext() -> Extensions {
-        BlazeEdition::Blaze2026_11.default_extensions()
+        Extensions::ALL_BLAZE
     }
 
     #[test]

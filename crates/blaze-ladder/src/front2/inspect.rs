@@ -51,7 +51,7 @@ pub const BLAZE_EDITION: PackageEdition = PackageEdition {
 /// Standard Rust 2024 edition.
 pub const RUST_2024: PackageEdition = PackageEdition {
     syntax: RustEdition::Edition2024,
-    blaze: None,
+    
 };
 
 /// Upper bound on type nodes expanded by [`format_ty_in`] (prevents runaway output).

@@ -12,7 +12,6 @@ fn assert_row(fx: &Fx, body: BodyView<'_>, violation: Option<ExprId>) -> Result<
 }
 
 fn assert_rows(fx: &Fx, mut body: BodyView<'_>, violations: &[ExprId]) -> Result<(), CheckError> {
-    body.blaze_edition = Some(BlazeEdition::Blaze2026_11);
     let alloc = blaze_own::testing::heap().alloc();
     let mut types = InferCtx::analysis_in(alloc);
     let Outcome::Done(checked) = check(&body, fx, &mut types, &Needs::new_in(alloc), alloc)? else {

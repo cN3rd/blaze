@@ -69,113 +69,8 @@ fn using_brace(tail: &str) -> bool {
         })
 }
 
-/// Detect whether `body` is a Blaze-edition (`bstd`) script or a standard Rust 2024 script.
-/// Native `.bl` scripts always default to `blaze-2026.11`.
-fn detect_edition(is_bl: bool, body: &str) -> &'static str {
-    use blaze_lex::TokenKind;
-
-    if is_bl {
-        return edition::BlazeEdition::LATEST.manifest();
-    }
-    let blaze = edition::BlazeEdition::Blaze2026_11.manifest();
-    let mut tokens = significant_tokens(body).peekable();
-    let mut main = MainScan::default();
-    let mut in_signature = false;
-    let mut disabled = false;
-    let mut previous = ("", "");
-    while let Some((_, _, _, word)) = tokens.next() {
-        if word == "#" {
-            let outer = tokens.next_if(|next| next.3 == "!").is_none();
-            if let Some((_, _, start, _)) = tokens.next_if(|next| next.3 == "[") {
-                let cfg = outer && main.at_root() && tokens.peek().is_some_and(|next| next.3 == "cfg");
-                // Balance nested token trees independently of the surrounding code.
-                let mut attribute = MainScan::default();
-                let _ = attribute.push("[");
-                for (_, end, _, token) in tokens.by_ref() {
-                    let _ = attribute.push(token);
-                    if attribute.at_root() {
-                        if cfg && body.get(start..end).is_some_and(|attr| {
-                            let words = || significant_tokens(attr).map(|token| token.3);
-                            words().eq(["cfg", "(", "any", "(", ")", ")"])
-                                || words().eq(["cfg", "(", "false", ")"])
-                        }) {
-                            disabled = true;
-                        }
-                        break;
-                    }
-                }
-                continue;
-            }
-        }
-        // Visibility and qualifiers still belong to the attributed item.
-        if disabled && matches!(word, "pub" | "async" | "const" | "unsafe" | "extern") {
-            if word == "pub" && tokens.next_if(|next| next.3 == "(").is_some() {
-                let _ = main.push("(");
-                for (_, _, _, token) in tokens.by_ref() {
-                    let _ = main.push(token);
-                    if main.at_root() {
-                        break;
-                    }
-                }
-            } else if word == "extern" {
-                let _ = tokens.next_if(|next| matches!(next.0, TokenKind::Literal { .. }));
-            }
-            continue;
-        }
-        if core::mem::take(&mut disabled) && word == "fn"
-            && tokens.peek().is_some_and(|next| unraw(next.3) == "main")
-        {
-            // MainScan balances token trees. Only count signature angles outside
-            // them so comparisons in const arguments cannot change the depth.
-            let mut angles = 0usize;
-            let mut prev = "";
-            for (_, _, _, token) in tokens.by_ref() {
-                if main.at_root() {
-                    if token == "<" {
-                        angles += 1;
-                    } else if token == ">" && prev != "-" {
-                        angles = angles.saturating_sub(1);
-                    }
-                }
-                prev = token;
-                let _ = main.push(token);
-                if angles == 0 && main.at_root() && matches!(token, "}" | ";") {
-                    break;
-                }
-            }
-            continue;
-        }
-        // Trivia can precede the path separator, but the two colons must be joint.
-        if unraw(word) == "bstd" && tokens.peek().is_some_and(|&(_, start, _, next)| {
-            next == ":" && body.get(start..).is_some_and(|tail| tail.starts_with("::"))
-        }) {
-            return blaze;
-        }
-        if in_signature && main.at_root() {
-            // A type or trait bound can itself be named `using`. The lexer splits `->`.
-            if word == "using" && !previous.1.starts_with('\'')
-                && !matches!(previous, ("-", ">") | (_, ":" | "+" | "&" | "<" | "," | "=" | "*" | "?"
-                    | "impl" | "dyn" | "mut" | "const" | "as" | "where"))
-                && tokens.peek().is_some_and(|next| {
-                    matches!(next.0, TokenKind::Ident | TokenKind::RawIdent | TokenKind::OpenParen)
-                        || (next.3 == "{" && body.get(next.2..).is_some_and(using_brace))
-                })
-            {
-                return blaze;
-            }
-            if matches!(word, "{" | ";") {
-                in_signature = false;
-            }
-        }
-        previous = (previous.1, word);
-        if main.push(word) && word == "(" {
-            // Rust entry points take no arguments. Blaze accepts named grants.
-            if tokens.peek().is_some_and(|next| next.3 != ")") {
-                return blaze;
-            }
-            in_signature = true;
-        }
-    }
+/// A script's edition: Rust 2024 (the blaze editions were retired).
+fn detect_edition() -> &'static str {
     "2024"
 }
 
@@ -268,7 +163,7 @@ pub fn synthesize<'f>(path: &str, raw_text: &str, alloc: Alloc<'f>) -> Synthesiz
     }
 
     let manifest = script_manifest(
-        frontmatter.as_str(), package_name.as_str(), || detect_edition(is_bl, source.as_str()), alloc,
+        frontmatter.as_str(), package_name.as_str(), detect_edition, alloc,
     );
 
     Synthesized { extension: if is_bl { "bl" } else { "rs" }, package_name, manifest, source }
@@ -282,52 +177,6 @@ mod tests {
     fn braced_capabilities_require_a_single_colon_after_the_name() {
         assert!(super::using_brace("mut out /* gap */ : Out }"));
         assert!(!super::using_brace("out::write() }"));
-    }
-
-    #[test]
-    fn disabled_main_keeps_its_attributes_through_qualifiers() {
-        for body in [
-            "#[cfg(any())] pub fn main(x: i32) {} fn main() {}",
-            "#[cfg(any())] #[inline] pub(crate) async fn main(x: i32) {} fn main() {}",
-            r#"#[cfg(false)] pub(in crate) const unsafe extern "C" fn main(x: i32) {} fn main() {}"#,
-        ] {
-            assert_eq!(detect_edition(false, body), "2024", "{body}");
-        }
-    }
-
-    #[test]
-    fn edition_signals_must_be_code() {
-        for body in [
-            r#"fn main() { let message = "bstd::"; }"#,
-            r##"fn main() { let _ = (r#"bstd::"#, b"bstd::", br"fn main(cx:", ':', b':'); }"##,
-            "// use bstd::io;\n/* fn main(cx: &Cx) {} /* bstd:: */ */ fn main() {}",
-            "mod inner { fn main(cx: i32) {} } fn main() { let using = 1; }",
-            "fn main() { let bstd: u8 = 0; my_bstd::f(); }",
-            "fn main(/* no parameters */) {}",
-            "fn main() -> using { todo!() }",
-            "fn main() -> using where u8: Copy {}",
-            "fn main() -> module::using {}",
-            "#[cfg_attr(any(), bstd::marker)] fn main() {}",
-            "#![cfg_attr(any(), nested([a], bstd::marker))] fn main() {}",
-        ] {
-            assert_eq!(detect_edition(false, body), "2024", "{body}");
-        }
-        for body in [
-            "use bstd::io;",
-            "fn main() { bstd::io::read(); }",
-            "use r#bstd /* gap */ ::io;",
-            "fn /* gap */ r#main ( _cx : &Cx ) {}",
-            "fn main(out: Out) {}",
-            "fn main() using (alloc, out) {}",
-            "fn main() using { out: Out, cx: Cx } {}",
-            "fn main() using { mut out: Out } {}",
-            "fn main() using {} {}",
-            "fn main() -> using where u8: Copy using { out: Out } {}",
-            "#[cfg_attr(any(), nested([a]))] fn main() { bstd::io::read(); }",
-            "fn main() -> Result<(), E> using alloc {}",
-        ] {
-            assert_eq!(detect_edition(false, body), "2024", "{body}");
-        }
     }
 
     #[test]

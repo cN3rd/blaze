@@ -415,10 +415,7 @@ pub fn format_closure<'a>(
             unit.crate_name.as_str(),
         )
         .map_err(failed)?;
-        match unit.edition.blaze {
-            Some(blaze) => out.push_str(blaze.manifest()),
-            None => write!(out, "{}", unit.edition.syntax).map_err(failed)?,
-        }
+        write!(out, "{}", unit.edition.syntax).map_err(failed)?;
         write!(out, ", root={})", unit.root.as_str()).map_err(failed)?;
         if let Some(script) = unit.build_script {
             let effective = if unit.for_host { crate::target::TargetSpec::host_default().triple() } else { triple };

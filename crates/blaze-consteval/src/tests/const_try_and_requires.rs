@@ -16,7 +16,6 @@ use crate::{At, ConstWorld, Refusal, host_index};
 
 fn const_try_world() -> World {
     let mut w = World::new();
-    w.blaze_edition(BlazeEdition::Blaze2026_11);
     w
 }
 

@@ -25,7 +25,6 @@ mod pointer_macros;
 #[cfg(test)]
 mod residual;
 
-const BLAZE: BlazeEdition = BlazeEdition::Blaze2026_11;
 const ROOT: &str = "/core/lib.bl";
 
 struct Source {
@@ -45,13 +44,8 @@ impl<'a> SourceTexts<'a> for Source {
     }
 }
 
-fn implicit(blaze: bool) -> Implicit {
-    let (std, prelude) = if blaze {
-        (StdIs::Bstd(BLAZE), Prelude::Blaze(BLAZE))
-    } else {
-        (StdIs::Rust, Prelude::Rust(edition::Edition::Edition2024))
-    };
-    Implicit { std, prelude, proc_macro: false, entry: false }
+fn implicit(_blaze: bool) -> Implicit {
+    Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false, entry: false }
 }
 
 // UnitCrates builds the feature-dependent fields of CrateInput. Its sysroot
@@ -242,61 +236,6 @@ fn call_metadata_is_gated_for_the_whole_linked_world() {
 }
 
 #[test]
-fn legacy_rows_preserve_authority_for_blaze_callers() {
-    with_world("#![no_core]
-        fn ordinary() {}
-        fn scratch() / {alloc} {}
-        fn host() / {fs, net} {}
-        #[blaze::nopanic] fn bounded() / {panic, block} {}
-        #[blaze::pure] fn marked() {}
-        fn wait() / {suspend} {}
-        const fn open() / e {}
-    ", false, |world| {
-        let ordinary = signature(world, "ordinary");
-        assert_eq!(ordinary.effects, EffectRow::concrete(EffectSet::HOST_ALL));
-        assert_eq!(ordinary.using_caps, ConstUsingCaps::EMPTY);
-        let scratch = signature(world, "scratch");
-        assert_eq!(scratch.using_caps, ConstUsingCaps::ALLOC);
-        assert_eq!(scratch.call_purity(None), Some(ConstPurityVerdict::RejectedLegacyNotConst));
-        assert_eq!(scratch.call_purity(Some(BLAZE)), Some(ConstPurityVerdict::AllowedByPurity));
-        assert_eq!(signature(world, "host").using_caps, ConstUsingCaps::FS.union(ConstUsingCaps::NET));
-        assert_eq!(signature(world, "bounded").effects, EffectRow::concrete(EffectSet::BLOCK));
-        assert_eq!(signature(world, "marked").effects, EffectRow::concrete(EffectSet::PURE_BOUND));
-        for name in ["ordinary", "host", "wait"] {
-            assert!(matches!(
-                signature(world, name).call_purity(Some(BLAZE)),
-                Some(ConstPurityVerdict::RejectedImpure { .. })
-            ));
-        }
-        let open = signature(world, "open");
-        assert_eq!(open.call_purity(Some(BLAZE)), None);
-        assert_eq!(open.call_purity(None), Some(ConstPurityVerdict::AllowedByConstFn));
-    });
-}
-
-#[test]
-fn blaze_defaults_do_not_grant_legacy_or_unsafe_calls() {
-    with_world("#![no_core]
-        type Alloc = u8;
-        fn safe_call() {}
-        fn scratch() using (alloc) {}
-        unsafe fn unchecked() {}
-        const unsafe fn checked() {}
-    ", true, |world| {
-        let safe = signature(world, "safe_call");
-        assert_eq!(safe.effects, EffectRow::PURE);
-        assert_eq!(safe.call_purity(None), Some(ConstPurityVerdict::RejectedLegacyNotConst));
-        assert_eq!(safe.call_purity(Some(BLAZE)), Some(ConstPurityVerdict::AllowedByPurity));
-        assert_eq!(signature(world, "scratch").using_caps, ConstUsingCaps::ALLOC);
-        assert_eq!(signature(world, "unchecked").call_purity(Some(BLAZE)), None);
-        assert_eq!(
-            signature(world, "checked").call_purity(Some(BLAZE)),
-            Some(ConstPurityVerdict::AllowedByPurity)
-        );
-    });
-}
-
-#[test]
 fn intrinsic_fallback_and_panic_use_declarations() {
     with_world(r#"#![no_core]
         #[rustc_intrinsic] const fn future_builtin() {}
@@ -349,34 +288,6 @@ fn unstable_const_calls_use_the_enclosing_function() {
             panic!("expected a const stability diagnostic")
         };
         assert!(message.as_str().contains("UnstableConstFn"), "{message}");
-    });
-}
-
-#[test]
-fn pure_non_const_call_checks_stability_before_evaluation() {
-    with_world(r#"#![no_core]
-        #[rustc_const_unstable(feature = "unstable_f", issue = "1")]
-        fn restricted() / {} {}
-        const fn denied() { restricted() }
-        #[rustc_allow_const_fn_unstable(unstable_f)]
-        const fn permitted() { restricted() }
-    "#, true, |world| {
-        let restricted = item(world, "restricted");
-        assert!(matches!(world.const_kind(restricted), FnKind::NotConst));
-        assert_eq!(
-            signature(world, "restricted").call_purity(Some(BLAZE)),
-            Some(ConstPurityVerdict::AllowedByPurity)
-        );
-        let facts = WorldLayoutFacts::new(world, world.alloc);
-        assert_eq!(
-            facts.const_unstable_denied(item(world, "denied"), restricted),
-            Some(Name::of("unstable_f"))
-        );
-        let Err(BootstrapError::Typeck(message)) = check(world, "denied") else {
-            panic!("expected the stability gate during body checking")
-        };
-        assert!(message.as_str().contains("first UnstableConstFn at"), "{message}");
-        must_ok(check(world, "permitted"), "allowed unstable pure call");
     });
 }
 

@@ -143,8 +143,7 @@ impl UnitDriverConfig {
 pub const fn blaze_byte(blaze: Option<BlazeEdition>) -> u8 {
     match blaze {
         None => 0,
-        Some(BlazeEdition::Blaze2026_11) => 1,
-        Some(BlazeEdition::Blaze2027) => 2,
+        Some(blaze) => match blaze {},
     }
 }
 
@@ -175,26 +174,18 @@ impl FileEdition {
         [self.syntax.byte(), blaze_byte(self.blaze)]
     }
 
-    const BLAZE_2026_11: u8 = 0x10;
-    const BLAZE_2027: u8 = 0x11;
-
     pub fn of_package(package: edition::PackageEdition) -> Self {
         Self { syntax: syntax_of(package.syntax), blaze: None }
     }
 
+    /// A Rust edition's byte; the retired blaze editions' (0x10, 0x11) read as none.
     pub fn from_byte(byte: u8) -> Option<Self> {
-        let blaze = match byte {
-            Self::BLAZE_2026_11 => edition::BlazeEdition::Blaze2026_11,
-            Self::BLAZE_2027 => edition::BlazeEdition::Blaze2027,
-            other => return Edition::from_byte(other).map(|syntax| Self { syntax, blaze: None }),
-        };
-        Some(Self { syntax: syntax_of(blaze.rust()), blaze: Some(blaze) })
+        Edition::from_byte(byte).map(|syntax| Self { syntax, blaze: None })
     }
 
     pub const fn byte(self) -> u8 {
         match self.blaze {
-            Some(edition::BlazeEdition::Blaze2026_11) => Self::BLAZE_2026_11,
-            Some(edition::BlazeEdition::Blaze2027) => Self::BLAZE_2027,
+            Some(blaze) => match blaze {},
             None => self.syntax.byte(),
         }
     }

@@ -1773,7 +1773,6 @@ fn check_scalar_default(mut world: TestWorld, ty: PNode, bits: u128, valid: bool
     let Some(f) = world.fns.0.last_mut() else { panic!("missing f") };
     f.defaults = &[true];
     let mut body = BodyBuf::new();
-    body.blaze_edition = Some(blaze_typeck::BlazeEdition::Blaze2026_11);
     let call = body.call("f", &[]);
     let view = body.view(MAIN, call);
     let mut infer = InferCtx::new_in(alloc);

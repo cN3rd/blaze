@@ -584,7 +584,7 @@ pub(super) fn check_defaults<'n, S: NamesSource<'n>>(
             .map_err(|clash| CheckFail::Head { owner, error: HeadError::key(clash) })?;
         let mut patterns = PatternAnswers { values: &mut values, answers: &mut defaults.answers };
         let expr = blaze_zir::body::lower_anon_const_with_extensions(
-            signature.item(), range, edition, package.default_extensions(), &mut cfg, &mut patterns, alloc,
+            signature.item(), range, edition, edition::Extensions::NONE, &mut cfg, &mut patterns, alloc,
         );
         match values.failed.take() {
             Some(ValuesFail::Resolve(error)) => return Err(fail(Why::Resolve(error, range))),
