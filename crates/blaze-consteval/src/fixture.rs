@@ -7,10 +7,8 @@
 //! `Def::Const` path by its item's `fn_sig` output). Layout is blaze-build's, one
 //! [`Layouts`](crate::Layouts) and ground table kept for every evaluation of the world.
 
-use blaze_air::const_eval_seam::{ConstUsingCaps, evaluate_const_call_purity};
 use blaze_ids::{ContentId, Hasher};
-use blaze_ty::effect_ty::EffectRow;
-use blaze_typeck::{BlazeEdition, LangItem};
+use blaze_typeck::LangItem;
 use blaze_own::{DropWith, LenIdx, cap, format_in, replace_linear};
 use blaze_zir::body::form::{
     ExprId as LExprId, Field as LField, Param, SegKind, Segment, SelfKind, Shape, TypeId, TypeRef, Variant as LVariant,
@@ -359,7 +357,6 @@ impl Types for Names<'_> {
 /// A checked body and what it borrows.
 struct Body {
     key: ItemKey,
-    blaze_edition: Option<BlazeEdition>,
     text: String,
     hash: ContentId,
     body: Guarded<'static, TypeckBody>,
@@ -513,7 +510,6 @@ struct WorldTables {
     packed: cap::Vec<ItemKey>,
     discs: cap::Vec<((ItemKey, u32), ItemKey)>,
     kinds: cap::Vec<(ItemKey, FnKind)>,
-    effects: cap::Vec<(ItemKey, EffectRow, ConstUsingCaps)>,
     texts: cap::Vec<(ItemKey, String)>,
     bodies: cap::Vec<Body>,
     store: cap::Vec<ConstRecord<Alloc<'static>>>,
@@ -549,7 +545,6 @@ impl Drop for WorldTables {
         replace_linear(&mut self.packed, cap::Vec::new()).drop_with(alloc);
         replace_linear(&mut self.discs, cap::Vec::new()).drop_with(alloc);
         replace_linear(&mut self.kinds, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.effects, cap::Vec::new()).drop_with(alloc);
         replace_linear(&mut self.texts, cap::Vec::new()).drop_with(alloc);
         replace_linear(&mut self.bodies, cap::Vec::new()).drop_with(alloc);
         replace_linear(&mut self.store, cap::Vec::new()).drop_with(alloc);
@@ -569,7 +564,6 @@ impl Drop for WorldTables {
 /// The test world (see the module).
 pub struct World {
     pub fx: Fx,
-    blaze_edition: Option<BlazeEdition>,
     option_adt: Option<ItemKey>,
     /// Fixtures can model the residual instantiation of `Result` as a separate enum.
     pub(crate) result_adt: Option<ItemKey>,
@@ -641,7 +635,6 @@ impl World {
     pub fn new() -> World {
         World {
             fx: Fx::new(),
-            blaze_edition: None,
             option_adt: None,
             result_adt: None,
             requires: None,
@@ -653,7 +646,6 @@ impl World {
                 packed: cap::Vec::new(),
                 discs: cap::Vec::new(),
                 kinds: cap::Vec::new(),
-                effects: cap::Vec::new(),
                 texts: cap::Vec::new(),
                 bodies: cap::Vec::new(),
                 store: cap::Vec::new(),
@@ -680,23 +672,6 @@ impl World {
             field_names_known: true,
             staged_api: false,
         }
-    }
-
-    /// Set the package policy for pending checks and const evaluation. Defaults to Rust rules.
-    pub fn blaze_edition(&mut self, edition: BlazeEdition) {
-        self.blaze_edition = Some(edition);
-        self.clear_records();
-    }
-
-    /// Give a function a known effect row and capability requirements.
-    pub fn fn_effects(&mut self, item: ItemKey, row: EffectRow, caps: ConstUsingCaps) {
-        let caps = blaze_typeck::effect_row::const_using_caps(row.base(), caps);
-        if let Some(entry) = self.tables.effects.iter_mut().find(|entry| entry.0 == item) {
-            *entry = (item, row, caps);
-        } else {
-            { let alloc = heap(); self.tables.effects.push((item, row, caps), alloc); }
-        }
-        self.clear_records();
     }
 
     /// Register a concrete `Try::branch` and its `ControlFlow<Break, Continue>` patterns.
@@ -1131,7 +1106,6 @@ impl World {
         let PendingBody { text, body, tys, lits } = pending;
         let checked = {
             let mut bv = body.view(tys.view());
-            bv.blaze_edition = self.blaze_edition;
             let mut cx = InferCtx::new_in(alloc);
             match check(&bv, &self.fx, &mut cx, &Needs::new_in(alloc), alloc) {
                 Ok(blaze_typeck::Outcome::Done(c)) => c,
@@ -1144,7 +1118,7 @@ impl World {
         }
         { let alloc = heap();
             self.tables.bodies.push(Body {
-                key, blaze_edition: self.blaze_edition, hash: hash_text(&text), text, body, tys, checked, lits,
+                key, hash: hash_text(&text), text, body, tys, checked, lits,
             },
             alloc);
         }
@@ -1548,8 +1522,7 @@ impl ConstWorld for World {
 
     fn body(&self, item: ItemKey) -> Fetch<Option<Typed<'_>>> {
         Ok(self.tables.bodies.iter().find(|b| b.key == item).map(|b| {
-            let mut view = b.body.view(b.tys.view());
-            view.blaze_edition = b.blaze_edition;
+            let view = b.body.view(b.tys.view());
             Typed::new(view, &b.checked, &b.text, b.lits.lend(), b.hash)
         }))
     }
@@ -1564,29 +1537,6 @@ impl ConstWorld for World {
 
     fn result_adt(&self) -> Option<ItemKey> {
         self.result_adt
-    }
-
-    fn const_purity_denied(&self, _caller: ItemKey, callee: ItemKey) -> bool {
-        let explicit = self.blaze_edition.is_some_and(BlazeEdition::forces_explicit_effects);
-        if !explicit {
-            return false;
-        }
-        let Some(&(_, row, caps)) = self.tables.effects.iter().find(|entry| entry.0 == callee)
-        else { return false };
-        let EffectRow::Concrete(set) = row else { return true };
-        !evaluate_const_call_purity(
-            explicit,
-            self.fn_kind(callee) == FnKind::Const,
-            set.ctfe_blocking_effects().bits(),
-            caps,
-        ).is_allowed()
-    }
-
-    fn is_pure_consteval(&self, _caller: ItemKey, callee: ItemKey) -> bool {
-        let Some(&(_, EffectRow::Concrete(set), caps)) = self.tables.effects.iter().find(|entry| entry.0 == callee)
-        else { return false };
-        let explicit = self.blaze_edition.is_some_and(BlazeEdition::forces_explicit_effects);
-        evaluate_const_call_purity(explicit, false, set.ctfe_blocking_effects().bits(), caps).is_allowed()
     }
 
     fn requires_predicate(&self, callee: ItemKey, pred_expr: ExprId) -> Option<crate::const_requires::RequiresPredicate<'_>> {
