@@ -1557,7 +1557,36 @@ def retired_edits(diagnostics):
                         start -= 1
                 out.setdefault(path, set()).add((start, end, ""))
                 continue
+            if name in ("LATEST", "NEXT"):
+                # `BlazeEdition::LATEST.pred()`: no edition remains to ask.
+                node = node_at(root, span["byte_start"], span["byte_end"])
+                while node is not None and node.type != "field_expression":
+                    node = node.parent
+                field = node.child_by_field_name("field") if node is not None else None
+                call = node.parent if node is not None else None
+                if field is not None and call is not None and call.type == "call_expression" \
+                        and field.text.decode() in RETIRED_FALSE:
+                    out.setdefault(path, set()).add((call.start_byte, call.end_byte, "false"))
+                continue
+            if name == "default_extensions_for_path":
+                call = enclosing_call(node_at(root, span["byte_start"], span["byte_end"]), name)
+                args = call.child_by_field_name("arguments").named_children if call is not None else []
+                if len(args) == 2:
+                    out.setdefault(path, set()).add((call.start_byte, call.end_byte, args[1].text.decode()))
+                continue
+            if code == "E0599" and name == "default_extensions":
+                call = enclosing_call(node_at(root, span["byte_start"], span["byte_end"]), name)
+                if call is not None:
+                    out.setdefault(path, set()).add((call.start_byte, call.end_byte, "edition::Extensions::NONE"))
+                continue
             if code == "E0609" and name == "blaze":
+                node = node_at(root, span["byte_start"], span["byte_end"])
+                while node is not None and node.type != "field_expression":
+                    node = node.parent
+                if node is not None and node.parent is not None and node.parent.type in (
+                        "assignment_expression", "arguments", "field_initializer", "let_declaration"):
+                    out.setdefault(path, set()).add((node.start_byte, node.end_byte, "None"))
+                    continue
                 # `x.blaze.is_some()` / `.is_none()`: no package is of a blaze edition now.
                 node = node_at(root, span["byte_start"], span["byte_end"])
                 while node is not None and node.type != "field_expression":
