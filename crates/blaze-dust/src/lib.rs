@@ -147,12 +147,12 @@ impl DustMachine {
             scan.progress.done = true;
             return scan;
         }
-        let Ok(path) = String::try_from_str(root_path) else {
+        let Ok(path) = String::try_from_str(root_path, alloc) else {
             scan.progress.capped = true;
             scan.progress.done = true;
             return scan;
         };
-        if let Err(refused) = scan.queue.try_push(QueuedDir { path, depth: 0 }) {
+        if let Err(refused) = scan.queue.try_push(QueuedDir { path, depth: 0 }, alloc) {
             refused.value.drop_with(alloc);
             scan.progress.capped = true;
             scan.progress.done = true;
@@ -206,7 +206,7 @@ impl DustMachine {
                 // The entry budget bounds the inode set too. Never follow a link.
                 if entry.nlink > 1 {
                     if let Some(ino) = entry.inode {
-                        match self.seen_inodes.try_insert(ino) {
+                        match self.seen_inodes.try_insert(ino, alloc) {
                             Ok(true) => {}
                             Ok(false) => return true,
                             Err(_) => {
@@ -247,19 +247,19 @@ impl DustMachine {
                     self.progress.capped = true;
                     return true;
                 }
-                let Ok(mut child) = String::try_with_capacity(len) else {
+                let Ok(mut child) = String::try_with_capacity(len, alloc) else {
                     self.progress.capped = true;
                     return true;
                 };
-                if child.try_push_str(cur.path.as_str()).is_err()
-                    || (separator && child.try_push('/').is_err())
-                    || child.try_push_str(entry.name).is_err()
+                if child.try_push_str(cur.path.as_str(), alloc).is_err()
+                    || (separator && child.try_push('/', alloc).is_err())
+                    || child.try_push_str(entry.name, alloc).is_err()
                 {
                     child.drop_with(alloc);
                     self.progress.capped = true;
                     return true;
                 }
-                if let Err(refused) = self.queue.try_push(QueuedDir { path: child, depth: cur.depth + 1 }) {
+                if let Err(refused) = self.queue.try_push(QueuedDir { path: child, depth: cur.depth + 1 }, alloc) {
                     refused.value.drop_with(alloc);
                     self.progress.capped = true;
                 }
@@ -424,7 +424,7 @@ pub fn format_iec_bytes_in<'a>(
         write!(out, "{whole}.{frac} {suffix}")
     };
     let text = if written.is_ok() { out.as_str() } else { "?" };
-    let result = match String::try_from_str(text) {
+    let result = match String::try_from_str(text, alloc) {
         Ok(formatted) => formatted,
         Err(_) => String::new(),
     };
@@ -438,7 +438,7 @@ mod tests {
     #[test]
     fn sans_io_dust_accumulates_nested_dirs_and_dedups_hardlinks() {
         { let alloc = blaze_own::testing::heap().alloc();
-            let mut m = DustMachine::new_in("/repo", DustLimits::INTERACTIVE);
+            let mut m = DustMachine::new_in("/repo", DustLimits::INTERACTIVE, alloc);
 
             let DustNeed::ReadDir { path, depth } = m.next_need(alloc) else {
                 panic!("expected root ReadDir");
@@ -513,7 +513,7 @@ mod tests {
                 max_depth: 4,
                 max_queued_dirs: 16,
             };
-            let mut m = DustMachine::new_in("/huge", limits);
+            let mut m = DustMachine::new_in("/huge", limits, alloc);
             assert!(matches!(m.next_need(alloc), DustNeed::ReadDir { .. }));
             assert!(m.feed_entry(DirEntryMeta {
                 name: "queued",
@@ -558,7 +558,8 @@ mod tests {
             let mut m = DustMachine::new_in(".", DustLimits {
                 max_entries: 3,
                 ..DustLimits::INTERACTIVE
-            });
+            },
+            alloc);
             let file = DirEntryMeta {
                 name: "first",
                 kind: EntryKind::File,
@@ -582,7 +583,7 @@ mod tests {
     #[test]
     fn hardlinks_stay_exact_past_sixteen_thousand_inodes() {
         { let alloc = blaze_own::testing::heap().alloc();
-            let mut m = DustMachine::new_in(".", DustLimits::INTERACTIVE);
+            let mut m = DustMachine::new_in(".", DustLimits::INTERACTIVE, alloc);
             assert!(matches!(m.next_need(alloc), DustNeed::ReadDir { .. }));
             for ino in (0..16_385).chain([0, 16_384]) {
                 assert!(m.feed_entry(DirEntryMeta {
@@ -616,7 +617,8 @@ mod tests {
                     max_entries: 8,
                     max_depth,
                     max_queued_dirs,
-                });
+                },
+                alloc);
                 assert!(matches!(m.next_need(alloc), DustNeed::ReadDir { .. }));
                 assert!(m.feed_entry(DirEntryMeta {
                     name,

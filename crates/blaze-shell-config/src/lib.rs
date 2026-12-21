@@ -117,8 +117,8 @@ pub struct NamedDesc {
 
 impl NamedDesc {
     fn new(name: &str, desc: &str, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        let name = LinearGuard::new(String::try_from_str(name)?, |s| s.drop_with(alloc));
-        let desc = String::try_from_str(desc)?;
+        let name = LinearGuard::new(String::try_from_str(name, alloc)?, |s| s.drop_with(alloc));
+        let desc = String::try_from_str(desc, alloc)?;
         Ok(Self { name: LinearGuard::dismiss(name), desc })
     }
 }
@@ -169,7 +169,7 @@ pub struct RejectedValue<'a> {
 
 impl<'a> RejectedValue<'a> {
     fn new(value: &str, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        Ok(Self { text: String::try_from_str(value)?, alloc })
+        Ok(Self { text: String::try_from_str(value, alloc)?, alloc })
     }
 
     pub fn as_str(&self) -> &str {
@@ -369,7 +369,7 @@ impl<'a> UserConfig<'a> {
         };
         blaze_toml::Document::with_parsed(toml_src, limits, alloc, |doc| {
             {
-                Self::parse(doc.root())
+                Self::parse(doc.root(), alloc)
             }
         })?.map_err(|cause| blaze_toml::Error { at: 0, what: ParseFailure::Memory(cause) })
     }
@@ -392,12 +392,12 @@ impl<'a> UserConfig<'a> {
                         }
                         if let Some(rule) = parse_symbol_rule(entry, alloc)? {
                             let rule = LinearGuard::new(rule, |r| r.drop_with(alloc));
-                            rules.try_reserve(1)?;
-                            let mut key = String::try_from_str(entry.key())?;
+                            rules.try_reserve(1, alloc)?;
+                            let mut key = String::try_from_str(entry.key(), alloc)?;
                             if hosts {
                                 key.as_mut_str().make_ascii_lowercase();
                             }
-                            rules.push((key, LinearGuard::dismiss(rule)));
+                            rules.push((key, LinearGuard::dismiss(rule)), alloc);
                         }
                     }
                 }
@@ -407,8 +407,8 @@ impl<'a> UserConfig<'a> {
                             let key = entry.key().trim();
                             let value = text.trim();
                             if rule_key(entry.key()) && !value.is_empty() {
-                                cfg.abbreviations.entries.try_reserve(1)?;
-                                cfg.abbreviations.entries.push(NamedDesc::new(key, value)?);
+                                cfg.abbreviations.entries.try_reserve(1, alloc)?;
+                                cfg.abbreviations.entries.push(NamedDesc::new(key, value, alloc)?, alloc);
                             }
                         }
                     }
@@ -438,10 +438,10 @@ impl<'a> UserConfig<'a> {
                             } else if placement == "inline" {
                                 cfg.alt_screen = AltScreenPlacement::Inline;
                             } else {
-                                cfg.alt_screen_rejected = Some(RejectedValue::new(t)?);
+                                cfg.alt_screen_rejected = Some(RejectedValue::new(t, alloc)?);
                             }
                         } else {
-                            cfg.alt_screen_rejected = Some(RejectedValue::new("<expected a single-line string>")?);
+                            cfg.alt_screen_rejected = Some(RejectedValue::new("<expected a single-line string>", alloc)?);
                         }
                     }
                 }
@@ -455,7 +455,7 @@ impl<'a> UserConfig<'a> {
                         } else {
                             let bad = value.as_str().filter(|s| single_line(s))
                                 .unwrap_or("<expected whole seconds in 1..=4294967295>");
-                            cfg.external_capture_deadline_rejected = Some(RejectedValue::new(bad)?);
+                            cfg.external_capture_deadline_rejected = Some(RejectedValue::new(bad, alloc)?);
                         }
                     }
                 }
@@ -463,8 +463,8 @@ impl<'a> UserConfig<'a> {
                     for entry in v.children() {
                         if let Some(spec) = parse_completion_override(entry, alloc)? {
                             let spec = LinearGuard::new(spec, |s| s.drop_with(alloc));
-                            cfg.completions.try_reserve(1)?;
-                            cfg.completions.push(LinearGuard::dismiss(spec));
+                            cfg.completions.try_reserve(1, alloc)?;
+                            cfg.completions.push(LinearGuard::dismiss(spec), alloc);
                         }
                     }
                 }
@@ -565,10 +565,10 @@ fn parse_symbol_rule(v: Item<'_, '_, '_>, alloc: Alloc<'_>) -> Result<Option<Sym
     }
     let mut rule = LinearGuard::new(SymbolRule::empty(), |r| r.drop_with(alloc));
     if let Some(s) = symbol {
-        replace_linear(&mut rule.symbol, Some(String::try_from_str(s)?)).drop_with(alloc);
+        replace_linear(&mut rule.symbol, Some(String::try_from_str(s, alloc)?)).drop_with(alloc);
     }
     if let Some(s) = label {
-        replace_linear(&mut rule.label, Some(String::try_from_str(s)?)).drop_with(alloc);
+        replace_linear(&mut rule.label, Some(String::try_from_str(s, alloc)?)).drop_with(alloc);
     }
     Ok(Some(LinearGuard::dismiss(rule)))
 }
@@ -605,15 +605,15 @@ fn parse_completion_override(v: Item<'_, '_, '_>, alloc: Alloc<'_>) -> Result<Op
                 }) {
                     continue;
                 }
-                target.try_reserve(1)?;
-                target.push(NamedDesc::new(name, text.trim())?);
+                target.try_reserve(1, alloc)?;
+                target.push(NamedDesc::new(name, text.trim(), alloc)?, alloc);
             }
         }
     }
     if spec.flags.is_empty() && spec.subcommands.is_empty() {
         return Ok(None);
     }
-    spec.command.try_push_str(v.key().trim())?;
+    spec.command.try_push_str(v.key().trim(), alloc)?;
     Ok(Some(LinearGuard::dismiss(spec)))
 }
 
@@ -770,10 +770,10 @@ mod tests {
         {
             let mut key = String::new();
             for _ in 0..1024 {
-                key.push_str("👋");
+                key.push_str("👋", alloc);
             }
             assert!(rule_key(key.as_str()));
-            key.push_str("a");
+            key.push_str("a", alloc);
             assert!(!rule_key(key.as_str()));
             key.drop_with(alloc);
         }

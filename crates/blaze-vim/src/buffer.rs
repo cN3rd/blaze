@@ -41,7 +41,7 @@ impl Eq for OwnedBuf<'_> {}
 
 impl<'a> OwnedBuf<'a> {
     pub fn try_from_str_in(s: &str, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        let text = { String::try_from_str(s) }?;
+        let text = { String::try_from_str(s, alloc) }?;
         fn release(#[blaze::consumes] (text, alloc): (String, Alloc<'_>)) {
             text.drop_with(alloc);
         }
@@ -66,18 +66,18 @@ impl TextBuffer for OwnedBuf<'_> {
         { let alloc = self.storage.1;
             if e == self.storage.0.len() {
                 self.storage.0.truncate(s);
-                self.storage.0.push_str(insert);
+                self.storage.0.push_str(insert, alloc);
                 return;
             }
             let old = self.storage.0.as_str();
             let Some(head) = old.get(..s) else { return };
             let Some(tail) = old.get(e..) else { return };
             let bytes = (head.len() + tail.len()).saturating_add(insert.len());
-            let mut next = String::with_capacity(bytes.min(MAX_INITIAL_EDIT_BYTES));
-            next.push_str(head);
-            next.push_str(insert);
-            next.push_str(tail);
-            replace_linear(&mut self.storage.0, next).free();
+            let mut next = String::with_capacity(bytes.min(MAX_INITIAL_EDIT_BYTES), alloc);
+            next.push_str(head, alloc);
+            next.push_str(insert, alloc);
+            next.push_str(tail, alloc);
+            replace_linear(&mut self.storage.0, next).free(alloc);
         }
     }
 }

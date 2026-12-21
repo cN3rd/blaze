@@ -57,16 +57,17 @@ impl<'src> Tokenizer<'src> {
     /// Advance and return the next token, allocating attribute lists in `alloc`.
     pub fn next_token(&mut self, max_attrs: usize, alloc: Alloc<'_>) -> Option<Token<'src>> {
         match self.next_with(max_attrs, |attrs, attr| {
-            attrs.push(attr);
+            attrs.push(attr, alloc);
             Ok::<(), core::convert::Infallible>(())
-        }) {
+        },
+        alloc) {
             Ok(token) => token,
             Err(never) => match never {},
         }
     }
 
     pub(crate) fn try_next_token(&mut self, max_attrs: usize, alloc: Alloc<'_>) -> Result<Option<Token<'src>>, AllocFailure> {
-        self.next_with(max_attrs, |attrs, attr| attrs.try_push(attr).map_err(|e| e.why))
+        self.next_with(max_attrs, |attrs, attr| attrs.try_push(attr, alloc).map_err(|e| e.why), alloc)
     }
 
     fn next_with<E>(

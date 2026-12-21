@@ -636,7 +636,7 @@ fn parse_html_scoped(
                 }
                 // Script and style are raw text. Title and textarea still decode references.
                 let decoded = if matches!(open.last(), Some(&(_, Tag::Script | Tag::Style))) {
-                    String::try_from_str(raw)?
+                    String::try_from_str(raw, alloc)?
                 } else {
                     decode_entities(raw, alloc)?
                 };
@@ -669,13 +669,13 @@ fn parse_html_scoped(
                     break;
                 };
                 for raw_attr in attrs.iter() {
-                    let mut lname = LinearGuard::new(String::try_from_str(raw_attr.name)?, |s| s.drop_with(alloc));
+                    let mut lname = LinearGuard::new(String::try_from_str(raw_attr.name, alloc)?, |s| s.drop_with(alloc));
                     lname.as_mut_str().make_ascii_lowercase();
                     let val = decode_entities(raw_attr.value, alloc)?;
                     crate::push_owned(&mut doc.attrs, Attr { name: LinearGuard::dismiss(lname), value: val }, alloc)?;
                 }
                 drop(attrs);
-                let mut tag_name = String::try_from_str(name)?;
+                let mut tag_name = String::try_from_str(name, alloc)?;
                 tag_name.as_mut_str().make_ascii_lowercase();
 
                 let parent = open.last().map_or(NodeId::ROOT, |&(id, _)| id);

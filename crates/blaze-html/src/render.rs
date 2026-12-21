@@ -330,8 +330,8 @@ fn render_document_scoped(
                                     doc.resolve_img(id)
                                 };
                                 if let Some(choice) = choice {
-                                    let src = LinearGuard::new(String::try_from_str(choice.src)?, |s| s.drop_with(alloc));
-                                    let alt = String::try_from_str(choice.alt)?;
+                                    let src = LinearGuard::new(String::try_from_str(choice.src, alloc)?, |s| s.drop_with(alloc));
+                                    let alt = String::try_from_str(choice.alt, alloc)?;
                                     crate::push_owned(&mut blocks, RenderBlock::Image {
                                         src: LinearGuard::dismiss(src),
                                         alt,
@@ -651,7 +651,7 @@ fn flush_spans(
         FlushTarget::Bullet(indent, number) => {
             let marker = match number {
                 Some(n) => format_ordered_marker(n, alloc)?,
-                None => String::try_from_str("•")?,
+                None => String::try_from_str("•", alloc)?,
             };
             RenderBlock::Bullet { indent, marker, spans: LinearGuard::dismiss(taken) }
         }
@@ -676,7 +676,7 @@ fn trim_span_edges(spans: &mut Vec<RenderSpan>, alloc: Alloc<'_>) -> Result<(), 
         if !first.style.code && !first.style.kbd {
             let rest = first.text.as_str().trim_start();
             if rest.len() < first.text.len() {
-                let shifted = String::try_from_str(rest)?;
+                let shifted = String::try_from_str(rest, alloc)?;
                 blaze_own::replace_linear(&mut first.text, shifted).drop_with(alloc);
             }
         }
@@ -723,7 +723,7 @@ fn append_collapsed_text(
 ) -> Result<(), AllocFailure> {
     // A single ancestor's URL can otherwise be compared and cloned for every styled run.
     let href = href.filter(|url| url.len() <= 8 * 1024 && crate::href::safe_href(url) == *url);
-    let mut buf = LinearGuard::new(String::try_with_capacity(raw.len().min(4096))?, |s| s.drop_with(alloc));
+    let mut buf = LinearGuard::new(String::try_with_capacity(raw.len().min(4096), alloc)?, |s| s.drop_with(alloc));
     let mut prev_ws = spans
         .last()
         .map_or(false, |s| s.text.as_str().ends_with(' '));
@@ -731,15 +731,15 @@ fn append_collapsed_text(
 
     for ch in raw.chars() {
         if ch == '\u{00A0}' {
-            buf.try_push(' ')?;
+            buf.try_push(' ', alloc)?;
             prev_ws = false;
         } else if ch.is_ascii_whitespace() {
             if !prev_ws && !(at_start && buf.is_empty()) {
-                buf.try_push(' ')?;
+                buf.try_push(' ', alloc)?;
                 prev_ws = true;
             }
         } else {
-            buf.try_push(ch)?;
+            buf.try_push(ch, alloc)?;
             prev_ws = false;
         }
     }
@@ -749,12 +749,12 @@ fn append_collapsed_text(
     }
     if let Some(last) = spans.get_mut_at(spans.len().saturating_sub(1)) {
         if last.style == style && last.href.as_deref() == href {
-            last.text.try_push_str(buf.as_str())?;
+            last.text.try_push_str(buf.as_str(), alloc)?;
             return Ok(());
         }
     }
     let href = match href {
-        Some(url) => Some(String::try_from_str(url)?),
+        Some(url) => Some(String::try_from_str(url, alloc)?),
         None => None,
     };
     crate::push_owned(spans, RenderSpan { text: LinearGuard::dismiss(buf), style, href }, alloc)
@@ -776,7 +776,7 @@ fn collect_pre_code(
             continue;
         };
         match &node.kind {
-            NodeKind::Text(t) => code.try_push_str(t.as_str())?,
+            NodeKind::Text(t) => code.try_push_str(t.as_str(), alloc)?,
             NodeKind::Element { tag, .. } => {
                 if tag.is_non_visual() {
                     continue;
@@ -787,7 +787,7 @@ fn collect_pre_code(
                             .strip_prefix("language-")
                             .or_else(|| word.strip_prefix("lang-"))
                         {
-                            lang.try_push_str(rest)?;
+                            lang.try_push_str(rest, alloc)?;
                             break;
                         }
                     }
@@ -803,7 +803,7 @@ fn collect_pre_code(
     if trimmed.len() == code.len() {
         return Ok((LinearGuard::dismiss(lang), LinearGuard::dismiss(code)));
     }
-    let out = String::try_from_str(trimmed)?;
+    let out = String::try_from_str(trimmed, alloc)?;
     Ok((LinearGuard::dismiss(lang), out))
 }
 
@@ -939,11 +939,11 @@ fn collect_table(
                     saw_th = true;
                 }
                 let cell = collect_inline_spans(doc, cid, cx, alloc)?;
-                if let Err(e) = cells.try_push(cell) {
+                if let Err(e) = cells.try_push(cell, alloc) {
                     e.value.drop_with_alloc_elems(alloc);
                     return Err(e.why);
                 }
-                cell_aligns.try_push(doc.element_align(cid).unwrap_or(TextAlign::Left)).map_err(|e| e.why)?;
+                cell_aligns.try_push(doc.element_align(cid).unwrap_or(TextAlign::Left), alloc).map_err(|e| e.why)?;
             }
         }
         if cells.is_empty() {
@@ -957,9 +957,9 @@ fn collect_table(
             core::mem::swap(&mut table.alignments, &mut *cell_aligns);
         } else {
             for &al in cell_aligns.iter().skip(table.alignments.len()) {
-                table.alignments.try_push(al).map_err(|e| e.why)?;
+                table.alignments.try_push(al, alloc).map_err(|e| e.why)?;
             }
-            if let Err(e) = table.rows.try_push(LinearGuard::dismiss(cells)) {
+            if let Err(e) = table.rows.try_push(LinearGuard::dismiss(cells), alloc) {
                 e.value.drop_with_fn(alloc, |cell| cell.drop_with_alloc_elems(alloc));
                 return Err(e.why);
             }
@@ -992,10 +992,10 @@ fn format_ordered_marker(n: u32, alloc: Alloc<'_>) -> Result<String, AllocFailur
             val /= 10;
         }
     }
-    let mut out = LinearGuard::new(String::try_with_capacity(14)?, |s| s.drop_with(alloc));
+    let mut out = LinearGuard::new(String::try_with_capacity(14, alloc)?, |s| s.drop_with(alloc));
     if let Some(slice) = digits.get(idx..).and_then(|s| core::str::from_utf8(s).ok()) {
-        out.try_push_str(slice)?;
+        out.try_push_str(slice, alloc)?;
     }
-    out.try_push('.')?;
+    out.try_push('.', alloc)?;
     Ok(LinearGuard::dismiss(out))
 }

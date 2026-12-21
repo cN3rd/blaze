@@ -41,7 +41,7 @@ fn deep_fragments_preserve_outer_quote_and_bound_unmatched_closes() {
     { let alloc = a;
         let mut html = LinearGuard::new(String::new(), |s| s.drop_with(a));
         for _ in 0..256 {
-            html.push_str("<blockquote>");
+            html.push_str("<blockquote>", alloc);
         }
         let doc = parse_html(html.as_str(), HtmlLimits::SHIPPED, alloc).expect("HTML storage");
         let result = (doc.truncated, doc.nodes.len());
@@ -50,9 +50,9 @@ fn deep_fragments_preserve_outer_quote_and_bound_unmatched_closes() {
 
         let limits = HtmlLimits { max_depth: 256, ..HtmlLimits::SHIPPED };
         for _ in 0..255 {
-            html.push_str("</blockquote>");
+            html.push_str("</blockquote>", alloc);
         }
-        html.push_str("<p>outer</p></blockquote>");
+        html.push_str("<p>outer</p></blockquote>", alloc);
         let blocks = render_html(html.as_str(), ColorScheme::Dark, limits, 2, alloc).expect("HTML storage");
         let blocks = LinearGuard::new(blocks, |blocks| blocks.drop_with_alloc_elems(a));
         let quote = if let Some(RenderBlock::Quote { spans }) = blocks.first() {
@@ -63,20 +63,20 @@ fn deep_fragments_preserve_outer_quote_and_bound_unmatched_closes() {
         assert_eq!(quote, Some("outer"));
 
         let mut fragment = LinearGuard::new(String::new(), |s| s.drop_with(a));
-        fragment.push_str("<custom>");
+        fragment.push_str("<custom>", alloc);
         for _ in 0..255 {
-            fragment.push_str("<div>");
+            fragment.push_str("<div>", alloc);
         }
-        fragment.push_str("</CUSTOM>");
+        fragment.push_str("</CUSTOM>", alloc);
         let doc = parse_html(fragment.as_str(), limits, alloc).expect("HTML storage");
         let complete = !doc.truncated;
         doc.drop_with(a);
         assert!(complete);
         for _ in 0..256 {
-            fragment.push_str("<div>");
+            fragment.push_str("<div>", alloc);
         }
         for _ in 0..64 {
-            fragment.push_str("</aside>");
+            fragment.push_str("</aside>", alloc);
         }
         let doc = parse_html(fragment.as_str(), limits, alloc).expect("HTML storage");
         let truncated = doc.truncated;
@@ -323,7 +323,7 @@ fn sim_fuzz_never_panics_and_respects_bounds() {
             for _ in 0..count {
                 let idx = usize::try_from(t.below(u64::try_from(tokens.len()).expect("token count fits u64"), "tok")).unwrap_or(0);
                 if let Some(piece) = tokens.get(idx) {
-                    s.push_str(piece);
+                    s.push_str(piece, alloc);
                 }
             }
             let limits = HtmlLimits { max_nodes: 256, max_depth: 32, max_attrs_per_tag: 16 };
