@@ -993,7 +993,7 @@ impl<'b, 'a> Reader<'b, 'a> {
 mod scan_tests {
     use blaze_manifest::lock::LockId;
     use blaze_own::String;
-    use edition::{BlazeEdition, Edition, PackageEdition};
+    use edition::{Edition, PackageEdition};
 
     use super::{RecordRefused, ScannedKind, decode, encode, scan_units};
     use crate::resolve::unit_cfg;
