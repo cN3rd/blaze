@@ -56,12 +56,12 @@ impl<'a, T> V<'a, T> {
 
     pub(crate) fn try_with_capacity_in(len: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         {
-            Ok(Self { data: cap::Vec::try_with_capacity(len)?, alloc })
+            Ok(Self { data: cap::Vec::try_with_capacity(len, alloc)?, alloc })
         }
     }
 
     pub(crate) fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        { let alloc = self.alloc; self.data.try_reserve(additional) }
+        { let alloc = self.alloc; self.data.try_reserve(additional, alloc) }
     }
 
     pub(crate) fn as_slice(&self) -> &[T] {
@@ -102,7 +102,7 @@ impl<T: Copy> V<'_, T> {
 /// A single fallible append to a capability column.
 #[inline]
 pub(crate) fn append<T>(alloc: Alloc<'_>, v: &mut cap::Vec<T>, x: T) -> Result<(), AllocFailure> {
-    { v.try_push(x).map_err(|refused| refused.why) }
+    { v.try_push(x, alloc).map_err(|refused| refused.why) }
 }
 
 #[inline]
@@ -117,20 +117,20 @@ pub(crate) fn filled<T: Copy>(len: usize, value: T, alloc: Alloc<'_>) -> Result<
         return Err(AllocFailure::CapacityOverflow { what: "mesh scratch column", len, additional: 0 });
     }
     {
-        Ok(V { data: cap::Vec::try_from_elem(value, len)?, alloc })
+        Ok(V { data: cap::Vec::try_from_elem(value, len, alloc)?, alloc })
     }
 }
 
 pub(crate) fn scratch_copy<'a, T: Copy>(src: &[T], alloc: Alloc<'a>) -> Result<V<'a, T>, AllocFailure> {
     {
-        Ok(V { data: cap::Vec::try_from_slice(src)?, alloc })
+        Ok(V { data: cap::Vec::try_from_slice(src, alloc)?, alloc })
     }
 }
 
 /// `src` appended.
 #[inline]
 pub(crate) fn extend<T: Copy>(v: &mut V<'_, T>, src: &[T]) -> Result<(), AllocFailure> {
-    { let alloc = v.alloc; v.data.try_extend_from_slice(src) }
+    { let alloc = v.alloc; v.data.try_extend_from_slice(src, alloc) }
 }
 
 /// `0, 1, .., len - 1`.

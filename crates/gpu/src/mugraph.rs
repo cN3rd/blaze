@@ -231,11 +231,11 @@ impl MuGraph {
     }
 
     fn reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), MuGraphError> {
-        let Ok(()) = self.ops.try_reserve(additional)
-            .and_then(|()| self.shapes.try_reserve(additional))
-            .and_then(|()| self.levels.try_reserve(additional))
-            .and_then(|()| self.layouts.try_reserve(additional))
-            .and_then(|()| self.degrees.try_reserve(additional))
+        let Ok(()) = self.ops.try_reserve(additional, alloc)
+            .and_then(|()| self.shapes.try_reserve(additional, alloc))
+            .and_then(|()| self.levels.try_reserve(additional, alloc))
+            .and_then(|()| self.layouts.try_reserve(additional, alloc))
+            .and_then(|()| self.degrees.try_reserve(additional, alloc))
         else {
             return Err(MuGraphError::Allocation);
         };
@@ -330,12 +330,12 @@ impl MuGraph {
             return Err(MuGraphError::InvalidLayout);
         }
         let degree = self.node_degree(op);
-        self.reserve(1)?;
-        self.ops.push(op);
-        self.shapes.push(shape);
-        self.levels.push(level);
-        self.layouts.push(layout);
-        self.degrees.push(degree);
+        self.reserve(1, alloc)?;
+        self.ops.push(op, alloc);
+        self.shapes.push(shape, alloc);
+        self.levels.push(level, alloc);
+        self.layouts.push(layout, alloc);
+        self.degrees.push(degree, alloc);
         Ok(id)
     }
 
@@ -347,11 +347,11 @@ impl MuGraph {
 
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Result<Self, MuGraphError> {
         let mut copy = Self::new();
-        let Ok(()) = copy.ops.try_extend_from_slice(self.ops.as_slice())
-            .and_then(|()| copy.shapes.try_extend_from_slice(self.shapes.as_slice()))
-            .and_then(|()| copy.levels.try_extend_from_slice(self.levels.as_slice()))
-            .and_then(|()| copy.layouts.try_extend_from_slice(self.layouts.as_slice()))
-            .and_then(|()| copy.degrees.try_extend_from_slice(self.degrees.as_slice()))
+        let Ok(()) = copy.ops.try_extend_from_slice(self.ops.as_slice(), alloc)
+            .and_then(|()| copy.shapes.try_extend_from_slice(self.shapes.as_slice(), alloc))
+            .and_then(|()| copy.levels.try_extend_from_slice(self.levels.as_slice(), alloc))
+            .and_then(|()| copy.layouts.try_extend_from_slice(self.layouts.as_slice(), alloc))
+            .and_then(|()| copy.degrees.try_extend_from_slice(self.degrees.as_slice(), alloc))
         else {
             copy.drop_with(alloc);
             return Err(MuGraphError::Allocation);
@@ -603,12 +603,12 @@ impl TensorArithmetic for FieldTrial {
 }
 
 fn filled<T: Copy>(count: usize, value: T, alloc: Alloc<'_>) -> Result<Vec<T>, MuGraphError> {
-    Vec::try_from_elem(value, count).map_err(|_| MuGraphError::Allocation)
+    Vec::try_from_elem(value, count, alloc).map_err(|_| MuGraphError::Allocation)
 }
 
 fn live_nodes(graph: &MuGraph, output: NodeId, alloc: Alloc<'_>) -> Result<Vec<bool>, MuGraphError>
 {
-    let mut live = LinearGuard::new(filled(graph.ops.len(), false)?, |v: Vec<bool>| v.drop_with(alloc));
+    let mut live = LinearGuard::new(filled(graph.ops.len(), false, alloc)?, |v: Vec<bool>| v.drop_with(alloc));
     *live.as_mut_slice().get_mut(output.index()).ok_or(MuGraphError::InvalidOperand(output))? = true;
     for i in (0..=output.index()).rev() {
         if *live.get(i).ok_or(MuGraphError::ShapeMismatch)? {
@@ -672,7 +672,7 @@ fn evaluate<A: TensorArithmetic>(
     trial: u8,
     alloc: Alloc<'_>,
 ) -> Result<Vec<A::Value>, MuGraphError> {
-    let mut offsets = LinearGuard::new(filled(graph.ops.len(), 0usize)?, |v: Vec<usize>| v.drop_with(alloc));
+    let mut offsets = LinearGuard::new(filled(graph.ops.len(), 0usize, alloc)?, |v: Vec<usize>| v.drop_with(alloc));
     let mut total = 0usize;
     for (i, &needed) in live.iter().enumerate() {
         if needed {
@@ -682,7 +682,7 @@ fn evaluate<A: TensorArithmetic>(
             total = total.checked_add(count).ok_or(MuGraphError::Allocation)?;
         }
     }
-    let mut values = LinearGuard::new(filled(total, A::ZERO)?, |v: Vec<A::Value>| v.drop_with(alloc));
+    let mut values = LinearGuard::new(filled(total, A::ZERO, alloc)?, |v: Vec<A::Value>| v.drop_with(alloc));
     for (i, &needed) in live.iter().enumerate() {
         if !needed {
             continue;
@@ -1231,7 +1231,7 @@ fn remapped(ids: &[NodeId], id: NodeId) -> NodeId {
 
 fn compact(graph: &MuGraph, output: NodeId, alloc: Alloc<'_>) -> Result<MuGraph, MuGraphError> {
     let live = LinearGuard::new(live_nodes(graph, output, alloc)?, |v: Vec<bool>| v.drop_with(alloc));
-    let mut ids = LinearGuard::new(filled(graph.ops.len(), NodeId(u32::MAX))?, |v: Vec<NodeId>| {
+    let mut ids = LinearGuard::new(filled(graph.ops.len(), NodeId(u32::MAX), alloc)?, |v: Vec<NodeId>| {
         v.drop_with(alloc);
     });
     let mut result = LinearGuard::new(MuGraph::new(), |v: MuGraph| v.drop_with(alloc));
@@ -1257,7 +1257,7 @@ fn candidate(
     alloc: Alloc<'_>,
 ) -> Result<MuGraph, MuGraphError> {
     let mut result = LinearGuard::new(MuGraph::new(), |v: MuGraph| v.drop_with(alloc));
-    let mut ids = LinearGuard::new(filled(graph.ops.len(), NodeId(u32::MAX))?, |v: Vec<NodeId>| {
+    let mut ids = LinearGuard::new(filled(graph.ops.len(), NodeId(u32::MAX), alloc)?, |v: Vec<NodeId>| {
         v.drop_with(alloc);
     });
     let mut scores_id = None;
@@ -1383,7 +1383,7 @@ fn candidate(
             result.push_node(op, level, layout, alloc)?;
     }
     let output = *ids.get(old_output.index()).ok_or(MuGraphError::InvalidOperand(old_output))?;
-    compact(&result, output)
+    compact(&result, output, alloc)
 }
 
 pub fn superoptimize_mugraph(

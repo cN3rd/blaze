@@ -1216,7 +1216,7 @@ impl<P: Planted<DecimatePlant>> Queue<P> {
             ver_lo: item(w.version.as_slice(), at(edge.0))?,
             ver_hi: item(w.version.as_slice(), at(edge.1))?,
         };
-        self.heap.try_push(cand).map_err(|refused| refused.why)
+        self.heap.try_push(cand, alloc).map_err(|refused| refused.why)
     }
 
     fn evaluate(&self, w: &Work<'_, '_>, lists: &mut Lists<'_>, edge: (u32, u32)) -> Result<Option<Plan>, AllocFailure> {

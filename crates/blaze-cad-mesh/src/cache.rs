@@ -180,8 +180,8 @@ pub fn optimize_vertex_fetch<'a>(view: &MeshView<'_>, opts: FetchOpts<'a, '_>) -
     for tri in view.triangles() {
         crate::vecs::append(out.alloc, &mut out.data.triangles, crate::vecs::rows3(new_index.as_slice(), *tri)?)?;
     }
-    ({ let alloc = out.alloc; out.data.parts.try_extend_from_slice(view.parts()) })?;
-    ({ let alloc = out.alloc; out.data.roles.try_extend_from_slice(view.roles()) })?;
+    ({ let alloc = out.alloc; out.data.parts.try_extend_from_slice(view.parts(), alloc) })?;
+    ({ let alloc = out.alloc; out.data.roles.try_extend_from_slice(view.roles(), alloc) })?;
     for edge in view.creases() {
         let lo = VertexId(item(new_index.as_slice(), edge.lo().index())?);
         let hi = VertexId(item(new_index.as_slice(), edge.hi().index())?);
