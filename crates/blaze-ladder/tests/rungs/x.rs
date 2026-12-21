@@ -118,10 +118,15 @@ pub fn overflow_of(dir: &Path) -> OverflowChecks {
     setting
 }
 
-/// Whether a package of `edition` builds against the real libraries (the toolchain's shelf):
-/// a blaze edition does; a `no_core` twin on a Rust edition names nothing outside itself.
-pub fn on_shelf(edition: &str) -> bool {
-    edition.starts_with("blaze-")
+/// Whether the rung in `dir` builds against the real libraries (the toolchain's shelf): every
+/// rung does but a `#![no_core]` twin, which names nothing outside itself.
+pub fn on_shelf(dir: &Path) -> bool {
+    root_on_shelf(&must_ok(std::fs::read_to_string(dir.join("src/main.rs")), "a rung's src/main.rs"))
+}
+
+/// [`on_shelf`] for a crate root's text.
+pub fn root_on_shelf(main_rs: &str) -> bool {
+    !main_rs.lines().any(|line| line.trim_start().starts_with("#![no_core]"))
 }
 
 /// The toolchain's shelf: `<home>/.blaze/toolchain`.
@@ -197,7 +202,7 @@ pub fn run_one(dir: &Path, shelf: Option<&str>, run: impl FnOnce(&[SourceFile<'_
     let files = sources(dir);
     let views: Vec<SourceFile<'_>> = files.iter().map(|(path, text)| SourceFile { path, text }).collect();
     let edition = edition_of(dir);
-    let new = NewFront { package: PACKAGE, edition: &edition, shelf: if on_shelf(&edition) { shelf } else { None }, overflow: overflow_of(dir) };
+    let new = NewFront { package: PACKAGE, edition: &edition, shelf: if on_shelf(dir) { shelf } else { None }, overflow: overflow_of(dir) };
     let mut refused = None;
     let mut panicked = None;
     // The program panicked and was stopped at the raise (D91): which fn raised, and the

@@ -307,8 +307,8 @@ fn every_head_of_the_rungs_round_trips_equal() {
         let manifest = std::fs::read_to_string(at.join("Cargo.toml")).must("a rung's Cargo.toml");
         let line = manifest.lines().find_map(|l| l.trim().strip_prefix("edition")).must("an edition line");
         let edition = line.trim().trim_start_matches('=').trim().trim_matches('"').to_string();
-        if !edition.starts_with("blaze-") {
-            eprintln!("front2_head_records: {rung} is of edition {edition}: left out");
+        if !rungs::x::on_shelf(&at) {
+            eprintln!("front2_head_records: {rung} is a no_core twin: left out");
             left_out += 1;
             continue;
         }

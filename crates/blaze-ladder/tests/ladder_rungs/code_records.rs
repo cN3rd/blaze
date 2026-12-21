@@ -127,7 +127,8 @@ fn walk(files: &[(String, String)], edition: &str, store: &mut dyn CodeStore, ti
 /// read list answered otherwise today) and built again.
 fn walk_reading(files: &[(String, String)], edition: &str, store: &mut dyn CodeStore, tier: TierName, overflow: OverflowChecks, plant: ReadPlant) -> Result<(Vec<Met>, String, usize), String> {
     let views: Vec<SourceFile<'_>> = files.iter().map(|(path, text)| SourceFile { path, text }).collect();
-    let shelf = edition.starts_with("blaze-").then(|| format!("{}/{}", std::env::var("HOME").must("HOME"), blaze_paths::home::TOOLCHAIN));
+    let root = files.iter().find(|(path, _)| path == "src/main.rs").map_or("", |(_, text)| text.as_str());
+    let shelf = rungs::x::root_on_shelf(root).then(rungs::x::shelf);
     let new = NewFront { package: "ladder", edition, shelf: shelf.as_deref(), overflow };
     let mut run = RecordRun::planted(store, builder_of(tier, overflow, edition), plant, blaze_own::testing::heap().alloc()).map_err(|e| e.to_string())?;
     build_records_new(&views, "src/main.rs", new, &mut run, blaze_own::Alloc::global()).map_err(|e| e.to_string())?;
