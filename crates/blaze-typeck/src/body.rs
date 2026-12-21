@@ -600,7 +600,7 @@ impl<'b> BodyView<'b> {
             Edition::E2021 => edition::Edition::Edition2021,
             Edition::E2024 => edition::Edition::Edition2024,
         };
-        edition::PackageEdition { syntax, blaze: self.blaze_edition }
+        edition::PackageEdition { syntax }
     }
 
     /// Legacy hand-built bodies supply only the unsafe block IDs.

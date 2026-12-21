@@ -218,14 +218,6 @@ pub fn crate_list<'w, P: Packages<'w>>(
     for unit in graph.units.iter() {
         // Decoded graphs bypass manifest layout. Check every unit before filtering by
         // source or package, while the full edition and build-script edges are available.
-        if unit.edition.forbids_scripts_and_proc_macros() {
-            if unit.build_script.is_some() || unit.kind == UnitKind::BuildScript {
-                return Err(WorldError::BlazeEditionBuildScript { package: unit.name.as_str() });
-            }
-            if unit.kind == UnitKind::ProcMacro {
-                return Err(WorldError::BlazeEditionProcMacro { package: unit.name.as_str() });
-            }
-        }
         let package = lock.packages.get(unit.package.index()).ok_or(WorldError::SourceRecord { package: &unit.name })?;
         // The scope walk indexes the graph by each dependency's unit.
         if unit.deps.iter().any(|dep| dep.unit.index() >= graph.units.len()) {
@@ -251,9 +243,6 @@ pub fn crate_list<'w, P: Packages<'w>>(
             match c.origin {
                 ListOrigin::Unit(id) => {
                     let unit = graph.units.get(id.index()).ok_or_else(|| missing_unit(c.name, "proc macro", true))?;
-                    if unit.edition.forbids_scripts_and_proc_macros() {
-                        return Err(WorldError::BlazeEditionProcMacro { package: unit.name.as_str() });
-                    }
                 }
                 ListOrigin::Toolchain { krate, .. } => {
                     let row = view.krate(krate);

@@ -1017,10 +1017,7 @@ fn kind_of(kind: &GraphKind<'_>) -> Option<UnitKind> {
 }
 
 fn edition_text(edition: edition::PackageEdition) -> String {
-    match edition.blaze {
-        Some(blaze) => blaze.manifest().to_string(),
-        None => edition.syntax.to_string(),
-    }
+    edition.syntax.to_string()
 }
 
 /// A unit as the record holds it, before crate indices are known.

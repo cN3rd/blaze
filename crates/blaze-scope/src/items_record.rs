@@ -403,8 +403,7 @@ pub enum StoreRefusal {
 fn std_field(std: blaze_unit_graph::StdIs) -> u32 {
     match std {
         blaze_unit_graph::StdIs::Rust => 0,
-        blaze_unit_graph::StdIs::Bstd(edition::BlazeEdition::Blaze2026_11) => 1,
-        blaze_unit_graph::StdIs::Bstd(edition::BlazeEdition::Blaze2027) => 2,
+        blaze_unit_graph::StdIs::Bstd(blaze) => match blaze {},
     }
 }
 
@@ -4459,7 +4458,7 @@ pub trait LoadItems<'a>: 'a {
     /// produces the view once per file. A record-backed loader lends its already opened view.
     #[expect(clippy::too_many_arguments, reason = "a file snapshot's identity, syntax and allocator")]
     fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _surface: ContentId, edition: Edition, blaze: Option<edition::BlazeEdition>, alloc: Bump<'a>) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> {
-        let effective_blaze = blaze.or_else(|| false.then_some(edition::BlazeEdition::LATEST));
+        let effective_blaze = blaze;
         self.file(krate, path).map(|text| CurrentFile::from_text_with_edition(index, text, edition, effective_blaze, alloc)).transpose()
     }
 }

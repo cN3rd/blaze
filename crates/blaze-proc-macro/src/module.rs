@@ -683,9 +683,6 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
         let append_inputs = |row: &mut CapString, unit: &blaze_unit_graph::Unit<'_>| {
             { let alloc = scratch_alloc;
                 format_into(row, format_args!("{}", unit.edition.syntax), alloc);
-                if let Some(blaze) = unit.edition.blaze {
-                    format_into(row, format_args!("/{blaze}"), alloc);
-                }
                 // Graph cfg atoms are sorted. Length-prefix each name and value,
                 // distinguishing a bare flag from a key with an empty value.
                 for atom in unit.cfg.iter() {

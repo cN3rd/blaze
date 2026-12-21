@@ -4659,7 +4659,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy, R: one_call::CallRule> Lower<'b, 'c,
     }
 
     fn can_omit_call_inputs(&self, e: ExprId) -> bool {
-        self.body.package_edition().allows_fn_param_defaults() && self.ck.diags.is_empty() && self.callee_of(e).is_some()
+        false
     }
 
     /// Without a companion plan only positional calls can be represented. A clean

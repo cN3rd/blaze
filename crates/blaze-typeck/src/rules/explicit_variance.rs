@@ -594,7 +594,7 @@ mod tests {
             ("struct Bound<const N: usize>(usize is where self <= 1 /* N */);", Bivariant),
         ] {
             let sig = lower_signature_with_extensions(
-                source, Edition::E2024, BLAZE.default_extensions(), &mut NoCfg, alloc,
+                source, Edition::E2024, edition::Extensions::NONE, &mut NoCfg, alloc,
             ).map_err(|_| "lower valid signature")?;
             let report = check_zir_explicit_variance(&sig.view(), BLAZE, alloc).map_err(|_| "allocation")?;
             assert_eq!(report.input_error, None, "{source}");
@@ -622,7 +622,7 @@ mod tests {
             ("enum E<out T> { A(T), B(u8, fn(T)) }", 2, CovariantParamInContravariantPosition),
         ] {
             let sig = lower_signature_with_extensions(
-                source, Edition::E2024, BLAZE.default_extensions(), &mut NoCfg, alloc,
+                source, Edition::E2024, edition::Extensions::NONE, &mut NoCfg, alloc,
             ).map_err(|_| "lower invalid signature")?;
             let report = check_zir_explicit_variance(&sig.view(), BLAZE, alloc).map_err(|_| "allocation")?;
             assert_eq!(report.input_error, None, "{source}");

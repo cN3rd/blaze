@@ -375,7 +375,7 @@ impl blaze_scope::task::Par for Threads {
             for chunk in files.chunks(1 + (files.len() - 1) / self.0) {
                 let handle = std::thread::Builder::new().spawn_scoped(scope, move || {
                     chunk.iter().map(|&(path, text)| {
-                        let extensions = edition::default_extensions_for_path(path, defaults);
+                        let extensions = defaults;
                         SharedOutline::parse_with_defaults(text, edition, extensions, blaze_own::SharedAlloc::global())
                     }).collect::<Vec<_>>()
                 }).map_err(|error| NamesError::OutlineWorker {

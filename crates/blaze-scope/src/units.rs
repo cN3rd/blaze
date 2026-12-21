@@ -770,7 +770,7 @@ fn unit_key(u: &Unit<'_>, source: &str, alloc: Alloc<'_>) -> CrateItemKey {
         bytes.0.push(0, alloc);
     }
     bytes.0.push(syntax_edition_tag(u.edition.syntax), alloc);
-    bytes.0.extend_from_slice(u.edition.blaze.map_or("", edition::BlazeEdition::manifest).as_bytes(), alloc);
+    // Where a blaze edition's spelling was: empty, so Rust units keep their keys.
     bytes.0.push(0, alloc);
     bytes.0.push(u8::from(u.for_host), alloc);
     for f in u.features.iter() {

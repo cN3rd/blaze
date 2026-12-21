@@ -1521,7 +1521,7 @@ mod union_tests {
         let hints = Needs::new_in(alloc);
         for (source, legacy) in signatures {
             let signature = lower_signature_with_extensions(
-                source, blaze_surface::Edition::E2024, body.package_edition().default_extensions(),
+                source, blaze_surface::Edition::E2024, edition::Extensions::NONE,
                 &mut Config, alloc,
             ).map_err(|_| "signature lowering")?;
             let view = signature.view();

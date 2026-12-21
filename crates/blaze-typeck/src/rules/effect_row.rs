@@ -584,10 +584,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             && !self.arith_report.witnesses.is_empty();
         let loops = self.expr_buckets.has(ExprArchetype::Loop);
         let alloc = self.alloc;
-        let mut targets = crate::scratch_vec(alloc);
-        let mut locals = crate::scratch_vec(alloc);
-        let mut assignments = crate::scratch_vec(alloc);
-        if count == 0 && targets.is_empty() && !trapping && !loops && !self.suspends
+        if count == 0 && !trapping && !loops && !self.suspends
             && !self.adjust.column::<1>().contains(&AdjustKind::ReifyFnPointer)
         {
             return Ok(());
@@ -596,7 +593,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         let allowed = match owner_row {
             Some(row) => EffectRowSet::from_row(row),
             None if self.reads.tracks_effect_rows() => EffectRowSet::PURE,
-            None if !targets.is_empty() => EffectRowSet::concrete(EffectSet::ALL_HOST_AND_DEVICE),
             None => {
                 // Arithmetic reports still include explicit traps without effect tracking.
                 for i in 0..direct {
@@ -685,10 +681,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                         {
                             continue;
                         }
-                        if let Some((_, row)) = self.local_callable(arg, &locals)? {
-                            bind(row)?;
-                            continue;
-                        }
                         let actual = self.checked_expr_ty(arg)?;
                         let raw = self.peel_refs_resolved(actual)?;
                         let mut raw_callback = callable_formal || self.callback_input(raw)?;
@@ -733,9 +725,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                 let inferred = if let Some((expr, ty)) = receiver {
                     let ty = if self.is_err(ty) { self.checked_expr_ty(expr)? } else { ty };
                     let ty = self.peel_refs_resolved(ty)?;
-                    if let Some((_, row)) = self.local_callable(expr, &locals)? {
-                        Some(row)
-                    } else if let TyView::FnDef(item, _) = self.view(ty) {
+                    if let TyView::FnDef(item, _) = self.view(ty) {
                         Some(self.invocation_row(item, &mut fresh, allowed, EffectRow::PURE)?.into())
                     } else {
                         self.indirect_row(ty, count, i, &mut nodes, &mut edges)?.map(EffectRowSet::from_row)
@@ -767,59 +757,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         if !edges.is_empty() {
             ({ propagate(&mut nodes, &edges, alloc) })?;
         }
-        // Function items and already-erased parameters need not have a closure
-        // adjustment. Check their original contract, before erasing the source.
-        for &(expr, (capture, budget)) in targets.iter() {
-            let source = self.checked_expr_ty(expr)?;
-            let raw = self.peel_refs_resolved(source)?;
-            let actual = if let Some(slot) = self.local_callable(expr, &locals)? {
-                slot
-            } else if let TyView::Closure(id, _) = self.view(raw) {
-                if !self.adjust.rows_rev(expr).any(|i| self.adjust.column::<1>().get(i) == Some(&AdjustKind::ClosureFnPointer))
-                    && !self.captures_fit(id, capture)
-                {
-                    self.diag(DiagCode::Mismatch, At::Expr(expr), About::found(source));
-                }
-                let index = self.closure_effect_node(id, count)?;
-                (CallableCapture::None, nodes.get(index).ok_or(TABLE_LIMIT)?.row)
-            } else if let TyView::FnDef(item, _) = self.view(raw) {
-                let row = self.invocation_row(item, &mut fresh, allowed, EffectRow::PURE)?;
-                (CallableCapture::None, row.into())
-            } else if let TyView::FnPtr(..) = self.view(raw) {
-                let ptr = self.ty.shallow_resolve(raw);
-                let row = self.ty.declared_fn_effects(ptr).unwrap_or(EffectSet::HOST_ALL);
-                (CallableCapture::None, row.into())
-            } else {
-                continue;
-            };
-            let fits = if let (Some(required), Some(allowed)) = (actual.1.as_concrete(), budget.as_concrete()) {
-                let src = blaze_ty::CallableSpec { capture: actual.0, effects: EffectRow::concrete(required) };
-                let dst = blaze_ty::CallableSpec { capture, effects: EffectRow::concrete(allowed) };
-                src.compatible_with(dst)
-            } else {
-                actual.0.compatible_with(capture) && subset(actual.1, budget).is_ok()
-            };
-            if fits {
-                continue;
-            }
-            if !actual.0.compatible_with(capture) {
-                self.diag(DiagCode::Mismatch, At::Expr(expr), About::found(source));
-            }
-            // A formal tail binds the supplied row at this call. A local
-            // annotation has the caller's own binders, so requires inclusion.
-            if budget.vars().is_empty() || self.body.types.callable(expr).is_some()
-                || assignments.binary_search(&expr).is_ok()
-            {
-                self.require_effects(expr, actual.1, budget, false);
-            }
-        }
         // A pointer contract applies even when the pointer is never called.
         // Only committed adjustments survive inference and branch joins.
         for i in 0..self.adjust.len() {
             let (&expr, &kind, &target) = self.adjust.get(i).ok_or(TABLE_LIMIT)?;
-            if contract(&targets, expr).is_some() {
-                continue;
-            }
             if kind == AdjustKind::ReifyFnPointer {
                 // Reification erases the identity needed to prove recursive descent.
                 let source = self.checked_expr_ty(expr)?;
