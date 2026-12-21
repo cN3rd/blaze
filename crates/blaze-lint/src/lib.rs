@@ -2247,12 +2247,10 @@ impl RuleSet {
     /// Rules and levels must agree even if the macro and general safety defaults diverge.
     const EDITION_DEFAULTS: RuleMask = {
         let macros = Rule::NoMacrosInBlazeEdition.bit();
-        let safety = if edition::BlazeEdition::LATEST.is_blaze_safe_by_default() {
-            Self::DEFAULT_DENY_MASK.without(macros)
-        } else {
+        let safety = {
             RuleMask::EMPTY
         };
-        if edition::BlazeEdition::LATEST.denies_macros() { safety.union(macros) } else { safety }
+        { safety }
     };
 
     /// Every rule that applies exclusively on Blaze editions (`.bl` / `blaze-2026.11` /
@@ -2312,8 +2310,7 @@ impl RuleSet {
 
     /// Only an active definition policy can take over from the legacy macro checks.
     pub(crate) const fn macro_policy(&self, blaze_edition: bool) -> bool {
-        blaze_edition && edition::BlazeEdition::LATEST.denies_macros()
-            && self.runs(Rule::NoMacrosInBlazeEdition)
+        false
     }
 
     /// Whether direct use items must supply name bindings to sibling lint units.

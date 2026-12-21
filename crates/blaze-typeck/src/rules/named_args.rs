@@ -825,12 +825,12 @@ pub fn check_zir_param_defaults_with_reads<'a, W: World>(
                 edition::Edition::Edition2024 => blaze_surface::Edition::E2024,
             };
             let expr = lower_anon_const_with_extensions(
-                view.item(), input, syntax, edition.default_extensions(), cfg, values, alloc,
+                view.item(), input, syntax, edition::Extensions::NONE, cfg, values, alloc,
             ).map_err(|need| ParamDefaultError::Lower(ZirTypeckError::Lower(need)))?;
             crate::zir::check_lowering(&expr.view()).map_err(ParamDefaultError::Lower)?;
             let lowered = crate::zir::to_typeck(&expr.view(), owner, tys, types, alloc)?;
             let mut body = lowered.view(tys.view().with_param_default(slot));
-            body.blaze_edition = edition.blaze;
+            body.blaze_edition = None;
             let mut specs = crate::scratch_vec(alloc);
             default_arg_labels(&expr.view(), &body, &mut specs, alloc)?;
             let (outcome, report) = crate::infer::with_worker(alloc, |cx| {

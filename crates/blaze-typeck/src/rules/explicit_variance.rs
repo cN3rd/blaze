@@ -329,7 +329,7 @@ impl Declaration<'_> {
         pending.try_push(Range::new(0, end)).map_err(|r| r.why)?;
         while let Some(range) = pending.pop() {
             let body = lower_anon_const_with_extensions(
-                text, range, syntax, self.edition.default_extensions(), &mut NoCfg, &mut NoModule, alloc,
+                text, range, syntax, edition::Extensions::NONE, &mut NoCfg, &mut NoModule, alloc,
             ).map_err(|_| Stop::Input(VarianceInputError::MissingType))?;
             let expr = body.view();
             if expr.body().is_none() || !expr.diags.is_empty() || !expr.unhandled.is_empty() {

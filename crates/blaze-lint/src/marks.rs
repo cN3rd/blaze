@@ -410,7 +410,6 @@ impl RootMarks {
                     Some(LevelSet::Allow) => levels[at] = Level::Off,
                     None if self.blaze_edition && (
                         RuleSet::EDITION_DEFAULTS.contains(rule)
-                        || (matches!(rule, Rule::WildcardEnumMatch) && BlazeEdition::LATEST.denies_finite_enum_wildcards())
                     ) => levels[at] = Level::Error,
                     None => {}
                 }

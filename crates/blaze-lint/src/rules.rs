@@ -1577,15 +1577,6 @@ impl<'u> Stream<'u> {
             {
                 self.findings.sink::<{ Template::ProcMacroFnLike.id() }>(alloc).report(view.span(i, i + 3), 0);
             }
-            if safety && i >= self.macro_skip_until && tok.k == K::P(b';') && rules.runs(Rule::UnusedNonUnitReturn)
-                && BlazeEdition::LATEST.is_blaze_safe_by_default()
-            {
-                if let Some(start) = unused_non_unit_return::statement(view, i) {
-                    if !view.safety_allowed(start, Rule::UnusedNonUnitReturn) {
-                        self.findings.sink::<{ Template::UnusedNonUnitReturn.id() }>(alloc).report(view.span(start, i - 1), 0);
-                    }
-                }
-            }
         }
         if i >= self.quoted_until && !tok.in_attr() && (stage0 || ignored || rules.runs_any(QUOTE_READERS)) {
             let quoted = if tok.k == K::P(b'!') {
@@ -1612,30 +1603,6 @@ impl<'u> Stream<'u> {
                 self.findings.sink::<{ Template::IgnoredFallibleResult.id() }>(alloc).report(view.span(i, i + 1), 0);
             }
             if safety && i >= self.quoted_until {
-                if word == W_AS && tok.k == K::Ident && rules.runs(Rule::BlazeEditionAsCast)
-                    && BlazeEdition::LATEST.is_blaze_safe_by_default() && !view.safety_allowed(i, Rule::BlazeEditionAsCast)
-                {
-                    let mut sink = Sink { refused: &mut self.findings.refused, cands, template: Template::BlazeEditionAsCast, alloc };
-                    blaze_edition_as_cast::check_at(view, &mut sink, i, in_use);
-                }
-                if word == W_UNSAFE && BlazeEdition::LATEST.forbids_unsafe_by_default()
-                    && rules.runs(Rule::ForbidUnsafeByDefault) && forbid_unsafe_by_default::is_site(view, i)
-                    && !view.safety_allowed(i, Rule::ForbidUnsafeByDefault)
-                {
-                    self.findings.sink::<{ Template::ForbidUnsafeByDefault.id() }>(alloc).report(view.span(i, i), 0);
-                }
-                if BlazeEdition::LATEST.denies_prod_panics() {
-                    if rules.runs(Rule::UnwrapExpectInProd)
-                        && unwrap_expect_in_prod::is_call(view, i) && !view.safety_allowed(i, Rule::UnwrapExpectInProd)
-                    {
-                        self.findings.sink::<{ Template::UnwrapExpectInProd.id() }>(alloc).report(view.span(i, i), 0);
-                    }
-                    if tok.k == K::P(b'[') && rules.runs(Rule::UncheckedIndexInProd)
-                        && !view.safety_allowed(i, Rule::UncheckedIndexInProd)
-                    {
-                        unchecked_index_in_prod::check_at(view, &mut self.findings.sink::<{ Template::UncheckedIndexInProd.id() }>(alloc), i);
-                    }
-                }
             }
         }
         if i >= self.macro_skip_until && tok.k == K::P(b'&') && rules.runs(Rule::UncheckedAlignRound) {
@@ -1700,18 +1667,7 @@ impl<'u> Stream<'u> {
             && (!tok.is_decl_name() || (!in_use && i > 0 && view.is_ident(i - 1, "as")))
         {
             // The edition diagnostic owns matching uses when both rules run.
-            if safety && rules.runs(Rule::LegacyVecInBlazeEdition) && BlazeEdition::LATEST.is_blaze_safe_by_default()
-                && i >= self.quoted_until && !tok.in_attr()
-                && view.scope.statics & crate::allowed::BLAZE_OWN == 0
-                && legacy_vec_in_blaze_edition::is_site(view, i, in_use)
-                && !view.safety_allowed(i, Rule::LegacyVecInBlazeEdition)
-            {
-                // The wrapper rule provides a migration for this exact path. Keep
-                // the edition diagnostic when that migration rule is suppressed.
-                if !rules.runs(Rule::LegacyContainerWrapper) || !legacy_container_wrapper::owns_vec(view, i) {
-                    self.findings.sink::<{ Template::LegacyVecInBlazeEdition.id() }>(alloc).report(view.span(i, i), 0);
-                }
-            } else if rules.runs(Rule::DuplicateContainer) {
+            if rules.runs(Rule::DuplicateContainer) {
                 duplicate_container::check_at(view, &mut self.findings.sink::<{ Template::DuplicateContainer.id() }>(alloc), i);
             }
         }

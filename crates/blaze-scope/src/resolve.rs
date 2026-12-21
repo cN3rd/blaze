@@ -2226,7 +2226,7 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
             library_keys: &library_keys,
             edition,
             blaze_edition: input.implicit.std.blaze_edition(),
-            defaults: edition::default_extensions_for_path(input.root, input.implicit.std.default_extensions()),
+            defaults: input.implicit.std.default_extensions(),
             shown_from: input.shown_from,
             #[cfg(feature = "build-script")]
             script: input.script,
@@ -2824,7 +2824,7 @@ pub fn solve_held_body_scratch<'a, S: SourceTexts<'a>>(
         library_keys: deps.library_keys.as_ref().unwrap_or(&c.library_keys),
         edition: c.edition,
         blaze_edition: c.implicit.std.blaze_edition(),
-        defaults: edition::default_extensions_for_path(input.root, c.implicit.std.default_extensions()),
+        defaults: c.implicit.std.default_extensions(),
         shown_from: input.shown_from,
         #[cfg(feature = "build-script")]
         script: input.script,
@@ -3369,7 +3369,7 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
     let defaults = {
         let base_ext = host.items.std_is().default_extensions();
         match host.files.first() {
-            Some(root) => edition::default_extensions_for_path(root.path, base_ext),
+            Some(root) => base_ext,
             None => base_ext,
         }
     };
@@ -3540,7 +3540,7 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
     let unread = |error| NamesError::SourceUnread { krate: input.name, error };
     let root_text = sources.source(index, input.root).known().map_err(unread)?.ok_or(NamesError::RootNotRead { krate: input.name, path: input.root })?;
     let mut set = FileSet::new_in(alloc);
-    let defaults = edition::default_extensions_for_path(input.root, input.implicit.std.default_extensions());
+    let defaults = input.implicit.std.default_extensions();
     let mut root_outlines = GuardedVec::<Outline<'a>>::with_capacity_in(1, alloc);
     par.outline_files(input.name, &[(input.root, root_text)], edition, defaults, alloc, &mut root_outlines)?;
     if root_outlines.len() != 1 {
@@ -3807,10 +3807,7 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
                 // A file gone: the file set moved under the record. One not read is no gone one.
                 let found = sources.source(index, m.file).known().map_err(|error| NamesError::SourceUnread { krate: input.name, error })?;
                 let Some(text) = found else { return Ok(None) };
-                let defaults = edition::default_extensions_for_path(
-                    m.file,
-                    edition::default_extensions_for_path(input.root, input.implicit.std.default_extensions()),
-                );
+                let defaults = edition::default_extensions_for_path(input.root, input.implicit.std.default_extensions());
                 let mut file_outlines = GuardedVec::<Outline<'a>>::with_capacity_in(1, alloc);
                 par.outline_files(input.name, &[(m.file, text)], edition, defaults, alloc, &mut file_outlines)?;
                 if file_outlines.len() != 1 {
@@ -9247,7 +9244,7 @@ fn register_file<'a, S>(base: &Base<'_, 'a, S>, run: &Run<'a, '_, '_>, path: &st
     run.files.get_or_add(path, usage, || {
         let text = read()?;
         let path = keep(path, base.bump);
-        let file_defaults = edition::default_extensions_for_path(path, base.defaults);
+        let file_defaults = base.defaults;
         Some(file_of(
             path,
             text,
