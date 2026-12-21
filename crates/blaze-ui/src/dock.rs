@@ -114,8 +114,8 @@ impl<A: Allocator + Copy> Drop for DockWorkspace<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
         { let alloc = storage.handle();
-            self.leaves.clear_and_free();
-            self.splitters.clear_and_free();
+            self.leaves.clear_and_free(alloc);
+            self.splitters.clear_and_free(alloc);
         }
     }
 }
@@ -160,8 +160,8 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
     pub fn spawn_leaf<'a>(&mut self, world: &mut World<'a>, name: &str, alloc: Alloc<'a>) -> Result<Entity, UiError>
 {
         let leaf = self.spawn_unique(world, name, alloc)?;
-        world.set_copy(leaf, WidgetKind::DockLeaf)?;
-        world.set_copy(leaf, DockLeaf { active_tab: 0 })?;
+        world.set_copy(leaf, WidgetKind::DockLeaf, alloc)?;
+        world.set_copy(leaf, DockLeaf { active_tab: 0 }, alloc)?;
         Ok(leaf)
     }
 
@@ -179,11 +179,11 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
         self.next_order.checked_add(2).ok_or(UiError::CapacityExceeded)?;
         let tab = self.spawn_unique(world, name, alloc)?;
         let ord = self.take_order()?;
-        world.set_copy(tab, WidgetKind::DockTab)?;
-        world.set_copy(tab, DockTab { pane_id, content })?;
-        world.set_copy(tab, ChildOrder(ord))?;
-        world.relate::<DockedIn>(tab, leaf)?;
-        world.relate::<ChildOf>(tab, leaf)?;
+        world.set_copy(tab, WidgetKind::DockTab, alloc)?;
+        world.set_copy(tab, DockTab { pane_id, content }, alloc)?;
+        world.set_copy(tab, ChildOrder(ord), alloc)?;
+        world.relate::<DockedIn>(tab, leaf, alloc)?;
+        world.relate::<ChildOf>(tab, leaf, alloc)?;
         Ok(tab)
     }
 
@@ -204,24 +204,24 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
             return Err(UiError::InvalidEntity(first));
         }
         let split = self.spawn_unique(world, name, alloc)?;
-        world.set_copy(split, WidgetKind::DockSplit)?;
-        world.set_copy(split, DockSplit { dir, ratio: split_ratio(ratio), first, second })?;
-        world.relate::<ChildOf>(first, split)?;
-        world.relate::<ChildOf>(second, split)?;
+        world.set_copy(split, WidgetKind::DockSplit, alloc)?;
+        world.set_copy(split, DockSplit { dir, ratio: split_ratio(ratio), first, second }, alloc)?;
+        world.relate::<ChildOf>(first, split, alloc)?;
+        world.relate::<ChildOf>(second, split, alloc)?;
         Ok(split)
     }
 
     /// Return deterministically ordered tabs currently docked in `leaf`.
     pub fn tabs_of<'a>(&self, world: &World<'a>, leaf: Entity, alloc: Alloc<'a>) -> Result<blaze_ecs::guarded::Guarded<'a, Vec<Entity>>, UiError>
 {
-        let children = blaze_ecs::guarded::guard(world.children_of(leaf)?, alloc);
+        let children = blaze_ecs::guarded::guard(world.children_of(leaf, alloc)?, alloc);
         let children = &children.0;
         let storage = Erased::new(self.alloc);
         let mut pairs = blaze_ecs::guarded::guard(Vec::<(u32, Entity)>::new(), storage.handle());
         for &e in children.as_slice() {
             if world.get::<DockTab>(e)?.is_some() {
                 let ord = world.get::<ChildOrder>(e)?.map_or(u32::MAX, |o| o.0);
-                ({ let alloc = storage.handle(); pairs.0.try_push((ord, e)) })
+                ({ let alloc = storage.handle(); pairs.0.try_push((ord, e), alloc) })
                     .map_err(|r| UiError::Alloc(r.why))?;
             }
         }
@@ -229,7 +229,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
         pairs.0.as_mut_slice().sort_unstable();
         let mut out = blaze_ecs::guarded::guard(Vec::new(), alloc);
         for &(_, e) in pairs.0.as_slice() {
-            out.0.try_push(e).map_err(|r| UiError::Alloc(r.why))?;
+            out.0.try_push(e, alloc).map_err(|r| UiError::Alloc(r.why))?;
         }
         Ok(out)
     }
@@ -264,7 +264,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
             return Ok(());
         }
         let clamped = tab_idx.min(tabs.len() - 1);
-        world.set_copy(leaf, DockLeaf { active_tab: clamped })?;
+        world.set_copy(leaf, DockLeaf { active_tab: clamped }, alloc)?;
         Ok(())
     }
 
@@ -305,7 +305,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
                         return Err(UiError::InvalidEntity(leaf));
                     }
                     ({ let alloc = storage.handle();
-                        self.leaves.try_push(DockLeafRect { leaf, rect: bounds, header, body, active_tab: active })
+                        self.leaves.try_push(DockLeafRect { leaf, rect: bounds, header, body, active_tab: active }, alloc)
                     }).map_err(|r| UiError::Alloc(r.why))?;
                     return Ok(());
                 }
@@ -321,7 +321,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
         }
 
         let mut stack = blaze_ecs::guarded::guard(Vec::<(Entity, Rect)>::new(), storage.handle());
-        ({ let alloc = storage.handle(); stack.0.try_push((root, bounds)) })
+        ({ let alloc = storage.handle(); stack.0.try_push((root, bounds), alloc) })
             .map_err(|r| UiError::Alloc(r.why))?;
 
         while let Some((node, r)) = stack.0.pop() {
@@ -365,12 +365,12 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
                     return Err(UiError::InvalidEntity(node));
                 }
                 ({ let alloc = storage.handle();
-                    self.splitters.try_push(DockSplitterRect { split: node, dir: split.dir, rect: srect, parent_rect: r })
+                    self.splitters.try_push(DockSplitterRect { split: node, dir: split.dir, rect: srect, parent_rect: r }, alloc)
                 }).map_err(|r| UiError::Alloc(r.why))?;
                 // Push second first so first pops first (left-to-right / top-to-bottom).
-                ({ let alloc = storage.handle(); stack.0.try_push((split.second, rb)) })
+                ({ let alloc = storage.handle(); stack.0.try_push((split.second, rb), alloc) })
                     .map_err(|r| UiError::Alloc(r.why))?;
-                ({ let alloc = storage.handle(); stack.0.try_push((split.first, ra)) })
+                ({ let alloc = storage.handle(); stack.0.try_push((split.first, ra), alloc) })
                     .map_err(|r| UiError::Alloc(r.why))?;
             } else if let Some(leaf_comp) = world.get::<DockLeaf>(node)?.copied() {
                 let header = Rect::new(r.x, r.y, r.w, DOCK_HEADER_H.min(r.h));
@@ -385,7 +385,8 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
                         header,
                         body,
                         active_tab: leaf_comp.active_tab,
-                    })
+                    },
+                    alloc)
                 }).map_err(|r| UiError::Alloc(r.why))?;
             } else {
                 return Err(UiError::InvalidEntity(node));
@@ -431,7 +432,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
             && (!split.ratio.is_finite() || (new_ratio - split.ratio).abs() > 0.001)
         {
             split.ratio = new_ratio;
-            world.set_copy(split_ent, split)?;
+            world.set_copy(split_ent, split, alloc)?;
             return Ok(true);
         }
         Ok(false)
@@ -510,20 +511,20 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
         match zone {
             DropZone::Center => {
                 let ord = self.take_order()?;
-                world.set_copy(tab, ChildOrder(ord))?;
-                world.relate::<DockedIn>(tab, target_leaf)?;
-                world.relate::<ChildOf>(tab, target_leaf)?;
+                world.set_copy(tab, ChildOrder(ord), alloc)?;
+                world.relate::<DockedIn>(tab, target_leaf, alloc)?;
+                world.relate::<ChildOf>(tab, target_leaf, alloc)?;
                 let new_tabs = self.tabs_of(world, target_leaf, alloc)?;
                 let new_tabs = &new_tabs.0;
                 let active = new_tabs.len().saturating_sub(1);
-                world.set_copy(target_leaf, DockLeaf { active_tab: active })?;
+                world.set_copy(target_leaf, DockLeaf { active_tab: active }, alloc)?;
             }
             DropZone::Left | DropZone::Right | DropZone::Top | DropZone::Bottom => {
                 let new_leaf = self.spawn_leaf(world, "DockLeaf", alloc)?;
                 let ord = self.take_order()?;
-                world.set_copy(tab, ChildOrder(ord))?;
-                world.relate::<DockedIn>(tab, new_leaf)?;
-                world.relate::<ChildOf>(tab, new_leaf)?;
+                world.set_copy(tab, ChildOrder(ord), alloc)?;
+                world.relate::<DockedIn>(tab, new_leaf, alloc)?;
+                world.relate::<ChildOf>(tab, new_leaf, alloc)?;
 
                 let parent = world.parent_of(target_leaf)?;
                 let (dir, first, second) = match zone {
@@ -541,8 +542,8 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
                         } else if psplit.second == target_leaf {
                             psplit.second = split;
                         }
-                        world.set_copy(p, psplit)?;
-                        world.relate::<ChildOf>(split, p)?;
+                        world.set_copy(p, psplit, alloc)?;
+                        world.relate::<ChildOf>(split, p, alloc)?;
                     }
                 } else {
                     self.root = Some(split);
@@ -564,7 +565,7 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
         if !remaining.is_empty() {
             let cur = world.get::<DockLeaf>(leaf)?.map_or(0, |l| l.active_tab);
             if cur >= remaining.len() {
-                world.set_copy(leaf, DockLeaf { active_tab: remaining.len() - 1 })?;
+                world.set_copy(leaf, DockLeaf { active_tab: remaining.len() - 1 }, alloc)?;
             }
             return Ok(());
         }
@@ -580,20 +581,20 @@ impl<A: Allocator + Copy + 'static> DockWorkspace<A> {
 
         // Detach sibling before despawning `parent_split` (since `ChildOf` is `OnDeleteCascade`).
         if let Some(gp) = grandparent {
-            world.relate::<ChildOf>(sibling, gp)?;
+            world.relate::<ChildOf>(sibling, gp, alloc)?;
             if let Some(mut gps) = world.get::<DockSplit>(gp)?.copied() {
                 if gps.first == parent_split {
                     gps.first = sibling;
                 } else if gps.second == parent_split {
                     gps.second = sibling;
                 }
-                world.set_copy(gp, gps)?;
+                world.set_copy(gp, gps, alloc)?;
             }
         } else {
-            let _ = world.remove_pair(sibling, world.child_of(), parent_split)?;
+            let _ = world.remove_pair(sibling, world.child_of(), parent_split, alloc)?;
             self.root = Some(sibling);
         }
-        world.despawn(parent_split)?;
+        world.despawn(parent_split, alloc)?;
         Ok(())
     }
 }

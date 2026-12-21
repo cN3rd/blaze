@@ -46,7 +46,7 @@ impl<A: Allocator + Copy + 'static> Drop for VirtualList<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.rows.alloc);
         { let alloc = storage.handle();
-            self.pool.clear_and_free();
+            self.pool.clear_and_free(alloc);
         }
     }
 }
@@ -77,9 +77,9 @@ impl<A: Allocator + Copy> Drop for RowStorage<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
         { let alloc = storage.handle();
-            self.heights.clear_and_free();
-            self.fenwick.clear_and_free();
-            self.bound_item.clear_and_free();
+            self.heights.clear_and_free(alloc);
+            self.fenwick.clear_and_free(alloc);
+            self.bound_item.clear_and_free(alloc);
         }
     }
 }
@@ -109,13 +109,13 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
         let storage = Erased::new(alloc);
         { let alloc = storage.handle();
             let rows = &mut list.rows;
-            rows.heights.try_reserve_exact(n)?;
-            rows.fenwick.try_reserve_exact(n.saturating_add(1))?;
-            rows.fenwick.try_push(0.0).map_err(|r| UiError::Alloc(r.why))?;
+            rows.heights.try_reserve_exact(n, alloc)?;
+            rows.fenwick.try_reserve_exact(n.saturating_add(1), alloc)?;
+            rows.fenwick.try_push(0.0, alloc).map_err(|r| UiError::Alloc(r.why))?;
             for &h in row_heights {
                 let clamped = h.max(8.0).min(f32::MAX);
-                rows.heights.try_push(clamped).map_err(|r| UiError::Alloc(r.why))?;
-                rows.fenwick.try_push(0.0).map_err(|r| UiError::Alloc(r.why))?;
+                rows.heights.try_push(clamped, alloc).map_err(|r| UiError::Alloc(r.why))?;
+                rows.fenwick.try_push(0.0, alloc).map_err(|r| UiError::Alloc(r.why))?;
             }
         }
         for i in 0..n {
@@ -262,9 +262,9 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
         // Keep the previous bindings intact until both buffers can hold the new pool.
         let row_storage = Erased::new(self.rows.alloc);
         { let alloc = row_storage.handle();
-            self.pool.try_reserve_exact(pool_size.saturating_sub(self.pool.len()))?;
+            self.pool.try_reserve_exact(pool_size.saturating_sub(self.pool.len()), alloc)?;
             let bound = &mut self.rows.bound_item;
-            bound.try_reserve_exact(pool_size.saturating_sub(bound.len()))?;
+            bound.try_reserve_exact(pool_size.saturating_sub(bound.len()), alloc)?;
         }
         self.action_base = action_base;
         self.pool.clear();
@@ -284,8 +284,8 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
                 act,
                 alloc,
             )?;
-            ({ let alloc = row_storage.handle(); self.pool.try_push(row) }).map_err(|r| UiError::Alloc(r.why))?;
-            ({ let alloc = row_storage.handle(); self.rows.bound_item.try_push(UNBOUND) })
+            ({ let alloc = row_storage.handle(); self.pool.try_push(row, alloc) }).map_err(|r| UiError::Alloc(r.why))?;
+            ({ let alloc = row_storage.handle(); self.rows.bound_item.try_push(UNBOUND, alloc) })
                 .map_err(|r| UiError::Alloc(r.why))?;
         }
         Ok(())
@@ -318,7 +318,7 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
                 let index = u32::try_from(item_idx)?;
                 let action = self.action_base.checked_add(index).ok_or(UiError::CapacityExceeded)?;
                 if ui.world.has_tag_typed::<Hidden>(row_ent)? {
-                    let _ = ui.world.remove_tag_typed::<Hidden>(row_ent)?;
+                    let _ = ui.world.remove_tag_typed::<Hidden>(row_ent, alloc)?;
                     // Visibility changes the paint order and GPU slot membership.
                     ui.mark_full_dirty();
                 }
@@ -329,7 +329,7 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
                     bind_row(item_idx, &mut lbl_buf, &mut sub_buf);
                     let c1 = ui.set_label_text(row_ent, lbl_buf.as_str(), alloc)?;
                     let c2 = ui.set_sub_text(row_ent, sub_buf.as_str(), alloc)?;
-                    let _ = ui.world.set_copy_if_changed(row_ent, ActionTag(action))?;
+                    let _ = ui.world.set_copy_if_changed(row_ent, ActionTag(action), alloc)?;
                     if let Some(b) = self.rows.bound_item.get_mut(slot_i) {
                         *b = item_idx;
                     }
@@ -338,7 +338,7 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
                     }
                 }
             } else if !ui.world.has_tag_typed::<Hidden>(row_ent)? {
-                ui.world.add_tag_typed::<Hidden>(row_ent)?;
+                ui.world.add_tag_typed::<Hidden>(row_ent, alloc)?;
                 if let Some(b) = self.rows.bound_item.get_mut(slot_i) {
                     *b = UNBOUND;
                 }

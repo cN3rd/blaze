@@ -107,8 +107,8 @@ impl<A: Allocator + Copy> Drop for InputState<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
         { let alloc = storage.handle();
-            self.events.clear_and_free();
-            self.dirty_paint.clear_and_free();
+            self.events.clear_and_free(alloc);
+            self.dirty_paint.clear_and_free(alloc);
         }
     }
 }
@@ -142,13 +142,13 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
 
     fn emit(&mut self, event: UiEvent) -> Result<(), UiError> {
         let storage = Erased::new(self.alloc);
-        ({ let alloc = storage.handle(); self.events.try_push(event) }).map_err(|r| UiError::Alloc(r.why))
+        ({ let alloc = storage.handle(); self.events.try_push(event, alloc) }).map_err(|r| UiError::Alloc(r.why))
     }
 
     fn mark_paint(&mut self, entity: Entity) -> Result<(), UiError> {
         if !self.dirty_paint.iter().any(|&e| e == entity) {
             let storage = Erased::new(self.alloc);
-            ({ let alloc = storage.handle(); self.dirty_paint.try_push(entity) }).map_err(|r| UiError::Alloc(r.why))?;
+            ({ let alloc = storage.handle(); self.dirty_paint.try_push(entity, alloc) }).map_err(|r| UiError::Alloc(r.why))?;
         }
         Ok(())
     }
@@ -431,7 +431,7 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
                             if (ny - scroll.y).abs() > 0.01 || (nx - scroll.x).abs() > 0.01 {
                                 scroll.y = ny;
                                 scroll.x = nx;
-                                world.set_copy(ent, scroll)?;
+                                world.set_copy(ent, scroll, alloc)?;
                                 self.dirty_layout = true;
                             }
                             return Ok(());
@@ -503,7 +503,7 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
         let kind = world.get::<WidgetKind>(entity)?.copied().unwrap_or(WidgetKind::Container);
         if kind == WidgetKind::Toggle {
             let next = !world.get::<ToggleState>(entity)?.map_or(false, |t| t.checked);
-            world.set_copy(entity, ToggleState { checked: next })?;
+            world.set_copy(entity, ToggleState { checked: next }, alloc)?;
             self.mark_paint(entity)?;
             self.emit(UiEvent::ToggleChanged { entity, action, checked: next })?;
             return Ok(());
@@ -534,7 +534,7 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
         let track_w = (cr.rect.w * 0.56 - 44.0).max(24.0);
         let t = ((pointer_x - track_x0) / track_w).clamp(0.0, 1.0);
         if slider.set_normalized(t) {
-            world.set_copy(entity, slider)?;
+            world.set_copy(entity, slider, alloc)?;
             self.mark_paint(entity)?;
             let action = world.get::<ActionTag>(entity)?.map_or(0, |a| a.0);
             self.emit(UiEvent::SliderChanged { entity, action, value: slider.value })?;
@@ -549,13 +549,13 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
         }
         if let Some(prev) = self.hovered {
             if world.is_alive(prev) {
-                let _ = world.remove_tag_typed::<Hovered>(prev)?;
+                let _ = world.remove_tag_typed::<Hovered>(prev, alloc)?;
                 self.mark_paint(prev)?;
             }
         }
         if let Some(n) = next {
             if world.is_alive(n) {
-                world.add_tag_typed::<Hovered>(n)?;
+                world.add_tag_typed::<Hovered>(n, alloc)?;
                 self.mark_paint(n)?;
             }
         }
@@ -570,13 +570,13 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
         }
         if let Some(prev) = self.active {
             if world.is_alive(prev) {
-                let _ = world.remove_tag_typed::<Active>(prev)?;
+                let _ = world.remove_tag_typed::<Active>(prev, alloc)?;
                 self.mark_paint(prev)?;
             }
         }
         if let Some(n) = next {
             if world.is_alive(n) {
-                world.add_tag_typed::<Active>(n)?;
+                world.add_tag_typed::<Active>(n, alloc)?;
                 self.mark_paint(n)?;
             }
         }
@@ -591,13 +591,13 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
         }
         if let Some(prev) = self.focused {
             if world.is_alive(prev) {
-                let _ = world.remove_tag_typed::<Focused>(prev)?;
+                let _ = world.remove_tag_typed::<Focused>(prev, alloc)?;
                 self.mark_paint(prev)?;
             }
         }
         if let Some(n) = next {
             if world.is_alive(n) {
-                world.add_tag_typed::<Focused>(n)?;
+                world.add_tag_typed::<Focused>(n, alloc)?;
                 self.mark_paint(n)?;
             }
         }

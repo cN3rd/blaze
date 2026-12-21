@@ -239,7 +239,7 @@ impl<A: Allocator + Copy> Drop for ShapedText<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
         { let alloc = storage.handle();
-            self.glyphs.clear_and_free();
+            self.glyphs.clear_and_free(alloc);
         }
     }
 }
@@ -355,8 +355,8 @@ impl<A: Allocator + Copy> Drop for CanvasBatch<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
         { let alloc = storage.handle();
-            self.rects.clear_and_free();
-            self.glyphs.clear_and_free();
+            self.rects.clear_and_free(alloc);
+            self.glyphs.clear_and_free(alloc);
         }
     }
 }
@@ -384,11 +384,11 @@ impl<A: Allocator + Copy> CanvasBatch<A> {
     pub fn replace(&mut self, rects: &[RectInst], glyphs: &[GlyphInst]) -> Result<(), UiError> {
         let storage = Erased::new(self.alloc);
         { let alloc = storage.handle();
-            self.rects.try_reserve(rects.len().saturating_sub(self.rects.len()))?;
-            self.glyphs.try_reserve(glyphs.len().saturating_sub(self.glyphs.len()))?;
+            self.rects.try_reserve(rects.len().saturating_sub(self.rects.len()), alloc)?;
+            self.glyphs.try_reserve(glyphs.len().saturating_sub(self.glyphs.len()), alloc)?;
             self.clear();
-            self.rects.try_extend_from_slice(rects)?;
-            self.glyphs.try_extend_from_slice(glyphs)?;
+            self.rects.try_extend_from_slice(rects, alloc)?;
+            self.glyphs.try_extend_from_slice(glyphs, alloc)?;
         }
         Ok(())
     }
@@ -405,36 +405,36 @@ pub fn register_ui_schema<'a, A: Allocator + Copy + 'static>(
     alloc: Alloc<'a>,
 ) -> Result<(), UiError>
 {
-    let _ = world.register_copy::<LayoutStyle>()?;
-    let _ = world.register_copy::<PaintStyle>()?;
-    let _ = world.register_copy::<ChildOrder>()?;
-    let _ = world.register_copy::<WidgetKind>()?;
-    let _ = world.register_copy::<ComputedRect>()?;
-    let _ = world.register_copy::<GpuSlot>()?;
-    let _ = world.register_copy::<ScrollOffset>()?;
-    let _ = world.register_copy::<ActionTag>()?;
-    let _ = world.register_copy::<BadgeTone>()?;
-    let _ = world.register_copy::<ToggleState>()?;
-    let _ = world.register_copy::<SliderState>()?;
-    let _ = world.register_copy::<TreeRowState>()?;
+    let _ = world.register_copy::<LayoutStyle>(alloc)?;
+    let _ = world.register_copy::<PaintStyle>(alloc)?;
+    let _ = world.register_copy::<ChildOrder>(alloc)?;
+    let _ = world.register_copy::<WidgetKind>(alloc)?;
+    let _ = world.register_copy::<ComputedRect>(alloc)?;
+    let _ = world.register_copy::<GpuSlot>(alloc)?;
+    let _ = world.register_copy::<ScrollOffset>(alloc)?;
+    let _ = world.register_copy::<ActionTag>(alloc)?;
+    let _ = world.register_copy::<BadgeTone>(alloc)?;
+    let _ = world.register_copy::<ToggleState>(alloc)?;
+    let _ = world.register_copy::<SliderState>(alloc)?;
+    let _ = world.register_copy::<TreeRowState>(alloc)?;
 
-    let _ = world.register::<LabelText<A>>()?;
-    let _ = world.register::<SubText<A>>()?;
-    let _ = world.register::<TextInputState<A>>()?;
-    let _ = world.register::<CanvasBatch<A>>()?;
+    let _ = world.register::<LabelText<A>>(alloc)?;
+    let _ = world.register::<SubText<A>>(alloc)?;
+    let _ = world.register::<TextInputState<A>>(alloc)?;
+    let _ = world.register::<CanvasBatch<A>>(alloc)?;
 
-    let _ = world.relation_entity::<DockedIn>()?;
-    let _ = world.relation_entity::<TooltipFor>()?;
-    let _ = world.relation_entity::<Inspects>()?;
+    let _ = world.relation_entity::<DockedIn>(alloc)?;
+    let _ = world.relation_entity::<TooltipFor>(alloc)?;
+    let _ = world.relation_entity::<Inspects>(alloc)?;
 
     // Flecs 4.2 `DontFragment`: transient UI state tags NEVER trigger archetype table migrations!
-    let _ = world.mark_tag_dont_fragment::<Hovered>()?;
-    let _ = world.mark_tag_dont_fragment::<Active>()?;
-    let _ = world.mark_tag_dont_fragment::<Focused>()?;
-    let _ = world.mark_tag_dont_fragment::<Selected>()?;
-    let _ = world.mark_tag_dont_fragment::<Disabled>()?;
-    let _ = world.mark_tag_dont_fragment::<Hidden>()?;
-    let _ = world.tag_entity::<Interactive>()?;
-    let _ = world.tag_entity::<Focusable>()?;
+    let _ = world.mark_tag_dont_fragment::<Hovered>(alloc)?;
+    let _ = world.mark_tag_dont_fragment::<Active>(alloc)?;
+    let _ = world.mark_tag_dont_fragment::<Focused>(alloc)?;
+    let _ = world.mark_tag_dont_fragment::<Selected>(alloc)?;
+    let _ = world.mark_tag_dont_fragment::<Disabled>(alloc)?;
+    let _ = world.mark_tag_dont_fragment::<Hidden>(alloc)?;
+    let _ = world.tag_entity::<Interactive>(alloc)?;
+    let _ = world.tag_entity::<Focusable>(alloc)?;
     Ok(())
 }

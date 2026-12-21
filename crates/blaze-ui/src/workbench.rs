@@ -130,7 +130,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
     /// Construct a fresh Workbench app backed by explicit allocator `storage`.
     pub fn new_in(storage: A, alloc: Alloc<'a>) -> Result<Self, UiError>
 {
-        let mut guarded_ui = guard_in(UiContext::new_in(storage)?, alloc);
+        let mut guarded_ui = guard_in(UiContext::new_in(storage, alloc)?, alloc);
         let ui = &mut guarded_ui.0;
 
         // 1. Top Toolbar
@@ -142,11 +142,11 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
         let _ = ui.spawn_button(toolbar, "BtnEmber", "Ember", ACT_THEME_EMBER, false, alloc)?;
         let _ = ui.spawn_spacer(toolbar, alloc)?;
         let badge_entities = ui.spawn_badge(toolbar, "StatEntities", "0 ent", BadgeTone::Neutral, alloc)?;
-        ui.world.set_copy(badge_entities, LayoutStyle::row().width(Sizing::Fixed(68.0)).height(Sizing::Fixed(20.0)))?;
+        ui.world.set_copy(badge_entities, LayoutStyle::row().width(Sizing::Fixed(68.0)).height(Sizing::Fixed(20.0)), alloc)?;
         let badge_clips = ui.spawn_badge(toolbar, "StatClips", "0 clips", BadgeTone::Ok, alloc)?;
-        ui.world.set_copy(badge_clips, LayoutStyle::row().width(Sizing::Fixed(72.0)).height(Sizing::Fixed(20.0)))?;
+        ui.world.set_copy(badge_clips, LayoutStyle::row().width(Sizing::Fixed(72.0)).height(Sizing::Fixed(20.0)), alloc)?;
         let badge_instances = ui.spawn_badge(toolbar, "StatInst", "0 inst", BadgeTone::Violet, alloc)?;
-        ui.world.set_copy(badge_instances, LayoutStyle::row().width(Sizing::Fixed(148.0)).height(Sizing::Fixed(20.0)))?;
+        ui.world.set_copy(badge_instances, LayoutStyle::row().width(Sizing::Fixed(148.0)).height(Sizing::Fixed(20.0)), alloc)?;
         let _ = ui.spawn_button(toolbar, "BtnResetDock", "Reset Dock", ACT_RESET_DOCK, false, alloc)?;
 
         // Center placeholder flex region where DockWorkspace renders, then bottom StatusBar.
@@ -260,6 +260,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
         ui.world.set_copy(
             lab_unread_badge,
             LayoutStyle::row().width(Sizing::Fixed(86.0)).height(Sizing::Fixed(20.0)),
+            alloc,
         )?;
 
         let lab_metrics = ui.spawn_card(
@@ -284,23 +285,25 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
         )?;
 
         let lab_edit_count = ui.signal(0u32, alloc)?;
-        let mut guarded_count = guard(IncrementalCount::<u32>::new(&mut ui.reactive)?, alloc);
+        let mut guarded_count = guard(IncrementalCount::<u32>::new(&mut ui.reactive, alloc)?, alloc);
         let lab_unread = &mut guarded_count.0;
         for i in 0u32..32u32 {
-            let _ = lab_unread.upsert(&mut ui.reactive, i, i % 3 == 0)?;
+            let _ = lab_unread.upsert(&mut ui.reactive, i, i % 3 == 0, alloc)?;
         }
         let unread_sig = lab_unread.signal();
         // Run-once reactive hole: badge updates ONLY when `IncrementalCount`'s signal changes!
         ui.bind_label(lab_unread_badge, move |cx, out| {
             let n = cx.val(unread_sig);
             blaze_own::text::format_into(out, format_args!("{n} unread"));
-        })?;
+        },
+        alloc)?;
         // Run-once reactive hole for edit counter row
         let lab_edit_row = ui.spawn_property_row(lab_metrics, "LabEditRow", "Reactive Signal", "edits: 0", alloc)?;
         ui.bind_sub_text(lab_edit_row, move |cx, out| {
             let n = cx.val(lab_edit_count);
             blaze_own::text::format_into(out, format_args!("edits: {n} (run-once reactive hole)"));
-        })?;
+        },
+        alloc)?;
 
         let lab_vlist_box = ui.spawn_container(
             pane_lab,
@@ -399,7 +402,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
         )?;
 
         let inspected = ui.prefabs.button;
-        ui.world.relate::<Inspects>(pane_inspector, inspected)?;
+        ui.world.relate::<Inspects>(pane_inspector, inspected, alloc)?;
 
         let app = Self {
             ui: dismiss_in(guarded_ui),
@@ -462,7 +465,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
 {
         if let Some(old_root) = self.ui.dock.root.take() {
             if self.ui.world.is_alive(old_root) {
-                self.ui.world.despawn(old_root)?;
+                self.ui.world.despawn(old_root, alloc)?;
             }
         }
         self.ui.dock.maximized_tab = None;
@@ -512,7 +515,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
             return Ok(());
         }
         self.inspected = target;
-        self.ui.world.relate::<Inspects>(self.inspector_pane, target)?;
+        self.ui.world.relate::<Inspects>(self.inspector_pane, target, alloc)?;
         self.dirty_tree = true;
         self.dirty_inspector = true;
         self.dirty_canvas = true;
@@ -568,7 +571,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                         let k = self.lab_toggle_cursor % 32;
                         self.lab_toggle_cursor = self.lab_toggle_cursor.saturating_add(1);
                         let next_unread = !self.lab_unread.get(k);
-                        let _ = self.lab_unread.upsert(&mut self.ui.reactive, k, next_unread)?;
+                        let _ = self.lab_unread.upsert(&mut self.ui.reactive, k, next_unread, alloc)?;
                     }
                     ACT_LAB_SCROLL_100K => {
                         let _ = self.lab_vlist.scroll_by(500.0 * 22.0, 24.0 * 22.0);
@@ -627,7 +630,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                             let mut ps = self
                                 .ui
                                 .world
-                                .get_inherited::<PaintStyle>(self.inspected)?
+                                .get_inherited::<PaintStyle>(self.inspected, alloc)?
                                 .copied()
                                 .unwrap_or_else(|| PaintStyle::panel(&self.ui.theme));
                             ps.radius = value;
@@ -644,7 +647,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                             let mut ps = self
                                 .ui
                                 .world
-                                .get_inherited::<PaintStyle>(self.inspected)?
+                                .get_inherited::<PaintStyle>(self.inspected, alloc)?
                                 .copied()
                                 .unwrap_or_else(|| PaintStyle::panel(&self.ui.theme));
                             ps.border_width = value;
@@ -727,7 +730,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
             (self.last_w - 12.0).max(16.0),
             (self.last_h - TOOLBAR_H - STATUSBAR_H - 12.0).max(16.0),
         );
-        self.ui.render_frame(self.last_w, self.last_h, dpr, time, Some(dock_bounds))?;
+        self.ui.render_frame(self.last_w, self.last_h, dpr, time, Some(dock_bounds), alloc)?;
 
         // Refresh live toolbar telemetry badges only when values actually change (equality-guarded!).
         self.update_telemetry_badges(alloc)?;
@@ -739,10 +742,12 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
         self.ui.world.set_copy(
             self.prefab_slider_panel_r,
             SliderState::new(self.ui.theme.radius_md, 0.0, 16.0, 0.5, 1),
+            alloc,
         )?;
         self.ui.world.set_copy(
             self.prefab_slider_btn_r,
             SliderState::new(self.ui.theme.radius_sm, 0.0, 14.0, 0.5, 1),
+            alloc,
         )?;
         let sh = self
             .ui
@@ -751,7 +756,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
             .map_or(6.0, |p| p.shadow_blur);
         self.ui
             .world
-            .set_copy(self.prefab_slider_shadow, SliderState::new(sh, 0.0, 22.0, 1.0, 0))?;
+            .set_copy(self.prefab_slider_shadow, SliderState::new(sh, 0.0, 22.0, 1.0, 0), alloc)?;
         Ok(())
     }
 
@@ -828,7 +833,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
         if let Some(st) = self.ui.world.get::<TextInputState<A>>(self.search_input)? {
             for ch in st.text.as_str().chars() {
                 for lc in ch.to_lowercase() {
-                    filter_lower.try_push(lc)?;
+                    filter_lower.try_push(lc, alloc)?;
                 }
             }
         }
@@ -839,9 +844,9 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
         let mut guarded_stack = guard(Vec::<(Entity, u16)>::new(), alloc);
         let stack = &mut guarded_stack.0;
         if let Some(dock_root) = self.ui.dock.root {
-            stack.try_push((dock_root, 0)).map_err(|r| UiError::Alloc(r.why))?;
+            stack.try_push((dock_root, 0), alloc).map_err(|r| UiError::Alloc(r.why))?;
         }
-        stack.try_push((self.ui.root, 0)).map_err(|r| UiError::Alloc(r.why))?;
+        stack.try_push((self.ui.root, 0), alloc).map_err(|r| UiError::Alloc(r.why))?;
         if self.show_prefabs_in_tree {
             let pf = self.ui.prefabs;
             let prefabs = [
@@ -856,7 +861,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                 pf.root,
             ];
             for e in prefabs {
-                stack.try_push((e, 0)).map_err(|r| UiError::Alloc(r.why))?;
+                stack.try_push((e, 0), alloc).map_err(|r| UiError::Alloc(r.why))?;
             }
         }
 
@@ -880,7 +885,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                 .get::<WidgetKind>(ent)?
                 .map_or("Prefab", |k| k.as_str());
 
-            let children = guard(self.ui.world.children_of(ent)?, alloc);
+            let children = guard(self.ui.world.children_of(ent, alloc)?, alloc);
             let children = children.0.as_slice();
             let has_children = !children.is_empty();
 
@@ -890,7 +895,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                 lower_scratch.clear();
                 for ch in name.chars() {
                     for lc in ch.to_lowercase() {
-                        lower_scratch.try_push(lc)?;
+                        lower_scratch.try_push(lc, alloc)?;
                     }
                 }
                 lower_scratch.as_str().contains(filter_lower.as_str())
@@ -899,13 +904,13 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
             if matches_filter {
                 let row_idx = self.tree_entities.len();
                 { let alloc = buffers.handle();
-                    self.tree_entities.try_push(ent).map_err(|r| UiError::Alloc(r.why))?;
+                    self.tree_entities.try_push(ent, alloc).map_err(|r| UiError::Alloc(r.why))?;
                 }
                 let action = ACT_TREE_ROW_BASE.saturating_add(u32::try_from(row_idx).unwrap_or(0));
 
                 // Copy strings before mutating `self.ui`.
                 lower_scratch.clear();
-                lower_scratch.try_push_str(name)?;
+                lower_scratch.try_push_str(name, alloc)?;
                 row_name.clear();
                 write!(row_name, "TreeRow{row_idx}")?;
 
@@ -919,7 +924,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                     alloc,
                 )?;
                 if ent == self.inspected {
-                    self.ui.world.add_tag_typed::<Selected>(row_ent)?;
+                    self.ui.world.add_tag_typed::<Selected>(row_ent, alloc)?;
                 }
                 rows_added += 1;
             }
@@ -929,7 +934,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                 while rev > 0 {
                     rev -= 1;
                     if let Some(&ch) = children.get(rev) {
-                        stack.try_push((ch, depth.saturating_add(1))).map_err(|r| UiError::Alloc(r.why))?;
+                        stack.try_push((ch, depth.saturating_add(1)), alloc).map_err(|r| UiError::Alloc(r.why))?;
                     }
                 }
             }
@@ -946,7 +951,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
             return Ok(());
         }
 
-        let mut scratch = guard(String::try_from_str(self.ui.world.entity_name(target).unwrap_or("Entity"))?, alloc);
+        let mut scratch = guard(String::try_from_str(self.ui.world.entity_name(target).unwrap_or("Entity"), alloc)?, alloc);
         let buf = &mut scratch.0;
         let kind_str = self
             .ui
@@ -976,27 +981,27 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
             let pn = self.ui.world.entity_name(parent).unwrap_or("Entity");
             write_text(buf, format_args!("{pn} (#{})", parent.slot()), alloc)?;
         } else {
-            buf.try_push_str("none (root)")?;
+            buf.try_push_str("none (root)", alloc)?;
         }
         let _ = self.ui.spawn_property_row(self.inspector_props, "InspChildOf", "ChildOf", buf.as_str(), alloc)?;
 
         // Inherited `IsA` style prefab relation
         buf.clear();
-        let isa_targets = guard(self.ui.world.targets_of(target, self.ui.world.is_a())?, alloc);
+        let isa_targets = guard(self.ui.world.targets_of(target, self.ui.world.is_a(), alloc)?, alloc);
         let isa_targets = isa_targets.0.as_slice();
         if let Some(&pf) = isa_targets.first() {
             let pn = self.ui.world.entity_name(pf).unwrap_or("Prefab");
             write_text(buf, format_args!("{pn} (live cascade)"), alloc)?;
         } else if self.ui.world.has_tag(target, self.ui.world.prefab())? {
-            buf.try_push_str("Prefab (source)")?;
+            buf.try_push_str("Prefab (source)", alloc)?;
         } else {
-            buf.try_push_str("local / none")?;
+            buf.try_push_str("local / none", alloc)?;
         }
         let _ = self.ui.spawn_property_row(self.inspector_props, "InspIsA", "IsA", buf.as_str(), alloc)?;
 
         // DockedIn relation (if dock tab)
-        let dock_rel = self.ui.world.relation_entity::<DockedIn>()?;
-        let docked = guard(self.ui.world.targets_of(target, dock_rel)?, alloc);
+        let dock_rel = self.ui.world.relation_entity::<DockedIn>(alloc)?;
+        let docked = guard(self.ui.world.targets_of(target, dock_rel, alloc)?, alloc);
         let docked = docked.0.as_slice();
         if let Some(&leaf) = docked.first() {
             buf.clear();
@@ -1017,13 +1022,13 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
         for (tname, present) in tags {
             if present {
                 if !buf.is_empty() {
-                    buf.try_push_str(", ")?;
+                    buf.try_push_str(", ", alloc)?;
                 }
-                buf.try_push_str(tname)?;
+                buf.try_push_str(tname, alloc)?;
             }
         }
         if buf.is_empty() {
-            buf.try_push_str("—")?;
+            buf.try_push_str("—", alloc)?;
         }
         let _ = self.ui.spawn_property_row(self.inspector_props, "InspTags", "Tags", buf.as_str(), alloc)?;
 
@@ -1044,16 +1049,18 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
         let ps = self
             .ui
             .world
-            .get_inherited::<PaintStyle>(target)?
+            .get_inherited::<PaintStyle>(target, alloc)?
             .copied()
             .unwrap_or_else(|| PaintStyle::panel(&self.ui.theme));
         self.ui.world.set_copy(
             self.insp_slider_radius,
             SliderState::new(ps.radius, 0.0, 18.0, 0.5, 1),
+            alloc,
         )?;
         self.ui.world.set_copy(
             self.insp_slider_border,
             SliderState::new(ps.border_width, 0.0, 4.0, 0.25, 2),
+            alloc,
         )?;
         Ok(())
     }
@@ -1175,7 +1182,7 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
             let nx = g_rect.x + 48.0 + frac * (g_rect.w - 96.0).max(20.0);
             let ny = g_rect.y + 52.0;
             { let alloc = buffers.handle();
-                self.graph_nodes.try_push((ent, nx, ny, 9.0)).map_err(|r| UiError::Alloc(r.why))?;
+                self.graph_nodes.try_push((ent, nx, ny, 9.0), alloc).map_err(|r| UiError::Alloc(r.why))?;
             }
         }
 
@@ -1200,14 +1207,14 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                 (cx + gpu::math::cos(angle) * rx * 0.72, cy + 18.0 + gpu::math::sin(angle) * ry * 0.78, 10.0)
             };
             { let alloc = buffers.handle();
-                self.graph_nodes.try_push((ent, nx, ny, nr)).map_err(|r| UiError::Alloc(r.why))?;
+                self.graph_nodes.try_push((ent, nx, ny, nr), alloc).map_err(|r| UiError::Alloc(r.why))?;
             }
         }
 
         // Draw live ECS relation edges between visible graph nodes
         let node_slice = self.graph_nodes.as_slice();
         let isa_rel = self.ui.world.is_a();
-        let inspects_rel = self.ui.world.relation_entity::<Inspects>()?;
+        let inspects_rel = self.ui.world.relation_entity::<Inspects>(alloc)?;
 
         for &(ent, x0, y0, _) in node_slice {
             if let Some(parent) = self.ui.world.parent_of(ent)? {
@@ -1215,14 +1222,14 @@ impl<'a, A: Allocator + Copy + 'static> WorkbenchApp<'a, A> {
                     tmp.line(x0, y0, x1, y1, 1.5, theme.fire_dim)?;
                 }
             }
-            let isas = guard(self.ui.world.targets_of(ent, isa_rel)?, alloc);
+            let isas = guard(self.ui.world.targets_of(ent, isa_rel, alloc)?, alloc);
             let isas = isas.0.as_slice();
             for &pf_t in isas {
                 if let Some(&(_, x1, y1, _)) = node_slice.iter().find(|&&(e, _, _, _)| e == pf_t) {
                     tmp.line(x0, y0, x1, y1, 1.2, theme.blue.with_alpha(0.55))?;
                 }
             }
-            let insps = guard(self.ui.world.targets_of(ent, inspects_rel)?, alloc);
+            let insps = guard(self.ui.world.targets_of(ent, inspects_rel, alloc)?, alloc);
             let insps = insps.0.as_slice();
             for &it in insps {
                 if let Some(&(_, x1, y1, _)) = node_slice.iter().find(|&&(e, _, _, _)| e == it) {

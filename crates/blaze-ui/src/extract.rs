@@ -164,7 +164,7 @@ pub fn extract_entities<'a, A: Allocator + Copy + 'static>(
             continue;
         };
         if cr.rect.is_empty() {
-            world.set_copy(entity, GpuSlot { epoch: extract_epoch, ..GpuSlot::default() })?;
+            world.set_copy(entity, GpuSlot { epoch: extract_epoch, ..GpuSlot::default() }, alloc)?;
             continue;
         }
 
@@ -192,6 +192,7 @@ pub fn extract_entities<'a, A: Allocator + Copy + 'static>(
                 glyph_len: g_len,
                 glyph_cap: g_len.saturating_add(g_slack),
             },
+            alloc,
         )?;
         visited = visited.saturating_add(1);
     }
@@ -253,7 +254,7 @@ pub fn patch_entity_gpu<'a, A: Allocator + Copy + 'static>(
 
     let patched = draw.patch_slot(&mut slot, new_rects, new_glyphs)?;
     if patched {
-        world.set_copy(entity, slot)?;
+        world.set_copy(entity, slot, alloc)?;
     }
     Ok(patched)
 }
@@ -293,7 +294,7 @@ fn extract_single_entity<'a, A: Allocator + Copy + 'static>(
     draw.push_clip_id(cr.clip_id)?;
 
     let style = world
-        .get_inherited::<PaintStyle>(entity)?
+        .get_inherited::<PaintStyle>(entity, alloc)?
         .copied()
         .unwrap_or_else(|| PaintStyle::transparent(theme));
     if !style.is_finite() {

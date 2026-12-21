@@ -319,28 +319,28 @@ impl PolyMesh {
     /// Deep-clones this mesh into `alloc`.
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Result<Self, PolyError> {
         {
-            let vertices = CompactVec::try_from_slice(self.vertices.as_slice())?;
-            let face_verts = match CompactVec::try_from_slice(self.face_verts.as_slice()) {
+            let vertices = CompactVec::try_from_slice(self.vertices.as_slice(), alloc)?;
+            let face_verts = match CompactVec::try_from_slice(self.face_verts.as_slice(), alloc) {
                 Ok(v) => v,
                 Err(e) => {
-                    vertices.free();
+                    vertices.free(alloc);
                     return Err(PolyError::Alloc(e));
                 }
             };
-            let face_ends = match CompactVec::try_from_slice(self.face_ends.as_slice()) {
+            let face_ends = match CompactVec::try_from_slice(self.face_ends.as_slice(), alloc) {
                 Ok(v) => v,
                 Err(e) => {
-                    vertices.free();
-                    face_verts.free();
+                    vertices.free(alloc);
+                    face_verts.free(alloc);
                     return Err(PolyError::Alloc(e));
                 }
             };
-            let face_meta = match CompactVec::try_from_slice(self.face_meta.as_slice()) {
+            let face_meta = match CompactVec::try_from_slice(self.face_meta.as_slice(), alloc) {
                 Ok(v) => v,
                 Err(e) => {
-                    vertices.free();
-                    face_verts.free();
-                    face_ends.free();
+                    vertices.free(alloc);
+                    face_verts.free(alloc);
+                    face_ends.free(alloc);
                     return Err(PolyError::Alloc(e));
                 }
             };
@@ -477,7 +477,7 @@ impl PolyMesh {
         let old_faces = self.face_ends.len();
         let old_len = self.face_verts.len();
         {
-            if let Err(e) = self.face_verts.try_reserve(verts.len()) {
+            if let Err(e) = self.face_verts.try_reserve(verts.len(), alloc) {
                 return Err(PolyError::Alloc(e));
             }
             for &v in verts {
@@ -577,13 +577,13 @@ impl PolyMesh {
     pub fn build_adjacency(&self, alloc: Alloc<'_>) -> Result<EdgeAdjacency, PolyError> {
         let total_corners = self.face_verts.len();
         {
-            let mut halves: CompactVec<HalfEdge> = CompactVec::try_with_capacity(total_corners)?;
+            let mut halves: CompactVec<HalfEdge> = CompactVec::try_with_capacity(total_corners, alloc)?;
             for f in 0..self.face_count() {
                 let fv = self.face_vertices(f);
                 let targets = fv.iter().cycle().skip(1);
                 for (slot, (&a, &b)) in fv.iter().zip(targets).enumerate() {
                     if a == b {
-                        halves.free();
+                        halves.free(alloc);
                         return Err(PolyError::DegenerateFace);
                     }
                     let forward = a < b;
@@ -596,7 +596,7 @@ impl PolyMesh {
                         forward,
                     };
                     if let Err(e) = push_cap(&mut halves, he, alloc) {
-                        halves.free();
+                        halves.free(alloc);
                         return Err(PolyError::Alloc(e));
                     }
                 }
@@ -608,10 +608,10 @@ impl PolyMesh {
                     .then_with(|| a.slot.cmp(&b.slot))
             });
 
-            let mut edges: CompactVec<PolyEdge> = match CompactVec::try_with_capacity(halves.len() / 2 + 1) {
+            let mut edges: CompactVec<PolyEdge> = match CompactVec::try_with_capacity(halves.len() / 2 + 1, alloc) {
                 Ok(v) => v,
                 Err(e) => {
-                    halves.free();
+                    halves.free(alloc);
                     return Err(PolyError::Alloc(e));
                 }
             };
@@ -633,8 +633,8 @@ impl PolyMesh {
                     half_count: count,
                 };
                 if let Err(e) = push_cap(&mut edges, pe, alloc) {
-                    edges.free();
-                    halves.free();
+                    edges.free(alloc);
+                    halves.free(alloc);
                     return Err(PolyError::Alloc(e));
                 }
             }
@@ -684,15 +684,15 @@ impl PolyMesh {
             let mut parent = CompactVec::new();
             let mut links = CompactVec::new();
             let topology = (|| -> Result<(u32, u32, u32), PolyError> {
-                v_used.try_reserve_exact(idx(vc))?;
+                v_used.try_reserve_exact(idx(vc), alloc)?;
                 for _ in 0..vc {
                     push_cap(&mut v_used, 0u8, alloc)?;
                 }
-                parent.try_reserve_exact(idx(fc))?;
+                parent.try_reserve_exact(idx(fc), alloc)?;
                 for face in 0..fc {
                     push_cap(&mut parent, face, alloc)?;
                 }
-                links.try_reserve_exact(self.face_verts.len())?;
+                links.try_reserve_exact(self.face_verts.len(), alloc)?;
                 for corner in 0..u32_len(self.face_verts.len()) {
                     push_cap(&mut links, corner, alloc)?;
                 }
@@ -740,12 +740,12 @@ impl PolyMesh {
                 }
                 Ok((components, used, non_manifold))
             })();
-            links.free();
-            v_used.free();
+            links.free(alloc);
+            v_used.free(alloc);
             let (connected_components, used_vertex_count, non_manifold_vertices) = match topology {
                 Ok(counts) => counts,
                 Err(err) => {
-                    parent.free();
+                    parent.free(alloc);
                     return Err(err);
                 }
             };
@@ -760,8 +760,8 @@ impl PolyMesh {
             for f in 0..fc {
                 tris.clear();
                 if let Err(err) = triangulate_face_3d(verts, self.face_vertices(f), &mut tris, scratch) {
-                    tris.free();
-                    parent.free();
+                    tris.free(alloc);
+                    parent.free(alloc);
                     return Err(err);
                 }
                 // Each face contributes n - 2 triangles, bounded by the total corner count.
@@ -772,14 +772,14 @@ impl PolyMesh {
                     let root = match dsu_find(parent.as_mut_slice(), f) {
                         Ok(root) => root,
                         Err(err) => {
-                            tris.free();
-                            parent.free();
+                            tris.free(alloc);
+                            parent.free(alloc);
                             return Err(err);
                         }
                     };
                     let Some(&point) = self.face_vertices(root).first().and_then(|&v| verts.get(idx(v))) else {
-                        tris.free();
-                        parent.free();
+                        tris.free(alloc);
+                        parent.free(alloc);
                         return Err(PolyError::InvalidVertexIndex);
                     };
                     point
@@ -790,8 +790,8 @@ impl PolyMesh {
                     let [a, b, c] = match self.triangle_points(t) {
                         Ok(points) => points,
                         Err(err) => {
-                            tris.free();
-                            parent.free();
+                            tris.free(alloc);
+                            parent.free(alloc);
                             return Err(err);
                         }
                     };
@@ -800,8 +800,8 @@ impl PolyMesh {
                     area2 += len(normal);
                 }
             }
-            tris.free();
-            parent.free();
+            tris.free(alloc);
+            parent.free(alloc);
             if !area2.is_finite() || !signed_vol6.is_finite() {
                 return Err(PolyError::NonFiniteCoordinate);
             }
@@ -856,9 +856,9 @@ impl PolyMesh {
                 SoupBuffers { corners: CompactVec::new(), parts: CompactVec::new(), roles: CompactVec::new() },
                 |buffers| buffers.drop_with(alloc),
             );
-            soup.corners.try_reserve_exact(capacity)?;
-            soup.parts.try_reserve_exact(capacity)?;
-            soup.roles.try_reserve_exact(capacity)?;
+            soup.corners.try_reserve_exact(capacity, alloc)?;
+            soup.parts.try_reserve_exact(capacity, alloc)?;
+            soup.roles.try_reserve_exact(capacity, alloc)?;
             let mut f_tris = LinearGuard::new(CompactVec::<[u32; 3]>::new(), |v| v.drop_with(scratch));
             for (f, &meta) in (0..fc).zip(self.face_metas()) {
                 f_tris.clear();
@@ -1065,16 +1065,16 @@ pub fn prism_poly(radius: Length, height: Length, sides: u32, alloc: Alloc<'_>) 
         let result = (|| -> Result<(), PolyError> {
             mesh.add_regular_ring(r, -hz, sides, alloc)?;
             mesh.add_regular_ring(r, hz, sides, alloc)?;
-            bottom.try_reserve_exact(idx(sides))?;
-            top.try_reserve_exact(idx(sides))?;
+            bottom.try_reserve_exact(idx(sides), alloc)?;
+            top.try_reserve_exact(idx(sides), alloc)?;
             for k in 0..sides {
                 push_cap(&mut bottom, sides - 1 - k, alloc)?;
                 push_cap(&mut top, sides + k, alloc)?;
             }
             mesh.add_caps(bottom.as_slice(), top.as_slice(), op, alloc)
         })();
-        bottom.free();
-        top.free();
+        bottom.free(alloc);
+        top.free(alloc);
         result?;
         mesh.add_regular_walls(sides, None, op, alloc)?;
     }
@@ -1113,17 +1113,17 @@ pub fn cone_poly(
         mesh.add_regular_ring(radius, z, segments, alloc)?;
         let lineage = mesh.alloc_lineage()?;
         {
-            let mut ring = CompactVec::try_with_capacity(idx(segments))?;
+            let mut ring = CompactVec::try_with_capacity(idx(segments), alloc)?;
             for k in 0..segments {
                 let id = if tag == FaceTag::BOTTOM { segments - 1 - k } else { segments + k };
                 if let Err(e) = push_cap(&mut ring, id, alloc) {
-                    ring.free();
+                    ring.free(alloc);
                     return Err(PolyError::Alloc(e));
                 }
             }
             let meta = FaceMeta { lineage, tag, op, mat: MatId(0) };
             let result = mesh.add_face(ring.as_slice(), meta, alloc);
-            ring.free();
+            ring.free(alloc);
             result?;
         }
         Ok(())
@@ -1177,9 +1177,9 @@ pub fn extrude_polygon_2d(
         let mut local_tris = CompactVec::new();
 
         let prepared = (|| -> Result<(), PolyError> {
-            all_pts2.try_reserve_exact(total_pts)?;
-            bot_ids.try_reserve_exact(total_pts)?;
-            top_ids.try_reserve_exact(total_pts)?;
+            all_pts2.try_reserve_exact(total_pts, alloc)?;
+            bot_ids.try_reserve_exact(total_pts, alloc)?;
+            top_ids.try_reserve_exact(total_pts, alloc)?;
 
             // Outer CCW and holes CW give the same outward quad winding on every wall.
             let mut append_loop = |points: &[[f64; 2]], forward: bool| -> Result<(), PolyError> {
@@ -1194,7 +1194,7 @@ pub fn extrude_polygon_2d(
                 Ok(())
             };
             append_loop(outer, outer_ccw)?;
-            hole_ranges.try_reserve_exact(holes.len())?;
+            hole_ranges.try_reserve_exact(holes.len(), alloc)?;
             let mut start = outer_len;
             for hole in holes {
                 let area = signed_area2(hole);
@@ -1222,23 +1222,23 @@ pub fn extrude_polygon_2d(
             }
 
             if holes.is_empty() {
-                let mut bot_face = CompactVec::try_with_capacity(outer_len)?;
+                let mut bot_face = CompactVec::try_with_capacity(outer_len, alloc)?;
                 for &id in bot_ids.as_slice().iter().rev() {
                     if let Err(e) = push_cap(&mut bot_face, id, alloc) {
-                        bot_face.free();
+                        bot_face.free(alloc);
                         return Err(PolyError::Alloc(e));
                     }
                 }
                 let result = mesh.add_caps(bot_face.as_slice(), top_ids.as_slice(), op, alloc);
-                bot_face.free();
+                bot_face.free(alloc);
                 return result;
             }
 
             // Use local point IDs to mirror one triangulation across both caps.
-            let mut local_indices = CompactVec::try_with_capacity(total_pts)?;
+            let mut local_indices = CompactVec::try_with_capacity(total_pts, alloc)?;
             for k in 0..total_pts {
                 if let Err(e) = push_cap(&mut local_indices, k, alloc) {
-                    local_indices.free();
+                    local_indices.free(alloc);
                     return Err(PolyError::Alloc(e));
                 }
             }
@@ -1246,13 +1246,13 @@ pub fn extrude_polygon_2d(
             let mut hole_slices = CompactVec::new();
             let mut self_u32 = CompactVec::new();
             let result = (|| -> Result<(), PolyError> {
-                hole_slices.try_reserve_exact(holes.len())?;
+                hole_slices.try_reserve_exact(holes.len(), alloc)?;
                 for &(start, len) in hole_ranges.as_slice() {
                     let ring = indices.get(start..start + len).ok_or(PolyError::InvalidVertexIndex)?;
                     push_cap(&mut hole_slices, ring, alloc)?;
                 }
-                local_tris.try_reserve_exact(cap_triangles)?;
-                self_u32.try_reserve_exact(total_pts)?;
+                local_tris.try_reserve_exact(cap_triangles, alloc)?;
+                self_u32.try_reserve_exact(total_pts, alloc)?;
                 for i in 0..total_pts {
                     push_cap(&mut self_u32, u32_len(i), alloc)?;
                 }
@@ -1266,13 +1266,13 @@ pub fn extrude_polygon_2d(
                 )?;
                 Ok(())
             })();
-            self_u32.free();
-            hole_slices.free();
-            local_indices.free();
+            self_u32.free(alloc);
+            hole_slices.free(alloc);
+            local_indices.free(alloc);
             result
         })();
-        hole_ranges.free();
-        all_pts2.free();
+        hole_ranges.free(alloc);
+        all_pts2.free(alloc);
 
         let result = prepared.and_then(|()| {
             if !holes.is_empty() {
@@ -1288,9 +1288,9 @@ pub fn extrude_polygon_2d(
             }
             Ok(())
         });
-        local_tris.free();
-        bot_ids.free();
-        top_ids.free();
+        local_tris.free(alloc);
+        bot_ids.free(alloc);
+        top_ids.free(alloc);
         result?;
     }
     Ok(LinearGuard::dismiss(mesh))

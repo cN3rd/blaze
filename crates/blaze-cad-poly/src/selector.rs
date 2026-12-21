@@ -341,7 +341,7 @@ fn collect_selection<T: Copy>(
         return Err(PolyError::InvalidParameter);
     }
     {
-        let values = CompactVec::<T>::try_with_capacity(idx(count))?;
+        let values = CompactVec::<T>::try_with_capacity(idx(count), alloc)?;
         let mut out = LinearGuard::new(values, |v| v.drop_with(alloc));
         for i in 0..count {
             if let Some(value) = emit(i, matches(i)?) {
@@ -422,7 +422,7 @@ pub fn count_selected_faces(mesh: &PolyMesh, selector: &FaceSelector<'_>, scratc
     let sel = select_faces(mesh, selector, scratch)?;
     let n = u32_len(sel.len());
     { let alloc = scratch;
-        sel.free();
+        sel.free(alloc);
     }
     Ok(n)
 }

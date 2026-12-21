@@ -131,24 +131,24 @@ fn cpu_software_rasterizer_verifies_sdf_rounded_rect_and_clip_math() {
 fn isa_style_prefab_cascades_live_and_allows_local_override() -> Result<(), UiError> {
     let alloc = test_alloc();
     {
-        let mut owner = guard_in(UiContext::new_in(alloc)?, alloc);
+        let mut owner = guard_in(UiContext::new_in(alloc, alloc)?, alloc);
         let ui = &mut owner.0;
         let b1 = ui.spawn_button(ui.root, "BtnA", "Save", 1, false, alloc)?;
         let b2 = ui.spawn_button(ui.root, "BtnB", "Cancel", 2, false, alloc)?;
 
         // Both buttons inherit Obsidian button style via `IsA(Style::Button)`.
-        let s1_dark = ui.world.get_inherited::<PaintStyle>(b1)?.copied().ok_or(UiError::InvalidEntity(b1))?;
-        let s2_dark = ui.world.get_inherited::<PaintStyle>(b2)?.copied().ok_or(UiError::InvalidEntity(b2))?;
+        let s1_dark = ui.world.get_inherited::<PaintStyle>(b1, alloc)?.copied().ok_or(UiError::InvalidEntity(b1))?;
+        let s2_dark = ui.world.get_inherited::<PaintStyle>(b2, alloc)?.copied().ok_or(UiError::InvalidEntity(b2))?;
         assert_eq!(s1_dark.bg, s2_dark.bg);
 
         // Give `b2` a local radius override; switch theme to Paper -> `b1` updates live, `b2` keeps local.
         let mut custom = s2_dark;
         custom.radius = 15.0;
-        ui.world.set_copy(b2, custom)?;
+        ui.world.set_copy(b2, custom, alloc)?;
 
         ui.set_theme(ThemeKind::Paper, alloc)?;
-        let s1_light = ui.world.get_inherited::<PaintStyle>(b1)?.copied().ok_or(UiError::InvalidEntity(b1))?;
-        let s2_light = ui.world.get_inherited::<PaintStyle>(b2)?.copied().ok_or(UiError::InvalidEntity(b2))?;
+        let s1_light = ui.world.get_inherited::<PaintStyle>(b1, alloc)?.copied().ok_or(UiError::InvalidEntity(b1))?;
+        let s2_light = ui.world.get_inherited::<PaintStyle>(b2, alloc)?.copied().ok_or(UiError::InvalidEntity(b2))?;
         assert_ne!(s1_light.bg, s1_dark.bg, "IsA prefab cascade must update b1 live");
         assert_eq!(s2_light.radius, 15.0, "local component override must win over prefab");
     }
@@ -159,7 +159,7 @@ fn isa_style_prefab_cascades_live_and_allows_local_override() -> Result<(), UiEr
 fn two_pass_layout_flex_clip_and_input_interaction_work_end_to_end() -> Result<(), UiError> {
     let alloc = test_alloc();
     {
-        let mut owner = guard_in(UiContext::new_in(alloc)?, alloc);
+        let mut owner = guard_in(UiContext::new_in(alloc, alloc)?, alloc);
         let ui = &mut owner.0;
         let bar = ui.spawn_toolbar(ui.root, "Bar", 40.0, alloc)?;
         let btn = ui.spawn_button(bar, "RunBtn", "Run", 77, true, alloc)?;
@@ -177,7 +177,7 @@ fn two_pass_layout_flex_clip_and_input_interaction_work_end_to_end() -> Result<(
             .spawn_slider(body, "ScaleSlider", "Scale", SliderState::new(0.5, 0.0, 1.0, 0.1, 1), 89, alloc)?;
         let inp = ui.spawn_text_input(body, "QueryInput", "", "Search...", 90, alloc)?;
 
-        ui.render_frame(800.0, 600.0, 2.0, 0.0, None)?;
+        ui.render_frame(800.0, 600.0, 2.0, 0.0, None, alloc)?;
 
         let bar_r = ui.world.get::<ComputedRect>(bar)?.ok_or(UiError::InvalidEntity(bar))?;
         let body_r = ui.world.get::<ComputedRect>(body)?.ok_or(UiError::InvalidEntity(body))?;
@@ -239,16 +239,16 @@ fn two_pass_layout_flex_clip_and_input_interaction_work_end_to_end() -> Result<(
 fn pointer_hits_require_visible_area_inside_a_registered_rounded_clip() -> Result<(), UiError> {
     let alloc = test_alloc();
     {
-        let mut owner = guard_in(UiContext::new_in(alloc)?, alloc);
+        let mut owner = guard_in(UiContext::new_in(alloc, alloc)?, alloc);
         let ui = &mut owner.0;
         let button = ui.spawn_button(ui.root, "Button", "Go", 10, false, alloc)?;
-        ui.render_frame(100.0, 100.0, 1.0, 0.0, None)?;
+        ui.render_frame(100.0, 100.0, 1.0, 0.0, None, alloc)?;
         let bounds = Rect::new(0.0, 0.0, 40.0, 40.0);
         let rounded = ui.draw.add_clip(0, bounds, 50.0)?;
         let empty = ui.draw.add_clip(0, Rect::ZERO, 0.0)?;
         let edge = ui.draw.add_clip(0, Rect::new(40.0, 0.0, 10.0, 40.0), 0.0)?;
         let mut cr = ComputedRect { rect: bounds, clip_id: rounded, ..ComputedRect::default() };
-        ui.world.set_copy(button, cr)?;
+        ui.world.set_copy(button, cr, alloc)?;
         ui.handle_input(InputEvent::PointerMove { x: 1.0, y: 1.0 }, alloc)?;
         assert_eq!(ui.input.hovered, None);
         ui.handle_input(InputEvent::PointerMove { x: 20.0, y: 1.0 }, alloc)?;
@@ -257,13 +257,13 @@ fn pointer_hits_require_visible_area_inside_a_registered_rounded_clip() -> Resul
         for (rect, id, x) in [(bounds, edge, 40.0), (bounds, empty, 0.0), (Rect::ZERO, 0, 0.0)] {
             cr.rect = rect;
             cr.clip_id = id;
-            ui.world.set_copy(button, cr)?;
+            ui.world.set_copy(button, cr, alloc)?;
             ui.handle_input(InputEvent::PointerMove { x, y: 0.0 }, alloc)?;
             assert_eq!(ui.input.hovered, None);
         }
         cr.rect = bounds;
         cr.clip_id = u32::MAX;
-        ui.world.set_copy(button, cr)?;
+        ui.world.set_copy(button, cr, alloc)?;
         assert_eq!(
             ui.handle_input(InputEvent::PointerMove { x: 20.0, y: 20.0 }, alloc),
             Err(crate::UiError::CapacityExceeded)
@@ -276,7 +276,7 @@ fn pointer_hits_require_visible_area_inside_a_registered_rounded_clip() -> Resul
 fn flex_row_subtext_resizes_its_auto_parent() -> Result<(), UiError> {
     let alloc = test_alloc();
     {
-        let mut owner = guard_in(UiContext::new_in(alloc)?, alloc);
+        let mut owner = guard_in(UiContext::new_in(alloc, alloc)?, alloc);
         let ui = &mut owner.0;
         let bar = ui.spawn_toolbar(ui.root, "Bar", 40.0, alloc)?;
         let group = ui.spawn_container(
@@ -284,10 +284,10 @@ fn flex_row_subtext_resizes_its_auto_parent() -> Result<(), UiError> {
             alloc,
         )?;
         let row = ui.spawn_property_row(group, "Row", "Key", "1", alloc)?;
-        ui.render_frame(500.0, 100.0, 1.0, 0.0, None)?;
+        ui.render_frame(500.0, 100.0, 1.0, 0.0, None, alloc)?;
         let before = ui.world.get::<ComputedRect>(group)?.ok_or(UiError::InvalidEntity(group))?.rect.w;
         assert!(ui.set_sub_text(row, "a longer value", alloc)?);
-        ui.render_frame(500.0, 100.0, 1.0, 0.0, None)?;
+        ui.render_frame(500.0, 100.0, 1.0, 0.0, None, alloc)?;
         let after = ui.world.get::<ComputedRect>(group)?.ok_or(UiError::InvalidEntity(group))?.rect.w;
         assert!(after > before);
     }
@@ -298,7 +298,7 @@ fn flex_row_subtext_resizes_its_auto_parent() -> Result<(), UiError> {
 fn focused_input_only_reports_committed_utf8_edits() -> Result<(), UiError> {
     let alloc = test_alloc();
     {
-        let mut owner = guard_in(UiContext::new_in(alloc)?, alloc);
+        let mut owner = guard_in(UiContext::new_in(alloc, alloc)?, alloc);
         let ui = &mut owner.0;
         let field = ui.spawn_text_input(ui.root, "Query", "abc", "", 90, alloc)?;
         ui.input.focused = Some(field);
@@ -316,7 +316,7 @@ fn focused_input_only_reports_committed_utf8_edits() -> Result<(), UiError> {
         ui.handle_input(InputEvent::TextChar('y'), alloc)?;
         assert_eq!(ui.input.events.len(), 1);
         ui.input.events.clear();
-        ui.world.add_tag_typed::<crate::Disabled>(field)?;
+        ui.world.add_tag_typed::<crate::Disabled>(field, alloc)?;
         ui.handle_input(InputEvent::KeyDown {
             key: Key::Backspace, shift: false, ctrl_or_meta: false,
         },
@@ -335,7 +335,7 @@ fn focused_input_only_reports_committed_utf8_edits() -> Result<(), UiError> {
 fn ecs_dock_workspace_splits_drags_maximizes_and_prunes_empty_leaves() -> Result<(), UiError> {
     let alloc = test_alloc();
     {
-        let mut owner = guard_in(UiContext::new_in(alloc)?, alloc);
+        let mut owner = guard_in(UiContext::new_in(alloc, alloc)?, alloc);
         let ui = &mut owner.0;
         let p1 = ui.spawn_pane_root("P1", false, alloc)?;
         let p2 = ui.spawn_pane_root("P2", false, alloc)?;
@@ -350,20 +350,20 @@ fn ecs_dock_workspace_splits_drags_maximizes_and_prunes_empty_leaves() -> Result
         ui.dock.root = Some(split);
 
         let bounds = Rect::new(0.0, 0.0, 1000.0, 600.0);
-        ui.render_frame(bounds.w, bounds.h, 1.0, 0.0, Some(bounds))?;
+        ui.render_frame(bounds.w, bounds.h, 1.0, 0.0, Some(bounds), alloc)?;
         assert_eq!(ui.dock.leaves.len(), 2);
         assert_eq!(ui.dock.splitters.len(), 1);
 
         let Some(leaf) = ui.dock.leaves.first() else { panic!("missing dock leaf") };
         let header = leaf.header.center();
         ui.handle_input(InputEvent::DoubleClick { x: header.x, y: header.y }, alloc)?;
-        ui.render_frame(bounds.w, bounds.h, 1.0, 0.0, Some(bounds))?;
+        ui.render_frame(bounds.w, bounds.h, 1.0, 0.0, Some(bounds), alloc)?;
         assert_eq!(ui.dock.leaves.len(), 1);
         ui.handle_input(InputEvent::KeyDown {
             key: Key::Escape, shift: false, ctrl_or_meta: false,
         },
         alloc)?;
-        ui.render_frame(bounds.w, bounds.h, 1.0, 0.0, Some(bounds))?;
+        ui.render_frame(bounds.w, bounds.h, 1.0, 0.0, Some(bounds), alloc)?;
         assert_eq!(ui.dock.leaves.len(), 2);
 
         // Drag Tab1 onto Leaf2's Center -> Leaf1 becomes empty and auto-prunes so Leaf2 is new root!
@@ -393,26 +393,26 @@ fn ecs_dock_workspace_splits_drags_maximizes_and_prunes_empty_leaves() -> Result
 fn self_hosting_workbench_renders_full_gpu_buffers_and_inspects_own_ecs() -> Result<(), UiError> {
     let alloc = test_alloc();
     {
-        let mut owner = guard_in(WorkbenchApp::new_in(alloc)?, alloc);
+        let mut owner = guard_in(WorkbenchApp::new_in(alloc, alloc)?, alloc);
         let app = &mut owner.0;
-        app.render_frame(1440.0, 900.0, 2.0, 0.5)?;
-        app.render_frame(1440.0, 900.0, 2.0, 1.0)?;
+        app.render_frame(1440.0, 900.0, 2.0, 0.5, alloc)?;
+        app.render_frame(1440.0, 900.0, 2.0, 1.0, alloc)?;
 
         assert!(app.ui.draw.clips.len() >= 4, "nested rounded GPU clips registered");
         assert!(app.ui.draw.rects.len() >= 40, "rich SDF UI geometry emitted");
         assert!(app.ui.draw.glyphs.len() >= 200, "instanced Berkeley Mono glyphs emitted");
 
         // Verify self-inspection (`Inspects` relation points to a live entity in the UI world).
-        let inspects_rel = app.ui.world.relation_entity::<Inspects>()?;
+        let inspects_rel = app.ui.world.relation_entity::<Inspects>(alloc)?;
         let Some(pane) = app.ui.world.entity_by_name("Pane::Inspector") else {
             panic!("missing entity Pane::Inspector");
         };
-        let targets = guard(app.ui.world.targets_of(pane, inspects_rel)?, alloc);
+        let targets = guard(app.ui.world.targets_of(pane, inspects_rel, alloc)?, alloc);
         assert_eq!(targets.0.as_slice(), &[app.inspected]);
 
         // Switch theme live via `IsA` prefab cascade and re-render cleanly.
         app.ui.set_theme(ThemeKind::Paper, alloc)?;
-        app.render_frame(1440.0, 900.0, 2.0, 1.5)?;
+        app.render_frame(1440.0, 900.0, 2.0, 1.5, alloc)?;
         assert_eq!(app.ui.theme.kind, ThemeKind::Paper);
     }
     Ok(())
@@ -422,14 +422,14 @@ fn self_hosting_workbench_renders_full_gpu_buffers_and_inspects_own_ecs() -> Res
 fn incremental_3000_rows_sparse_edit_noop_hover_reactive_and_boundary() -> Result<(), UiError> {
     let alloc = test_alloc();
     {
-        let mut owner = guard_in(UiContext::new_in(alloc)?, alloc);
+        let mut owner = guard_in(UiContext::new_in(alloc, alloc)?, alloc);
         let ui = &mut owner.0;
 
         // Top bar with a fixed-width reactive `unread` badge + a fixed-size sibling card (layout boundary!).
         let bar = ui.spawn_toolbar(ui.root, "BenchBar", 36.0, alloc)?;
         let unread_badge = ui.spawn_badge(bar, "UnreadBadge", "0 unread", BadgeTone::Fire, alloc)?;
         ui.world
-            .set_copy(unread_badge, LayoutStyle::row().width(Sizing::Fixed(110.0)).height(Sizing::Fixed(20.0)))?;
+            .set_copy(unread_badge, LayoutStyle::row().width(Sizing::Fixed(110.0)).height(Sizing::Fixed(20.0)), alloc)?;
 
         let card = ui
             .spawn_container(
@@ -453,11 +453,11 @@ fn incremental_3000_rows_sparse_edit_noop_hover_reactive_and_boundary() -> Resul
                 alloc,
             )?;
 
-        let mut count = guard(IncrementalCount::<u32>::new(&mut ui.reactive)?, alloc);
+        let mut count = guard(IncrementalCount::<u32>::new(&mut ui.reactive, alloc)?, alloc);
         let unread = &mut count.0;
         let mut rows = guard(Vec::new(), alloc);
         let rows = &mut rows.0;
-        rows.try_reserve_exact(3000)?;
+        rows.try_reserve_exact(3000, alloc)?;
         let mut name_buf = FixedString::<8>::new();
         let mut lbl_buf = FixedString::<16>::new();
         for i in 0u32..3000u32 {
@@ -475,8 +475,8 @@ fn incremental_3000_rows_sparse_edit_noop_hover_reactive_and_boundary() -> Resul
                     10_000 + i,
                     alloc,
                 )?;
-            rows.try_push(e).map_err(|r| r.why)?;
-            let _ = unread.upsert(&mut ui.reactive, i, i % 10 == 0)?;
+            rows.try_push(e, alloc).map_err(|r| r.why)?;
+            let _ = unread.upsert(&mut ui.reactive, i, i % 10 == 0, alloc)?;
         }
 
         // Bind unread badge as a run-once reactive hole (closure runs ONLY when unread count changes!).
@@ -484,10 +484,11 @@ fn incremental_3000_rows_sparse_edit_noop_hover_reactive_and_boundary() -> Resul
         ui.bind_label(unread_badge, move |cx, out| {
             let n = cx.val(unread_sig);
             let Ok(()) = write!(out, "{n} unread") else { panic!("writing unread badge") };
-        })?;
+        },
+        alloc)?;
 
         // Frame 1: initial full layout + retained GPU slab extraction.
-        ui.render_frame(1200.0, 800.0, 2.0, 0.0, None)?;
+        ui.render_frame(1200.0, 800.0, 2.0, 0.0, None, alloc)?;
         assert!(ui.draw.full_upload);
         assert!(ui.last_stats.layout_nodes_visited >= 3000);
         assert!(ui.last_stats.paint_nodes_visited >= 3000);
@@ -498,7 +499,7 @@ fn incremental_3000_rows_sparse_edit_noop_hover_reactive_and_boundary() -> Resul
         );
 
         // Frame 2: Idle frame -> TRUE 0 µs / 0 layout / 0 paint / 0 GPU bytes!
-        ui.render_frame(1200.0, 800.0, 2.0, 0.016, None)?;
+        ui.render_frame(1200.0, 800.0, 2.0, 0.016, None, alloc)?;
         assert!(!ui.draw.full_upload);
         assert_eq!(ui.last_stats.layout_nodes_visited, 0);
         assert_eq!(ui.last_stats.paint_nodes_visited, 0);
@@ -507,7 +508,7 @@ fn incremental_3000_rows_sparse_edit_noop_hover_reactive_and_boundary() -> Resul
         // Frame 3: Equal write (no-op) on row 1500 -> equality-guarded, 0 work!
         let row_1500 = rows[1500];
         assert!(!ui.set_label_text(row_1500, "Thread #1500", alloc)?);
-        ui.render_frame(1200.0, 800.0, 2.0, 0.032, None)?;
+        ui.render_frame(1200.0, 800.0, 2.0, 0.032, None, alloc)?;
         assert!(!ui.draw.full_upload);
         assert_eq!(ui.last_stats.layout_nodes_visited, 0);
         assert_eq!(ui.last_stats.paint_nodes_visited, 0);
@@ -515,7 +516,7 @@ fn incremental_3000_rows_sparse_edit_noop_hover_reactive_and_boundary() -> Resul
 
         // Frame 4: Sparse 1-label edit at 3,000 rows -> 0 layout nodes, 1 painted entity, partial GPU patch!
         assert!(ui.set_label_text(row_1500, "Thread #1500 patched!", alloc)?);
-        ui.render_frame(1200.0, 800.0, 2.0, 0.048, None)?;
+        ui.render_frame(1200.0, 800.0, 2.0, 0.048, None, alloc)?;
         assert!(!ui.draw.full_upload);
         assert_eq!(ui.last_stats.layout_nodes_visited, 0);
         assert_eq!(ui.last_stats.paint_nodes_visited, 1);
@@ -531,15 +532,15 @@ fn incremental_3000_rows_sparse_edit_noop_hover_reactive_and_boundary() -> Resul
             tables_before,
             "DontFragment Hovered tag must cause ZERO archetype table migrations"
         );
-        ui.render_frame(1200.0, 800.0, 2.0, 0.064, None)?;
+        ui.render_frame(1200.0, 800.0, 2.0, 0.064, None, alloc)?;
         assert!(!ui.draw.full_upload);
         assert_eq!(ui.last_stats.layout_nodes_visited, 0);
         assert!(ui.last_stats.paint_nodes_visited >= 1 && ui.last_stats.paint_nodes_visited <= 2);
         assert!(ui.last_stats.gpu_bytes_patched > 0 && ui.last_stats.gpu_bytes_patched < 4096);
 
         // Frame 6: Toggle 1 unread flag out of 3,000 -> O(1) IncrementalCount delta + 1 reactive hole eval + 0 layout!
-        assert!(unread.upsert(&mut ui.reactive, 1500, false)?);
-        ui.render_frame(1200.0, 800.0, 2.0, 0.080, None)?;
+        assert!(unread.upsert(&mut ui.reactive, 1500, false, alloc)?);
+        ui.render_frame(1200.0, 800.0, 2.0, 0.080, None, alloc)?;
         assert!(!ui.draw.full_upload);
         assert_eq!(ui.last_stats.layout_nodes_visited, 0);
         assert_eq!(ui.last_stats.paint_nodes_visited, 1);
@@ -552,7 +553,7 @@ fn incremental_3000_rows_sparse_edit_noop_hover_reactive_and_boundary() -> Resul
 
         // Frame 7: Mutating an Auto-sized label inside a fixed-size sibling card stops at the layout boundary!
         assert!(ui.set_label_text(auto_lbl, "Localized Layout Boundary!", alloc)?);
-        ui.render_frame(1200.0, 800.0, 2.0, 0.096, None)?;
+        ui.render_frame(1200.0, 800.0, 2.0, 0.096, None, alloc)?;
         assert!(!ui.draw.full_upload);
         assert!(
             ui.last_stats.layout_nodes_visited > 0 && ui.last_stats.layout_nodes_visited <= 4,
@@ -567,7 +568,7 @@ fn incremental_3000_rows_sparse_edit_noop_hover_reactive_and_boundary() -> Resul
 fn virtual_list_100k_rows_fixed_and_variable_heights() -> Result<(), UiError> {
     let alloc = test_alloc();
     {
-        let mut owner = guard_in(UiContext::new_in(alloc)?, alloc);
+        let mut owner = guard_in(UiContext::new_in(alloc, alloc)?, alloc);
         let ui = &mut owner.0;
         let container = ui
             .spawn_container(
@@ -591,7 +592,7 @@ fn virtual_list_100k_rows_fixed_and_variable_heights() -> Result<(), UiError> {
             let Ok(()) = write!(sub, "row {idx}") else { panic!("writing virtual subtext") };
         };
         let _ = vlist.sync_visible(ui, 600.0, bind, alloc)?;
-        ui.render_frame(800.0, 600.0, 2.0, 0.0, None)?;
+        ui.render_frame(800.0, 600.0, 2.0, 0.0, None, alloc)?;
         assert_eq!(ui.world.live_count(), entities_after_mount);
 
         // Jump straight to row 50,000 -> zero new ECS entities, zero layout nodes!
@@ -606,7 +607,7 @@ fn virtual_list_100k_rows_fixed_and_variable_heights() -> Result<(), UiError> {
                 .ok_or(UiError::InvalidEntity(vlist.pool[0]))?.0.as_str(),
             "Item #050000"
         );
-        ui.render_frame(800.0, 600.0, 2.0, 0.016, None)?;
+        ui.render_frame(800.0, 600.0, 2.0, 0.016, None, alloc)?;
         assert_eq!(ui.last_stats.layout_nodes_visited, 0);
         assert!(!ui.draw.full_upload);
 
@@ -620,11 +621,11 @@ fn virtual_list_100k_rows_fixed_and_variable_heights() -> Result<(), UiError> {
         // 2. Variable-height Fenwick VirtualList over 10,000 rows (heights 20..59px).
         let mut heights = guard(Vec::new(), alloc);
         let heights = &mut heights.0;
-        heights.try_reserve_exact(10_000)?;
+        heights.try_reserve_exact(10_000, alloc)?;
         let mut expected_total = 0.0f32;
         for i in 0u32..10_000u32 {
             let h = 20.0 + f32::from(u16::try_from(i % 40).unwrap_or(0));
-            heights.try_push(h).map_err(|r| r.why)?;
+            heights.try_push(h, alloc).map_err(|r| r.why)?;
             expected_total += h;
         }
         let mut var_list = VirtualList::new_variable_in(heights.as_slice(), alloc)?;
@@ -642,9 +643,9 @@ fn virtual_list_100k_rows_fixed_and_variable_heights() -> Result<(), UiError> {
 fn workbench_100k_lab_actions_patch_incrementally() -> Result<(), UiError> {
     let alloc = test_alloc();
     {
-        let mut owner = guard_in(WorkbenchApp::new_in(alloc)?, alloc);
+        let mut owner = guard_in(WorkbenchApp::new_in(alloc, alloc)?, alloc);
         let app = &mut owner.0;
-        app.render_frame(1440.0, 900.0, 2.0, 0.0)?;
+        app.render_frame(1440.0, 900.0, 2.0, 0.0, alloc)?;
 
         // Select the "100K Lab" tab (index 2 in Leaf::Viewport: GPU Canvas, Shader IR, 100K Lab).
         let Some(leaf_mid) = app.ui.world.entity_by_name("Leaf::Viewport") else {
@@ -652,10 +653,10 @@ fn workbench_100k_lab_actions_patch_incrementally() -> Result<(), UiError> {
         };
         app.ui.dock.select_tab(&mut app.ui.world, leaf_mid, 2, alloc)?;
         app.ui.mark_full_dirty();
-        app.render_frame(1440.0, 900.0, 2.0, 0.1)?;
+        app.render_frame(1440.0, 900.0, 2.0, 0.1, alloc)?;
         // Flush telemetry badge sync once, then verify true 0-work idle frame!
-        app.render_frame(1440.0, 900.0, 2.0, 0.2)?;
-        app.render_frame(1440.0, 900.0, 2.0, 0.3)?;
+        app.render_frame(1440.0, 900.0, 2.0, 0.2, alloc)?;
+        app.render_frame(1440.0, 900.0, 2.0, 0.3, alloc)?;
         assert_eq!(app.ui.last_stats.layout_nodes_visited, 0);
         assert_eq!(app.ui.last_stats.paint_nodes_visited, 0);
         assert_eq!(app.ui.last_stats.gpu_bytes_patched, 0);
@@ -667,7 +668,7 @@ fn workbench_100k_lab_actions_patch_incrementally() -> Result<(), UiError> {
         let ec = app.ui.world.get::<ComputedRect>(edit_btn)?.ok_or(UiError::InvalidEntity(edit_btn))?.rect.center();
         app.handle_input(InputEvent::PointerDown { x: ec.x, y: ec.y, button: 0, shift: false }, alloc)?;
         app.handle_input(InputEvent::PointerUp { x: ec.x, y: ec.y, button: 0 }, alloc)?;
-        app.render_frame(1440.0, 900.0, 2.0, 0.4)?;
+        app.render_frame(1440.0, 900.0, 2.0, 0.4, alloc)?;
         assert!(!app.ui.draw.full_upload, "Edit 1 Label must use partial GPU buffer patching");
         assert_eq!(app.ui.last_stats.layout_nodes_visited, 0);
         assert!(app.ui.last_stats.gpu_bytes_patched > 0 && app.ui.last_stats.gpu_bytes_patched < 8192);
@@ -679,7 +680,7 @@ fn workbench_100k_lab_actions_patch_incrementally() -> Result<(), UiError> {
         let tc = app.ui.world.get::<ComputedRect>(tog_btn)?.ok_or(UiError::InvalidEntity(tog_btn))?.rect.center();
         app.handle_input(InputEvent::PointerDown { x: tc.x, y: tc.y, button: 0, shift: false }, alloc)?;
         app.handle_input(InputEvent::PointerUp { x: tc.x, y: tc.y, button: 0 }, alloc)?;
-        app.render_frame(1440.0, 900.0, 2.0, 0.5)?;
+        app.render_frame(1440.0, 900.0, 2.0, 0.5, alloc)?;
         assert!(!app.ui.draw.full_upload);
         assert_eq!(app.ui.last_stats.layout_nodes_visited, 0);
         assert!(app.ui.last_stats.reactive_evals >= 1);
@@ -691,7 +692,7 @@ fn workbench_100k_lab_actions_patch_incrementally() -> Result<(), UiError> {
         let sc = app.ui.world.get::<ComputedRect>(scroll_btn)?.ok_or(UiError::InvalidEntity(scroll_btn))?.rect.center();
         app.handle_input(InputEvent::PointerDown { x: sc.x, y: sc.y, button: 0, shift: false }, alloc)?;
         app.handle_input(InputEvent::PointerUp { x: sc.x, y: sc.y, button: 0 }, alloc)?;
-        app.render_frame(1440.0, 900.0, 2.0, 0.6)?;
+        app.render_frame(1440.0, 900.0, 2.0, 0.6, alloc)?;
         assert!(!app.ui.draw.full_upload);
         assert_eq!(app.ui.last_stats.layout_nodes_visited, 0);
     }
@@ -749,7 +750,7 @@ fn rust_gpu_slug_shader_emits_wgsl_and_msl_and_evaluates_on_cpu_at_any_zoom() ->
     let mut curves_v4 = guard(Vec::<GVec4>::new(), alloc);
     {
         for &[a, b, c, d] in curves.as_slice() {
-            curves_v4.0.try_push(gvec4(a, b, c, d)).map_err(|r| r.why)?;
+            curves_v4.0.try_push(gvec4(a, b, c, d), alloc).map_err(|r| r.why)?;
         }
     }
     let curves_v4 = &curves_v4.0;

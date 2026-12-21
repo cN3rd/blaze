@@ -58,15 +58,15 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
 
     fn spawn_entity(&mut self, layout: LayoutStyle, kind: WidgetKind, alloc: Alloc<'a>) -> Result<Entity, UiError>
 {
-        let ent = self.world.spawn()?;
+        let ent = self.world.spawn(alloc)?;
         let ord = self.next_order;
         self.next_order = self.next_order.saturating_add(1);
-        self.world.set_copy(ent, layout)?;
-        self.world.set_copy(ent, PaintStyle::transparent(&Theme::obsidian()))?;
-        self.world.set_copy(ent, kind)?;
-        self.world.set_copy(ent, ChildOrder(ord))?;
+        self.world.set_copy(ent, layout, alloc)?;
+        self.world.set_copy(ent, PaintStyle::transparent(&Theme::obsidian()), alloc)?;
+        self.world.set_copy(ent, kind, alloc)?;
+        self.world.set_copy(ent, ChildOrder(ord), alloc)?;
         if let Some(p) = self.parent {
-            self.world.relate::<ChildOf>(ent, p)?;
+            self.world.relate::<ChildOf>(ent, p, alloc)?;
         }
         Ok(ent)
     }
@@ -173,9 +173,9 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
         }
         let owned = OwnString::try_from_str_in(content, self.alloc)?;
         let ent = self.spawn_entity(LayoutStyle::default(), WidgetKind::Label, alloc)?;
-        self.world.set(ent, LabelText(owned))?;
-        self.world.set_copy(ent, TextStyle { size, family, weight, opsz, color })?;
-        self.world.set_copy(ent, IntrinsicSize(Vec2::new(measured_w, size * 1.24)))?;
+        self.world.set(ent, LabelText(owned), alloc)?;
+        self.world.set_copy(ent, TextStyle { size, family, weight, opsz, color }, alloc)?;
+        self.world.set_copy(ent, IntrinsicSize(Vec2::new(measured_w, size * 1.24)), alloc)?;
         Ok(ViewNode { world: self.world, entity: ent })
     }
 
@@ -195,11 +195,11 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
         }
         let w = advance.max(0.0);
         let storage = Erased::new(self.alloc);
-        let glyphs = { let alloc = storage.handle(); Vec::try_from_slice(glyphs) }?;
+        let glyphs = { let alloc = storage.handle(); Vec::try_from_slice(glyphs, alloc) }?;
         let shaped = ShapedText { alloc: self.alloc, glyphs, size, adv_em };
         let ent = self.spawn_entity(LayoutStyle::default(), WidgetKind::Label, alloc)?;
-        self.world.set(ent, shaped)?;
-        self.world.set_copy(ent, IntrinsicSize(Vec2::new(w, h)))?;
+        self.world.set(ent, shaped, alloc)?;
+        self.world.set_copy(ent, IntrinsicSize(Vec2::new(w, h)), alloc)?;
         Ok(ViewNode { world: self.world, entity: ent })
     }
 }
@@ -329,7 +329,7 @@ impl<'w, 'a> ViewNode<'w, 'a> {
     /// Attach an ECS marker tag `T` to this view entity.
     pub fn tag<T: 'static>(self, alloc: Alloc<'a>) -> Result<Self, UiError>
 {
-        self.world.add_tag_typed::<T>(self.entity)?;
+        self.world.add_tag_typed::<T>(self.entity, alloc)?;
         Ok(self)
     }
 }
@@ -452,7 +452,8 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                         fx: vec4(site_kind::PLATE, 0.0, 0.0, 0.0),
                         band_tf: ZERO_V4,
                         gdata: ZERO_U4,
-                    })
+                    },
+                    alloc)
                 }).map_err(|e| UiError::Alloc(e.why))?;
             }
             if paint.border_width > 0.0 && !paint.border.is_transparent() {
@@ -464,7 +465,8 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                         fx: vec4(site_kind::RING, 0.0, paint.border_width, 0.0),
                         band_tf: ZERO_V4,
                         gdata: ZERO_U4,
-                    })
+                    },
+                    alloc)
                 }).map_err(|e| UiError::Alloc(e.why))?;
             }
         }
@@ -487,7 +489,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                 if !gx.is_finite() || g.color.0.iter().any(|v| !v.is_finite()) {
                     return Err(UiError::InvalidEntity(ent));
                 }
-                ({ let alloc = storage.handle(); insts.try_push(slug_quad(meta, gx, baseline_y, size, g.color)?) })
+                ({ let alloc = storage.handle(); insts.try_push(slug_quad(meta, gx, baseline_y, size, g.color)?, alloc) })
                     .map_err(|e| UiError::Alloc(e.why))?;
                 glyph_count = glyph_count.saturating_add(1);
             }
@@ -512,7 +514,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                 if let Some(glyph) = meta {
                     if glyph.drawable {
                         let x = cr.content_rect.x + offset;
-                        ({ let alloc = storage.handle(); insts.try_push(slug_quad(glyph, x, baseline_y, size, ts.color)?) })
+                        ({ let alloc = storage.handle(); insts.try_push(slug_quad(glyph, x, baseline_y, size, ts.color)?, alloc) })
                             .map_err(|e| UiError::Alloc(e.why))?;
                         glyph_count = glyph_count.saturating_add(1);
                     }

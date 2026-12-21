@@ -470,15 +470,15 @@ impl StylePrefabs {
         alloc: Alloc<'a>,
     ) -> Result<Self, UiError>
 {
-        let root = world.spawn_prefab("Style::Root")?;
-        let panel = world.spawn_prefab("Style::Panel")?;
-        let card = world.spawn_prefab("Style::Card")?;
-        let toolbar = world.spawn_prefab("Style::Toolbar")?;
-        let button = world.spawn_prefab("Style::Button")?;
-        let button_primary = world.spawn_prefab("Style::ButtonPrimary")?;
-        let input = world.spawn_prefab("Style::Input")?;
-        let row = world.spawn_prefab("Style::Row")?;
-        let tooltip = world.spawn_prefab("Style::Tooltip")?;
+        let root = world.spawn_prefab("Style::Root", alloc)?;
+        let panel = world.spawn_prefab("Style::Panel", alloc)?;
+        let card = world.spawn_prefab("Style::Card", alloc)?;
+        let toolbar = world.spawn_prefab("Style::Toolbar", alloc)?;
+        let button = world.spawn_prefab("Style::Button", alloc)?;
+        let button_primary = world.spawn_prefab("Style::ButtonPrimary", alloc)?;
+        let input = world.spawn_prefab("Style::Input", alloc)?;
+        let row = world.spawn_prefab("Style::Row", alloc)?;
+        let tooltip = world.spawn_prefab("Style::Tooltip", alloc)?;
 
         let prefabs = Self {
             root,
@@ -505,15 +505,15 @@ impl StylePrefabs {
 {
         let mut root_style = PaintStyle::transparent(theme);
         root_style.bg = theme.bg;
-        world.set_copy(self.root, root_style)?;
-        world.set_copy(self.panel, PaintStyle::panel(theme))?;
-        world.set_copy(self.card, PaintStyle::card(theme))?;
-        world.set_copy(self.toolbar, PaintStyle::toolbar(theme))?;
-        world.set_copy(self.button, PaintStyle::button(theme))?;
-        world.set_copy(self.button_primary, PaintStyle::button_primary(theme))?;
-        world.set_copy(self.input, PaintStyle::input(theme))?;
-        world.set_copy(self.row, PaintStyle::row(theme))?;
-        world.set_copy(self.tooltip, PaintStyle::tooltip(theme))?;
+        world.set_copy(self.root, root_style, alloc)?;
+        world.set_copy(self.panel, PaintStyle::panel(theme), alloc)?;
+        world.set_copy(self.card, PaintStyle::card(theme), alloc)?;
+        world.set_copy(self.toolbar, PaintStyle::toolbar(theme), alloc)?;
+        world.set_copy(self.button, PaintStyle::button(theme), alloc)?;
+        world.set_copy(self.button_primary, PaintStyle::button_primary(theme), alloc)?;
+        world.set_copy(self.input, PaintStyle::input(theme), alloc)?;
+        world.set_copy(self.row, PaintStyle::row(theme), alloc)?;
+        world.set_copy(self.tooltip, PaintStyle::tooltip(theme), alloc)?;
         Ok(())
     }
 }

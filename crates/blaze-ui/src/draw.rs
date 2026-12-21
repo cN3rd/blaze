@@ -141,7 +141,7 @@ struct ClipStack<A: Allocator + Copy> {
 impl<A: Allocator + Copy> ClipStack<A> {
     fn push(&mut self, id: u32) -> Result<(), UiError> {
         let storage = Erased::new(self.alloc);
-        ({ let alloc = storage.handle(); self.ids.try_push(id) }).map_err(|r| UiError::Alloc(r.why))
+        ({ let alloc = storage.handle(); self.ids.try_push(id, alloc) }).map_err(|r| UiError::Alloc(r.why))
     }
 }
 
@@ -149,7 +149,7 @@ impl<A: Allocator + Copy> Drop for ClipStack<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
         { let alloc = storage.handle();
-            self.ids.clear_and_free();
+            self.ids.clear_and_free(alloc);
         }
     }
 }
@@ -179,15 +179,15 @@ impl<A: Allocator + Copy> Drop for DrawList<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.clip_stack.alloc);
         { let alloc = storage.handle();
-            self.clips.clear_and_free();
-            self.rects.clear_and_free();
-            self.glyphs.clear_and_free();
-            self.overlay_rects.clear_and_free();
-            self.overlay_glyphs.clear_and_free();
-            self.rect_patches.clear_and_free();
-            self.glyph_patches.clear_and_free();
-            self.ov_rect_patches.clear_and_free();
-            self.ov_glyph_patches.clear_and_free();
+            self.clips.clear_and_free(alloc);
+            self.rects.clear_and_free(alloc);
+            self.glyphs.clear_and_free(alloc);
+            self.overlay_rects.clear_and_free(alloc);
+            self.overlay_glyphs.clear_and_free(alloc);
+            self.rect_patches.clear_and_free(alloc);
+            self.glyph_patches.clear_and_free(alloc);
+            self.ov_rect_patches.clear_and_free(alloc);
+            self.ov_glyph_patches.clear_and_free(alloc);
         }
     }
 }
@@ -256,8 +256,8 @@ impl<A: Allocator + Copy> DrawList<A> {
         let viewport = checked_viewport(width, height, dpr, time)?;
         let storage = Erased::new(self.clip_stack.alloc);
         { let alloc = storage.handle();
-            self.clips.try_reserve(1usize.saturating_sub(self.clips.len()))?;
-            self.clip_stack.ids.try_reserve(1usize.saturating_sub(self.clip_stack.ids.len()))?;
+            self.clips.try_reserve(1usize.saturating_sub(self.clips.len()), alloc)?;
+            self.clip_stack.ids.try_reserve(1usize.saturating_sub(self.clip_stack.ids.len()), alloc)?;
         }
         self.viewport = viewport;
         let [w, h] = self.viewport.size;
@@ -274,7 +274,7 @@ impl<A: Allocator + Copy> DrawList<A> {
         self.clip_stack.ids.clear();
         self.overlay_mode = false;
         ({ let alloc = storage.handle();
-            self.clips.try_push(ClipRectGpu { rect: [0.0, 0.0, w, h], params: [0.0, 0.0, 0.0, 0.0] })
+            self.clips.try_push(ClipRectGpu { rect: [0.0, 0.0, w, h], params: [0.0, 0.0, 0.0, 0.0] }, alloc)
         })
             .map_err(|r| UiError::Alloc(r.why))?;
         self.clip_stack.push(0)?;
@@ -312,13 +312,13 @@ impl<A: Allocator + Copy> DrawList<A> {
         };
         let storage = Erased::new(self.clip_stack.alloc);
         { let alloc = storage.handle();
-            rects.try_reserve(blaze_int::idx(rect_slack))?;
-            glyphs.try_reserve(blaze_int::idx(glyph_slack))?;
+            rects.try_reserve(blaze_int::idx(rect_slack), alloc)?;
+            glyphs.try_reserve(blaze_int::idx(glyph_slack), alloc)?;
             for _ in 0..rect_slack {
-                rects.try_push(culled_rect_inst()).map_err(|r| UiError::Alloc(r.why))?;
+                rects.try_push(culled_rect_inst(), alloc).map_err(|r| UiError::Alloc(r.why))?;
             }
             for _ in 0..glyph_slack {
-                glyphs.try_push(culled_glyph_inst()).map_err(|r| UiError::Alloc(r.why))?;
+                glyphs.try_push(culled_glyph_inst(), alloc).map_err(|r| UiError::Alloc(r.why))?;
             }
         }
         Ok(())
@@ -371,16 +371,16 @@ impl<A: Allocator + Copy> DrawList<A> {
         };
         let storage = Erased::new(self.clip_stack.alloc);
         if slot.rect_len.max(new_r_len) > 0 {
-            ({ let alloc = storage.handle(); r_patches.try_reserve(1) })?;
+            ({ let alloc = storage.handle(); r_patches.try_reserve(1, alloc) })?;
         }
         if slot.glyph_len.max(new_g_len) > 0 {
-            ({ let alloc = storage.handle(); g_patches.try_reserve(1) })?;
+            ({ let alloc = storage.handle(); g_patches.try_reserve(1, alloc) })?;
         }
         if let Some(patch) = patch_instances(r_dst, slot.rect_start, slot.rect_len, new_rects, culled_rect_inst()) {
-            ({ let alloc = storage.handle(); r_patches.try_push(patch) }).map_err(|r| UiError::Alloc(r.why))?;
+            ({ let alloc = storage.handle(); r_patches.try_push(patch, alloc) }).map_err(|r| UiError::Alloc(r.why))?;
         }
         if let Some(patch) = patch_instances(g_dst, slot.glyph_start, slot.glyph_len, new_glyphs, culled_glyph_inst()) {
-            ({ let alloc = storage.handle(); g_patches.try_push(patch) }).map_err(|r| UiError::Alloc(r.why))?;
+            ({ let alloc = storage.handle(); g_patches.try_push(patch, alloc) }).map_err(|r| UiError::Alloc(r.why))?;
         }
 
         slot.rect_len = new_r_len;
@@ -456,7 +456,7 @@ impl<A: Allocator + Copy> DrawList<A> {
         }
         let id = u32::try_from(self.clips.len())?;
         let storage = Erased::new(self.clip_stack.alloc);
-        ({ let alloc = storage.handle(); self.clips.try_push(clip) }).map_err(|r| UiError::Alloc(r.why))?;
+        ({ let alloc = storage.handle(); self.clips.try_push(clip, alloc) }).map_err(|r| UiError::Alloc(r.why))?;
         Ok(id)
     }
 
@@ -516,7 +516,7 @@ impl<A: Allocator + Copy> DrawList<A> {
         self.check_rect_inst(&inst)?;
         let target = if self.overlay_mode { &mut self.overlay_rects } else { &mut self.rects };
         let storage = Erased::new(self.clip_stack.alloc);
-        ({ let alloc = storage.handle(); target.try_push(inst) }).map_err(|r| UiError::Alloc(r.why))
+        ({ let alloc = storage.handle(); target.try_push(inst, alloc) }).map_err(|r| UiError::Alloc(r.why))
     }
 
     /// Push a raw `GlyphInst` into the active layer (`base` or `overlay`).
@@ -525,7 +525,7 @@ impl<A: Allocator + Copy> DrawList<A> {
         self.check_glyph_inst(&inst)?;
         let target = if self.overlay_mode { &mut self.overlay_glyphs } else { &mut self.glyphs };
         let storage = Erased::new(self.clip_stack.alloc);
-        ({ let alloc = storage.handle(); target.try_push(inst) }).map_err(|r| UiError::Alloc(r.why))
+        ({ let alloc = storage.handle(); target.try_push(inst, alloc) }).map_err(|r| UiError::Alloc(r.why))
     }
 
     /// Draw a filled SDF rounded rectangle with optional integrated anti-aliased border.

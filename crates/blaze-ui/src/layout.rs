@@ -62,9 +62,9 @@ impl<A: Allocator + Copy> Drop for LayoutEngine<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
         { let alloc = storage.handle();
-            self.nodes.clear_and_free();
-            self.order.clear_and_free();
-            self.paint_order.clear_and_free();
+            self.nodes.clear_and_free(alloc);
+            self.order.clear_and_free(alloc);
+            self.paint_order.clear_and_free(alloc);
         }
     }
 }
@@ -149,7 +149,8 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 clip_id: root_clip_id,
                 child_clip_id: root_clip_id,
                 layer: if root_style.overlay || inherited_overlay { 1 } else { 0 },
-            })
+            },
+            alloc)
         }).map_err(|r| UiError::Alloc(r.why))?;
 
         let live = world.live_count();
@@ -174,7 +175,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 }
                 prev_ord = ord;
                 let index = u32::try_from(index)?;
-                ({ let alloc = storage.handle(); self.order.try_push((ord, index)) })
+                ({ let alloc = storage.handle(); self.order.try_push((ord, index), alloc) })
                     .map_err(|r| UiError::Alloc(r.why))?;
             }
             if needs_sort {
@@ -204,7 +205,8 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                         clip_id: 0,
                         child_clip_id: 0,
                         layer,
-                    })
+                    },
+                    alloc)
                 }).map_err(|r| UiError::Alloc(r.why))?;
             }
             if let Some(p) = self.nodes.get_mut(cursor) {
@@ -301,7 +303,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
             }
             let child_clip_id = if style.clip {
                 let rad = world
-                    .get_inherited::<PaintStyle>(entity)?
+                    .get_inherited::<PaintStyle>(entity, alloc)?
                     .map_or(0.0, |p| p.radius);
                 let previous = if draw.full_upload {
                     None
@@ -329,7 +331,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 .ok_or(UiError::InvalidEntity(entity))?;
             let updated = place_children(style, rect, content_rect, child_clip_id, children, scroll)?;
             if style.scrollable {
-                world.set_copy(entity, updated)?;
+                world.set_copy(entity, updated, alloc)?;
             }
         }
 
@@ -340,7 +342,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 let node = self.nodes.get(ni).ok_or(UiError::InvalidEntity(root))?;
                 if node.layer == pass_layer {
                     let paint_seq = u32::try_from(self.paint_order.len())?;
-                    ({ let alloc = storage.handle(); self.paint_order.try_push(node.entity) })
+                    ({ let alloc = storage.handle(); self.paint_order.try_push(node.entity, alloc) })
                         .map_err(|r| UiError::Alloc(r.why))?;
                     let paint_order = if draw.full_upload {
                         paint_seq
@@ -357,6 +359,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                             layer: node.layer,
                             paint_order,
                         },
+                        alloc,
                     )?;
                 }
                 // Descend first, then climb past completed sibling ranges.
@@ -587,7 +590,7 @@ fn get_layout_style<'a>(
     alloc: Alloc<'a>,
 ) -> Result<LayoutStyle, UiError>
 {
-    let style = world.get_inherited::<LayoutStyle>(entity)?.copied().unwrap_or_default();
+    let style = world.get_inherited::<LayoutStyle>(entity, alloc)?.copied().unwrap_or_default();
     if !style.is_valid() {
         return Err(UiError::InvalidEntity(entity));
     }
@@ -601,7 +604,7 @@ fn measure_leaf_intrinsic<'a, A: Allocator + Copy + 'static>(
     alloc: Alloc<'a>,
 ) -> Result<Vec2, UiError>
 {
-    let paint = world.get_inherited::<PaintStyle>(entity)?;
+    let paint = world.get_inherited::<PaintStyle>(entity, alloc)?;
     if paint.map_or(false, |p| !p.is_finite()) {
         return Err(UiError::InvalidEntity(entity));
     }
