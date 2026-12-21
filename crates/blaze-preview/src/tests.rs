@@ -18,7 +18,7 @@ fn repeated(unit: &str) -> LinearGuard<String, fn(String)> {
     });
     { let alloc = heap().alloc();
         for _ in 0..4096 {
-            text.try_push_str(unit).expect("fixture allocation");
+            text.try_push_str(unit, alloc).expect("fixture allocation");
         }
     };
     text
@@ -337,7 +337,7 @@ fn unmatched_openers_preserve_text_and_allow_other_inline_styles() {
         let mut text = repeated(opener);
         let prefix_len = text.len();
         let result = { let alloc = heap;
-            text.try_push_str("<strong>λ</strong>").expect("fixture allocation");
+            text.try_push_str("<strong>λ</strong>", alloc).expect("fixture allocation");
             crate::markdown::parse_inline(text.as_str(), alloc)
         };
         let raw = result.expect("inline text allocation");
@@ -392,7 +392,7 @@ fn toml_dependency_cells_bound_retained_capacity() {
             "[dependencies]\na = { path = \"", long.as_str(),
             "\" }\nb = { version = \"", long.as_str(), "\" }",
         ] {
-            text.try_push_str(part).expect("manifest fixture allocation");
+            text.try_push_str(part, alloc).expect("manifest fixture allocation");
         }
     };
     let size = u64::try_from(text.len()).expect("fixture length");

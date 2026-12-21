@@ -156,10 +156,10 @@ fn push_span(spans: &mut Vec<CodeSpan>, text: &str, kind: TokenKind, alloc: Allo
     }
     if let Some(last) = spans.get_mut_at(spans.len().saturating_sub(1)) {
         if last.kind == kind {
-            return last.text.try_push_str(text);
+            return last.text.try_push_str(text, alloc);
         }
     }
-    let text = String::try_from_str(text)?;
+    let text = String::try_from_str(text, alloc)?;
     append_owned(spans, CodeSpan { text, kind }, alloc)
 }
 
