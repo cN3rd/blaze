@@ -1640,7 +1640,7 @@ fn check_stage1_roots(dir: &Path, manifest: &toml::Table, workspace: &toml::Tabl
     }
     let edition = declared.unwrap_or_else(|| {
         if roots.iter().chain(candidates.iter().map(|(_, path)| path))
-            .any(|path| edition::is_bl_file(&path.to_string_lossy())) {
+            .any(|path| false) {
             STAGE1_BLAZE_DEFAULT
         } else {
             "2015"

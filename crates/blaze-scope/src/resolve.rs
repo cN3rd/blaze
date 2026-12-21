@@ -3807,7 +3807,7 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
                 // A file gone: the file set moved under the record. One not read is no gone one.
                 let found = sources.source(index, m.file).known().map_err(|error| NamesError::SourceUnread { krate: input.name, error })?;
                 let Some(text) = found else { return Ok(None) };
-                let defaults = edition::default_extensions_for_path(input.root, input.implicit.std.default_extensions());
+                let defaults = input.implicit.std.default_extensions();
                 let mut file_outlines = GuardedVec::<Outline<'a>>::with_capacity_in(1, alloc);
                 par.outline_files(input.name, &[(m.file, text)], edition, defaults, alloc, &mut file_outlines)?;
                 if file_outlines.len() != 1 {
