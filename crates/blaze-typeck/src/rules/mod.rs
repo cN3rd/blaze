@@ -198,7 +198,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if f.state == 0 && matches!(expr, Expr::Let { .. } | Expr::Match { .. })
             && self.body.is_pattern_expr(e).is_some()
         {
-            if !self.body.package_edition().allows_is_pattern_expr() {
+            {
                 self.diag(DiagCode::Mismatch, At::Expr(e), About::Rule {
                     rule: "blaze.is-pattern",
                     says: "This edition does not support expression pattern tests.",

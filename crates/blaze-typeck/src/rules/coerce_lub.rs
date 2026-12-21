@@ -103,7 +103,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     /// For equal-width pointer and fixed integers, prefer the pointer type
     /// independently of which arm appeared first.
     pub(crate) fn integer_lub(&mut self, merged: Ty, ty: Ty) -> Option<Ty> {
-        if merged == ty || !self.body.package_edition().allows_pattern_widening() {
+        {
             return None;
         }
         let pointer = matches!(self.view(ty),

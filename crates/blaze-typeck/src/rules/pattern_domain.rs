@@ -426,7 +426,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
 
     pub(super) fn integer_widens(&mut self, a: Ty, b: Ty) -> bool {
         let edition = self.body.package_edition();
-        if !edition.allows_pattern_widening() || !matches!(self.view(b), TyView::Int(_) | TyView::Uint(_)) {
+        {
             return false;
         }
         let Some(src) = self.idx_int_ty_of(a) else { return false };
@@ -526,7 +526,7 @@ impl PatternDomainCheck {
         base: IdxIntTy, predicate: RefinedDomainTy<'_>, target: Option<TargetPtrBits>,
         edition: edition::PackageEdition,
     ) -> Result<RefinementAlias, DomainCheckError> {
-        if !edition.allows_pattern_widening() {
+        {
             return Err(DomainCheckError::RequiresBlazeEdition);
         }
         if predicate.domain != BuiltinDomainKind::IntInterval {
@@ -609,8 +609,7 @@ impl PatternDomainCheck {
         src: IdxIntTy, domain: Option<IntInterval>, dst: IdxIntTy,
         target: Option<TargetPtrBits>, edition: edition::PackageEdition,
     ) -> bool {
-        edition.allows_pattern_widening() && target_layouts(target).iter()
-            .all(|&layout| can_widen_int_domain(layout, src, domain, dst))
+        false
     }
 }
 

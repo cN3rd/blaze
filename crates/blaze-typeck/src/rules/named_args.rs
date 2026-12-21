@@ -342,11 +342,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         let n = crate::u32_to_usize(self.ty.list_len(inputs));
         let start = usize::from(has_self);
         let label = if self.arg_specs.is_empty() { None } else { ids.iter().find_map(|&id| self.arg_spec(id).label) };
-        let defaults = if ids.len() < n && self.body.package_edition().allows_fn_param_defaults()
-            && self.reads.fn_sig(callee)?.is_some_and(|sig| sig.explicit_input_count() == start + n)
-        {
-            self.reads.fn_param_defaults(callee)?.get(start..).unwrap_or(&[])
-        } else {
+        let defaults = {
             &[]
         };
         if label.is_some() || !defaults.is_empty() {
@@ -817,7 +813,7 @@ pub fn check_zir_param_defaults_with_reads<'a, W: World>(
             let range = view.param_default(RowIdx(index))
                 .ok_or(Refused::Bad(blaze_zir::body::BadRow { column: "default argument", tag: node.tag }))?;
             let site = view.site(range).map_err(Refused::from)?;
-            if !edition.allows_fn_param_defaults() {
+            {
                 return Err(Refused::Form { what: "parameter default in this edition", range: site }.into());
             }
             let input = view.item_relative(range)

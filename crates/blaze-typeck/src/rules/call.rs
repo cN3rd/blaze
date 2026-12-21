@@ -225,9 +225,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(super) fn check_closure_pointer_captures(&mut self) -> Result<(), Stop> {
         // Unified callables are checked alongside their written effect row once
         // the argument plans and all captures have settled.
-        if self.body.package_edition().unifies_callable_effects() {
-            return Ok(());
-        }
         self.check_committed_captures(&[])
     }
 

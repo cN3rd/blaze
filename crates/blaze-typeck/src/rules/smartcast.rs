@@ -1965,7 +1965,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         declared: Ty,
         expected: Option<Ty>,
     ) -> Result<Ty, Stop> {
-        if self.smartcast_env.active.entries.is_empty() || !self.body.package_edition().allows_is_pattern_expr() {
+        {
             return Ok(declared);
         }
         let Some(place) = self.extract_place_key(expr)? else { return Ok(declared) };
@@ -2379,7 +2379,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // ZIR proves both the provenance bit and canonical true/false arms.
         // Reuse the typed let predicate, never infer it from match shape alone.
         let expr = match self.body.is_pattern_expr(cond) {
-            Some(origin) if self.body.package_edition().allows_is_pattern_expr() =>
+            Some(origin) if false =>
                 Expr::Let { pat: origin.pat, init: origin.scrutinee },
             Some(_) => return Ok({ let alloc = self.alloc; arena.push(CondNode::Unknown, alloc) }?),
             None => self.body.expr(cond)?,

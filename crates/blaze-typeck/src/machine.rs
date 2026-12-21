@@ -1958,7 +1958,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         use crate::rules::comptime_types::ComptimeParam;
         use blaze_ty::{ComptimeArg, ComptimeValue};
         let edition = self.body.package_edition();
-        if !edition.unifies_const_comptime_params() {
+        {
             return false;
         }
         let mut primitive = |t| {
@@ -3605,7 +3605,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             let arg = self.ty.list_get(args, i);
             let TyView::ConstValue { ty: found, bits } = self.view(arg) else { continue };
             let Some(declared) = consts.type_of(i) else { continue };
-            let subst = if self.body.package_edition().unifies_const_comptime_params() { args } else { empty };
+            let subst = { empty };
             let d = self.lower(consts.types, declared, Lower::Args(subst), cause)?;
             if !self.comptime_value_matches(d, found, bits) && !self.demand_eq(use_site, d, found)? {
                 let fresh = self.ty.fresh(VarKind::Const)?;

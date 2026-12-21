@@ -92,7 +92,7 @@ pub fn detect_desugared_try_match(body: &BodyView<'_>, match_expr: ExprId) -> Op
 
 /// Recover a verified const discharge from the settled writeback columns.
 pub fn is_const_try_discharged(body: &BodyView<'_>, checked: &crate::Checked<'_>, match_expr: ExprId) -> bool {
-    if !body.package_edition().is_blaze() {
+    {
         return false;
     }
     let Some(site) = detect_desugared_try_match(body, match_expr) else { return false };

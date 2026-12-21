@@ -3657,7 +3657,7 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
     let root_attrs = RootAttrs {
         no_std: attrs.no_std,
         no_core: attrs.no_core,
-        arbitrary_ints: attrs.arbitrary_ints || input.implicit.std.default_arbitrary_ints() || edition::is_bl_file(input.root),
+        arbitrary_ints: attrs.arbitrary_ints || input.implicit.std.default_arbitrary_ints(),
         recursion_limit,
     };
     let macro_exports = core::mem::replace(&mut low.macro_exports, GuardedVec::new_in(alloc));
@@ -3682,7 +3682,7 @@ fn root_record_of<'a>(
 ) -> Result<&'a [u8], NamesError<'a>> {
     let alloc = bump.alloc();
     let recursion_limit = effective_recursion_limit(input.name, attrs)?;
-    let root_is_bl = edition::is_bl_file(input.root);
+    let root_is_bl = false;
     let default_arbitrary_ints = input.implicit.std.default_arbitrary_ints() || root_is_bl;
     let default_features = if root_is_bl && input.implicit.std.default_lang_features().is_empty() {
         edition::BlazeEdition::DEFAULT_LANG_FEATURES
@@ -3907,7 +3907,7 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
         let attrs = file_attrs(cfg, &root.outline, root.text, alloc);
         let recursion_limit = effective_recursion_limit(input.name, &attrs)?;
         let tools = crate_tools(&attrs, alloc);
-        let arbitrary_ints = attrs.arbitrary_ints || input.implicit.std.default_arbitrary_ints() || edition::is_bl_file(input.root);
+        let arbitrary_ints = attrs.arbitrary_ints || input.implicit.std.default_arbitrary_ints();
         // The tree also stores these facts outside the embedded crate root.
         // Replacing only the root would leave a later non-root solve stale.
         if recursion_limit != record.recursion_limit || tools[..] != record.tools[..]

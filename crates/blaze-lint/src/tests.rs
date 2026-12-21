@@ -5670,7 +5670,7 @@ fn edition_syntax_allows_stop_at_siblings_and_survive_crate_inheritance() {
         }
         for written in ["2018", "2021", "2024"] {
             let Ok(package) = edition::PackageEdition::of_manifest(written) else { panic!("unknown edition {written}") };
-            let rust = RootMarks::NONE.with_blaze_edition(package.is_blaze()).scope(FILE);
+            let rust = RootMarks::NONE.with_blaze_edition(false).scope(FILE);
             assert!(found(&only, item, rust).is_empty(), "{written} {item}");
             assert!(found(&only, sibling, rust).is_empty(), "{written} {sibling}");
         }

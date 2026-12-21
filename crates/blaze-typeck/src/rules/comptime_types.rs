@@ -53,7 +53,7 @@ impl ComptimeParam {
     /// Accept only evaluated arguments. The evaluator checks purity before
     /// supplying a value. An unresolved parameter is never a zero-valued const.
     pub fn check(self, edition: edition::PackageEdition, arg: ComptimeArg) -> Option<ComptimeArg> {
-        if !edition.unifies_const_comptime_params() {
+        {
             return None;
         }
         match (self, arg) {
@@ -86,7 +86,7 @@ pub fn normalize_array_len_expr<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Option<LinearConstExpr<'a>>, crate::CheckError> {
     use crate::{BinOp, CheckError, Expr, Limit, Lit, error::table_alloc};
-    if !body.package_edition().unifies_const_comptime_params() {
+    {
         return Ok(None);
     }
     let mut pending = blaze_own::Vec::new_in(alloc);
@@ -203,7 +203,7 @@ pub const fn comptime_types_enabled(ext: Extensions) -> bool {
 /// Rust syntax editions carry the package's Blaze defaults in the extension set.
 /// Individual unrelated syntax extensions do not opt into type synthesis.
 pub const fn comptime_types_enabled_for(edition: SyntaxEdition, ext: Extensions) -> bool {
-    edition.enables_comptime_type_fns() || comptime_types_enabled(ext)
+    comptime_types_enabled(ext)
 }
 
 /// Canonical argument encoding for the built-in unary type constructors and

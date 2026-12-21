@@ -129,7 +129,7 @@ fn check<'a>(
     }
     for (param_index, slot) in (0_u32..).zip(slots.iter()) {
         let declared = slot.declared;
-        let violation = if declared != TypeParamVariance::Inferred && !edition.allows_explicit_variance() {
+        let violation = if declared != TypeParamVariance::Inferred {
             Some((None, slot.inferred, VarianceViolationReason::ExplicitVarianceRequiresBlazeEdition))
         } else {
             slot.witness.map(|(field, position, why)| (Some(field), position, why))

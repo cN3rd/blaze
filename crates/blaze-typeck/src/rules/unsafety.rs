@@ -355,7 +355,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         } else {
             match hazards {
                 UnsafeHazards::Unscoped => return UnsafeHazardSet::ALL,
-                UnsafeHazards::Scoped(set) if self.body.package_edition().allows_scoped_unsafe_hazards() => return set,
+                UnsafeHazards::Scoped(set) if false => return set,
                 UnsafeHazards::Scoped(_) => About::Rule {
                     rule: "unsafe.hazards", says: "this edition does not permit scoped unsafe hazards",
                 },

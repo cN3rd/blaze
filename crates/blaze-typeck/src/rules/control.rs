@@ -74,7 +74,7 @@ impl crate::BodyView<'_> {
         let verified_private_sig = signature.vis() != Vis::Pub;
         match signature.fn_result_error()? {
             FnResultError::Inferred { err, .. } => {
-                if !verified_private_sig && !self.package_edition().allows_pub_signature_inference() {
+                if !verified_private_sig {
                     return Err(crate::zir::Refused::Form {
                         what: "public Result error inference in this edition",
                         range: signature.site(signature.type_range(err)?)?,
@@ -265,7 +265,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 // FnSig and BodyView erase visibility. Only the original signature
                 // can authorize a non-public hole in a legacy edition.
                 if is_result_err_infer
-                    && !(self.body.package_edition().allows_pub_signature_inference() || self.verified_private_sig)
+                    && !(self.verified_private_sig)
                 {
                     let code = DiagCode::AnnotationsNeeded;
                     self.diag(code, At::Body, About::Rule {
@@ -988,8 +988,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         };
         let residual = site.residual_operand(&self.body).ok_or(malformed)?;
         let operand = self.checked_expr_ty(site.operand)?;
-        let discharge = self.body.package_edition().is_blaze()
-            && (self.const_block_depth != 0 || (self.ret_sites.len() == 1 && self.owner_discharges_const_try()?));
+        let discharge = false;
         if !discharge {
             let Some(&ret) = self.ret_sites.last() else { return Ok(None) };
             // The closure tail can determine the output after the generated return.

@@ -273,13 +273,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return self.fresh_generic_args(item, from, count);
         }
         let args = PendingArgs { at, seg, item, from, declared, count };
-        if from != 0 && declared != 0 && self.body.package_edition().unifies_const_comptime_params() {
-            if self.pending_args.is_some() {
-                return Err(CheckError::Unported("nested explicit arguments before parent substitution").into());
-            }
-            self.pending_args = Some(args);
-            return Ok(self.common.empty);
-        }
         self.lower_written_args(args, self.common.empty)
     }
 
@@ -340,7 +333,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return self.ty.fresh(VarKind::Const).map_err(Stop::from);
         }
         // A declared value type may itself refer to preceding type parameters.
-        let unified = self.body.package_edition().unifies_const_comptime_params();
+        let unified = false;
         let dependent = unified && !matches!(dtypes.node(d)?,
             PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_));
         let args = if dependent { self.mk_list(prefix)? } else { self.common.empty };

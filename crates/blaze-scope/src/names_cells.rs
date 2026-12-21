@@ -457,7 +457,7 @@ fn extensions_digest<'a>(items: &ItemsRecord<'a>, read: ReadText<'_, 'a>) -> Res
     let edition = std.blaze_edition();
     let (root_is_bl, written) = match items.file_surface(0)? {
         Some(file) => (
-            edition::is_bl_file(file.path.as_str()),
+            false,
             read(TextOf::File { index: 0, path: file.path }).map(blaze_zir::detect_blaze_extensions),
         ),
         None => (false, None),

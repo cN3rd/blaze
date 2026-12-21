@@ -587,25 +587,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         let mut targets = crate::scratch_vec(alloc);
         let mut locals = crate::scratch_vec(alloc);
         let mut assignments = crate::scratch_vec(alloc);
-        if self.body.package_edition().unifies_callable_effects() {
-            self.callable_slots(&mut targets, &mut locals)?;
-            // The initializer fixes a local's contract. Check every write
-            // against it, including writes on branches and loop backedges.
-            if !locals.is_empty() {
-                for &expr in self.expr_buckets.of(ExprArchetype::Assign) {
-                    let crate::body::Expr::Assign { lhs, rhs } = self.body.expr(expr)? else {
-                        return Err(CheckError::Malformed(crate::Malformed::Expr(expr)).into());
-                    };
-                    if let Some(slot) = self.local_callable(lhs, &locals)? {
-                        ({ targets.try_push((rhs, slot), alloc) }).map_err(|e| table_alloc(e.why))?;
-                        ({ assignments.try_push(rhs, alloc) }).map_err(|e| table_alloc(e.why))?;
-                    }
-                }
-                assignments.sort_unstable();
-            }
-            targets.sort_unstable_by_key(|slot| slot.0);
-            self.check_committed_captures(&targets)?;
-        }
         if count == 0 && targets.is_empty() && !trapping && !loops && !self.suspends
             && !self.adjust.column::<1>().contains(&AdjustKind::ReifyFnPointer)
         {
