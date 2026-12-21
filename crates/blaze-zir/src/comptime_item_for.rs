@@ -1613,7 +1613,6 @@ fn parse_error_to_item_for_error(err: ParseError) -> ItemComptimeForError {
 #[cfg(test)]
 mod tests {
     use blaze_comptime::prim_lists::PRIM_TYPE_NAMES;
-    use parser::BlazeEdition;
 
     use super::{
         Alloc, CapString, DropWith, Edition, ExpandedFileItemFors, ItemComptimeForError,

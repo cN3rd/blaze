@@ -112,7 +112,7 @@ static FILES: WithRunner = WithRunner(&[&[("/user/lib.rs", USER)], &[("/dep/lib.
 
 fn crates() -> [CrateInput<'static>; 3] {
     let macros = input("macros", "/macros/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     [
         input("user", "/user/lib.rs", &[("dep", 1), ("macros", 2)]),
         input("dep", "/dep/lib.rs", &[("macros", 2)]),
@@ -215,7 +215,7 @@ pub struct Point;
         }
     }
     static LISTED: Listed = Listed;
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) }];
     let names = resolved(&crates, &LISTED);
     let heap = blaze_own::testing::heap();
@@ -328,7 +328,7 @@ pub fn own() {}
 
     static RUNNER_FILES: VersionedRunner = VersionedRunner(&[&[("/user/lib.rs", USER_SRC)], &[("/macros/lib.rs", PM)]]);
     let macros = input("macros", "/macros/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let inputs = [
         input("user", "/user/lib.rs", &[("macros", 1)]),
         CrateInput { implicit, ..macros },
@@ -432,7 +432,7 @@ fn helper() {
         }
     }
 
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let pm = CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) };
     let bump = super::SyncFrame::leaked();
     let sysroot = Sysroot { core: None, alloc: None, std: None, proc_macro: None, bstd: None };

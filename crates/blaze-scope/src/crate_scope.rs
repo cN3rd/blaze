@@ -2052,7 +2052,7 @@ mod skip_inner_tests {
         }
         let input = CrateInput {
             key: CrateItemKey(ContentId([1; 32])), name: "broken", edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             root: "/lib.rs", shown_from: "/", features: &[], cfg: &[], deps: &[],
             #[cfg(feature = "build-script")]
             script: None,
@@ -2091,7 +2091,7 @@ mod skip_inner_tests {
             key: CrateItemKey(ContentId::of("blaze-scope skip_inner test", b"demo")),
             name: "demo",
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             root: "/pkg/src/lib.rs",
             shown_from: "/pkg",
             features: &[],
@@ -2153,7 +2153,7 @@ mod skip_inner_tests {
                 key: CrateItemKey(ContentId::of("blaze-scope used_dep_prefixes dep", name.as_bytes())),
                 name,
                 edition: Edition::E2021,
-                implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+                implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
                 root: "/dep/src/lib.rs",
                 shown_from: "/dep",
                 features: &[],
@@ -2205,7 +2205,7 @@ mod skip_inner_tests {
             key: CrateItemKey(ContentId::of("blaze-scope used_dep_prefixes app", b"app")),
             name: "app",
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             root: "/app/src/lib.rs",
             shown_from: "/app",
             features: &[],

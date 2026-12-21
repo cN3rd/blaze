@@ -252,7 +252,7 @@ fn prim_input(name: &'static str, root: &'static str, deps: &'static [(&'static 
         name,
         key: CrateItemKey(ContentId::of("blaze-scope test crate", name.as_bytes())),
         edition: blaze_surface::Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
         root,
         shown_from: "/",
         features: &[],

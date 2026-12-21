@@ -1539,14 +1539,14 @@ def retired_edits(diagnostics):
             name = source[span["byte_start"]:span["byte_end"]].decode(errors="replace")
             name = name.rsplit("::", 1)[-1]
             root = PARSER.parse(source).root_node
-            if code == "E0560" and name == "blaze":
-                # `PackageEdition { syntax, blaze: None }`: the field is gone; `Some(..)` is left
-                # for a person (that literal built a blaze edition).
+            if code == "E0560" and name in ("blaze", "blaze_edition", "entry"):
+                # Removed policy fields: only the Rust-case values are mechanically removable.
+                # A populated edition or an implicit entry needs a caller-specific decision.
                 node = node_at(root, span["byte_start"], span["byte_end"])
                 while node is not None and node.type != "field_initializer":
                     node = node.parent
                 value = node.child_by_field_name("value") if node is not None else None
-                if value is None or value.text != b"None":
+                if value is None or value.text != (b"false" if name == "entry" else b"None"):
                     continue
                 start, end = node.start_byte, node.end_byte
                 after = source[end:end + 2]

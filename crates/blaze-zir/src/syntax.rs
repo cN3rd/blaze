@@ -211,7 +211,7 @@ pub(super) fn after_shebang(text: &str) -> &str {
 
 /// Read both file-level settings together for callers caching crate syntax.
 pub fn syntax_settings(text: &str) -> (Extensions, VerificationEnabled) {
-    use blaze_lex::{Cpu, DocStyle, FrontmatterAllowed, LiteralKind, TokenKind as K, tokenize};
+    use blaze_lex::{Cpu, DocStyle, FrontmatterAllowed, TokenKind as K, tokenize};
 
     let mut verification = VerificationEnabled::Disabled;
     let mut ext = Extensions::NONE;
@@ -275,29 +275,16 @@ pub fn syntax_settings(text: &str) -> (Extensions, VerificationEnabled) {
                 && matches!(attr.next(), Some((K::Colon, _)))
             {
                 let setting = attr.next().filter(|(kind, _)| *kind == K::Ident).map(|(_, name)| name);
-                if setting == Some("edition") && matches!(attr.next(), Some((K::Eq, _))) {
-                    if let Some((K::Literal { kind: LiteralKind::Str { terminated: true }, .. }, rhs)) = attr.next()
-                    {
-                        if let Some(ed) = rhs.strip_prefix('"')
-                            .and_then(|s| s.strip_suffix('"'))
-                            .and_then(parser::BlazeEdition::from_version)
-                        {
-                            extension = ed.default_extensions();
-                            enable = true;
-                        }
-                    }
-                } else {
-                    extension = match setting {
-                        Some("uniq") => Extensions::UNIQ,
-                        Some("records") => Extensions::RECORDS,
-                        Some("error_unions") => Extensions::ERROR_UNIONS,
-                        Some("compute") => Extensions::COMPUTE,
-                        Some("numeric") => Extensions::NUMERIC,
-                        Some("schedule") => Extensions::SCHEDULE,
-                        Some("enum_literals") => Extensions::ENUM_LITERALS,
-                        Some(_) | None => Extensions::NONE,
-                    };
-                }
+                extension = match setting {
+                    Some("uniq") => Extensions::UNIQ,
+                    Some("records") => Extensions::RECORDS,
+                    Some("error_unions") => Extensions::ERROR_UNIONS,
+                    Some("compute") => Extensions::COMPUTE,
+                    Some("numeric") => Extensions::NUMERIC,
+                    Some("schedule") => Extensions::SCHEDULE,
+                    Some("enum_literals") => Extensions::ENUM_LITERALS,
+                    Some(_) | None => Extensions::NONE,
+                };
             }
         }
         if attr.count() == 0 && depth == 0 {
@@ -482,10 +469,6 @@ mod tests {
 
     #[test]
     fn verification_after_doc_with_closing_bracket() {
-        assert_eq!(
-            syntax_settings("#![doc = \"]\"]\n#![blaze::edition = \"2027\"]"),
-            (Extensions::BLAZE_2027, Enabled),
-        );
         assert_eq!(
             syntax_settings("#![doc = \"]\"]\n#![feature(blaze_verify)]"),
             (Extensions::NONE, Enabled),

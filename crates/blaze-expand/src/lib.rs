@@ -96,7 +96,6 @@ mod frame;
 mod guarded;
 pub use guarded::GuardedVec;
 pub use blaze_id::CrateItemKey;
-pub use parser::BlazeEdition;
 mod global_allocator;
 mod item;
 pub mod kept;
@@ -144,13 +143,10 @@ pub use crate::{
         BuiltinAttr, BuiltinDerive, BuiltinFn, DefAt, DefinitionError, DefinitionRecords, Export,
         LocalInner, MacroContent, MacroDefinition, MacroKind, ProcKind,
     },
-    error::{ExpandError, ForbiddenMacroKind, LexError, RulesLimit, Stream, StreamError, Table, Unbuilt},
+    error::{ExpandError, LexError, RulesLimit, Stream, StreamError, Table, Unbuilt},
     failed::Failed,
     extent::{Extent, ExtentError, ExtentWhy, Words as SyntaxExtents},
-    expand::{
-        Prepared, check_generated_macros, check_macro_allowed, check_macro_allowed_for_cx, check_macro_allowed_in,
-        denies_rust_macros, expand, expand_prepared, prepare, prepare_for_edition,
-    },
+    expand::{Prepared, expand, expand_prepared, prepare},
     expansion::{
         Diagnostic, Expanded, Expansion, Held, Hole, HoleOf, IncludeFailure, NestedCall, NestedKind,
         PathScope, ProcLevel, Range, Read, ReadAnswer, ReadKind, Reads, TokenOrigin,

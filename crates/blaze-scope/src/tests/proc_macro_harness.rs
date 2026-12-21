@@ -44,7 +44,7 @@ static TEXTS: Texts = Texts(&[&[("/plain/lib.rs", PLAIN)], &[("/macros/lib.rs", 
 
 fn resolved(proc_macro: bool) -> (Names<'static>, [CrateInput<'static>; 2]) {
     let macros = input("macros", "/macros/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro };
     let crates = [input("plain", "/plain/lib.rs", &[]), CrateInput { implicit, ..macros }];
     let names = resolve_crates(&crates, Sysroot::default(), &TEXTS, &Serial, super::SyncFrame::leaked()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     (names, crates)
@@ -110,7 +110,7 @@ create_derive!(DerefMut, deref_mut_derive, deref_mut);
 "#;
     static EXP_TEXTS: Texts = Texts(&[&[("/macros/lib.rs", EXPANDED_MACROS)]]);
     let macros = input("macros", "/macros/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [CrateInput { implicit, ..macros }];
     let names = resolve_crates(&crates, Sysroot::default(), &EXP_TEXTS, &Serial, super::SyncFrame::leaked())
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -185,7 +185,7 @@ pub fn most_traits() {}
     static ZC_TEXTS: Texts = Texts(&[&[("/core/lib.rs", CORE)], &[("/zerocopy_derive/lib.rs", ZEROCOPY_DERIVE)]]);
     let core_in = input("core", "/core/lib.rs", &[]);
     let zc_base = input("zerocopy_derive", "/zerocopy_derive/lib.rs", &[("core", 0)]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [core_in, CrateInput { implicit, ..zc_base }];
     let sysroot = Sysroot { core: Some(CrateId(0)), ..Sysroot::default() };
     let names = resolve_crates(&crates, sysroot, &ZC_TEXTS, &Serial, super::SyncFrame::leaked())
@@ -246,7 +246,7 @@ create_derive!("display", fmt::display, Display, display_derive, display);
 "#;
     static DM_TEXTS: Texts = Texts(&[&[("/derive_more_impl/lib.rs", DERIVE_MORE_IMPL)]]);
     let base = input("derive_more_impl", "/derive_more_impl/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let cfg: &[(&str, Option<&str>)] = &[
         ("feature", Some("debug")),
         ("feature", Some("constructor")),
@@ -294,7 +294,6 @@ fn link_time_decls_accessors_emit_on_native_and_stay_gated_off_on_wasm() {
         std: StdIs::Rust,
         prelude: Prelude::Rust(edition::Edition::Edition2021),
         proc_macro: true,
-        entry: false,
     };
 
     // 1. Native target (`aarch64` / `linux`): emits `_DECLS`, `__blaze_pm_decls`, `__blaze_pm_decls_len`.

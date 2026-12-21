@@ -135,7 +135,7 @@ impl SourceTexts<'static> for Workspace {
 fn crates() -> [CrateInput<'static>; 2] {
     let mut user = input("user", "/0/crates/m/src/lib.rs", &[("macros", 1)]);
     user.shown_from = "/0/crates/m/";
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     [user, CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) }]
 }
 

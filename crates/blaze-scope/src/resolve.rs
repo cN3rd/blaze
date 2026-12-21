@@ -1457,23 +1457,15 @@ impl<'a> Names<'a> {
     pub fn macro_definition(&self, module: ItemKey, shape: CallShape, written: Written<'_, &str>, alloc: Alloc<'a>) -> Result<MacroDefinition<'a>, MacroDefError<'a>> {
         let found = self.item_at(module, Namespace::Macros, written, alloc)
             .and_then(|item| item.for_call(module, written.segments.len(), shape)).map_err(MacroDefError::Path)?;
-        self.definition_at(found, shape, self.caller_edition(module).map_err(MacroDefError::Path)?, alloc)
+        self.definition_at(found, shape, alloc)
     }
 
-    pub(crate) fn caller_edition(&self, module: ItemKey) -> Result<Option<edition::BlazeEdition>, PathError> {
-        self.crate_of(module).and_then(|i| self.crates.get(i))
-            .map(|caller| caller.implicit.std.blaze_edition())
-            .ok_or(PathError { module, at: 0, why: Why::NotRead { module, layer: Unheld::Step } })
-    }
-
-    pub(crate) fn definition_at(&self, found: ItemAt<'a>, shape: CallShape, caller: Option<edition::BlazeEdition>, alloc: Alloc<'a>) -> Result<MacroDefinition<'a>, MacroDefError<'a>> {
+    pub(crate) fn definition_at(&self, found: ItemAt<'a>, shape: CallShape, alloc: Alloc<'a>) -> Result<MacroDefinition<'a>, MacroDefError<'a>> {
         let Some(src) = found.macro_src else { return Err(MacroDefError::NoSource { def: found.def, krate: found.krate }) };
         let owner = self.crates.get(found.krate).ok_or(MacroDefError::NoSource { def: found.def, krate: found.krate })?;
         let def = definition_of(src, owner.key, owner.proc_key, owner.edition, shape, alloc)
             .map_err(MacroDefError::Refused)?
             .with_library_macro(self.allows_library_macros(owner.key));
-        blaze_expand::check_macro_allowed(&def, caller)
-            .map_err(|error| MacroDefError::Refused(ExpandNote::Expand { macro_name: src.name, error }))?;
         Ok(def)
     }
 }
@@ -2102,16 +2094,10 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
     });
     // `input.cfg` already holds the build script's `cargo:rustc-cfg`s: the caller joins them
     // (blaze-world's `ScriptOutputs`), as the crate's key does.
-    let cfg = Cfg::from_atoms(input.cfg, alloc).with_blaze_edition(input.implicit.std.blaze_edition());
+    let cfg = Cfg::from_atoms(input.cfg, alloc);
     let mut notes: GuardedVec<'a, NamesNote<'a>> = GuardedVec::new_in(alloc);
 
-    // Rust 2024 and Blaze share syntax. Only the package's Blaze edition opts in.
-    let inventory = if input.implicit.std.blaze_edition().is_some_and(edition::BlazeEdition::allows_dir_modules) {
-        sources.dir_modules(index, input.root)
-            .map_err(|error| NamesError::SourceUnread { krate: input.name, error })?
-    } else {
-        None
-    };
+    let inventory = None;
     // A one-group solve handed the module tree record reads, outlines and lowers its members'
     // files alone (tree_record.rs); every other solve walks the files from the root.
     let held_tree = par.names_members().and_then(|m| m.tree.map(|b| (m, aligned(b, bump))));
@@ -2225,8 +2211,7 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
             key: input.key,
             library_keys: &library_keys,
             edition,
-            blaze_edition: input.implicit.std.blaze_edition(),
-            defaults: input.implicit.std.default_extensions(),
+            defaults: edition::Extensions::NONE,
             shown_from: input.shown_from,
             #[cfg(feature = "build-script")]
             script: input.script,
@@ -2528,7 +2513,6 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
         Host {
             cfg: &names.cfg,
             library_keys: &library_keys,
-            blaze_edition: input.implicit.std.blaze_edition(),
             file: ExpansionFile::new(file, site.loc.offset),
             package: input.shown_from,
             included: None,
@@ -2823,8 +2807,7 @@ pub fn solve_held_body_scratch<'a, S: SourceTexts<'a>>(
         key: c.key,
         library_keys: deps.library_keys.as_ref().unwrap_or(&c.library_keys),
         edition: c.edition,
-        blaze_edition: c.implicit.std.blaze_edition(),
-        defaults: c.implicit.std.default_extensions(),
+        defaults: edition::Extensions::NONE,
         shown_from: input.shown_from,
         #[cfg(feature = "build-script")]
         script: input.script,
@@ -3294,9 +3277,7 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
 
     let atoms = host.items.cfg_atoms().map_err(|error| BodySolveError::Items { body: at, error })?;
     let root_view = host.names.crate_root();
-    let cfg = Cfg::from_atoms(atoms, alloc)
-        .with_blaze_edition(host.items.std_is().blaze_edition())
-        .with_cfg_version(root_view.has_feature("cfg_version"));
+    let cfg = Cfg::from_atoms(atoms, alloc).with_cfg_version(root_view.has_feature("cfg_version"));
     let crate_root = { guard(CrateRootBuilder::from(&root_view, alloc), alloc) };
 
     let base_tables = Tables::with_by_place_in(alloc, false);
@@ -3366,20 +3347,13 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
         false
     };
     let run = Run::new_in(files, prepares, alloc);
-    let defaults = {
-        let base_ext = host.items.std_is().default_extensions();
-        match host.files.first() {
-            Some(root) => base_ext,
-            None => base_ext,
-        }
-    };
+    let defaults = edition::Extensions::NONE;
     let base = Base {
         index: source,
         key: krate_key,
         // Dependency records alone carry no trusted sysroot slots.
         library_keys: deps.library_keys.as_ref().unwrap_or(&[None; 4]),
         edition,
-        blaze_edition: host.items.std_is().blaze_edition(),
         defaults,
         shown_from: input.shown_from,
         #[cfg(feature = "build-script")]
@@ -3540,7 +3514,7 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
     let unread = |error| NamesError::SourceUnread { krate: input.name, error };
     let root_text = sources.source(index, input.root).known().map_err(unread)?.ok_or(NamesError::RootNotRead { krate: input.name, path: input.root })?;
     let mut set = FileSet::new_in(alloc);
-    let defaults = input.implicit.std.default_extensions();
+    let defaults = edition::Extensions::NONE;
     let mut root_outlines = GuardedVec::<Outline<'a>>::with_capacity_in(1, alloc);
     par.outline_files(input.name, &[(input.root, root_text)], edition, defaults, alloc, &mut root_outlines)?;
     if root_outlines.len() != 1 {
@@ -3652,12 +3626,12 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
     let attrs = file_attrs(cfg, &root.outline, root.text, alloc);
     let recursion_limit = effective_recursion_limit(input.name, &attrs)?;
     let tools = crate_tools(&attrs, alloc);
-    let mut low = lower_modules(input.key, input.implicit, graph.sysroot().bstd == Some(id), edition, cfg, &tools, &set, &tree, dirs.as_ref(), listed, notes, par, opts, None, sources.attr_order(), bump)
+    let mut low = lower_modules(input.key, input.implicit, edition, cfg, &tools, &set, &tree, dirs.as_ref(), listed, notes, par, opts, None, sources.attr_order(), bump)
         .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
     let root_attrs = RootAttrs {
         no_std: attrs.no_std,
         no_core: attrs.no_core,
-        arbitrary_ints: attrs.arbitrary_ints || input.implicit.std.default_arbitrary_ints(),
+        arbitrary_ints: attrs.arbitrary_ints,
         recursion_limit,
     };
     let macro_exports = core::mem::replace(&mut low.macro_exports, GuardedVec::new_in(alloc));
@@ -3682,13 +3656,9 @@ fn root_record_of<'a>(
 ) -> Result<&'a [u8], NamesError<'a>> {
     let alloc = bump.alloc();
     let recursion_limit = effective_recursion_limit(input.name, attrs)?;
-    let root_is_bl = false;
-    let default_arbitrary_ints = input.implicit.std.default_arbitrary_ints() || root_is_bl;
-    let default_features = if root_is_bl && input.implicit.std.default_lang_features().is_empty() {
-        edition::BlazeEdition::DEFAULT_LANG_FEATURES
-    } else {
-        input.implicit.std.default_lang_features()
-    };
+    // The Rust-edition record has always hashed an empty default feature list.
+    let default_arbitrary_ints = false;
+    let default_features: &[&str] = &[];
     let root_attrs = RootAttrs {
         no_std: attrs.no_std,
         no_core: attrs.no_core,
@@ -3807,7 +3777,7 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
                 // A file gone: the file set moved under the record. One not read is no gone one.
                 let found = sources.source(index, m.file).known().map_err(|error| NamesError::SourceUnread { krate: input.name, error })?;
                 let Some(text) = found else { return Ok(None) };
-                let defaults = input.implicit.std.default_extensions();
+                let defaults = edition::Extensions::NONE;
                 let mut file_outlines = GuardedVec::<Outline<'a>>::with_capacity_in(1, alloc);
                 par.outline_files(input.name, &[(m.file, text)], edition, defaults, alloc, &mut file_outlines)?;
                 if file_outlines.len() != 1 {
@@ -3904,7 +3874,7 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
         let attrs = file_attrs(cfg, &root.outline, root.text, alloc);
         let recursion_limit = effective_recursion_limit(input.name, &attrs)?;
         let tools = crate_tools(&attrs, alloc);
-        let arbitrary_ints = attrs.arbitrary_ints || input.implicit.std.default_arbitrary_ints();
+        let arbitrary_ints = attrs.arbitrary_ints;
         // The tree also stores these facts outside the embedded crate root.
         // Replacing only the root would leave a later non-root solve stale.
         if recursion_limit != record.recursion_limit || tools[..] != record.tools[..]
@@ -3918,7 +3888,7 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
     };
     // The members' notes are kept only when the record holds: a tree made again notes its own.
     let mut own_notes = GuardedVec::<NamesNote<'a>>::new_in(alloc);
-    let mut low = lower_modules(input.key, input.implicit, graph.sysroot().bstd == Some(id), edition, cfg, &tools, &set, &tree, None, listed, &mut own_notes, par, opts, Some(at), sources.attr_order(), bump)
+    let mut low = lower_modules(input.key, input.implicit, edition, cfg, &tools, &set, &tree, None, listed, &mut own_notes, par, opts, Some(at), sources.attr_order(), bump)
         .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
     // CrateRootView::read verified strict (name, key) order.
     let exports = GuardedVec::from_iter_in(stored_view.macro_exports(), alloc);
@@ -3928,7 +3898,7 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
     if !defining.is_empty() {
         // Their macro table rows alone: their scopes, notes and calls are their records'.
         let mut dropped = GuardedVec::<NamesNote<'a>>::new_in(alloc);
-        let outside = lower_modules(input.key, input.implicit, graph.sysroot().bstd == Some(id), edition, cfg, &tools, &set, &tree, None, listed, &mut dropped, par, opts, Some(defining), sources.attr_order(), bump)
+        let outside = lower_modules(input.key, input.implicit, edition, cfg, &tools, &set, &tree, None, listed, &mut dropped, par, opts, Some(defining), sources.attr_order(), bump)
             .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
         let found = {
             macros_by_module(&outside.tables.macros, alloc)
@@ -3950,7 +3920,7 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
             RootAttrs {
                 no_std: record.no_std,
                 no_core: record.no_core,
-                arbitrary_ints: record.arbitrary_ints || input.implicit.std.default_arbitrary_ints(),
+                arbitrary_ints: record.arbitrary_ints,
                 recursion_limit: record.recursion_limit,
             },
             stored,
@@ -4123,7 +4093,6 @@ fn module_enums<'d, 'a>(d: &'d DeclsBuilder<'a, &'a str>, enums: &'d HashMap<Ite
 fn lower_modules<'a, P: Par>(
     krate: CrateItemKey,
     implicit: Implicit,
-    is_bstd: bool,
     edition: Edition,
     cfg: &Cfg<'a, 'a>,
     tools: &[&'a str],
@@ -4139,7 +4108,7 @@ fn lower_modules<'a, P: Par>(
     bump: Bump<'a>,
 ) -> Result<Lowering<'a>, TreeRecordError> {
     let alloc = bump.alloc();
-    let Implicit { entry, proc_macro: harness, .. } = implicit;
+    let Implicit { proc_macro: harness, .. } = implicit;
     // The modules lowered, ascending: every one, or a one-group solve's members.
     let indices: GuardedVec<'a, usize> = only.unwrap_or_else(|| GuardedVec::from_iter_in(0..tree.modules.len(), alloc));
     let mut run_in = |s_alloc: Alloc<'_>| -> Result<Lowering<'a>, TreeRecordError> {
@@ -4179,14 +4148,14 @@ fn lower_modules<'a, P: Par>(
             let mut lowered = None;
             let _ = par.call_scratch(&mut |scratch| {
                 lowered = Some(crate::task::lower_in_out(
-                    LowerCx { krate, tools, edition, cfg, walked: tree, procs, entry: entry && i == 0, harness: harness && i == 0, order },
+                    LowerCx { krate, tools, edition, cfg, walked: tree, procs, entry: false, harness: harness && i == 0, order },
                     fragment,
                     work_out,
                     scratch.alloc(),
                     work_bump,
                 ));
             });
-            Some(lowered.unwrap_or_else(|| crate::task::lower_in_out(LowerCx { krate, tools, edition, cfg, walked: tree, procs, entry: entry && i == 0, harness: harness && i == 0, order }, fragment, work_out, work_out, work_bump)))
+            Some(lowered.unwrap_or_else(|| crate::task::lower_in_out(LowerCx { krate, tools, edition, cfg, walked: tree, procs, entry: false, harness: harness && i == 0, order }, fragment, work_out, work_out, work_bump)))
         };
         if parallel.is_some() {
             par.map(at.len(), lower_one, &mut parts);
@@ -4246,13 +4215,6 @@ fn lower_modules<'a, P: Par>(
                 part.lower_with_dir_modules(children.iter().copied(), |child| child)
                     .map_err(|_| TreeRecordError::TooLong { what: "implicit child positions" })?;
             }
-            if is_bstd
-                && m.name.is_some_and(crate::graph::is_blaze_prelude)
-                && m.parent.and_then(|p| tree.modules.get(p)).is_some_and(|p| p.parent == Some(0) && p.name == Some("prelude"))
-            {
-                let offset = m.item.map_or(0, |item| set.at(u32_to_usize(m.file)).outline.item(item).range.start);
-                bind_blaze_prelude(krate, tree, &mut part, Loc { file: m.file, offset })?;
-            }
             out.bodies.extend(part.bodies.iter().copied());
             for rules in part.decls.0.macro_rules.iter() {
                 if rules.export {
@@ -4280,84 +4242,6 @@ fn lower_modules<'a, P: Par>(
     let mut out = out.unwrap_or_else(|| run_in(alloc))?;
     out.at = indices;
     Ok(out)
-}
-
-/// The edition's public bindings, relative to bstd. Make these ordinary re-exports
-/// before solving so the live scope, saved records and group replays all agree.
-/// Fill gaps only. The edition module deliberately exports `boxed::Box`
-/// alongside `Frame`, even when `cap::Box` is also available.
-fn bind_blaze_prelude<'a>(
-    krate: CrateItemKey,
-    tree: &Tree<'a, 'a>,
-    part: &mut Lowered<'a, 'a, '_>,
-    module_loc: Loc,
-) -> Result<(), TreeRecordError> {
-    use blaze_surface::{PathKind, UseDecl, UseForm};
-
-    const BINDINGS: [(&str, &str); 15] = [
-        ("cap", "Vec"), ("cap", "String"), ("cap", "Box"), ("cap", "Map"),
-        ("cap", "Set"), ("cap", "Soa"), ("cap", "OrderMap"), ("cap", "OrderSet"),
-        ("cap", "Alloc"), ("cx", "Cx"), ("fmt", "println"), ("fmt", "print"),
-        ("fmt", "format"), ("safety", "RelPath"), ("safety", "Url"),
-    ];
-    let alloc = part.decls.1;
-    let decls = &mut part.decls.0;
-    let mut pos = decls.uses.iter().map(|d| d.pos)
-        .chain(decls.mods.iter().map(|d| d.pos))
-        .chain(decls.extern_crates.iter().map(|d| d.pos))
-        .chain(decls.macro_rules.iter().map(|d| d.pos))
-        .chain(decls.calls.iter().map(|d| d.pos))
-        .max().unwrap_or(0);
-    // A glob can import macros alongside values of the same name. Keep only
-    // core's language prelude and forwarding between edition modules.
-    // Compact use locations in lockstep with the declarations.
-    if decls.uses.len() != part.use_locs.len() {
-        return Err(TreeRecordError::Malformed { what: "Blaze prelude use locations" });
-    }
-    let mut kept = 0;
-    for read in 0..decls.uses.len() {
-        let u = decls.uses.get(read).ok_or(TreeRecordError::Malformed { what: "Blaze prelude use" })?;
-        if matches!(u.vis, WrittenVis::Pub) {
-            let segments = u.path.segments.as_slice();
-            if matches!(u.leaf, UseForm::Glob) {
-                let core = matches!((u.path.kind, segments), (PathKind::Plain | PathKind::Abs, ["core", "prelude", _]));
-                let sibling = matches!((u.path.kind, segments),
-                    (PathKind::Super(1), [name]) | (PathKind::Crate, ["prelude", name])
-                        if crate::graph::is_blaze_prelude(name));
-                if !core && !sibling {
-                    continue;
-                }
-            } else if use_binds(u, "vec")
-                || matches!(segments.first().copied(), Some("std" | "alloc" | "vec"))
-                || matches!((u.path.kind, segments), (PathKind::Crate, ["print" | "println" | "format"]))
-            {
-                continue;
-            }
-        }
-        if read != kept {
-            decls.uses.as_mut_slice().swap(kept, read);
-            part.use_locs.swap(kept, read);
-        }
-        kept += 1;
-    }
-    part.use_locs.truncate(kept);
-    decls.uses.truncate(kept);
-    decls.items.retain_mut(|item| {
-        !(matches!(item.vis, WrittenVis::Pub) && item.ns == Namespace::Macros
-            && matches!(item.name, "vec" | "print" | "println" | "format"))
-    });
-    for (source, name) in BINDINGS {
-        let exported = decls.uses.iter().any(|u| matches!(u.vis, WrittenVis::Pub) && use_binds(u, name))
-            || decls.items.iter().any(|item| matches!(item.vis, WrittenVis::Pub) && item.name == name);
-        if !exported && tree.modules.iter().any(|m| m.parent == Some(0) && m.name == Some(source)) {
-            pos = pos.checked_add(1).ok_or(TreeRecordError::TooLong { what: "Blaze prelude import position" })?;
-            let path = crate::task::to_path(false, &["crate", source, name], krate, alloc);
-            let leaf = UseForm::Named { rename: Rename::Same, types_only: false };
-            decls.uses.push(UseDecl { path, leaf, vis: WrittenVis::Pub, pos }, alloc);
-            part.use_locs.push(module_loc);
-        }
-    }
-    Ok(())
 }
 
 fn use_binds(u: &blaze_surface::UseDecl<&str, blaze_surface::Path<'_, &str>>, name: &str) -> bool {
@@ -4416,8 +4300,7 @@ fn root_plan<'a>(
     let macro_use = externs.macro_use.and_then(|c| root_of(c).map(|it| it.1));
     // Blaze still injects the root item `extern crate std` without importing
     // its macros. Only Rust's `#![no_std]` switches the item to `core`.
-    let cap_prelude = unit.implicit.std.blaze_edition().filter(|edition| edition.forces_cap_prelude());
-    let injected = externs.std_prelude.map(|_| if attrs.no_std && cap_prelude.is_none() { "core" } else { "std" });
+    let injected = externs.std_prelude.map(|_| if attrs.no_std { "core" } else { "std" });
     let prelude = externs.std_prelude.map(|p| {
         let mut why = GuardedString::new_in(alloc);
         let Some(other) = built.at(p.krate.index()) else {
@@ -4460,7 +4343,6 @@ struct Base<'r, 'a, S> {
     index: usize,
     key: CrateItemKey,
     edition: Edition,
-    blaze_edition: Option<edition::BlazeEdition>,
     defaults: blaze_zir::Extensions,
     shown_from: &'a str,
     /// The crate's build-script outputs, laid over the expansion host.
@@ -5455,7 +5337,6 @@ impl<'a> ExpansionFile<'a> {
 struct ParHost<'r, 's, 'a, S> {
     library_keys: &'r [Option<CrateItemKey>; 4],
     cfg: &'r Cfg<'a, 'a>,
-    blaze_edition: Option<edition::BlazeEdition>,
     crate_env: Option<&'r crate::crate_env::CrateEnv<'a>>,
     file: ExpansionFile<'a>,
     krate: usize,
@@ -5489,10 +5370,6 @@ fn host_cfg(cfg: &Cfg<'_, '_>, predicate: &TokenStream<'_>, alloc: Alloc<'_>) ->
 }
 
 impl<'a, S: SourceTexts<'a>> ExpandCx for ParHost<'_, '_, 'a, S> {
-    fn allows_library_macros(&self, krate: CrateItemKey) -> bool {
-        self.library_keys.contains(&Some(krate))
-    }
-
     fn env(&self, name: &str) -> Result<Option<&str>, HostError> {
         host_env(self.crate_env, self.cfg, name)
     }
@@ -5503,10 +5380,6 @@ impl<'a, S: SourceTexts<'a>> ExpandCx for ParHost<'_, '_, 'a, S> {
 
     fn cfg_version_enabled(&self) -> bool {
         self.cfg.cfg_version_enabled()
-    }
-
-    fn blaze_edition(&self) -> Option<edition::BlazeEdition> {
-        self.blaze_edition
     }
 
     fn include(&self, _written: &str, _how: IncludeAs) -> Result<Included<'_>, HostError> {
@@ -5587,7 +5460,7 @@ impl<'r, 'a, 'rp, 'p: 'a, S: SourceTexts<'a>> FillCx<'r, 'a, 'rp, 'p, S> {
                     self.run.shadowed_init.0.store(true, Ordering::Release);
                 }
             }
-            let allow_user_macros = !blaze_expand::denies_rust_macros(self.base.blaze_edition);
+            let allow_user_macros = true;
             let mut proc_warmed = false;
             // Prepares retains both successes and compile failures. Lex failures precede
             // that cache, so share those within this wave and report them per call at commit.
@@ -5699,7 +5572,6 @@ impl<'r, 'a, 'rp, 'p: 'a, S: SourceTexts<'a>> FillCx<'r, 'a, 'rp, 'p, S> {
                 index: self.base.index,
                 key: self.base.key,
                 edition: self.base.edition,
-                blaze_edition: self.base.blaze_edition,
                 recursion_limit: self.base.root.head.recursion_limit,
                 #[cfg(feature = "build-script")]
                 script: self.base.script,
@@ -5929,7 +5801,6 @@ struct ParExpansionCx<'r, 'a, S> {
     index: usize,
     key: CrateItemKey,
     edition: Edition,
-    blaze_edition: Option<edition::BlazeEdition>,
     recursion_limit: u32,
     #[cfg(feature = "build-script")]
     script: Option<OutputsRef<'a>>,
@@ -6121,7 +5992,6 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
     let par_host = || ParHost {
         library_keys: base.library_keys,
         cfg: base.cfg,
-        blaze_edition: base.blaze_edition,
         crate_env,
         file: in_call.file,
         krate: base.index,
@@ -6133,10 +6003,6 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
     };
     let mut found = None;
     if let Some(key) = call_key {
-        // A cache hit skips expand_prepared, including its caller-edition check.
-        if let Err(error) = blaze_expand::check_macro_allowed_for_cx(def.def(), &par_host()) {
-            return fail_with(ExpandNote::Expand { macro_name: mac.name, error }, &mut notes, &mut last, eager_checked_cell.into_inner());
-        }
         match base.kept.lookup(key, mac.name, cfg_atom, |expansion| {
             expansion.reads.askable().ok()?;
             #[cfg(feature = "build-script")]
@@ -6151,9 +6017,6 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
             Lookup::Missing => {}
             Lookup::Moved => pending.set(KeptPar::Moved),
             Lookup::Found { earlier_idx, expansion } => {
-                if let Err(error) = blaze_expand::check_generated_macros(expansion.nested.as_slice(), base.blaze_edition) {
-                    return fail_with(ExpandNote::Expand { macro_name: mac.name, error }, &mut notes, &mut last, eager_checked_cell.into_inner());
-                }
                 pending.set(KeptPar::Found { key, earlier_idx });
                 found = Some(expansion);
             }
@@ -6477,7 +6340,6 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
 struct Host<'r, 'a, S> {
     library_keys: &'r [Option<CrateItemKey>; 4],
     cfg: &'r Cfg<'a, 'a>,
-    blaze_edition: Option<edition::BlazeEdition>,
     file: ExpansionFile<'a>,
     /// Capture the exact token source, never an eager string or a virtual script output.
     included: Option<&'r core::cell::Cell<Option<crate::included::TokenSource<'a>>>>,
@@ -6504,10 +6366,6 @@ struct Host<'r, 'a, S> {
 const REFUSED: HostError = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
 
 impl<'a, S: SourceTexts<'a>> ExpandCx for Host<'_, 'a, S> {
-    fn allows_library_macros(&self, krate: CrateItemKey) -> bool {
-        self.library_keys.contains(&Some(krate))
-    }
-
     /// The crate's environment ([`SourceTexts::crate_env`]), the one a body of the crate reads
     /// too; a source without one, or a variable cargo sets whose value is not known, is refused
     /// (rule 3), never answered unset.
@@ -6521,10 +6379,6 @@ impl<'a, S: SourceTexts<'a>> ExpandCx for Host<'_, 'a, S> {
 
     fn cfg_version_enabled(&self) -> bool {
         self.cfg.cfg_version_enabled()
-    }
-
-    fn blaze_edition(&self) -> Option<edition::BlazeEdition> {
-        self.blaze_edition
     }
 
     /// The Reference ("Macros", built-in `include!`; core's `include_str!`): "The file is
@@ -7772,7 +7626,7 @@ fn expand_call<'a, 'p: 'a, S: SourceTexts<'a>>(
         })
         .unwrap_or(false);
     // A block call with no declarations still needs the caller-edition refusal.
-    let allow_user_macros = !blaze_expand::denies_rust_macros(base.blaze_edition);
+    let allow_user_macros = true;
     if src.kind == CallShape::FnLike && in_block_module
         && (allow_user_macros || matches!(mac.body, MacroBody::BuiltinFn(_)))
         && skip_block_call(run.prepares, def_key, mac.body, src.input) {
@@ -7808,7 +7662,6 @@ fn expand_call<'a, 'p: 'a, S: SourceTexts<'a>>(
     let host = || Host {
         library_keys: base.library_keys,
         cfg: base.cfg,
-        blaze_edition: base.blaze_edition,
         file: ExpansionFile::new(file, src.loc.offset),
         package: base.shown_from,
         included: matches!(mac.body, MacroBody::BuiltinFn("include")).then_some(&included),
@@ -8028,11 +7881,6 @@ fn expand_call<'a, 'p: 'a, S: SourceTexts<'a>>(
     let mut found: Option<blaze_expand::Expansion<'_>> = None;
     if let Some(key) = call_key {
         use crate::expansions::Lookup;
-        // A cache hit skips expand_prepared, including its caller-edition check.
-        if let Err(error) = blaze_expand::check_macro_allowed_for_cx(def.def(), &host()) {
-            note(ExpandNote::Expand { macro_name: mac.name, error });
-            return None;
-        }
         match kept.lookup(key, mac.name, cfg_atom, |expansion| {
             #[cfg(feature = "build-script")]
             let held = match base.script {
@@ -8046,10 +7894,6 @@ fn expand_call<'a, 'p: 'a, S: SourceTexts<'a>>(
             Lookup::Missing => {}
             Lookup::Moved | Lookup::Serial => kept.moved(),
             Lookup::Found { earlier_idx, expansion } => {
-                if let Err(error) = blaze_expand::check_generated_macros(expansion.nested.as_slice(), base.blaze_edition) {
-                    note(ExpandNote::Expand { macro_name: mac.name, error });
-                    return None;
-                }
                 kept.found(key, earlier_idx);
                 found = Some(expansion);
             }
@@ -9846,7 +9690,7 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
                 name: "parallel_kept",
                 key: CrateItemKey(ContentId::of("parallel kept waves", b"crate")),
                 edition: Edition::E2021,
-                implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+                implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
                 root: files[0].0,
                 shown_from: "/pkg",
                 features: &[],
@@ -10014,7 +9858,7 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
             name: "par_det_crate",
             key: CrateItemKey(ContentId::of("blaze-scope par determinism", b"crate")),
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             root: "/pkg/src/lib.rs",
             shown_from: "/pkg",
             features: &[],
@@ -10138,7 +9982,7 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
             name: "wide_crate",
             key: CrateItemKey(ContentId::of("blaze-scope parallel arena", b"crate")),
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             root: "/pkg/src/lib.rs",
             shown_from: "/pkg",
             features: &[],

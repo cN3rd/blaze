@@ -253,15 +253,10 @@ pub(super) fn add_macro_side<'a>(
     Ok(())
 }
 
-/// The side's `core`, `alloc`, `std` (when the crate's `std` is Rust's: a blaze edition's is
-/// bstd, which the side has none of) and `proc_macro`, each unless the crate already has a
+/// The side's `core`, `alloc`, `std` and `proc_macro`, each unless the crate already has a
 /// dependency of that name.
-fn add_side_externs<'a>(deps: &mut GuardedVec<'a, (&'a str, usize)>, side: SideSysroot, std: StdIs) {
-    let std = match std {
-        StdIs::Rust => Some(side.std),
-        StdIs::Bstd(_) => None,
-    };
-    for (name, krate) in [("core", Some(side.core)), ("alloc", Some(side.alloc)), ("std", std), ("proc_macro", Some(side.proc_macro))] {
+fn add_side_externs<'a>(deps: &mut GuardedVec<'a, (&'a str, usize)>, side: SideSysroot, _std: StdIs) {
+    for (name, krate) in [("core", Some(side.core)), ("alloc", Some(side.alloc)), ("std", Some(side.std)), ("proc_macro", Some(side.proc_macro))] {
         if let Some(krate) = krate {
             if !deps.iter().any(|(it, _)| *it == name) {
                 deps.push((name, krate));

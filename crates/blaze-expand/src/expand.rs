@@ -3,15 +3,14 @@
 use blaze_own::Alloc;
 
 use crate::{
-    BlazeEdition,
     atoms::wide,
     builtin,
     call::Call,
     cx::{ExpandCx, HostAsk, HostError, HostWhy, Place, PlaceOf, ProcCall, ProcDiagnostic},
     def::{BuiltinAttr, LocalInner, MacroDefinition, MacroKind, ProcKind},
     derive,
-    error::{ExpandError, ForbiddenMacroKind, Stream, StreamError, Table, Unbuilt},
-    expansion::{Diagnostic, Expanded, Expansion, NestedCall, NestedKind, PathScope, TokenOrigin},
+    error::{ExpandError, Stream, StreamError, Table, Unbuilt},
+    expansion::{Diagnostic, Expanded, Expansion, PathScope, TokenOrigin},
     global_allocator, nested, rules,
     tokens::{Ctx, CtxNode, Delim, Spacing, Text, TokenKind, Transparency},
 };
@@ -31,85 +30,6 @@ impl<'d> Prepared<'d> {
     pub(crate) fn rules_program(&self) -> Option<&rules::Program<'d>> {
         self.program.as_ref()
     }
-}
-
-/// Whether the calling crate forbids Rust declarative and procedural macros.
-pub const fn denies_rust_macros(blaze_edition: Option<BlazeEdition>) -> bool {
-    match blaze_edition {
-        Some(edition) => edition.denies_macros(),
-        None => false,
-    }
-}
-
-/// Check the caller's edition before compiling or invoking a definition, exempting
-/// sysroot library declarative macros (`core`, `alloc`, `std`) when `library_crate`
-/// is true or `def.is_library_macro()` is set. Procedural macros are never exempted.
-pub fn check_macro_allowed_in(
-    def: &MacroDefinition<'_>,
-    blaze_edition: Option<BlazeEdition>,
-    library_crate: bool,
-) -> Result<(), ExpandError> {
-    let Some(edition) = blaze_edition.filter(|e| e.denies_macros()) else {
-        return Ok(());
-    };
-    let is_library = library_crate || def.is_library_macro();
-    let kind = match def.kind() {
-        MacroKind::Rules | MacroKind::Macro2 if is_library => return Ok(()),
-        MacroKind::Rules => ForbiddenMacroKind::MacroRules,
-        MacroKind::Macro2 => ForbiddenMacroKind::Macro2,
-        MacroKind::ProcMacro { kind, .. } => ForbiddenMacroKind::ProcMacro(kind),
-        MacroKind::BuiltinFn(_) | MacroKind::BuiltinAttr(_) | MacroKind::BuiltinDerive(_) => {
-            return Ok(());
-        }
-    };
-    Err(ExpandError::MacrosForbiddenInBlazeEdition { edition, kind })
-}
-
-/// Check the caller's edition before compiling or invoking a definition.
-pub fn check_macro_allowed(
-    def: &MacroDefinition<'_>,
-    blaze_edition: Option<BlazeEdition>,
-) -> Result<(), ExpandError> {
-    check_macro_allowed_in(def, blaze_edition, false)
-}
-
-/// Check the caller's edition and sysroot library exemption against `cx`.
-pub fn check_macro_allowed_for_cx(
-    def: &MacroDefinition<'_>,
-    cx: &impl ExpandCx,
-) -> Result<(), ExpandError> {
-    check_macro_allowed_in(
-        def,
-        cx.blaze_edition(),
-        cx.allows_library_macros(def.at().site.krate),
-    )
-}
-
-/// Check definitions introduced by fresh or cached output, even from builtins like `include!`.
-pub fn check_generated_macros(
-    calls: &[NestedCall],
-    blaze_edition: Option<BlazeEdition>,
-) -> Result<(), ExpandError> {
-    let Some(edition) = blaze_edition.filter(|e| e.denies_macros()) else {
-        return Ok(());
-    };
-    if let Some(kind) = calls.iter().find_map(|call| match call.kind {
-        NestedKind::MacroRules => Some(ForbiddenMacroKind::MacroRules),
-        NestedKind::Macro2 => Some(ForbiddenMacroKind::Macro2),
-        NestedKind::FnLike => None,
-    }) {
-        return Err(ExpandError::MacrosForbiddenInBlazeEdition { edition, kind });
-    }
-    Ok(())
-}
-
-/// Prepare a definition for a known calling edition, refusing forbidden macros up front.
-pub fn prepare_for_edition<'d>(
-    def: &'d MacroDefinition<'_>,
-    blaze_edition: Option<BlazeEdition>,
-) -> Result<Prepared<'d>, ExpandError> {
-    check_macro_allowed(def, blaze_edition)?;
-    prepare(def)
 }
 
 /// Compiles a declarative definition's rules; other kinds have nothing to prepare. A definition
@@ -134,10 +54,8 @@ pub fn expand<'a>(
     cx: &impl ExpandCx,
     alloc: Alloc<'a>,
 ) -> Result<Expanded<'a>, ExpandError> {
-    let edition = cx.blaze_edition();
-    check_macro_allowed_for_cx(def, cx)?;
     let prepared = prepare(def)?;
-    expand_allowed(&prepared, call, cx, alloc, edition)
+    expand_allowed(&prepared, call, cx, alloc)
 }
 
 /// [`expand`] of a definition [`prepare`]d once for many calls.
@@ -147,18 +65,14 @@ pub fn expand_prepared<'a>(
     cx: &impl ExpandCx,
     alloc: Alloc<'a>,
 ) -> Result<Expanded<'a>, ExpandError> {
-    let edition = cx.blaze_edition();
-    check_macro_allowed_for_cx(prepared.def, cx)?;
-    expand_allowed(prepared, call, cx, alloc, edition)
+    expand_allowed(prepared, call, cx, alloc)
 }
 
-/// Use the same edition for checking the definition and any definitions in its output.
 fn expand_allowed<'a>(
     prepared: &Prepared<'_>,
     call: &Call<'_>,
     cx: &impl ExpandCx,
     alloc: Alloc<'a>,
-    blaze_edition: Option<BlazeEdition>,
 ) -> Result<Expanded<'a>, ExpandError> {
     let def = prepared.def;
     if def.body().has_own_marks() {
@@ -196,7 +110,7 @@ fn expand_allowed<'a>(
         }
         MacroKind::ProcMacro { kind, .. } => proc_macro(kind, &mut out, cx)?,
     }
-    out.finish(blaze_edition)
+    out.finish()
 }
 
 /// A proc macro's call, run by the context.
@@ -471,7 +385,7 @@ impl<'a> Out<'_, 'a> {
 
     /// The expansion: with an error ([`Diagnostic::is_error`]), no tokens (the call's error is all it makes); else
     /// its nested calls listed.
-    fn finish(mut self, blaze_edition: Option<BlazeEdition>) -> Result<Expanded<'a>, ExpandError> {
+    fn finish(mut self) -> Result<Expanded<'a>, ExpandError> {
         if self.exp.diagnostics.iter().any(Diagnostic::is_error) {
             self.exp.tokens.clear();
             self.exp.origins.truncate(0);
@@ -480,7 +394,6 @@ impl<'a> Out<'_, 'a> {
         }
         self.exp.nested = nested::find_calls(&self.exp.tokens, self.alloc)?;
         let calls = &mut self.exp.nested;
-        check_generated_macros(calls.as_slice(), blaze_edition)?;
         if self.def.at().local_inner == LocalInner::Yes {
             for call in calls.iter_mut() {
                 let single = call.path.end - call.path.start == 1;
@@ -502,12 +415,11 @@ mod edition_policy_tests {
     use blaze_own::{Alloc, HeapArena, testing::heap};
 
     use crate::{
-        BlazeEdition, BuiltinDerive, BuiltinFn, Call, CallSite, DefAt, DefSite, DeriveFacts,
-        Edition, ExpandCx, ExpandError, Expanded, Expansion, Export, ForbiddenMacroKind, GuardedString,
+        BuiltinDerive, BuiltinFn, Call, CallSite, DefAt, DefSite, DeriveFacts,
+        Edition, ExpandCx, ExpandError, Expanded, Expansion, Export, GuardedString,
         GuardedVec, HostError, IncludeAs, Included, LitKind, LocalInner, MacroDefinition, NestedKind,
         Place, PlaceOf, ProcCall, ProcKind, Produced, Reads, Spacing, TokenKind, TokenOrigin,
-        TokenStream, Transparency, check_macro_allowed, check_macro_allowed_for_cx, expand,
-        expand_prepared, lex, prepare, prepare_for_edition,
+        TokenStream, Transparency, expand, expand_prepared, lex, prepare,
     };
 
     const SITE: CallSite = CallSite::root(Edition::E2024);
@@ -527,13 +439,10 @@ mod edition_policy_tests {
     const CORE_KRATE: CrateItemKey = CrateItemKey(ContentId([0xC0; 32]));
 
     struct Cx {
-        edition: Option<BlazeEdition>,
         ran: Cell<bool>,
     }
 
     impl ExpandCx for Cx {
-        fn blaze_edition(&self) -> Option<BlazeEdition> { self.edition }
-        fn allows_library_macros(&self, krate: CrateItemKey) -> bool { krate == CORE_KRATE }
         fn env(&self, _: &str) -> Result<Option<&str>, HostError> { Ok(None) }
         fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> { Ok(false) }
         fn place(&self, _: PlaceOf) -> Result<Place<'_>, HostError> { Ok(Place::Text("lib.rs")) }
@@ -624,7 +533,7 @@ mod edition_policy_tests {
     fn cyclic_include_and_recursive_rule_stop_at_the_callers_limit() {
         use crate::{Depth, LimitReached, RecursionLimit};
         let alloc = heap().alloc();
-        let cx = Cx { edition: None, ran: Cell::new(false) };
+        let cx = Cx { ran: Cell::new(false) };
         let limit = RecursionLimit { most: 3 };
         for edition in [Edition::E2015, Edition::E2018, Edition::E2021, Edition::E2024] {
             let site = CallSite::root(edition);

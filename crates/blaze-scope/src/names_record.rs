@@ -1573,7 +1573,7 @@ mod sizing_tests {
             name: "enums",
             key: CrateItemKey(ContentId::of("blaze-scope variant rows test", b"enums")),
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             root: texts.0,
             shown_from: "/",
             features: &[],
@@ -1754,7 +1754,7 @@ mod sizing_tests {
             src.push_str("}\n");
         }
         let texts = OneFile("/deep/lib.rs", src.as_str());
-        let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+        let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let input = CrateInput {
             name: "deep_chains",
             key: CrateItemKey(ContentId::of("blaze-scope deep chains test", b"deep_chains")),
@@ -1838,7 +1838,7 @@ mod sizing_tests {
             src.push_str("}\n");
         }
         let texts = OneFile("/long_blob/lib.rs", src.as_str());
-        let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+        let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let input = CrateInput {
             name: "long_blob_crate",
             key: CrateItemKey(ContentId::of("blaze-scope long blob test", b"long_blob_crate")),
@@ -1899,7 +1899,7 @@ mod sizing_tests {
             src.push_str("}\n");
         }
         let texts = OneFile("/broom/lib.rs", src.as_str());
-        let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+        let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let input = CrateInput {
             name: "broom_tree",
             key: CrateItemKey(ContentId::of("blaze-scope broom tree test", b"broom_tree")),

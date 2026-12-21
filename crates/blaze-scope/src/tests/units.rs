@@ -272,7 +272,7 @@ fn pinned_provider_checks_features_before_following_workspace_dependencies() {
         let Ok(list) = unit_crates(&g, &lock, &[member(0)], view, TRIPLE, a()) else { panic!("compatible provider") };
         assert_eq!(list.crates.len(), list.toolchain + 1);
         assert_eq!(list.build_scripts, 0);
-        assert_eq!(list.sysroot.std, None, "the discarded Rust units must not pull in std");
+        assert_eq!(list.sysroot.std, Some(crate::graph::CrateId(2)), "the Rust app names the toolchain std");
         let Some(app) = list.crates.last() else { panic!("missing app") };
         let [("renamed", index)] = app.deps.as_slice() else { panic!("missing provider edge") };
         let Some(pinned) = list.crates.get(*index) else { panic!("bad provider index") };
@@ -312,7 +312,7 @@ fn binary_and_integration_tests_with_the_same_name_have_distinct_keys() {
 }
 
 #[test]
-fn workspace_unit_keys_cover_syntax_and_blaze_editions() {
+fn workspace_unit_keys_cover_rust_syntax_editions() {
     let key = |edition: &str| {
         let mut u = unit(0, "app", UnitKind::Lib, false, &[]);
         u.edition = PackageEdition::of_manifest(edition).expect("an edition");
@@ -320,10 +320,7 @@ fn workspace_unit_keys_cover_syntax_and_blaze_editions() {
     };
     let rust_2021 = key("2021");
     let rust_2024 = key("2024");
-    let blaze = key("2024");
     assert_ne!(rust_2021, rust_2024);
-    assert_ne!(rust_2021, blaze);
-    assert_ne!(rust_2024, blaze);
 }
 
 #[test]
@@ -505,10 +502,10 @@ fn a_member_proc_macro_resolves_its_dependencies_on_the_macro_side() {
     let crates = unit_crates(&g1, &lock, &members, view, TRIPLE, a()).expect("the crates");
     let names: Vec<&str> = crates.crates.iter().map(|c| c.name).collect();
     assert_eq!(names, ["core", "alloc", "std", "proc_macro", "app", "syn", "pm", "core", "alloc", "std", "proc_macro", "syn"]);
-    // The same toolchain library on both sides uses Rust 2024 syntax and the Blaze prelude.
+    // The same toolchain library on both sides uses the Rust 2024 prelude.
     for lib in [&crates.crates[1], &crates.crates[8]] {
         assert_eq!(lib.edition, blaze_surface::Edition::E2024);
-        assert_eq!(lib.implicit.prelude.module(), "blaze_2026_11");
+        assert_eq!(lib.implicit.prelude.module(), "rust_2024");
     }
     assert!(crates.refused.is_empty(), "with the cut, nothing is refused");
     let (target_syn, pm, side_core, side_syn) = (&crates.crates[5], &crates.crates[6], &crates.crates[7], &crates.crates[11]);
@@ -544,7 +541,7 @@ fn a_member_proc_macro_resolves_its_dependencies_on_the_macro_side() {
 }
 
 #[test]
-fn toolchain_crate_accepts_blaze_edition_and_rejects_unknown_edition() {
+fn toolchain_crate_accepts_rust_edition_and_rejects_unknown_edition() {
     let mk_manifest = |ecs_edition: &'static str| -> Vec<u8> {
         let krate = |name: &'static str, edition: &'static str, role: Role, digest: u8| CrateIn {
             name,
@@ -578,7 +575,7 @@ fn toolchain_crate_accepts_blaze_edition_and_rejects_unknown_edition() {
         let units = [
             lib(0, &[]),
             lib(1, &[("core", 0)]),
-            lib(2, &[("alloc", 1), ("core", 0)]),
+            lib(2, &[("alloc", 1), ("core", 0), ("blaze_ecs", 4)]),
             lib(3, &[("core", 0), ("std", 2)]),
             lib(4, &[("core", 0)]),
             lib(5, &[("core", 0), ("blaze_ecs", 4)]),
@@ -591,7 +588,7 @@ fn toolchain_crate_accepts_blaze_edition_and_rejects_unknown_edition() {
     let lock = Lock::read(LOCK.as_bytes(), a()).expect("the lock");
     let members = [member(0)];
     let mut app = unit(0, "app", UnitKind::Lib, false, &[]);
-    app.edition = PackageEdition::of_manifest("2024").expect("blaze edition");
+    app.edition = PackageEdition::of_manifest("2024").expect("Rust edition");
     let g = graph(std::vec![app]);
 
     let ok_bytes = mk_manifest("2024");
@@ -599,7 +596,7 @@ fn toolchain_crate_accepts_blaze_edition_and_rejects_unknown_edition() {
     let crates = unit_crates(&g, &lock, &members, ok_view, TRIPLE, a()).expect("2024 toolchain crate accepted");
     let ecs = crates.crates.iter().find(|c| c.name == "blaze_ecs").expect("blaze_ecs in toolchain crates");
     assert_eq!(ecs.edition, blaze_surface::Edition::E2024);
-    assert!(matches!(ecs.implicit.prelude, blaze_unit_graph::Prelude::Blaze(_)));
+    assert_eq!(ecs.implicit.prelude, blaze_unit_graph::Prelude::Rust(edition::Edition::Edition2024));
 
     let bad_bytes = mk_manifest("1999");
     let bad_view = ToolchainView::open(&bad_bytes, ToolchainView::id_of_bytes(&bad_bytes)).expect("view");

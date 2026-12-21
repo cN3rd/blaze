@@ -109,7 +109,7 @@ fn kept_item_preserves_parent_dollar_crate_and_nested_marks_with_plain_crate_con
     let user_in = input("user", "/user/lib.rs", &[("dep", 1), ("macros", 2)]);
     let dep_in = input("dep", "/dep/lib.rs", &[("macros", 2)]);
     let macros_in = input("macros", "/macros/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [user_in, dep_in, CrateInput { implicit, ..macros_in }];
     let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let user = names.krate(0);

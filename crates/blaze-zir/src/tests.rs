@@ -524,7 +524,6 @@ fn verification_gate_reads_tokens_in_leading_attributes() {
         "# ! [ feature(/* opt-in */ blaze_verify, other) ]",
         "#![doc = \"[\"] #![feature(blaze_verify)]",
         "#!/usr/bin/env blaze\n#![feature(blaze_verify)]",
-        "#![blaze::edition /* release */ = \"2026.11\"]",
     ] {
         assert_eq!(detect_verification_enabled(src), VerificationEnabled::Enabled, "{src}");
     }
@@ -542,7 +541,6 @@ fn verification_is_inherited_by_deferred_bodies_and_record_replay() -> Result<()
     let alloc = blaze_own::testing::heap().alloc();
     for src in [
         "#![feature(blaze_verify)]\nfn f() { ghost { 1 } proof {} }",
-        "#![blaze::edition = \"2026.11\"]\nfn f() { ghost { 1 } proof {} }",
         "/* header */ #![no_std] #![feature(other, blaze_verify,)] fn f() { ghost { 1 } proof {} }",
     ] {
         assert_eq!(detect_verification_enabled(src), VerificationEnabled::Enabled);
@@ -566,7 +564,6 @@ fn verification_is_inherited_by_deferred_bodies_and_record_replay() -> Result<()
     for src in [
         "#[feature(blaze_verify)]", "#![feature(blaze_verify_extra)]",
         "// #![feature(blaze_verify)]", "fn f() {} #![feature(blaze_verify)]",
-        "#![blaze::edition = \"unknown\"]",
     ] {
         assert_eq!(detect_verification_enabled(src), VerificationEnabled::Disabled);
     }

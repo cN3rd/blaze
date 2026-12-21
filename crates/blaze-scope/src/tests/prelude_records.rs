@@ -53,7 +53,7 @@ const HELLO: &str = "fn main() using (alloc, out, cx) {}\n";
 
 static TEXTS: Texts = Texts(&[&[("/core/lib.rs", CORE)], &[("/bstd/lib.rs", BSTD)], &[("/hello/main.rs", HELLO)]]);
 
-const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
 
 fn input(name: &'static str, root: &'static str, implicit: Implicit) -> CrateInput<'static> {
     CrateInput {

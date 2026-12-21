@@ -150,7 +150,7 @@ fn a_run_the_sandbox_stopped_is_refused_by_the_path_it_named() {
     std::println!("{note}");
 }
 
-const PROC: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+const PROC: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
 
 /// Rule: each call the solve stored refused has a row, read back by its key equal to the
 /// solve's own join ([`refused_row`]), with the macro's path as written, its shape, its file and

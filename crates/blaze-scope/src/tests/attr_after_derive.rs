@@ -88,7 +88,7 @@ fn macro_errors(names: &CrateNames<'_>) -> Vec<(String, Unresolved)> {
 #[test]
 fn an_attribute_macro_after_a_derive_takes_its_item() {
     let alloc = blaze_own::testing::heap().alloc();
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) }];
     let names = resolved(&crates, &TEXTS);
     let user = names.krate(0);
@@ -159,7 +159,7 @@ static LATE_TEXTS: Texts = Texts(&[&[("/user/lib.rs", LATE_USER)], &[("/macros/l
 /// derives (`Fine`) is inert and refused nothing.
 #[test]
 fn a_derive_after_an_attribute_macro_is_refused() {
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) }];
     let names = resolved(&crates, &LATE_TEXTS);
     let user = names.krate(0);

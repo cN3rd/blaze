@@ -153,7 +153,7 @@ fn include_from_core_and_call_site_proc_macro_keep_caller_dollar_crate() {
     let dep_in = input("dep", "/dep/src/lib.rs", &[("core", 0)]);
     let macros_base = input("macros", "/macros/src/lib.rs", &[]);
     let macros_in = CrateInput {
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false },
+        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true },
         ..macros_base
     };
     let mut app_in = input("app", "/app/build.rs", &[("core", 0), ("dep", 1), ("macros", 2)]);

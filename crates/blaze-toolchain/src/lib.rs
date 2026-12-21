@@ -94,7 +94,7 @@ fn find_sysroot<'b>(
     for_host: bool,
 ) -> Result<blaze_unit_graph::Sysroot, Role> {
     use blaze_unit_graph::ToolchainUnit;
-    let (mut core, mut alloc, mut std, mut proc_macro, mut bstd) = (None, None, None, None, None);
+    let (mut core, mut alloc, mut std, mut proc_macro) = (None, None, None, None);
     // A target's unit count is a validated u32 field. Number before filtering.
     for (at, unit) in (0..u32::MAX).zip(units) {
         if unit.kind != UnitKind::Lib || unit.for_host != for_host {
@@ -105,8 +105,7 @@ fn find_sysroot<'b>(
             Role::Alloc => &mut alloc,
             Role::Std => &mut std,
             Role::ProcMacro => &mut proc_macro,
-            Role::Bstd => &mut bstd,
-            Role::Library | Role::Blaze | Role::Registry => continue,
+            Role::Bstd | Role::Library | Role::Blaze | Role::Registry => continue,
         };
         slot.get_or_insert(ToolchainUnit(at));
     }
@@ -115,7 +114,6 @@ fn find_sysroot<'b>(
         alloc: alloc.ok_or(Role::Alloc)?,
         std: std.ok_or(Role::Std)?,
         proc_macro: proc_macro.ok_or(Role::ProcMacro)?,
-        bstd: bstd.ok_or(Role::Bstd)?,
     })
 }
 

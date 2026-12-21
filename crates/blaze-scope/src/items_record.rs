@@ -398,20 +398,18 @@ pub enum StoreRefusal {
     LazyMap { segment: u64, generation: u64 },
 }
 
-/// Header field [`F_STD`]: 0 for Rust's `std`, 1 + the edition's discriminant for bstd under a
-/// blaze edition.
+/// Header field [`F_STD`]: Rust's `std` keeps its original zero tag.
 fn std_field(std: blaze_unit_graph::StdIs) -> u32 {
     match std {
         blaze_unit_graph::StdIs::Rust => 0,
-        blaze_unit_graph::StdIs::Bstd(blaze) => match blaze {},
     }
 }
 
-/// [`std_field`] read back; `None` for a value no edition of this blaze has.
+/// [`std_field`] read back; nonzero tags are invalid.
 fn std_of(field: u32) -> Option<blaze_unit_graph::StdIs> {
     match field {
         0 => Some(blaze_unit_graph::StdIs::Rust),
-        n => edition::BlazeEdition::ALL.iter().copied().map(blaze_unit_graph::StdIs::Bstd).find(|e| std_field(*e) == n),
+        _ => None,
     }
 }
 
@@ -2784,14 +2782,7 @@ impl<'a> CurrentFile<'a> {
     }
 
     pub fn from_text(file: u32, text: &'a str, edition: Edition, alloc: Bump<'a>) -> Result<Self, ItemsRecordError> {
-        Self::from_text_with_edition(file, text, edition, None, alloc)
-    }
-
-    pub fn from_text_with_edition(file: u32, text: &'a str, edition: Edition, blaze: Option<edition::BlazeEdition>, alloc: Bump<'a>) -> Result<Self, ItemsRecordError> {
-        let extensions = blaze.map_or(blaze_zir::Extensions::NONE, |blaze| {
-            blaze.default_extensions().with(blaze_zir::detect_blaze_extensions(text))
-        });
-        let outline = blaze_zir::file_items::outline_with_extensions(text, edition, blaze_zir::Bodies::Skipped, extensions, alloc.alloc());
+        let outline = blaze_zir::file_items::outline_with_extensions(text, edition, blaze_zir::Bodies::Skipped, blaze_zir::Extensions::NONE, alloc.alloc());
         Self::from_outline(file, text, &outline, alloc)
     }
 }
@@ -3008,7 +2999,7 @@ enum Seen<'a> {
     Stale { saw: ContentId, found: ContentId },
 }
 
-type FileSource<'a> = dyn Fn(u32, PackagePath<'a>, ContentId, Edition, Option<edition::BlazeEdition>) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> + 'a;
+type FileSource<'a> = dyn Fn(u32, PackagePath<'a>, ContentId, Edition) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> + 'a;
 
 /// Result of looking up item rows by their 16-byte checker prefix (`key.0.0[..16]`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -3450,7 +3441,7 @@ impl<'a> ItemsRecord<'a> {
     pub fn from_verified_with_files(
         proof: VerifiedItems<'a>,
         alloc: Alloc<'a>,
-        source: impl Fn(u32, PackagePath<'a>, ContentId, Edition, Option<edition::BlazeEdition>) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> + 'a,
+        source: impl Fn(u32, PackagePath<'a>, ContentId, Edition) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> + 'a,
     ) -> ItemsRecord<'a> {
         let mut record = Self::from_parts(proof, 0, alloc);
         record.source = Some(Box::new_in(source, alloc));
@@ -3484,7 +3475,7 @@ impl<'a> ItemsRecord<'a> {
     }
 
     /// Open a reader that can answer file positions and text from the caller's snapshot.
-    pub fn open_with_files(bytes: &'a [u8], alloc: Alloc<'a>, source: impl Fn(u32, PackagePath<'a>, ContentId, Edition, Option<edition::BlazeEdition>) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> + 'a) -> Result<Self, ItemsRecordError> {
+    pub fn open_with_files(bytes: &'a [u8], alloc: Alloc<'a>, source: impl Fn(u32, PackagePath<'a>, ContentId, Edition) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> + 'a) -> Result<Self, ItemsRecordError> {
         let mut record = Self::open(bytes, alloc)?;
         record.source = Some(Box::new_in(source, alloc));
         Ok(record)
@@ -3883,7 +3874,7 @@ impl<'a> ItemsRecord<'a> {
         let row = self.file_surface(index)?.ok_or(ItemsRecordError::Short { what: "a file row", at: idx(index) })?;
         let gone = || ItemsRecordError::Gone { krate: self.key, file: Some(index), call: None };
         let source = self.source.as_ref().ok_or_else(gone)?;
-        let current = source(index, row.path, row.surface, self.edition(), self.std_is().blaze_edition())?.ok_or_else(gone)?;
+        let current = source(index, row.path, row.surface, self.edition())?.ok_or_else(gone)?;
         let mut decoded = self.decoded.get();
         decoded.texts = decoded.texts.saturating_add(1);
         decoded.text_bytes = decoded.text_bytes.saturating_add(current.text.len());
@@ -4457,9 +4448,8 @@ pub trait LoadItems<'a>: 'a {
     /// Return the FileItems and surface for this file of the snapshot. A text-backed loader
     /// produces the view once per file. A record-backed loader lends its already opened view.
     #[expect(clippy::too_many_arguments, reason = "a file snapshot's identity, syntax and allocator")]
-    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _surface: ContentId, edition: Edition, blaze: Option<edition::BlazeEdition>, alloc: Bump<'a>) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> {
-        let effective_blaze = blaze;
-        self.file(krate, path).map(|text| CurrentFile::from_text_with_edition(index, text, edition, effective_blaze, alloc)).transpose()
+    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _surface: ContentId, edition: Edition, alloc: Bump<'a>) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> {
+        self.file(krate, path).map(|text| CurrentFile::from_text(index, text, edition, alloc)).transpose()
     }
 }
 
@@ -4502,7 +4492,7 @@ impl<'a, L: LoadItems<'a>> RecordItems<'a, L> {
                 let load = self.load.clone();
                 let alloc = self.alloc;
                 let bump = self.bump;
-                let source = move |index, path, surface, edition, blaze| load.file_items(krate, index, path, surface, edition, blaze, bump);
+                let source = move |index, path, surface, edition| load.file_items(krate, index, path, surface, edition, bump);
                 let expected = self.crates.key(krate);
                 let record = if let Some(proof) = verified {
                     ItemsRecord::from_verified_with_files(proof, alloc, source)
@@ -4779,7 +4769,6 @@ extern "system" { pub fn host_call(); }
                 std: StdIs::Rust,
                 prelude: Prelude::Rust(edition::Edition::Edition2021),
                 proc_macro: false,
-                entry: false,
             },
             root: "/items/lib.rs",
             shown_from: "/",
@@ -5059,7 +5048,7 @@ extern "system" { pub fn host_call(); }
             ("/k0/empty.rs", EMPTY),
         ];
         let texts: &'static MapTexts = std::boxed::Box::leak(std::boxed::Box::new(MapTexts(FILES)));
-        let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+        let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let input = CrateInput {
             name: "k0",
             key: blaze_id::CrateItemKey(ContentId::of("blaze-scope file_index test", b"k0")),
@@ -5112,7 +5101,7 @@ extern "system" { pub fn host_call(); }
         let ready = record.current_file(0)?;
         let first = core::cell::Cell::new(true);
         let missing = core::cell::Cell::new(false);
-        let reader = super::ItemsRecord::open_with_files(aligned_bytes, g, move |file, _, _, _, _| {
+        let reader = super::ItemsRecord::open_with_files(aligned_bytes, g, move |file, _, _, _| {
             if first.replace(false) {
                 return Err(super::ItemsRecordError::FileItemsUnavailable {
                     file, what: "payload released", why: super::OpenRefusal::Released { bytes: 1 },
@@ -5219,7 +5208,7 @@ extern "system" { pub fn host_call(); }
             src.push_str(" }\n");
         }
         let texts = OneFile("/big/lib.rs", src.as_str());
-        let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+        let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let input = CrateInput {
             name: "big_items_crate",
             key: blaze_id::CrateItemKey(ContentId::of("blaze-scope large items test", b"big_items_crate")),
@@ -5362,7 +5351,7 @@ extern "system" { pub fn host_call(); }
             .map(|(k, v)| (k.as_str(), Some(v.as_str())))
             .collect();
         let texts = OneFile("/long_strings/lib.rs", src.as_str());
-        let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+        let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let input = CrateInput {
             name: "long_strings_crate",
             key: blaze_id::CrateItemKey(ContentId::of("blaze-scope long strings test", b"long_strings_crate")),
@@ -5466,7 +5455,7 @@ extern "system" { pub fn host_call(); }
             src.push_str("}\n");
         }
         let texts = OneFile("/rep/lib.rs", src.as_str());
-        let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+        let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let input = CrateInput {
             name: "repeated_strings_crate",
             key: blaze_id::CrateItemKey(ContentId::of("blaze-scope repeated strings test", b"repeated_strings_crate")),

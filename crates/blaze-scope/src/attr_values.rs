@@ -804,7 +804,7 @@ impl<'q, 'r, 'a, C: ExpandCx> Driver<'q, 'r, 'a, C> {
             let digest = digest.unwrap_or_else(|| crate::asked::macro_digest(Some(src)));
             self.read(ValueRead::Macro { def: def.key, digest });
             let definition = match definition_of(src, krate, runner, edition, CallShape::FnLike, alloc) {
-                Ok(definition) => definition.with_library_macro(self.cx.allows_library_macros(krate)),
+                Ok(definition) => definition,
                 Err(note) => {
                     let mut text = GuardedString::new_in(alloc);
                     write!(text, "{note:?}").map_err(|fmt::Error| self.refused(ValueWhy::Definition { mac, note: "definition diagnostic formatting failed" }))?;
@@ -994,7 +994,7 @@ mod tests {
             name: "ring",
             key: CrateItemKey(ContentId::of("blaze-scope attr_values test crate", b"ring")),
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             root: ROOT,
             shown_from: "/ring/",
             features: &[],

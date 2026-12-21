@@ -450,32 +450,20 @@ fn files_digest(items: &ItemsRecord<'_>) -> Result<Option<ContentId>, ItemsRecor
     Ok(Some(h.finish()))
 }
 
-/// What `Extensions(krate)` holds: the Blaze edition and the combined syntax extension bits
-/// from the edition defaults and the crate root's `#![blaze::...]` attributes.
+/// What `Extensions(krate)` holds: syntax extension bits from the crate root's
+/// `#![blaze::...]` attributes.
 fn extensions_digest<'a>(items: &ItemsRecord<'a>, read: ReadText<'_, 'a>) -> Result<Option<ContentId>, ItemsRecordError> {
-    let std = items.std_is();
-    let edition = std.blaze_edition();
-    let (root_is_bl, written) = match items.file_surface(0)? {
-        Some(file) => (
-            false,
-            read(TextOf::File { index: 0, path: file.path }).map(blaze_zir::detect_blaze_extensions),
-        ),
-        None => (false, None),
+    let written = match items.file_surface(0)? {
+        Some(file) => read(TextOf::File { index: 0, path: file.path }).map(blaze_zir::detect_blaze_extensions),
+        None => None,
     };
-    let base = if root_is_bl {
-        std.default_extensions().with(blaze_zir::Extensions::ALL_BLAZE)
-    } else {
-        std.default_extensions()
-    };
-    let bits = base.with(written.unwrap_or(blaze_zir::Extensions::NONE)).bits();
-    if bits == 0 && edition.is_none() {
+    let bits = written.unwrap_or(blaze_zir::Extensions::NONE).bits();
+    if bits == 0 {
         return Ok(None);
     }
     let mut digest = Hasher::of(&DIGESTS);
     digest.update(&[19, bits]);
-    if let Some(edition) = edition {
-        digest.part(edition.manifest().as_bytes());
-    }
+    // Rust-edition digests never appended an edition spelling.
     Ok(Some(digest.finish()))
 }
 
@@ -1508,7 +1496,7 @@ impl<'a> VerifiedItems<'a> {
     pub fn open_with_files(
         bytes: &'a [u8],
         alloc: Alloc<'a>,
-        source: impl Fn(u32, crate::package_path::PackagePath<'a>, ContentId, blaze_surface::Edition, Option<edition::BlazeEdition>)
+        source: impl Fn(u32, crate::package_path::PackagePath<'a>, ContentId, blaze_surface::Edition)
             -> Result<Option<crate::items_record::CurrentFile<'a>>, ItemsRecordError> + 'a,
     ) -> Result<Self, CellsError> {
         let record = ItemsRecord::open_with_files(bytes, alloc, source).map_err(CellsError::Items)?;

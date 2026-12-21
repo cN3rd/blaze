@@ -63,11 +63,7 @@ impl<'d> Kept<'d> {
         match self {
             Kept::Prepared(prepared) => expand_prepared(prepared, call, cx, alloc),
             Kept::Written(def) => expand(def, call, cx, alloc),
-            Kept::Failed { def, error } => {
-                // A cached preparation error must not mask the caller's policy.
-                blaze_expand::check_macro_allowed_for_cx(def, cx)?;
-                Err(error)
-            }
+            Kept::Failed { error, .. } => Err(error),
         }
     }
 }

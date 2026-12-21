@@ -162,7 +162,7 @@ static PROC_TEXTS: Texts = Texts(&[&[("/user/lib.rs", PROC_USER)], &[("/macros/l
 /// `Lower::helper_checks` no `serde` or `serdr` call is lowered.
 #[test]
 fn a_proc_derive_s_helper_is_inert_on_its_item_fields_and_variants() {
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     let crates = [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) }];
     let names = resolved(&crates, &PROC_TEXTS);
     let user = names.krate(0);

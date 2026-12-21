@@ -1270,9 +1270,9 @@ fn check_item_edit(before: &Side, after: &Side, k: usize, old_text: &'static str
     let old = VerifiedNames::open(before.bytes[k])?;
     let new = VerifiedNames::open(after.bytes[k])?;
     let open = |bytes: &'static [u8], text: &'static str| {
-        VerifiedItems::open_with_files(bytes, alloc, move |index, _, _, edition, blaze| {
+        VerifiedItems::open_with_files(bytes, alloc, move |index, _, _, edition| {
             assert_eq!(index, 0);
-            crate::items_record::CurrentFile::from_text_with_edition(index, text, edition, blaze, bump).map(Some)
+            crate::items_record::CurrentFile::from_text(index, text, edition, bump).map(Some)
         })
     };
     let old_items = open(before.items[k], old_text)?;
@@ -1353,9 +1353,9 @@ fn dirty_snapshot_rechecks_pinned_expansion_text() -> Result<(), CellsError> {
     let names = encode(blaze_own::Arena::of(bump), solved).map_err(CellsError::Names)?;
     let items = items_encode(solved, bump.alloc()).map_err(CellsError::Items)?;
     let names = VerifiedNames::open(aligned(&names, bump))?;
-    let items = VerifiedItems::open_with_files(aligned(&items, bump), bump.alloc(), move |index, _, _, edition, blaze| {
+    let items = VerifiedItems::open_with_files(aligned(&items, bump), bump.alloc(), move |index, _, _, edition| {
         assert_eq!(index, 0);
-        crate::items_record::CurrentFile::from_text_with_edition(index, SOURCE, edition, blaze, bump).map(Some)
+        crate::items_record::CurrentFile::from_text(index, SOURCE, edition, bump).map(Some)
     })?;
     assert_eq!(items.record().expansions(), 1);
     let row = items.record().expansion_at(0).ok_or(CellsError::MissingExpansionDirectory)?;
@@ -1382,8 +1382,8 @@ fn changed_root_text_invalidates_internal_symbols_with_identical_records() -> Re
     let bump = super::SyncFrame::leaked();
     let side = Side::solve(&BEFORE);
     let names = VerifiedNames::open(side.bytes[0])?;
-    let items = VerifiedItems::open_with_files(side.items[0], bump.alloc(), move |index, _, _, edition, blaze| {
-        crate::items_record::CurrentFile::from_text_with_edition(index, K0, edition, blaze, bump).map(Some)
+    let items = VerifiedItems::open_with_files(side.items[0], bump.alloc(), move |index, _, _, edition| {
+        crate::items_record::CurrentFile::from_text(index, K0, edition, bump).map(Some)
     })?;
     let changed: &'static str = bump.alloc_str(&format!("{K0}// panic_runtime\n"));
     let before = |of: TextOf<'_>| matches!(of, TextOf::File { index: 0, .. }).then_some(K0);

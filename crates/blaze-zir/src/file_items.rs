@@ -752,7 +752,7 @@ mod extensions_tests {
     }
 
     #[test]
-    fn detect_compute_numeric_schedule_and_edition_2027_extensions() {
+    fn detect_compute_numeric_and_schedule_extensions() {
         assert_eq!(detect_blaze_extensions("#![blaze::compute]\nfn f() {}\n"), Extensions::COMPUTE);
         assert_eq!(detect_blaze_extensions("#![blaze::numeric]\nfn f() {}\n"), Extensions::NUMERIC);
         assert_eq!(
@@ -764,30 +764,6 @@ mod extensions_tests {
                 "#![blaze::compute]\n#![blaze::numeric]\n#![blaze::schedule]\nfn f() {}\n"
             ),
             Extensions::COMPUTE.with(Extensions::NUMERIC).with(Extensions::SCHEDULE),
-        );
-        assert_eq!(
-            detect_blaze_extensions("#![blaze::edition = \"2027\"]\nfn f() {}\n"),
-            Extensions::BLAZE_2027
-        );
-        assert_eq!(
-            detect_blaze_extensions("#![blaze::edition=\"2027\"]\nfn f() {}\n"),
-            Extensions::BLAZE_2027
-        );
-        assert_eq!(
-            detect_blaze_extensions(
-                "//! doc\n#![no_std]\n#![blaze::edition = \"2027\"]\nfn f() {}\n"
-            ),
-            Extensions::BLAZE_2027,
-        );
-        assert_eq!(
-            detect_blaze_extensions("#![blaze::edition = \"2026.11\"]\nfn f() {}\n"),
-            Extensions::ALL_BLAZE
-        );
-        assert_eq!(
-            detect_blaze_extensions(
-                "#![blaze::edition = \"2026.11\"]\n#![blaze::compute]\nfn f() {}\n"
-            ),
-            Extensions::ALL_BLAZE,
         );
         assert_eq!(
             detect_blaze_extensions("#![blaze::enum_literals]\nfn f() {}\n"),
@@ -806,14 +782,14 @@ mod extensions_tests {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let mut scratch = OutlineScratch::new_in(alloc);
-        let src = "#![blaze::edition = \"2027\"]\nfn kernel(x: &u32) {}\n";
+        let src = "#![blaze::compute]\nfn kernel(x: &u32) {}\n";
         let out = {
             scratch.outline_auto_extensions(src, Edition::E2024, Bodies::Skipped, alloc)
         };
-        assert_eq!(out.extensions(), Extensions::BLAZE_2027);
+        assert_eq!(out.extensions(), Extensions::COMPUTE);
         assert!(
             out.errors().is_empty(),
-            "expected zero syntax errors for edition 2027, got {:?}",
+            "expected zero syntax errors with an explicit extension, got {:?}",
             out.errors()
         );
         assert_eq!(out.items().len(), 1);

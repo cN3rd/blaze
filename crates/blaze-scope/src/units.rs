@@ -424,7 +424,9 @@ fn unit_crates_in<'a>(
     let rows = toolchain.units(triple).ok_or(UnitsError::NoTarget { triple })?;
     let all = GuardedVec::from_iter_in(rows, alloc);
     let sys = blaze_toolchain::sysroot(&toolchain, triple, false).ok_or(UnitsError::NoTarget { triple })?;
-    let closure = toolchain_closure(&all, GuardedVec::from_iter_in([idx(sys.bstd.0)], alloc))?;
+    let bstd = all.iter().position(|row| row.kind == ToolchainKind::Lib && !row.for_host
+        && toolchain.krate(row.krate).role == Role::Bstd).ok_or(UnitsError::NoTarget { triple })?;
+    let closure = toolchain_closure(&all, GuardedVec::from_iter_in([bstd], alloc))?;
     for (index, (row, &reachable)) in all.iter().zip(closure.iter()).enumerate() {
         if reachable && row.kind == ToolchainKind::Lib && !row.for_host {
             let krate = toolchain.krate(row.krate);
@@ -475,7 +477,6 @@ fn unit_crates_in<'a>(
         let u = &units[at];
         macro_crates.is_macro_crate(u) || (!u.for_host && target_kind(u))
     };
-    let blaze = units.iter().enumerate().any(|(at, u)| reached[at] && kept(at) && matches!(macro_crates.unit_implicit(u).std, StdIs::Bstd(_)));
     // The program's own need of Rust's std is its own edge; a toolchain crate's is its row's
     // (blaze_toolchain::implied): std is listed iff a crate of the closure names it.
     let rust_std = units
@@ -491,7 +492,7 @@ fn unit_crates_in<'a>(
     });
 
     let mut crates: GuardedVec<'a, UnitCrate<'a>> = GuardedVec::new_in(alloc);
-    let (sysroot, test_crate) = toolchain_crates(toolchain, triple, sys, &all, at_of.0.as_mut_slice(), rust_std, blaze, rust_test, &mut crates, alloc)?;
+    let (sysroot, test_crate) = toolchain_crates(toolchain, triple, sys, &all, at_of.0.as_mut_slice(), rust_std, rust_test, &mut crates, alloc)?;
     let first = crates.len();
 
     let mut next = first;
@@ -596,8 +597,8 @@ fn toolchain_closure<'a>(
     Ok(keep)
 }
 
-/// The toolchain units reachable from core and alloc (and Rust's std when `rust_std`, bstd
-/// when `blaze`) for `triple`'s target side, by the rows' edges (a crate's implied sysroot
+/// The toolchain units reachable from core and alloc (and Rust's std when `rust_std`)
+/// for `triple`'s target side, by the rows' edges (a crate's implied sysroot
 /// edges among them, so std comes in when a crate of the closure names it), pushed onto
 /// `out`. Remap substituted workspace edges from target rows to output indices.
 fn toolchain_crates<'a>(
@@ -607,7 +608,6 @@ fn toolchain_crates<'a>(
     all: &[blaze_toolchain::UnitRow<'a>],
     substitutions: &mut [usize],
     rust_std: bool,
-    blaze: bool,
     rust_test: bool,
     out: &mut GuardedVec<'a, UnitCrate<'a>>,
     alloc: Alloc<'a>,
@@ -621,9 +621,6 @@ fn toolchain_crates<'a>(
         if let Ok(pm) = usize::try_from(sys.proc_macro.0) {
             todo.push(pm);
         }
-    }
-    if blaze {
-        todo.push(idx(sys.bstd.0));
     }
     if let Some(tu) = test_unit {
         todo.push(idx(tu.0));
