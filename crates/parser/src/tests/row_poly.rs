@@ -373,7 +373,7 @@ fn record_type_omission_and_value_multi_spread_parse_cleanly() {
 }
 
 #[test]
-fn regex_pattern_literals_parse_in_blaze_edition_and_leave_plain_rust_untouched() {
+fn regex_pattern_literals_require_extensions_and_leave_plain_rust_untouched() {
     let extensions = Extensions::ALL_BLAZE;
     let src = r##"fn content_type(name: &str) -> &str {
         match name {

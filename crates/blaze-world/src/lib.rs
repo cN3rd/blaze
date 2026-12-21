@@ -314,52 +314,6 @@ pub struct Crate<'w> {
     pub side: Side,
 }
 
-impl Crate<'_> {
-    pub const fn forces_cap_prelude(&self) -> bool {
-        self.input.implicit.forces_cap_prelude()
-    }
-
-    pub const fn forces_auto_drop_with(&self) -> bool {
-        self.input.implicit.forces_auto_drop_with()
-    }
-
-    pub const fn forces_native_entry_and_test(&self) -> bool {
-        self.input.implicit.forces_native_entry_and_test()
-    }
-
-    pub const fn forces_comptime_type_position(&self) -> bool {
-        self.input.implicit.forces_comptime_type_position()
-    }
-
-    pub const fn forces_safe_defaults(&self) -> bool {
-        self.input.implicit.forces_safe_defaults()
-    }
-
-    pub const fn forces_explicit_effects(&self) -> bool {
-        self.input.implicit.forces_explicit_effects()
-    }
-
-    pub const fn forces_single_canonical_syntax(&self) -> bool {
-        self.input.implicit.forces_single_canonical_syntax()
-    }
-
-    pub const fn forces_checked_arith(&self) -> bool {
-        self.input.implicit.forces_checked_arith()
-    }
-
-    pub const fn forces_named_ambiguous_args(&self) -> bool {
-        self.input.implicit.forces_named_ambiguous_args()
-    }
-
-    pub const fn denies_glob_imports(&self) -> bool {
-        self.input.implicit.denies_glob_imports()
-    }
-
-    pub const fn forces_witness_diagnostics(&self) -> bool {
-        self.input.implicit.forces_witness_diagnostics()
-    }
-}
-
 /// Every crate's input, and where their files are.
 pub struct World<'w> {
     pub crates: GuardedVec<'w, Crate<'w>>,
@@ -482,17 +436,12 @@ fn len_bytes(n: usize) -> [u8; 8] {
 /// A fixed encoding shared by the world, crate key and implicit extern key.
 fn implicit_bytes(i: &blaze_unit_graph::Implicit) -> [u8; 5] {
     use blaze_unit_graph::{Prelude, StdIs};
-    // Preserve the edition wire tags (Blaze 2026.11 / 2027 and Rust 2015 through 2024).
-    let blaze_tag = |version: &str| u8::from(version == "2027");
-    let std = match i.std {
-        StdIs::Rust => 0,
-        StdIs::Bstd(edition) => 1 + blaze_tag(edition.version()),
-    };
+    // The Rust case keeps its original zero std, prelude-kind and entry bytes.
+    let std = match i.std { StdIs::Rust => 0 };
     let (kind, edition) = match i.prelude {
         Prelude::Rust(edition) => (0, u8::from(edition.at_least_2018()) + u8::from(edition.at_least_2021()) + u8::from(edition.at_least_2024())),
-        Prelude::Blaze(edition) => (1, blaze_tag(edition.version())),
     };
-    [std, kind, edition, u8::from(i.proc_macro), u8::from(i.entry)]
+    [std, kind, edition, u8::from(i.proc_macro), 0]
 }
 
 /// Where a tree's pack is kept, by content, never by a path of this machine (rule 25): what a
@@ -935,14 +884,11 @@ fn push_u32(out: &mut GuardedString<'_>, mut n: u32) {
 }
 
 /// The key of what a unit given `implicit` reaches of the toolchain without naming it: its
-/// std (Rust's `std` or `bstd`, whose key holds `alloc`'s and `core`'s) and `proc_macro`
+/// Rust's `std` (whose key holds `alloc`'s and `core`'s) and `proc_macro`
 /// (in the extern prelude of a proc-macro unit, and nameable by `extern crate proc_macro;`
 /// on any Rust-edition unit). A toolchain change moves it, so it moves every unit's key.
 pub fn implicit_key<'w, B: AsRef<[u8]>>(toolchain: &Toolchain<'w, B>, implicit: blaze_unit_graph::Implicit) -> Result<CrateItemKey, WorldError<'w>> {
-    let (std, role) = match implicit.std {
-        blaze_unit_graph::StdIs::Rust => (toolchain.std(), "std"),
-        blaze_unit_graph::StdIs::Bstd(_) => (toolchain.bstd(), "bstd"),
-    };
+    let (std, role) = (toolchain.std(), "std");
     let std = std.and_then(|at| toolchain.crates().get(at)).ok_or(WorldError::NoToolchainCrate { role })?;
     let pm_key = if matches!(implicit.std, blaze_unit_graph::StdIs::Rust) || implicit.proc_macro {
         let pm = toolchain

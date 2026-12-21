@@ -84,7 +84,6 @@ pub(crate) fn std_script_cfg_for_test(triple: &str) -> Option<&'static [&'static
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Needs {
     pub std: bool,
-    pub bstd: bool,
     pub proc_macro: bool,
     pub test: bool,
 }
@@ -116,50 +115,6 @@ pub struct ToolchainCrate<'w> {
 }
 
 impl ToolchainCrate<'_> {
-    pub const fn forces_cap_prelude(&self) -> bool {
-        self.implicit.forces_cap_prelude()
-    }
-
-    pub const fn forces_auto_drop_with(&self) -> bool {
-        self.implicit.forces_auto_drop_with()
-    }
-
-    pub const fn forces_native_entry_and_test(&self) -> bool {
-        self.implicit.forces_native_entry_and_test()
-    }
-
-    pub const fn forces_comptime_type_position(&self) -> bool {
-        self.implicit.forces_comptime_type_position()
-    }
-
-    pub const fn forces_safe_defaults(&self) -> bool {
-        self.implicit.forces_safe_defaults()
-    }
-
-    pub const fn forces_explicit_effects(&self) -> bool {
-        self.implicit.forces_explicit_effects()
-    }
-
-    pub const fn forces_single_canonical_syntax(&self) -> bool {
-        self.implicit.forces_single_canonical_syntax()
-    }
-
-    pub const fn forces_checked_arith(&self) -> bool {
-        self.implicit.forces_checked_arith()
-    }
-
-    pub const fn forces_named_ambiguous_args(&self) -> bool {
-        self.implicit.forces_named_ambiguous_args()
-    }
-
-    pub const fn denies_glob_imports(&self) -> bool {
-        self.implicit.denies_glob_imports()
-    }
-
-    pub const fn forces_witness_diagnostics(&self) -> bool {
-        self.implicit.forces_witness_diagnostics()
-    }
-
     /// The portable directory belongs to one manifest, target and compiler.
     /// Individual rows still require the full feature- and cfg-closed unit key.
     pub fn shard_scope(id: ToolchainId, target: ContentId, compiler: ContentId) -> ContentId {
@@ -315,9 +270,6 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
         todo.extend_from_iter([sys.core.0, sys.alloc.0], alloc);
         if needs.std {
             todo.push(sys.std.0, alloc);
-        }
-        if needs.bstd {
-            todo.push(sys.bstd.0, alloc);
         }
         if needs.proc_macro {
             todo.push(sys.proc_macro.0, alloc);
@@ -521,9 +473,6 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
         if needs.std && tc.std().is_none() {
             return Err(WorldError::NoToolchainCrate { role: "std" });
         }
-        if needs.bstd && tc.bstd().is_none() {
-            return Err(WorldError::NoToolchainCrate { role: "bstd" });
-        }
         if needs.proc_macro && tc.proc_macro().is_none() {
             return Err(WorldError::NoToolchainCrate { role: "proc_macro" });
         }
@@ -625,7 +574,7 @@ mod tests {
             &mut shelf,
             id,
             "x86_64-pc-windows-msvc",
-            super::Needs { std: true, bstd: false, proc_macro: false, test: false },
+            super::Needs { std: true, proc_macro: false, test: false },
             bump,
         ) {
             Ok(tc) => tc,
@@ -658,7 +607,7 @@ mod tests {
     }
 
     const TRIPLE: &str = "aarch64-unknown-linux-gnu";
-    const ALL: Needs = Needs { std: true, bstd: true, proc_macro: true, test: false };
+    const ALL: Needs = Needs { std: true, proc_macro: true, test: false };
     type Files = std::vec::Vec<(std::string::String, std::vec::Vec<u8>)>;
 
     fn make_shelf(ecs_edition: &'static str, permuted: bool) -> (ToolchainId, Files) {
@@ -685,9 +634,9 @@ mod tests {
         let crates = [
             krate("core", "2024", blaze_toolchain::Role::Core),
             krate("alloc", "2024", blaze_toolchain::Role::Alloc),
-            krate("std", "2024", blaze_toolchain::Role::Std),
+            krate("std", ecs_edition, blaze_toolchain::Role::Std),
             krate("proc_macro", "2024", blaze_toolchain::Role::ProcMacro),
-            krate("blaze_ecs", ecs_edition, blaze_toolchain::Role::Library),
+            krate("blaze_ecs", "2024", blaze_toolchain::Role::Library),
             krate("bstd", "2024", blaze_toolchain::Role::Bstd),
         ];
         let lib = |krate: u32, deps: &'static [(&'static str, u32)]| blaze_toolchain::record::UnitIn {
@@ -744,7 +693,7 @@ mod tests {
             Ok(tc) => tc,
             Err(err) => panic!("{}: {err:?}", "manifest"),
         };
-        assert_eq!(full.crates().len(), 6);
+        assert_eq!(full.crates().len(), 4);
         // The first row reaches std through a forward edge and shares core
         // with both std and alloc. A finished sibling is not a back edge.
         assert_eq!(full.crates()[0].deps, &[("core", 1), ("std", 3)]);
@@ -769,7 +718,7 @@ mod tests {
             Ok(tc) => tc,
             Err(err) => panic!("{}: {err:?}", "with proc_macro"),
         };
-        assert_eq!(small.crates().len(), 5);
+        assert_eq!(small.crates().len(), 3);
         for a in small.crates() {
             let Some(b) = full.crates().iter().find(|b| b.name == a.name) else { panic!("shared crate") };
             assert_ne!(a.root, b.root, "{}", a.name);
@@ -863,7 +812,7 @@ mod tests {
     }
 
     #[test]
-    fn toolchain_open_accepts_blaze_2026_11_edition_and_rejects_unknown_edition() {
+    fn toolchain_open_accepts_rust_edition_and_rejects_unknown_edition() {
         let bump = blaze_own::testing::bump();
         let (ok_id, ok_files) = make_shelf("2024", false);
         let mut ok_shelf = MemShelf(&ok_files);
@@ -871,28 +820,15 @@ mod tests {
             &mut ok_shelf,
             ok_id,
             "aarch64-unknown-linux-gnu",
-            super::Needs { std: false, bstd: true, proc_macro: false, test: false },
+            super::Needs { std: true, proc_macro: false, test: false },
             bump,
         ) {
             Ok(tc) => tc,
             Err(err) => panic!("{}: {err:?}", "2024 toolchain crate must open cleanly"),
         };
-        let Some(ecs) = tc.crates().iter().find(|c| c.name == "blaze_ecs") else { panic!("blaze_ecs present") };
-        assert_eq!(ecs.edition, blaze_surface::Edition::E2024);
-        let core = crate::must_some(tc.crates().iter().find(|c| c.name == "core"));
-        for (krate, expected) in [(core, false), (ecs, true)] {
-            assert_eq!(krate.forces_cap_prelude(), expected);
-            assert_eq!(krate.forces_auto_drop_with(), expected);
-            assert_eq!(krate.forces_native_entry_and_test(), expected);
-            assert_eq!(krate.forces_comptime_type_position(), expected);
-            assert_eq!(krate.forces_safe_defaults(), expected);
-            assert_eq!(krate.forces_explicit_effects(), expected);
-            assert_eq!(krate.forces_single_canonical_syntax(), expected);
-            assert_eq!(krate.forces_checked_arith(), expected);
-            assert_eq!(krate.forces_named_ambiguous_args(), expected);
-            assert_eq!(krate.denies_glob_imports(), expected);
-            assert_eq!(krate.forces_witness_diagnostics(), expected);
-        }
+        let Some(std) = tc.std().and_then(|at| tc.crates().get(at)) else { panic!("std present") };
+        assert_eq!(std.edition, blaze_surface::Edition::E2024);
+        assert_eq!(std.implicit.prelude, blaze_unit_graph::Prelude::Rust(edition::Edition::Edition2024));
 
         let (bad_id, bad_files) = make_shelf("1999", false);
         let mut bad_shelf = MemShelf(&bad_files);
@@ -900,11 +836,11 @@ mod tests {
             &mut bad_shelf,
             bad_id,
             "aarch64-unknown-linux-gnu",
-            super::Needs { std: false, bstd: true, proc_macro: false, test: false },
+            super::Needs { std: true, proc_macro: false, test: false },
             bump,
         ) else {
             panic!("unknown edition must be refused");
         };
-        assert!(matches!(err, crate::WorldError::ToolchainEdition { krate: "blaze_ecs", written: "1999" }));
+        assert!(matches!(err, crate::WorldError::ToolchainEdition { krate: "std", written: "1999" }));
     }
 }

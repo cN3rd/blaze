@@ -28,7 +28,7 @@ use std::{
 };
 
 use blaze_expand::{
-    BlazeEdition, Edition, ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, MacroKind, Place, PlaceOf, ProcCall, ProcKind,
+    Edition, ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, MacroKind, Place, PlaceOf, ProcCall, ProcKind,
     Produced, TokenStream,
 };
 use blaze_id::{ContentId, CrateItemKey};
@@ -976,14 +976,6 @@ impl<C: ExpandCx> ExpandCx for ProcCx<'_, '_, C> {
 
     fn cfg(&self, predicate: &TokenStream<'_>) -> Result<bool, HostError> {
         self.inner.cfg(predicate)
-    }
-
-    fn blaze_edition(&self) -> Option<BlazeEdition> {
-        self.inner.blaze_edition()
-    }
-
-    fn allows_library_macros(&self, krate: CrateItemKey) -> bool {
-        self.inner.allows_library_macros(krate)
     }
 
     fn cfg_version_enabled(&self) -> bool {

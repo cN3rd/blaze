@@ -447,7 +447,7 @@ mod tests {
     }
 
     #[test]
-    fn trait_laws_and_impl_proofs_parse_in_blaze_editions_only() {
+    fn trait_laws_and_impl_proofs_require_extensions() {
         let src = r#"
             trait LawfulOrd<T> {
                 fn cmp(&self, a: &T, b: &T) -> Ordering;

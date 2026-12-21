@@ -19,7 +19,7 @@ use blaze_own::{Alloc, Bump, cap::Vec};
 use blaze_scope::task::Serial;
 use blaze_toolchain::Shelf;
 use blaze_unit_graph::{CfgAtom, Resolver, Scratch, StdIs, Text, Unit, UnitDep, UnitGraph, UnitId, UnitKind};
-use edition::{BlazeEdition, Edition as Syntax, PackageEdition};
+use edition::{Edition as Syntax, PackageEdition};
 
 use crate::{Listed, Packages, Place, Script, Toolchain, Tree, World, WorldError, joined, open_list, world};
 
@@ -312,8 +312,8 @@ fn the_inputs_hold_what_each_unit_is_given() {
     // build script, no host-side helper (a dependency's proc macro is kept without its
     // dependencies), no target-side helper (unit 8: no member reaches it); the test target is a
     // crate of its own beside its library (a `check` answers for its names too).
-    assert_eq!(&names[..5], ["core", "alloc", "std", "proc_macro", "bstd"]);
-    let mut held: StdVec<&str> = names[5..].to_vec();
+    assert_eq!(&names[..4], ["core", "alloc", "std", "proc_macro"]);
+    let mut held: StdVec<&str> = names[4..].to_vec();
     held.sort();
     assert_eq!(held, ["app", "app", "blz", "derive_it", "testkit", "util"]);
     assert_eq!(w.crate_of_unit[1], None, "a build script is no crate");
@@ -334,21 +334,8 @@ fn the_inputs_hold_what_each_unit_is_given() {
     assert_eq!(app.input.cfg, [("debug_assertions", None), ("target_os", Some("macos")), ("unix", None)]);
 
     let blz = by_name(&w, "blz")[0];
-    assert!(matches!(blz.input.implicit.std, StdIs::Bstd(_)), "a blaze-edition member's `std` is bstd");
-    for (krate, expected) in [(app, false), (blz, true)] {
-        assert_eq!(krate.forces_cap_prelude(), expected);
-        assert_eq!(krate.forces_auto_drop_with(), expected);
-        assert_eq!(krate.forces_native_entry_and_test(), expected);
-        assert_eq!(krate.forces_comptime_type_position(), expected);
-        assert_eq!(krate.forces_safe_defaults(), expected);
-        assert_eq!(krate.forces_explicit_effects(), expected);
-        assert_eq!(krate.forces_single_canonical_syntax(), expected);
-        assert_eq!(krate.forces_checked_arith(), expected);
-        assert_eq!(krate.forces_named_ambiguous_args(), expected);
-        assert_eq!(krate.denies_glob_imports(), expected);
-        assert_eq!(krate.forces_witness_diagnostics(), expected);
-    }
-    assert_eq!(w.sysroot.bstd.map(|c| w.crates[c.index()].input.name), Some("bstd"));
+    assert_eq!(blz.input.implicit.std, StdIs::Rust);
+    assert_eq!(w.sysroot.bstd, None);
     assert_eq!(w.sysroot.std.map(|c| w.crates[c.index()].input.name), Some("std"));
 
     let pm = by_name(&w, "derive_it")[0];
@@ -396,7 +383,7 @@ fn a_build_scripts_cfg_joins_its_library_at_task_time() {
 /// table gives std, and only std, the atom (toolchain.rs `STD_SCRIPT_CFG`).
 #[test]
 fn std_carries_its_build_script_cfg() {
-    let tc = toolchain(crate::Needs { std: true, bstd: false, proc_macro: false, test: false });
+    let tc = toolchain(crate::Needs { std: true, proc_macro: false, test: false });
     let std = &tc.crates()[tc.std().unwrap_or_else(|| panic!("no std"))];
     assert!(std.cfg.contains(&("backtrace_in_libstd", None)), "std's cfg: {:?}", std.cfg);
     let core = &tc.crates()[tc.core().unwrap_or_else(|| panic!("no core"))];
@@ -484,7 +471,7 @@ fn open_without_std_backtrace_strips_symbolizer_and_keeps_core_key() {
     files.insert(blaze_toolchain::Hex::of(&id.0).as_str().to_string(), manifest);
     files.insert(blaze_toolchain::Hex::of(&digest).as_str().to_string(), library);
 
-    let needs = crate::Needs { std: true, bstd: false, proc_macro: true, test: false };
+    let needs = crate::Needs { std: true, proc_macro: true, test: false };
     let full = match Toolchain::open(&mut Memory(files.clone()), id, TRIPLE, needs, b()) {
         Ok(value) => value,
         Err(err) => panic!("open full: {err:?}"),
@@ -585,7 +572,7 @@ fn two_runs_under_one_crate_key_are_refused() {
 /// pack: a toolchain bump moves them all). Control: the same inputs give equal keys.
 #[test]
 fn a_toolchain_crates_key_covers_its_target_and_dependencies() {
-    let needs = crate::Needs { std: false, bstd: false, proc_macro: true, test: false };
+    let needs = crate::Needs { std: false, proc_macro: true, test: false };
     let std = "#![no_std]\npub mod prelude { pub mod rust_2021 {} pub mod rust_2024 {} }";
     let mac: &[(&str, Option<&str>)] = &[("target_os", Some("macos")), ("unix", None)];
     let linux: &[(&str, Option<&str>)] = &[("target_os", Some("linux")), ("unix", None)];
@@ -769,9 +756,8 @@ fn a_members_directory_is_in_its_crate_key() {
 }
 
 /// D96 P1: a dependency's scope and items records are a function of the dependency, not of the
-/// workspace using it. The second workspace has no blaze-edition member (`blz` is Rust 2021
-/// there), so it keeps one toolchain crate fewer (`bstd`): every fetched package sits at another
-/// tree number. The same crate under the same key must still write byte-equal names and items
+/// workspace using it. The second workspace uses a different Rust edition for `blz`.
+/// The same crate under the same key must still write byte-equal names and items
 /// records (before D96 the items record's file rows held `/<tree>/...`).
 /// Prints `D96 P1: <n> crates' records equal in two workspaces`.
 #[test]
@@ -787,7 +773,6 @@ fn a_dependencys_records_are_equal_in_two_workspaces() {
     let mut store = store(lock);
     let listed = listed(other, lock, &mut store);
     let second = world(other, lock, listed, &mut store, checkout(), b()).unwrap_or_else(|e| panic!("{e}"));
-    assert_ne!(first.toolchain_crates, second.toolchain_crates, "the two workspaces keep the same toolchain crates");
 
     let (a_inputs, b_inputs) = (first.inputs(g()), second.inputs(g()));
     let a = first.resolve(&a_inputs, &Serial, b()).unwrap_or_else(|e| panic!("{e}"));

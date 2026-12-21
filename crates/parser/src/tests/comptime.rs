@@ -218,7 +218,7 @@ fn for_fields_where_predicate_parses_cleanly() {
 }
 
 #[test]
-fn comptime_for_in_impl_blocks_and_interp_idents_are_blaze_edition_gated() {
+fn comptime_for_in_impl_blocks_and_interp_idents_require_extensions() {
     let src = r#"
         impl User {
             comptime for f in User::FIELDS {
@@ -289,7 +289,7 @@ fn comptime_structural_type_aliases_and_struct_from_parse_cleanly() {
 }
 
 #[test]
-fn comptime_for_item_level_type_lists_and_const_lists_are_blaze_edition_gated() {
+fn comptime_for_item_level_type_lists_and_const_lists_require_extensions() {
     let inline_src = r#"
         comptime for T in [u8, u16, u32, u64] {
             impl Marker for T {}

@@ -21,7 +21,7 @@ use blaze_own::Alloc;
 use blaze_scope::units::UnitsError;
 use blaze_toolchain::{Shelf, ToolchainId};
 use blaze_unit_graph::{CfgAtom, Unit, UnitGraph, UnitId, UnitKind};
-use edition::{BlazeEdition, Edition as Syntax, PackageEdition};
+use edition::{Edition as Syntax, PackageEdition};
 
 use super::{Side, open_list, world};
 use crate::tests::{fixture_graph, t};

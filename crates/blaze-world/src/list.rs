@@ -257,20 +257,18 @@ pub fn crate_list<'w, P: Packages<'w>>(
 }
 
 /// The roles the list's own crates need of the target's toolchain beyond core and alloc: Rust's
-/// std for a crate given it, bstd for a blaze-edition crate, and `proc_macro` for a proc macro
+/// std for a crate given it, and `proc_macro` for a proc macro
 /// (a dependency's names the target's). The toolchain crates' needs are their rows' edges
 /// (blaze-scope units.rs `toolchain_crates` seeds the same: `rust_std`, `blaze`).
 pub fn needs(list: &UnitCrates<'_>) -> Needs {
     let mut n = Needs {
         std: false,
-        bstd: false,
         proc_macro: false,
         test: list.crates.iter().take(list.toolchain).any(|c| c.name == "test"),
     };
     for c in list.crates.iter().filter(|c| matches!(c.origin, ListOrigin::Unit(_))) {
         let rust_std = matches!(c.implicit.std, StdIs::Rust);
         n.std |= rust_std;
-        n.bstd |= matches!(c.implicit.std, StdIs::Bstd(_));
         n.proc_macro |= rust_std || c.implicit.proc_macro;
     }
     n

@@ -75,7 +75,7 @@ pub use crate::{
     },
 };
 pub use parser::{
-    Edition, Extensions, LexedStr, SyntaxKind, UnknownBlazeEdition,
+    Edition, Extensions, LexedStr, SyntaxKind,
     VerificationEnabled,
 };
 pub use parser::unescape;
