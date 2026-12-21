@@ -1587,6 +1587,17 @@ def retired_edits(diagnostics):
                         "assignment_expression", "arguments", "field_initializer", "let_declaration"):
                     out.setdefault(path, set()).add((node.start_byte, node.end_byte, "None"))
                     continue
+                if node is not None and node.parent is not None and node.parent.type == "match_expression":
+                    # `match x.blaze { Some(..) => a, None => b }` -> `b`.
+                    body = node.parent.child_by_field_name("body")
+                    for arm in body.named_children if body is not None else []:
+                        pattern = arm.child_by_field_name("pattern")
+                        value = arm.child_by_field_name("value")
+                        if arm.type == "match_arm" and pattern is not None and pattern.text == b"None" and value is not None:
+                            text = value.text.decode()
+                            out.setdefault(path, set()).add((node.parent.start_byte, node.parent.end_byte, text))
+                            break
+                    continue
                 # `x.blaze.is_some()` / `.is_none()`: no package is of a blaze edition now.
                 node = node_at(root, span["byte_start"], span["byte_end"])
                 while node is not None and node.type != "field_expression":
