@@ -122,18 +122,18 @@ impl CompiledGpuKernel {
 
     /// Releases every emitted shader buffer back into `alloc`.
     #[blaze::consumes]
-    pub fn free(self) using alloc: Alloc<'_> {
+    pub fn free(self, alloc: Alloc<'_>) {
         if let Some(s) = self.msl {
-            s.free();
+            s.free(alloc);
         }
         if let Some(s) = self.wgsl {
-            s.free();
+            s.free(alloc);
         }
         if let Some(m) = self.spirv {
-            m.free();
+            m.free(alloc);
         }
         if let Some(p) = self.ptx {
-            p.free();
+            p.free(alloc);
         }
     }
 }
@@ -141,7 +141,7 @@ impl CompiledGpuKernel {
 impl<'a> DropWith<Alloc<'a>> for CompiledGpuKernel {
     #[inline]
     fn drop_with(self, alloc: Alloc<'a>) {
-        with alloc = alloc { self.free() }
+        { self.free(alloc) }
     }
 }
 
@@ -196,7 +196,8 @@ impl SharedSwizzleOperands {
         module: &mut AirGpuModule,
         index: ValId,
         uniformity: Uniformity,
-    ) -> Result<(ValId, [NodeId; 3]), LowerGpuError> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(ValId, [NodeId; 3]), LowerGpuError> {
         let mut emit = |op, lhs, rhs| -> Result<(ValId, NodeId), LowerGpuError> {
             let node = module.push_node(
                 NodeKind::Binary { op, lhs, rhs },
@@ -250,7 +251,8 @@ fn entry_name_cannot_terminate_before_the_interface() {
 pub fn lower_bound_kernel_to_gpu_air(
     kernel: &BoundKernel,
     entry_name: &'static str,
-) -> Result<AirGpuModule, LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<AirGpuModule, LowerGpuError> {
     validate_entry_name(entry_name)?;
     let cfg = kernel.config();
     let target = kernel.target();
@@ -373,7 +375,7 @@ pub fn lower_bound_kernel_to_gpu_air(
     let [lx] = air_values::<1>(m.node_outputs(lid_n))?;
     let (staged_index, stage_swizzle_nodes) = match swizzle {
         Some((swizzle, _)) => {
-            let (index, nodes) = swizzle.emit_index(&mut m, lx, Uniformity::Divergent)?;
+            let (index, nodes) = swizzle.emit_index(&mut m, lx, Uniformity::Divergent, alloc)?;
             (index, Some(nodes))
         }
         None => (lx, None),
@@ -491,7 +493,7 @@ pub fn lower_bound_kernel_to_gpu_air(
     let [k_iv, acc_in, loop_s0] = air_values::<3>(m.region_params(for_body))?;
     let (read_index, read_swizzle_nodes) = match swizzle {
         Some((swizzle, _)) => {
-            let (index, nodes) = swizzle.emit_index(&mut m, k_iv, Uniformity::Uniform)?;
+            let (index, nodes) = swizzle.emit_index(&mut m, k_iv, Uniformity::Uniform, alloc)?;
             (index, Some(nodes))
         }
         None => (k_iv, None),
@@ -644,9 +646,10 @@ pub fn compile_bound_kernel_verified(
     kernel: &BoundKernel,
     entry_name: &'static str,
     target_backend: GpuBackendTarget,
-) -> Result<CompiledGpuKernel, LowerGpuError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<CompiledGpuKernel, LowerGpuError> {
     let module = LinearGuard::new(
-        lower_bound_kernel_to_gpu_air(kernel, entry_name)?,
+        lower_bound_kernel_to_gpu_air(kernel, entry_name, alloc)?,
         |m: AirGpuModule| m.drop_with(alloc),
     );
     let verified = verify_module(&module).map_err(LowerGpuError::Safety)?;

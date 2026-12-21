@@ -929,7 +929,7 @@ pub fn decimate_planted<'a>(
         for &[x, y, z] in w.tri.as_slice().iter() {
             for (a, b) in [(x, y), (y, z), (z, x)] {
                 let (lo, hi) = if a < b { (a, b) } else { (b, a) };
-                with alloc = s { queue.offer(&w, &mut lists, (lo, hi)) }?;
+                ({ let alloc = s; queue.offer(&w, &mut lists, (lo, hi), alloc) })?;
             }
         }
     } else {
@@ -944,7 +944,7 @@ pub fn decimate_planted<'a>(
                 last_lo = h.lo;
             }
             w.star(h.hi, &mut lists.star_b)?;
-            with alloc = s { queue.offer_from_stars(&w, (h.lo, h.hi), lists.star_a.as_slice(), lists.star_b.as_slice()) }?;
+            ({ let alloc = s; queue.offer_from_stars(&w, (h.lo, h.hi), lists.star_a.as_slice(), lists.star_b.as_slice(), alloc) })?;
         }
     }
     // Two seeds of at most three edges per triangle, plus at most two sides
@@ -978,7 +978,7 @@ pub fn decimate_planted<'a>(
                             if item(w.parent.as_slice(), at(v))? != v || item(w.head.as_slice(), at(v))? == NONE {
                                 continue;
                             }
-                            with alloc = s { queue.offer_neighbours(&w, &mut lists, v, true) }?;
+                            ({ let alloc = s; queue.offer_neighbours(&w, &mut lists, v, true, alloc) })?;
                         }
                         continue;
                     }
@@ -1099,7 +1099,7 @@ pub fn decimate_planted<'a>(
         };
         let merged = place(&mut w, &mut lists, merge_limit, freeze_ref, &mut stats, s)?;
         error_bound = error_bound.max(merged + w.allowance);
-        with alloc = s { queue.offer_neighbours(&w, &mut lists, plan.keep, false) }?;
+        ({ let alloc = s; queue.offer_neighbours(&w, &mut lists, plan.keep, false, alloc) })?;
     };
     let shaped = output(&w, view.triangle_count(), s)?;
     let mut mesh = shade(&shaped.view(), ShadeOpts { cos_crease: opts.cos_crease, alloc: opts.alloc, scratch: s })
@@ -1157,11 +1157,11 @@ fn output<'s>(w: &Work<'_, '_>, triangles: u32, s: Alloc<'s>) -> Result<Mesh<'s>
 
 impl<P: Planted<DecimatePlant>> Queue<P> {
     /// `edge`'s collapse queued at its cost, when the feature rule allows one.
-    fn offer(&mut self, w: &Work<'_, '_>, lists: &mut Lists<'_>, edge: (u32, u32)) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn offer(&mut self, w: &Work<'_, '_>, lists: &mut Lists<'_>, edge: (u32, u32), alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         let Some(plan) = self.evaluate(w, lists, edge)? else {
             return Ok(());
         };
-        self.push_plan(w, edge, plan.cost)
+        self.push_plan(w, edge, plan.cost, alloc)
     }
 
     /// Reuse the sorted star across all incident edges. A full queue rebuild
@@ -1172,7 +1172,8 @@ impl<P: Planted<DecimatePlant>> Queue<P> {
         lists: &mut Lists<'_>,
         v: u32,
         rebuilding: bool,
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         w.star(v, &mut lists.star_a)?;
         for group in side_groups(lists.star_a.as_slice()) {
             let x = item(group, 0)?.0;
@@ -1181,9 +1182,9 @@ impl<P: Planted<DecimatePlant>> Queue<P> {
             }
             w.star(x, &mut lists.star_b)?;
             if x < v {
-                self.offer_from_stars(w, (x, v), lists.star_b.as_slice(), lists.star_a.as_slice())?;
+                self.offer_from_stars(w, (x, v), lists.star_b.as_slice(), lists.star_a.as_slice(), alloc)?;
             } else {
-                self.offer_from_stars(w, (v, x), lists.star_a.as_slice(), lists.star_b.as_slice())?;
+                self.offer_from_stars(w, (v, x), lists.star_a.as_slice(), lists.star_b.as_slice(), alloc)?;
             }
         }
         Ok(())
@@ -1196,14 +1197,15 @@ impl<P: Planted<DecimatePlant>> Queue<P> {
         edge: (u32, u32),
         star_lo: &[Side],
         star_hi: &[Side],
-    ) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<(), AllocFailure> {
         let Some(plan) = evaluate_stars(w, edge, star_lo, star_hi, self.plant) else {
             return Ok(());
         };
-        self.push_plan(w, edge, plan.cost)
+        self.push_plan(w, edge, plan.cost, alloc)
     }
 
-    fn push_plan(&mut self, w: &Work<'_, '_>, edge: (u32, u32), cost: f64) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    fn push_plan(&mut self, w: &Work<'_, '_>, edge: (u32, u32), cost: f64, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         let tie = if self.plant.has(DecimatePlant::TieByInsertion) { self.pushed } else { 0 };
         self.pushed += 1;
         let cand = Cand {

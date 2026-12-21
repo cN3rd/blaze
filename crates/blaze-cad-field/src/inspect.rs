@@ -75,9 +75,9 @@ pub fn bounds(t: &Tape<'_>, o: BoundsOpts, s: &mut Scratch<'_>) -> Result<Bounds
         return Err(InspectError::Unbounded { what: "the tape's box" });
     }
     let alloc = s.alloc();
-    let mut layer = with alloc = alloc { crate::work_vec::<Aabb3>(0).map_err(InspectError::Alloc)? };
-    let mut next = with alloc = alloc { crate::work_vec::<Aabb3>(0).map_err(InspectError::Alloc)? };
-    with alloc = alloc { layer.try_push(root).map_err(|err| InspectError::Alloc(err.why))? };
+    let mut layer = { crate::work_vec::<Aabb3>(0).map_err(InspectError::Alloc)? };
+    let mut next = { crate::work_vec::<Aabb3>(0).map_err(InspectError::Alloc)? };
+    { layer.try_push(root).map_err(|err| InspectError::Alloc(err.why))? };
     let mut found = Aabb3::EMPTY;
     let mut spent: u64 = 0;
     let mut cell = root.hi - root.lo;
@@ -100,7 +100,7 @@ pub fn bounds(t: &Tape<'_>, o: BoundsOpts, s: &mut Scratch<'_>) -> Result<Bounds
                 if iv.hi() < 0.0 {
                     found = found.union(&c);
                 } else if iv.lo() <= 0.0 {
-                    with alloc = alloc { next.try_push(c).map_err(|err| InspectError::Alloc(err.why))? };
+                    { next.try_push(c).map_err(|err| InspectError::Alloc(err.why))? };
                 }
             }
         }
@@ -150,11 +150,11 @@ pub fn classify(t: &Tape<'_>, p: Vec3, within: f64, most_boxes: u32, s: &mut Scr
         return Ok(Class::OnSurface { within });
     }
     let alloc = s.alloc();
-    let mut work = with alloc = alloc { crate::work_vec::<Aabb3>(0).map_err(InspectError::Alloc)? };
+    let mut work = { crate::work_vec::<Aabb3>(0).map_err(InspectError::Alloc)? };
     let root = Aabb3::around(p, Vec3::splat(within));
     check_point(root.lo * 2.0)?;
     check_point(root.hi * 2.0)?;
-    with alloc = alloc { work.try_push(root).map_err(|err| InspectError::Alloc(err.why))? };
+    { work.try_push(root).map_err(|err| InspectError::Alloc(err.why))? };
     let mut spent: u64 = 0;
     while let Some(b) = work.pop() {
         spent += 1;
@@ -179,7 +179,7 @@ pub fn classify(t: &Tape<'_>, p: Vec3, within: f64, most_boxes: u32, s: &mut Scr
             }
         }
         for o in octants(&b) {
-            with alloc = alloc { work.try_push(o).map_err(|err| InspectError::Alloc(err.why))? };
+            { work.try_push(o).map_err(|err| InspectError::Alloc(err.why))? };
         }
     }
     Ok(side)
@@ -228,7 +228,7 @@ struct Cand {
     b: Aabb3,
 }
 
-fn heap_push(h: &mut Vec<Cand>, c: Cand) -> Result<(), InspectError> using alloc: Alloc<'_> {
+fn heap_push(h: &mut Vec<Cand>, c: Cand, alloc: Alloc<'_>) -> Result<(), InspectError> {
     h.try_push(c).map_err(|err| InspectError::Alloc(err.why))?;
     let mut i = h.len().saturating_sub(1);
     while i > 0 {
@@ -315,8 +315,8 @@ pub fn distance_between_stopping(a: &Tape<'_>, b: &Tape<'_>, o: DistanceStopOpts
     let root_lb = box_lb(&root);
     let measures = b.level().at_least(Level::Outside);
     let alloc = s.alloc();
-    let mut heap = with alloc = alloc { crate::work_vec::<Cand>(0).map_err(InspectError::Alloc)? };
-    with alloc = alloc { heap_push(&mut heap, Cand { lb: root_lb, b: root })? };
+    let mut heap = { crate::work_vec::<Cand>(0).map_err(InspectError::Alloc)? };
+    { heap_push(&mut heap, Cand { lb: root_lb, b: root }, alloc)? };
     let mut ub = f64::INFINITY;
     let mut any = false;
     let mut spent: u64 = 0;
@@ -356,7 +356,7 @@ pub fn distance_between_stopping(a: &Tape<'_>, b: &Tape<'_>, o: DistanceStopOpts
             let (fb, _) = eval_box_with(b, &q, s, blaze_own::planted::NoPlant).map_err(InspectError::Alloc)?;
             let qlb = fb.lo().max(box_lb(&q)).max(0.0);
             if !ub.is_finite() || qlb < ub {
-                with alloc = alloc { heap_push(&mut heap, Cand { lb: qlb, b: q })? };
+                { heap_push(&mut heap, Cand { lb: qlb, b: q }, alloc)? };
             }
         }
     }

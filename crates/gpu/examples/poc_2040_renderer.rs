@@ -11,6 +11,9 @@
 //! - Zero-dependency pure-Rust RGB24 PNG encoder outputting a 640×360 ACES-tonemapped render.
 //! - Clean-slate MSL 2.4 & WGSL shader emission via `gpu::emit_abi`.
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 #[path = "support/numeric.rs"]
 pub mod numeric;
 
@@ -493,12 +496,13 @@ fn verify_layouts_and_schedule() -> VerificationReport {
     // Real `BoundKernel -> AirGpuModule -> blaze_gpu_emit -> MSL 4.1 + AirGpuSafetyCert`.
     let inline = Inline::<262_144>::new();
     let erased = Erased::new(&inline);
-    let (lir_msl_bytes, lir_safety_cert) = with alloc = erased.handle() {
+    let (lir_msl_bytes, lir_safety_cert) = { let alloc = erased.handle();
         let compiled = must_ok(
             compile_bound_kernel_verified(
                 &bound,
                 "poc_2040_tiled_gemm",
                 GpuBackendTarget::Msl41,
+                alloc,
             ),
             "compile_bound_kernel_verified MSL 4.1",
         );
@@ -507,7 +511,7 @@ fn verify_layouts_and_schedule() -> VerificationReport {
         assert!(msl_src.contains("threadgroup_barrier("));
         let bytes = msl_src.len();
         let cert = compiled.safety_cert;
-        compiled.free();
+        compiled.free(alloc);
         (bytes, cert)
     };
     assert!(lir_safety_cert.uniform_barriers >= 1);

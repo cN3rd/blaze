@@ -27,6 +27,9 @@
 //! - `1` / `2` / `4`: switch samples-per-pixel live (1, 2, or 4 SPP)
 //! - `Esc` / `Q` or close button: quit
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 #[path = "support/numeric.rs"]
 pub mod numeric;
 

@@ -396,8 +396,8 @@ impl<T: Copy, M: Copy> PieceTable<T, M> {
             return Ok(false);
         }
         // Roll back the unpublished rows if indexing them fails.
-        with alloc = alloc { self.rows.try_extend_from_slice(rows) }?;
-        let inserted = with alloc = alloc { self.spans.try_insert(key, (start..end, meta)) };
+        ({ self.rows.try_extend_from_slice(rows) })?;
+        let inserted = { self.spans.try_insert(key, (start..end, meta)) };
         if let Err(refused) = inserted {
             self.rows.truncate(start);
             return Err(refused.why);

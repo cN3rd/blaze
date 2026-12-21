@@ -177,14 +177,16 @@ impl ProvenTilePlan {
         &self,
         graph: &crate::mugraph::MuGraph,
         budget: crate::mugraph::SuperoptBudget,
+        alloc: blaze_own::Alloc<'_>,
     ) -> Result<crate::mugraph::VerifiedMuGraph, crate::mugraph::MuGraphError>
-    using alloc: blaze_own::Alloc<'_> {
+{
         crate::mugraph::superoptimize_mugraph_with_tile(
             graph,
             &self.target,
             self.verified_schedule.schedule(),
             self.swizzle,
             budget,
+            alloc,
         )
     }
 }
@@ -396,7 +398,7 @@ mod tests {
         let alloc = erased.handle();
         let domain = rectangular_domain(2, 32)?;
         let accesses = [AffineAccess::write_2d(0, AffineExpr::var(0), AffineExpr::var(1))];
-        let proof = with alloc = alloc { prove_loop_independence(&domain, &accesses) }?;
+        let proof = { prove_loop_independence(&domain, &accesses) }?;
         let swizzle = Swizzle::xor(5, 0, 5);
         let config = schedule(swizzle);
         let target = TargetModel::NVIDIA_SM90;
@@ -404,15 +406,15 @@ mod tests {
         let shape = TensorShape { rows: 32, cols: 32 };
         let layout = CuteLayout::row_major(32, 32);
         let mut graph = LinearGuard::new(MuGraph::new(), move |graph: MuGraph| graph.drop_with(alloc));
-        let output = with alloc = alloc {
-            let qk = graph.push_node(MuOp::Input { slot: 0, shape }, MemLevel::Global, layout)?;
-            let v = graph.push_node(MuOp::Input { slot: 1, shape }, MemLevel::Global, layout)?;
-            let lhs = graph.push_node(MuOp::SoftMax { src: qk }, MemLevel::Global, layout)?;
-            graph.push_node(MuOp::MatMul { lhs, rhs: v }, MemLevel::Global, layout)?
+        let output = {
+            let qk = graph.push_node(MuOp::Input { slot: 0, shape }, MemLevel::Global, layout, alloc)?;
+            let v = graph.push_node(MuOp::Input { slot: 1, shape }, MemLevel::Global, layout, alloc)?;
+            let lhs = graph.push_node(MuOp::SoftMax { src: qk }, MemLevel::Global, layout, alloc)?;
+            graph.push_node(MuOp::MatMul { lhs, rhs: v }, MemLevel::Global, layout, alloc)?
         };
         graph.set_output(output)?;
-        let optimized = with alloc = alloc {
-            plan.superoptimize_mugraph(&graph, SuperoptBudget::RELEASE_DEFAULT)
+        let optimized = {
+            plan.superoptimize_mugraph(&graph, SuperoptBudget::RELEASE_DEFAULT, alloc)
         }?;
         let actual_target = *optimized.target();
         let stats = optimized.stats();
@@ -453,9 +455,9 @@ mod tests {
             AffineAccess::read_2d(2, m, n),
             AffineAccess::write_2d(2, m, n),
         ];
-        let proof = with alloc = alloc { prove_level_independence(&domain, &accesses, 0b011) }?;
+        let proof = { prove_level_independence(&domain, &accesses, 0b011) }?;
         assert_eq!(
-            with alloc = alloc { prove_loop_independence(&domain, &accesses) },
+            { prove_loop_independence(&domain, &accesses) },
             Err(PolyhedralError::DependenceFound { level: 2 }),
         );
         let mut nest = LoopNest::new();
@@ -484,10 +486,10 @@ mod tests {
         );
 
         let len = AffineExpr::constant(32);
-        let bounds = with alloc = alloc { prove_bounds_in_range(&domain, &m, &len) }?;
+        let bounds = { prove_bounds_in_range(&domain, &m, &len) }?;
         let wrong_domain = rectangular_domain(2, 32)?;
         let wrong_bounds =
-            with alloc = alloc { prove_bounds_in_range(&wrong_domain, &m, &len) }?;
+            { prove_bounds_in_range(&wrong_domain, &m, &len) }?;
         for target in [TargetModel::NVIDIA_SM90, TargetModel::APPLE_M4, TargetModel::CPU_NEON_SME] {
             let (plan, bound) =
                 bind_proven_tile_nest(&mut nest, &proof, &target, configured, [0, 1])?;
@@ -528,7 +530,7 @@ mod tests {
         let erased = blaze_own::Erased::new(alloc::alloc::Global);
         let alloc = erased.handle();
         let domain = rectangular_domain(2, 32)?;
-        let proof = with alloc = alloc { prove_loop_independence(&domain, &[]) }?;
+        let proof = { prove_loop_independence(&domain, &[]) }?;
 
         let nvidia = TargetModel::NVIDIA_SM90;
         let b_conflict = Schedule { tile_m: 1, ..schedule(Swizzle::NONE) };
@@ -577,16 +579,16 @@ mod tests {
         let target = &TargetModel::NVIDIA_SM90;
         let schedule = schedule(Swizzle::xor(5, 0, 5));
         assert_eq!(
-            with alloc = alloc { prove_loop_independence(&domain, &accesses) },
+            { prove_loop_independence(&domain, &accesses) },
             Err(PolyhedralError::DependenceFound { level: 0 }),
         );
         let independence =
-            with alloc = alloc { prove_level_independence(&domain, &accesses, 0) }?;
+            { prove_level_independence(&domain, &accesses, 0) }?;
         assert_eq!(
             prove_tiled_schedule(schedule, target, independence, [0, 1]),
             Err(PolyhedralBridgeError::AxisNotIndependent { axis: 0 }),
         );
-        let band = with alloc = alloc { prove_permutable_band(&domain, &accesses, 0, 1) }?;
+        let band = { prove_permutable_band(&domain, &accesses, 0, 1) }?;
         let plan = prove_permutable_tiled_schedule(schedule, target, band)?;
         assert_eq!(plan.tile_proof(), TileProofKind::Permutable(band));
         assert_eq!(plan.tiled_axes(), [0, 1]);
@@ -601,7 +603,7 @@ mod tests {
         let [i, j, k] = [0, 1, 2].map(AffineExpr::var);
         let accesses = [AffineAccess::write_2d(0, i, j.checked_add(k).ok_or(PolyhedralError::Overflow)?)];
         let endpoints =
-            with alloc = alloc { prove_level_independence(&domain, &accesses, 0b101) }?;
+            { prove_level_independence(&domain, &accesses, 0b101) }?;
         assert_eq!(
             prove_tiled_schedule(
                 schedule(Swizzle::xor(5, 0, 5)),

@@ -267,7 +267,7 @@ impl<T> MeshColumnMut<'_, T> {
 
 impl<T: Copy> MeshColumnMut<'_, T> {
     pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        with alloc = self.alloc { self.data.try_reserve(additional) }
+        { let alloc = self.alloc; self.data.try_reserve(additional) }
     }
 
     pub fn try_push(&mut self, value: T) -> Result<(), AllocFailure> {
@@ -355,7 +355,7 @@ impl<'m> MeshVecs<'m> {
     /// Copy borrowed columns into a single guarded owner.
     pub fn copy_from(c: Columns<'_>, alloc: Alloc<'m>) -> Result<Self, AllocFailure> {
         let mut out = Self::new(alloc);
-        with alloc = alloc {
+        {
             out.data.positions.try_extend_from_slice(c.positions)?;
             out.data.normals.try_extend_from_slice(c.normals)?;
             out.data.tangents.try_extend_from_slice(c.tangents)?;

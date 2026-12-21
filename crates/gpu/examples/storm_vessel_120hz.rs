@@ -35,6 +35,9 @@
 //! - **Pass 6 (`storm_cinema_present_pass`)**: Dual-radius anamorphic HDR bloom, outdoor-only subtle
 //!   lens mist, Nordic Filmic ACES XDR HDR grade & film grain — ZERO HUD!
 
+#![feature(register_tool, custom_inner_attributes)]
+#![register_tool(blaze)]
+
 #[path = "support/numeric.rs"]
 pub mod numeric;
 #[path = "storm_vessel/shipyard.rs"]

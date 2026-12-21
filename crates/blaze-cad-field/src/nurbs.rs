@@ -117,7 +117,7 @@ fn bishop_frames<'a>(
     let Ok(cap) = usize::try_from(samples) else {
         return Err(bad("samples", Value::Count(u64::from(samples)), "fits in usize"));
     };
-    let mut out = with alloc = alloc { crate::work_vec(cap)? };
+    let mut out = { crate::work_vec(cap, alloc)? };
     let denom = f64::from(samples - 1);
     let (mut p, first) = sample(0, denom)?;
     let mut t = first.ok_or_else(|| bad("control_points", Value::Count(0), "non-degenerate curve tangent"))?;
@@ -130,7 +130,7 @@ fn bishop_frames<'a>(
             p = next;
             t = tan;
         }
-        with alloc = alloc { out.try_push(SweepFrame {
+        { out.try_push(SweepFrame {
             point: vec3_to_length3(p),
             tangent: t.to_array(),
             normal: n.to_array(),
@@ -284,11 +284,11 @@ pub fn clamped_uniform_knots<'a>(
     let Ok(interior) = u32::try_from(num_ctrl - degree) else {
         return Err(bad("num_ctrl", Value::Count(crate::wide(num_ctrl)), "span count fits in u32"));
     };
-    let mut knots = with alloc = alloc { Vec::try_with_capacity(m)? };
+    let mut knots = { Vec::try_with_capacity(m)? };
     let values = (0..=degree).map(|_| 0.0)
         .chain((1..interior).map(|step| f64::from(step) / f64::from(interior)))
         .chain((0..=degree).map(|_| 1.0));
-    let result = with alloc = alloc { knots.try_extend_from_iter(values) };
+    let result = { knots.try_extend_from_iter(values) };
     if let Err(error) = result {
         knots.drop_with(alloc);
         return Err(error.into());
@@ -544,7 +544,7 @@ impl<'s> NurbsCurve3<'s> {
         let Ok(cap) = usize::try_from(samples) else {
             return Err(bad("samples", Value::Count(u64::from(samples)), "fits in usize"));
         };
-        let mut out = with alloc = alloc { crate::work_vec(cap)? };
+        let mut out = { crate::work_vec(cap, alloc)? };
         let denom = f64::from(samples - 1);
         let mut prev_z = i64::MIN;
         for k in 0..samples {
@@ -566,7 +566,7 @@ impl<'s> NurbsCurve3<'s> {
             } else {
                 None
             };
-            with alloc = alloc { out.try_push(RailPoint {
+            { out.try_push(RailPoint {
                 z: z_len,
                 value: Length::nm(snap_nm(val_m)),
                 tangent,

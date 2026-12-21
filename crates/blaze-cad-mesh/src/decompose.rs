@@ -78,7 +78,7 @@ pub struct Decomposition {
 
 impl Decomposition {
     fn keep(&mut self, #[blaze::consumes] piece: ConvexPiece, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-        with alloc = alloc { self.pieces.try_push(piece) }.map_err(|refused| {
+        ({ self.pieces.try_push(piece) }).map_err(|refused| {
             refused.value.drop_with(alloc);
             refused.why
         })

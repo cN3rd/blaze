@@ -55,8 +55,8 @@ pub fn compile<'a, P: Planted<CadPlant>>(g: &Graph<'_, P>, root: NodeId, o: Comp
     let z = e.leaf(Op::Z)?;
     let alloc = o.alloc;
     let mut memo = LinearGuard::new(Map::new(), move |m: Map<(NodeId, [u32; 3]), u32>| m.drop_with(alloc));
-    let mut stack = with alloc = o.alloc { crate::work_vec::<Frame>(0).map_err(CompileError::Alloc)? };
-    with alloc = o.alloc { stack.try_push(Frame::new(root, [x, y, z])).map_err(|err| CompileError::Alloc(err.why))? };
+    let mut stack = { let alloc = o.alloc; crate::work_vec::<Frame>(0).map_err(CompileError::Alloc)? };
+    { let alloc = o.alloc; stack.try_push(Frame::new(root, [x, y, z])).map_err(|err| CompileError::Alloc(err.why))? };
     // Charge reachable (node, frame) pairs even if every emitted op folds away.
     let mut expansions = o.limits.most_instrs;
     while let Some(top) = stack.last().copied() {
@@ -74,7 +74,7 @@ pub fn compile<'a, P: Planted<CadPlant>>(g: &Graph<'_, P>, root: NodeId, o: Comp
             let kids = f.kids().ok_or(CompileError::StorageOverflow)?;
             for &kid in kids.iter().rev() {
                 if memo.get(&kid).is_none() {
-                    with alloc = o.alloc { stack.try_push(Frame::new(kid.0, kid.1)).map_err(|err| CompileError::Alloc(err.why))? };
+                    { let alloc = o.alloc; stack.try_push(Frame::new(kid.0, kid.1)).map_err(|err| CompileError::Alloc(err.why))? };
                 }
             }
             continue;
@@ -87,7 +87,7 @@ pub fn compile<'a, P: Planted<CadPlant>>(g: &Graph<'_, P>, root: NodeId, o: Comp
             *v = *memo.get(kid).ok_or(CompileError::Foreign { id: child.0 })?;
         }
         let v = post(g, &mut e, &top, vals, plant, o.detail)?;
-        let _previous = with alloc = alloc { memo.try_insert((top.id, top.at), v).map_err(|err| CompileError::Alloc(err.why))? };
+        let _previous = { memo.try_insert((top.id, top.at), v).map_err(|err| CompileError::Alloc(err.why))? };
     }
     let r = *memo.get(&(root, [x, y, z])).ok_or(CompileError::Foreign { id: root.0 })?;
     tape::rebuild(Source::of_emit(&e), r, |_, _| Rw::Keep, g.level(root), g.aabb(root), o.limits, o.alloc, plant)

@@ -122,10 +122,10 @@ fn alloc() -> Alloc<'static> {
 fn test_vec<T: Copy>(items: impl IntoIterator<Item = T>) -> crate::Buffers<Vec<T>> {
     let iter = items.into_iter();
     let mut values: crate::Buffers<Vec<T>> = LinearGuard::new(
-        with alloc = alloc() { ok(Vec::try_with_capacity(iter.size_hint().0)) },
+        { let alloc = alloc(); ok(Vec::try_with_capacity(iter.size_hint().0)) },
         |v: Vec<T>| v.drop_with(alloc()),
     );
-    with alloc = alloc() {
+    { let alloc = alloc();
         for item in iter {
             values.push(item);
         }
@@ -324,14 +324,14 @@ fn over_spec(t: &Draw, lang: Lang) -> Over {
 
 fn tree(t: &Draw, lang: Lang, depth: u32, out: &mut Vec<Step>) {
     if depth == 0 || t.one_in(3, "leaf here") {
-        with alloc = alloc() { out.push(Step::Leaf(leaf_spec(t, lang))) };
+        { let alloc = alloc(); out.push(Step::Leaf(leaf_spec(t, lang))) };
     } else {
         tree(t, lang, depth - 1, out);
         tree(t, lang, depth - 1, out);
-        with alloc = alloc() { out.push(Step::Join(join_spec(t))) };
+        { let alloc = alloc(); out.push(Step::Join(join_spec(t))) };
     }
     if depth > 0 && t.one_in(4, "over here") {
-        with alloc = alloc() { out.push(Step::Over(over_spec(t, lang))) };
+        { let alloc = alloc(); out.push(Step::Over(over_spec(t, lang))) };
     }
 }
 
@@ -392,15 +392,15 @@ fn build<P: Planted<CadPlant>>(g: &mut Graph<'_, P>, spec: &[Step]) -> Result<So
     let mut stack = test_vec([]);
     for s in spec {
         match *s {
-            Step::Leaf(l) => with alloc = alloc() { stack.push(leaf(g, &l)?) },
+            Step::Leaf(l) => { let alloc = alloc(); stack.push(leaf(g, &l)?) },
             Step::Join(j) => {
                 let b = some(stack.pop(), "a join has two operands (postfix)");
                 let a = some(stack.pop(), "a join has two operands (postfix)");
-                with alloc = alloc() { stack.push(join(g, j, a, b)?) };
+                { let alloc = alloc(); stack.push(join(g, j, a, b)?) };
             }
             Step::Over(o) => {
                 let a = some(stack.pop(), "an over has an operand (postfix)");
-                with alloc = alloc() { stack.push(over(g, o, a)?) };
+                { let alloc = alloc(); stack.push(over(g, o, a)?) };
             }
         }
     }
@@ -621,7 +621,7 @@ fn levels<P: Planted<CadPlant>>(t: &Draw, plant: P) -> R {
     let near = Vec3::from_array(a.at.map(mm));
     let mut pts = test_vec([]);
     for _ in 0..48 {
-        with alloc = alloc() { pts.push(if t.coin("near the first leaf") { near + point(t) * 0.5 } else { point(t) }) };
+        { let alloc = alloc(); pts.push(if t.coin("near the first leaf") { near + point(t) * 0.5 } else { point(t) }) };
     }
     // A blend stays on its side of the sharp boolean (level table: "below the min or above
     // the max"), checked before anything a wrong sign would also break.
@@ -1004,16 +1004,16 @@ fn lane_inputs(t: &Draw) -> Result<(Tape<'static>, crate::Buffers<Vec<f64>>, cra
     let mut g = graph(NoPlant);
     let mut model = spec(t, ALL);
     // A division in every tape: a scale by a factor whose reciprocal is inexact.
-    with alloc = alloc() { model.push(Step::Over(Over::Scale(t.int_in(1_100_000i64..=1_900_000, "scale ppm")))) };
+    { let alloc = alloc(); model.push(Step::Over(Over::Scale(t.int_in(1_100_000i64..=1_900_000, "scale ppm")))) };
     let root = built(t, &mut g, &model)?;
     let tape = tape_of(&g, root, alloc())?;
     let n = t.int_in(1usize..=21, "points");
     let (mut xs, mut ys, mut zs) = (test_vec([]), test_vec([]), test_vec([]));
     for _ in 0..n {
         let p = point(t);
-        with alloc = alloc() { xs.push(p.x) };
-        with alloc = alloc() { ys.push(p.y) };
-        with alloc = alloc() { zs.push(p.z) };
+        { let alloc = alloc(); xs.push(p.x) };
+        { let alloc = alloc(); ys.push(p.y) };
+        { let alloc = alloc(); zs.push(p.z) };
     }
     Ok((tape, xs, ys, zs))
 }
@@ -1351,12 +1351,12 @@ fn row_of_spheres<P: Planted<CadPlant>>(g: &mut Graph<'_, P>, radii: &[i64], ste
     for (i, r) in (1i64..).zip(radii) {
         let s = g.sphere(SphereOpts { radius: nm(*r), .. })?;
         let x = i * step;
-        with alloc = alloc() { layer.push(g.place(s, Placement::shift(nm(x), Length::ZERO, Length::ZERO))?.weaken::<Bound>()) };
+        { let alloc = alloc(); layer.push(g.place(s, Placement::shift(nm(x), Length::ZERO, Length::ZERO))?.weaken::<Bound>()) };
     }
     while layer.len() > 1 {
         let mut next = test_vec([]);
         for pair in layer.chunks(2) {
-            with alloc = alloc() { next.push(if pair.len() == 2 { g.union(pair[0], pair[1])? } else { pair[0] }) };
+            { let alloc = alloc(); next.push(if pair.len() == 2 { g.union(pair[0], pair[1])? } else { pair[0] }) };
         }
         layer = next;
     }
@@ -1659,8 +1659,8 @@ fn field_allocations_propagate_each_refusal_and_release_partial_buffers() -> Res
         eval_grad(&tape, Vec3::ZERO, &mut scratch)?;
         let (_, choices) = eval_box(&tape, &tape.aabb(), &mut scratch)?;
         assert!(!choices.as_slice().is_empty());
-        let mut bytes = with alloc = alloc { Vec::try_from_slice(&[7u8])? };
-        let encoded = with alloc = alloc { tape.encode(&mut bytes) };
+        let mut bytes = { Vec::try_from_slice(&[7u8])? };
+        let encoded = { tape.encode(&mut bytes, alloc) };
         let unchanged = bytes.as_slice() == &[7];
         bytes.drop_with(alloc);
         if encoded.is_err() {
@@ -1683,8 +1683,8 @@ fn field_storage_released_on_success_and_decode_errors() {
         let tape = ok(compile(&g, sphere.id(), CompileOpts { alloc, .. }));
         let mut scratch = Scratch::new(alloc);
         assert!(ok(eval_point(&tape, Vec3::ZERO, &mut scratch)) < 0.0);
-        let mut bytes = with alloc = alloc { ok(crate::work_vec::<u8>(0)) };
-        with alloc = alloc { ok(tape.encode(&mut bytes)) };
+        let mut bytes = { ok(crate::work_vec::<u8>(0)) };
+        { ok(tape.encode(&mut bytes, alloc)) };
         let live = counting.live_bytes();
         let limits = Limits { most_registers: 0, ..Limits::SHIPPED };
         assert!(matches!(Tape::decode(&bytes, alloc, limits), Err(crate::DecodeError::TooWide { .. })));
@@ -1700,16 +1700,16 @@ fn round_trip(t: &Draw, plant: impl Planted<CadPlant>) -> R {
     let mut g = graph(NoPlant);
     let root = built(t, &mut g, &spec(t, ALL))?;
     let tape = tape_of(&g, root, alloc())?;
-    let mut bytes = with alloc = alloc() { ok(crate::work_vec::<u8>(0)) };
-    with alloc = alloc() { ok(tape.encode_with(&mut bytes, plant)) };
+    let mut bytes = { let alloc = alloc(); ok(crate::work_vec::<u8>(0)) };
+    { let alloc = alloc(); ok(tape.encode_with(&mut bytes, plant, alloc)) };
     let Ok(back) = Tape::decode(&bytes, alloc(), Limits::SHIPPED) else {
         return broken(CadBroken::RoundTrip { what: "decode refused what encode wrote" });
     };
     if back.digest() != tape.digest() {
         return broken(CadBroken::RoundTrip { what: "the digest" });
     }
-    let mut again = with alloc = alloc() { ok(crate::work_vec::<u8>(0)) };
-    with alloc = alloc() { ok(back.encode(&mut again)) };
+    let mut again = { let alloc = alloc(); ok(crate::work_vec::<u8>(0)) };
+    { let alloc = alloc(); ok(back.encode(&mut again, alloc)) };
     if again[..] != bytes[..] {
         return broken(CadBroken::RoundTrip { what: "the bytes" });
     }
@@ -1872,7 +1872,7 @@ fn scratch_reuse_matches_fresh_across_varied_tapes() -> Result<(), AllocFailure>
     for i in 0..16 {
         let s = ok(g.cuboid(BoxOpts { size: [nm(4_000_000); 3], round: nm(500_000), .. }));
         let placed = ok(g.place(s, Placement::shift(nm(i * 6_000_000), Length::ZERO, Length::ZERO)));
-        with alloc = alloc() { big_parts.push(placed) };
+        { let alloc = alloc(); big_parts.push(placed) };
     }
     let big_s = ok(g.union_all(&big_parts));
     let t_small = ok(compile(&g, small_s.id(), CompileOpts { alloc: alloc(), .. }));
@@ -1978,7 +1978,7 @@ fn balanced_csg_combinators_and_sweep_polyline() {
     let mut spheres = test_vec([]);
     for i in 0..16 {
         let sp = ok(g.sphere(SphereOpts { radius: nm(4_000_000), .. }));
-        with alloc = alloc() { spheres.push(ok(g.place(sp, Placement::shift(nm(i * 6_000_000), Length::ZERO, Length::ZERO)))) };
+        { let alloc = alloc(); spheres.push(ok(g.place(sp, Placement::shift(nm(i * 6_000_000), Length::ZERO, Length::ZERO)))) };
     }
     let u_all: Solid<Outside> = ok(g.union_all(&spheres));
     assert_eq!(g.level(u_all.id()), Level::Outside);
@@ -2005,7 +2005,7 @@ fn balanced_csg_combinators_and_sweep_polyline() {
     let prof = ok(g.profile(ProfileOpts { profile: Profile::Circle { radius: nm(1_000_000) }, .. }));
     let mut pts = test_vec([]);
     for i in 0..=16 {
-        with alloc = alloc() { pts.push([nm(i * 10_000_000), nm((i % 2) * 2_000_000), Length::ZERO]) };
+        { let alloc = alloc(); pts.push([nm(i * 10_000_000), nm((i % 2) * 2_000_000), Length::ZERO]) };
     }
     let swept = ok(g.sweep_polyline(prof, SweepPolylineOpts { points: &pts, .. }));
     // 16 segments -> balanced union depth 4 + per-segment mitre cuts (depth <= 5) => total <= 10 (vs >= 17 for left-deep).
@@ -2032,9 +2032,9 @@ fn gyroid_prop(t: &Draw) -> R {
     let (mut xs, mut ys, mut zs) = (test_vec([]), test_vec([]), test_vec([]));
     for _ in 0..10 {
         let p = point(t);
-        with alloc = alloc() { xs.push(p.x) };
-        with alloc = alloc() { ys.push(p.y) };
-        with alloc = alloc() { zs.push(p.z) };
+        { let alloc = alloc(); xs.push(p.x) };
+        { let alloc = alloc(); ys.push(p.y) };
+        { let alloc = alloc(); zs.push(p.z) };
         let got = ok(eval_point(&tape, p, &mut sc));
         let want = some(reference(&g, gyr.id(), p), "gyroid in reference");
         if (got - want).abs() > 1e-12 {
@@ -2094,8 +2094,8 @@ fn gyroid_prop(t: &Draw) -> R {
     }
 
     // BCFT encode / decode round-trip.
-    let mut bytes = with alloc = alloc() { ok(crate::work_vec::<u8>(0)) };
-    with alloc = alloc() { ok(tape.encode(&mut bytes)) };
+    let mut bytes = { let alloc = alloc(); ok(crate::work_vec::<u8>(0)) };
+    { let alloc = alloc(); ok(tape.encode(&mut bytes, alloc)) };
     let Ok(back) = Tape::decode(&bytes, alloc(), Limits::SHIPPED) else {
         return broken(CadBroken::RoundTrip { what: "gyroid decode" });
     };
@@ -2300,12 +2300,12 @@ fn grid3_coarse_summary_sound_and_round_trips() -> Result<(), AllocFailure> {
     let origin_nm = [-14_000_000i64, -12_000_000i64, -16_000_000i64];
     let origin = origin_nm.map(mm);
     let r = 0.009;
-    let mut values = with alloc = alloc() { ok(crate::work_vec(ok(usize::try_from(dims[0] * dims[1] * dims[2])))) };
+    let mut values = { let alloc = alloc(); ok(crate::work_vec(ok(usize::try_from(dims[0] * dims[1] * dims[2])), alloc)) };
     for k in 0..dims[2] {
         for j in 0..dims[1] {
             for i in 0..dims[0] {
                 let p = Vec3::new(origin[0] + f64::from(i) * step, origin[1] + f64::from(j) * step, origin[2] + f64::from(k) * step);
-                with alloc = alloc() { values.push(p.length() - r) };
+                { let alloc = alloc(); values.push(p.length() - r) };
             }
         }
     }
@@ -2326,8 +2326,8 @@ fn grid3_coarse_summary_sound_and_round_trips() -> Result<(), AllocFailure> {
     let tape = ok(compile(&g, rd.id(), CompileOpts { alloc: alloc(), .. }));
 
     // Round-trip through BCFT encode/decode.
-    let mut bytes = with alloc = alloc() { ok(crate::work_vec::<u8>(0)) };
-    with alloc = alloc() { ok(tape.encode(&mut bytes)) };
+    let mut bytes = { let alloc = alloc(); ok(crate::work_vec::<u8>(0)) };
+    { let alloc = alloc(); ok(tape.encode(&mut bytes, alloc)) };
     let decoded = ok(Tape::decode(&bytes, alloc(), Limits::SHIPPED));
     assert_eq!(decoded.digest(), tape.digest());
 

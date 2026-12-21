@@ -71,8 +71,8 @@ fn narrow(value: f64) -> f32 {
 type Buffers<T> = LinearGuard<T, fn(T)>;
 
 /// Work buffers never own linear elements. The guard covers early exits from field walks.
-fn work_vec<'a, T: Copy + 'a>(capacity: usize) -> Result<LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + 'a>, blaze_own::AllocFailure>
-using alloc: Alloc<'a> {
+fn work_vec<'a, T: Copy + 'a>(capacity: usize, alloc: Alloc<'a>) -> Result<LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + 'a>, blaze_own::AllocFailure>
+{
     // Bound the initial reservation in bytes, including for elements wider
     // than grid samples and for callers that raise Limits.
     const MAX_BYTES: usize = 1 << 30;
