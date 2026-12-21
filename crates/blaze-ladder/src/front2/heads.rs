@@ -8218,7 +8218,6 @@ impl<'n> Store<'n> {
             let syntax = names.edition_of(krate).ok_or(Why::Need(key))?;
             let edition = edition::PackageEdition {
                 syntax: super::const_words::parser_edition(syntax),
-                blaze: names.blaze_edition(krate),
             };
             let adt = tc::Adt {
                 kind: root.kind, generics: root.generics, variants: &root.variants,

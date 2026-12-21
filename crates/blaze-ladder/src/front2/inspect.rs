@@ -42,12 +42,6 @@ use super::types::type_children_into;
 use crate::guarded::guard;
 use crate::refusal::SourceFile;
 
-/// Default Blaze edition (`blaze-2026.11`, Rust 2024 syntax + Blaze extensions).
-pub const BLAZE_EDITION: PackageEdition = PackageEdition {
-    syntax: RustEdition::Edition2024,
-    blaze: Some(BlazeEdition::Blaze2026_11),
-};
-
 /// Standard Rust 2024 edition.
 pub const RUST_2024: PackageEdition = PackageEdition {
     syntax: RustEdition::Edition2024,
@@ -1804,20 +1798,7 @@ pub(super) const fn to_surface_edition(ed: RustEdition) -> SurfaceEdition {
 }
 
 fn implicit_for(edition: PackageEdition) -> Implicit {
-    match edition.blaze {
-        Some(blaze) => Implicit {
-            std: StdIs::Bstd(blaze),
-            prelude: Prelude::Blaze(blaze),
-            proc_macro: false,
-            entry: false,
-        },
-        None => Implicit {
-            std: StdIs::Rust,
-            prelude: Prelude::Rust(edition.syntax),
-            proc_macro: false,
-            entry: false,
-        },
-    }
+    Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition.syntax), proc_macro: false, entry: false }
 }
 
 /// Extracts the short type name from an `impl` header (e.g. `impl Opts` -> `"Opts"`).
@@ -2439,7 +2420,7 @@ pub(super) fn write_json_str<A: Allocator>(s: &str, out: &mut OwnString<A>) {
 #[cfg(test)]
 mod tests {
     use super::{
-        Alloc, BLAZE_EDITION, HintKind, InspectOpts, OwnString, RUST_2024, inspect_source,
+        Alloc, HintKind, InspectOpts, OwnString, RUST_2024, inspect_source,
         render_annotated, render_json,
     };
 
@@ -2520,226 +2501,6 @@ impl<T, E, F: From<E>> FromResidual<Result<Infallible, E>> for Result<T, F> {
 
     fn test_alloc() -> Alloc<'static> {
         blaze_own::testing::heap().alloc()
-    }
-
-    #[test]
-    fn parameter_defaults_are_checked_against_the_declared_input() -> Result<(), &'static str> {
-        let alloc = test_alloc();
-        let inspect = |declaration: &str| {
-            let mut src = OwnString::from_str_in(BLAZE_PRELUDE, alloc);
-            src.push_str(declaration);
-            inspect_source(src.as_str(), BLAZE_EDITION, Some("probe"), InspectOpts::default(), alloc, alloc)
-        };
-        let good = inspect("fn initial() -> u32 { 1 } fn probe(x: u32 = initial()) -> bool { true }")
-            .map_err(|_| "default could not resolve a declaration-site path")?;
-        assert_eq!(good.items.len(), 1);
-        let Err(super::InspectError::CheckFailed { message }) =
-            inspect("fn probe(x: u32 = false) -> bool { true }")
-        else { return Err("expected invalid default to reject the declaration") };
-        assert!(message.as_str().contains("E0308"));
-        assert!(message.as_str().contains("parameter default 0"));
-        Ok(())
-    }
-
-    #[test]
-    fn inspect_inferred_error_union_try_and_residual_narrowing() {
-        let alloc = test_alloc();
-        let mut src = OwnString::from_str_in(BLAZE_PRELUDE, alloc);
-        src.push_str(
-            "
-struct ErrA(u32);
-struct ErrB(u32);
-struct ErrC(u32);
-
-fn read(mode: u32) -> Result<u32, _> {
-    if mode == 1 {
-        Result::Err(ErrA(10))
-    } else {
-        Result::Ok(mode)
-    }
-}
-
-fn parse(x: u32) -> Result<u32, _> {
-    if x == 2 {
-        Result::Err(ErrB(20))
-    } else {
-        Result::Ok(x + 1)
-    }
-}
-
-pub fn load(mode: u32) -> Result<u32, _> {
-    if mode == 3 {
-        return Result::Err(ErrC(30));
-    }
-    let a = read(mode)?;
-    let b = parse(a)?;
-    Result::Ok(b)
-}
-
-fn dispatch(mode: u32) -> u32 {
-    match load(mode) {
-        Result::Ok(v) => v,
-        Result::Err(e) => match e {
-            a: ErrA => a.0 + 1,
-            rest => match rest {
-                b: ErrB => b.0 + 2,
-                c => c.0 + 3,
-            },
-        },
-    }
-}
-",
-        );
-
-        let out = crate::must_ok(
-            inspect_source(
-                src.as_str(),
-                BLAZE_EDITION,
-                Some("load"),
-                InspectOpts::default(),
-                alloc,
-                alloc,
-            ),
-            "inspect load",
-        );
-        assert_eq!(out.items.len(), 1);
-        let load = crate::must_some(out.items.first(), "load item");
-        assert_eq!(load.name.as_str(), "load");
-        let sig = load.signature.as_str();
-        assert!(sig.contains("pub fn load(mode: u32) -> Result<u32, "), "sig: {sig}");
-        assert!(sig.contains("ErrA") && sig.contains("ErrB") && sig.contains("ErrC"), "sig: {sig}");
-        let err_set = crate::must_some(load.inferred_error_set.as_ref(), "inferred_error_set");
-        assert!(
-            err_set.as_str().contains("ErrA")
-                && err_set.as_str().contains("ErrB")
-                && err_set.as_str().contains("ErrC"),
-            "err_set: {}",
-            err_set.as_str()
-        );
-        assert!(
-            load.hints.iter().any(|h| h.kind == HintKind::InferredReturn),
-            "expected InferredReturn hint: {:?}",
-            load.hints
-        );
-        assert!(
-            load.hints.iter().any(|h| h.kind == HintKind::TryPropagate && h.label.as_str().contains("ErrA")),
-            "expected TryPropagate ErrA hint: {:?}",
-            load.hints
-        );
-        assert!(
-            load.hints.iter().any(|h| h.kind == HintKind::Binding && h.label.as_str() == ": u32"),
-            "expected Binding u32 hint: {:?}",
-            load.hints
-        );
-
-        let annotated = render_annotated(&out, alloc);
-        assert!(annotated.as_str().contains("/* = "));
-        assert!(annotated.as_str().contains("/*: u32*/"));
-        assert!(annotated.as_str().contains("/* ? ErrA */"));
-
-        let json = render_json(&out, alloc);
-        assert!(json.as_str().contains("\"name\": \"load\""));
-        assert!(json.as_str().contains("\"inferred_error_set\":"));
-        assert!(json.as_str().contains("\"kind\": \"try_propagate\""));
-
-        // Inspect `dispatch` to verify narrowed residual binding types (`rest` -> 2-member union, `c` -> `ErrC`).
-        let disp_out = crate::must_ok(
-            inspect_source(
-                src.as_str(),
-                BLAZE_EDITION,
-                Some("dispatch"),
-                InspectOpts::default(),
-                alloc,
-                alloc,
-            ),
-            "inspect dispatch",
-        );
-        let disp = crate::must_some(disp_out.items.first(), "dispatch item");
-        assert!(
-            disp.hints.iter().any(|h| h.kind == HintKind::Binding && h.label.as_str().contains("ErrB") && h.label.as_str().contains("ErrC")),
-            "expected narrowed residual 2-member union binding for `rest`: {:?}",
-            disp.hints
-        );
-        assert!(
-            disp.hints.iter().any(|h| h.kind == HintKind::Binding && h.label.as_str() == ": ErrC"),
-            "expected narrowed single-member binding for `c`: {:?}",
-            disp.hints
-        );
-    }
-
-    #[test]
-    fn inspect_record_defaults_and_width_subtyping() {
-        let alloc = test_alloc();
-        let mut src = OwnString::from_str_in(BLAZE_PRELUDE, alloc);
-        src.push_str(
-            "
-fn sum_def(r: { a: u32, b: u32 = 32 }) -> u32 {
-    r.a + r.b
-}
-
-fn read_host(r: { host: u32 }) -> u32 {
-    r.host
-}
-
-fn make_rec() -> _ {
-    { a: 10u32, b: 20u32 }
-}
-
-fn demo() -> u32 {
-    let x = sum_def({ a: 10u32 });
-    let wide = { host: 20u32, port: 8080u32, tls: true };
-    let y = read_host(wide);
-    let r = make_rec();
-    x + y + r.a
-}
-",
-        );
-
-        let out = crate::must_ok(
-            inspect_source(
-                src.as_str(),
-                BLAZE_EDITION,
-                Some("demo"),
-                InspectOpts::default(),
-                alloc,
-                alloc,
-            ),
-            "inspect demo",
-        );
-        let demo = crate::must_some(out.items.first(), "demo item");
-        assert!(
-            demo.hints.iter().any(|h| h.kind == HintKind::DefaultFields && h.label.as_str().contains("b: u32")),
-            "expected DefaultFields b: u32 hint: {:?}",
-            demo.hints
-        );
-        assert!(
-            demo.hints.iter().any(|h| h.kind == HintKind::Coercion && h.label.as_str().contains("project -> { host: u32 }")),
-            "expected RecordProject coercion hint: {:?}",
-            demo.hints
-        );
-        assert!(
-            demo.hints.iter().any(|h| h.kind == HintKind::Binding && h.label.as_str().contains("{ a: u32, b: u32 }")),
-            "expected record binding hint for `r`: {:?}",
-            demo.hints
-        );
-
-        let rec_out = crate::must_ok(
-            inspect_source(
-                src.as_str(),
-                BLAZE_EDITION,
-                Some("make_rec"),
-                InspectOpts::default(),
-                alloc,
-                alloc,
-            ),
-            "inspect make_rec",
-        );
-        let rec = crate::must_some(rec_out.items.first(), "make_rec item");
-        assert_eq!(
-            rec.inferred_output.as_ref().map(OwnString::as_str),
-            Some("{ a: u32, b: u32 }")
-        );
-        assert_eq!(rec.signature.as_str(), "fn make_rec() -> { a: u32, b: u32 }");
     }
 
     #[test]

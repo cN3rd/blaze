@@ -568,7 +568,6 @@ pub(super) fn check_defaults<'n, S: NamesSource<'n>>(
             blaze_surface::Edition::E2021 => edition::Edition::Edition2021,
             blaze_surface::Edition::E2024 => edition::Edition::Edition2024,
         },
-        blaze: names.blaze_edition(krate),
     };
     let mut cfg = CrateCfg::of(names, krate, atoms).for_parser();
     let mut defaults = Defaults { exprs: OwnedVec::new_in(alloc), answers: OwnedVec::new_in(alloc) };

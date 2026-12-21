@@ -9,7 +9,7 @@ use blaze_surface::{Namespace, PathKind};
 use blaze_unit_graph::{Implicit, StdIs};
 
 use super::entry::{Texts, input, resolved};
-use super::macro_edition::caller;
+use super::entry::caller;
 use crate::main_call::MainCall;
 use crate::names::{Why, Written};
 use crate::resolve::CrateInput;

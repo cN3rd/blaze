@@ -10,7 +10,7 @@ use blaze_own::Alloc;
 use blaze_unit_graph::StdIs;
 
 use super::entry::{Texts, input, resolved};
-use super::macro_edition::caller;
+use super::entry::caller;
 use crate::resolve::{CrateInput, CrateNames, aligned};
 use crate::tests_record::{ShouldPanic, TestRow, TestsRecord, TestsRecordError, encode};
 

@@ -1120,7 +1120,7 @@ fn refinement_alias<'n>(
     let krate = names.crate_of(module).ok_or(Why::Unsupported("missing refinement crate", r))?;
     let syntax = names.edition_of(krate).ok_or(Why::Unsupported("missing refinement edition", r))?;
     let edition = edition::PackageEdition {
-        syntax: super::const_words::parser_edition(syntax), blaze: names.blaze_edition(krate),
+        syntax: super::const_words::parser_edition(syntax),
     };
     let target = super::optional_target_layout(names, module).map_err(|why| Why::Unsupported(why, r))?;
     let pattern = refinement_interval(text, parameter, r, base, target)?;
