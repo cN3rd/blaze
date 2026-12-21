@@ -19,8 +19,8 @@
 //!     3. `Bodies` (`Kind::BodyCheck` — qualified paths, body macros, trait/blanket/inherent method
 //!        impl resolutions; speculative `TableRead::Impls` probes excluded).
 //!   - Automatically exempts optional deps, feature-referenced deps (`dep:foo`, `foo/bar`, `foo?/bar`,
-//!     `foo`), target-specific `[target.'cfg(..)'.dependencies]`, artifact deps, toolchain lines
-//!     (`TOOLCHAIN_NAMED`), `links = "..."` / `*-sys` crates, and runtime/link-only providers
+//!     `foo`), target-specific `[target.'cfg(..)'.dependencies]`, artifact deps,
+//!     `links = "..."` / `*-sys` crates, and runtime/link-only providers
 //!     (`#[panic_handler]`, `#[global_allocator]`, `#[alloc_error_handler]`, `#[lang = ...]`,
 //!     `#[link(...)]`, `.init_array` constructors, and `#[no_mangle]`/`#[export_name]` exports).
 //!   - Skips any member with incomplete resolution, failed scripts/macros, refused/skipped targets,
@@ -574,14 +574,7 @@ pub(crate) fn extract_from_layout<'f>(
         }
         let manifest_lint_level = parse_manifest_lint_level(manifest_text, root_manifest_text);
         let mut deps = GuardedVec::new_in(frame.arena().alloc());
-        let blaze_ed = false;
         for dep in member.dependencies.iter() {
-            // Skip toolchain lines (`bstd` / `blaze-std` in blaze editions): `TOOLCHAIN_NAMED` owns those.
-            if !matches!(dep.source, layout::Source::Member(_))
-                && crate::graph::toolchain_line(blaze_ed, dep.name.as_str(), dep.package.as_str())
-            {
-                continue;
-            }
             // Soundness: skip optional deps, target-specific deps, artifact deps, feature-referenced
             // deps, and manifest-level link-only deps.
             if dep.optional

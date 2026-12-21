@@ -312,13 +312,6 @@ pub(crate) const TRIPLE: &str = match TargetTriple::host() {
     None => "",
 };
 
-/// Whether a member's dependency line names the toolchain's crate, which blaze gives with no
-/// line: `bstd` (or the package `blaze-std`) in a blaze-edition member (toolchain.md, section
-/// 4). The one home of the rule: the units' finding 9 and the graph's members both ask it.
-pub fn toolchain_line(blaze_edition: bool, name: &str, package: &str) -> bool {
-    blaze_edition && (name == "bstd" || package == "blaze-std")
-}
-
 /// Selected package reachability masks for scoping lockfile and external-dependency checks
 /// when `-p` / `--package` narrows the command to a subset of workspace members.
 #[derive(Clone, Copy)]
@@ -343,10 +336,7 @@ pub fn reaches_outside(units: &layout::Units<'_>, scope: Option<ScopeReach<'_>>)
         units.members.iter().any(|m| m.dir.as_str() == dir)
             || units.path_packages.iter().any(|p| p.dir.as_str() == dir)
     };
-    let dep_reaches_outside = |blaze: bool, dep: &layout::Dependency<'_>| {
-        if toolchain_line(blaze, dep.name.as_str(), dep.package.as_str()) {
-            return false;
-        }
+    let dep_reaches_outside = |dep: &layout::Dependency<'_>| {
         match &dep.source {
             layout::Source::Member(_) => false,
             layout::Source::Path(dir) => !has_path_dir(dir.as_str()),
@@ -358,12 +348,11 @@ pub fn reaches_outside(units: &layout::Units<'_>, scope: Option<ScopeReach<'_>>)
             continue;
         }
         let check_dev = scope.is_none_or(|s| s.include_root_dev && s.root_members.get(idx).copied().unwrap_or(false));
-        let blaze = false;
         if member
             .dependencies
             .iter()
             .filter(|dep| check_dev || dep.kind != layout::DepKind::Dev)
-            .any(|dep| dep_reaches_outside(blaze, dep))
+            .any(dep_reaches_outside)
         {
             return true;
         }
@@ -372,12 +361,11 @@ pub fn reaches_outside(units: &layout::Units<'_>, scope: Option<ScopeReach<'_>>)
         if scope.is_some_and(|s| !s.path_packages.get(idx).copied().unwrap_or(false)) {
             continue;
         }
-        let blaze = false;
         if pkg
             .dependencies
             .iter()
             .filter(|dep| dep.kind != layout::DepKind::Dev)
-            .any(|dep| dep_reaches_outside(blaze, dep))
+            .any(dep_reaches_outside)
         {
             return true;
         }
@@ -504,16 +492,12 @@ impl Members {
         let mut dirs = Vec::with_capacity_in(units.members.len(), heap.alloc());
         for member in units.members.iter() {
             let mut package = Package::from_member(member, heap.alloc());
-            let blaze = false;
-            package.deps.retain(|dep| !toolchain_line(blaze, dep.key.as_str(), dep.package.as_str()));
             packages.push(package);
             dirs.push(blaze_unit_graph::Text::from_str_in(member.dir.as_str(), heap.alloc()));
         }
         let mut path_packages = Vec::with_capacity_in(units.path_packages.len(), heap.alloc());
         for pkg in units.path_packages.iter() {
             let mut package = Package::from_member(pkg, heap.alloc());
-            let blaze = false;
-            package.deps.retain(|dep| !toolchain_line(blaze, dep.key.as_str(), dep.package.as_str()));
             let version = pkg.version.as_ref().map(|v| blaze_unit_graph::Text::from_str_in(v.as_str(), heap.alloc()));
             let dir = blaze_unit_graph::Text::from_str_in(pkg.dir.as_str(), heap.alloc());
             path_packages.push((package, version, dir));

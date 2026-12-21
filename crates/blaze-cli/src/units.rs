@@ -30,11 +30,6 @@ use crate::work::{Did, Made, parts_out};
 /// The finding number of what the layout refuses in a manifest, on the line it names. Its one
 /// argument is the refusal.
 pub const UNREAD: u16 = 3;
-/// The finding number of a blaze-edition manifest's dependency line naming the toolchain's
-/// bstd (`bstd`, or the package `blaze-std`): blaze gives it with no line (toolchain.md,
-/// section 4). Its range is the whole line with its newline, which its fix deletes; its one
-/// argument is the name.
-pub const TOOLCHAIN_NAMED: u16 = 9;
 /// The finding number of a member's integration test, example or bench the layout refused
 /// (blaze-manifest `Member::refused_targets`): on its table's line, the target left out and the
 /// rest of the workspace checked. Its arguments: the kind's table name (`test`, `example`,
@@ -44,16 +39,6 @@ pub const TARGET_REFUSED: u16 = 15;
 /// `[workspace.metadata.blaze] std = "bstd"` requires bstd. Its arguments: the member's package
 /// name and its current Rust edition (`2015`, `2018`, `2021`, `2024`).
 pub const STD_NOT_BSTD: u16 = 49;
-/// A build script in a Blaze-edition package. Its arguments are the package and script path.
-pub const BLAZE_EDITION_BUILD_SCRIPT: u16 = 52;
-/// A proc-macro target in a Blaze-edition package. Its argument is the package name.
-pub const BLAZE_EDITION_PROC_MACRO: u16 = 53;
-/// An external (non-workspace) normal dependency in a Blaze-edition package (`blaze::external_crate_dep`),
-/// warning by default (`Kind::Warning`). Its arguments are the package name and the external crate name.
-pub const BLAZE_EDITION_EXTERNAL_DEP_WARN: u16 = 54;
-/// Escalated form of [`BLAZE_EDITION_EXTERNAL_DEP_WARN`] when `[workspace.metadata.blaze]
-/// warnings-as-errors = true` (`Kind::Error`). Its arguments are the package name and external crate name.
-pub const BLAZE_EDITION_EXTERNAL_DEP_ERROR: u16 = 55;
 /// The workspace's manifest and lock, at its root.
 const MANIFEST: &str = "Cargo.toml";
 const LOCK: &str = "Cargo.lock";
@@ -649,12 +634,6 @@ pub fn lay_with_manifest<'f, 'l>(
             let (manifest, span) = place_of(&error);
             let at = span.map_or((0, 0), |span| (span.start, span.end));
             let emit = |made: &mut Made<'f>| match &error {
-                LayoutError::BlazeEditionBuildScript { package, root, .. } => {
-                    made.find(BLAZE_EDITION_BUILD_SCRIPT, at, &[package.as_str(), "\x1f", root.as_str()]);
-                }
-                LayoutError::BlazeEditionProcMacro { package, .. } => {
-                    made.find(BLAZE_EDITION_PROC_MACRO, at, &[package.as_str()]);
-                }
                 LayoutError::Expected { .. } | LayoutError::NoPackageName { .. } | LayoutError::NotARoot { .. }
                 | LayoutError::Edition { .. } | LayoutError::NotInherited { .. } | LayoutError::OutsideAnchor { .. }
                 | LayoutError::Pattern { .. } | LayoutError::RecursiveGlob { .. } | LayoutError::NoTargetFile { .. }
@@ -1521,8 +1500,6 @@ fn place_of(error: &LayoutError<'_>) -> (Option<u32>, Option<Span>) {
         | LayoutError::NoPackageName { at }
         | LayoutError::NotARoot { at }
         | LayoutError::Edition { at, .. }
-        | LayoutError::BlazeEditionBuildScript { at, .. }
-        | LayoutError::BlazeEditionProcMacro { at, .. }
         | LayoutError::NotInherited { at, .. }
         | LayoutError::OutsideAnchor { at }
         | LayoutError::Pattern { at, .. }
@@ -1680,8 +1657,6 @@ enum StdMet {
     VendoredUpstream,
     /// A pure proc-macro crate: its targets are host-side units by `blaze-unit-graph::implicit`.
     ProcMacro,
-    /// A blaze edition: its `std` is bstd.
-    BlazeEdition,
     /// Below bstd: a library in bstd's own dependency closure ([`below_bstd`]) whose root meets
     /// [`root_marks_gate`]. A blaze edition would make its `std` name bstd, which depends on it
     /// (a cycle), so the root marks are its one route off the list.
@@ -1720,7 +1695,6 @@ impl StdGate {
             StdGate::Met(StdMet::NotAsked) => 0,
             StdGate::Met(StdMet::Allowed) => 1,
             StdGate::Met(StdMet::ProcMacro) => 2,
-            StdGate::Met(StdMet::BlazeEdition) => 3,
             StdGate::Met(StdMet::BelowBstd) => 4,
             StdGate::NotMet => 5,
             StdGate::RootUnread(RootUnread::Absent) => 6,
@@ -1757,9 +1731,6 @@ fn std_look<'m>(policy: &WorkspacePolicy<'_>, member: &'m layout::Member<'_>, be
     let pure_proc_macro = member.lib.as_ref().map_or(false, |lib| lib.proc_macro) && member.bins.is_empty() && member.extras.is_empty();
     if pure_proc_macro {
         return StdLook::Decided(StdGate::Met(StdMet::ProcMacro));
-    }
-    if implicit(member.edition, &UnitKind::Lib).std != StdIs::Rust {
-        return StdLook::Decided(StdGate::Met(StdMet::BlazeEdition));
     }
     match &member.lib {
         Some(lib) if !lib.proc_macro && member.bins.is_empty() => StdLook::Root { root: lib.root.as_str(), below },
@@ -2039,20 +2010,6 @@ fn member_units<'f>(
             &[refused.kind.table(), "\x1f", refused.target.as_str(), "\x1f", member.name.as_str(), "\x1f", why.as_str()],
         );
     }
-    let external_dep_rule = match policy.warnings_as_errors {
-        true => BLAZE_EDITION_EXTERNAL_DEP_ERROR,
-        false => BLAZE_EDITION_EXTERNAL_DEP_WARN,
-    };
-    let mut has_blaze_external_dep = false;
-    for dep in member.dependencies.iter() {
-        if !dep.source.is_external() {
-            continue;
-        }
-        if crate::graph::toolchain_line(false, dep.name.as_str(), dep.package.as_str()) {
-            made.find(TOOLCHAIN_NAMED, whole_line(text, dep.span)?, &[dep.name.as_str()]);
-            continue;
-        }
-    }
     // Workspace-level `[workspace.metadata.blaze] std = "bstd"` gate ([`StdGate`]): a member
     // whose `std` is Rust's with no reason of [`StdMet`] is refused on its `[package]` line.
     match policy.gate {
@@ -2084,19 +2041,17 @@ fn member_units<'f>(
     // gate and whether `warnings-as-errors` escalated an external-dep warning on this member are
     // hashed too, so toggling escalation moves affected members' outputs without invalidating
     // clean or Rust-edition members (rule 21).
-    let escalated_external_dep = has_blaze_external_dep && policy.warnings_as_errors;
     let mut out = blaze_ids::Hasher::new(UNITS_OUT_DOMAIN);
     out.update(&parts_out(&made.parts).0)
         .update(&toolchain.0)
-        .update(&[policy.gate.key(), u8::from(escalated_external_dep)]);
+        .update(&[policy.gate.key(), 0]); // Rust units always hashed a zero escalation byte.
     // A binary, an integration test, an example and a bench are given what a library is.
     let like_lib = member.bins.len() + member.extras.len();
     let kinds = member.lib.iter().map(|lib| if lib.proc_macro { UnitKind::ProcMacro } else { UnitKind::Lib }).chain((0..like_lib).map(|_| UnitKind::Lib));
     for kind in kinds {
         let given = implicit(member.edition, &kind);
-        let edition = given.std.blaze_edition();
-        let std = blaze_driver::edition::blaze_byte(edition);
-        let effects = blaze_driver::edition::effect_edition(edition).unmarked_default();
+        let std = 0; // Rust units keep their original absent-Blaze tag.
+        let effects = blaze_effects::EffectEdition::LegacyRust.unmarked_default();
         out.update(&effects.bits().to_le_bytes());
         out.update(&[std, u8::from(given.proc_macro)]).update(given.prelude.module().as_bytes());
     }
@@ -2165,10 +2120,9 @@ mod tests {
     use bstd::test::BUDGET;
 
     use super::{
-        ActiveManifestGuard, ActivePackagesGuard, Alloc, BLAZE_EDITION_BUILD_SCRIPT,
-        BLAZE_EDITION_EXTERNAL_DEP_ERROR, BLAZE_EDITION_EXTERNAL_DEP_WARN, BLAZE_EDITION_PROC_MACRO,
+        ActiveManifestGuard, ActivePackagesGuard, Alloc,
         CliError, ContentId, GuardedVec, Laid, Locate, Made, Name, Part, Rows, STD_NOT_BSTD,
-        Scratch, StdGate, StdMet, TOOLCHAIN_NAMED, UNREAD, UnitKind, WorkspaceUnits,
+        Scratch, StdGate, StdMet, UNREAD, UnitKind, WorkspaceUnits,
         active_manifest_path, build_dep_package_names, emit_proc_macro_lock_files, lay,
         lay_with_manifest, lock_path_for, manifest_start_dir, parts_out, root_marks_gate,
         root_marks_gate_id, script_closure_digests, sweep,
@@ -2234,55 +2188,14 @@ mod tests {
     /// The owner's /Volumes/Projects/tmp/hello-world/Cargo.toml, as written.
     const HELLO: &str = "[package]\nname = \"hello-world\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbstd = { package = \"blaze-std\", path = \"/Volumes/Projects/blaze-macbuild-1112/crates/blaze-std\" }\n";
 
-    /// A package in the blaze edition whose dependency is by absolute path: its crate root is a
-    /// part in the 2024 syntax with its path, and the dependency a finding on its key.
-    #[test]
-    fn a_blaze_edition_package_with_an_outside_dependency_is_read_and_the_dependency_named_on_its_key() {
-        let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).must("a root context");
-        let frame = cx.frame();
-        let root = io.need_fs().must("files").open_dir(&cx, &Path::new("data").must("a path")).must("open");
-        root.publish(&cx, &Path::new("Cargo.toml").must("a path"), Content::bytes(HELLO.as_bytes()), Durable::No).must("write");
-        root.publish(&cx, &Path::new("src/main.rs").must("a path"), Content::bytes(b"fn main() {}"), Durable::No).must("write");
-        // A stale lock, as the owner's hello-world has: with nothing outside to reach, unread.
-        root.publish(&cx, &Path::new("Cargo.lock").must("a path"), Content::bytes(b"version = 4\n"), Durable::No).must("write");
-        let erased = blaze_own::Erased::new(frame);
-        let mut rows = Rows::new_in(frame);
-        let laid = lay(&cx, &root, &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), blaze_own::testing::heap(), frame, erased.handle()).must("laid");
-        assert_eq!(laid.root.findings.len(), 0, "{:?}", core::str::from_utf8(&laid.root.messages));
-        // The members' own lock stands in for it (graph.rs `members_lock`): the graph and the
-        // names world are made from the toolchain and the member alone.
-        let lock = laid.lock.as_ref().must("the members' own lock");
-        assert_ne!(lock.text, b"version = 4\n", "the stale file is never the lock");
-        assert!(laid.parts.is_some(), "the member is matched to its own lock");
-        let [(name, member)] = laid.members.as_slice() else { panic!("one member: {}", laid.members.len()) };
-        assert_eq!(*name, Name::manifest(b"Cargo.toml"));
-        let edition = crate::work::FileEdition::of_package(edition::PackageEdition::of_manifest("2024").must("Blaze edition")).byte();
-        assert_eq!(member.parts.as_slice(), [Part { name: Name::file(b"src/main.rs"), locate: Locate::File { edition }, place: 0 }]);
-        let [(rule, start, end, at, to)] = member.findings.as_slice() else { panic!("one finding") };
-        // Under the blaze edition the line naming bstd is the toolchain's crate named again: the
-        // finding is the whole line with its newline, which its fix deletes.
-        let line = "bstd = { package = \"blaze-std\", path = \"/Volumes/Projects/blaze-macbuild-1112/crates/blaze-std\" }\n";
-        assert_eq!((*rule, &HELLO[bstd::int::idx(*start)..bstd::int::idx(*end)], &member.messages[*at..*to]), (TOOLCHAIN_NAMED, line, &b"bstd"[..]));
-        let mut fixed = std::string::String::from(&HELLO[..bstd::int::idx(*start)]);
-        fixed.push_str(&HELLO[bstd::int::idx(*end)..]);
-        assert_eq!(fixed, "[package]\nname = \"hello-world\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n");
-        // What it read: the manifest, and the listing of `src`.
-        let read: std::vec::Vec<&str> = rows.rows.iter().map(|leaf| rows.path(leaf)).collect();
-        assert!(read.contains(&"Cargo.toml") && read.contains(&"src"), "{read:?}");
-        assert!(!read.contains(&"Cargo.lock"), "{read:?}");
-    }
-
-    /// Control: the same line in a Rust-edition package is an ordinary dependency, not the
-    /// toolchain's crate named again.
+    /// An explicit bstd dependency is ordinary under a Rust edition.
     #[test]
     fn a_rust_edition_package_naming_bstd_keeps_its_line() {
         let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
         let cx = io.cx(BUDGET, TASK_FRAME).must("a root context");
         let frame = cx.frame();
         let root = io.need_fs().must("files").open_dir(&cx, &Path::new("data").must("a path")).must("open");
-        let manifest = HELLO.replace("2024", "2024");
-        root.publish(&cx, &Path::new("Cargo.toml").must("a path"), Content::bytes(manifest.as_bytes()), Durable::No).must("write");
+        root.publish(&cx, &Path::new("Cargo.toml").must("a path"), Content::bytes(HELLO.as_bytes()), Durable::No).must("write");
         root.publish(&cx, &Path::new("src/main.rs").must("a path"), Content::bytes(b"fn main() {}"), Durable::No).must("write");
         root.publish(&cx, &Path::new("Cargo.lock").must("a path"), Content::bytes(b"version = 4\n"), Durable::No).must("write");
         let erased = blaze_own::Erased::new(frame);
@@ -2333,85 +2246,6 @@ mod tests {
         let mut rows = Rows::new_in(frame);
         let laid = lay(&cx, &root, &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), blaze_own::testing::heap(), frame, erased.handle()).must("laid");
         check(&laid);
-    }
-
-    #[test]
-    fn blaze_target_refusals_are_structured_findings_on_their_manifests() {
-        let cases = [
-            ("", Some("build.rs"), Some(BLAZE_EDITION_BUILD_SCRIPT), "[package]"),
-            ("build = \"gen.rs\"\n", Some("gen.rs"), Some(BLAZE_EDITION_BUILD_SCRIPT), "build = \"gen.rs\""),
-            ("\n[lib]\nproc-macro = true\n", None, Some(BLAZE_EDITION_PROC_MACRO), "[lib]"),
-            ("build = false\n", Some("build.rs"), None, ""),
-        ];
-        for (tail, script, rule, line) in cases {
-            for edition in ["2024", "2024"] {
-                let manifest = format!("[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n{tail}");
-                let expected_rule = rule.filter(|_| edition == "2024");
-                let check = |made: &Made<'_>, script: Option<&str>| {
-                    if let Some(expected_rule) = expected_rule {
-                        let [(rule, start, end, at, to)] = made.findings.as_slice() else {
-                            panic!("expected one finding, got {:?}", made.findings);
-                        };
-                        let message = script.map_or_else(|| "pkg".to_owned(), |path| format!("pkg\x1f{path}"));
-                        assert_eq!(*rule, expected_rule);
-                        assert_eq!(&manifest[bstd::int::idx(*start)..bstd::int::idx(*end)], line);
-                        assert_eq!(&made.messages[*at..*to], message.as_bytes());
-                    } else {
-                        assert!(made.findings.is_empty(), "{:?}", core::str::from_utf8(&made.messages));
-                    }
-                };
-                let mut files = std::vec![("Cargo.toml", manifest.as_str()), ("src/lib.rs", "")];
-                if let Some(script_path) = script {
-                    files.push((script_path, "fn main() {}"));
-                }
-                laid_of(&files, |laid| {
-                    if expected_rule.is_some() {
-                        check(&laid.root, script);
-                        assert!(laid.members.is_empty());
-                    } else {
-                        assert!(laid.root.findings.is_empty());
-                        let [(_, member)] = laid.members.as_slice() else { panic!("expected one member") };
-                        check(member, script);
-                    }
-                    assert_eq!(laid.has_graph(), expected_rule.is_none());
-                });
-                let mut files = std::vec![
-                    ("Cargo.toml", "[workspace]\nmembers = [\"pkg\"]\n"),
-                    ("pkg/Cargo.toml", manifest.as_str()),
-                    ("pkg/src/lib.rs", ""),
-                ];
-                let nested_script = script.map(|path| format!("pkg/{path}"));
-                if let Some(script_path) = nested_script.as_deref() {
-                    files.push((script_path, "fn main() {}"));
-                }
-                laid_of(&files, |laid| {
-                    assert!(laid.root.findings.is_empty());
-                    let [(name, member)] = laid.members.as_slice() else { panic!("expected one member") };
-                    assert_eq!(*name, Name::manifest(b"pkg/Cargo.toml"));
-                    check(member, nested_script.as_deref());
-                    assert_eq!(laid.has_graph(), expected_rule.is_none());
-                });
-            }
-        }
-    }
-
-    #[test]
-    fn blaze_build_script_fix_pins_a_native_input_in_the_manifest_schema() {
-        let callout = blaze_report::frame::lint_fix_box("blaze-edition-build-script").must("build-script fix");
-        let code = callout
-            .options
-            .iter()
-            .find(|option| option.code_lines.first().is_some_and(|line| line.starts_with("[workspace.metadata.blaze.native.")))
-            .must("native input option");
-        let text = code.code_lines.join("\n");
-        let alloc = blaze_own::testing::heap().alloc();
-        let inputs = blaze_toml::Document::with_parsed(&text, blaze_toml::Limits::CARGO, alloc, |doc| {
-            blaze_manifest::native::NativeInputs::read(doc, alloc)
-        })
-        .must("the fix is valid TOML")
-        .must("the fix is valid native-input metadata");
-        assert_eq!(inputs.inputs.len(), 1);
-        assert!(!inputs.inputs[0].grants.is_empty());
     }
 
     /// Keep paths alive after the simulated checkout and its frame have been dropped.
@@ -2896,27 +2730,6 @@ version = \"0.1.0\"
     }
 
     #[test]
-    fn std_bstd_accepts_blaze_edition_workspace_member() {
-        const ROOT_BSTD: &str = "[workspace]\nmembers = [\"app\"]\n\n[workspace.metadata.blaze]\nstd = \"bstd\"\n";
-        const ROOT_RUST: &str = "[workspace]\nmembers = [\"app\"]\n\n[workspace.metadata.blaze]\nstd = \"rust\"\n";
-        const APP: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
-
-        let mut bstd_out = ContentId([0; 32]);
-        laid_of(&[("Cargo.toml", ROOT_BSTD), ("app/Cargo.toml", APP), ("app/src/lib.rs", "")], |laid| {
-            assert!(laid.root.findings.is_empty(), "{:?}", core::str::from_utf8(&laid.root.messages));
-            let [(_, member)] = laid.members.as_slice() else { panic!("one member") };
-            assert!(member.findings.is_empty(), "{:?}", core::str::from_utf8(&member.messages));
-            bstd_out = member.out;
-        });
-
-        laid_of(&[("Cargo.toml", ROOT_RUST), ("app/Cargo.toml", APP), ("app/src/lib.rs", "")], |laid| {
-            let [(_, member)] = laid.members.as_slice() else { panic!("one member") };
-            assert!(member.findings.is_empty(), "{:?}", core::str::from_utf8(&member.messages));
-            assert_ne!(member.out, bstd_out, "member units out must depend on std policy even with 0 findings (rule 21)");
-        });
-    }
-
-    #[test]
     fn std_bstd_skips_pure_proc_macro_workspace_member() {
         const ROOT: &str = "[workspace]\nmembers = [\"macros\", \"mixed\"]\n\n[workspace.metadata.blaze]\nstd = \"bstd\"\n";
         const MACROS: &str = "[package]\nname = \"macros\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\nproc-macro = true\n";
@@ -3209,162 +3022,6 @@ version = \"0.1.0\"
         assert!(headline.as_str().contains("bstd"), "headline: {}", headline.as_str());
         assert!(label.as_str().contains("2024"), "label: {}", label.as_str());
         assert!(label.as_str().contains("[workspace.package]"), "label: {}", label.as_str());
-    }
-
-    #[test]
-    fn blaze_edition_external_dep_warns_by_default_and_escalates_with_warnings_as_errors() {
-        use blaze_report::Severity;
-        use blaze_report::frame::words::{Area, Kind, Policy, wording};
-
-        const ROOT_DEFAULT: &str = "[workspace]\nmembers = [\"app\", \"sibling\"]\n\n[workspace.dependencies]\ntokio = \"1\"\n";
-        const ROOT_WARN_FALSE: &str = "[workspace]\nmembers = [\"app\", \"sibling\"]\n\n[workspace.dependencies]\ntokio = \"1\"\n\n[workspace.metadata.blaze]\nwarnings-as-errors = false\n";
-        const ROOT_WARN_TRUE: &str = "[workspace]\nmembers = [\"app\", \"sibling\"]\n\n[workspace.dependencies]\ntokio = \"1\"\n\n[workspace.metadata.blaze]\nwarnings-as-errors = true\n";
-        const SIBLING: &str = "[package]\nname = \"sibling\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
-
-        let app_for = |edition: &str| {
-            format!(
-                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n\n\
-                 [dependencies]\nsibling = {{ path = \"../sibling\" }}\n\
-                 my_serde = {{ package = \"serde\", version = \"1\" }}\n\
-                 tokio.workspace = true\n\
-                 ext_git = {{ git = \"https://example.com/ext_git.git\" }}\n\n\
-                 [target.'cfg(unix)'.dependencies]\nlibc = \"0.2\"\n\n\
-                 [dev-dependencies]\nrand = \"0.8\"\n"
-            )
-        };
-
-        let policy = Policy { borrows_are_errors: true };
-        let app_blaze = app_for("2024");
-        let expected_lines = [
-            ("my_serde = { package = \"serde\", version = \"1\" }", "app\x1fserde"),
-            ("tokio.workspace = true", "app\x1ftokio"),
-            ("ext_git = { git = \"https://example.com/ext_git.git\" }", "app\x1fext_git"),
-            ("libc = \"0.2\"", "app\x1flibc"),
-        ];
-
-        // 1. Default and explicit `warnings-as-errors = false`: Blaze-edition external normal deps
-        //    emit `BLAZE_EDITION_EXTERNAL_DEP_WARN` (`Kind::Warning` -> `Severity::Warning`), NOT error.
-        let mut warn_out = ContentId([0; 32]);
-        let mut sibling_warn_out = ContentId([0; 32]);
-        for (idx, root_toml) in [ROOT_DEFAULT, ROOT_WARN_FALSE].into_iter().enumerate() {
-            laid_of(
-                &[
-                    ("Cargo.toml", root_toml),
-                    ("app/Cargo.toml", app_blaze.as_str()),
-                    ("app/src/lib.rs", ""),
-                    ("sibling/Cargo.toml", SIBLING),
-                    ("sibling/src/lib.rs", ""),
-                ],
-                |laid| {
-                    assert!(laid.root.findings.is_empty(), "{:?}", core::str::from_utf8(&laid.root.messages));
-                    let (_, app) = laid.members.iter().find(|(n, _)| *n == Name::manifest(b"app/Cargo.toml")).must("app member");
-                    let (_, sibling) = laid.members.iter().find(|(n, _)| *n == Name::manifest(b"sibling/Cargo.toml")).must("sibling member");
-                    assert!(sibling.findings.is_empty(), "workspace-only sibling must have 0 findings");
-                    assert_eq!(app.findings.len(), expected_lines.len(), "expected only external normal deps: {:?}", app.findings);
-                    for ((rule, start, end, at, to), (line, msg)) in app.findings.iter().zip(expected_lines.iter()) {
-                        assert_eq!(*rule, BLAZE_EDITION_EXTERNAL_DEP_WARN);
-                        let row = wording(Area::Cli, *rule).must("warn wording");
-                        assert_eq!(row.kind, Kind::Warning);
-                        assert_eq!(row.kind.severity(policy), Severity::Warning);
-                        assert_eq!(&app_blaze[bstd::int::idx(*start)..bstd::int::idx(*end)], *line);
-                        assert_eq!(&app.messages[*at..*to], msg.as_bytes());
-                    }
-                    if idx == 0 {
-                        warn_out = app.out;
-                        sibling_warn_out = sibling.out;
-                    }
-                },
-            );
-        }
-
-        // 2. With `[workspace.metadata.blaze] warnings-as-errors = true`, the exact same warnings
-        //    escalate cleanly to `BLAZE_EDITION_EXTERNAL_DEP_ERROR` (`Kind::Error` -> `Severity::Error`)
-        //    and move `app.out` without invalidating clean `sibling.out` (rule 21).
-        laid_of(
-            &[
-                ("Cargo.toml", ROOT_WARN_TRUE),
-                ("app/Cargo.toml", app_blaze.as_str()),
-                ("app/src/lib.rs", ""),
-                ("sibling/Cargo.toml", SIBLING),
-                ("sibling/src/lib.rs", ""),
-            ],
-            |laid| {
-                assert!(laid.root.findings.is_empty(), "{:?}", core::str::from_utf8(&laid.root.messages));
-                let (_, app) = laid.members.iter().find(|(n, _)| *n == Name::manifest(b"app/Cargo.toml")).must("app member");
-                let (_, sibling) = laid.members.iter().find(|(n, _)| *n == Name::manifest(b"sibling/Cargo.toml")).must("sibling member");
-                assert_ne!(app.out, warn_out, "toggling warnings-as-errors must move affected member units out (rule 21)");
-                assert_eq!(sibling.out, sibling_warn_out, "toggling warnings-as-errors must not invalidate clean members");
-                assert_eq!(app.findings.len(), expected_lines.len(), "expected escalated external dep errors: {:?}", app.findings);
-                for ((rule, start, end, at, to), (line, msg)) in app.findings.iter().zip(expected_lines.iter()) {
-                    assert_eq!(*rule, BLAZE_EDITION_EXTERNAL_DEP_ERROR);
-                    let row = wording(Area::Cli, *rule).must("error wording");
-                    assert_eq!(row.kind, Kind::Error);
-                    assert_eq!(row.kind.severity(policy), Severity::Error);
-                    assert_eq!(&app_blaze[bstd::int::idx(*start)..bstd::int::idx(*end)], *line);
-                    assert_eq!(&app.messages[*at..*to], msg.as_bytes());
-                }
-            },
-        );
-
-        // 3. Zero impact on standard Rust editions (`2015`..=`2024`), even when `warnings-as-errors = true`
-        //    (neither findings nor `member.out` change).
-        for rust_edition in ["2015", "2018", "2021", "2024"] {
-            let app_rust = app_for(rust_edition);
-            let mut rust_default_out = ContentId([0; 32]);
-            for (idx, root_toml) in [ROOT_DEFAULT, ROOT_WARN_TRUE].into_iter().enumerate() {
-                laid_of(
-                    &[
-                        ("Cargo.toml", root_toml),
-                        ("app/Cargo.toml", app_rust.as_str()),
-                        ("app/src/lib.rs", ""),
-                        ("sibling/Cargo.toml", SIBLING),
-                        ("sibling/src/lib.rs", ""),
-                    ],
-                    |laid| {
-                        assert!(laid.root.findings.is_empty(), "{:?}", core::str::from_utf8(&laid.root.messages));
-                        let (_, app) = laid.members.iter().find(|(n, _)| *n == Name::manifest(b"app/Cargo.toml")).must("app member");
-                        assert!(app.findings.is_empty(), "Rust edition {rust_edition} must emit 0 external-dep findings: {:?}", app.findings);
-                        if idx == 0 {
-                            rust_default_out = app.out;
-                        } else {
-                            assert_eq!(app.out, rust_default_out, "Rust edition {rust_edition} units out must stay unchanged");
-                        }
-                    },
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn blaze_edition_external_dep_wording_exists_and_renders_cleanly() {
-        use blaze_report::Severity;
-        use blaze_report::frame::words::{Area, Kind, Policy, say, wording};
-
-        let policy = Policy { borrows_are_errors: true };
-        for (rule, expected_kind, expected_sev) in [
-            (BLAZE_EDITION_EXTERNAL_DEP_WARN, Kind::Warning, Severity::Warning),
-            (BLAZE_EDITION_EXTERNAL_DEP_ERROR, Kind::Error, Severity::Error),
-        ] {
-            let row = wording(Area::Cli, rule).must("external-crate-dep wording registered in WORDINGS");
-            assert_eq!(row.name, "external-crate-dep");
-            assert_eq!(row.kind, expected_kind);
-            assert_eq!(row.kind.severity(policy), expected_sev);
-            assert_eq!(row.args, 2);
-
-            let alloc = blaze_own::testing::heap().alloc();
-            let mut headline = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
-            let mut label = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
-            let name = { say(Area::Cli, rule, &["app", "serde"], &mut headline.0, &mut label.0, alloc) }.must("wording renders with 2 args");
-            assert_eq!(name, "external-crate-dep");
-            assert!(headline.as_str().contains("`app`"), "headline: {}", headline.as_str());
-            assert!(headline.as_str().contains("`serde`"), "headline: {}", headline.as_str());
-            assert!(label.as_str().contains("bstd"), "label: {}", label.as_str());
-            assert!(label.as_str().contains("blaze-sys"), "label: {}", label.as_str());
-            assert!(label.as_str().contains("workspace crate"), "label: {}", label.as_str());
-        }
-
-        let fix = blaze_report::frame::lint_fix_box("external-crate-dep").must("external-crate-dep FixBox");
-        assert!(!fix.options.is_empty());
     }
 
     /// Registry proc-macro crates (`sqlx-macros`, `rasn-derive`) reaching disjoint

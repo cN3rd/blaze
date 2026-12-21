@@ -2892,8 +2892,7 @@ fn make_world<'f>(
         let words = blaze_own::text::format(frame, core::format_args!("{e}"));
         match e {
             WorldError::Toolchain(_) => NamesError::Toolchain(String::from(words.as_str())),
-            WorldError::Source(_) | WorldError::PathNotPlaced { .. } | WorldError::BlazeEditionBuildScript { .. }
-            | WorldError::BlazeEditionProcMacro { .. } | WorldError::Units(_) | WorldError::ToolchainCrateNotOpened { .. }
+            WorldError::Source(_) | WorldError::PathNotPlaced { .. } | WorldError::Units(_) | WorldError::ToolchainCrateNotOpened { .. }
             | WorldError::ToolchainRoot { .. } | WorldError::Cycle { .. } | WorldError::NoTarget { .. }
             | WorldError::NoStdScriptCfg { .. } | WorldError::NoToolchainCrate { .. } | WorldError::ToolchainEdition { .. }
             | WorldError::ToolchainDependencyNotKept { .. } | WorldError::ToolchainCycle { .. } | WorldError::Pack { .. }
@@ -3448,7 +3447,7 @@ mod unresolved_tests {
             name: "par_scope_record_demo",
             key: CrateItemKey(super::ContentId::of("scope_record par test", b"demo")),
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             root: "/pkg/src/lib.rs",
             shown_from: "/pkg",
             features: &[],
@@ -3558,7 +3557,7 @@ mod unresolved_tests {
             name: "large_par_scope_demo",
             key: CrateItemKey(super::ContentId::of("large scope_record par test", b"demo")),
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             root: "/pkg/src/lib.rs",
             shown_from: "/pkg",
             features: &[],

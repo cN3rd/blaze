@@ -33,7 +33,7 @@ use crate::names::sections;
 use crate::store::plain_place::{Facts, PlainPlace, StoreAlloc, config, open};
 use crate::store::{Held, Store, StoreKept};
 
-const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
 
 /// Three crates: `app` reads `lib`, `lib` reads `base`.
 const APP: &str = "#![no_core]\nuse lib::m::make;\npub struct Own;\nfn main() { let _ = make(); }\n";

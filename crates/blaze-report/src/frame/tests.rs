@@ -1151,143 +1151,23 @@ fn collect_then_iter_and_alloc_in_loop_render_fix_box_and_keep_machine_views_pur
 }
 
 #[test]
-fn edition_gate_remedies_render_in_every_view() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let src = "fn probe() {}\n";
-    let sources = [Source { shown: "src/lib.rs", absolute: "/ws/src/lib.rs", text: src.as_bytes(), first_line: 0 }];
-    let cases: &[(&str, &[&str])] = &[
-        ("blaze-edition-forget", &["#[blaze::linear]", "ticket.finish();", "ManuallyDrop::new(value)"]),
-        ("blaze-edition-proc-macro", &["#![feature(blaze_comptime)]", "#[blaze::reflect]", "inline for", "fields_of::<Header>", "header.[field]"]),
-        ("blaze-edition-macro-rules", &[".{ name:", "#[blaze::reflect]", "comptime fn port(name: &str)"]),
-        ("blaze-edition-deref-impl", &[".as_slice()", ".as_str()", "wrapper.inner"]),
-        ("blaze-edition-manual-future", &["machine Transfer", "request.do"]),
-        (
-            "blaze-edition-as-cast",
-            &["u64::from(x)", "u32::try_from(x)?", "x.truncate()", "f.to_bits()", "raw.cast::<u8>()"],
-        ),
-        (
-            "blaze-edition-build-script",
-            &[
-                "comptime fn byte_masks()",
-                "#[blaze::reflect]",
-                "#[cfg(target_arch",
-                "[workspace.metadata.blaze.native.codec]",
-                "#[link(name =",
-                "build = false",
-            ],
-        ),
-        (
-            "external-crate-dep",
-            &["use bstd::json;", "use bstd::mem::Frame;", "my-crate.workspace = true"],
-        ),
-    ];
-    for &(rule, fragments) in cases {
-        let spot = mark(src, "probe", 0, "replace `this` construct");
-        let finding = finding(Severity::Error, rule, "Blaze editions forbid `this`", spot);
-        let input = Input {
-            findings: core::slice::from_ref(&finding),
-            sources: &sources,
-            link: LINK_FILE,
-            fixes: Fixes::Command,
-            ids: &["short"],
-        };
-        for caps in [
-            Caps { width: 110, ..Caps::RICH },
-            Caps { width: 110, unicode: false, ..Caps::ANSI },
-            Caps { width: 110, unicode: false, ..Caps::FRAMES },
-            Caps::LINES,
-        ] {
-            let mut out = Buffer::new(alloc);
-            must_ok(render(&mut out, &input, caps, alloc), "frame");
-            let out = out.as_str();
-            let shown = strip(out);
-            match (caps.form, caps.unicode) {
-                (Form::Frames, true) => {
-                    assert!(shown.contains("╭─ fix ─") && shown.contains('╯'), "{rule}: {shown}");
-                    assert!(out.contains(";38;2;63;185;80m"), "{rule}: missing emerald border");
-                    assert!(!shown.contains('`'), "{rule}: {shown}");
-                }
-                (Form::Frames, false) => {
-                    assert!(shown.contains("+- fix -"), "{rule}: {shown}");
-                    assert!(!out.contains('╭') && !out.contains('│'), "{rule}: {out}");
-                    if caps.colour == Colour::None {
-                        assert!(!out.contains('\x1b'), "{rule}: {out}");
-                    } else {
-                        assert!(out.contains('\x1b') && !shown.contains('`'), "{rule}: {out}");
-                    }
-                }
-                (Form::Lines, _) => {
-                    assert!(shown.contains("  fix ("), "{rule}: {shown}");
-                    assert!(!out.contains('\x1b') && !out.contains('╭') && !out.contains('│'), "{rule}: {out}");
-                }
-            }
-            for &fragment in fragments {
-                assert!(shown.contains(fragment), "{rule}: missing {fragment} in {shown}");
-            }
-        }
-
-        let plain = Plain {
-            id: "short",
-            severity: Severity::Error,
-            code: rule,
-            path: "src/lib.rs",
-            text: Some(src.as_bytes()),
-            start: spot.start,
-            end: spot.end,
-            message: finding.message,
-            fix: None,
-        };
-        for view in [View::Agent, View::Json] {
-            let mut out = Buffer::new(alloc);
-            let result = match view {
-                View::Agent => agent(&mut out, &plain),
-                View::Json => json(&mut out, &plain),
-                View::Person => unreachable!("machine view"),
-            };
-            must_ok(result, "machine view");
-            let out = out.as_str();
-            assert!(!out.contains('\x1b') && !out.contains('╭') && !out.contains('│'), "{rule}: {out}");
-            assert!(out.contains(rule), "{rule}: {out}");
-            if view == View::Agent {
-                assert!(out.contains("  fix ("), "{rule}: {out}");
-                for &fragment in fragments {
-                    assert!(out.contains(fragment), "{rule}: missing {fragment} in {out}");
-                }
-            } else {
-                assert_eq!(out.lines().count(), 1, "{rule}: {out}");
-                let parsed = must_ok(blaze_json::read_in(out.as_bytes(), blaze_json::Limits::DEFAULT, alloc), "JSON");
-                let options = must_some(parsed.get("guidance").and_then(|it| it.as_list()), "remedy options");
-                for &fragment in fragments {
-                    assert!(options.iter().any(|option| {
-                        option.get("label").and_then(|it| it.as_str()).is_some_and(|label| label.contains(fragment))
-                            || option.get("code_lines").and_then(|it| it.as_list()).is_some_and(|lines| {
-                                lines.iter().any(|line| line.as_str().is_some_and(|text| text.contains(fragment)))
-                            })
-                    }), "{rule}: missing {fragment} in {out}");
-                }
-            }
-        }
-    }
-}
-
-#[test]
 fn fix_boxes_are_deduplicated_by_rule_within_each_frame_group() {
     let alloc = blaze_own::testing::heap().alloc();
     let src = "first second third fourth\n\n\n\nlast\n";
     let sources = [Source { shown: "src/lib.rs", absolute: "/ws/src/lib.rs", text: src.as_bytes(), first_line: 0 }];
     let findings = [
-        finding(Severity::Error, "blaze-edition-forget", "forget", mark(src, "first", 0, "")),
-        finding(Severity::Error, "blaze-edition-forget", "forget again", mark(src, "second", 0, "")),
+        finding(Severity::Error, "shared-lock", "shared lock", mark(src, "first", 0, "")),
+        finding(Severity::Error, "shared-lock", "shared lock again", mark(src, "second", 0, "")),
         finding(Severity::Warning, "collect-then-iter", "temporary", mark(src, "third", 0, "")),
         finding(Severity::Warning, "collect-then-iter", "another temporary", mark(src, "fourth", 0, "")),
-        finding(Severity::Error, "blaze-edition-forget", "separate group", mark(src, "last", 0, "")),
+        finding(Severity::Error, "shared-lock", "separate group", mark(src, "last", 0, "")),
     ];
     let input = Input { findings: &findings, sources: &sources, link: LINK_FILE, fixes: Fixes::Command, ids: &[] };
     let mut out = Buffer::new(alloc);
     must_ok(render(&mut out, &input, Caps::FRAMES, alloc), "frames");
     let shown = out.as_str();
     assert_eq!(shown.matches("╭─ fix ─").count(), 3, "{shown}");
-    assert_eq!(shown.matches("ticket.finish();").count(), 2, "{shown}");
+    assert_eq!(shown.matches("actor Inbox<M>").count(), 2, "{shown}");
     assert_eq!(shown.matches("stream_fusion").count(), 1, "{shown}");
 }
 

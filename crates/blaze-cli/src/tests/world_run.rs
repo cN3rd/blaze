@@ -804,7 +804,6 @@ fn a_refused_callee_stops_the_run_by_its_name_at_the_call() {
 // ---- A World's program. ----
 
 const MANIFEST_2024: &str = "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
-const MANIFEST_BLAZE: &str = "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 
 /// `main` calls `good`; `bad` has a type error and nothing calls it.
 const UNCALLED_ERROR: &str = "fn main() {\n    good();\n}\n\nfn good() {}\n\nfn bad() -> u8 {\n    \"x\"\n}\n";
@@ -831,22 +830,6 @@ fn the_gate_lets_clean_bodies_run_and_refuses_one_with_an_error() {
     let bad = control.gate("src/main.rs", "bad");
     assert!(bad.runs(), "control: `bad` fixed runs: {bad:?}\n{}", fixed.words);
     println!("world_run: the gate let main and good, refused bad ({:?}); fixed, bad runs", world.gate("src/main.rs", "bad").verdict);
-}
-
-/// The owner's hello on the blaze edition, through both modes. The fuel ceiling is 50,000
-/// instructions: the hosted hello executes 70 functions and 185 calls on the program's side
-/// (crates/blaze-cli/tests/ladder/README.md, "What the hosted hello executes", measured
-/// 2026-11-16 under rustc), so about 270 instructions a call at dev; the first real run sets
-/// the number it then holds to.
-#[test]
-#[ignore = "G1 make path keeps no LIR; G2 no bstd in the world; G3 no host calls in the evaluator; G5 native runs only in a launcher process (`run` returns under End::Return; its stops and handlers are the process's)"]
-fn hello_on_the_blaze_edition() {
-    let world = World::new(1).file("Cargo.toml", MANIFEST_BLAZE).file(
-        "src/main.rs",
-        "fn main(cx: &Cx, out: Out) -> Result<(), Error> {\n    out.line(cx, \"Hello, world!\")?;\n    Ok(())\n}\n",
-    );
-    let (eval, _) = both(&world, 50_000);
-    eval.out_is("Hello, world!\n").exit_is(0).fuel_at_most(50_000);
 }
 
 #[test]

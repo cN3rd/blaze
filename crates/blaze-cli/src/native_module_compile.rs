@@ -3006,7 +3006,6 @@ where
         path: blaze_scope::package_path::PackagePath<'_>,
         surface: ContentId,
         syntax: Edition,
-        blaze: Option<edition::BlazeEdition>,
         bump: Bump<'w>,
     ) -> Result<Option<items_record::CurrentFile<'w>>, items_record::ItemsRecordError> {
         if let Some(files) = self.shared.solved_files.get(krate).filter(|files| !files.is_empty()) {
@@ -3021,7 +3020,7 @@ where
             );
         }
         let Some(text) = self.file(krate, path) else { return Ok(None) };
-        let edition = FileEdition { syntax, blaze }.for_path(path.as_str());
+        let edition = FileEdition { syntax };
         self.shared.outlines.native_file_items(krate, index, surface, edition, text, bump).map(Some)
     }
 
@@ -9420,7 +9419,7 @@ mod tests {
             edition: blaze_surface::Edition::E2021,
             implicit: Implicit {
                 std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021),
-                proc_macro: false, entry: false,
+                proc_macro: false,
             },
             features: &[], deps: &[], cfg: &[], script: None,
         };

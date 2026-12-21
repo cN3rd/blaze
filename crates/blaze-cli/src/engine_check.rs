@@ -8235,9 +8235,7 @@ fn checking<'f, 's: 'f>(
     let resplit_sidecars = &setup.resplit_sidecars;
     let mut lints = made_boxed(heap, || crate::engine_lints::LintsStage::new((!skip_lints).then_some(linting.rules), tools.0[blaze_drive::Kind::Lint.index()].0));
     for (file, source, bytes) in setup.lint_texts.drain(..) {
-        if !skip_lints || outlined.binary_search_by_key(&file, |one| one.name).ok().map_or(false, |at| {
-            work::FileEdition::from_byte(outlined[at].edition).map_or(false, |edition| edition.blaze.is_some())
-        }) {
+        if !skip_lints {
             lints.keep_text(file, source, bytes);
         }
     }
@@ -18233,7 +18231,7 @@ fn splice_outline<'a, 'h, A: core::alloc::Allocator + Copy>(
         return None;
     }
     let erased = blaze_own::Erased::new(scratch);
-    let extensions = edition.extensions(text);
+    let extensions = edition::Extensions::NONE;
     let file_sig = crate::signature::SignatureFile::new(path.as_bytes());
     let file_subject = file_sig.subject();
     let marks = crate::lints::marks_for_file(text);
@@ -18249,7 +18247,7 @@ fn splice_outline<'a, 'h, A: core::alloc::Allocator + Copy>(
         delta += i64::from(edit.len) - i64::from(edit.end - old_start);
         if new_changed_text.contains("include")
             || (base != 0 && new_changed_text.starts_with("#!"))
-            || (base == 0 && edition.extensions(old_changed_text) != extensions)
+            || (base == 0 && edition::Extensions::NONE != extensions)
         {
             return None;
         }
@@ -18509,7 +18507,7 @@ fn tail() {}";
     let after = before.replace("{ 1 }", "{ 123 }");
     let source = |text: &str| blaze_ids::ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes());
     let parse = |text: &str| blaze_zir::file_items::outline_with_extensions(
-        text, edition.syntax, blaze_zir::Bodies::Skipped, edition.extensions(text), erased.handle(),
+        text, edition.syntax, blaze_zir::Bodies::Skipped, edition::Extensions::NONE, erased.handle(),
     );
     let whole = parse(before);
     assert!(whole.errors().is_empty());
@@ -18631,7 +18629,7 @@ fn outline_source_regions<'h>(
     let chunks = usize::try_from(workers.get()).unwrap_or(usize::MAX);
     let (whole, ranges) = { let alloc = erased.handle();
         blaze_zir::file_items::outline_parallel_with_ranges(
-            text, edition.syntax, blaze_zir::Bodies::Skipped, edition.extensions(text), chunks, &par,
+            text, edition.syntax, blaze_zir::Bodies::Skipped, edition::Extensions::NONE, chunks, &par,
             alloc,
         )
     };
@@ -18687,8 +18685,7 @@ fn outline_one_extra<'h>(
         let outline_source = want.outline_source(source, flags);
         return Ok((Outlined { name: want.name, path, source, outline_source, edition: want.edition, made: Ok(made) }, probed, OutlineExtra::default()));
     }
-    let blaze_edition = work::FileEdition::from_byte(want.edition).map_or(false, |edition| edition.blaze.is_some());
-    let effective_lints = if want.external && !blaze_edition { None } else { lints };
+    let effective_lints = if want.external { None } else { lints };
     let edition_source_id = crate::engine_tasks::edition_source(raw_source, want.edition);
     let outline_source = want.outline_source(edition_source_id, flags);
     let mut extra = OutlineExtra::default();
@@ -18717,7 +18714,7 @@ fn outline_one_extra<'h>(
             if let Ok(text) = core::str::from_utf8(bytes.as_slice()) {
                 if u32::try_from(text.len()).is_ok() {
                     if let Some(file_edition) = work::FileEdition::from_byte(want.edition) {
-                        let edition = file_edition.for_path(real_path_str);
+                        let edition = file_edition;
                         let outline_limit = outline_frame_reserve(scratch.reserved());
                         let (made, sidecar) = match Frame::with_reserve(outline_limit, bstd::mem::Tag::Other) {
                             Err(_) => (Some(Err(Why::Refused {
@@ -18910,7 +18907,7 @@ mod ready_notes_tests {
             assert_eq!(path, if child.module { "a/child/mod.rs" } else { "b/child.rs" });
             let erased = blaze_own::Erased::new(&frame);
             let outline = blaze_zir::file_items::outline_with_extensions(
-                text, edition.syntax, blaze_zir::Bodies::Skipped, edition.extensions(text), erased.handle(),
+                text, edition.syntax, blaze_zir::Bodies::Skipped, edition::Extensions::NONE, erased.handle(),
             );
             let record = super::record_from_clean_outline(
                 child.name, path, edition, raw, text, &outline, None, &frame, blaze_own::SharedAlloc::global(),

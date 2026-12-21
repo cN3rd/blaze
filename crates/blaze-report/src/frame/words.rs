@@ -172,15 +172,7 @@ pub const WORDINGS: &[Wording] = &[
         args: 0,
         kind: Kind::Error,
     },
-    Wording {
-        area: Area::Cli,
-        number: 9,
-        name: "toolchain-crate-named",
-        headline: "under edition 2024 blaze gives this package {code:0}: this line names another copy",
-        label: "delete this line; the crate is `std` with no line",
-        args: 1,
-        kind: Kind::Error,
-    },
+    // The retired edition's rule numbers 9 and 52..=55 are not reused.
     // 10, `dependencies-not-read`, retired 2026-11-16: the unit-graph job reads the
     // dependencies. Its number is not reused.
     Wording {
@@ -596,46 +588,6 @@ pub const WORDINGS: &[Wording] = &[
         kind: Kind::Warning,
     },
     Wording {
-        area: Area::Cli,
-        number: 52,
-        name: "blaze-edition-build-script",
-        headline: "Blaze editions forbid the build script {code:1} in package {code:0}",
-        label: "replace the build script or set `build = false` if it is unused",
-        args: 2,
-        kind: Kind::Error,
-    },
-    Wording {
-        area: Area::Cli,
-        number: 53,
-        name: "blaze-edition-proc-macro",
-        headline: "Blaze editions forbid procedural macros in package {code:0}",
-        label: "replace the procedural macros with compile-time reflection",
-        args: 1,
-        kind: Kind::Error,
-    },
-    // A Blaze-edition workspace member declaring an external (non-workspace) normal dependency
-    // (`blaze::external_crate_dep`; blaze-cli units.rs `BLAZE_EDITION_EXTERNAL_DEP_WARN`).
-    Wording {
-        area: Area::Cli,
-        number: 54,
-        name: "external-crate-dep",
-        headline: "Blaze-edition package {code:0} depends on external crate {code:1}",
-        label: "prefer `bstd`, `blaze-sys`, or a workspace crate instead of {code:1}",
-        args: 2,
-        kind: Kind::Warning,
-    },
-    // Escalated form of `external-crate-dep` when `[workspace.metadata.blaze] warnings-as-errors = true`
-    // (blaze-cli units.rs `BLAZE_EDITION_EXTERNAL_DEP_ERROR`).
-    Wording {
-        area: Area::Cli,
-        number: 55,
-        name: "external-crate-dep",
-        headline: "Blaze-edition package {code:0} depends on external crate {code:1}",
-        label: "prefer `bstd`, `blaze-sys`, or a workspace crate instead of {code:1}",
-        args: 2,
-        kind: Kind::Error,
-    },
-    Wording {
         area: Area::Drive,
         number: 0xC0F5,
         name: "module-file-ambiguous",
@@ -728,8 +680,6 @@ pub enum HelpKind {
     SpelledAlike,
     /// Two candidates equal on every count, no fix: `{0}` and `{1}` their names.
     Tied,
-    /// A manifest line naming the toolchain's crate again, deleted: `{0}` the name it gave.
-    ToolchainLine,
     /// A mechanical fix from a lint rule: `{0}` names the rule.
     LintFix,
     /// A manifest line naming an unused dependency, deleted: `{0}` the dependency key.
@@ -764,12 +714,6 @@ pub const HELPS: &[HelpWording] = &[
         name: "help-tied",
         template: "{code:0} and {code:1} are both in scope and fit equally well: no fix is offered",
         args: 2,
-    },
-    HelpWording {
-        kind: HelpKind::ToolchainLine,
-        name: "help-toolchain-line",
-        template: "under edition 2024 the package is given {code:0} with no line",
-        args: 1,
     },
     HelpWording {
         kind: HelpKind::LintFix,

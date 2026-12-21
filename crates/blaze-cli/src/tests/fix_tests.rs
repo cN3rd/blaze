@@ -16,8 +16,6 @@ use crate::fix::{Change, Id, Listed};
 
 /// A package of the blaze edition that names the toolchain's crate again: one finding, with a
 /// certain fix (its line deleted).
-const BLAZE_MANIFEST: &str = "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbstd = { package = \"blaze-std\", path = \"/x/blaze-std\" }\n";
-const BSTD_LINE: &str = "bstd = { package = \"blaze-std\", path = \"/x/blaze-std\" }\n";
 
 fn agent(io: &Io, fix: Option<&[&str]>) -> (Checked, std::string::String) {
     let before = stdout(io).len();
@@ -139,30 +137,6 @@ fn the_checkers_fix_in_every_view_and_applied_by_id() {
     assert_eq!(read(&io, "src/main.rs"), "fn add(a: u32, b: u32) -> u32 { a + b }\n");
 }
 
-/// The manifest finding with a certain fix, through the command: its agent view, then `--fix
-/// <id>` deletes the line and the check that runs again finds nothing of it.
-#[test]
-fn fix_deletes_the_toolchain_line_by_id_and_checks_again() {
-    let io = Io::simulated(SimWorld::new(5, Limits::USUAL));
-    write(&io, "Cargo.toml", BLAZE_MANIFEST);
-    write(&io, "src/lib.rs", "pub fn f() {}\n");
-    let (first, out) = agent(&io, None);
-    let id = first.ids.iter().find(|(code, _)| code == "toolchain-crate-named").map(|(_, id)| id.clone()).unwrap_or_else(|| panic!("{out}"));
-    assert_eq!(id, "vf9w8");
-    golden(
-        &out,
-        &[
-            r#"vf9w8  error[toolchain-crate-named]  Cargo.toml:7:1  under edition 2024 blaze gives this package `bstd`: this line names another copy"#,
-            r#"       fix: delete `bstd = { package = "blaze-std", path = "/x/blaze-std" }` (7:1-8:1): under edition 2024 the package is given `bstd` with no line"#,
-            "1 error, 1 fix: blaze check --fix vf9w8",
-        ],
-    );
-    let (fixed, out) = agent(&io, Some(&[&id]));
-    assert!(!fixed.refused, "{out}");
-    assert_eq!(read(&io, "Cargo.toml"), BLAZE_MANIFEST.replace(BSTD_LINE, ""));
-    golden(&out, &["note: applied 1 fix in 1 file: vf9w8", "0 errors: blaze check"]);
-}
-
 fn one(path: &'static str, text: &'static str, needle: &str, id: &str) -> Listed<'static> {
     let start = u32::try_from(text.find(needle).expect("in the text")).expect("fixture size fits u32");
     let end = start + u32::try_from(needle.len()).expect("fixture size fits u32");
@@ -171,13 +145,13 @@ fn one(path: &'static str, text: &'static str, needle: &str, id: &str) -> Listed
         about: blaze_drive::Name::file(path.as_bytes()),
         read: fix::text_id(text.as_bytes()),
         area: Area::Cli,
-        rule: units::TOOLCHAIN_NAMED,
-        words: b"bstd",
+        rule: crate::unused_deps::UNUSED_DEPENDENCY,
+        words: b"unused\x1fdependencies\x1fexample",
         item: 0,
         start,
         end,
         id: Id::of_text(id),
-        fix: Some(Change { start, end, insert: "", reason: HelpKind::ToolchainLine, args: ["bstd", ""], given: 1 }),
+        fix: Some(Change { start, end, insert: "", reason: HelpKind::UnusedDependencyLine, args: ["unused", ""], given: 1 }),
     }
 }
 
@@ -290,55 +264,7 @@ fn a_crash_mid_fix_leaves_each_file_old_or_new() {
 /// is exactly the edited one with the line deleted, or the fix was refused by its id and the
 /// manifest is exactly the edited one. And over drawn projects, the ids of a run are unique and
 /// none begins another.
-fn fix_after_an_edit(tape: &blaze_sim::Tape) -> Result<(), blaze_sim::Broke> {
-    let io = Io::simulated(SimWorld::new(tape.next_u64("sim seed"), Limits::USUAL));
-    let mut lib = std::string::String::from("pub fn f() {}\n");
-    // At most one `use`: two unnamed `use` items share an item chain today, so the second's
-    // finding is placed at the first (names.rs `placed`; reported, not yet fixed).
-    if tape.range(0..2, "a bad import") == 1 {
-        lib.push_str("use crate::nope;\n");
-    }
-    for k in 0..tape.range(0..4, "broken bodies") {
-        writeln!(lib, "fn g{k}() {{ let x = ; }}").expect("text");
-    }
-    write(&io, "Cargo.toml", BLAZE_MANIFEST);
-    write(&io, "src/lib.rs", &lib);
-    let (first, out) = agent(&io, None);
-    for (i, (_, a)) in first.ids.iter().enumerate() {
-        if first.ids.iter().enumerate().any(|(j, (_, b))| i != j && b.starts_with(a.as_str())) {
-            return Err(blaze_sim::Broke::Oracle(format!("id {a} begins another: {:?}", first.ids)));
-        }
-    }
-    let Some((_, id)) = first.ids.iter().find(|(code, _)| code == "toolchain-crate-named").cloned() else {
-        return Err(blaze_sim::Broke::Oracle(format!("no toolchain finding:\n{out}")));
-    };
-    let edit = tape.range(0..6, "edit");
-    let edited = match edit {
-        0 => BLAZE_MANIFEST.to_owned(),
-        1 => BLAZE_MANIFEST.replace("version", "description = \"above\"\nversion"),
-        2 => format!("{BLAZE_MANIFEST}\n[features]\nx = []\n"),
-        3 => BLAZE_MANIFEST.replace("/x/blaze-std", "/y/blaze-std"),
-        4 => BLAZE_MANIFEST.replace(BSTD_LINE, ""),
-        _ => {
-            write(&io, "src/lib.rs", "pub fn h() {}\n");
-            BLAZE_MANIFEST.to_owned()
-        }
-    };
-    write(&io, "Cargo.toml", &edited);
-    let (fixed, out) = agent(&io, Some(&[&id]));
-    let now = read(&io, "Cargo.toml");
-    let touched = matches!(edit, 3 | 4);
-    match (touched, fixed.refused) {
-        (false, false) if now == edited.replace(BSTD_LINE, "") => Ok(()),
-        (true, true) if now == edited && out.contains(&format!("--fix {id}:")) => Ok(()),
-        _ => Err(blaze_sim::Broke::Oracle(format!("edit {edit}: refused {}; the manifest:\n{now}\nsaid:\n{out}", fixed.refused))),
-    }
-}
 
-#[test]
-fn a_fix_after_drawn_edits_is_exact_or_refused_by_its_id() {
-    blaze_sim::check(blaze_sim::Config::cases(24), fix_after_an_edit);
-}
 
 #[test]
 fn fix_minimizes_unused_imports_and_removes_unused_mut() {

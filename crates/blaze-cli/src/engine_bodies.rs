@@ -2702,7 +2702,7 @@ fn execute_member_job<'f, 'r, 'snap>(
 
                 let read = match (records.file_now(0, file), NamesSource::edition_of(records, 0)) {
                     (Some(text), Some(edition)) => {
-                        let file_edition = work::FileEdition { syntax: edition, blaze: records.blaze_edition(0) };
+                        let file_edition = work::FileEdition { syntax: edition };
                         let same_edition = Some(file_outline)
                             .filter(|one| one.edition == file_edition.byte())
                             .and_then(|one| one.made.as_ref().ok());
@@ -6091,21 +6091,20 @@ impl<'n> blaze_ladder::front2::source::Load<'n> for BodiesLoad<'n> {
         path: blaze_scope::package_path::PackagePath<'_>,
         surface: ContentId,
         syntax: blaze_surface::Edition,
-        blaze: Option<edition::BlazeEdition>,
         bump: blaze_own::Bump<'n>,
     ) -> Result<Option<blaze_scope::items_record::CurrentFile<'n>>, blaze_scope::items_record::ItemsRecordError> {
         let Some(package) = self.packages.get(krate) else { return Ok(None) };
         with_scratch_bump(blaze_mem::Tag::Parse, |scratch| {
             let alloc = scratch.alloc();
             let Some(full) = path.in_package(package, alloc) else { return Ok(None) };
-            let edition = work::FileEdition { syntax, blaze };
+            let edition = work::FileEdition { syntax };
             if let Some(real) = full.strip_prefix("/0/") {
                 if !self.has_unread_outlines || crate::job_texts::checkout_outline(self.outlines, real, None, alloc).is_some() {
                     return self.inner.file_items_in(krate, index, &full, surface, edition, bump, scratch);
                 }
             }
             // The planner stores the package edition. Cold parses additionally enable .bl syntax.
-            let edition = edition.for_path(&full);
+            let edition = edition;
             let Some(text) = blaze_scope::resolve::SourceTexts::read(self.texts, krate, &full) else {
                 return Ok(None);
             };
@@ -13652,7 +13651,7 @@ where
         let host_items = blaze_scope::items_record::ItemsRecord::from_verified_with_files(
             proof,
             alloc,
-            move |index, _, _, _, _| items.current_file(index).map(Some),
+            move |index, _, _, _| items.current_file(index).map(Some),
         );
         let bump = self.stretch.retained_bump();
         let expansions = bump.alloc_val(crate::front_load::OwnExpansionSlices(self.load));
@@ -14785,7 +14784,6 @@ mod worker_frame_caps_tests {
                 std: blaze_unit_graph::StdIs::Rust,
                 prelude: blaze_unit_graph::Prelude::Rust(edition::Edition::Edition2021),
                 proc_macro: false,
-                entry: false,
             },
             script: None,
         };
@@ -14938,7 +14936,6 @@ mod worker_frame_caps_tests {
                 std: blaze_unit_graph::StdIs::Rust,
                 prelude: blaze_unit_graph::Prelude::Rust(edition::Edition::Edition2021),
                 proc_macro: false,
-                entry: false,
             },
             script: None,
         };
@@ -14971,7 +14968,7 @@ mod worker_frame_caps_tests {
         let items_rec = blaze_scope::items_record::ItemsRecord::open_with_files(
             aligned(&items_bytes, bump),
             alloc,
-            move |index, _, _, _, _| {
+            move |index, _, _, _| {
                 let Some(&file) = usize::try_from(index).ok().and_then(|i| files_slice.get(i)) else {
                     return Ok(None);
                 };

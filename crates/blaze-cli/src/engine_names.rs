@@ -3442,12 +3442,10 @@ impl Job<'_, '_> {
             }
             (env, _) => env,
         };
-        let implicit_entry_root = input.implicit.entry.then(|| input.root.strip_prefix("/0/")).flatten();
         // Bodies emits the D189 sidecars. Only crates with held bodies then need a Modules
         // solve for the block-local items in the primary names and items records.
         let block_scopes = if krate.member
             && self.procs.is_none()
-            && implicit_entry_root.is_none()
             && !matches!(input.name, "core" | "std" | "alloc")
         {
             blaze_scope::surface::BlockScopes::Bodies
@@ -3558,7 +3556,7 @@ impl Job<'_, '_> {
         found.probes.sort_unstable_by_key(|(slot, ..)| Name::file(slot));
         let d189_sidecar = if ok { d189 } else { None };
         let prev_names_info = self.prev_scope_key.zip(self.prev_snap.as_deref());
-        let mut answer = finish(NamesPool::new(cx, self.workers), task, input.name, input.shown_from, implicit_entry_root, resolved, ok, unresolved, oracle, d189_sidecar, &order, &exports, snap_ref, prev_names_info, script_input, self.macro_module, outlined, found, alloc, local, bump, self.kept)?;
+        let mut answer = finish(NamesPool::new(cx, self.workers), task, input.name, input.shown_from, resolved, ok, unresolved, oracle, d189_sidecar, &order, &exports, snap_ref, prev_names_info, script_input, self.macro_module, outlined, found, alloc, local, bump, self.kept)?;
         answer.scope_bytes = scope_bytes;
         if let Ok(made) = &mut answer.result {
             made.global = probe.global;
@@ -3657,7 +3655,7 @@ fn unseen_file(task: Name, read: Name, krate: &str, path: &str, heap: SharedAllo
 }
 
 #[expect(clippy::too_many_arguments, reason = "one resolved crate and the inputs it was handed")]
-fn finish<'a>(pool: NamesPool<'_>, task: &EngineTask, krate: &str, shown_from: &str, implicit_entry_root: Option<&str>, resolved: Resolved, ok: bool, unresolved: u32, oracle: Option<OracleCrate>, d189: Option<D189Sidecar>, deps: &[Dependency<'_>], dep_exports: &[Verified<'_>], snap: Option<&crate::store::StoreSnapshot>, prev_names_info: Option<(Key, &crate::store::StoreSnapshot)>, script: Option<Input>, macro_module: Option<(Input, bool)>, outlined: &[Outlined<'_>], found: FoundBy, alloc: SharedAlloc<'a>, scratch: blaze_own::Alloc<'_>, bump: blaze_own::Bump<'_>, heap: SharedAlloc<'static>) -> Result<WorkerAnswer<'a>, WorkerError> {
+fn finish<'a>(pool: NamesPool<'_>, task: &EngineTask, krate: &str, shown_from: &str, resolved: Resolved, ok: bool, unresolved: u32, oracle: Option<OracleCrate>, d189: Option<D189Sidecar>, deps: &[Dependency<'_>], dep_exports: &[Verified<'_>], snap: Option<&crate::store::StoreSnapshot>, prev_names_info: Option<(Key, &crate::store::StoreSnapshot)>, script: Option<Input>, macro_module: Option<(Input, bool)>, outlined: &[Outlined<'_>], found: FoundBy, alloc: SharedAlloc<'a>, scratch: blaze_own::Alloc<'_>, bump: blaze_own::Bump<'_>, heap: SharedAlloc<'static>) -> Result<WorkerAnswer<'a>, WorkerError> {
     let name = task.planned.name;
     // A file this crate found and its worker outlined (which may upgrade a walk `DATA_FILE` to a
     // Rust outline), else one the request's outlines hold.
@@ -3693,28 +3691,6 @@ fn finish<'a>(pool: NamesPool<'_>, task: &EngineTask, krate: &str, shown_from: &
             reads.push((CellId { of: record_of.name, cell: WHOLE }, record_of.out));
         } else {
             return Err(unseen(surface, path).into());
-        }
-    }
-    // D104 (rule 21): a blaze-edition binary's root top-level `fn main` is the whole-item input
-    // of the implicit `#[::std::main]` call (`blaze-scope` task/lower.rs), whose expansion is
-    // stored in this `CrateScope` record. `Outline::surface()` omits plain fn bodies because
-    // `blaze-zir` does not know `Implicit::entry`, so record `definition_cell` for every
-    // top-level `fn main` in the crate root file in this mode. Plain Rust binaries use the
-    // surface's declaration and body structure, which already track the entry root.
-    if let Some(root_path) = implicit_entry_root {
-        let root_file = Name::file(root_path.as_bytes());
-        if let Some((root_outlined, root_record)) =
-            surface_outlined(&found.outlined, root_file, root_path).or_else(|| surface_outlined(outlined, root_file, root_path))
-        {
-            let view = crate::engine_tasks::outline_items(root_record).map_err(WorkerError::Payload)?;
-            let sig_file = crate::signature::SignatureFile::new(&root_outlined.path);
-            for (index, entry) in view.children(None) {
-                if entry.item.kind() == blaze_surface::ItemKind::Function && blaze_scope::task::unraw(entry.name) == "main" {
-                    let entry_name = sig_file.entry_from_chain(crate::signature::stored_chain(view, index));
-                    record.reads.push((entry_name, entry.item.hash));
-                    reads.push((CellId { of: root_outlined.name, cell: crate::engine_tasks::definition_cell(entry_name) }, entry.item.hash));
-                }
-            }
         }
     }
     let payload = resolved.payload();
@@ -4793,7 +4769,7 @@ pub(crate) mod schedule_test {
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
         let alloc = bump.alloc();
-        let rust = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+        let rust = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let proc_implicit = Implicit { proc_macro: true, ..rust };
         let sources = MemSources(&[
             (0, "/macros/lib.rs", proc_src),
@@ -4890,7 +4866,7 @@ pub(crate) mod schedule_test {
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
         let alloc = bump.alloc();
-        let rust = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+        let rust = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let sources = MemSources(&[
             (0, "/dep/lib.rs", macro_dep_src),
             (1, "/local/lib.rs", local_shadow_src),
@@ -5017,7 +4993,7 @@ pub(crate) mod schedule_test {
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
         let prepares = Prepares::new_in(bump);
-        let rust = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+        let rust = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let sources = MemSources(&[
             (0, "/core/lib.rs", core_src),
             (1, "/user/lib.rs", user_src),
@@ -5091,7 +5067,7 @@ pub(crate) mod schedule_test {
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
         let alloc = bump.alloc();
-        let rust = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+        let rust = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
         let sources = MemSources(&[
             (0, "/rg/main.rs", main_src),
             (0, "/rg/doc/mod.rs", doc_src),
@@ -5607,7 +5583,6 @@ mod proc_macro_reads_tests {
                 std: blaze_unit_graph::StdIs::Rust,
                 prelude: blaze_unit_graph::Prelude::Rust(edition::Edition::Edition2021),
                 proc_macro: false,
-                entry: false,
             },
             script: None,
         };
@@ -5806,7 +5781,7 @@ mod proc_macro_reads_tests {
             name: "demo",
             key: krate_key,
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             root: "/0/src/lib.rs",
             shown_from: "/0/",
             features: &[],

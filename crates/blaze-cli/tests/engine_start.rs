@@ -179,10 +179,6 @@ fn hello_world_runs_and_the_second_run_replays_its_start_list() {
     });
 }
 
-/// A blaze-edition binary: its root `fn main` is `bstd::main`'s input unasked (D104), so the
-/// program starts at the launcher's local `bstd_hosted_start`.
-const BLAZE_BIN: &str = "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
-const EMPTY_MAIN: &str = "fn main() {}\n";
 /// A `main` that calls a fn it declares: a body checked inside `main`'s check (front2
 /// every_body.rs `each_from`), never an outline entry of its own.
 const CALLS_LOCAL: &str = "fn main() {\n    fn say() {\n        println!(\"hello, world\");\n    }\n    say();\n}\n";
@@ -198,11 +194,6 @@ fn a_fn_declared_in_a_body_runs() {
     fixture("engine_start_local", &[("Cargo.toml", BIN), ("src/main.rs", CALLS_LOCAL)], |dir, home| {
         let said = blaze(dir, home, "run", &[]);
         assert_eq!((said.code, said.stdout.as_str()), (Some(0), "hello, world\n"), "{}", said.evidence("a local fn called from main"));
-    });
-    fixture("engine_start_blaze_edition", &[("Cargo.toml", BLAZE_BIN), ("src/main.rs", EMPTY_MAIN)], |dir, home| {
-        let said = blaze(dir, home, "run", &[]);
-        assert_eq!(said.code, Some(0), "{}", said.evidence("a blaze-edition empty main"));
-        assert!(!said.stderr.contains("hold nothing"), "{}", said.evidence("the hosted start has a row"));
     });
 }
 
@@ -519,17 +510,11 @@ fn a_constructor_of_an_adt_whose_head_has_an_error_is_not_run() {
     });
 }
 
-/// A blaze-edition binary's root `fn main` is D104's implicit `#[::std::main]` input (the whole
-/// item, including its body), whose expansion is stored in `CrateScope`. Editing ONLY inside
-/// `fn main`'s body leaves `Outline::surface()` unchanged; `CrateScope` must record a read of
-/// `definition_cell` for the root's top-level `fn main` (engine_names.rs `finish`, rule 21) and
-/// include expansion record keys in `CrateScope`'s `out` (names.rs `OUT_DOMAIN` 3), so both a
-/// warm run and a run after deleting `.blaze` while keeping the home store print the edited
-/// output instead of the stale cached `"v1"` expansion.
+/// A Rust main body must be invalidated on warm edits and after checkout cleanup.
 #[test]
-fn editing_blaze_edition_main_body_rebuilds_warm_and_after_checkout_clean() {
-    let main_for = |word: &str| format!("fn main(cx: &Cx, out: Out) -> Result<(), Error> {{\n    out.line(cx, \"{word}\")?;\n    Ok(())\n}}\n");
-    fixture("engine_start_blaze_edit_main", &[("Cargo.toml", BLAZE_BIN), ("src/main.rs", &main_for("v1"))], |dir, home| {
+fn editing_rust_main_body_rebuilds_warm_and_after_checkout_clean() {
+    let main_for = |word: &str| format!("fn main() {{\n    println!(\"{word}\");\n}}\n");
+    fixture("engine_start_rust_edit_main", &[("Cargo.toml", BIN), ("src/main.rs", &main_for("v1"))], |dir, home| {
         let first = blaze(dir, home, "run", &[]);
         assert_eq!((first.code, first.stdout.as_str()), (Some(0), "v1\n"), "{}", first.evidence("initial 2024 run prints v1"));
 
@@ -559,10 +544,10 @@ fn fixing_syntax_error_in_struct_invalidates_stale_failed_bodies() {
             "pub struct EntityRec {{\n    pub {field}: u32,\n}}\n\n\
              fn use_rec(_e: &EntityRec) -> u32 {{\n    0\n}}\n\n\
              fn direct() -> u32 {{\n    let e = EntityRec {{ generation: 1 }};\n    e.generation\n}}\n\n\
-             fn main(cx: &Cx, out: Out) -> Result<(), Error> {{\n    let e = EntityRec {{ generation: 1 }};\n    let _ = use_rec(&e) + direct();\n    out.line(cx, \"fixed\")?;\n    Ok(())\n}}\n"
+             fn main() {{\n    let e = EntityRec {{ generation: 1 }};\n    let _ = use_rec(&e) + direct();\n    println!(\"fixed\");\n}}\n"
         )
     };
-    fixture("engine_start_fix_struct_syntax", &[("Cargo.toml", BLAZE_BIN), ("src/main.rs", &source("gen"))], |dir, home| {
+    fixture("engine_start_fix_struct_syntax", &[("Cargo.toml", BIN), ("src/main.rs", &source("gen"))], |dir, home| {
         let broken = blaze(dir, home, "check", &[]);
         support::assert_exited_nonzero(broken.code, &broken.evidence("syntax error in EntityRec fails check"));
         assert!(broken.stdout.contains("could not be frozen") || broken.stderr.contains("could not be frozen"), "{}", broken.evidence("bodies record head freeze failure"));

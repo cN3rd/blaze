@@ -1161,7 +1161,7 @@ pub use askama_macros::Template;
             cfg: &[],
             script: None,
             deps: &[],
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true },
         };
         let consumer_input = CrateInput {
             key: consumer_key,
@@ -1173,7 +1173,7 @@ pub use askama_macros::Template;
             cfg: &[],
             script: None,
             deps: &[("askama_macros", 0)],
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
         };
         let corrected: [(u32, &str, &str); 2] = [
             (1, "src/lib.rs", ASKAMA_MACROS_SRC),

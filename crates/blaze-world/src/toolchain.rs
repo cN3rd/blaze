@@ -75,6 +75,8 @@ pub(crate) fn std_script_cfg_for_test(triple: &str) -> Option<&'static [&'static
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Needs {
     pub std: bool,
+    /// An explicit dependency reaches bstd; Rust editions do not name it implicitly.
+    pub bstd: bool,
     pub proc_macro: bool,
     pub test: bool,
 }
@@ -261,6 +263,12 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
         todo.extend_from_iter([sys.core.0, sys.alloc.0], alloc);
         if needs.std {
             todo.push(sys.std.0, alloc);
+        }
+        if needs.bstd {
+            let bstd = all.iter().position(|row| row.kind == UnitKind::Lib && !row.for_host
+                && view.krate(row.krate).role == Role::Bstd)
+                .ok_or(WorldError::NoToolchainCrate { role: "bstd" })?;
+            todo.push(u32::try_from(bstd).map_err(|_| WorldError::NoToolchainCrate { role: "bstd" })?, alloc);
         }
         if needs.proc_macro {
             todo.push(sys.proc_macro.0, alloc);
@@ -562,7 +570,7 @@ mod tests {
             &mut shelf,
             id,
             "x86_64-pc-windows-msvc",
-            super::Needs { std: true, proc_macro: false, test: false },
+            super::Needs { std: true, bstd: false, proc_macro: false, test: false },
             bump,
         ) {
             Ok(tc) => tc,
@@ -595,7 +603,7 @@ mod tests {
     }
 
     const TRIPLE: &str = "aarch64-unknown-linux-gnu";
-    const ALL: Needs = Needs { std: true, proc_macro: true, test: false };
+    const ALL: Needs = Needs { std: true, bstd: true, proc_macro: true, test: false };
     type Files = std::vec::Vec<(std::string::String, std::vec::Vec<u8>)>;
 
     fn make_shelf(ecs_edition: &'static str, permuted: bool) -> (ToolchainId, Files) {
@@ -681,7 +689,7 @@ mod tests {
             Ok(tc) => tc,
             Err(err) => panic!("{}: {err:?}", "manifest"),
         };
-        assert_eq!(full.crates().len(), 4);
+        assert_eq!(full.crates().len(), 6);
         // The first row reaches std through a forward edge and shares core
         // with both std and alloc. A finished sibling is not a back edge.
         assert_eq!(full.crates()[0].deps, &[("core", 1), ("std", 3)]);
@@ -706,7 +714,7 @@ mod tests {
             Ok(tc) => tc,
             Err(err) => panic!("{}: {err:?}", "with proc_macro"),
         };
-        assert_eq!(small.crates().len(), 3);
+        assert_eq!(small.crates().len(), 5);
         for a in small.crates() {
             let Some(b) = full.crates().iter().find(|b| b.name == a.name) else { panic!("shared crate") };
             assert_ne!(a.root, b.root, "{}", a.name);
@@ -808,7 +816,7 @@ mod tests {
             &mut ok_shelf,
             ok_id,
             "aarch64-unknown-linux-gnu",
-            super::Needs { std: true, proc_macro: false, test: false },
+            super::Needs { std: true, bstd: false, proc_macro: false, test: false },
             bump,
         ) {
             Ok(tc) => tc,
@@ -824,7 +832,7 @@ mod tests {
             &mut bad_shelf,
             bad_id,
             "aarch64-unknown-linux-gnu",
-            super::Needs { std: true, proc_macro: false, test: false },
+            super::Needs { std: true, bstd: false, proc_macro: false, test: false },
             bump,
         ) else {
             panic!("unknown edition must be refused");

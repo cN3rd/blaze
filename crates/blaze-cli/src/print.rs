@@ -219,10 +219,6 @@ fn placed_in<'f>(path: &'f str, text: &str, read: blaze_ids::ContentId, grammar:
     let relative = start.checked_sub(item).ok_or_else(|| CliError::Text { what: "finding starts before its item" })?;
     let id = Id::of(path.as_bytes(), chain, bytes, code, (relative, end - item))?;
     let fix = match (area, finding.rule) {
-        (Area::Cli, crate::units::TOOLCHAIN_NAMED) => {
-            let name = core::str::from_utf8(message).map_err(|_| CliError::Text { what: "a finding's message is not UTF-8" })?;
-            Some(Change { start, end, insert: "", reason: HelpKind::ToolchainLine, args: [name, ""], given: 1 })
-        }
         (Area::Cli, crate::unused_deps::UNUSED_DEPENDENCY | crate::unused_deps::UNUSED_DEPENDENCY_WARN) => {
             crate::unused_deps::line_deletion_fix(text, start, end, message).map(|(line_start, line_end, dep_key)| {
                 Change { start: line_start, end: line_end, insert: "", reason: HelpKind::UnusedDependencyLine, args: [dep_key, ""], given: 1 }
@@ -941,7 +937,6 @@ fn finding_about<'f>(cx: &Cx, l: &Listed<'f>, text: &[u8], file: Option<&str>, s
                 HelpKind::NeverUsed => 0,
                 HelpKind::SpelledAlike => 1,
                 HelpKind::Tied => 2,
-                HelpKind::ToolchainLine => 3,
                 HelpKind::LintFix => 4,
                 HelpKind::UnusedDependencyLine => 5,
             };
@@ -1267,11 +1262,8 @@ mod tests {
         let emitted = [
             (Area::Cli, crate::work::SYNTAX),
             (Area::Cli, crate::units::UNREAD),
-            (Area::Cli, crate::units::TOOLCHAIN_NAMED),
             (Area::Cli, crate::units::TARGET_REFUSED),
             (Area::Cli, crate::units::STD_NOT_BSTD),
-            (Area::Cli, crate::units::BLAZE_EDITION_BUILD_SCRIPT),
-            (Area::Cli, crate::units::BLAZE_EDITION_PROC_MACRO),
             (Area::Cli, crate::graph::TARGET_SKIPPED),
             (Area::Cli, crate::graph::RUSTFLAGS_NOT_APPLIED),
             (Area::Cli, crate::unused_deps::UNUSED_DEPENDENCY),

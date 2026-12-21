@@ -249,6 +249,7 @@ pub fn crate_list<'w, P: Packages<'w>>(
 pub fn needs(list: &UnitCrates<'_>) -> Needs {
     let mut n = Needs {
         std: false,
+        bstd: list.sysroot.bstd.is_some(),
         proc_macro: false,
         test: list.crates.iter().take(list.toolchain).any(|c| c.name == "test"),
     };

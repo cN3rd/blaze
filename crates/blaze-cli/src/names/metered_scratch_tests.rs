@@ -40,7 +40,7 @@ const CALLS: usize = 2000;
 /// The fixture's root file.
 const ROOT: &str = "/fixture/lib.rs";
 
-const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
+const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
 
 /// The one crate's one file, made in the test's frame.
 struct Fixture<'t>(&'t str);

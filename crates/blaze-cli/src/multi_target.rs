@@ -156,7 +156,7 @@ impl Inputs {
         let mut slot = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let index = self.index.load(Ordering::Relaxed);
         let parsed = slot.get_or_insert_with(|| Parsed {
-            outline: SharedOutline::parse_with_extensions(text, edition.syntax, edition.extensions(text), self.heap.shared()),
+            outline: SharedOutline::parse_with_extensions(text, edition.syntax, edition::Extensions::NONE, self.heap.shared()),
             first_target: index,
             last_target: index,
         });
@@ -198,6 +198,6 @@ pub(crate) fn active_stats() -> Option<MultiTargetStats> {
 pub(crate) fn outline<'a>(text: &str, edition: crate::work::FileEdition, alloc: Alloc<'a>) -> Outline<'a> {
     match active() {
         Some(inputs) => inputs.outline(text, edition, alloc),
-        None => blaze_zir::file_items::outline_with_extensions(text, edition.syntax, blaze_zir::Bodies::Skipped, edition.extensions(text), alloc),
+        None => blaze_zir::file_items::outline_with_extensions(text, edition.syntax, blaze_zir::Bodies::Skipped, edition::Extensions::NONE, alloc),
     }
 }

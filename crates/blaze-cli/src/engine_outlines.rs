@@ -353,7 +353,7 @@ pub(crate) fn preparse_world_outlines(
             root_inner,
             root_dir: dir_prefix(root_inner),
             edition: krate.input.edition,
-            defaults: krate.input.implicit.std.default_extensions(),
+            defaults: edition::Extensions::NONE,
         };
         if tree == 0 {
             checkout_targets.push(target);

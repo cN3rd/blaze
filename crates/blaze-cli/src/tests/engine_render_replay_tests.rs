@@ -96,7 +96,7 @@ fn snapshot(moved: bool, view: View, previous: Option<&Snapshot>) -> Snapshot {
     let (_, _, chain) = crate::fix::item_of(BODY, 3, Some(edition), frame);
     lines.placed(Name::file(FILE.as_bytes()), crate::work::SYNTAX, 3, 9, FILE.as_bytes(), chain, edition, b"expected an expression");
     let manifest = Name::file(b"Cargo.toml");
-    lines.finding(manifest, crate::units::TOOLCHAIN_NAMED, 0, 4, Some(b"Cargo.toml"), b"core");
+    lines.finding(manifest, crate::work::SYNTAX, 0, 4, Some(b"Cargo.toml"), b"expected an expression");
     lines.note(manifest, Class::Borrows, b"cannot check this borrow");
     for (i, head) in ["a::one", "a::two", "a::one"].into_iter().enumerate() {
         let name = Name::new(Kind::Signature, ContentId([u8::try_from(i).expect("fixture id fits u8"); 32]));

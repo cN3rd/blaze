@@ -529,6 +529,7 @@ dependencies = [
  "blaze-deflate",
  "blaze-drive",
  "blaze-driver",
+ "blaze-effects",
  "blaze-emit",
  "blaze-engine",
  "blaze-env",

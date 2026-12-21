@@ -2997,7 +2997,6 @@ mod tests {
                 std: blaze_unit_graph::StdIs::Rust,
                 prelude: blaze_unit_graph::Prelude::Rust(edition::Edition::Edition2021),
                 proc_macro: false,
-                entry: false,
             },
             root: "/core/lib.rs",
             shown_from: "/",
