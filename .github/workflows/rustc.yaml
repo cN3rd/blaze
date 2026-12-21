@@ -7,7 +7,8 @@
 name: rustc
 on:
   push:
-    branches: ["main"]
+    # main, and the stacked stage branches of the standard-Rust port.
+    branches: ["main", "rustc-std", "std-*"]
   pull_request:
   workflow_dispatch:
 
