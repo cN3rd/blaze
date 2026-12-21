@@ -159,17 +159,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             .then_some(n)
     }
 
-    pub(super) fn arithmetic_base(&mut self, op: BinOp, t: Ty) -> Ty {
-        if false
-            && let TyView::Pat(base, list) = self.view(t)
-            && self.range_endpoint_count(list).is_some()
-            && self.arithmetic_kind(t).is_some()
-        {
-            return base;
-        }
-        t
-    }
-
     /// Decode canonical endpoint pairs in numeric order, including high u128
     /// values that cannot be represented in the signed index-pattern decoder.
     fn arithmetic_ranges<'s>(

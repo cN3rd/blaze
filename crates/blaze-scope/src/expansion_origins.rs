@@ -6,14 +6,14 @@
 //! call, so a nested expansion maps level by level), its outline entry there (the fn-like call's,
 //! or the item an attribute or derive takes), where its input starts in that entry (item-relative,
 //! rule 71), how its input is cut ([`InputShape`]), and the macro's path as written
-//! ([`IMPLICIT_MAIN`](crate::task::IMPLICIT_MAIN) for D104's implicit call). The COLUMN: each
+//! as written. The COLUMN: each
 //! rendered token's bytes in the text and its origin, input tokens by index in the call's text as
 //! written (blaze-expand origin_column.rs).
 //!
 //! Form, little-endian, read by [`OriginsView::open`]: the text's tag u32 (0 file, 1 expansion),
 //! the file index u32 (0 for an expansion), the calling expansion's call key (32 bytes, zero for a
 //! file), the outline entry u32, the input's start in the entry u32, its length u32, the shape
-//! word u32, implicit u32 (0 or 1), the path's length u32, the path's bytes padded to 4, then the
+//! word u32, reserved u32 (0 for Rust editions), the path's length u32, the path's bytes padded to 4, then the
 //! column (blaze-expand `OriginColumn::write`). A function of the call's text and its expansion's
 //! tokens only: equal for any builder (rule 25).
 

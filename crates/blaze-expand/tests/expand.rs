@@ -845,19 +845,6 @@ fn derive(which: BuiltinDerive, item: &str) -> Expansion<'static> {
 /// an attribute macro is expanded first (rustc_expand `take_first_attr`), so it is not in the
 /// macro's input (else a macro that re-emits its item runs it twice); a helper before it stays.
 /// Expected: `test an_items_attributes_are_walked_in_order ... ok`.
-/// D104: the implicit call's item is the whole item, its `#[cfg_attr(unix, inline)]` applied
-/// to `#[inline]` and its `#[must_use]` kept; a planted walk that cut the first attribute (as
-/// `attr_call` does for a written one) loses `inline` and fails.
-#[test]
-fn implicit_call_takes_the_whole_item_with_cfg_attr_applied() {
-    let mut unix = |name: &str, _: Option<&str>| Ok::<bool, ()>(name == "unix");
-    let made = ok(blaze_expand::ItemAttrs::new(tokens("#[cfg_attr(unix, inline)] #[must_use] fn main(cx: &Cx, out: Out) {}"))
-        .implicit_call(&mut unix), "the attributes read");
-    assert!(made.args.is_none(), "no arguments");
-    assert_eq!(made.derives_taken, 0);
-    assert_eq!(show(&made.item), "# [ inline ] # [ must_use ] fn main ( cx : & Cx , out : Out ) { }");
-}
-
 #[test]
 fn an_items_attributes_are_walked_in_order() {
     let mut unix = |name: &str, _: Option<&str>| Ok::<bool, ()>(name == "unix");

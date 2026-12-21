@@ -67,7 +67,7 @@ use crate::task::{
     CallSrc, Cfg, Files, Fragment, FragmentTokens, ImplSrc,
     ItemText, LangSrc, Loc, LowerCx, LowerNote, Lowered, MacroBody, MacroSrc, Member, ModMade, Par,
     PreludeImport, RootInput, RootNote, RootPlan, Tree, Variant, Where,
-    crate_root, crate_tools, file_attrs, file_enables_feature, lower, lower_in, walk_with_dirs,
+    crate_root, crate_tools, file_attrs, file_enables_feature, lower_in, walk_with_dirs,
 };
 use crate::task::joined;
 use crate::task::ExpandPart;
@@ -2381,7 +2381,6 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
                     cfg: &cfg,
                     walked: &tree,
                     procs: ProcDecls::Module { here: &[] },
-                    entry: false,
                     harness: false,
                     order: sources.attr_order(),
                 },
@@ -4148,14 +4147,14 @@ fn lower_modules<'a, P: Par>(
             let mut lowered = None;
             let _ = par.call_scratch(&mut |scratch| {
                 lowered = Some(crate::task::lower_in_out(
-                    LowerCx { krate, tools, edition, cfg, walked: tree, procs, entry: false, harness: harness && i == 0, order },
+                    LowerCx { krate, tools, edition, cfg, walked: tree, procs, harness: harness && i == 0, order },
                     fragment,
                     work_out,
                     scratch.alloc(),
                     work_bump,
                 ));
             });
-            Some(lowered.unwrap_or_else(|| crate::task::lower_in_out(LowerCx { krate, tools, edition, cfg, walked: tree, procs, entry: false, harness: harness && i == 0, order }, fragment, work_out, work_out, work_bump)))
+            Some(lowered.unwrap_or_else(|| crate::task::lower_in_out(LowerCx { krate, tools, edition, cfg, walked: tree, procs, harness: harness && i == 0, order }, fragment, work_out, work_out, work_bump)))
         };
         if parallel.is_some() {
             par.map(at.len(), lower_one, &mut parts);
@@ -5460,7 +5459,6 @@ impl<'r, 'a, 'rp, 'p: 'a, S: SourceTexts<'a>> FillCx<'r, 'a, 'rp, 'p, S> {
                     self.run.shadowed_init.0.store(true, Ordering::Release);
                 }
             }
-            let allow_user_macros = true;
             let mut proc_warmed = false;
             // Prepares retains both successes and compile failures. Lex failures precede
             // that cache, so share those within this wave and report them per call at commit.
@@ -5511,29 +5509,23 @@ impl<'r, 'a, 'rp, 'p: 'a, S: SourceTexts<'a>> FillCx<'r, 'a, 'rp, 'p, S> {
                     Some(&i) => self.base.tree.modules.get(i).map(|m| m.path.as_str()),
                     None => made_path,
                 };
-                if allow_user_macros && !proc_warmed && matches!(mac.body, MacroBody::Proc { .. }) && runner.is_some() {
+                if !proc_warmed && matches!(mac.body, MacroBody::Proc { .. }) && runner.is_some() {
                     if let Ok(proc_def) = definition_of_in(mac, def_krate, runner, def_edition, src.kind, home) {
                         self.base.sources.prepare_par_proc(self.base.index, &proc_def);
                         proc_warmed = true;
                     }
                 }
-                let allow_declarative = allow_user_macros || self.base.library_keys.contains(&Some(def_krate));
-                let definition = if allow_declarative && matches!(mac.body, MacroBody::Rules(_) | MacroBody::Macro2 { .. }) {
+                let definition = if matches!(mac.body, MacroBody::Rules(_) | MacroBody::Macro2 { .. }) {
                     let cache = self.run.prepares;
-                    // Both lookup and insertion can return an entry from a different sysroot.
-                    let reusable = |kept: Kept<'_>| allow_user_macros || kept.def().is_library_macro();
-                    // Match serial expansion: preparing a library macro must not skip
-                    // diagnostics for a Blaze block call that previously ran as written.
-                    if allow_user_macros && in_block && src.kind == CallShape::FnLike && skip_block_call(cache, def_key, mac.body, src.input) {
+                    if in_block && src.kind == CallShape::FnLike && skip_block_call(cache, def_key, mac.body, src.input) {
                         WaveDefinition::Skipped
                     } else if let Some(kept) = cache.get(def_key) {
-                        if reusable(kept) { WaveDefinition::Declarative(kept) } else { WaveDefinition::Written }
+                        WaveDefinition::Declarative(kept)
                     } else if let Some(&why) = lex_failures.get(&def_key) {
                         WaveDefinition::Failed(why)
                     } else {
                         match self.base.keep_declarative(cache, def_key, mac, def_krate, runner, def_edition, src.kind) {
-                            Ok(kept) if reusable(kept) => WaveDefinition::Declarative(kept),
-                            Ok(_) => WaveDefinition::Written,
+                            Ok(kept) => WaveDefinition::Declarative(kept),
                             Err(why) => {
                                 let why: &'a ExpandNote<'a> = self.base.bump.alloc_val(why);
                                 lex_failures.insert(def_key, why);
@@ -5920,15 +5912,6 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
             };
             Call::fn_like(&input, site)
         }
-        CallShape::Attr if src.implicit => {
-            let made = match ItemAttrs::new(input).with_cfg_version(base.cfg.cfg_version_enabled()).implicit_call(atom) {
-                Ok(made) => made,
-                Err(error) => return fail_with(ExpandNote::ItemAttrs { macro_name: mac.name, error }, &mut notes, &mut last, eager_checked_cell.into_inner()),
-            };
-            let site = made.call_site(edition);
-            (args, item) = (made.args, made.item);
-            Call::attr(args.as_ref(), &item, site)
-        }
         CallShape::Attr => {
             let named = match lex(src.name, edition, alloc) {
                 Ok(stream) => stream,
@@ -6293,7 +6276,6 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
             cfg: base.cfg,
             walked: base.tree,
             procs: base.procs,
-            entry: false,
             harness: base.harness_module == Some(src.module),
             order: base.attr_order,
         },
@@ -7625,10 +7607,7 @@ fn expand_call<'a, 'p: 'a, S: SourceTexts<'a>>(
             m.origin.is_block()
         })
         .unwrap_or(false);
-    // A block call with no declarations still needs the caller-edition refusal.
-    let allow_user_macros = true;
     if src.kind == CallShape::FnLike && in_block_module
-        && (allow_user_macros || matches!(mac.body, MacroBody::BuiltinFn(_)))
         && skip_block_call(run.prepares, def_key, mac.body, src.input) {
         return Some((guard(DeclsBuilder::new(), home), None));
     }
@@ -7642,7 +7621,7 @@ fn expand_call<'a, 'p: 'a, S: SourceTexts<'a>>(
     };
     // A `macro_rules!` or `macro` is lexed and compiled once, by its defining item's key; a
     // builtin or a proc macro has nothing to compile and is built for its call's shape.
-    let declarative = allow_user_macros && matches!(mac.body, MacroBody::Rules(_) | MacroBody::Macro2 { .. });
+    let declarative = matches!(mac.body, MacroBody::Rules(_) | MacroBody::Macro2 { .. });
     seen(def_key, src.input);
     let file = run.files.get(u32_to_usize(src.loc.file))?;
     // Path and byte offset always come from the same physical call site.
@@ -7779,20 +7758,6 @@ fn expand_call<'a, 'p: 'a, S: SourceTexts<'a>>(
                 crate::nested_input::CallTokens::Text | crate::nested_input::CallTokens::Refused(_) => CallSite::root(edition),
             };
             Call::fn_like(&input, site)
-        }
-        CallShape::Attr if src.implicit => {
-            // D104: no attribute names the call; it stands outermost, so the item is all of
-            // the input, each `#[cfg_attr]` applied (blaze-expand `ItemAttrs::implicit_call`).
-            let made = match ItemAttrs::new(input).with_cfg_version(base.cfg.cfg_version_enabled()).implicit_call(atom) {
-                Ok(made) => made,
-                Err(error) => {
-                    item_note(error);
-                    return None;
-                }
-            };
-            let site = made.call_site(edition);
-            (args, item) = (made.args, made.item);
-            Call::attr(args.as_ref(), &item, site)
         }
         CallShape::Attr => {
             // The attribute the lowering read is found by its path's words (blaze-expand
@@ -8316,7 +8281,7 @@ fn expand_call<'a, 'p: 'a, S: SourceTexts<'a>>(
     let mut out = crate::task::lower_with_copies(
         LowerCx {
             krate: base.key, tools: &base.root.tools, edition: base.edition, cfg: base.cfg, walked: base.tree,
-            procs: base.expansion_procs(), entry: false, harness: base.proc_macro && src.module == base.root.head.root_module,
+            procs: base.expansion_procs(), harness: base.proc_macro && src.module == base.root.head.root_module,
             order: base.sources.attr_order(),
         },
         fragment, place.copies, alloc, alloc, home_bump,
@@ -8468,7 +8433,7 @@ fn keep_item<'a, S: SourceTexts<'a>>(
         tokens: FragmentTokens::from_option(kept_tokens),
     };
     let mut out = lower_in(
-        LowerCx { krate: base.key, tools: &base.root.tools, edition: base.edition, cfg: base.cfg, walked: base.tree, procs: base.expansion_procs(), entry: false, harness: base.proc_macro && src.module == base.root.head.root_module && keep == KeepAs::Item, order: base.sources.attr_order() },
+        LowerCx { krate: base.key, tools: &base.root.tools, edition: base.edition, cfg: base.cfg, walked: base.tree, procs: base.expansion_procs(), harness: base.proc_macro && src.module == base.root.head.root_module && keep == KeepAs::Item, order: base.sources.attr_order() },
         fragment,
         alloc,
         bump,
@@ -8650,7 +8615,7 @@ fn make_blocks<'a, S: SourceTexts<'a>, P: Par>(
     let mut inputs: GuardedVec<'_, (crate::task::BodySrc<'a>, u32)> = GuardedVec::new_in(scratch);
     let (krate, edition, tools, cfg, walked, procs) = (base.key, base.edition, base.root.tools.as_slice(), base.cfg, base.tree, base.expansion_procs());
     let order = base.sources.attr_order();
-    let context = || LowerCx { krate, tools, edition, cfg, walked, procs, entry: false, harness: false, order };
+    let context = || LowerCx { krate, tools, edition, cfg, walked, procs, harness: false, order };
     while !work.is_empty() {
         if let Some((par, shared)) = parallel.filter(|_| work.len().saturating_sub(ready.len()) >= 4) {
             // The token streams may refer to the serial allocator. Strip them
@@ -9245,7 +9210,7 @@ fn make_modules<'c, 'a, S: SourceTexts<'a>>(
         let mut out = crate::task::lower_with_copies(
             LowerCx {
                 krate: base.key, tools: &base.root.tools, edition: base.edition, cfg: base.cfg, walked: base.tree,
-                procs: base.expansion_procs(), entry: false, harness: false, order: base.sources.attr_order(),
+                procs: base.expansion_procs(), harness: false, order: base.sources.attr_order(),
             },
             fragment, fragment_of.copies, scratch, scratch, bump,
         );

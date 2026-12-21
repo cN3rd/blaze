@@ -374,7 +374,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 f.u = rhs_var;
                 f.b = 0;
                 f.a = self.common.err.0;
-                let builtin_lhs = self.arithmetic_base(op, lhs_ty);
+                let builtin_lhs = lhs_ty;
                 let lhs_shape = builtin_ops::shape(self.view(builtin_lhs));
                 if builtin_ops::defers(op, assign, lhs_shape) {
                     // `f.b == 3`: the left side is integral, floating, `bool` or `char` (a
@@ -433,8 +433,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     // variable as the solver's answer would have.
                     // Arithmetic produces the base integer, never the input refinement.
                     // Keep the original operand types for overloads and the interval pass.
-                    let builtin_lhs = self.arithmetic_base(op, lhs_ty);
-                    let builtin_rhs = self.arithmetic_base(op, rhs_ty);
+                    let builtin_lhs = lhs_ty;
+                    let builtin_rhs = rhs_ty;
                     let lhs_shape = builtin_ops::shape(self.view(builtin_lhs));
                     let rhs_shape = builtin_ops::shape(self.view(builtin_rhs));
                     if let Decision::Builtin { unify, yields } = builtin_ops::classify(op, assign, lhs_shape, rhs_shape) {
@@ -547,7 +547,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 Ok(Flow::Done(self.common.err))
             }
             UnOp::Not | UnOp::Neg => {
-                let t = if op == UnOp::Neg { self.arithmetic_base(BinOp::Sub, t) } else { t };
                 let builtin = if op == UnOp::Not { self.is_integral(t) || self.is_bool(t) } else { self.is_neg_builtin(t) };
                 if builtin {
                     // rustc's `check_expr_unop`: `-x` on an integer variable still owes `Neg`,

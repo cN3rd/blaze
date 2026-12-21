@@ -453,7 +453,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 // `#[rustc_legacy_const_generics]`: the const parameters' types at
                                 // the listed positions (rules/legacy_const.rs).
                                 let inputs = self.legacy_const_inputs(callee, k, inputs, arg_ids.len())?;
-                                let inputs = self.bind_call_site(e, k, args, false, inputs)?;
+                                self.reject_arg_labels(e, args)?;
                                 Some((inputs, output))
                             }
                             None => None,

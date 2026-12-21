@@ -2726,8 +2726,7 @@ pub struct CallSrc<'t> {
     /// `include!` call reads from (core `macros/mod.rs`: "relative to the current file").
     pub written: &'t str,
     pub depth: u32,
-    /// An attribute call no attribute in the text names ([`IMPLICIT_MAIN`], D104): it stands
-    /// outermost, and its item is the whole input (blaze-expand `ItemAttrs::implicit_call`).
+    /// Whether an attribute call stands outermost without a written attribute.
     pub implicit: bool,
     /// Where the call stands in its text: what a finding in its expansion maps back through
     /// (crate::expansion_origins). `None` for a check call, which is never expanded.
@@ -2746,9 +2745,6 @@ pub struct CallSrc<'t> {
     /// it). `None` for every other call.
     pub on: Option<&'t str>,
 }
-
-/// Legacy implicit entry macro (D104). Native Blaze entries bypass this call.
-pub(super) const IMPLICIT_MAIN: &str = "::std::main";
 
 /// The proc-macro harness call's path (D175, [`CallRole::ProcMacroHarness`]): a word no path
 /// lookup reads (the cells answer the role, never the path), shown in notes.
@@ -2851,40 +2847,6 @@ pub fn proc_macro_decls_fn_key(krate: CrateItemKey) -> ItemKey {
 pub fn proc_macro_decls_len_fn_key(krate: CrateItemKey) -> ItemKey {
     let call = proc_macro_harness_call(krate);
     key_of(krate, call, kind_tag(ItemKind::Function), PROC_MACRO_DECLS_LEN_FN, 0)
-}
-
-/// The symbol of a hosted program's start (bstd's `guest::start`, run.md "The hosted world").
-const HOSTED_START: &str = "bstd_hosted_start";
-
-/// Whether the root file's text exports the program's entry itself (D104): a free fn, at the
-/// file's top or in inline modules, its `cfg` true, exported as `bstd_hosted_start` or `main`
-/// by `#[no_mangle]`, `#[unsafe(no_mangle)]` or `#[export_name = ".."]`. Such a file writes its
-/// own start, and its `fn main` is nobody's input. A loop over the outline, no recursion.
-fn exports_entry(cfg: &Cfg<'_, '_>, outline: &Outline<'_>, text: &str, alloc: Alloc<'_>) -> bool {
-    outline.items().iter().any(|item| {
-        if !matches!(item.detail, ItemDetail::Fn { .. }) {
-            return false;
-        }
-        let mut up = item.parent;
-        while let Some(p) = up {
-            let parent = outline.item(p);
-            if !matches!(parent.detail, ItemDetail::Mod { inline: true, .. }) {
-                return false;
-            }
-            up = parent.parent;
-        }
-        let own_name = || item.name.map(|r| unraw(item.text(text, r)));
-        let exported = outline.attrs(item).iter().filter(|a| a.kind != AttrKind::Doc).find_map(|a| {
-            let content = strip_attr(item.text(text, a.range));
-            match head(content) {
-                "no_mangle" => own_name(),
-                "unsafe" if args(content).trim() == "no_mangle" => own_name(),
-                "export_name" => attr_string(content).0,
-                _ => None,
-            }
-        });
-        matches!(exported, Some(HOSTED_START | "main")) && item_attrs(cfg, outline, item, text, alloc).cfg_ok
-    })
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -3159,9 +3121,6 @@ pub struct LowerCx<'c, 'p, W: ?Sized> {
     pub walked: &'c W,
     /// Where its procedural macros are declared from.
     pub procs: ProcDecls<'p>,
-    /// The root fragment of a crate with `Implicit::entry` set. Only legacy entries use
-    /// [`IMPLICIT_MAIN`], subject to written attributes and [`exports_entry`].
-    pub entry: bool,
     /// D175: this is the root module's own fragment of a proc-macro crate
     /// (`Implicit::proc_macro`): it ends with the crate's harness call
     /// ([`Lower::proc_macro_harness`]), whose expansion is the `_DECLS` static. False for every
@@ -3312,11 +3271,6 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'o, 's, 'a: 't, W: Walked + ?Sized>(
     bump: Bump<'a>,
 ) -> Lowered<'t, 'a, 'o> {
     let alloc = bump.alloc();
-    let entry = cx.entry
-        && fragment.items.is_none()
-        && fragment.depth == 0
-        && matches!(fragment.at, Where::File(_))
-        && !exports_entry(cx.cfg, fragment.outline, fragment.text, scratch);
     let harness = cx.harness && fragment.items.is_none() && fragment.members_of.is_none();
     let mut tools = guard(Set::new(), scratch);
     { let alloc = scratch;
@@ -3325,7 +3279,6 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'o, 's, 'a: 't, W: Walked + ?Sized>(
         }
     }
     let mut low = Lower {
-        entry,
         harness,
         krate: cx.krate,
         tools,
@@ -3469,8 +3422,6 @@ fn children_run(outline: &Outline<'_>, parent: Option<ItemIndex>) -> (usize, usi
 }
 
 struct Lower<'c, 'o, 's, 't, 'a, W: ?Sized> {
-    /// [`LowerCx::entry`], and the file exports no entry of its own.
-    entry: bool,
     /// [`LowerCx::harness`], and this fragment is the root module or a root-level expansion.
     harness: bool,
     krate: CrateItemKey,
@@ -3759,15 +3710,6 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
         // macros, so the attribute can change the function's body, which no name outside the
         // crate reads, and not what the crate exports. Its call is not made.
         let proc_fn = attrs.proc_macro.is_some() && matches!(item.detail, ItemDetail::Fn { .. });
-        // Blaze builds the host wrapper directly only for a native capability
-        // signature. A plain main still supplies the implicit attribute's input.
-        let implicit = self.entry
-            && !proc_fn
-            && attrs.attr_macro.is_none()
-            && item.parent.is_none()
-            && name == Some("main")
-            && matches!(item.detail, ItemDetail::Fn { .. })
-            ;
         // rustc's `take_first_attr` takes attributes in written order, a derive among them: the
         // first taker written after a derive (a path `::derive_where::derive_where_visited` is
         // always one) runs after that derive, on the item the derive saw. And in an expansion a
@@ -3789,7 +3731,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                 derived_first || (self.depth > 0 && underived && !taker.contains("::"))
             });
         let written = attrs.attr_macro.filter(|_| !proc_fn && !after_derive);
-        if let Some(path) = written.or(implicit.then_some(IMPLICIT_MAIN)) {
+        if let Some(path) = written {
             // The item is the call's input: what it declares is the expansion's (its derives
             // and later attribute macros too, lowered from the expansion).
             let call = self.key(self.owner, "attr", path);
@@ -3801,7 +3743,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
             { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }, alloc); }
             let place = self.call_in_text(idx, item, whole);
             let tokens = self.call_tokens(whole, crate::nested_input::InputCut::Whole);
-        let src = CallSrc { module: self.module, owner: None, name: path, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, implicit, place, tokens, answered: 0, on: None };
+        let src = CallSrc { module: self.module, owner: None, name: path, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, implicit: false, place, tokens, answered: 0, on: None };
             self.out.calls.push((call, src));
             // `#[global_allocator]` writes the static back first in its expansion, whose fragment
             // is owned by the call (resolve.rs `expand_decls`'s `Fragment::owner`), so the static's

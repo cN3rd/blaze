@@ -27,8 +27,7 @@ pub struct FailedCall<'n> {
     /// The call's key ([`Why::Refused`]'s `call`) and the module it is written in.
     pub call: ItemKey,
     pub module: ItemKey,
-    /// The macro's path as written, or task/lower.rs `IMPLICIT_MAIN` (`::std::main`) for the
-    /// implicit call.
+    /// The macro's path as written.
     pub path: &'n str,
     /// The call no attribute in the text names: the root `fn main`'s `::std::main` (D104).
     pub implicit: bool,

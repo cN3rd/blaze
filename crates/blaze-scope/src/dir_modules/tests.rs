@@ -48,7 +48,6 @@ fn with_root<R>(
         cfg: &cfg,
         walked: &tree,
         procs: ProcDecls::Text,
-        entry: false,
         harness: false,
         order: AttrOrder::Written,
     };

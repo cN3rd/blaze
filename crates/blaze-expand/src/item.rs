@@ -88,8 +88,7 @@ pub struct AttrCall<'a> {
     /// they are the first `derives_taken` of [`ItemAttrs::derives`]' uses on the same item, in
     /// order, and run before the macro (its caller runs them; the macro never sees them).
     pub derives_taken: usize,
-    /// The context of the attribute's path, imported into [`AttrCall::item`] (`None` for
-    /// [`ItemAttrs::implicit_call`], where no attribute in the item names the call).
+    /// The context of the attribute's path, imported into [`AttrCall::item`].
     pub site_ctx: Option<Ctx>,
 }
 
@@ -259,18 +258,6 @@ impl<'a> ItemAttrs<'a> {
                 }
             }
         }
-    }
-
-    /// The call of an attribute macro that no attribute in the item names (D104: a blaze
-    /// edition binary's root `fn main` is `std::main`'s input unasked, blaze-scope
-    /// `IMPLICIT_MAIN`). It stands outermost, before every written attribute, so, as for a
-    /// written first attribute ([`ItemAttrs::next`]), each `#[cfg_attr]` is applied before the
-    /// macro sees the item, and every other attribute (a `#[cfg]`, a doc, `#[inline]`) stays in
-    /// it. No arguments, and no derive is taken (a derive on a fn is refused by the macro's own
-    /// expansion, as written).
-    pub fn implicit_call<E>(mut self, atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>) -> Result<AttrCall<'a>, ItemAttrsError<E>> {
-        self.apply_later_cfg_attrs(0, atom)?;
-        Ok(AttrCall { args: None, item: self.item, derives_taken: 0, site_ctx: None })
     }
 
     /// Each `#[cfg_attr(..)]` among the outer attributes from token `from` on replaced in place

@@ -394,7 +394,6 @@ fn lowering_depth_propagates_u32_past_u16_max() {
         cfg: &cfg,
         walked: &tree,
         procs: ProcDecls::Text,
-        entry: false,
         harness: false,
         order: AttrOrder::Written,
     };

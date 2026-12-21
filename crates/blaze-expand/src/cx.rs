@@ -6,7 +6,7 @@
 
 use core::fmt;
 
-use blaze_id::{ContentId, CrateItemKey};
+use blaze_id::ContentId;
 use blaze_own::{Alloc, cap::Vec};
 use crate::guarded::{GuardedVec, guard};
 
