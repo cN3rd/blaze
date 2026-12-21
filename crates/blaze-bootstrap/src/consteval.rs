@@ -135,7 +135,6 @@ pub(crate) struct Coroutine<'a> {
 /// opaque-type hidden facts, and `blaze-consteval`.
 pub struct CheckedBodyEntry<'a> {
     pub text: &'a str,
-    pub(crate) blaze_edition: Option<edition::BlazeEdition>,
     pub hash: ContentId,
     pub zir: ZirBody<'a, 'a>,
     pub body_tys: PortableTys<'a>,
@@ -156,7 +155,6 @@ pub struct CheckedBodyEntry<'a> {
 impl<'a> CheckedBodyEntry<'a> {
     pub(crate) fn new(
         text: &'a str,
-        blaze_edition: Option<edition::BlazeEdition>,
         zir: ZirBody<'a, 'a>,
         body_tys: PortableTys<'a>,
         tc_body: Guarded<'a, TypeckBody>,
@@ -184,7 +182,7 @@ impl<'a> CheckedBodyEntry<'a> {
         let closure_count = checked.closures.len();
         let mut build_closures = Buffer::with_capacity_in(closure_count, alloc);
         let mut capture_tys = PortableTys::new_in(alloc);
-        let bv = execution_view(tc_body.view(body_tys.view()), blaze_edition, arguments);
+        let bv = execution_view(tc_body.view(body_tys.view()), arguments);
         for ord in 0..closure_count {
             let ordinal = u32::try_from(ord).map_err(|_| BuildError::Malformed {
                 what: "a closure ordinal exceeds u32",
@@ -233,7 +231,6 @@ impl<'a> CheckedBodyEntry<'a> {
 
         Ok(Self {
             text,
-            blaze_edition,
             hash,
             zir,
             body_tys,
@@ -249,7 +246,7 @@ impl<'a> CheckedBodyEntry<'a> {
     }
 
     pub fn body_view(&self) -> BodyView<'_> {
-        execution_view(self.tc_body.view(self.body_tys.view()), self.blaze_edition, self.arguments)
+        execution_view(self.tc_body.view(self.body_tys.view()), self.arguments)
     }
 
     pub(crate) fn ctfe_view(&self) -> BodyView<'_> {
@@ -273,10 +270,8 @@ impl<'a> CheckedBodyEntry<'a> {
 
 fn execution_view<'b>(
     mut body: BodyView<'b>,
-    edition: Option<edition::BlazeEdition>,
     arguments: Option<&'b Overlay<'_>>,
 ) -> BodyView<'b> {
-    body.blaze_edition = edition;
     if let Some(overlay) = arguments {
         overlay.apply(&mut body);
     }

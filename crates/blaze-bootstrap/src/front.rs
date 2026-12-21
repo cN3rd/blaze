@@ -563,15 +563,8 @@ impl<'a> LoweredFnSig<'a> {
         (self.is_const || self.header.safety == blaze_typeck::Safety::Safe).then_some(self.using_caps)
     }
 
-    fn call_purity(&self, caller: Option<edition::BlazeEdition>) -> Option<ConstPurityVerdict> {
-        let explicit = caller.is_some_and(edition::BlazeEdition::forces_explicit_effects);
-        let (effects, caps) = if explicit {
-            let EffectRow::Concrete(base) = self.effects else { return None };
-            (base.ctfe_blocking_effects().bits(), self.const_caps()?)
-        } else {
-            (0, ConstUsingCaps::EMPTY)
-        };
-        Some(evaluate_const_call_purity(explicit, self.is_const, effects, caps))
+    fn call_purity(&self) -> ConstPurityVerdict {
+        evaluate_const_call_purity(false, self.is_const, 0, ConstUsingCaps::EMPTY)
     }
 
     // The checker moves these arguments into the callee's const substitutions.
@@ -1879,9 +1872,6 @@ fn crate_code_inputs<'n>(
     }
     let mut inputs = blaze_consteval::code_id::CrateInputs::new(c.key.0, c.cfg.atoms())?;
     inputs.edition(c.edition.byte());
-    if let Some(blaze) = c.implicit.std.blaze_edition() {
-        inputs.environment("blaze-edition", blaze.manifest());
-    }
     inputs.environment("crate", c.name);
     inputs.environment("prelude", c.implicit.prelude.module());
     if let Some(runner) = c.proc_key {
@@ -2290,7 +2280,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
         for (k, c) in names.crates().iter().enumerate() {
             let include = is_linked(k)?;
             crate_envs.push(if include { sources.crate_env(k) } else { None });
-            let mut extensions = c.implicit.std.default_extensions();
+            let mut extensions = edition::Extensions::NONE;
             if let Some(root) = c.files.first() {
                 extensions = extensions
                     .with(blaze_zir::detect_blaze_extensions(root.text));
@@ -2299,7 +2289,6 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
             if !include {
                 continue;
             }
-            needs_call_metadata |= c.implicit.std.blaze_edition().is_some();
             for lang in c.tables.langs.iter() {
                 let key = to_tc_key(lang.key);
                 if matches!(
@@ -4231,16 +4220,6 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
             )));
         }
         let fn_mode = view.fn_mode();
-        let explicit = self.names.krate(info.krate).implicit.std.blaze_edition()
-            .is_some_and(edition::BlazeEdition::forces_explicit_effects);
-        if explicit && flags & sig::ASYNC != 0 {
-            // Declarations have no body to check. Diagnose before looking up Future.
-            let code = blaze_typeck::DiagCode::BlazeEditionAsyncDenied.code();
-            return Err(BootstrapError::Front(fmt_msg(
-                format_args!("{code} in {:?}: use the suspend effect in place of async fn", info.name),
-                self.alloc,
-            )));
-        }
         let has_body = (flags & sig::HAS_BODY) != 0;
         // A foreign declaration defaults to unsafe unless it says `safe`.
         let safety = if (flags & sig::UNSAFE) != 0
@@ -4350,7 +4329,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
         };
         let output_pointer_bound = scope.output_pointer_bound(&view);
         let effect_marks = scope.effect_marks.take().unwrap_or_default();
-        let effects = crate::effects::declaration(&view, explicit, flags & sig::PURE != 0, effect_marks)
+        let effects = crate::effects::declaration(&view, false, flags & sig::PURE != 0, effect_marks)
             .map_err(|why| BootstrapError::Front(fmt_msg(
                 format_args!("effect declaration for {tc_key:?}: {why:?}"), self.alloc,
             )))?;
@@ -5890,7 +5869,6 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
         let display_name = info.name.unwrap_or("<anon>");
         let mut cfg = self.crate_cfg(krate);
         let names = self.names.krate(krate);
-        let blaze_edition = names.implicit.std.blaze_edition();
         let written = if matches!(source, Some(AnonSource::Expanded { .. })) {
             None
         } else {
@@ -6279,7 +6257,6 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
                         self.set_active_body(item, &modules, &zir_view, &tc_body)?;
                     }
                     let mut body_view: BodyView<'_> = tc_body.view(body_tys.view());
-                    body_view.blaze_edition = blaze_edition;
                     let requests: core::cell::RefCell<Buffer<'_, PendingConst>> =
                         core::cell::RefCell::new(Buffer::new_in(infer_arena.alloc()));
                     let resolve = |slot: u32, output: PTy| {
@@ -6564,7 +6541,6 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
             .map_or(0, |s| s.parent_count.saturating_add(s.own_count));
         let entry = CheckedBodyEntry::new(
             text,
-            blaze_edition,
             zir_body,
             body_tys,
             tc_body,
@@ -6893,18 +6869,7 @@ impl World for BootstrapWorld<'_, '_> {
                     return Ok(ConstCallStatus::NotConst);
                 }
             }
-            FnKind::NotConst => {
-                if let Some(feature) = self.unstable_feature(caller, callee) {
-                    let owner = self.anon_consts.get(&caller).map_or(caller, |&(parent, _)| parent);
-                    let edition = self.items.get(&owner)
-                        .and_then(|info| self.names.krate(info.krate).implicit.std.blaze_edition());
-                    let purity = self.fn_sigs.get(&callee).and_then(|sig| sig.call_purity(edition));
-                    if purity == Some(ConstPurityVerdict::AllowedByPurity) {
-                        return Ok(ConstCallStatus::Unstable(feature));
-                    }
-                }
-                return Ok(ConstCallStatus::NotConst);
-            }
+            FnKind::NotConst => return Ok(ConstCallStatus::NotConst),
         }
         Ok(match self.unstable_feature(caller, callee) {
             Some(feature) => ConstCallStatus::Unstable(feature),
@@ -7967,7 +7932,7 @@ impl WorldLayoutFacts<'_, '_, '_> {
     fn call_purity(&self, caller: ItemKey, callee: ItemKey) -> Option<ConstPurityVerdict> {
         let owner = self.caller_owner(caller);
         let body = self.world.checked_bodies.get(&owner)?;
-        self.world.fn_sigs.get(&callee)?.call_purity(body.blaze_edition)
+        Some(self.world.fn_sigs.get(&callee)?.call_purity())
     }
 }
 

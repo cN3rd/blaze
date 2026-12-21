@@ -9,7 +9,6 @@ use blaze_scope::task::Serial;
 use blaze_ty::effect_ty::{EffectRow, EffectSet};
 use blaze_typeck::{ItemKey, Name, PortableTys};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
-use edition::BlazeEdition;
 
 use super::{BootstrapWorld, CodeCrate, ConstPurityVerdict, ConstUsingCaps, LoweredFnSig, WorldLayoutFacts};
 use crate::error::BootstrapError;
@@ -19,11 +18,7 @@ use crate::scope::BodyLocations;
 use crate::{must_ok, must_some};
 
 #[cfg(test)]
-mod arguments;
-#[cfg(test)]
 mod pointer_macros;
-#[cfg(test)]
-mod residual;
 
 const ROOT: &str = "/core/lib.bl";
 
@@ -44,8 +39,8 @@ impl<'a> SourceTexts<'a> for Source {
     }
 }
 
-fn implicit(_blaze: bool) -> Implicit {
-    Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false, entry: false }
+fn implicit() -> Implicit {
+    Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false }
 }
 
 // UnitCrates builds the feature-dependent fields of CrateInput. Its sysroot
@@ -101,13 +96,12 @@ fn with_fixture_units(
 
 fn lower(
     source: &'static str,
-    blaze: bool,
     caller: Option<&'static str>,
     inspect: impl FnOnce(Result<BootstrapWorld<'_, '_>, BootstrapError<'_>>),
 ) {
     with_fixture_units("2024", |units, bump| {
         let core = must_some(units.inputs().first().copied(), "fixture core");
-        lower_in(core, bump, source, blaze, caller, inspect);
+        lower_in(core, bump, source, caller, inspect);
     });
 }
 
@@ -115,7 +109,6 @@ fn lower_in<'a>(
     core: CrateInput<'a>,
     bump: blaze_own::Bump<'a>,
     source: &'static str,
-    blaze: bool,
     caller: Option<&'static str>,
     inspect: impl FnOnce(Result<BootstrapWorld<'_, '_>, BootstrapError<'_>>),
 ) {
@@ -125,7 +118,7 @@ fn lower_in<'a>(
     // The .bl suffix enables syntax independently of the edition's semantic defaults.
     let input = CrateInput {
         key: CrateItemKey(ContentId::of("bootstrap test core", source.as_bytes())),
-        implicit: implicit(blaze),
+        implicit: implicit(),
         root: ROOT,
         shown_from: "/core",
         cfg: &[],
@@ -139,7 +132,7 @@ fn lower_in<'a>(
             key: CrateItemKey(ContentId::of("bootstrap test caller", text.as_bytes())),
             root: "/caller/lib.rs",
             shown_from: "/caller",
-            implicit: implicit(!blaze),
+            implicit: implicit(),
             deps: &[("core", 0)],
             ..input
         });
@@ -159,8 +152,8 @@ fn lower_in<'a>(
     ));
 }
 
-fn with_world(source: &'static str, blaze: bool, inspect: impl FnOnce(&mut BootstrapWorld<'_, '_>)) {
-    lower(source, blaze, None, |result| {
+fn with_world(source: &'static str, inspect: impl FnOnce(&mut BootstrapWorld<'_, '_>)) {
+    lower(source, None, |result| {
         let mut world = must_ok(result, "lower fixture");
         inspect(&mut world);
     });
@@ -184,65 +177,13 @@ fn check<'n>(world: &mut BootstrapWorld<'_, 'n>, name: &str) -> Result<(), Boots
 }
 
 #[test]
-fn const_checker_uses_the_callers_crate_edition() {
-    let caller = "#![no_core]\nconst fn probe() { core::target() }";
-    lower("#![no_core]\npub fn target() / {} {}", false, Some(caller), |result| {
-        let mut world = must_ok(result, "lower Rust callee");
-        must_ok(check(&mut world, "probe"), "Blaze caller accepts a pure Rust function");
-        let facts = WorldLayoutFacts::new(&world, world.alloc);
-        assert_eq!(
-            facts.call_purity(item(&world, "probe"), item(&world, "target")),
-            Some(ConstPurityVerdict::AllowedByPurity)
-        );
-    });
-    lower("#![no_core]\npub fn target() {}", true, Some(caller), |result| {
-        let mut world = must_ok(result, "lower Blaze callee");
-        let Err(BootstrapError::Typeck(message)) = check(&mut world, "probe") else {
-            panic!("expected a legacy const diagnostic")
-        };
-        assert!(message.as_str().contains("NonConstCall"), "{message}");
-    });
-}
-
-#[test]
-fn call_metadata_is_gated_for_the_whole_linked_world() {
-    let ordinary = "#![no_core]\npub fn target(value: u8) {}";
-    with_world(ordinary, false, |world| {
-        assert!(world.call_metadata(item(world, "target")).is_none());
-        assert!(signature(world, "target").params.is_none());
-    });
-    let assert_labels = |world: &BootstrapWorld<'_, '_>| {
-        let sig = must_some(world.call_metadata(item(world, "target")), "target metadata");
-        let labels = must_some(sig.params.as_ref(), "target labels");
-        assert_eq!(labels.names.as_slice(), &[Some(Name::of("value"))]);
-        assert_eq!(labels.positional_opt_out.as_slice(), &[false]);
-        assert_eq!(sig.effects, EffectRow::concrete(EffectSet::HOST_ALL));
-        assert_eq!(sig.const_caps(), Some(ConstUsingCaps::EMPTY));
-    };
-    lower(ordinary, false, Some("#![no_core]\nfn probe() {}"), |result| {
-        assert_labels(&must_ok(result, "link Blaze caller"));
-    });
-    for source in [
-        "#![no_core]\nfn target(value: u8) {} #[blaze::pure] fn marked() {}",
-        "#![no_core]\nfn target(value: u8) {} fn marked() / {panic} {}",
-        "#![no_core]\nfn target(value: u8) {} fn marked() / e {}",
-        "#![no_core]\nfn target(value: u8) {} fn marked() using () {}",
-        "#![no_core]\nfn target(value: u8) {} type Alloc = u8; fn marked() using (alloc) {}",
-        "#![no_core]\nfn target(value: u8) {} type Quiet = fn() / {};",
-        "#![no_core]\nfn target(value: u8) {} const MARKED: fn() / {} = || {};",
-    ] {
-        with_world(source, false, |world| assert_labels(world));
-    }
-}
-
-#[test]
 fn intrinsic_fallback_and_panic_use_declarations() {
     with_world(r#"#![no_core]
         #[rustc_intrinsic] const fn future_builtin() {}
         #[rustc_intrinsic] fn other_builtin();
         #[lang = "panic_const_add_overflow"] fn renamed() {}
         fn panic_fmt() {}
-    "#, false, |world| {
+    "#, |world| {
         assert!(matches!(world.const_kind(item(world, "future_builtin")), FnKind::Const));
         assert!(matches!(world.const_kind(item(world, "other_builtin")), FnKind::UnknownIntrinsic));
         assert!(matches!(world.const_kind(item(world, "renamed")), FnKind::Panic));
@@ -257,7 +198,7 @@ fn pointer_bounds_follow_input_slots() {
         type Handler = pure fn();
         fn apply(x: u8, f: pure fn(), g: fn() / {panic}, h: fn()) {}
         fn aliases(f: Callback, g: Callback<fn() / {panic}>, h: Callback<fn()>, k: Handler) {}
-    ", false, |world| {
+    ", |world| {
         let sig = signature(world, "apply");
         assert_eq!(sig.fn_ptr_effects.as_slice(), &[(1, EffectSet::PURE), (2, EffectSet::PANIC)]);
         let aliases = signature(world, "aliases");
@@ -275,7 +216,7 @@ fn unstable_const_calls_use_the_enclosing_function() {
         const fn denied() { restricted() }
         #[rustc_allow_const_fn_unstable(umbrella)]
         const fn permitted() { restricted() }
-    "#, false, |world| {
+    "#, |world| {
         let restricted = item(world, "restricted");
         let facts = WorldLayoutFacts::new(world, world.alloc);
         assert_eq!(
@@ -292,68 +233,7 @@ fn unstable_const_calls_use_the_enclosing_function() {
 }
 
 #[test]
-fn named_calls_bind_labels_and_honor_positional_opt_outs() {
-    with_world("#![no_core]
-        fn slice(offset: u8, len: u8) {}
-        fn skip(_offset: u8, len: u8) {}
-        fn named() { slice(len: 2, offset: 1) }
-        fn opted_out() { skip(1, 2) }
-        fn ambiguous() { slice(1, 2) }
-    ", true, |world| {
-        for name in ["named", "opted_out"] {
-            must_ok(check(world, name), name);
-        }
-        let result = check(world, "ambiguous");
-        let Err(BootstrapError::Typeck(message)) = result else { panic!("expected positional diagnostic") };
-        assert!(message.as_str().contains("AdjacentSameTypePositionalArgs"), "{message}");
-    });
-}
-
-#[test]
-fn indirect_calls_keep_the_parameter_row_through_local_bindings() {
-    with_world("#![no_core]
-        fn direct(cb: fn() / {}) { cb(); }
-        fn forwarded(cb: fn() / {}) { let f = cb; f(); }
-        fn mixed(other: fn() / {block}, cb: fn() / {}) { cb(); }
-        fn permitted(cb: fn() / {block}) / {block} { let f = cb; f(); }
-        fn denied(cb: fn() / {block}) { let f = cb; f(); }
-        fn mixed_denied(other: fn() / {block}, cb: fn() / {}) { other(); }
-        fn wait() / {block} {}
-        fn unrelated(cb: fn() / {}) { cb(); wait(); }
-    ", true, |world| {
-        for name in ["direct", "forwarded", "mixed", "permitted"] {
-            must_ok(check(world, name), name);
-        }
-        for name in ["denied", "mixed_denied", "unrelated"] {
-            let Err(BootstrapError::Typeck(message)) = check(world, name) else {
-                panic!("expected a call to exceed the implicit pure row in {name}")
-            };
-            assert!(message.as_str().contains("first EffectRowViolation at"), "{message}");
-        }
-    });
-}
-
-#[test]
-fn closure_coercion_checks_latent_effects_even_when_the_caller_allows_them() {
-    with_world("#![no_core]
-        fn take(f: fn(bool) -> bool / {}) {}
-        fn compare(f: fn(u8, u8) -> bool / {}) {}
-        fn blocking(f: fn(bool) -> bool / {block}) {}
-        fn wait(x: bool) -> bool / {block} { x }
-        fn accepted() { take(|x| !x); compare(|a, b| a < b); blocking(|x| wait(x)); }
-        fn denied() / {block} { take(|x| wait(x)); }
-    ", true, |world| {
-        must_ok(check(world, "accepted"), "primitive operators and a permitted blocking closure");
-        let Err(BootstrapError::Typeck(message)) = check(world, "denied") else {
-            panic!("expected a blocking closure to exceed the pure pointer bound")
-        };
-        assert!(message.as_str().contains("first Mismatch at"), "{message}");
-    });
-}
-
-#[test]
 fn body_annotations_cannot_erase_callback_bounds() {
-    for blaze in [false, true] {
         with_world("#![no_core]
             type Quiet = fn() / {};
             fn noisy() / {panic} {}
@@ -361,7 +241,7 @@ fn body_annotations_cannot_erase_callback_bounds() {
             fn probe() { let bad: Quiet = noisy; }
             fn cast() { let bad = noisy as Quiet; }
             fn explicit() { consume::<Quiet>(noisy); }
-        ", blaze, |world| {
+        ", |world| {
             for name in ["probe", "cast", "explicit"] {
                 let Err(BootstrapError::Front(message)) = check(world, name) else {
                     panic!("expected a bounded body annotation refusal in {name}")
@@ -369,7 +249,6 @@ fn body_annotations_cannot_erase_callback_bounds() {
                 assert!(message.as_str().contains("function pointer effect bounds in body annotations"), "{message}");
             }
         });
-    }
 }
 
 #[test]
@@ -378,38 +257,14 @@ fn unmarked_rust_pointers_accept_ordinary_functions_and_closures() {
         fn take(f: fn()) { f(); }
         fn ordinary() {}
         fn probe() { take(ordinary); take(|| ordinary()); }
-    ", false, |world| {
+    ", |world| {
         must_ok(check(world, "take"), "unmarked Rust pointer call");
         must_ok(check(world, "probe"), "ordinary Rust callbacks");
     });
 }
 
-#[test]
-fn callback_effect_bounds_are_checked_at_the_call() {
-    with_world("#![no_core]
-        fn apply(f: fn() / {}) {}
-        fn choose(first: fn() / {}, second: fn() / {panic}) {}
-        fn quiet() {}
-        fn noisy() / {panic} {}
-        fn accepted() { apply(quiet); choose(second: noisy, first: quiet) }
-        fn forwarded_ok(f: fn() / {}) { apply(f) }
-        fn rejected() { apply(noisy) }
-        fn reordered() { choose(second: quiet, first: noisy) }
-        fn forwarded(f: fn() / {panic}) { apply(f) }
-    ", true, |world| {
-        must_ok(check(world, "accepted"), "pure callback");
-        must_ok(check(world, "forwarded_ok"), "forwarded pure callback");
-        for name in ["rejected", "reordered", "forwarded"] {
-            let Err(BootstrapError::Typeck(message)) = check(world, name) else {
-                panic!("expected a callback diagnostic in {name}")
-            };
-            assert!(message.as_str().contains("first Mismatch at"), "{message}");
-        }
-    });
-}
-
-fn assert_refusal(source: &'static str, blaze: bool, expected: &str) {
-    lower(source, blaze, None, |result| {
+fn assert_refusal(source: &'static str, expected: &str) {
+    lower(source, None, |result| {
         let Err(BootstrapError::Front(message)) = result else {
             panic!("expected front-end refusal for {source}")
         };
@@ -422,90 +277,7 @@ fn assert_refusal(source: &'static str, blaze: bool, expected: &str) {
 }
 
 #[test]
-fn malformed_signatures_never_publish_authority() {
-    let pure = "pure fn requires the empty effect row";
-    let capability = "capabilities belong in using, not in the effect row";
-    for (source, blaze, expected) in [
-        ("#![no_core]\npure fn bad() / {panic} {}", false, pure),
-        ("#![no_core]\n#[blaze::pure(extra)] fn bad() {}", false, "invalid arguments to effect bound"),
-        ("#![no_core]\n#[blaze::expect(panic)] fn bad() / {panic} {}", false, "exact effect row combined with bound"),
-        ("#![no_core]\n#[blaze::expect(panic, panic, bogus)] fn bad() {}", false, "unknown effect word"),
-        ("#![no_core]\n#[blaze::pure(extra)] pure fn bad() / {panic} {}", false, "invalid arguments to effect bound"),
-        ("#![no_core]\nfn bad() / {panic, panic} {}", false, "repeated effect word"),
-        ("#![no_core]\nfn bad() / {device, block} {}", false, "device declaration includes host-only effects"),
-        ("#![no_core]\nfn bad(f: pure fn() / {panic}) {}", false, pure),
-        ("#![no_core]\nfn bad(f: fn() / {net}) {}", true, capability),
-        ("#![no_core]\nfn bad() / {alloc} {}", true, capability),
-    ] {
-        assert_refusal(source, blaze, expected);
-    }
-    // The colon makes this different from the ZIR-synthesized `using (alloc)`.
-    for blaze in [false, true] {
-        assert_refusal("#![no_core]\nfn bad() using (alloc:) {}", blaze, "a parameter with no type");
-    }
-}
-
-#[test]
-fn named_calls_evaluate_in_source_order_and_pass_in_parameter_order() {
-    use blaze_build::Subst;
-    use blaze_hash::{FixedState, Map, MapOpts};
-    use blaze_lir::View;
-    use blaze_lir::func::RefId;
-    use blaze_lir::interp::{CalleeProvider, EvalMem, EvalOutcome, eval};
-    use blaze_own::{DropWith, LinearGuard};
-    use blaze_typeck::List;
-
-    struct Slice<'a>(View<'a>);
-
-    impl CalleeProvider for Slice<'_> {
-        fn lookup_callee_from(&self, caller: View<'_>, id: RefId) -> Option<View<'_>> {
-            (caller.try_reference(id)?.place == 0).then_some(self.0)
-        }
-    }
-
-    // Evaluating offset first returns 0. Passing the values in source order returns 2.
-    with_world("#![no_core]
-        fn slice(offset: u32, len: u32) -> u32 { offset }
-        fn named() -> u32 {
-            let mut next: u32 = 0;
-            slice(len: { next = 1; 2 }, offset: next)
-        }
-        const RESULT: u32 = named();
-    ", true, |world| {
-        let alloc = world.alloc;
-        let mut ground = PortableTys::new_in(alloc);
-        let mut layouts = Layouts::new_in(alloc);
-        let mut codes = Codes::new_in(alloc);
-        let result = item(world, "RESULT");
-        must_ok(
-            world.eval_const_settled(result, List::EMPTY, &mut ground, &mut layouts, &mut codes),
-            "evaluate named call",
-        );
-        assert_eq!(world.const_store.scalar_bits.get(&result).copied(), Some(1));
-
-        let pre_eval = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
-        let mut compile = |name: &str| {
-            let key = item(world, name);
-            let entry = must_some(world.checked_bodies.get(&key), name);
-            let sig = must_some(world.fn_sig_view(key), name);
-            let zir = entry.zir.view();
-            let adts = super::BodyBuildAdts::new(world, key, Some(&zir), &pre_eval, world.bump);
-            let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
-            must_ok(super::arguments::build(entry, &sig, &mut subst, &adts, alloc), name)
-        };
-        let named = compile("named");
-        let slice = compile("slice");
-        assert_eq!(named.refs.len(), 1);
-        assert_eq!(named.refs.first().map(|callee| callee.item), Some(item(world, "slice")));
-        let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
-        let report = eval(named.func.view(), &[], &mut mem, &Slice(slice.func.view()), alloc);
-        assert_eq!(report.outcome, EvalOutcome::Returned([1, 0], 1));
-    });
-}
-
-#[test]
 fn callback_bounds_cover_const_and_static_initializers_and_reads() {
-    for blaze in [false, true] {
         with_world("#![no_core]
             type Quiet = fn() / {};
             fn quiet() / {} {}
@@ -518,7 +290,7 @@ fn callback_bounds_cover_const_and_static_initializers_and_reads() {
             static LOUD: fn() / {panic} = noisy;
             fn invoke() / {} { OK(); OK_STATIC(); }
             fn denied() -> Quiet { LOUD }
-        ", blaze, |world| {
+        ", |world| {
             assert!(world.has_bounded_fn_ptrs);
             for name in ["OK", "OK_STATIC", "FORWARDED", "LOUD", "invoke"] {
                 must_ok(check(world, name), name);
@@ -530,7 +302,6 @@ fn callback_bounds_cover_const_and_static_initializers_and_reads() {
                 assert!(message.as_str().contains("first Mismatch at"), "{message}");
             }
         });
-    }
 }
 
 #[test]
@@ -539,7 +310,7 @@ fn mutable_static_callback_bounds_require_write_checks() {
         type Quiet = fn() / {};
         fn quiet() / {} {}
         static mut SLOT: Quiet = quiet;
-    ", false, None, |result| {
+    ", None, |result| {
         let Err(BootstrapError::Front(message)) = result else {
             panic!("expected refusal of a mutable bounded callback")
         };
@@ -556,13 +327,13 @@ fn alias_substitution_preserves_only_root_callback_bounds() {
         "#![no_core]\ntype Pick<T, U = T, V = fn(U)> = V; fn invoke(k: Pick<fn() / {}>) {}",
         "#![no_core]\ntype Pick<T = fn() / {}, U = (T,)> = U; fn invoke(k: Pick) {}",
     ] {
-        assert_refusal(source, false, "nested function pointer effect bounds are unsupported");
+        assert_refusal(source, "nested function pointer effect bounds are unsupported");
     }
     with_world("#![no_core]
         type Id<T> = T;
         type Pick<T, U = T> = U;
         fn accept(a: Id<fn() / {}>, b: Pick<Id<fn() / {panic}>>) {}
-    ", false, |world| {
+    ", |world| {
         assert_eq!(signature(world, "accept").fn_ptr_effects.as_slice(), &[
             (0, EffectSet::PURE), (1, EffectSet::PANIC),
         ]);
@@ -583,6 +354,6 @@ fn composite_callback_bounds_are_refused_before_erasure() {
         "#![no_core]\ntype Quiet = fn() / {}; trait Use<T> {} fn probe<T: Use<Quiet>>() {}",
         "#![no_core]\ntype Quiet = fn() / {}; struct Wrap { callback: Quiet }",
     ] {
-        assert_refusal(source, false, "nested function pointer effect bounds are unsupported");
+        assert_refusal(source, "nested function pointer effect bounds are unsupported");
     }
 }

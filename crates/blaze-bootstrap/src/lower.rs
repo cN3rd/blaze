@@ -2253,11 +2253,9 @@ pub fn lower_type_ref<'n>(
                 let krate = ctx.names().crate_of(module).ok_or(Refused::Form {
                     what: "missing crate for pointer effects", range: view.site(view.type_range(tid)?)?,
                 })?;
-                let explicit = ctx.names().krate(krate).implicit.std.blaze_edition()
-                    .is_some_and(edition::BlazeEdition::forces_explicit_effects);
                 let row = match scope.effect_marks.as_mut() {
-                    Some(marks) => marks.pointer(view, explicit, pure, effects)?,
-                    None => crate::effects::pointer(view, explicit, pure, effects)?,
+                    Some(marks) => marks.pointer(view, false, pure, effects)?,
+                    None => crate::effects::pointer(view, false, pure, effects)?,
                 };
                 if let Some(bound) = row {
                     scope.pointer_bounds.insert(tid.0, bound);
@@ -2491,14 +2489,6 @@ struct TypeHost<'n, 'a> {
 }
 
 impl ExpandCx for TypeHost<'_, '_> {
-    fn blaze_edition(&self) -> Option<blaze_expand::BlazeEdition> {
-        self.caller.implicit.std.blaze_edition()
-    }
-
-    fn allows_library_macros(&self, krate: CrateItemKey) -> bool {
-        self.names.allows_library_macros(krate)
-    }
-
     fn cfg(&self, predicate: &TokenStream<'_>) -> Result<bool, HostError> {
         blaze_zir::body::cfg_outcome(predicate, &mut crate::front::CrateCfg(&self.caller.cfg), self.alloc)
     }

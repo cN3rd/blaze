@@ -85,7 +85,7 @@ fn legacy_closures_cannot_bypass_callback_bounds() {
         fn both() -> fn() / {} { let unrelated: fn() = || {}; || noisy() }
         fn ordinary(cb: fn()) {}
         fn unbounded() { ordinary(|| noisy()); }
-    ", false, |world| {
+    ", |world| {
         must_ok(check(world, "unbounded"), "ordinary legacy closure conversion");
         must_ok(check(world, "keep"), "unrelated closure alongside bounded parameter");
         must_ok(check(world, "mixed"), "unrelated closure alongside bounded argument");
@@ -115,7 +115,7 @@ fn legacy_indirect_destinations_without_replay() {
             let q = &mut *p;
             *q = || {};
         }
-    ", false, |world| {
+    ", |world| {
         must_ok(check(world, "known"), "reborrow of an ordinary pointer");
         assert!(!world.has_bounded_fn_ptrs);
         must_ok(check(world, "unknown"), "ordinary external pointer");
@@ -138,7 +138,7 @@ fn legacy_external_places_remain_unbounded_in_a_mixed_world() {
         fn forward(cb: fn() / {}, mut plain: fn()) { set_cb(&mut plain); cb(); }
         fn escape(mut cb: fn() / {}) { set_cb(&mut cb); cb(); }
         fn wrapped(mut cb: fn() / {}) { let pair = (&mut cb,); set_cb(pair.0); }
-    ", false, |world| {
+    ", |world| {
         assert!(world.has_bounded_fn_ptrs);
         for name in ["set_cb", "copy", "replay", "forward"] {
             must_ok(check(world, name), name);
@@ -185,7 +185,7 @@ fn trait_overrides_preserve_callback_contracts() {
             impl Runner for S { fn run(cb: fn()) {} }
         ", "input"),
     ] {
-        lower(source, false, None, |result| {
+        lower(source, None, |result| {
             let Err(BootstrapError::Front(message)) = result else {
                 panic!("expected a callback contract violation for {source}")
             };
@@ -206,7 +206,7 @@ fn trait_overrides_preserve_callback_contracts() {
             fn run(cb: fn() / {panic}) {}
             const MAKE: fn() / {} = quiet;
         }
-    ", false, |world| assert!(world.has_bounded_fn_ptrs));
+    ", |world| assert!(world.has_bounded_fn_ptrs));
 }
 
 #[test]
@@ -215,7 +215,7 @@ fn callback_rows_survive_parameter_patterns() {
         fn named(cb @ _: fn() / {}) / {} { cb() }
         fn borrowed(ref cb: fn() / {}) / {} { cb() }
         fn denied(ref cb: fn() / {panic}) / {} { cb() }
-    ", true, |world| {
+    ", |world| {
         must_ok(check(world, "named"), "callback bound on an @ pattern");
         must_ok(check(world, "borrowed"), "callback bound under ref");
         let Err(BootstrapError::Typeck(message)) = check(world, "denied") else {
@@ -230,7 +230,7 @@ fn unmarked_rust_pointers_need_no_callback_analysis() {
     with_world("#![no_core]
         fn apply(f: fn()) { f() }
         fn probe() { let indirect: fn(fn()) = apply; indirect(|| {}); }
-    ", false, |world| {
+    ", |world| {
         assert!(!world.has_bounded_fn_ptrs);
         assert!(signature(world, "apply").params.is_none());
         must_ok(check(world, "probe"), "unbounded reification");
@@ -247,7 +247,7 @@ fn nested_pointer_bounds_are_refused_before_erasure() {
         "#![no_core]\nfn invoke(k: fn(&(u8, fn() / {}))) {}",
         "#![no_core]\nfn invoke(k: fn(fn() / e)) {}",
     ] {
-        assert_refusal(source, false, "nested function pointer effect bounds are unsupported");
+        assert_refusal(source, "nested function pointer effect bounds are unsupported");
     }
 }
 
@@ -257,7 +257,7 @@ fn reification_cannot_erase_callback_contracts() {
         fn apply(f: fn() / {}) { f() }
         fn noisy() / {panic} {}
         fn probe() { let indirect: fn(fn()) = apply; indirect(noisy); }
-    ", false, |world| {
+    ", |world| {
         let Err(BootstrapError::Typeck(message)) = check(world, "probe") else {
             panic!("expected a callback erasure diagnostic")
         };
@@ -277,7 +277,7 @@ fn callback_results_check_explicit_and_implicit_returns() {
         fn nested() -> Quiet { let inner = || { return noisy; }; quiet }
         fn tail() -> Quiet { noisy }
         fn explicit() -> Quiet { return noisy; }
-    ", false, |world| {
+    ", |world| {
         must_ok(check(world, "accepted"), "pure tail");
         must_ok(check(world, "returned"), "pure return");
         must_ok(check(world, "forwarded"), "forwarded result");
@@ -301,7 +301,7 @@ fn device_callback_coerces_only_to_a_sufficient_bound() {
         fn rejected() / {device} { launch(blocking) }
         fn host(f: fn()) {}
         fn unmarked() { host(kernel) }
-    ", true, |world| {
+    ", |world| {
         must_ok(check(world, "launch"), "device pointer invocation");
         must_ok(check(world, "accepted"), "matching device callback");
         for name in ["rejected", "unmarked"] {
@@ -324,7 +324,7 @@ fn alias_defaults_forward_the_selected_pointer_bound() {
         fn noisy() / {panic} {}
         fn accepted() { override_bound(noisy) }
         fn rejected() { apply(noisy) }
-    ", false, |world| {
+    ", |world| {
         assert_eq!(signature(world, "apply").fn_ptr_effects.as_slice(), &[(0, EffectSet::PURE)]);
         assert_eq!(signature(world, "chained").fn_ptr_effects.as_slice(), &[
             (0, EffectSet::BLOCK), (2, EffectSet::PURE),
@@ -348,7 +348,7 @@ fn expanded_pointer_bounds_belong_to_the_calling_parameter() {
         macro_rules! handler { () => { Identity<fn() / {panic}> } }
         macro_rules! plain { () => { fn() } }
         fn apply(a: pure fn(), b: blocking!(), c: handler!(), d: plain!(), e: blocking!()) {}
-    ", false, |world| {
+    ", |world| {
         assert_eq!(signature(world, "apply").fn_ptr_effects.as_slice(), &[
             (0, EffectSet::PURE),
             (1, EffectSet::BLOCK),
@@ -369,7 +369,7 @@ fn higher_ranked_pointer_bounds_survive_direct_and_expanded_binders() {
         fn permitted() { direct(quiet); expanded(quiet); }
         fn denied_direct() { direct(noisy); }
         fn denied_expanded() { expanded(noisy); }
-    ", false, |world| {
+    ", |world| {
         for name in ["direct", "expanded"] {
             assert_eq!(signature(world, name).fn_ptr_effects.as_slice(), &[(0, EffectSet::PURE)]);
         }
@@ -388,5 +388,5 @@ fn enclosing_pointer_cannot_mask_an_invalid_expanded_bound() {
     assert_refusal("#![no_core]
         macro_rules! invalid { () => { pure fn() / {panic} } }
         fn bad(first: pure fn(), second: invalid!()) {}
-    ", false, "pure fn requires the empty effect row");
+    ", "pure fn requires the empty effect row");
 }
