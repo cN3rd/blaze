@@ -141,7 +141,7 @@ impl CompiledGpuKernel {
 impl<'a> DropWith<Alloc<'a>> for CompiledGpuKernel {
     #[inline]
     fn drop_with(self, alloc: Alloc<'a>) {
-        { self.free(alloc) }
+        self.free(alloc)
     }
 }
 

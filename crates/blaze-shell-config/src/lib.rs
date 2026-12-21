@@ -368,9 +368,7 @@ impl<'a> UserConfig<'a> {
             ..blaze_toml::Limits::SHIPPED
         };
         blaze_toml::Document::with_parsed(toml_src, limits, alloc, |doc| {
-            {
-                Self::parse(doc.root(), alloc)
-            }
+            Self::parse(doc.root(), alloc)
         })?.map_err(|cause| blaze_toml::Error { at: 0, what: ParseFailure::Memory(cause) })
     }
 

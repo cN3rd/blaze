@@ -454,9 +454,7 @@ impl PolyMesh {
             return Err(PolyError::InvalidParameter);
         }
         let id = u32_len(self.vertices.len());
-        {
-            push_cap(&mut self.vertices, plus_zero_p3(p), alloc)?;
-        }
+        push_cap(&mut self.vertices, plus_zero_p3(p), alloc)?;
         Ok(id)
     }
 

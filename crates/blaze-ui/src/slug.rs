@@ -214,9 +214,9 @@ impl<A: Allocator + Copy> Drop for PathBuilder<A> {
         while let Some(contour) = self.done.pop() {
             contour.drop_with(cx);
         }
-        { let alloc = cx;
-            self.done.clear_and_free(alloc);
-            self.cur.clear_and_free(alloc);
+        {
+            self.done.clear_and_free(cx);
+            self.cur.clear_and_free(cx);
         }
     }
 }
@@ -402,18 +402,18 @@ pub fn pack_outline_into<A: Allocator + Copy>(
     let storage = Erased::new(alloc);
     let cx = storage.handle();
     let mut bands = LinearGuard::new(Vec::<Vec<u32>>::new(), |v| v.drop_with_alloc_elems(cx));
-    { let alloc = cx;
-        bands.try_reserve(n * 2, alloc)?;
+    {
+        bands.try_reserve(n * 2, cx)?;
         for _ in 0..n * 2 {
-            if let Err(r) = bands.try_push(Vec::new(), alloc) {
+            if let Err(r) = bands.try_push(Vec::new(), cx) {
                 r.value.drop_with(cx);
                 return Err(UiError::Alloc(r.why));
             }
         }
         let horizontal = bands.get_mut(..n).ok_or(UiError::InvalidGlyphTable)?;
-        assign_bands(outline.curves.as_slice(), 1, horizontal, y0, y1, alloc)?;
+        assign_bands(outline.curves.as_slice(), 1, horizontal, y0, y1, cx)?;
         let vertical = bands.get_mut(n..).ok_or(UiError::InvalidGlyphTable)?;
-        assign_bands(outline.curves.as_slice(), 0, vertical, x0, x1, alloc)?;
+        assign_bands(outline.curves.as_slice(), 0, vertical, x0, x1, cx)?;
     }
     let lists = bands.as_slice().iter();
     let header = u32::try_from(n * 2)? * BAND_HEADER;
@@ -667,7 +667,7 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
         let cx = storage.handle();
         let mut table = Self::empty_in(alloc);
         let instances = &mut table.instances;
-        ({ let alloc = cx; instances.try_reserve_exact(inst_count, alloc) })?;
+        ({ instances.try_reserve_exact(inst_count, cx) })?;
         let mut max_map_end: usize = 0;
         for i in 0..inst_count {
             let base = inst_at.saturating_add(i.saturating_mul(BZG1_INSTANCE_WORDS));
@@ -682,7 +682,7 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
             if upem == 0 || !opsz.is_finite() || !ascent.is_finite() || !descent.is_finite() {
                 return Err(UiError::InvalidGlyphTable);
             }
-            ({ let alloc = cx;
+            ({
                 instances.try_push(FontInstanceMeta {
                     family: read_u32(bytes, base)?,
                     wght: read_u32(bytes, base + 1)?,
@@ -693,7 +693,7 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
                     map_start,
                     map_count,
                 },
-                alloc)
+                cx)
             }).map_err(|r| UiError::Alloc(r.why))?;
         }
 
@@ -702,7 +702,7 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
             return Err(UiError::InvalidGlyphTable);
         }
         let cmap = &mut table.cmap;
-        ({ let alloc = cx; cmap.try_reserve_exact(max_map_end, alloc) })?;
+        ({ cmap.try_reserve_exact(max_map_end, cx) })?;
         // Instances can share a map. Index ordering breaks once so overlapping
         // ranges cannot force repeated scans of the same entries.
         let mut breaks = LinearGuard::new(Vec::<usize>::new(), |v| v.drop_with(cx));
@@ -714,9 +714,9 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
                 return Err(UiError::InvalidGlyphTable);
             }
             if cmap.last().map_or(false, |&(prev, _)| cp <= prev) {
-                ({ let alloc = cx; breaks.try_push(m, alloc) }).map_err(|r| UiError::Alloc(r.why))?;
+                ({ breaks.try_push(m, cx) }).map_err(|r| UiError::Alloc(r.why))?;
             }
-            ({ let alloc = cx; cmap.try_push((cp, g), alloc) }).map_err(|r| UiError::Alloc(r.why))?;
+            ({ cmap.try_push((cp, g), cx) }).map_err(|r| UiError::Alloc(r.why))?;
         }
         for inst in instances.as_slice() {
             let start = idx(inst.map_start);
@@ -730,7 +730,7 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
         let glyphs = &mut table.glyphs;
         let curves = &mut table.curves;
         let bands = &mut table.bands;
-        ({ let alloc = cx; glyphs.try_reserve_exact(glyph_count, alloc) })?;
+        ({ glyphs.try_reserve_exact(glyph_count, cx) })?;
         // Index directly by the u16 relative texel. A glyph stamp avoids
         // rescanning previous references or clearing the table per glyph.
         let mut rel_to_slot = LinearGuard::new(Vec::<(usize, u32)>::new(), |v| v.drop_with(cx));
@@ -748,7 +748,7 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
             let by1 = f32::from_bits(read_u32(bytes, d_base + 7)?);
 
             if nh == 0 && nv == 0 {
-                ({ let alloc = cx; glyphs.try_push(SlugGlyphMeta::default(), alloc) }).map_err(|r| UiError::Alloc(r.why))?;
+                ({ glyphs.try_push(SlugGlyphMeta::default(), cx) }).map_err(|r| UiError::Alloc(r.why))?;
                 continue;
             }
 
@@ -767,8 +767,8 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
             let mut list_cursor = header_words;
             for bi in 0..total_bands {
                 let cnt = u32::from(read_band_u16(bytes, bands_at, band_start + bi * 2)?);
-                ({ let alloc = cx; bands.try_push(cnt, alloc) }).map_err(|r| UiError::Alloc(r.why))?;
-                ({ let alloc = cx; bands.try_push(list_cursor, alloc) }).map_err(|r| UiError::Alloc(r.why))?;
+                ({ bands.try_push(cnt, cx) }).map_err(|r| UiError::Alloc(r.why))?;
+                ({ bands.try_push(list_cursor, cx) }).map_err(|r| UiError::Alloc(r.why))?;
                 list_cursor = list_cursor.checked_add(cnt).ok_or(UiError::InvalidGlyphTable)?;
             }
 
@@ -787,7 +787,7 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
                 for k in 0..cnt {
                     let rel_t = usize::from(read_band_u16(bytes, bands_at, band_start + list_off + k)?);
                     while rel_to_slot.len() <= rel_t {
-                        ({ let alloc = cx; rel_to_slot.try_push((usize::MAX, 0), alloc) })
+                        ({ rel_to_slot.try_push((usize::MAX, 0), cx) })
                             .map_err(|r| UiError::Alloc(r.why))?;
                     }
                     let entry = rel_to_slot.get_mut(rel_t).ok_or(UiError::InvalidGlyphTable)?;
@@ -807,23 +807,23 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
                         if ![x1, y1, x2, y2, x3, y3].iter().all(|v| v.is_finite()) {
                             return Err(UiError::InvalidGlyphTable);
                         }
-                        ({ let alloc = cx; curves.try_push([x1, y1, x2, y2], alloc) }).map_err(|r| UiError::Alloc(r.why))?;
-                        ({ let alloc = cx; curves.try_push([x3, y3, 0.0, 0.0], alloc) }).map_err(|r| UiError::Alloc(r.why))?;
+                        ({ curves.try_push([x1, y1, x2, y2], cx) }).map_err(|r| UiError::Alloc(r.why))?;
+                        ({ curves.try_push([x3, y3, 0.0, 0.0], cx) }).map_err(|r| UiError::Alloc(r.why))?;
                         *entry = (g, s);
                     }
-                    ({ let alloc = cx; bands.try_push(entry.1, alloc) }).map_err(|r| UiError::Alloc(r.why))?;
+                    ({ bands.try_push(entry.1, cx) }).map_err(|r| UiError::Alloc(r.why))?;
                 }
             }
 
-            ({ let alloc = cx; glyphs.try_push(meta, alloc) }).map_err(|r| UiError::Alloc(r.why))?;
+            ({ glyphs.try_push(meta, cx) }).map_err(|r| UiError::Alloc(r.why))?;
         }
 
         // Guarantee non-empty GPU storage buffers even for an empty table.
         if curves.is_empty() {
-            ({ let alloc = cx; curves.try_push([0.0; 4], alloc) }).map_err(|r| UiError::Alloc(r.why))?;
+            ({ curves.try_push([0.0; 4], cx) }).map_err(|r| UiError::Alloc(r.why))?;
         }
         if bands.is_empty() {
-            ({ let alloc = cx; bands.try_push(0, alloc) }).map_err(|r| UiError::Alloc(r.why))?;
+            ({ bands.try_push(0, cx) }).map_err(|r| UiError::Alloc(r.why))?;
         }
 
         Ok(table)

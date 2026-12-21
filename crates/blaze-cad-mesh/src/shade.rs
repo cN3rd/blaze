@@ -178,8 +178,8 @@ pub fn shade<'a>(view: &MeshView<'_>, opts: ShadeOpts<'a, '_>) -> Result<Mesh<'a
         let c = t * 3;
         crate::vecs::append(out.alloc, &mut out.data.triangles, [item(new_index.as_slice(), c)?, item(new_index.as_slice(), c + 1)?, item(new_index.as_slice(), c + 2)?])?;
     }
-    ({ let alloc = out.alloc; out.data.parts.try_extend_from_slice(view.parts(), alloc) })?;
-    ({ let alloc = out.alloc; out.data.roles.try_extend_from_slice(view.roles(), alloc) })?;
+    ({ out.data.parts.try_extend_from_slice(view.parts(), out.alloc) })?;
+    ({ out.data.roles.try_extend_from_slice(view.roles(), out.alloc) })?;
     // Every split copy of a marked edge stays marked.
     for h in halves.as_slice().iter() {
         if marked.as_slice().binary_search(&(h.lo, h.hi)).is_ok() {

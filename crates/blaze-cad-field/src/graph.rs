@@ -1636,7 +1636,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             most,
             |s| {
                 table_start(segs.len() / SEG_WIDTH, 1, "profile segment")?;
-                { segs.try_extend_from_slice(&s.to_row(), alloc)? };
+                segs.try_extend_from_slice(&s.to_row(), alloc)?;
                 Ok(())
             },
             |k| { key_extra.try_push(k, alloc).map_err(|err| CadError::Alloc(err.why)) },
@@ -1810,7 +1810,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         let p = *self.checked_profile(profile.id)?;
         let reach = p.bounds.iter().fold(0.0f64, |a, v| a.max(v.abs()));
         let point = |[x, y, z]: [Length; 3]| Vec3::new(x.as_m(), y.as_m(), z.as_m());
-        let mut layer = { let alloc = self.buffers.alloc; crate::work_vec::<NodeId>(pts.len() - 1, alloc)? };
+        let mut layer = { crate::work_vec::<NodeId>(pts.len() - 1, self.buffers.alloc)? };
         for (i, (&start, &end)) in pts.iter().zip(pts.iter().skip(1)).enumerate() {
             let (a, b) = (point(start), point(end));
             let d = b - a;
@@ -2110,7 +2110,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             return Err(CadError::Full { what: "circular repeat copy", most: u64::from(MAX_COPIES) });
         }
         let turn = i128::from(Angle::<Plain>::PER_TURN);
-        let mut layer = { let alloc = self.buffers.alloc; crate::work_vec::<NodeId>(crate::idx(o.count), alloc)? };
+        let mut layer = { crate::work_vec::<NodeId>(crate::idx(o.count), self.buffers.alloc)? };
         for k in 0..o.count {
             let a = (turn * i128::from(k) + i128::from(o.count) / 2) / i128::from(o.count);
             let Ok(angle) = i64::try_from(a) else {
@@ -2131,7 +2131,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
     /// reusing two arena buffers across levels.
     fn balanced_boolean(&mut self, op: Boolean, edge: Edge, layer: &mut Vec<NodeId>, name: Option<&str>) -> Result<NodeId, CadError> {
         let len = layer.len();
-        let mut next = { let alloc = self.buffers.alloc; crate::work_vec::<NodeId>(len / 2 + len % 2, alloc)? };
+        let mut next = { crate::work_vec::<NodeId>(len / 2 + len % 2, self.buffers.alloc)? };
         while layer.len() > 1 {
             next.clear();
             let final_merge = layer.len() == 2;
@@ -2160,7 +2160,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         }
         // Repeated operands can reduce to one node. Only interned nodes count
         // against most_nodes, and work_vec caps the initial allocation.
-        let mut layer = { let alloc = self.buffers.alloc; crate::work_vec::<NodeId>(solids.len(), alloc)? };
+        let mut layer = { crate::work_vec::<NodeId>(solids.len(), self.buffers.alloc)? };
         for s in solids {
             self.check(s.id)?;
             { let alloc = self.buffers.alloc; layer.try_push(s.id, alloc).map_err(|err| err.why)? };
@@ -2635,8 +2635,8 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                     }
                 }
                 { zs.try_push(zn, alloc).map_err(|err| err.why)? };
-                { ys.try_push(pt.value.as_m() * inv_scale, alloc).map_err(|err| err.why)? };
-                { ts.try_push(pt.tangent.map(|tg| tg * inv_scale), alloc).map_err(|err| err.why)? };
+                ys.try_push(pt.value.as_m() * inv_scale, alloc).map_err(|err| err.why)?;
+                ts.try_push(pt.tangent.map(|tg| tg * inv_scale), alloc).map_err(|err| err.why)?;
             }
             { solve_cubic_spline(&zs, &ys, &ts, default_val, out, kind, o.name, arg, alloc) }
         };
@@ -2650,9 +2650,9 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
             let mut ys = { crate::work_vec::<f64>(st.len(), alloc)? };
             let mut ts = { crate::work_vec::<Option<f64>>(st.len(), alloc)? };
             for s in st {
-                { zs.try_push(s.z.as_nm(), alloc).map_err(|err| err.why)? };
-                { ys.try_push(extract(s), alloc).map_err(|err| err.why)? };
-                { ts.try_push(None, alloc).map_err(|err| err.why)? };
+                zs.try_push(s.z.as_nm(), alloc).map_err(|err| err.why)?;
+                ys.try_push(extract(s), alloc).map_err(|err| err.why)?;
+                ts.try_push(None, alloc).map_err(|err| err.why)?;
             }
             { solve_cubic_spline(&zs, &ys, &ts, default_val, out, kind, o.name, arg, alloc) }
         };
@@ -3174,7 +3174,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
 
         let n = frames.len();
         let seg_count = if o.closed { n } else { n - 1 };
-        let mut layer = { let alloc = self.buffers.alloc; crate::work_vec::<NodeId>(seg_count, alloc)? };
+        let mut layer = { crate::work_vec::<NodeId>(seg_count, self.buffers.alloc)? };
         let pt_v = |[x, y, z]: [Length; 3]| Vec3::new(x.as_m(), y.as_m(), z.as_m());
 
         let following = frames.iter().skip(1).chain(frames.first());

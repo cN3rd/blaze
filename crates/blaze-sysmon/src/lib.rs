@@ -1237,9 +1237,9 @@ impl MonitorState {
             return;
         }
         if self.tree_mode {
-            { self.rebuild_tree_rows(alloc); }
+            self.rebuild_tree_rows(alloc);
         } else {
-            { self.rebuild_flat_rows(alloc); }
+            self.rebuild_flat_rows(alloc);
         }
     }
 
@@ -1950,18 +1950,16 @@ mod tests {
         let erased = Erased::new(&arena);
         let alloc = erased.handle();
         let mut engine = SysMonEngine::new_in(alloc);
-        {
-            engine.ingest(RawSnapshot {
-                timestamp_ns: 1,
-                wall_time_secs: 0,
-                cores: Vec::new(),
-                mem: RawMemSample::default(),
-                gpu: make_gpu("GPU", f32::NAN, f32::INFINITY, -1.0, alloc),
-                processes: Vec::new(),
-                load_avg: [f32::NAN, f32::INFINITY, 123.0],
-                uptime_secs: 0,
-            });
-        }
+        engine.ingest(RawSnapshot {
+            timestamp_ns: 1,
+            wall_time_secs: 0,
+            cores: Vec::new(),
+            mem: RawMemSample::default(),
+            gpu: make_gpu("GPU", f32::NAN, f32::INFINITY, -1.0, alloc),
+            processes: Vec::new(),
+            load_avg: [f32::NAN, f32::INFINITY, 123.0],
+            uptime_secs: 0,
+        });
         assert_eq!(engine.load_avg(), [0.0, 0.0, 123.0]);
         let gpu = engine.gpu();
         assert_eq!(gpu.device_util_pct, 0.0);

@@ -1684,7 +1684,7 @@ fn field_storage_released_on_success_and_decode_errors() {
         let mut scratch = Scratch::new(alloc);
         assert!(ok(eval_point(&tape, Vec3::ZERO, &mut scratch)) < 0.0);
         let mut bytes = { ok(crate::work_vec::<u8>(0)) };
-        { ok(tape.encode(&mut bytes, alloc)) };
+        ok(tape.encode(&mut bytes, alloc));
         let live = counting.live_bytes();
         let limits = Limits { most_registers: 0, ..Limits::SHIPPED };
         assert!(matches!(Tape::decode(&bytes, alloc, limits), Err(crate::DecodeError::TooWide { .. })));

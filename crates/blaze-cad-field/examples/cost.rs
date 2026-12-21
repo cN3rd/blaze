@@ -31,7 +31,7 @@ fn model(g: &mut Graph<'_>, parts: u32, alloc: Alloc<'_>) -> Result<Solid<Bound>
             _ => g.cylinder(CylinderOpts { radius: Length::nm(3_000_000), height: Length::nm(9_000_000), .. })?.weaken::<Bound>(),
         };
         let placed = g.place(s, Placement::shift(x, Length::ZERO, Length::ZERO))?;
-        { layer.try_push(placed).map_err(|err| err.why)? };
+        layer.try_push(placed).map_err(|err| err.why)?;
     }
     g.union_all(layer.as_slice())
 }

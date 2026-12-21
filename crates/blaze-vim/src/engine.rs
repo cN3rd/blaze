@@ -399,9 +399,7 @@ impl<'a> VimMachine<'a> {
         };
         let alloc = self.storage.alloc;
         let prev = LinearGuard::new(prev, move |snap| snap.drop_with(alloc));
-        {
-            self.storage.redo_stack.save(self.opts.max_undo, buf.text(), self.cursor, alloc);
-        }
+        self.storage.redo_stack.save(self.opts.max_undo, buf.text(), self.cursor, alloc);
         let old_len = buf.text().len();
         buf.replace_range(0, old_len, prev.text.as_str());
         self.restore_cursor(buf.text(), prev.cursor);
@@ -415,9 +413,7 @@ impl<'a> VimMachine<'a> {
         };
         let alloc = self.storage.alloc;
         let next = LinearGuard::new(next, move |snap| snap.drop_with(alloc));
-        {
-            self.storage.undo_stack.save(self.opts.max_undo, buf.text(), self.cursor, alloc);
-        }
+        self.storage.undo_stack.save(self.opts.max_undo, buf.text(), self.cursor, alloc);
         let old_len = buf.text().len();
         buf.replace_range(0, old_len, next.text.as_str());
         self.restore_cursor(buf.text(), next.cursor);
@@ -1520,11 +1516,9 @@ impl<'a> VimMachine<'a> {
                     let alloc = self.storage.alloc;
                     let paste = replace_linear(&mut self.storage.register.text, String::new());
                     let mut paste = LinearGuard::new(paste, move |text| text.drop_with(alloc));
-                    {
-                        self.storage.register.set(selected, sel_kind, alloc);
-                        if linewise && !separator && selected.ends_with('\n') {
-                            self.storage.register.text.push('\n', alloc);
-                        }
+                    self.storage.register.set(selected, sel_kind, alloc);
+                    if linewise && !separator && selected.ends_with('\n') {
+                        self.storage.register.text.push('\n', alloc);
                     }
                     paste.truncate(paste_len);
                     buf.replace_range(span.start, end, paste.as_str());

@@ -591,9 +591,7 @@ pub(crate) fn triangulate_face_3d(
     }
     let normal = polygon_normal(verts, face).ok_or(PolyError::DegenerateFace)?;
     if let &[a, b, c] = face {
-        {
-            push_cap(out, [a, b, c], alloc)?;
-        }
+        push_cap(out, [a, b, c], alloc)?;
         return Ok(());
     }
     let origin = item(verts, idx(*face.first().ok_or(PolyError::DegenerateFace)?))?;

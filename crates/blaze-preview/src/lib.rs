@@ -186,7 +186,7 @@ fn formatted(write: impl FnOnce(&mut dyn fmt::Write) -> fmt::Result, alloc: Allo
     }
     impl fmt::Write for Sink<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            let result = { let alloc = self.alloc; self.text.try_push_str(text, alloc) };
+            let result = { self.text.try_push_str(text, self.alloc) };
             result.map_err(|why| {
                 self.failure = Some(why);
                 fmt::Error

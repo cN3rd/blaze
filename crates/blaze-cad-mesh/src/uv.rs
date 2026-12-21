@@ -613,8 +613,8 @@ pub(crate) fn remap_uv_faces(
     }
     out.data.creases.sort_unstable();
     out.data.creases.dedup();
-    ({ let alloc = out.alloc; out.data.parts.try_extend_from_slice(view.parts(), alloc) })?;
-    { let alloc = out.alloc; out.data.roles.try_extend_from_slice(view.roles(), alloc) }
+    ({ out.data.parts.try_extend_from_slice(view.parts(), out.alloc) })?;
+    out.data.roles.try_extend_from_slice(view.roles(), out.alloc)
 }
 
 /// Compute MikkTSpace-compatible orthonormal vertex tangents `[Tx, Ty, Tz, w]` for `view`,

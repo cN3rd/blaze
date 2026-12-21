@@ -748,10 +748,8 @@ fn rust_gpu_slug_shader_emits_wgsl_and_msl_and_evaluates_on_cpu_at_any_zoom() ->
     // 3. Evaluate BOTH `slug_render_cpu` AND the ACTUAL Rust GPU fragment shader `slug_site_fs`
     //    at 16 ppem (100% zoom) and 256 ppem (1600% trackpad zoom)!
     let mut curves_v4 = guard(Vec::<GVec4>::new(), alloc);
-    {
-        for &[a, b, c, d] in curves.as_slice() {
-            curves_v4.0.try_push(gvec4(a, b, c, d), alloc).map_err(|r| r.why)?;
-        }
+    for &[a, b, c, d] in curves.as_slice() {
+        curves_v4.0.try_push(gvec4(a, b, c, d), alloc).map_err(|r| r.why)?;
     }
     let curves_v4 = &curves_v4.0;
     let tex_px = [GVec4::splat(1.0)];

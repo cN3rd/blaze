@@ -929,7 +929,7 @@ pub fn decimate_planted<'a>(
         for &[x, y, z] in w.tri.as_slice().iter() {
             for (a, b) in [(x, y), (y, z), (z, x)] {
                 let (lo, hi) = if a < b { (a, b) } else { (b, a) };
-                ({ let alloc = s; queue.offer(&w, &mut lists, (lo, hi), alloc) })?;
+                ({ queue.offer(&w, &mut lists, (lo, hi), s) })?;
             }
         }
     } else {
@@ -944,7 +944,7 @@ pub fn decimate_planted<'a>(
                 last_lo = h.lo;
             }
             w.star(h.hi, &mut lists.star_b)?;
-            ({ let alloc = s; queue.offer_from_stars(&w, (h.lo, h.hi), lists.star_a.as_slice(), lists.star_b.as_slice(), alloc) })?;
+            ({ queue.offer_from_stars(&w, (h.lo, h.hi), lists.star_a.as_slice(), lists.star_b.as_slice(), s) })?;
         }
     }
     // Two seeds of at most three edges per triangle, plus at most two sides
@@ -978,7 +978,7 @@ pub fn decimate_planted<'a>(
                             if item(w.parent.as_slice(), at(v))? != v || item(w.head.as_slice(), at(v))? == NONE {
                                 continue;
                             }
-                            ({ let alloc = s; queue.offer_neighbours(&w, &mut lists, v, true, alloc) })?;
+                            ({ queue.offer_neighbours(&w, &mut lists, v, true, s) })?;
                         }
                         continue;
                     }
@@ -1099,7 +1099,7 @@ pub fn decimate_planted<'a>(
         };
         let merged = place(&mut w, &mut lists, merge_limit, freeze_ref, &mut stats, s)?;
         error_bound = error_bound.max(merged + w.allowance);
-        ({ let alloc = s; queue.offer_neighbours(&w, &mut lists, plan.keep, false, alloc) })?;
+        ({ queue.offer_neighbours(&w, &mut lists, plan.keep, false, s) })?;
     };
     let shaped = output(&w, view.triangle_count(), s)?;
     let mut mesh = shade(&shaped.view(), ShadeOpts { cos_crease: opts.cos_crease, alloc: opts.alloc, scratch: s })

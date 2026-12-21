@@ -222,7 +222,7 @@ pub fn bake_sdf_surface_planted<'a>(
 
     let mut out = MeshVecs::copy_from(view.columns(), opts.alloc)?;
     out.data.colours.clear();
-    ({ let alloc = out.alloc; out.data.colours.try_reserve(n_verts, alloc) })?;
+    ({ out.data.colours.try_reserve(n_verts, out.alloc) })?;
 
     for (&position, &normal) in positions.iter().zip(normals) {
         let p_local = wide(position);

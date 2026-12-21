@@ -182,12 +182,12 @@ impl<'a> TermRegistry<'a> {
 
         let record_rev = self.next_revision(alloc)?;
         let storage = self.records.alloc;
-        let name = { let alloc = storage; String::try_from_str(name, alloc) }.map_err(ApiError::Allocation)?;
+        let name = { String::try_from_str(name, storage) }.map_err(ApiError::Allocation)?;
         let name = LinearGuard::new(name, |s| s.drop_with(storage));
         let source = if alloc.same(storage) {
             LinearGuard::dismiss(source)
         } else {
-            ({ let alloc = storage; source.try_clone_in(alloc) }).map_err(ApiError::Allocation)?
+            ({ source.try_clone_in(storage) }).map_err(ApiError::Allocation)?
         };
         let record = SymbolRecord {
             name: LinearGuard::dismiss(name),
@@ -215,8 +215,8 @@ impl<'a> TermRegistry<'a> {
                 &*slot
             }
             None => {
-                ({ let alloc = storage; symbols.try_reserve(1, alloc) }).map_err(ApiError::Allocation)?;
-                { let alloc = storage; symbols.push(LinearGuard::dismiss(record), alloc) }
+                ({ symbols.try_reserve(1, storage) }).map_err(ApiError::Allocation)?;
+                symbols.push(LinearGuard::dismiss(record), storage);
                 symbols.last().ok_or_else(missing)?
             }
         };
@@ -231,7 +231,7 @@ impl<'a> TermRegistry<'a> {
             return false;
         };
         let Some(revision) = self.revision.checked_add(1) else { return false };
-        let old = { let alloc = self.records.alloc; protocol::symbol_bytes(record, alloc) };
+        let old = { protocol::symbol_bytes(record, self.records.alloc) };
         let Some(bytes) = self.record_bytes.checked_sub(old) else { return false };
         let removed = self.records.symbols.remove_shift(idx);
         removed.drop_with(self.records.alloc);
@@ -270,10 +270,10 @@ impl<'a> TermRegistry<'a> {
         let stored = if alloc.same(storage) {
             LinearGuard::dismiss(meta)
         } else {
-            ({ let alloc = storage; meta.try_clone_in(alloc) }).map_err(ApiError::Allocation)?
+            ({ meta.try_clone_in(storage) }).map_err(ApiError::Allocation)?
         };
         let mut stored = LinearGuard::new(stored, |m| m.drop_with(storage));
-        ({ let alloc = storage; normalize_attrs(&mut stored.attrs, alloc) }).map_err(ApiError::Allocation)?;
+        ({ normalize_attrs(&mut stored.attrs, storage) }).map_err(ApiError::Allocation)?;
         stored.revision = revision;
         let old = existing.map_or(0, |(_, e)| protocol::entity_bytes(e, alloc));
         let bytes = self.record_bytes.checked_sub(old).ok_or_else(|| ApiError::InvalidField {
@@ -292,8 +292,8 @@ impl<'a> TermRegistry<'a> {
                 &*slot
             }
             None => {
-                ({ let alloc = storage; entities.try_reserve(1, alloc) }).map_err(ApiError::Allocation)?;
-                { let alloc = storage; entities.push(LinearGuard::dismiss(stored), alloc) }
+                ({ entities.try_reserve(1, storage) }).map_err(ApiError::Allocation)?;
+                entities.push(LinearGuard::dismiss(stored), storage);
                 entities.last().ok_or_else(missing)?
             }
         };
@@ -312,7 +312,7 @@ impl<'a> TermRegistry<'a> {
             return false;
         };
         let Some(revision) = self.revision.checked_add(1) else { return false };
-        let old = { let alloc = self.records.alloc; protocol::entity_bytes(record, alloc) };
+        let old = { protocol::entity_bytes(record, self.records.alloc) };
         let Some(bytes) = self.record_bytes.checked_sub(old) else { return false };
         let removed = self.records.entities.remove_shift(idx);
         removed.drop_with(self.records.alloc);
@@ -328,7 +328,7 @@ impl<'a> TermRegistry<'a> {
         meta: ServerMeta<'_>,
         alloc: Alloc<'a>,
     ) -> (String, bool) {
-        { protocol::apply_json(self, raw, meta, alloc) }
+        protocol::apply_json(self, raw, meta, alloc)
     }
 
     /// Handle an inbound OSC 7770 payload (JSON or compact `;`-separated `k=v` shorthand).
@@ -338,17 +338,17 @@ impl<'a> TermRegistry<'a> {
         meta: ServerMeta<'_>,
         alloc: Alloc<'a>,
     ) -> crate::OscOutcome {
-        { protocol::apply_osc_7770(self, payload, meta, alloc) }
+        protocol::apply_osc_7770(self, payload, meta, alloc)
     }
 
     /// Encode the full registry state into a deterministic, canonical JSON snapshot.
     pub fn encode_snapshot(&self, alloc: Alloc<'a>) -> String {
-        { protocol::encode_snapshot(self, alloc) }
+        protocol::encode_snapshot(self, alloc)
     }
 
     /// Decode a canonical JSON snapshot into a validated [`TermRegistry`].
     pub fn decode_snapshot(raw: &[u8], alloc: Alloc<'a>) -> Result<Self, ApiError> {
-        { protocol::decode_snapshot(raw, alloc) }
+        protocol::decode_snapshot(raw, alloc)
     }
 
     fn next_revision(&self, alloc: Alloc<'_>) -> Result<u64, ApiError> {

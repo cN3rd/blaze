@@ -61,8 +61,8 @@ fn lockfile_prefix_does_not_invent_workspace_packages() {
         write!(prefix, "{first}[[package]]\nname = \"remote\"\nsource = \"git+https://")
             .expect("lockfile prefix fits");
         let size = u64::try_from(prefix.len()).expect("fixture length") + 20;
-        let raw = { let alloc = heap;
-            build_preview("Cargo.lock", prefix.as_bytes(), size, PreviewLimits::SHIPPED, alloc)
+        let raw = {
+            build_preview("Cargo.lock", prefix.as_bytes(), size, PreviewLimits::SHIPPED, heap)
         };
         let doc = LinearGuard::new(raw, |doc| doc.drop_with(heap));
         if first.is_empty() {
@@ -336,9 +336,9 @@ fn unmatched_openers_preserve_text_and_allow_other_inline_styles() {
     for opener in ["[", "[x](", "<a>", "<a ", "<B>", "<code>"] {
         let mut text = repeated(opener);
         let prefix_len = text.len();
-        let result = { let alloc = heap;
-            text.try_push_str("<strong>λ</strong>", alloc).expect("fixture allocation");
-            crate::markdown::parse_inline(text.as_str(), alloc)
+        let result = {
+            text.try_push_str("<strong>λ</strong>", heap).expect("fixture allocation");
+            crate::markdown::parse_inline(text.as_str(), heap)
         };
         let raw = result.expect("inline text allocation");
         let spans = LinearGuard::new(raw, |spans| spans.drop_with_alloc_elems(heap));
@@ -387,19 +387,17 @@ fn toml_dependency_cells_bound_retained_capacity() {
     let heap = blaze_own::testing::heap().alloc();
     let long = repeated("λ");
     let mut text = LinearGuard::new(String::new(), |s| s.drop_with(heap));
-    { let alloc = heap;
-        for part in [
-            "[dependencies]\na = { path = \"", long.as_str(),
-            "\" }\nb = { version = \"", long.as_str(), "\" }",
-        ] {
-            text.try_push_str(part, alloc).expect("manifest fixture allocation");
-        }
-    };
+    for part in [
+        "[dependencies]\na = { path = \"", long.as_str(),
+        "\" }\nb = { version = \"", long.as_str(), "\" }",
+    ] {
+        text.try_push_str(part, heap).expect("manifest fixture allocation");
+    }
     let size = u64::try_from(text.len()).expect("fixture length");
     for (width, path, version) in [(0, "", ""), (3, "pa…", "λλ…"), (8, "path: λ…", "λλλλλλλ…")] {
         let limits = PreviewLimits { max_cell_chars: width, ..PreviewLimits::SHIPPED };
-        let raw = { let alloc = heap;
-            build_preview("Cargo.toml", text.as_bytes(), size, limits, alloc)
+        let raw = {
+            build_preview("Cargo.toml", text.as_bytes(), size, limits, heap)
         };
         let doc = LinearGuard::new(raw, |doc| doc.drop_with(heap));
         let PreviewBody::KeyValues(kv) = &doc.body else { panic!("expected manifest") };
@@ -435,7 +433,7 @@ fn release_nested_previews_and_rejected_tables() {
             PreviewLimits { max_cell_chars: 3, max_lines: 1, ..PreviewLimits::SHIPPED },
         ] {
             let size = u64::try_from(text.len()).expect("fixture length");
-            let doc = { let alloc = heap; build_preview(name, text.as_bytes(), size, limits, alloc) };
+            let doc = { build_preview(name, text.as_bytes(), size, limits, heap) };
             doc.drop_with(heap);
             counting.assert_empty();
         }

@@ -1691,7 +1691,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         let scratch = storage.handle();
         let mut matches = guard_in(Vec::new(), scratch);
         visit_matches(&self.layout, self.find_query.as_str(), self.alloc, |range| {
-            ({ let alloc = scratch; matches.0.try_push(range, alloc) }).map_err(|r| SiteError::Alloc(r.why))
+            ({ matches.0.try_push(range, scratch) }).map_err(|r| SiteError::Alloc(r.why))
         })?;
         // Keep the old matches intact on failure.
         replace_linear(&mut self.find_matches, dismiss_in(matches)).drop_with(scratch);
@@ -1862,8 +1862,8 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
                         }
                     }
                     if !merged {
-                        ({ let alloc = scratch;
-                            rows.0.try_push(Row { left: lx, top: ty, right: rx, bottom: by }, alloc)
+                        ({
+                            rows.0.try_push(Row { left: lx, top: ty, right: rx, bottom: by }, scratch)
                         })
                         .map_err(|e| SiteError::Alloc(e.why))?;
                     }
@@ -1891,19 +1891,19 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
             let hi = sel.anchor.max(sel.focus).min(self.layout.chars.len());
             for ci in lo..hi {
                 let Some(c) = self.layout.chars.get(ci) else { continue };
-                ({ let alloc = scratch;
+                ({
                     rows.0.try_push(Row {
                         left: p2d_x(c.x0),
                         top: gpu::math::round(p2d_y(c.top)),
                         right: p2d_x(c.x1),
                         bottom: gpu::math::round(p2d_y(c.bottom)),
                     },
-                    alloc)
+                    scratch)
                 })
                 .map_err(|e| SiteError::Alloc(e.why))?;
             }
         }
-        let joined = { let alloc = scratch; join_rows(rows.0.as_slice(), 10.0 * page_scale, 1.0, alloc) }?;
+        let joined = { join_rows(rows.0.as_slice(), 10.0 * page_scale, 1.0, scratch) }?;
         let mut sel_rows = guard_in(joined, scratch);
         let room = gpu::math::round(2.0 * page_scale);
         for r in sel_rows.0.as_mut_slice() {
@@ -1916,7 +1916,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
             wants_frame = true;
         }
         let sel_fill = color_vec(theme.selection, 1.0);
-        let (radii, fillets) = { let alloc = scratch; outline_rows(sel_rows.0.as_slice(), 4.0 * page_scale, alloc) }?;
+        let (radii, fillets) = { outline_rows(sel_rows.0.as_slice(), 4.0 * page_scale, scratch) }?;
         let radii = guard_in(radii, scratch);
         let fillets = guard_in(fillets, scratch);
         for (ri, &row) in sel_rows.0.as_slice().iter().enumerate() {

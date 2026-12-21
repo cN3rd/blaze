@@ -1633,29 +1633,27 @@ mod tests {
     fn attention_fusion_saves_roundtrips_on_all_three_targets() -> Result<(), Box<dyn core::error::Error>> {
         let erased = blaze_own::Erased::new(alloc::alloc::Global);
         let alloc = erased.handle();
-        {
-            for width in [3, 19] {
-                let graph = LinearGuard::new(attention_graph(width, alloc)?, move |v: MuGraph| v.drop_with(alloc));
-                for target in [TargetModel::NVIDIA_SM90, TargetModel::APPLE_M4, TargetModel::CPU_NEON_SME] {
-                    let optimized = superoptimize_mugraph(&graph, &target, SuperoptBudget::RELEASE_DEFAULT, alloc)?;
-                    let optimized = LinearGuard::new(optimized, move |v: VerifiedMuGraph| v.drop_with(alloc));
-                    assert!(optimized.stats().verified_equivalences > 0);
-                    assert_eq!(optimized.stats().rejected_inequivalences, 0);
-                    assert!(optimized.stats().global_mem_roundtrips_saved > 0);
-                    let cert = optimized.cert().ok_or("missing certificate")?;
-                    assert_eq!(cert.trials, 3);
-                    assert_eq!(cert.sound_bits(), u16::MAX);
-                    let fused = optimized.graph();
-                    let output = fused.output().ok_or("missing output")?;
-                    assert!(matches!(
-                        fused.ops()[output.index()],
-                        MuOp::OnlineSoftMaxMatMul { tile_k, .. } if tile_k == target.matrix_tile_k
-                    ));
-                    let layout = fused.layout(output).ok_or("missing output layout")?;
-                    assert!(layout.check_bank_conflicts(4, target.bank_config()).is_ok());
-                    for seed in 0..8 {
-                        assert!(reference_agrees(&graph, fused, seed, 1e-9, alloc)?);
-                    }
+        for width in [3, 19] {
+            let graph = LinearGuard::new(attention_graph(width, alloc)?, move |v: MuGraph| v.drop_with(alloc));
+            for target in [TargetModel::NVIDIA_SM90, TargetModel::APPLE_M4, TargetModel::CPU_NEON_SME] {
+                let optimized = superoptimize_mugraph(&graph, &target, SuperoptBudget::RELEASE_DEFAULT, alloc)?;
+                let optimized = LinearGuard::new(optimized, move |v: VerifiedMuGraph| v.drop_with(alloc));
+                assert!(optimized.stats().verified_equivalences > 0);
+                assert_eq!(optimized.stats().rejected_inequivalences, 0);
+                assert!(optimized.stats().global_mem_roundtrips_saved > 0);
+                let cert = optimized.cert().ok_or("missing certificate")?;
+                assert_eq!(cert.trials, 3);
+                assert_eq!(cert.sound_bits(), u16::MAX);
+                let fused = optimized.graph();
+                let output = fused.output().ok_or("missing output")?;
+                assert!(matches!(
+                    fused.ops()[output.index()],
+                    MuOp::OnlineSoftMaxMatMul { tile_k, .. } if tile_k == target.matrix_tile_k
+                ));
+                let layout = fused.layout(output).ok_or("missing output layout")?;
+                assert!(layout.check_bank_conflicts(4, target.bank_config()).is_ok());
+                for seed in 0..8 {
+                    assert!(reference_agrees(&graph, fused, seed, 1e-9, alloc)?);
                 }
             }
         }

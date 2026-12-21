@@ -1205,10 +1205,10 @@ pub(crate) fn emit_from(src: Source<'_>, root: u32, out: &mut Emit<'_>, rewrite:
     let n = src.instrs.len();
     let mut map = { crate::work_vec::<u32>(n, alloc).map_err(CompileError::Alloc)? };
     for _ in 0..n {
-        { map.try_push(NONE, alloc).map_err(|err| CompileError::Alloc(err.why))? };
+        map.try_push(NONE, alloc).map_err(|err| CompileError::Alloc(err.why))?;
     }
     let mut stack = { crate::work_vec::<(u32, bool)>(0, alloc).map_err(CompileError::Alloc)? };
-    { stack.try_push((root, false), alloc).map_err(|err| CompileError::Alloc(err.why))? };
+    stack.try_push((root, false), alloc).map_err(|err| CompileError::Alloc(err.why))?;
     // Each expansion pushes one return and at most four earlier operands.
     let mut expansions = n;
     while let Some((i, ready)) = stack.pop() {

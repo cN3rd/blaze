@@ -421,8 +421,6 @@ pub(crate) fn edge_mask(
 pub fn count_selected_faces(mesh: &PolyMesh, selector: &FaceSelector<'_>, scratch: Alloc<'_>) -> Result<u32, PolyError> {
     let sel = select_faces(mesh, selector, scratch)?;
     let n = u32_len(sel.len());
-    { let alloc = scratch;
-        sel.free(alloc);
-    }
+    sel.free(scratch);
     Ok(n)
 }

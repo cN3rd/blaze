@@ -1178,9 +1178,7 @@ pub fn boolean_op(
     let tris_b = match extract_work_tris(b, FaceTag::BOOLEAN_B, scratch) {
         Ok(v) => v,
         Err(e) => {
-            { let alloc = scratch;
-                tris_a.free(alloc);
-            }
+            tris_a.free(scratch);
             return Err(e);
         }
     };
@@ -1190,10 +1188,8 @@ pub fn boolean_op(
     let bvh_a = match build_bvh(tris_a.as_slice(), bounds, scratch) {
         Ok(v) => v,
         Err(e) => {
-            { let alloc = scratch;
-                tris_b.free(alloc);
-                tris_a.free(alloc);
-            }
+            tris_b.free(scratch);
+            tris_a.free(scratch);
             return Err(e);
         }
     };
@@ -1201,10 +1197,8 @@ pub fn boolean_op(
         Ok(v) => v,
         Err(e) => {
             bvh_a.drop_with(scratch);
-            { let alloc = scratch;
-                tris_b.free(alloc);
-                tris_a.free(alloc);
-            }
+            tris_b.free(scratch);
+            tris_a.free(scratch);
             return Err(e);
         }
     };
@@ -1245,9 +1239,7 @@ pub fn boolean_op(
                         } else {
                             points
                         };
-                        { let alloc = scratch;
-                            push_cap(&mut kept, (oriented, meta), alloc)?;
-                        }
+                        push_cap(&mut kept, (oriented, meta), scratch)?;
                     }
                 }
             }
@@ -1255,28 +1247,22 @@ pub fn boolean_op(
         Ok(())
     })();
 
-    { let alloc = scratch;
-        query_buf.free(alloc);
-        sub_buf.free(alloc);
-        cand_buf.free(alloc);
-        tris_b.free(alloc);
-        tris_a.free(alloc);
-    }
+    query_buf.free(scratch);
+    sub_buf.free(scratch);
+    cand_buf.free(scratch);
+    tris_b.free(scratch);
+    tris_a.free(scratch);
     bvh_b.drop_with(scratch);
     bvh_a.drop_with(scratch);
 
     if let Err(e) = clipped {
-        { let alloc = scratch;
-            kept.free(alloc);
-        }
+        kept.free(scratch);
         return Err(e);
     }
 
     let next_lin = a.next_lineage_counter().max(b.next_lineage_counter());
     let res = assemble_watertight_mesh(kept.as_slice(), next_lin, next_op, op, alloc, scratch);
-    { let alloc = scratch;
-        kept.free(alloc);
-    }
+    kept.free(scratch);
     res
 }
 

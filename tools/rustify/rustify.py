@@ -550,6 +550,58 @@ def place_value(texts, a, b):
     return True
 
 
+def pattern_binds(texts, lo, hi, name):
+    """True when `name` is bound by a pattern in texts[lo:hi]: `let PAT =`, `for PAT in`,
+    closure parameters `|PAT|` and match arms `PAT =>`. Destructuring counts
+    (`let [[a, b], [cx, cy]] = q;` binds `cx`)."""
+    def bound_in(a, b):
+        return any(texts[k] == name and texts[k - 1] not in (b".", b"::")
+                   and texts[k + 1] not in (b"(", b"{", b"::", b"!") for k in range(a, b))
+
+    def scan(a, stops):
+        depth, k = 0, a
+        while k < hi:
+            t = texts[k]
+            if t in (b"(", b"[", b"{"):
+                depth += 1
+            elif t in (b")", b"]", b"}"):
+                if depth == 0:
+                    return k
+                depth -= 1
+            elif depth == 0 and t in stops:
+                return k
+            k += 1
+        return k
+
+    for k in range(lo, hi):
+        t = texts[k]
+        if t == b"let" and bound_in(k + 1, scan(k + 1, (b"=", b":", b";", b"else"))):
+            return True
+        if t == b"for" and bound_in(k + 1, scan(k + 1, (b"in",))):
+            return True
+        if t == b"|" and texts[k - 1] in EXPR_START | {b"move"}:
+            end = k + 1
+            while end < hi and texts[end] != b"|":
+                end += 1
+            if bound_in(k + 1, end):
+                return True
+        if t == b"=>":
+            depth, a = 0, k - 1
+            while a > lo:
+                if texts[a] in (b")", b"]", b"}"):
+                    depth += 1
+                elif texts[a] in (b"(", b"[", b"{"):
+                    if depth == 0:
+                        break
+                    depth -= 1
+                elif depth == 0 and texts[a] == b",":
+                    break
+                a -= 1
+            if bound_in(a + 1, k):
+                return True
+    return False
+
+
 def inline_alloc(source):
     """`{ let alloc = PLACE; ... f(x, alloc) ... }` -> `{ ... f(x, PLACE) ... }`."""
     toks = leaves(source)
@@ -569,7 +621,13 @@ def inline_alloc(source):
         body = range(semi + 1, close)
         root, field_path = texts[i + 4], semi - (i + 4) > 1
         reason = None
+        if pattern_binds(texts, semi + 1, close, root):
+            reason = f"a pattern in the body binds `{root.decode()}`"
+        elif pattern_binds(texts, semi + 1, close, b"alloc"):
+            reason = "a pattern in the body binds `alloc`"
         for k in body:
+            if reason:
+                break
             t, prev, nxt = texts[k], texts[k - 1], texts[k + 1]
             if t == b"$":
                 reason = "macro metavariable in body"

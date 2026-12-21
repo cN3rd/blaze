@@ -267,7 +267,7 @@ impl<T> MeshColumnMut<'_, T> {
 
 impl<T: Copy> MeshColumnMut<'_, T> {
     pub fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        { let alloc = self.alloc; self.data.try_reserve(additional, alloc) }
+        self.data.try_reserve(additional, self.alloc)
     }
 
     pub fn try_push(&mut self, value: T) -> Result<(), AllocFailure> {
@@ -355,17 +355,15 @@ impl<'m> MeshVecs<'m> {
     /// Copy borrowed columns into a single guarded owner.
     pub fn copy_from(c: Columns<'_>, alloc: Alloc<'m>) -> Result<Self, AllocFailure> {
         let mut out = Self::new(alloc);
-        {
-            out.data.positions.try_extend_from_slice(c.positions, alloc)?;
-            out.data.normals.try_extend_from_slice(c.normals, alloc)?;
-            out.data.tangents.try_extend_from_slice(c.tangents, alloc)?;
-            out.data.uvs.try_extend_from_slice(c.uvs, alloc)?;
-            out.data.colours.try_extend_from_slice(c.colours, alloc)?;
-            out.data.triangles.try_extend_from_slice(c.triangles, alloc)?;
-            out.data.parts.try_extend_from_slice(c.parts, alloc)?;
-            out.data.roles.try_extend_from_slice(c.roles, alloc)?;
-            out.data.creases.try_extend_from_slice(c.creases, alloc)?;
-        }
+        out.data.positions.try_extend_from_slice(c.positions, alloc)?;
+        out.data.normals.try_extend_from_slice(c.normals, alloc)?;
+        out.data.tangents.try_extend_from_slice(c.tangents, alloc)?;
+        out.data.uvs.try_extend_from_slice(c.uvs, alloc)?;
+        out.data.colours.try_extend_from_slice(c.colours, alloc)?;
+        out.data.triangles.try_extend_from_slice(c.triangles, alloc)?;
+        out.data.parts.try_extend_from_slice(c.parts, alloc)?;
+        out.data.roles.try_extend_from_slice(c.roles, alloc)?;
+        out.data.creases.try_extend_from_slice(c.creases, alloc)?;
         Ok(out)
     }
 
