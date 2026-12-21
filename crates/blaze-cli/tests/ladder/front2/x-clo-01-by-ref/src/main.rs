@@ -12,7 +12,7 @@
 
 use core::cell::Cell;
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let c = Cell::new(1u32);
     let f = || c.get();
     c.set(5);
@@ -32,5 +32,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

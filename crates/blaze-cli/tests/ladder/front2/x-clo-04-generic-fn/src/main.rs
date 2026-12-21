@@ -22,7 +22,7 @@ fn inc(x: u32) -> u32 {
     x + 1
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let k = 7u32;
     let double = |x: u32| x * 2;
     let status = if apply(|x| x * 2, 21) != 42 {
@@ -38,5 +38,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

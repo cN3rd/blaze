@@ -49,7 +49,7 @@ fn both<T: Greeter>(t: &T) -> u32 {
     t.name() + t.greet()
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let gs: [&dyn Greeter; 2] = [&Ann, &Bob];
     let status = if Ann.greet() != 10 || Bob.greet() != 107 {
         1
@@ -62,5 +62,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

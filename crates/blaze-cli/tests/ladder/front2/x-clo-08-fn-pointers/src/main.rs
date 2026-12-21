@@ -26,7 +26,7 @@ fn pick(sq: bool) -> fn(u32) -> u32 {
     if sq { square } else { double }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let table: [fn(u32) -> u32; 4] = [double, square, inc, |x| x + 100];
     let mut v = 1;
     let mut i = 0;
@@ -49,5 +49,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

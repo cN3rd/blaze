@@ -24,7 +24,7 @@ fn shr(x: u32, n: u32) -> u32 {
     x >> n
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let status = if shl(1, 31) != 2147483648 {
         1
     } else if sar(-16, 2) != -4 {
@@ -40,5 +40,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

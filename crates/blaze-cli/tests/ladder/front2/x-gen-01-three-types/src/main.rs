@@ -24,7 +24,7 @@ fn largest<T: PartialOrd + Copy>(a: T, b: T, c: T) -> T {
     m
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let status = if largest(3u8, 250, 7) != 250 {
         1
     } else if largest(-5i64, -1, -9) != -1 || largest(-5i64, 3, -9) != 3 {
@@ -36,5 +36,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

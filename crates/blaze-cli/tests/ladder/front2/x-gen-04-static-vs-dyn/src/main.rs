@@ -43,7 +43,7 @@ fn by_generic<T: Eval + ?Sized>(e: &T, x: u32) -> u32 {
     e.eval(x)
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let lin = Lin { a: 3, b: 4 };
     let d: &dyn Eval = &lin;
     let status = if lin.eval(5) != 19 || by_dyn(&lin, 5) != 19 {
@@ -57,5 +57,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

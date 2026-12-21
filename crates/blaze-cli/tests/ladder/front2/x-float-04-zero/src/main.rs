@@ -14,7 +14,7 @@ fn neg(x: f64) -> f64 {
     -x
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let z = 0.0f64;
     let nz = neg(z);
     let status = if nz != z {
@@ -30,5 +30,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

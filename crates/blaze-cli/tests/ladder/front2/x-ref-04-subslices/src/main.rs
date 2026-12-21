@@ -11,7 +11,7 @@
 //! 5. split_at(2): left len 2 (ends 20), right len 3 (starts 30).
 //! A wrong builder that takes `j` as a length (a[1..1+3]) exits 1 (len 3).
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let a = [10u32, 20, 30, 40, 50];
     let s = &a[1..3];
     let head = &a[..2];
@@ -31,5 +31,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

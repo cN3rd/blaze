@@ -17,7 +17,7 @@ fn to_f32(x: i32) -> f32 {
     x as f32
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let big = 1e40f64;
     let status = if to_f32(16777217) != 16777216.0 {
         1
@@ -32,5 +32,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

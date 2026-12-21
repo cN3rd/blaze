@@ -33,6 +33,6 @@ fn check(a: u8, b: i8, c: i64) -> u8 {
     0
 }
 
-fn main() -> std::entry::Status {
-    std::entry::Status(check(250, 100, i64::MAX))
+fn main() -> std::process::ExitCode {
+    std::process::ExitCode::from(check(250, 100, i64::MAX))
 }

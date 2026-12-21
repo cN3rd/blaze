@@ -9,7 +9,7 @@
 //!    then None from both ends.
 //! A wrong builder whose `rev` still runs forwards exits 1 (123).
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let a = [1u32, 2, 3];
     let mut one = 0;
     for x in a.iter().rev() {
@@ -33,5 +33,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

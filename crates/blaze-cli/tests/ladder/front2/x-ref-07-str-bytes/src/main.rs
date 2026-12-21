@@ -10,7 +10,7 @@
 //! 6. a string with an escape: "\u{E9}" is the same text as "é": len 2, equal (`==`).
 //! A wrong builder that stores the char count as the length exits 2 (1).
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let e = "é";
     let b = e.as_bytes();
     let status = if "a".len() != 1 {
@@ -28,5 +28,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

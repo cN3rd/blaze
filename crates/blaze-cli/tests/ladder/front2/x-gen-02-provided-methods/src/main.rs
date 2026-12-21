@@ -39,7 +39,7 @@ fn twice<T: Speak>(t: &T) -> u32 {
     t.loud() + t.loud()
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let status = if Cat.loud() != 30 {
         1
     } else if Dog.loud() != 1004 {
@@ -51,5 +51,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

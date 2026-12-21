@@ -25,7 +25,7 @@ impl Iterator for Countdown {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let (mut sum, mut digits) = (0, 0);
     for v in (Countdown { n: 4 }) {
         sum += v;
@@ -44,5 +44,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

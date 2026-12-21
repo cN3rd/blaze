@@ -22,7 +22,7 @@ fn add32(a: f32, b: f32) -> f32 {
     a + b
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let s = add64(0.1, 0.2);
     let status = if s == 0.3 {
         1
@@ -33,5 +33,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

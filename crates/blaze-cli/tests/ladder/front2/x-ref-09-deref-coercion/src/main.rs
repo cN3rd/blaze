@@ -24,7 +24,7 @@ fn sum(s: &[u8]) -> u32 {
     t
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let s: &[u8] = &[1, 2, 3];
     let ss: &&[u8] = &s;
     let arr = [4u8, 5, 6, 7];
@@ -39,5 +39,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

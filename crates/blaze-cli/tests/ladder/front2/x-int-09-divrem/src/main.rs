@@ -41,6 +41,6 @@ fn check(big: u32) -> u8 {
     0
 }
 
-fn main() -> std::entry::Status {
-    std::entry::Status(check(4000000000))
+fn main() -> std::process::ExitCode {
+    std::process::ExitCode::from(check(4000000000))
 }

@@ -22,7 +22,7 @@ enum E<'a> {
     Two(D<'a>, D<'a>),
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let log = Cell::new(0);
     drop((D(1, &log), D(2, &log)));
     let one = log.get();
@@ -38,5 +38,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

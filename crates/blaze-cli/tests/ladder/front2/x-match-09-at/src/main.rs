@@ -16,7 +16,7 @@ fn dec(x: u32) -> u32 {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let some = match Some(3u32) {
         whole @ Some(3) => match whole {
             Some(v) => v + 100,
@@ -40,5 +40,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

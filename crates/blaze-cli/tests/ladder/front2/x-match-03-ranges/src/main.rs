@@ -27,7 +27,7 @@ fn sign(x: i32) -> u32 {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let status = if class('z') != 1 {
         1
     } else if class('Z') != 2 {
@@ -47,5 +47,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

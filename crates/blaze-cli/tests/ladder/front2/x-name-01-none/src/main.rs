@@ -25,7 +25,7 @@ fn nested(o: Option<Option<u32>>) -> u32 {
     }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let o = Some(2u32);
     let iflet = if let None = o { 10 } else { 20 };
     let status = if kind(Some(5)) != 6 {
@@ -39,5 +39,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

@@ -14,7 +14,7 @@
 
 use core::mem::{align_of, size_of};
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let status = if size_of::<bool>() != 1 || size_of::<char>() != 4 || size_of::<u128>() != 16 || size_of::<f64>() != 8 {
         1
     } else if size_of::<[u16; 3]>() != 6 || align_of::<[u16; 3]>() != 2 {
@@ -28,5 +28,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

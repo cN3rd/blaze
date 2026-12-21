@@ -30,7 +30,7 @@ fn mid(l: &Line) -> Point {
     Point { x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2 }
 }
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let mut l = Line { a: Point { x: 1, y: 2 }, b: Point { x: 30, y: 40 }, tag: 7 };
     let one = l.a.y + l.b.x;
     l.b.y = 41;
@@ -51,5 +51,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }

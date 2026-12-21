@@ -10,7 +10,7 @@
 //! 4. map then filter on the slice: x * 2 > 10: 16, 18: their sum 34.
 //! A wrong builder that runs the range one past its end exits 2 (45).
 
-fn main() -> std::entry::Status {
+fn main() -> std::process::ExitCode {
     let s = [3u32, 8, 1, 9, 4];
     let one: u32 = (1..=10u32).filter(|n| n % 2 == 0).map(|n| n * n).sum();
     let two: u32 = (0..5u32).map(|x| x * 3).sum();
@@ -27,5 +27,5 @@ fn main() -> std::entry::Status {
     } else {
         0
     };
-    std::entry::Status(status)
+    std::process::ExitCode::from(status)
 }
