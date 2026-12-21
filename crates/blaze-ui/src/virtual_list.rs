@@ -45,7 +45,7 @@ pub struct VirtualList<A: Allocator + Copy + 'static> {
 impl<A: Allocator + Copy + 'static> Drop for VirtualList<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.rows.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             self.pool.clear_and_free();
         }
     }
@@ -76,7 +76,7 @@ const _: () = assert!(core::mem::size_of::<RowStorage<Alloc<'static>>>() == 80);
 impl<A: Allocator + Copy> Drop for RowStorage<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             self.heights.clear_and_free();
             self.fenwick.clear_and_free();
             self.bound_item.clear_and_free();
@@ -107,7 +107,7 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
         let n = row_heights.len();
         let mut list = Self::new_fixed_in(n, 22.0, alloc);
         let storage = Erased::new(alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             let rows = &mut list.rows;
             rows.heights.try_reserve_exact(n)?;
             rows.fenwick.try_reserve_exact(n.saturating_add(1))?;
@@ -252,15 +252,16 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
         prefix: &str,
         pool_size: usize,
         action_base: u32,
+        alloc: Alloc<'a>,
     ) -> Result<(), UiError>
-    using alloc: Alloc<'a> {
+{
         if let Some(last) = pool_size.checked_sub(1) {
             let index = u32::try_from(last)?;
             action_base.checked_add(index).ok_or(UiError::CapacityExceeded)?;
         }
         // Keep the previous bindings intact until both buffers can hold the new pool.
         let row_storage = Erased::new(self.rows.alloc);
-        with alloc = row_storage.handle() {
+        { let alloc = row_storage.handle();
             self.pool.try_reserve_exact(pool_size.saturating_sub(self.pool.len()))?;
             let bound = &mut self.rows.bound_item;
             bound.try_reserve_exact(pool_size.saturating_sub(bound.len()))?;
@@ -271,7 +272,7 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
         let mut name_buf = guard(String::new(), alloc);
         for i in 0..pool_size {
             name_buf.0.clear();
-            write_text(&mut name_buf.0, format_args!("{prefix}_{i}"))?;
+            write_text(&mut name_buf.0, format_args!("{prefix}_{i}"), alloc)?;
             let index = u32::try_from(i)?;
             let act = action_base.checked_add(index).ok_or(UiError::CapacityExceeded)?;
             let row = ui.spawn_tree_row(
@@ -281,9 +282,10 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
                 "",
                 TreeRowState { depth: 0, has_children: false, expanded: false, target: None },
                 act,
+                alloc,
             )?;
-            with alloc = row_storage.handle() { self.pool.try_push(row) }.map_err(|r| UiError::Alloc(r.why))?;
-            with alloc = row_storage.handle() { self.rows.bound_item.try_push(UNBOUND) }
+            ({ let alloc = row_storage.handle(); self.pool.try_push(row) }).map_err(|r| UiError::Alloc(r.why))?;
+            ({ let alloc = row_storage.handle(); self.rows.bound_item.try_push(UNBOUND) })
                 .map_err(|r| UiError::Alloc(r.why))?;
         }
         Ok(())
@@ -296,8 +298,8 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
         ui: &mut UiContext<'a, A>,
         viewport_h: f32,
         mut bind_row: F,
+        alloc: Alloc<'a>,
     ) -> Result<usize, UiError>
-    using alloc: Alloc<'a>
     where
         F: FnMut(usize, &mut blaze_own::String<A>, &mut blaze_own::String<A>),
     {
@@ -325,8 +327,8 @@ impl<A: Allocator + Copy + 'static> VirtualList<A> {
                     lbl_buf.clear();
                     sub_buf.clear();
                     bind_row(item_idx, &mut lbl_buf, &mut sub_buf);
-                    let c1 = ui.set_label_text(row_ent, lbl_buf.as_str())?;
-                    let c2 = ui.set_sub_text(row_ent, sub_buf.as_str())?;
+                    let c1 = ui.set_label_text(row_ent, lbl_buf.as_str(), alloc)?;
+                    let c2 = ui.set_sub_text(row_ent, sub_buf.as_str(), alloc)?;
                     let _ = ui.world.set_copy_if_changed(row_ent, ActionTag(action))?;
                     if let Some(b) = self.rows.bound_item.get_mut(slot_i) {
                         *b = item_idx;

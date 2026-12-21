@@ -55,7 +55,7 @@ impl<'src> Tokenizer<'src> {
     }
 
     /// Advance and return the next token, allocating attribute lists in `alloc`.
-    pub fn next_token(&mut self, max_attrs: usize) -> Option<Token<'src>> using alloc: Alloc<'_> {
+    pub fn next_token(&mut self, max_attrs: usize, alloc: Alloc<'_>) -> Option<Token<'src>> {
         match self.next_with(max_attrs, |attrs, attr| {
             attrs.push(attr);
             Ok::<(), core::convert::Infallible>(())
@@ -65,7 +65,7 @@ impl<'src> Tokenizer<'src> {
         }
     }
 
-    pub(crate) fn try_next_token(&mut self, max_attrs: usize) -> Result<Option<Token<'src>>, AllocFailure> using alloc: Alloc<'_> {
+    pub(crate) fn try_next_token(&mut self, max_attrs: usize, alloc: Alloc<'_>) -> Result<Option<Token<'src>>, AllocFailure> {
         self.next_with(max_attrs, |attrs, attr| attrs.try_push(attr).map_err(|e| e.why))
     }
 
@@ -73,7 +73,8 @@ impl<'src> Tokenizer<'src> {
         &mut self,
         max_attrs: usize,
         push: impl FnMut(&mut Vec<RawAttr<'src>>, RawAttr<'src>) -> Result<(), E>,
-    ) -> Result<Option<Token<'src>>, E> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Option<Token<'src>>, E> {
         let bytes = self.src.as_bytes();
         let len = bytes.len();
         if self.pos >= len {
@@ -111,7 +112,7 @@ impl<'src> Tokenizer<'src> {
             Some(b'!') => Some(self.scan_bang()),
             Some(b'?') => Some(self.scan_processing_instruction()),
             Some(b'/') => Some(self.scan_end_tag()),
-            Some(b) if b.is_ascii_alphabetic() => Some(self.scan_start_tag(max_attrs, push)?),
+            Some(b) if b.is_ascii_alphabetic() => Some(self.scan_start_tag(max_attrs, push, alloc)?),
             Some(_) | None => {
                 // Lone `<` (e.g. `a < b` in prose): emit `<` plus text until the next `<`.
                 let start = self.pos;
@@ -193,7 +194,8 @@ impl<'src> Tokenizer<'src> {
         &mut self,
         max_attrs: usize,
         mut push: impl FnMut(&mut Vec<RawAttr<'src>>, RawAttr<'src>) -> Result<(), E>,
-    ) -> Result<Token<'src>, E> using alloc: Alloc<'_> {
+        alloc: Alloc<'_>,
+    ) -> Result<Token<'src>, E> {
         let bytes = self.src.as_bytes();
         let len = bytes.len();
         self.pos = self.pos.saturating_add(1); // skip `<`

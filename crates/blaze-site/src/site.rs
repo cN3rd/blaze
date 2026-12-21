@@ -253,15 +253,15 @@ impl<'a, A: Allocator + Copy + 'static> DropWith<Alloc<'a>> for BlazeSite<'a, A>
 }
 
 impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
-    pub fn new_in(storage: A) -> Result<Self, SiteError>
-    using alloc: Alloc<'a> {
+    pub fn new_in(storage: A, alloc: Alloc<'a>) -> Result<Self, SiteError>
+{
         let mut reactive = guard_in(ReactiveGraph::new(), alloc);
-        let sig_dark = reactive.0.signal(true)?;
-        let sig_zoom = reactive.0.signal(1.0f32)?;
+        let sig_dark = reactive.0.signal(true, alloc)?;
+        let sig_zoom = reactive.0.signal(1.0f32, alloc)?;
         let sig_hover_link = reactive.0.signal::<Option<u32>>(None)?;
         let sig_hover_part = reactive.0.signal::<Option<u32>>(None)?;
-        let sig_hover_button = reactive.0.signal(false)?;
-        let sig_find_open = reactive.0.signal(false)?;
+        let sig_hover_button = reactive.0.signal(false, alloc)?;
+        let sig_find_open = reactive.0.signal(false, alloc)?;
 
         Ok(Self {
             alloc: storage,
@@ -347,18 +347,18 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
     }
 
     /// Parse `page.<hash>.json` and mount its entities + `ChildOf` + `DontFragment` tags into ECS.
-    pub fn load_page_json(&mut self, bytes: &[u8]) -> Result<(), SiteError>
-    using alloc: Alloc<'a> {
+    pub fn load_page_json(&mut self, bytes: &[u8], alloc: Alloc<'a>) -> Result<(), SiteError>
+{
         let model = PageModel::parse_json(bytes, self.alloc)?;
         // Keep the published handles paired with their world if mounting fails.
         let mut world = guard_in(World::new()?, alloc);
-        let handles = model.mount_into_ecs(&mut world.0, self.alloc)?;
+        let handles = model.mount_into_ecs(&mut world.0, self.alloc, alloc)?;
         if self.find_open() {
             world.0.add_tag_typed::<SiteFocused>(handles.find_bar)?;
         }
-        self.set_hover_link(None)?;
-        self.set_hover_part(None)?;
-        self.set_hover_button(false)?;
+        self.set_hover_link(None, alloc)?;
+        self.set_hover_part(None, alloc)?;
+        self.set_hover_button(false, alloc)?;
         blaze_own::replace_linear(&mut self.world, dismiss_in(world)).free();
         self.model = model;
         self.handles = Some(handles);
@@ -391,8 +391,8 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         Ok(())
     }
 
-    pub fn set_dark(&mut self, dark: bool) -> Result<bool, SiteError>
-    using alloc: Alloc<'a> {
+    pub fn set_dark(&mut self, dark: bool, alloc: Alloc<'a>) -> Result<bool, SiteError>
+{
         Ok(self.reactive.set(self.sig_dark, dark)?)
     }
 
@@ -414,15 +414,16 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
     /// (`World::query` + SwiftUI-style `blaze_ui::ViewScope` + `LayoutEngine` + Rust GPU `slug_site_fs`).
     pub fn render_og_rgba(
         &mut self,
+        alloc: Alloc<'a>,
     ) -> Result<(crate::og::OgStats, LinearGuard<Vec<u8>, impl FnOnce(Vec<u8>)>), SiteError>
-    using alloc: Alloc<'a> {
+{
         let storage = self.alloc;
         let mut rgba = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(Erased::new(storage).handle()));
         if !self.model_loaded {
             return Ok((crate::og::OgStats::default(), rgba));
         }
         let dark = self.is_dark();
-        let stats = crate::og::render_og_card_rgba(&mut self.world, &self.table, dark, &mut rgba, storage)?;
+        let stats = crate::og::render_og_card_rgba(&mut self.world, &self.table, dark, &mut rgba, storage, alloc)?;
         Ok((stats, rgba))
     }
 
@@ -540,8 +541,8 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
     }
 
     /// Cursor-anchored trackpad pinch-to-zoom (`factor > 1` zooms in, `< 1` zooms out).
-    pub fn on_pinch(&mut self, sx: f32, sy: f32, factor: f32) -> Result<bool, SiteError>
-    using alloc: Alloc<'a> {
+    pub fn on_pinch(&mut self, sx: f32, sy: f32, factor: f32, alloc: Alloc<'a>) -> Result<bool, SiteError>
+{
         if !factor.is_finite() || factor <= 0.0 || !sx.is_finite() || !sy.is_finite() {
             return Ok(false);
         }
@@ -717,8 +718,8 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
 
     /// Update an active 2-finger pinch-to-zoom + pan gesture with focal scaling clamped to
     /// [`MIN_ZOOM`]..=[`MAX_ZOOM`].
-    pub fn on_touch_pinch_move(&mut self, ax: f32, ay: f32, bx: f32, by: f32) -> Result<bool, SiteError>
-    using alloc: Alloc<'a> {
+    pub fn on_touch_pinch_move(&mut self, ax: f32, ay: f32, bx: f32, by: f32, alloc: Alloc<'a>) -> Result<bool, SiteError>
+{
         if !self.pinch_active || !ax.is_finite() || !ay.is_finite() || !bx.is_finite() || !by.is_finite() {
             return Ok(false);
         }
@@ -734,7 +735,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
                 changed |= mx_moved || my_moved;
             }
             let factor = (dist / self.pinch_dist).clamp(TOUCH_PINCH_MIN_FACTOR, TOUCH_PINCH_MAX_FACTOR);
-            changed |= self.on_pinch(mx, my, factor)?;
+            changed |= self.on_pinch(mx, my, factor, alloc)?;
         }
         self.pinch_dist = dist;
         self.pinch_mid_x = mx;
@@ -749,8 +750,8 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
     }
 
     /// Reset zoom to `100%` and re-center column cleanly.
-    pub fn reset_zoom(&mut self) -> Result<bool, SiteError>
-    using alloc: Alloc<'a> {
+    pub fn reset_zoom(&mut self, alloc: Alloc<'a>) -> Result<bool, SiteError>
+{
         let changed = self.reactive.set(self.sig_zoom, 1.0)?;
         self.pan_x = 0.0;
         self.clamp_camera();
@@ -758,9 +759,9 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
     }
 
     /// Zoom around viewport center (used for `Cmd+=` / `Cmd+-`).
-    pub fn zoom_center(&mut self, factor: f32) -> Result<bool, SiteError>
-    using alloc: Alloc<'a> {
-        self.on_pinch(self.vp_w * 0.5, self.vp_h * 0.5, factor)
+    pub fn zoom_center(&mut self, factor: f32, alloc: Alloc<'a>) -> Result<bool, SiteError>
+{
+        self.on_pinch(self.vp_w * 0.5, self.vp_h * 0.5, factor, alloc)
     }
 
     // -------------------------------------------------------------------------
@@ -879,8 +880,8 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
     // ECS DontFragment Tag Sync (Zero Archetype Migrations!)
     // -------------------------------------------------------------------------
 
-    fn sync_tag_hovered(&mut self, ent: Entity, active: bool) -> Result<(), SiteError>
-    using alloc: Alloc<'a> {
+    fn sync_tag_hovered(&mut self, ent: Entity, active: bool, alloc: Alloc<'a>) -> Result<(), SiteError>
+{
         if active {
             self.world.add_tag_typed::<SiteHovered>(ent)?;
         } else {
@@ -889,8 +890,8 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         Ok(())
     }
 
-    fn set_hover_link(&mut self, next: Option<u32>) -> Result<bool, SiteError>
-    using alloc: Alloc<'a> {
+    fn set_hover_link(&mut self, next: Option<u32>, alloc: Alloc<'a>) -> Result<bool, SiteError>
+{
         let prev = self.reactive.get(self.sig_hover_link).copied().unwrap_or(None);
         if prev == next {
             return Ok(false);
@@ -899,16 +900,16 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         let prev_ent = prev.and_then(|id| self.handles.as_ref()?.link_entities.get(blaze_int::idx(id)).copied());
         let next_ent = next.and_then(|id| self.handles.as_ref()?.link_entities.get(blaze_int::idx(id)).copied());
         if let Some(e) = prev_ent {
-            self.sync_tag_hovered(e, false)?;
+            self.sync_tag_hovered(e, false, alloc)?;
         }
         if let Some(e) = next_ent {
-            self.sync_tag_hovered(e, true)?;
+            self.sync_tag_hovered(e, true, alloc)?;
         }
         Ok(true)
     }
 
-    fn set_hover_part(&mut self, next: Option<u32>) -> Result<bool, SiteError>
-    using alloc: Alloc<'a> {
+    fn set_hover_part(&mut self, next: Option<u32>, alloc: Alloc<'a>) -> Result<bool, SiteError>
+{
         let prev = self.reactive.get(self.sig_hover_part).copied().unwrap_or(None);
         if prev == next {
             return Ok(false);
@@ -917,29 +918,29 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         let prev_ent = prev.and_then(|id| self.handles.as_ref()?.part_entities.get(blaze_int::idx(id)).copied());
         let next_ent = next.and_then(|id| self.handles.as_ref()?.part_entities.get(blaze_int::idx(id)).copied());
         if let Some(e) = prev_ent {
-            self.sync_tag_hovered(e, false)?;
+            self.sync_tag_hovered(e, false, alloc)?;
         }
         if let Some(e) = next_ent {
-            self.sync_tag_hovered(e, true)?;
+            self.sync_tag_hovered(e, true, alloc)?;
         }
         Ok(true)
     }
 
-    fn set_hover_button(&mut self, next: bool) -> Result<bool, SiteError>
-    using alloc: Alloc<'a> {
+    fn set_hover_button(&mut self, next: bool, alloc: Alloc<'a>) -> Result<bool, SiteError>
+{
         let prev = self.reactive.get(self.sig_hover_button).copied().unwrap_or(false);
         if prev == next {
             return Ok(false);
         }
         let _ = self.reactive.set(self.sig_hover_button, next)?;
         if let Some(ent) = self.handles.as_ref().map(|h| h.copy_button) {
-            self.sync_tag_hovered(ent, next)?;
+            self.sync_tag_hovered(ent, next, alloc)?;
         }
         Ok(true)
     }
 
-    fn set_find_open(&mut self, open: bool) -> Result<bool, SiteError>
-    using alloc: Alloc<'a> {
+    fn set_find_open(&mut self, open: bool, alloc: Alloc<'a>) -> Result<bool, SiteError>
+{
         let changed = self.reactive.set(self.sig_find_open, open)?;
         if changed {
             if let Some(ent) = self.handles.as_ref().map(|h| h.find_bar) {
@@ -1025,8 +1026,8 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         None
     }
 
-    pub fn on_pointer_move(&mut self, sx: f32, sy: f32, now_ms: f64) -> Result<(), SiteError>
-    using alloc: Alloc<'a> {
+    pub fn on_pointer_move(&mut self, sx: f32, sy: f32, now_ms: f64, alloc: Alloc<'a>) -> Result<(), SiteError>
+{
         self.now_ms = now_ms;
         self.pointer_sx = sx;
         self.pointer_sy = sy;
@@ -1072,18 +1073,18 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         }
 
         let over_btn = self.layout.button.map_or(false, |r| point_in_rect(px, py, r));
-        let _ = self.set_hover_button(over_btn)?;
+        let _ = self.set_hover_button(over_btn, alloc)?;
         if over_btn {
-            let _ = self.set_hover_link(None)?;
-            let _ = self.set_hover_part(None)?;
+            let _ = self.set_hover_link(None, alloc)?;
+            let _ = self.set_hover_part(None, alloc)?;
             self.active_tip = None;
             self.cursor = CursorKind::Pointer;
             return Ok(());
         }
 
         if let Some((pid, pr)) = self.hit_part(px, py) {
-            let _ = self.set_hover_link(None)?;
-            let _ = self.set_hover_part(Some(pid))?;
+            let _ = self.set_hover_link(None, alloc)?;
+            let _ = self.set_hover_part(Some(pid), alloc)?;
             let mut key_buf = OwnString::new_in(self.alloc);
             crate::html::try_write_fmt(&mut key_buf, format_args!("part:{pid}"))?;
             if self.model.find_tip(key_buf.as_str()).is_none() {
@@ -1099,10 +1100,10 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
             self.cursor = CursorKind::Default;
             return Ok(());
         }
-        let _ = self.set_hover_part(None)?;
+        let _ = self.set_hover_part(None, alloc)?;
 
         if let Some((lid, lr)) = self.hit_link(px, py) {
-            let _ = self.set_hover_link(Some(lid))?;
+            let _ = self.set_hover_link(Some(lid), alloc)?;
             let mut key_buf = OwnString::new_in(self.alloc);
             if let Some(link) = self.model.links.get(usize::try_from(lid).unwrap_or(usize::MAX)) {
                 if let Some(tip) = &link.tip {
@@ -1116,7 +1117,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
             self.cursor = CursorKind::Pointer;
             return Ok(());
         }
-        let _ = self.set_hover_link(None)?;
+        let _ = self.set_hover_link(None, alloc)?;
         self.active_tip = None;
 
         // Text I-beam cursor when hovering over any text char box
@@ -1127,8 +1128,8 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         Ok(())
     }
 
-    pub fn on_pointer_down(&mut self, sx: f32, sy: f32, now_ms: f64) -> Result<(), SiteError>
-    using alloc: Alloc<'a> {
+    pub fn on_pointer_down(&mut self, sx: f32, sy: f32, now_ms: f64, alloc: Alloc<'a>) -> Result<(), SiteError>
+{
         self.now_ms = now_ms;
         self.pointer_sx = sx;
         self.pointer_sy = sy;
@@ -1148,7 +1149,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
                 } else if point_in_rect(sx, sy, g.next_btn) {
                     self.step_find(1);
                 } else if point_in_rect(sx, sy, g.close_btn) {
-                    let _ = self.set_find_open(false)?;
+                    let _ = self.set_find_open(false, alloc)?;
                 }
                 return Ok(());
             }
@@ -1156,7 +1157,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         // Zoom pill click -> reset zoom to 100%
         if let Some(zr) = self.zoom_pill_rect() {
             if point_in_rect(sx, sy, zr) {
-                let _ = self.reset_zoom()?;
+                let _ = self.reset_zoom(alloc)?;
                 return Ok(());
             }
         }
@@ -1234,8 +1235,8 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         Ok(())
     }
 
-    pub fn on_pointer_up(&mut self, sx: f32, sy: f32, now_ms: f64) -> Result<(), SiteError>
-    using alloc: Alloc<'a> {
+    pub fn on_pointer_up(&mut self, sx: f32, sy: f32, now_ms: f64, alloc: Alloc<'a>) -> Result<(), SiteError>
+{
         self.now_ms = now_ms;
         self.pointer_sx = sx;
         self.pointer_sy = sy;
@@ -1436,8 +1437,8 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
 
     /// Clean touch tap handler: handles floating Copy/Select All pill, double/triple-tap word/item
     /// selection, tap-outside dismissal, plus normal links, Copy button, footnotes, and HUD pills.
-    pub fn on_touch_tap(&mut self, sx: f32, sy: f32, now_ms: f64) -> Result<u32, SiteError>
-    using alloc: Alloc<'a> {
+    pub fn on_touch_tap(&mut self, sx: f32, sy: f32, now_ms: f64, alloc: Alloc<'a>) -> Result<u32, SiteError>
+{
         self.now_ms = now_ms;
         self.pointer_sx = sx;
         self.pointer_sy = sy;
@@ -1467,14 +1468,14 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         if self.find_open() {
             let g = self.find_bar_geom();
             if point_in_rect(sx, sy, g.bar) {
-                self.on_pointer_down(sx, sy, now_ms)?;
-                self.on_pointer_up(sx, sy, now_ms)?;
+                self.on_pointer_down(sx, sy, now_ms, alloc)?;
+                self.on_pointer_up(sx, sy, now_ms, alloc)?;
                 return Ok(2);
             }
         }
         if let Some(zr) = self.zoom_pill_rect() {
             if point_in_rect(sx, sy, zr) {
-                let _ = self.reset_zoom()?;
+                let _ = self.reset_zoom(alloc)?;
                 return Ok(2);
             }
         }
@@ -1516,9 +1517,9 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         // 4. Copy command button / Links take priority on single tap
         if self.layout.button.map_or(false, |r| point_in_rect(px, py, r)) || self.hit_link(px, py).is_some() {
             self.click_count = 0;
-            self.on_pointer_move(sx, sy, now_ms)?;
-            self.on_pointer_down(sx, sy, now_ms)?;
-            self.on_pointer_up(sx, sy, now_ms)?;
+            self.on_pointer_move(sx, sy, now_ms, alloc)?;
+            self.on_pointer_down(sx, sy, now_ms, alloc)?;
+            self.on_pointer_up(sx, sy, now_ms, alloc)?;
             return Ok(2);
         }
 
@@ -1552,7 +1553,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         self.last_click_x = sx;
         self.last_click_y = sy;
         self.focus_link = None;
-        self.on_pointer_move(sx, sy, now_ms)?;
+        self.on_pointer_move(sx, sy, now_ms, alloc)?;
         Ok(2)
     }
 
@@ -1585,31 +1586,31 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
     }
 
     /// Handle keyboard shortcuts and Find Bar navigation. Returns `true` if event was handled.
-    pub fn on_key_down(&mut self, code: u32, shift: bool, mod_key: bool, now_ms: f64) -> Result<bool, SiteError>
-    using alloc: Alloc<'a> {
+    pub fn on_key_down(&mut self, code: u32, shift: bool, mod_key: bool, now_ms: f64, alloc: Alloc<'a>) -> Result<bool, SiteError>
+{
         self.now_ms = now_ms;
         self.ensure_layout()?;
 
         if mod_key && code == key::FIND_F {
-            let _ = self.set_find_open(true)?;
+            let _ = self.set_find_open(true, alloc)?;
             self.recompute_find(true)?;
             return Ok(true);
         }
         if mod_key && code == key::ZOOM_IN {
-            let _ = self.zoom_center(1.25)?;
+            let _ = self.zoom_center(1.25, alloc)?;
             return Ok(true);
         }
         if mod_key && code == key::ZOOM_OUT {
-            let _ = self.zoom_center(0.8)?;
+            let _ = self.zoom_center(0.8, alloc)?;
             return Ok(true);
         }
         if mod_key && code == key::ZOOM_RESET {
-            let _ = self.reset_zoom()?;
+            let _ = self.reset_zoom(alloc)?;
             return Ok(true);
         }
         if mod_key && shift && code == key::THEME_L {
             let dark = !self.is_dark();
-            let _ = self.set_dark(dark)?;
+            let _ = self.set_dark(dark, alloc)?;
             return Ok(true);
         }
         if mod_key && code == key::ALL_A && !self.find_open() {
@@ -1636,7 +1637,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         if self.find_open() {
             match code {
                 key::ESCAPE => {
-                    let _ = self.set_find_open(false)?;
+                    let _ = self.set_find_open(false, alloc)?;
                     return Ok(true);
                 }
                 key::ENTER => {
@@ -1690,7 +1691,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         let scratch = storage.handle();
         let mut matches = guard_in(Vec::new(), scratch);
         visit_matches(&self.layout, self.find_query.as_str(), self.alloc, |range| {
-            with alloc = scratch { matches.0.try_push(range) }.map_err(|r| SiteError::Alloc(r.why))
+            ({ let alloc = scratch; matches.0.try_push(range) }).map_err(|r| SiteError::Alloc(r.why))
         })?;
         // Keep the old matches intact on failure.
         replace_linear(&mut self.find_matches, dismiss_in(matches)).drop_with(scratch);
@@ -1861,9 +1862,9 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
                         }
                     }
                     if !merged {
-                        with alloc = scratch {
+                        ({ let alloc = scratch;
                             rows.0.try_push(Row { left: lx, top: ty, right: rx, bottom: by })
-                        }
+                        })
                         .map_err(|e| SiteError::Alloc(e.why))?;
                     }
                 }
@@ -1890,18 +1891,18 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
             let hi = sel.anchor.max(sel.focus).min(self.layout.chars.len());
             for ci in lo..hi {
                 let Some(c) = self.layout.chars.get(ci) else { continue };
-                with alloc = scratch {
+                ({ let alloc = scratch;
                     rows.0.try_push(Row {
                         left: p2d_x(c.x0),
                         top: gpu::math::round(p2d_y(c.top)),
                         right: p2d_x(c.x1),
                         bottom: gpu::math::round(p2d_y(c.bottom)),
                     })
-                }
+                })
                 .map_err(|e| SiteError::Alloc(e.why))?;
             }
         }
-        let joined = with alloc = scratch { join_rows(rows.0.as_slice(), 10.0 * page_scale, 1.0) }?;
+        let joined = { let alloc = scratch; join_rows(rows.0.as_slice(), 10.0 * page_scale, 1.0, alloc) }?;
         let mut sel_rows = guard_in(joined, scratch);
         let room = gpu::math::round(2.0 * page_scale);
         for r in sel_rows.0.as_mut_slice() {
@@ -1914,7 +1915,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
             wants_frame = true;
         }
         let sel_fill = color_vec(theme.selection, 1.0);
-        let (radii, fillets) = with alloc = scratch { outline_rows(sel_rows.0.as_slice(), 4.0 * page_scale) }?;
+        let (radii, fillets) = { let alloc = scratch; outline_rows(sel_rows.0.as_slice(), 4.0 * page_scale, alloc) }?;
         let radii = guard_in(radii, scratch);
         let fillets = guard_in(fillets, scratch);
         for (ri, &row) in sel_rows.0.as_slice().iter().enumerate() {
@@ -2152,7 +2153,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
     #[inline]
     fn push_inst(&mut self, inst: SiteInst) -> Result<(), SiteError> {
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() { self.insts.try_push(inst) }.map_err(|r| SiteError::Alloc(r.why))
+        ({ let alloc = storage.handle(); self.insts.try_push(inst) }).map_err(|r| SiteError::Alloc(r.why))
     }
 
     fn emit_shape(

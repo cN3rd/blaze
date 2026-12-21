@@ -59,7 +59,8 @@ pub fn join_rows(
     fragments: &[Row],
     max_gap: f32,
     snap: f32,
-) -> Result<Vec<Row>, SiteError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<Row>, SiteError> {
     let mut sorted = guard_in(Vec::try_from_slice(fragments)?, alloc);
     // Insertion sort by (top, left) — fragments are nearly sorted already.
     fn norm_f32(v: f32) -> f32 {
@@ -139,7 +140,8 @@ fn touches(a: Row, b: Row) -> bool {
 pub fn outline_rows(
     rows: &[Row],
     radius: f32,
-) -> Result<(Vec<[f32; 4]>, Vec<Fillet>), SiteError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(Vec<[f32; 4]>, Vec<Fillet>), SiteError> {
     let mut radii = guard_in(
         Vec::<[f32; 4]>::try_with_capacity(rows.len().min(crate::MAX_INITIAL_CAPACITY))?,
         alloc,

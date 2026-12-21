@@ -56,8 +56,8 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
         self.alloc
     }
 
-    fn spawn_entity(&mut self, layout: LayoutStyle, kind: WidgetKind) -> Result<Entity, UiError>
-    using alloc: Alloc<'a> {
+    fn spawn_entity(&mut self, layout: LayoutStyle, kind: WidgetKind, alloc: Alloc<'a>) -> Result<Entity, UiError>
+{
         let ent = self.world.spawn()?;
         let ord = self.next_order;
         self.next_order = self.next_order.saturating_add(1);
@@ -71,13 +71,12 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
         Ok(ent)
     }
 
-    fn stack<F>(&mut self, layout: LayoutStyle, build: F) -> Result<ViewNode<'_, 'a>, UiError>
-    using alloc: Alloc<'a>
+    fn stack<F>(&mut self, layout: LayoutStyle, build: F, alloc: Alloc<'a>) -> Result<ViewNode<'_, 'a>, UiError>
     where
         F: FnOnce(&mut ViewScope<'_, 'a, A>) -> Result<(), UiError>,
     {
         let remaining = self.remaining_depth.checked_sub(1).ok_or(UiError::CapacityExceeded)?;
-        let ent = self.spawn_entity(layout, WidgetKind::Container)?;
+        let ent = self.spawn_entity(layout, WidgetKind::Container, alloc)?;
         let mut child_scope = ViewScope::under(self.world, ent, self.alloc);
         child_scope.remaining_depth = remaining;
         build(&mut child_scope)?;
@@ -85,26 +84,23 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
     }
 
     /// Vertical stack (`SwiftUI.VStack`): lays out `ChildOf` children top-to-bottom with `gap`.
-    pub fn v_stack<F>(&mut self, gap: f32, build: F) -> Result<ViewNode<'_, 'a>, UiError>
-    using alloc: Alloc<'a>
+    pub fn v_stack<F>(&mut self, gap: f32, build: F, alloc: Alloc<'a>) -> Result<ViewNode<'_, 'a>, UiError>
     where
         F: FnOnce(&mut ViewScope<'_, 'a, A>) -> Result<(), UiError>,
     {
-        self.stack(LayoutStyle::column().gap(gap).align(Align::Start), build)
+        self.stack(LayoutStyle::column().gap(gap).align(Align::Start), build, alloc)
     }
 
     /// Horizontal stack (`SwiftUI.HStack`): lays out `ChildOf` children left-to-right with `gap`.
-    pub fn h_stack<F>(&mut self, gap: f32, build: F) -> Result<ViewNode<'_, 'a>, UiError>
-    using alloc: Alloc<'a>
+    pub fn h_stack<F>(&mut self, gap: f32, build: F, alloc: Alloc<'a>) -> Result<ViewNode<'_, 'a>, UiError>
     where
         F: FnOnce(&mut ViewScope<'_, 'a, A>) -> Result<(), UiError>,
     {
-        self.stack(LayoutStyle::row().gap(gap).align(Align::Center), build)
+        self.stack(LayoutStyle::row().gap(gap).align(Align::Center), build, alloc)
     }
 
     /// Overlay stack (`SwiftUI.ZStack`): overlays `ChildOf` children inside the same content box.
-    pub fn z_stack<F>(&mut self, build: F) -> Result<ViewNode<'_, 'a>, UiError>
-    using alloc: Alloc<'a>
+    pub fn z_stack<F>(&mut self, build: F, alloc: Alloc<'a>) -> Result<ViewNode<'_, 'a>, UiError>
     where
         F: FnOnce(&mut ViewScope<'_, 'a, A>) -> Result<(), UiError>,
     {
@@ -112,22 +108,22 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
         layout.dir = Direction::Stack;
         layout.align = Align::Start;
         layout.justify = Justify::Start;
-        self.stack(layout, build)
+        self.stack(layout, build, alloc)
     }
 
     /// Flexible spacer (`SwiftUI.Spacer`): expands to absorb remaining main-axis space.
-    pub fn spacer(&mut self) -> Result<ViewNode<'_, 'a>, UiError>
-    using alloc: Alloc<'a> {
+    pub fn spacer(&mut self, alloc: Alloc<'a>) -> Result<ViewNode<'_, 'a>, UiError>
+{
         let layout = LayoutStyle::default().width(Sizing::FILL).height(Sizing::FILL);
-        let ent = self.spawn_entity(layout, WidgetKind::Container)?;
+        let ent = self.spawn_entity(layout, WidgetKind::Container, alloc)?;
         Ok(ViewNode { world: self.world, entity: ent })
     }
 
     /// Thin visual divider (`SwiftUI.Divider`) painted as a crisp SDF rect.
-    pub fn divider(&mut self, width: f32, height: f32, color: Rgba) -> Result<ViewNode<'_, 'a>, UiError>
-    using alloc: Alloc<'a> {
+    pub fn divider(&mut self, width: f32, height: f32, color: Rgba, alloc: Alloc<'a>) -> Result<ViewNode<'_, 'a>, UiError>
+{
         let layout = LayoutStyle::default().width(Sizing::Fixed(width)).height(Sizing::Fixed(height));
-        let ent = self.spawn_entity(layout, WidgetKind::Container)?;
+        let ent = self.spawn_entity(layout, WidgetKind::Container, alloc)?;
         if let Some(p) = self.world.get_mut::<PaintStyle>(ent)? {
             p.bg = color;
         }
@@ -135,9 +131,9 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
     }
 
     /// Pure SDF rounded rectangle (`SwiftUI.RoundedRectangle`).
-    pub fn rounded_rect(&mut self, radius: f32) -> Result<ViewNode<'_, 'a>, UiError>
-    using alloc: Alloc<'a> {
-        let ent = self.spawn_entity(LayoutStyle::default(), WidgetKind::Container)?;
+    pub fn rounded_rect(&mut self, radius: f32, alloc: Alloc<'a>) -> Result<ViewNode<'_, 'a>, UiError>
+{
+        let ent = self.spawn_entity(LayoutStyle::default(), WidgetKind::Container, alloc)?;
         if let Some(p) = self.world.get_mut::<PaintStyle>(ent)? {
             p.radius = radius;
         }
@@ -145,12 +141,12 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
     }
 
     /// Pure SDF circle (`SwiftUI.Circle`) of given diameter and fill color.
-    pub fn circle(&mut self, diameter: f32, color: Rgba) -> Result<ViewNode<'_, 'a>, UiError>
-    using alloc: Alloc<'a> {
+    pub fn circle(&mut self, diameter: f32, color: Rgba, alloc: Alloc<'a>) -> Result<ViewNode<'_, 'a>, UiError>
+{
         let layout = LayoutStyle::default()
             .width(Sizing::Fixed(diameter))
             .height(Sizing::Fixed(diameter));
-        let ent = self.spawn_entity(layout, WidgetKind::Container)?;
+        let ent = self.spawn_entity(layout, WidgetKind::Container, alloc)?;
         if let Some(p) = self.world.get_mut::<PaintStyle>(ent)? {
             p.bg = color;
             p.radius = diameter * 0.5;
@@ -168,14 +164,15 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
         opsz: f32,
         color: Rgba,
         table: &SlugFontTable<A>,
+        alloc: Alloc<'a>,
     ) -> Result<ViewNode<'_, 'a>, UiError>
-    using alloc: Alloc<'a> {
+{
         let measured_w = measure_ui_slug_text(table, content, size, family, weight, opsz)?;
         if !(size * 1.24).is_finite() || color.0.iter().any(|v| !v.is_finite()) {
             return Err(UiError::CapacityExceeded);
         }
         let owned = OwnString::try_from_str_in(content, self.alloc)?;
-        let ent = self.spawn_entity(LayoutStyle::default(), WidgetKind::Label)?;
+        let ent = self.spawn_entity(LayoutStyle::default(), WidgetKind::Label, alloc)?;
         self.world.set(ent, LabelText(owned))?;
         self.world.set_copy(ent, TextStyle { size, family, weight, opsz, color })?;
         self.world.set_copy(ent, IntrinsicSize(Vec2::new(measured_w, size * 1.24)))?;
@@ -188,8 +185,9 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
         glyphs: &[ShapedGlyph],
         size: f32,
         adv_em: f32,
+        alloc: Alloc<'a>,
     ) -> Result<ViewNode<'_, 'a>, UiError>
-    using alloc: Alloc<'a> {
+{
         let advance = adv_em * size;
         let h = size * 1.24;
         if size < 0.0 || !advance.is_finite() || !h.is_finite() {
@@ -197,9 +195,9 @@ impl<'w, 'a, A: Allocator + Copy + 'static> ViewScope<'w, 'a, A> {
         }
         let w = advance.max(0.0);
         let storage = Erased::new(self.alloc);
-        let glyphs = with alloc = storage.handle() { Vec::try_from_slice(glyphs) }?;
+        let glyphs = { let alloc = storage.handle(); Vec::try_from_slice(glyphs) }?;
         let shaped = ShapedText { alloc: self.alloc, glyphs, size, adv_em };
-        let ent = self.spawn_entity(LayoutStyle::default(), WidgetKind::Label)?;
+        let ent = self.spawn_entity(LayoutStyle::default(), WidgetKind::Label, alloc)?;
         self.world.set(ent, shaped)?;
         self.world.set_copy(ent, IntrinsicSize(Vec2::new(w, h)))?;
         Ok(ViewNode { world: self.world, entity: ent })
@@ -329,8 +327,8 @@ impl<'w, 'a> ViewNode<'w, 'a> {
     }
 
     /// Attach an ECS marker tag `T` to this view entity.
-    pub fn tag<T: 'static>(self) -> Result<Self, UiError>
-    using alloc: Alloc<'a> {
+    pub fn tag<T: 'static>(self, alloc: Alloc<'a>) -> Result<Self, UiError>
+{
         self.world.add_tag_typed::<T>(self.entity)?;
         Ok(self)
     }
@@ -446,7 +444,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
             }
             let rad = paint.radius.min(r.w * 0.5).min(r.h * 0.5);
             if !paint.bg.is_transparent() {
-                with alloc = storage.handle() {
+                ({ let alloc = storage.handle();
                     insts.try_push(SiteInst {
                         rect: vec4(r.x, r.y, r.w, r.h),
                         a: vec4(rad, rad, rad, rad),
@@ -455,10 +453,10 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                         band_tf: ZERO_V4,
                         gdata: ZERO_U4,
                     })
-                }.map_err(|e| UiError::Alloc(e.why))?;
+                }).map_err(|e| UiError::Alloc(e.why))?;
             }
             if paint.border_width > 0.0 && !paint.border.is_transparent() {
-                with alloc = storage.handle() {
+                ({ let alloc = storage.handle();
                     insts.try_push(SiteInst {
                         rect: vec4(r.x, r.y, r.w, r.h),
                         a: vec4(rad, rad, rad, rad),
@@ -467,7 +465,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                         band_tf: ZERO_V4,
                         gdata: ZERO_U4,
                     })
-                }.map_err(|e| UiError::Alloc(e.why))?;
+                }).map_err(|e| UiError::Alloc(e.why))?;
             }
         }
 
@@ -489,7 +487,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                 if !gx.is_finite() || g.color.0.iter().any(|v| !v.is_finite()) {
                     return Err(UiError::InvalidEntity(ent));
                 }
-                with alloc = storage.handle() { insts.try_push(slug_quad(meta, gx, baseline_y, size, g.color)?) }
+                ({ let alloc = storage.handle(); insts.try_push(slug_quad(meta, gx, baseline_y, size, g.color)?) })
                     .map_err(|e| UiError::Alloc(e.why))?;
                 glyph_count = glyph_count.saturating_add(1);
             }
@@ -514,7 +512,7 @@ pub fn extract_slug_insts<A: Allocator + Copy + 'static>(
                 if let Some(glyph) = meta {
                     if glyph.drawable {
                         let x = cr.content_rect.x + offset;
-                        with alloc = storage.handle() { insts.try_push(slug_quad(glyph, x, baseline_y, size, ts.color)?) }
+                        ({ let alloc = storage.handle(); insts.try_push(slug_quad(glyph, x, baseline_y, size, ts.color)?) })
                             .map_err(|e| UiError::Alloc(e.why))?;
                         glyph_count = glyph_count.saturating_add(1);
                     }

@@ -318,7 +318,7 @@ impl PolyMesh {
 
     /// Deep-clones this mesh into `alloc`.
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Result<Self, PolyError> {
-        with alloc = alloc {
+        {
             let vertices = CompactVec::try_from_slice(self.vertices.as_slice())?;
             let face_verts = match CompactVec::try_from_slice(self.face_verts.as_slice()) {
                 Ok(v) => v,
@@ -454,8 +454,8 @@ impl PolyMesh {
             return Err(PolyError::InvalidParameter);
         }
         let id = u32_len(self.vertices.len());
-        with alloc = alloc {
-            push_cap(&mut self.vertices, plus_zero_p3(p))?;
+        {
+            push_cap(&mut self.vertices, plus_zero_p3(p), alloc)?;
         }
         Ok(id)
     }
@@ -476,22 +476,22 @@ impl PolyMesh {
         }
         let old_faces = self.face_ends.len();
         let old_len = self.face_verts.len();
-        with alloc = alloc {
+        {
             if let Err(e) = self.face_verts.try_reserve(verts.len()) {
                 return Err(PolyError::Alloc(e));
             }
             for &v in verts {
-                if let Err(e) = push_cap(&mut self.face_verts, v) {
+                if let Err(e) = push_cap(&mut self.face_verts, v, alloc) {
                     self.face_verts.truncate(old_len);
                     return Err(PolyError::Alloc(e));
                 }
             }
             let new_end = u32_len(self.face_verts.len());
-            if let Err(e) = push_cap(&mut self.face_ends, new_end) {
+            if let Err(e) = push_cap(&mut self.face_ends, new_end, alloc) {
                 self.face_verts.truncate(old_len);
                 return Err(PolyError::Alloc(e));
             }
-            if let Err(e) = push_cap(&mut self.face_meta, meta) {
+            if let Err(e) = push_cap(&mut self.face_meta, meta, alloc) {
                 self.face_ends.truncate(old_faces);
                 self.face_verts.truncate(old_len);
                 return Err(PolyError::Alloc(e));
@@ -576,7 +576,7 @@ impl PolyMesh {
     /// Builds deterministic on-demand half-edge / undirected edge adjacency in O(E log E).
     pub fn build_adjacency(&self, alloc: Alloc<'_>) -> Result<EdgeAdjacency, PolyError> {
         let total_corners = self.face_verts.len();
-        with alloc = alloc {
+        {
             let mut halves: CompactVec<HalfEdge> = CompactVec::try_with_capacity(total_corners)?;
             for f in 0..self.face_count() {
                 let fv = self.face_vertices(f);
@@ -595,7 +595,7 @@ impl PolyMesh {
                         edge: 0,
                         forward,
                     };
-                    if let Err(e) = push_cap(&mut halves, he) {
+                    if let Err(e) = push_cap(&mut halves, he, alloc) {
                         halves.free();
                         return Err(PolyError::Alloc(e));
                     }
@@ -632,7 +632,7 @@ impl PolyMesh {
                     half_start: u32_len(start),
                     half_count: count,
                 };
-                if let Err(e) = push_cap(&mut edges, pe) {
+                if let Err(e) = push_cap(&mut edges, pe, alloc) {
                     edges.free();
                     halves.free();
                     return Err(PolyError::Alloc(e));
@@ -679,22 +679,22 @@ impl PolyMesh {
             e += 1;
         }
 
-        with alloc = scratch {
+        { let alloc = scratch;
             let mut v_used = CompactVec::new();
             let mut parent = CompactVec::new();
             let mut links = CompactVec::new();
             let topology = (|| -> Result<(u32, u32, u32), PolyError> {
                 v_used.try_reserve_exact(idx(vc))?;
                 for _ in 0..vc {
-                    push_cap(&mut v_used, 0u8)?;
+                    push_cap(&mut v_used, 0u8, alloc)?;
                 }
                 parent.try_reserve_exact(idx(fc))?;
                 for face in 0..fc {
-                    push_cap(&mut parent, face)?;
+                    push_cap(&mut parent, face, alloc)?;
                 }
                 links.try_reserve_exact(self.face_verts.len())?;
                 for corner in 0..u32_len(self.face_verts.len()) {
-                    push_cap(&mut links, corner)?;
+                    push_cap(&mut links, corner, alloc)?;
                 }
 
                 // Match either endpoint to its corner in the cyclic face boundary.
@@ -851,7 +851,7 @@ impl PolyMesh {
             .checked_mul(2)
             .and_then(|offset| self.face_verts.len().checked_sub(offset))
             .ok_or(PolyError::InvalidParameter)?;
-        with alloc = alloc {
+        {
             let mut soup = LinearGuard::new(
                 SoupBuffers { corners: CompactVec::new(), parts: CompactVec::new(), roles: CompactVec::new() },
                 |buffers| buffers.drop_with(alloc),
@@ -877,9 +877,9 @@ impl PolyMesh {
                     if dot(rounded, original) <= 0.0 {
                         return Err(PolyError::DegenerateFace);
                     }
-                    push_cap(&mut soup.corners, tri_f32)?;
-                    push_cap(&mut soup.parts, PartId(meta.tag.0))?;
-                    push_cap(&mut soup.roles, MaterialRole(u32::from(meta.mat.0)))?;
+                    push_cap(&mut soup.corners, tri_f32, alloc)?;
+                    push_cap(&mut soup.parts, PartId(meta.tag.0), alloc)?;
+                    push_cap(&mut soup.roles, MaterialRole(u32::from(meta.mat.0)), alloc)?;
                 }
             }
             Ok(LinearGuard::dismiss(soup))
@@ -1059,7 +1059,7 @@ pub fn prism_poly(radius: Length, height: Length, sides: u32, alloc: Alloc<'_>) 
     let hz = height.as_m() * 0.5;
     let mut mesh = LinearGuard::new(PolyMesh::new(), |m| m.drop_with(alloc));
     let op = mesh.alloc_op()?;
-    with alloc = alloc {
+    {
         let mut bottom = CompactVec::new();
         let mut top = CompactVec::new();
         let result = (|| -> Result<(), PolyError> {
@@ -1068,8 +1068,8 @@ pub fn prism_poly(radius: Length, height: Length, sides: u32, alloc: Alloc<'_>) 
             bottom.try_reserve_exact(idx(sides))?;
             top.try_reserve_exact(idx(sides))?;
             for k in 0..sides {
-                push_cap(&mut bottom, sides - 1 - k)?;
-                push_cap(&mut top, sides + k)?;
+                push_cap(&mut bottom, sides - 1 - k, alloc)?;
+                push_cap(&mut top, sides + k, alloc)?;
             }
             mesh.add_caps(bottom.as_slice(), top.as_slice(), op, alloc)
         })();
@@ -1112,11 +1112,11 @@ pub fn cone_poly(
     let mut add_cap = |radius, z, tag| -> Result<(), PolyError> {
         mesh.add_regular_ring(radius, z, segments, alloc)?;
         let lineage = mesh.alloc_lineage()?;
-        with alloc = alloc {
+        {
             let mut ring = CompactVec::try_with_capacity(idx(segments))?;
             for k in 0..segments {
                 let id = if tag == FaceTag::BOTTOM { segments - 1 - k } else { segments + k };
-                if let Err(e) = push_cap(&mut ring, id) {
+                if let Err(e) = push_cap(&mut ring, id, alloc) {
                     ring.free();
                     return Err(PolyError::Alloc(e));
                 }
@@ -1167,7 +1167,7 @@ pub fn extrude_polygon_2d(
     let mut mesh = LinearGuard::new(PolyMesh::new(), |m| m.drop_with(alloc));
     let op = mesh.alloc_op()?;
 
-    with alloc = alloc {
+    {
         // Collect normalized 2D points + bottom/top mesh vertex indices.
         let outer_len = outer.len();
         let mut all_pts2 = CompactVec::new();
@@ -1187,9 +1187,9 @@ pub fn extrude_polygon_2d(
                 while let Some(&[x, y]) = if forward { remaining.next() } else { remaining.next_back() } {
                     let vb = mesh.add_vertex([x, y, 0.0], alloc)?;
                     let vt = mesh.add_vertex([x, y, h], alloc)?;
-                    push_cap(&mut all_pts2, [x, y])?;
-                    push_cap(&mut bot_ids, vb)?;
-                    push_cap(&mut top_ids, vt)?;
+                    push_cap(&mut all_pts2, [x, y], alloc)?;
+                    push_cap(&mut bot_ids, vb, alloc)?;
+                    push_cap(&mut top_ids, vt, alloc)?;
                 }
                 Ok(())
             };
@@ -1202,7 +1202,7 @@ pub fn extrude_polygon_2d(
                     return Err(PolyError::DegenerateFace);
                 }
                 append_loop(hole, area < 0.0)?;
-                push_cap(&mut hole_ranges, (start, hole.len()))?;
+                push_cap(&mut hole_ranges, (start, hole.len()), alloc)?;
                 start += hole.len();
             }
 
@@ -1224,7 +1224,7 @@ pub fn extrude_polygon_2d(
             if holes.is_empty() {
                 let mut bot_face = CompactVec::try_with_capacity(outer_len)?;
                 for &id in bot_ids.as_slice().iter().rev() {
-                    if let Err(e) = push_cap(&mut bot_face, id) {
+                    if let Err(e) = push_cap(&mut bot_face, id, alloc) {
                         bot_face.free();
                         return Err(PolyError::Alloc(e));
                     }
@@ -1237,7 +1237,7 @@ pub fn extrude_polygon_2d(
             // Use local point IDs to mirror one triangulation across both caps.
             let mut local_indices = CompactVec::try_with_capacity(total_pts)?;
             for k in 0..total_pts {
-                if let Err(e) = push_cap(&mut local_indices, k) {
+                if let Err(e) = push_cap(&mut local_indices, k, alloc) {
                     local_indices.free();
                     return Err(PolyError::Alloc(e));
                 }
@@ -1249,12 +1249,12 @@ pub fn extrude_polygon_2d(
                 hole_slices.try_reserve_exact(holes.len())?;
                 for &(start, len) in hole_ranges.as_slice() {
                     let ring = indices.get(start..start + len).ok_or(PolyError::InvalidVertexIndex)?;
-                    push_cap(&mut hole_slices, ring)?;
+                    push_cap(&mut hole_slices, ring, alloc)?;
                 }
                 local_tris.try_reserve_exact(cap_triangles)?;
                 self_u32.try_reserve_exact(total_pts)?;
                 for i in 0..total_pts {
-                    push_cap(&mut self_u32, u32_len(i))?;
+                    push_cap(&mut self_u32, u32_len(i), alloc)?;
                 }
                 triangulate_polygon_with_holes(
                     all_pts2.as_slice(),

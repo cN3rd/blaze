@@ -61,7 +61,7 @@ const _: () = assert!(core::mem::size_of::<LayoutEngine<Alloc<'static>>>() == 72
 impl<A: Allocator + Copy> Drop for LayoutEngine<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             self.nodes.clear_and_free();
             self.order.clear_and_free();
             self.paint_order.clear_and_free();
@@ -102,9 +102,10 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
         root: Entity,
         viewport: Rect,
         draw: &mut DrawList<A>,
+        alloc: Alloc<'a>,
     ) -> Result<u32, UiError>
-    using alloc: Alloc<'a> {
-        self.compute_with_clip(world, root, viewport, 0, draw)
+{
+        self.compute_with_clip(world, root, viewport, 0, draw, alloc)
     }
 
     /// Run localized two-pass layout on the subtree rooted at layout-boundary `root` inside
@@ -116,8 +117,9 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
         bounds: Rect,
         root_clip_id: u32,
         draw: &mut DrawList<A>,
+        alloc: Alloc<'a>,
     ) -> Result<u32, UiError>
-    using alloc: Alloc<'a> {
+{
         let storage = Erased::new(self.alloc);
         self.nodes.clear();
         self.paint_order.clear();
@@ -130,11 +132,11 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
         }
 
         // Phase 0: BFS-style iterative tree flattening using O(1) `world.children_slice`.
-        let root_style = get_layout_style(world, root)?;
+        let root_style = get_layout_style(world, root, alloc)?;
         // A local pass may start below the overlay owner, outside this subtree.
         let inherited_overlay = !draw.full_upload
             && world.get::<ComputedRect>(root)?.map_or(false, |cr| cr.layer == 1);
-        with alloc = storage.handle() {
+        ({ let alloc = storage.handle();
             self.nodes.try_push(LayoutNode {
                 entity: root,
                 parent_idx: None,
@@ -148,7 +150,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 child_clip_id: root_clip_id,
                 layer: if root_style.overlay || inherited_overlay { 1 } else { 0 },
             })
-        }.map_err(|r| UiError::Alloc(r.why))?;
+        }).map_err(|r| UiError::Alloc(r.why))?;
 
         let live = world.live_count();
         let mut cursor: usize = 0;
@@ -172,7 +174,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 }
                 prev_ord = ord;
                 let index = u32::try_from(index)?;
-                with alloc = storage.handle() { self.order.try_push((ord, index)) }
+                ({ let alloc = storage.handle(); self.order.try_push((ord, index)) })
                     .map_err(|r| UiError::Alloc(r.why))?;
             }
             if needs_sort {
@@ -187,9 +189,9 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
             }
             for &(_, index) in self.order.as_slice() {
                 let &ch = children.get(blaze_int::idx(index)).ok_or(UiError::InvalidEntity(parent_entity))?;
-                let st = get_layout_style(world, ch)?;
+                let st = get_layout_style(world, ch, alloc)?;
                 let layer = if st.overlay || parent_layer > 0 { 1 } else { 0 };
-                with alloc = storage.handle() {
+                ({ let alloc = storage.handle();
                     self.nodes.try_push(LayoutNode {
                         entity: ch,
                         parent_idx: Some(cursor),
@@ -203,7 +205,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                         child_clip_id: 0,
                         layer,
                     })
-                }.map_err(|r| UiError::Alloc(r.why))?;
+                }).map_err(|r| UiError::Alloc(r.why))?;
             }
             if let Some(p) = self.nodes.get_mut(cursor) {
                 p.first_child = first_child;
@@ -221,7 +223,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 None => continue,
             };
 
-            let leaf_size = measure_leaf_intrinsic(world, entity, draw)?;
+            let leaf_size = measure_leaf_intrinsic(world, entity, draw, alloc)?;
             if !leaf_size.x.is_finite() || !leaf_size.y.is_finite() || leaf_size.x < 0.0 || leaf_size.y < 0.0 {
                 return Err(UiError::InvalidEntity(entity));
             }
@@ -338,7 +340,7 @@ impl<A: Allocator + Copy + 'static> LayoutEngine<A> {
                 let node = self.nodes.get(ni).ok_or(UiError::InvalidEntity(root))?;
                 if node.layer == pass_layer {
                     let paint_seq = u32::try_from(self.paint_order.len())?;
-                    with alloc = storage.handle() { self.paint_order.try_push(node.entity) }
+                    ({ let alloc = storage.handle(); self.paint_order.try_push(node.entity) })
                         .map_err(|r| UiError::Alloc(r.why))?;
                     let paint_order = if draw.full_upload {
                         paint_seq
@@ -558,12 +560,13 @@ pub const fn is_layout_boundary(style: LayoutStyle) -> bool {
 pub(crate) fn text_affects_layout<'a>(
     world: &World<'a>,
     mut entity: Entity,
+    alloc: Alloc<'a>,
 ) -> Result<bool, UiError>
-using alloc: Alloc<'a> {
+{
     let mut remaining = world.live_count();
     loop {
         remaining = remaining.checked_sub(1).ok_or(UiError::CapacityExceeded)?;
-        let style = get_layout_style(world, entity)?;
+        let style = get_layout_style(world, entity, alloc)?;
         match style.width {
             Sizing::Fixed(_) => return Ok(false),
             Sizing::Auto => return Ok(true),
@@ -581,8 +584,9 @@ using alloc: Alloc<'a> {
 fn get_layout_style<'a>(
     world: &World<'a>,
     entity: Entity,
+    alloc: Alloc<'a>,
 ) -> Result<LayoutStyle, UiError>
-using alloc: Alloc<'a> {
+{
     let style = world.get_inherited::<LayoutStyle>(entity)?.copied().unwrap_or_default();
     if !style.is_valid() {
         return Err(UiError::InvalidEntity(entity));
@@ -594,8 +598,9 @@ fn measure_leaf_intrinsic<'a, A: Allocator + Copy + 'static>(
     world: &World<'a>,
     entity: Entity,
     draw: &DrawList<A>,
+    alloc: Alloc<'a>,
 ) -> Result<Vec2, UiError>
-using alloc: Alloc<'a> {
+{
     let paint = world.get_inherited::<PaintStyle>(entity)?;
     if paint.map_or(false, |p| !p.is_finite()) {
         return Err(UiError::InvalidEntity(entity));

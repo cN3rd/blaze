@@ -22,8 +22,8 @@
 use blaze_own::{Alloc, AllocFailure, DropWith, cap::Vec};
 
 // A failed push returns the still-owned element, outside the guarded vector.
-fn push_owned<'a, T: DropWith<Alloc<'a>>>(out: &mut Vec<T>, #[blaze::consumes] value: T) -> Result<(), AllocFailure>
-using alloc: Alloc<'a> {
+fn push_owned<'a, T: DropWith<Alloc<'a>>>(out: &mut Vec<T>, #[blaze::consumes] value: T, alloc: Alloc<'a>) -> Result<(), AllocFailure>
+{
     out.try_push(value).map_err(|refused| {
         refused.value.drop_with(alloc);
         refused.why

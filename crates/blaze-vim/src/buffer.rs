@@ -41,7 +41,7 @@ impl Eq for OwnedBuf<'_> {}
 
 impl<'a> OwnedBuf<'a> {
     pub fn try_from_str_in(s: &str, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        let text = with alloc = alloc { String::try_from_str(s) }?;
+        let text = { String::try_from_str(s) }?;
         fn release(#[blaze::consumes] (text, alloc): (String, Alloc<'_>)) {
             text.drop_with(alloc);
         }
@@ -63,7 +63,7 @@ impl TextBuffer for OwnedBuf<'_> {
     fn replace_range(&mut self, start: usize, end: usize, insert: &str) {
         let s = clamp_boundary(self.storage.0.as_str(), start);
         let e = clamp_boundary(self.storage.0.as_str(), end).max(s);
-        with alloc = self.storage.1 {
+        { let alloc = self.storage.1;
             if e == self.storage.0.len() {
                 self.storage.0.truncate(s);
                 self.storage.0.push_str(insert);

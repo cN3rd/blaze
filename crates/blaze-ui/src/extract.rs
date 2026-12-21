@@ -29,8 +29,9 @@ pub fn extract_dock_chrome<'a, A: Allocator + Copy + 'static>(
     pointer_x: f32,
     pointer_y: f32,
     draw: &mut DrawList<A>,
+    alloc: Alloc<'a>,
 ) -> Result<(), UiError>
-using alloc: Alloc<'a> {
+{
     if !pointer_x.is_finite() || !pointer_y.is_finite() {
         return Err(UiError::CapacityExceeded);
     }
@@ -54,7 +55,7 @@ using alloc: Alloc<'a> {
         )?;
 
         // Tabs
-        let tabs = dock.tabs_of(world, leaf_r.leaf)?;
+        let tabs = dock.tabs_of(world, leaf_r.leaf, alloc)?;
         let tabs = &tabs.0;
         let active_idx = if tabs.is_empty() { 0 } else { leaf_r.active_tab.min(tabs.len() - 1) };
         let mut tx = leaf_r.header.x + 6.0;
@@ -150,8 +151,9 @@ pub fn extract_entities<'a, A: Allocator + Copy + 'static>(
     time: f32,
     extract_epoch: u64,
     draw: &mut DrawList<A>,
+    alloc: Alloc<'a>,
 ) -> Result<u32, UiError>
-using alloc: Alloc<'a> {
+{
     let mut visited: u32 = 0;
 
     for &entity in paint_order {
@@ -167,7 +169,7 @@ using alloc: Alloc<'a> {
         }
 
         let (r0, g0) = draw.layer_counts(cr.layer);
-        extract_single_entity(world, entity, cr, theme, time, draw)?;
+        extract_single_entity(world, entity, cr, theme, time, draw, alloc)?;
         let (r1, g1) = draw.layer_counts(cr.layer);
         let r_len = r1.saturating_sub(r0);
         let g_len = g1.saturating_sub(g0);
@@ -209,8 +211,9 @@ pub fn patch_entity_gpu<'a, A: Allocator + Copy + 'static>(
     extract_epoch: u64,
     scratch: &mut DrawList<A>,
     draw: &mut DrawList<A>,
+    alloc: Alloc<'a>,
 ) -> Result<bool, UiError>
-using alloc: Alloc<'a> {
+{
     if !world.is_alive(entity) {
         return Ok(true);
     }
@@ -239,7 +242,7 @@ using alloc: Alloc<'a> {
         let mut lent = blaze_own::LinearGuard::new(&mut *scratch, |list| {
             blaze_own::swap_linear(&mut list.clips, &mut draw.clips);
         });
-        extract_single_entity(world, entity, cr, theme, time, &mut **lent)?;
+        extract_single_entity(world, entity, cr, theme, time, &mut **lent, alloc)?;
     }
 
     let (new_rects, new_glyphs) = if cr.layer > 0 {
@@ -280,8 +283,9 @@ fn extract_single_entity<'a, A: Allocator + Copy + 'static>(
     theme: &Theme,
     time: f32,
     draw: &mut DrawList<A>,
+    alloc: Alloc<'a>,
 ) -> Result<(), UiError>
-using alloc: Alloc<'a> {
+{
     if !cr.rect.is_valid() || !cr.content_rect.is_valid() || !time.is_finite() {
         return Err(UiError::InvalidEntity(entity));
     }

@@ -55,7 +55,8 @@ impl<'a> DropWith<Alloc<'a>> for MdInline {
 /// Unmatched delimiters stay literal text. The guard owns the tokens and their strings.
 pub fn parse_inline_markdown_in<'a>(
     input: &str,
-) -> LinearGuard<Vec<MdInline>, impl FnOnce(Vec<MdInline>) + 'a> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> LinearGuard<Vec<MdInline>, impl FnOnce(Vec<MdInline>) + 'a> {
     let mut out = LinearGuard::new(Vec::<MdInline>::new(), move |v| v.drop_with_alloc_elems(alloc));
     let bytes = input.as_bytes();
     let n = bytes.len();
@@ -641,8 +642,8 @@ mod tests {
     };
 
     fn assert_spans(input: &str, expected: &[(&str, &str, &str)]) {
-        with alloc = blaze_own::testing::heap().alloc() {
-            let spans = parse_inline_markdown_in(input);
+        { let alloc = blaze_own::testing::heap().alloc();
+            let spans = parse_inline_markdown_in(input, alloc);
             assert_eq!(spans.len(), expected.len());
             for (span, &want) in spans.iter().zip(expected) {
                 let actual = match span {

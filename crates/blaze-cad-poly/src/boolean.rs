@@ -90,7 +90,7 @@ impl Bvh {
         if self.nodes.is_empty() {
             return Ok(());
         }
-        with alloc = alloc {
+        {
             // Median splits halve a u32 count (rounded up). DFS retains at most
             // one sibling per level plus the current node, even on an arena.
             let mut stack = [0u32; 33];
@@ -111,7 +111,7 @@ impl Bvh {
                     let end = start.checked_add(idx(node.count_or_right)).ok_or(PolyError::InvalidParameter)?;
                     let leaf = self.indices.as_slice().get(start..end).ok_or(PolyError::InvalidParameter)?;
                     for &item in leaf {
-                        push_cap(out, item)?;
+                        push_cap(out, item, alloc)?;
                     }
                 } else {
                     let Some([left, right, ..]) = stack.get_mut(depth..) else {
@@ -169,7 +169,7 @@ fn build_bvh<T>(
     if n > 3 * MAX_CSG_TRIS {
         return Err(PolyError::InvalidParameter);
     }
-    with alloc = alloc {
+    {
         let mut indices: CompactVec<u32> = CompactVec::try_with_capacity(n)?;
         // A split has at least five items, so each child gets at least two.
         // With L leaves we have 2L - 1 <= n nodes, including the singleton case.
@@ -188,7 +188,7 @@ fn build_bvh<T>(
             // At most one pending sibling per median split, plus the current node.
             work.try_reserve_exact(33)?;
             for i in 0..n {
-                push_cap(&mut indices, u32_len(i))?;
+                push_cap(&mut indices, u32_len(i), alloc)?;
             }
             let placeholder = BvhNode {
                 min: [0.0; 3],
@@ -197,8 +197,8 @@ fn build_bvh<T>(
                 count_or_right: 0,
                 is_leaf: true,
             };
-            push_cap(&mut nodes, placeholder)?;
-            push_cap(&mut work, (0, 0, n))?;
+            push_cap(&mut nodes, placeholder, alloc)?;
+            push_cap(&mut work, (0, 0, n), alloc)?;
             let item_bounds = |id| items.get(idx(id)).and_then(&bounds);
             for _ in 0..n {
                 let Some((node_idx, start, end)) = work.pop() else {
@@ -260,8 +260,8 @@ fn build_bvh<T>(
                 let mid = start + count / 2;
                 let left_idx = u32_len(nodes.len());
                 let right_idx = left_idx + 1;
-                push_cap(&mut nodes, placeholder)?;
-                push_cap(&mut nodes, placeholder)?;
+                push_cap(&mut nodes, placeholder, alloc)?;
+                push_cap(&mut nodes, placeholder, alloc)?;
                 *nodes.as_mut_slice().get_mut(idx(node_idx)).ok_or(PolyError::InvalidParameter)? = BvhNode {
                     min: bmin,
                     max: bmax,
@@ -269,8 +269,8 @@ fn build_bvh<T>(
                     count_or_right: right_idx,
                     is_leaf: false,
                 };
-                push_cap(&mut work, (right_idx, mid, end))?;
-                push_cap(&mut work, (left_idx, start, mid))?;
+                push_cap(&mut work, (right_idx, mid, end), alloc)?;
+                push_cap(&mut work, (left_idx, start, mid), alloc)?;
             }
             if !work.is_empty() {
                 return Err(PolyError::InvalidParameter);
@@ -313,7 +313,7 @@ fn extract_work_tris(mesh: &PolyMesh, default_tag: FaceTag, alloc: Alloc<'_>) ->
         }
     }
     check_solid(mesh, alloc)?;
-    with alloc = alloc {
+    {
         let mut out: CompactVec<WorkTri> = CompactVec::try_with_capacity(triangle_count)?;
         let mut f_tris: CompactVec<[u32; 3]> = CompactVec::new();
         let mut f = 0u32;
@@ -359,7 +359,7 @@ fn extract_work_tris(mesh: &PolyMesh, default_tag: FaceTag, alloc: Alloc<'_>) ->
                     aabb_max,
                     meta,
                 };
-                if let Err(e) = push_cap(&mut out, wt) {
+                if let Err(e) = push_cap(&mut out, wt, alloc) {
                     f_tris.free();
                     out.free();
                     return Err(PolyError::Alloc(e));
@@ -400,24 +400,24 @@ fn split_convex_polygon_by_plane(
         }
     }
 
-    with alloc = alloc {
+    {
         if !any_neg || !any_pos {
             // No straddle: entire polygon stays intact on one side.
             if any_neg {
                 for &pt in poly {
-                    push_cap(neg_out, pt)?;
+                    push_cap(neg_out, pt, alloc)?;
                 }
                 return Ok((true, false));
             }
             if any_pos {
                 for &pt in poly {
-                    push_cap(pos_out, pt)?;
+                    push_cap(pos_out, pt, alloc)?;
                 }
                 return Ok((false, true));
             }
             // Coplanar: emit on negative side untouched.
             for &pt in poly {
-                push_cap(neg_out, pt)?;
+                push_cap(neg_out, pt, alloc)?;
             }
             return Ok((true, false));
         }
@@ -456,8 +456,8 @@ fn push_unique_p3(v: &mut CompactVec<[f64; 3]>, p: [f64; 3], alloc: Alloc<'_>) -
     if v.as_slice().last().is_some_and(|&last| dist_sq(last, p) <= 1e-18) {
         return Ok(());
     }
-    with alloc = alloc {
-        push_cap(v, p)
+    {
+        push_cap(v, p, alloc)
     }
 }
 
@@ -471,9 +471,9 @@ fn split_tri_against_cutters(
     out_subtris: &mut CompactVec<([[f64; 3]; 3], FaceMeta)>,
     alloc: Alloc<'_>,
 ) -> Result<(), PolyError> {
-    with alloc = alloc {
+    {
         if candidates.is_empty() {
-            push_cap(out_subtris, (tri.p, tri.meta))?;
+            push_cap(out_subtris, (tri.p, tri.meta), alloc)?;
             return Ok(());
         }
 
@@ -487,10 +487,10 @@ fn split_tri_against_cutters(
             }
         };
         let [a, b, c] = tri.p;
-        if let Err(e) = push_cap(&mut cur_pts, a)
-            .and_then(|()| push_cap(&mut cur_pts, b))
-            .and_then(|()| push_cap(&mut cur_pts, c))
-            .and_then(|()| push_cap(&mut cur_ends, 3u32))
+        if let Err(e) = push_cap(&mut cur_pts, a, alloc)
+            .and_then(|()| push_cap(&mut cur_pts, b, alloc))
+            .and_then(|()| push_cap(&mut cur_pts, c, alloc))
+            .and_then(|()| push_cap(&mut cur_ends, 3u32, alloc))
         {
             cur_ends.free();
             cur_pts.free();
@@ -573,26 +573,26 @@ fn split_tri_against_cutters(
                     }
                     if has_neg {
                         for &pt in neg_buf.as_slice() {
-                            if let Err(err) = push_cap(&mut next_pts, pt) {
+                            if let Err(err) = push_cap(&mut next_pts, pt, alloc) {
                                 err_opt = Some(PolyError::Alloc(err));
                                 break;
                             }
                         }
                         if err_opt.is_none() {
-                            if let Err(err) = push_cap(&mut next_ends, u32_len(next_pts.len())) {
+                            if let Err(err) = push_cap(&mut next_ends, u32_len(next_pts.len()), alloc) {
                                 err_opt = Some(PolyError::Alloc(err));
                             }
                         }
                     }
                     if err_opt.is_none() && has_pos {
                         for &pt in pos_buf.as_slice() {
-                            if let Err(err) = push_cap(&mut next_pts, pt) {
+                            if let Err(err) = push_cap(&mut next_pts, pt, alloc) {
                                 err_opt = Some(PolyError::Alloc(err));
                                 break;
                             }
                         }
                         if err_opt.is_none() {
-                            if let Err(err) = push_cap(&mut next_ends, u32_len(next_pts.len())) {
+                            if let Err(err) = push_cap(&mut next_ends, u32_len(next_pts.len()), alloc) {
                                 err_opt = Some(PolyError::Alloc(err));
                             }
                         }
@@ -621,7 +621,7 @@ fn split_tri_against_cutters(
                 for (&p1, &p2) in rest.iter().zip(rest.iter().skip(1)) {
                     let nv = cross(sub(p1, p0), sub(p2, p0));
                     if len_sq(nv) > AREA_EPS_SQ {
-                        if let Err(err) = push_cap(out_subtris, ([p0, p1, p2], tri.meta)) {
+                        if let Err(err) = push_cap(out_subtris, ([p0, p1, p2], tri.meta), alloc) {
                             err_opt = Some(PolyError::Alloc(err));
                             break;
                         }
@@ -675,8 +675,8 @@ fn push_unique_plane(
     if planes.len() >= MAX_CUT_PLANES {
         return Err(PolyError::InvalidParameter);
     }
-    with alloc = alloc {
-        push_cap(planes, (origin, normal))?;
+    {
+        push_cap(planes, (origin, normal), alloc)?;
         Ok(())
     }
 }
@@ -816,7 +816,7 @@ fn assemble_watertight_mesh(
         return Ok(empty);
     }
 
-    with alloc = scratch {
+    { let alloc = scratch;
         if n_raw > MAX_CSG_TRIS {
             return Err(PolyError::InvalidParameter);
         }
@@ -834,9 +834,9 @@ fn assemble_watertight_mesh(
             for &(tri, _) in raw_tris {
                 for point in tri {
                     let ci = u32_len(corner_pts.len());
-                    push_cap(&mut corner_pts, plus_zero_p3(point))?;
-                    push_cap(&mut order, ci)?;
-                    push_cap(&mut parent, ci)?;
+                    push_cap(&mut corner_pts, plus_zero_p3(point), alloc)?;
+                    push_cap(&mut order, ci, alloc)?;
+                    push_cap(&mut parent, ci, alloc)?;
                 }
             }
 
@@ -901,14 +901,14 @@ fn assemble_watertight_mesh(
             // Assign compact welded vertex IDs in deterministic position order.
             root_to_vid.try_reserve_exact(n_corners)?;
             for _ in 0..n_corners {
-                push_cap(&mut root_to_vid, u32::MAX)?;
+                push_cap(&mut root_to_vid, u32::MAX, alloc)?;
             }
             for &c in order.as_slice() {
                 let r = dsu_find(parent.as_mut_slice(), c)?;
                 let id = root_to_vid.as_mut_slice().get_mut(idx(r)).ok_or(PolyError::InvalidVertexIndex)?;
                 if *id == u32::MAX {
                     *id = u32_len(welded_pts.len());
-                    push_cap(&mut welded_pts, point(r)?)?;
+                    push_cap(&mut welded_pts, point(r)?, alloc)?;
                 }
             }
 
@@ -924,7 +924,7 @@ fn assemble_watertight_mesh(
                     let [p0, p1, p2] = triangle_items(welded_pts.as_slice(), t)?;
                     if len_sq(cross(sub(p1, p0), sub(p2, p0))) > AREA_EPS_SQ {
                         meta.op = op;
-                        push_cap(&mut tris, (canonical_tri(t), meta))?;
+                        push_cap(&mut tris, (canonical_tri(t), meta), alloc)?;
                     }
                 }
             }
@@ -956,7 +956,7 @@ fn assemble_watertight_mesh(
             // Compact unused vertices and build the final mesh.
             remap.try_reserve_exact(welded_pts.len())?;
             for _ in 0..welded_pts.len() {
-                push_cap(&mut remap, u32::MAX)?;
+                push_cap(&mut remap, u32::MAX, alloc)?;
             }
             for &(tri, _) in tris.as_slice() {
                 for id in tri {
@@ -999,7 +999,7 @@ fn dedup_and_drop_twins(tris: &mut CompactVec<([u32; 3], FaceMeta)>, scratch: Al
 
     // After deduplication there can be at most two orientations per vertex set.
     let n = tris.len();
-    with alloc = scratch {
+    { let alloc = scratch;
         let mut keys = CompactVec::new();
         let mut keep = CompactVec::new();
         let result = (|| -> Result<(), PolyError> {
@@ -1007,8 +1007,8 @@ fn dedup_and_drop_twins(tris: &mut CompactVec<([u32; 3], FaceMeta)>, scratch: Al
             keep.try_reserve_exact(n)?;
             for (i, &(mut vertices, _)) in tris.as_slice().iter().enumerate() {
                 vertices.sort_unstable();
-                push_cap(&mut keys, (vertices, u32_len(i)))?;
-                push_cap(&mut keep, true)?;
+                push_cap(&mut keys, (vertices, u32_len(i)), alloc)?;
+                push_cap(&mut keep, true, alloc)?;
             }
             keys.sort_unstable();
             for (&(a, i), &(b, j)) in keys.as_slice().iter().zip(keys.as_slice().iter().skip(1)) {
@@ -1039,12 +1039,12 @@ fn resolve_tjunctions_pass(
         return Ok(0);
     }
 
-    with alloc = scratch {
+    { let alloc = scratch;
         let mut boxes = CompactVec::try_with_capacity(nt)?;
         let built = (|| -> Result<Bvh, PolyError> {
             for &(t, _) in tris.as_slice() {
                 let (lo, hi) = tri_aabb(triangle_items(verts, t)?);
-                push_cap(&mut boxes, expand_aabb(lo, hi, TJUNC_EPS))?;
+                push_cap(&mut boxes, expand_aabb(lo, hi, TJUNC_EPS), alloc)?;
             }
             build_bvh(boxes.as_slice(), |&bounds| Some(bounds), scratch)
         })();
@@ -1058,11 +1058,11 @@ fn resolve_tjunctions_pass(
         let detected = (|| -> Result<(), PolyError> {
             best.try_reserve_exact(nt)?;
             for _ in 0..nt {
-                push_cap(&mut best, (2.0, u32::MAX, u8::MAX))?;
+                push_cap(&mut best, (2.0, u32::MAX, u8::MAX), alloc)?;
             }
             active.try_reserve_exact(verts.len())?;
             for _ in 0..verts.len() {
-                push_cap(&mut active, false)?;
+                push_cap(&mut active, false, alloc)?;
             }
             for &(tri, _) in tris.as_slice() {
                 for id in tri {
@@ -1127,13 +1127,13 @@ fn resolve_tjunctions_pass(
                     1 => [b, c, a],
                     2 => [c, a, b],
                     u8::MAX => {
-                        push_cap(&mut next_tris, (t, meta))?;
+                        push_cap(&mut next_tris, (t, meta), alloc)?;
                         continue;
                     }
                     _ => return Err(PolyError::InvalidParameter),
                 };
-                push_cap(&mut next_tris, (canonical_tri([a, sv, c]), meta))?;
-                push_cap(&mut next_tris, (canonical_tri([sv, b, c]), meta))?;
+                push_cap(&mut next_tris, (canonical_tri([a, sv, c]), meta), alloc)?;
+                push_cap(&mut next_tris, (canonical_tri([sv, b, c]), meta), alloc)?;
             }
             blaze_own::swap_linear(tris, &mut next_tris);
             Ok(splits)
@@ -1178,7 +1178,7 @@ pub fn boolean_op(
     let tris_b = match extract_work_tris(b, FaceTag::BOOLEAN_B, scratch) {
         Ok(v) => v,
         Err(e) => {
-            with alloc = scratch {
+            { let alloc = scratch;
                 tris_a.free();
             }
             return Err(e);
@@ -1190,7 +1190,7 @@ pub fn boolean_op(
     let bvh_a = match build_bvh(tris_a.as_slice(), bounds, scratch) {
         Ok(v) => v,
         Err(e) => {
-            with alloc = scratch {
+            { let alloc = scratch;
                 tris_b.free();
                 tris_a.free();
             }
@@ -1201,7 +1201,7 @@ pub fn boolean_op(
         Ok(v) => v,
         Err(e) => {
             bvh_a.drop_with(scratch);
-            with alloc = scratch {
+            { let alloc = scratch;
                 tris_b.free();
                 tris_a.free();
             }
@@ -1245,8 +1245,8 @@ pub fn boolean_op(
                         } else {
                             points
                         };
-                        with alloc = scratch {
-                            push_cap(&mut kept, (oriented, meta))?;
+                        { let alloc = scratch;
+                            push_cap(&mut kept, (oriented, meta), alloc)?;
                         }
                     }
                 }
@@ -1255,7 +1255,7 @@ pub fn boolean_op(
         Ok(())
     })();
 
-    with alloc = scratch {
+    { let alloc = scratch;
         query_buf.free();
         sub_buf.free();
         cand_buf.free();
@@ -1266,7 +1266,7 @@ pub fn boolean_op(
     bvh_a.drop_with(scratch);
 
     if let Err(e) = clipped {
-        with alloc = scratch {
+        { let alloc = scratch;
             kept.free();
         }
         return Err(e);
@@ -1274,7 +1274,7 @@ pub fn boolean_op(
 
     let next_lin = a.next_lineage_counter().max(b.next_lineage_counter());
     let res = assemble_watertight_mesh(kept.as_slice(), next_lin, next_op, op, alloc, scratch);
-    with alloc = scratch {
+    { let alloc = scratch;
         kept.free();
     }
     res

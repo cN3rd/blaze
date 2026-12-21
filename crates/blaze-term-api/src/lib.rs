@@ -28,11 +28,11 @@ use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, replace_linear};
 
 /// The writer borrows the capability only for the duration of formatting.
-fn formatted(args: fmt::Arguments<'_>) -> String using alloc: Alloc<'_> {
+fn formatted(args: fmt::Arguments<'_>, alloc: Alloc<'_>) -> String {
     struct Sink<'s, 'a>(&'s mut String, Alloc<'a>);
     impl fmt::Write for Sink<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            with alloc = self.1 { self.0.push_str(text) }
+            { let alloc = self.1; self.0.push_str(text) }
             Ok(())
         }
     }
@@ -125,16 +125,16 @@ pub struct EntityId {
 
 impl EntityId {
     /// Construct an entity id from a kind and identifier string.
-    pub fn new(kind: EntityKind, id: &str) -> Self using alloc: Alloc<'_> {
+    pub fn new(kind: EntityKind, id: &str, alloc: Alloc<'_>) -> Self {
         Self { kind, id: String::from_str(id) }
     }
 
     /// Construct a `File` entity id formatted canonically as `"{dev}:{ino}"`.
-    pub fn file(dev: u64, ino: u64) -> Self using alloc: Alloc<'_> {
+    pub fn file(dev: u64, ino: u64, alloc: Alloc<'_>) -> Self {
         let mut buf = [0u8; 48];
         let id = match format_u64_pair(dev, ino, &mut buf) {
             Some(key) => String::from_str(key),
-            None => formatted(format_args!("{dev}:{ino}")),
+            None => formatted(format_args!("{dev}:{ino}"), alloc),
         };
         Self { kind: EntityKind::File, id }
     }
@@ -151,7 +151,7 @@ impl EntityId {
     }
 
     /// Parse a compact `"<kind>:<id>"` string (e.g. `"file:16777234:9812345"`, `"host:hydra"`).
-    pub fn parse_compact(s: &str) -> Result<Option<Self>, AllocFailure> using alloc: Alloc<'_> {
+    pub fn parse_compact(s: &str, alloc: Alloc<'_>) -> Result<Option<Self>, AllocFailure> {
         let Some((kind_s, rest)) = s.split_once(':') else { return Ok(None) };
         if rest.is_empty() {
             return Ok(None);
@@ -161,7 +161,7 @@ impl EntityId {
     }
 
     /// Deep-clone this entity id into `alloc`.
-    pub fn try_clone_in(&self) -> Result<EntityId, AllocFailure> using alloc: Alloc<'_> {
+    pub fn try_clone_in(&self, alloc: Alloc<'_>) -> Result<EntityId, AllocFailure> {
         Ok(EntityId { kind: self.kind, id: String::try_from_str(self.id.as_str())? })
     }
 }
@@ -200,7 +200,7 @@ impl SymbolSource {
     }
 
     /// Deep-clone this symbol source into `alloc`.
-    pub fn try_clone_in(&self) -> Result<SymbolSource, AllocFailure> using alloc: Alloc<'_> {
+    pub fn try_clone_in(&self, alloc: Alloc<'_>) -> Result<SymbolSource, AllocFailure> {
         Ok(match self {
             Self::Svg { markup, monochrome } => SymbolSource::Svg {
                 markup: String::try_from_str(markup.as_str())?,
@@ -242,9 +242,9 @@ pub struct SymbolRecord {
 
 impl SymbolRecord {
     /// Deep-clone this symbol record into `alloc`.
-    pub fn try_clone_in(&self) -> Result<SymbolRecord, AllocFailure> using alloc: Alloc<'_> {
+    pub fn try_clone_in(&self, alloc: Alloc<'_>) -> Result<SymbolRecord, AllocFailure> {
         let name = LinearGuard::new(String::try_from_str(self.name.as_str())?, |s| s.drop_with(alloc));
-        let source = self.source.try_clone_in()?;
+        let source = self.source.try_clone_in(alloc)?;
         Ok(SymbolRecord {
             name: LinearGuard::dismiss(name),
             codepoint: self.codepoint,
@@ -290,8 +290,8 @@ impl EntityMeta {
     }
 
     /// Deep-clone this entity metadata into `alloc`.
-    pub fn try_clone_in(&self) -> Result<EntityMeta, AllocFailure> using alloc: Alloc<'_> {
-        let mut copy = LinearGuard::new(Self::new(self.id.try_clone_in()?), |m| m.drop_with(alloc));
+    pub fn try_clone_in(&self, alloc: Alloc<'_>) -> Result<EntityMeta, AllocFailure> {
+        let mut copy = LinearGuard::new(Self::new(self.id.try_clone_in(alloc)?), |m| m.drop_with(alloc));
         copy.attrs.try_reserve_exact(self.attrs.len())?;
         for (k, v) in self.attrs.iter() {
             let key = LinearGuard::new(String::try_from_str(k.as_str())?, |s| s.drop_with(alloc));
@@ -526,7 +526,7 @@ pub fn parse_hex_color(s: &str) -> Option<[u8; 4]> {
 }
 
 /// Format RGBA bytes as `"#rrggbb"` (when alpha is `0xFF`) or `"#rrggbbaa"` (otherwise).
-pub fn format_hex_color(rgba: [u8; 4]) -> String using alloc: Alloc<'_> {
+pub fn format_hex_color(rgba: [u8; 4], alloc: Alloc<'_>) -> String {
     let mut out = String::with_capacity(9);
     out.push('#');
     let [r, g, b, alpha] = rgba;
@@ -539,7 +539,7 @@ pub fn format_hex_color(rgba: [u8; 4]) -> String using alloc: Alloc<'_> {
 }
 
 /// Wrap a JSON payload in an OSC 7770 ST-terminated escape sequence: `\x1b]7770;<json>\x1b\\`.
-pub fn encode_osc_7770_json(json: &str) -> Result<String, AllocFailure> using alloc: Alloc<'_> {
+pub fn encode_osc_7770_json(json: &str, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     let out = String::try_with_capacity(json.len().saturating_add(12).min(MAX_MESSAGE_BYTES))?;
     let mut out = LinearGuard::new(out, |s| s.drop_with(alloc));
     out.try_push_str("\x1b]7770;")?;

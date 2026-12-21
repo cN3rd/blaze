@@ -6,14 +6,14 @@ use blaze_own::cap::String;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
 
 /// Decode all HTML character references in `src` into a new `String` in `alloc`.
-pub fn decode_entities(src: &str) -> Result<String, AllocFailure> using alloc: Alloc<'_> {
+pub fn decode_entities(src: &str, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     let mut out = LinearGuard::new(String::try_with_capacity(src.len().min(4096))?, |s| s.drop_with(alloc));
     decode_to(src, |text| out.try_push_str(text))?;
     Ok(LinearGuard::dismiss(out))
 }
 
 /// Append `src` with HTML character references decoded into `out`.
-pub fn decode_entities_into(src: &str, out: &mut String) using alloc: Alloc<'_> {
+pub fn decode_entities_into(src: &str, out: &mut String, alloc: Alloc<'_>) {
     match decode_to(src, |text| {
         out.push_str(text);
         Ok::<(), core::convert::Infallible>(())

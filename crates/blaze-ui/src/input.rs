@@ -106,7 +106,7 @@ pub struct InputState<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for InputState<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             self.events.clear_and_free();
             self.dirty_paint.clear_and_free();
         }
@@ -142,13 +142,13 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
 
     fn emit(&mut self, event: UiEvent) -> Result<(), UiError> {
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() { self.events.try_push(event) }.map_err(|r| UiError::Alloc(r.why))
+        ({ let alloc = storage.handle(); self.events.try_push(event) }).map_err(|r| UiError::Alloc(r.why))
     }
 
     fn mark_paint(&mut self, entity: Entity) -> Result<(), UiError> {
         if !self.dirty_paint.iter().any(|&e| e == entity) {
             let storage = Erased::new(self.alloc);
-            with alloc = storage.handle() { self.dirty_paint.try_push(entity) }.map_err(|r| UiError::Alloc(r.why))?;
+            ({ let alloc = storage.handle(); self.dirty_paint.try_push(entity) }).map_err(|r| UiError::Alloc(r.why))?;
         }
         Ok(())
     }
@@ -162,8 +162,9 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
         draw: &DrawList<A>,
         dock: &mut DockWorkspace<A>,
         ev: InputEvent,
+        alloc: Alloc<'a>,
     ) -> Result<(), UiError>
-    using alloc: Alloc<'a> {
+{
         // Ignore malformed samples before they can enter capture or the event queue.
         // A primary release must still end capture, without activating a stale target.
         let finite = match ev {
@@ -182,8 +183,8 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
                 self.dirty_layout |= dock.dragging_tab.take().is_some();
                 self.tab_drag_origin = None;
                 self.cursor = CursorHint::Default;
-                self.set_active(world, None)?;
-                self.set_hovered(world, None)?;
+                self.set_active(world, None, alloc)?;
+                self.set_hovered(world, None, alloc)?;
             }
             return Ok(());
         }
@@ -194,7 +195,7 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
 
                 // 1. Active dock splitter drag
                 if dock.dragging_splitter.is_some() {
-                    if dock.drag_splitter(world, x, y)? {
+                    if dock.drag_splitter(world, x, y, alloc)? {
                         self.dirty_layout = true;
                         self.emit(UiEvent::DockChanged)?;
                     }
@@ -236,7 +237,7 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
                         && !world.has_tag_typed::<Disabled>(active_ent)?
                         && world.get::<WidgetKind>(active_ent)? == Some(&WidgetKind::Slider)
                     {
-                        self.scrub_slider(world, active_ent, x)?;
+                        self.scrub_slider(world, active_ent, x, alloc)?;
                         self.cursor = CursorHint::EwResize;
                         return Ok(());
                     }
@@ -244,7 +245,7 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
 
                 // 4. Dock splitter hover cursor
                 if let Some(sp) = dock.hit_splitter(x, y) {
-                    self.set_hovered(world, None)?;
+                    self.set_hovered(world, None, alloc)?;
                     self.dirty_layout = true;
                     self.cursor = match sp.dir {
                         SplitDir::Horizontal => CursorHint::ColResize,
@@ -254,8 +255,8 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
                 }
 
                 // 5. Dock header tab hover
-                if hit_dock_tab(world, dock, x, y)?.is_some() {
-                    self.set_hovered(world, None)?;
+                if hit_dock_tab(world, dock, x, y, alloc)?.is_some() {
+                    self.set_hovered(world, None, alloc)?;
                     self.dirty_layout = true;
                     self.cursor = CursorHint::Pointer;
                     return Ok(());
@@ -263,7 +264,7 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
 
                 // 6. Reverse paint-order ECS hit test respecting GPU clip rects
                 let hit = hit_test_world(world, paint_order, draw, x, y, true)?;
-                self.set_hovered(world, hit)?;
+                self.set_hovered(world, hit, alloc)?;
                 self.cursor = match hit {
                     Some(e) => cursor_for_entity(world, e)?,
                     None => CursorHint::Default,
@@ -288,11 +289,11 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
                 }
 
                 // 2. Check dock header tabs & expand button
-                if let Some(hit_tab) = hit_dock_tab(world, dock, x, y)? {
+                if let Some(hit_tab) = hit_dock_tab(world, dock, x, y, alloc)? {
                     self.dirty_layout = true;
                     match hit_tab {
                         DockHeaderHit::Tab { leaf, tab, idx, pane_id } => {
-                            dock.select_tab(world, leaf, idx)?;
+                            dock.select_tab(world, leaf, idx, alloc)?;
                             self.tab_drag_origin = Some((tab, leaf, x, y));
                             self.emit(UiEvent::TabSelected { leaf, tab, pane_id })?;
                             return Ok(());
@@ -307,18 +308,18 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
 
                 // 3. ECS widget hit test
                 let hit = hit_test_world(world, paint_order, draw, x, y, true)?;
-                self.set_hovered(world, hit)?;
-                self.set_active(world, hit)?;
+                self.set_hovered(world, hit, alloc)?;
+                self.set_active(world, hit, alloc)?;
 
                 if let Some(e) = hit {
                     if world.has_tag_typed::<Focusable>(e)? {
-                        self.set_focused(world, Some(e))?;
+                        self.set_focused(world, Some(e), alloc)?;
                     } else {
-                        self.set_focused(world, None)?;
+                        self.set_focused(world, None, alloc)?;
                     }
                     let kind = world.get::<WidgetKind>(e)?.copied().unwrap_or(WidgetKind::Container);
                     if kind == WidgetKind::Slider {
-                        self.scrub_slider(world, e, x)?;
+                        self.scrub_slider(world, e, x, alloc)?;
                         self.cursor = CursorHint::EwResize;
                     } else if kind == WidgetKind::Canvas {
                         if let Some(cr) = world.get::<ComputedRect>(e)?.copied() {
@@ -331,7 +332,7 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
                         }
                     }
                 } else {
-                    self.set_focused(world, None)?;
+                    self.set_focused(world, None, alloc)?;
                 }
             }
 
@@ -352,7 +353,7 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
                 if let Some(drag) = dock.dragging_tab.take() {
                     self.dirty_layout = true;
                     if let Some((target_leaf, zone, _)) = drag.target {
-                        if dock.drop_tab(world, drag.tab, drag.source_leaf, target_leaf, zone)? {
+                        if dock.drop_tab(world, drag.tab, drag.source_leaf, target_leaf, zone, alloc)? {
                             self.emit(UiEvent::DockChanged)?;
                         }
                     }
@@ -361,15 +362,15 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
                 }
 
                 let prev_active = self.active;
-                self.set_active(world, None)?;
+                self.set_active(world, None, alloc)?;
 
                 let hit = hit_test_world(world, paint_order, draw, x, y, true)?;
                 if let (Some(a), Some(h)) = (prev_active, hit) {
                     if a == h && world.is_alive(a) && !world.has_tag_typed::<Disabled>(a)? {
-                        self.activate_entity(world, a)?;
+                        self.activate_entity(world, a, alloc)?;
                     }
                 }
-                self.set_hovered(world, hit)?;
+                self.set_hovered(world, hit, alloc)?;
                 self.cursor = match hit {
                     Some(e) => cursor_for_entity(world, e)?,
                     None => CursorHint::Default,
@@ -380,7 +381,7 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
                 // Double-clicking a dock header toggles maximize on its active tab.
                 for &leaf_r in dock.leaves.as_slice() {
                     if !leaf_r.header.is_empty() && leaf_r.header.contains(x, y) {
-                        if let Some(tab) = dock.active_tab_of(world, leaf_r.leaf)? {
+                        if let Some(tab) = dock.active_tab_of(world, leaf_r.leaf, alloc)? {
                             dock.toggle_maximize(tab);
                             self.dirty_layout = true;
                             self.emit(UiEvent::DockChanged)?;
@@ -445,27 +446,27 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
                     self.dirty_layout = true;
                     self.emit(UiEvent::DockChanged)?;
                 }
-                self.set_focused(world, None)?;
+                self.set_focused(world, None, alloc)?;
             }
             InputEvent::KeyDown { key, ctrl_or_meta, .. } => {
                 if !ctrl_or_meta {
-                    self.focused_key(world, key)?;
+                    self.focused_key(world, key, alloc)?;
                 }
             }
-            InputEvent::TextChar(ch) => self.focused_key(world, Key::Char(ch))?,
+            InputEvent::TextChar(ch) => self.focused_key(world, Key::Char(ch), alloc)?,
         }
         Ok(())
     }
 
-    fn focused_key<'a>(&mut self, world: &mut World<'a>, key: Key) -> Result<(), UiError>
-    using alloc: Alloc<'a> {
+    fn focused_key<'a>(&mut self, world: &mut World<'a>, key: Key, alloc: Alloc<'a>) -> Result<(), UiError>
+{
         let Some(entity) = self.focused else { return Ok(()) };
         if !world.is_alive(entity) || world.has_tag_typed::<Disabled>(entity)? {
             return Ok(());
         }
         if world.get::<WidgetKind>(entity)? != Some(&WidgetKind::TextInput) {
             if matches!(key, Key::Enter | Key::Space) {
-                self.activate_entity(world, entity)?;
+                self.activate_entity(world, entity, alloc)?;
             }
             return Ok(());
         }
@@ -476,7 +477,7 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
             Key::Escape | Key::Enter | Key::Tab | Key::Delete | Key::ArrowLeft
             | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => return Ok(()),
         };
-        let affects_layout = crate::layout::text_affects_layout(world, entity)?;
+        let affects_layout = crate::layout::text_affects_layout(world, entity, alloc)?;
         let Some(st) = world.get_mut::<TextInputState<A>>(entity)? else {
             return Err(UiError::InvalidEntity(entity));
         };
@@ -496,8 +497,8 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
         Ok(())
     }
 
-    fn activate_entity<'a>(&mut self, world: &mut World<'a>, entity: Entity) -> Result<(), UiError>
-    using alloc: Alloc<'a> {
+    fn activate_entity<'a>(&mut self, world: &mut World<'a>, entity: Entity, alloc: Alloc<'a>) -> Result<(), UiError>
+{
         let action = world.get::<ActionTag>(entity)?.map_or(0, |a| a.0);
         let kind = world.get::<WidgetKind>(entity)?.copied().unwrap_or(WidgetKind::Container);
         if kind == WidgetKind::Toggle {
@@ -516,8 +517,9 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
         world: &mut World<'a>,
         entity: Entity,
         pointer_x: f32,
+        alloc: Alloc<'a>,
     ) -> Result<(), UiError>
-    using alloc: Alloc<'a> {
+{
         let Some(cr) = world.get::<ComputedRect>(entity)?.copied() else {
             return Ok(());
         };
@@ -540,8 +542,8 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
         Ok(())
     }
 
-    fn set_hovered<'a>(&mut self, world: &mut World<'a>, next: Option<Entity>) -> Result<(), UiError>
-    using alloc: Alloc<'a> {
+    fn set_hovered<'a>(&mut self, world: &mut World<'a>, next: Option<Entity>, alloc: Alloc<'a>) -> Result<(), UiError>
+{
         if self.hovered == next {
             return Ok(());
         }
@@ -561,8 +563,8 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
         Ok(())
     }
 
-    fn set_active<'a>(&mut self, world: &mut World<'a>, next: Option<Entity>) -> Result<(), UiError>
-    using alloc: Alloc<'a> {
+    fn set_active<'a>(&mut self, world: &mut World<'a>, next: Option<Entity>, alloc: Alloc<'a>) -> Result<(), UiError>
+{
         if self.active == next {
             return Ok(());
         }
@@ -582,8 +584,8 @@ impl<A: Allocator + Copy + 'static> InputState<A> {
         Ok(())
     }
 
-    fn set_focused<'a>(&mut self, world: &mut World<'a>, next: Option<Entity>) -> Result<(), UiError>
-    using alloc: Alloc<'a> {
+    fn set_focused<'a>(&mut self, world: &mut World<'a>, next: Option<Entity>, alloc: Alloc<'a>) -> Result<(), UiError>
+{
         if self.focused == next {
             return Ok(());
         }
@@ -623,8 +625,9 @@ fn hit_dock_tab<'a, A: Allocator + Copy + 'static>(
     dock: &DockWorkspace<A>,
     px: f32,
     py: f32,
+    alloc: Alloc<'a>,
 ) -> Result<Option<DockHeaderHit>, UiError>
-using alloc: Alloc<'a> {
+{
     for &leaf_r in dock.leaves.as_slice() {
         if leaf_r.header.is_empty() || !leaf_r.header.contains(px, py) {
             continue;
@@ -637,12 +640,12 @@ using alloc: Alloc<'a> {
             (DOCK_HEADER_H - 6.0).max(12.0),
         );
         if exp_rect.contains(px, py) {
-            if let Some(tab) = dock.active_tab_of(world, leaf_r.leaf)? {
+            if let Some(tab) = dock.active_tab_of(world, leaf_r.leaf, alloc)? {
                 return Ok(Some(DockHeaderHit::Maximize { tab }));
             }
         }
 
-        let tabs = dock.tabs_of(world, leaf_r.leaf)?;
+        let tabs = dock.tabs_of(world, leaf_r.leaf, alloc)?;
         let tabs = &tabs.0;
         let mut tx = leaf_r.header.x + 6.0;
         for (idx, &tab) in tabs.as_slice().iter().enumerate() {

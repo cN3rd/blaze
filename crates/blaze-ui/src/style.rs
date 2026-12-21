@@ -467,8 +467,9 @@ impl StylePrefabs {
     pub fn spawn_in<'a>(
         world: &mut World<'a>,
         theme: &Theme,
+        alloc: Alloc<'a>,
     ) -> Result<Self, UiError>
-    using alloc: Alloc<'a> {
+{
         let root = world.spawn_prefab("Style::Root")?;
         let panel = world.spawn_prefab("Style::Panel")?;
         let card = world.spawn_prefab("Style::Card")?;
@@ -490,7 +491,7 @@ impl StylePrefabs {
             row,
             tooltip,
         };
-        prefabs.apply_theme(world, theme)?;
+        prefabs.apply_theme(world, theme, alloc)?;
         Ok(prefabs)
     }
 
@@ -499,8 +500,9 @@ impl StylePrefabs {
         &self,
         world: &mut World<'a>,
         theme: &Theme,
+        alloc: Alloc<'a>,
     ) -> Result<(), UiError>
-    using alloc: Alloc<'a> {
+{
         let mut root_style = PaintStyle::transparent(theme);
         root_style.bg = theme.bg;
         world.set_copy(self.root, root_style)?;

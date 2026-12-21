@@ -144,7 +144,8 @@ impl<'a> DropWith<Alloc<'a>> for PreviewDoc {
 fn append_owned<T: for<'a> DropWith<Alloc<'a>>>(
     out: &mut Vec<T>,
     #[blaze::consumes] value: T,
-) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AllocFailure> {
     if let Err(refused) = out.try_push(value) {
         refused.value.drop_with(alloc);
         return Err(refused.why);
@@ -155,7 +156,8 @@ fn append_owned<T: for<'a> DropWith<Alloc<'a>>>(
 fn append_row(
     rows: &mut Vec<Vec<String>>,
     #[blaze::consumes] row: Vec<String>,
-) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AllocFailure> {
     if let Err(refused) = rows.try_push(row) {
         refused.value.drop_with_alloc_elems(alloc);
         return Err(refused.why);
@@ -167,15 +169,15 @@ fn append_pair(
     pairs: &mut Vec<(String, String)>,
     key: &str,
     #[blaze::consumes] value: String,
-) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AllocFailure> {
     let value = LinearGuard::new(value, |s| s.drop_with(alloc));
     let key = String::try_from_str(key)?;
-    append_owned(pairs, (key, LinearGuard::dismiss(value)))
+    append_owned(pairs, (key, LinearGuard::dismiss(value)), alloc)
 }
 
 /// Keep the allocator's refusal across fmt::Write's opaque error boundary.
-fn formatted(write: impl FnOnce(&mut dyn fmt::Write) -> fmt::Result) -> Result<String, AllocFailure>
-    using alloc: Alloc<'_>
+fn formatted(write: impl FnOnce(&mut dyn fmt::Write) -> fmt::Result, alloc: Alloc<'_>) -> Result<String, AllocFailure>
 {
     struct Sink<'s, 'a> {
         text: &'s mut String,
@@ -184,7 +186,7 @@ fn formatted(write: impl FnOnce(&mut dyn fmt::Write) -> fmt::Result) -> Result<S
     }
     impl fmt::Write for Sink<'_, '_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
-            let result = with alloc = self.alloc { self.text.try_push_str(text) };
+            let result = { let alloc = self.alloc; self.text.try_push_str(text) };
             result.map_err(|why| {
                 self.failure = Some(why);
                 fmt::Error
@@ -211,9 +213,10 @@ pub fn build_preview(
     bytes: &[u8],
     total_file_size: u64,
     limits: PreviewLimits,
-) -> PreviewDoc using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> PreviewDoc {
     let sniff = sniff_file(name, bytes);
-    match try_build_preview(sniff, bytes, total_file_size, limits) {
+    match try_build_preview(sniff, bytes, total_file_size, limits, alloc) {
         Ok(doc) => doc,
         Err(why) => PreviewDoc {
             sniff,
@@ -235,18 +238,19 @@ fn try_build_preview(
     bytes: &[u8],
     total_file_size: u64,
     limits: PreviewLimits,
-) -> Result<PreviewDoc, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<PreviewDoc, AllocFailure> {
     // 1. Binary formats: crisp structured summary card from `blaze-sniff`.
     if sniff.is_binary {
         let mut pairs = LinearGuard::new(Vec::<(String, String)>::new(), |v| v.drop_with_alloc_elems(alloc));
-        let kind_s = formatted(|out| sniff.format_label(out))?;
-        append_pair(&mut pairs, "format", kind_s)?;
+        let kind_s = formatted(|out| sniff.format_label(out), alloc)?;
+        append_pair(&mut pairs, "format", kind_s, alloc)?;
         if let Some((w, h)) = sniff.dims {
-            let ds = formatted(|out| write!(out, "{w} × {h} px"))?;
-            append_pair(&mut pairs, "dimensions", ds)?;
+            let ds = formatted(|out| write!(out, "{w} × {h} px"), alloc)?;
+            append_pair(&mut pairs, "dimensions", ds, alloc)?;
         }
-        let sz = formatted(|out| write!(out, "{total_file_size} bytes"))?;
-        append_pair(&mut pairs, "size", sz)?;
+        let sz = formatted(|out| write!(out, "{total_file_size} bytes"), alloc)?;
+        append_pair(&mut pairs, "size", sz, alloc)?;
         return Ok(PreviewDoc {
             sniff,
             file_size: total_file_size,
@@ -266,7 +270,7 @@ fn try_build_preview(
         Ok(text) => text,
         Err(_) => {
             let mut pairs = LinearGuard::new(Vec::<(String, String)>::new(), |v| v.drop_with_alloc_elems(alloc));
-            append_pair(&mut pairs, "format", String::try_from_str("Non-UTF-8 binary")?)?;
+            append_pair(&mut pairs, "format", String::try_from_str("Non-UTF-8 binary")?, alloc)?;
             return Ok(PreviewDoc {
                 sniff,
                 file_size: total_file_size,
@@ -279,9 +283,9 @@ fn try_build_preview(
     if matches!(sniff.label, "Markdown" | "HTML") {
         let probe = limits.max_lines.saturating_add(1);
         let parsed = if sniff.label == "HTML" {
-            parse_html_document(text, ColorScheme::Dark, probe)
+            parse_html_document(text, ColorScheme::Dark, probe, alloc)
         } else {
-            parse_markdown(text, probe)
+            parse_markdown(text, probe, alloc)
         };
         let (mut blocks, incomplete) = match parsed {
             Ok(blocks) => (blocks, false),
@@ -300,7 +304,7 @@ fn try_build_preview(
 
     // 3. Lockfiles (`uv.lock`, `Cargo.lock`, `blaze.lock`) -> crisp package table!
     if matches!(sniff.label, "Cargo lock" | "uv lock" | "Blaze lock") {
-        if let Some(tbl) = preview_lockfile_packages(sniff.label, text, truncated, limits)? {
+        if let Some(tbl) = preview_lockfile_packages(sniff.label, text, truncated, limits, alloc)? {
             return Ok(PreviewDoc {
                 sniff,
                 file_size: total_file_size,
@@ -313,7 +317,7 @@ fn try_build_preview(
     // A prefix can end inside the last field even when the row width matches.
     if matches!(sniff.label, "CSV" | "TSV") && !truncated {
         let sep = if sniff.label == "TSV" { b'\t' } else { b',' };
-        if let Some(tbl) = preview_delimited(sniff.label, text, sep, limits)? {
+        if let Some(tbl) = preview_delimited(sniff.label, text, sep, limits, alloc)? {
             return Ok(PreviewDoc {
                 sniff,
                 file_size: total_file_size,
@@ -327,7 +331,7 @@ fn try_build_preview(
         sniff.label,
         "Cargo manifest" | "Python proj" | "TOML" | "Clippy config" | "Rustfmt config"
     ) && !truncated {
-        if let Some(body) = preview_toml(sniff.label, text, limits)? {
+        if let Some(body) = preview_toml(sniff.label, text, limits, alloc)? {
             return Ok(PreviewDoc { sniff, file_size: total_file_size, body });
         }
     }
@@ -335,14 +339,14 @@ fn try_build_preview(
     // 6. JSON / `package.json` / `flake.lock` -> structured table or key-value view!
     if matches!(sniff.label, "JSON" | "Node manifest" | "TS config" | "Nix lock")
         && !truncated {
-        if let Some(body) = preview_json(sniff.label, text, limits)? {
+        if let Some(body) = preview_json(sniff.label, text, limits, alloc)? {
             return Ok(PreviewDoc { sniff, file_size: total_file_size, body });
         }
     }
 
     // 7. JSONL -> tabular rows if objects share keys!
     if sniff.label == "JSONL" && !truncated {
-        if let Some(tbl) = preview_jsonl(text, limits)? {
+        if let Some(tbl) = preview_jsonl(text, limits, alloc)? {
             return Ok(PreviewDoc {
                 sniff,
                 file_size: total_file_size,
@@ -352,7 +356,7 @@ fn try_build_preview(
     }
 
     // 8. Syntax-highlighted code / config / text fallback!
-    let (lines, more_lines) = match highlight_code(text, sniff.label, limits.max_lines) {
+    let (lines, more_lines) = match highlight_code(text, sniff.label, limits.max_lines, alloc) {
         Ok(lines) => {
             let more = text.lines().nth(lines.len()).is_some();
             (lines, more)
@@ -377,7 +381,8 @@ fn preview_lockfile_packages(
     text: &str,
     truncated: bool,
     limits: PreviewLimits,
-) -> Result<Option<PreviewTable>, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<PreviewTable>, AllocFailure> {
     if limits.max_cols == 0 {
         return Ok(None);
     }
@@ -400,9 +405,9 @@ fn preview_lockfile_packages(
                 let mut row = LinearGuard::new(Vec::<String>::try_with_capacity(3)?, |v| v.drop_with_alloc_elems(alloc));
                 let src_short = short_source(src.unwrap_or("workspace"));
                 for cell in [n, ver.unwrap_or("—"), src_short].iter().take(limits.max_cols) {
-                    append_owned(&mut row, display_cell(cell, limits.max_cell_chars)?)?;
+                    append_owned(&mut row, display_cell(cell, limits.max_cell_chars, alloc)?, alloc)?;
                 }
-                append_row(rows, LinearGuard::dismiss(row))?;
+                append_row(rows, LinearGuard::dismiss(row), alloc)?;
             }
         }
         *ver = None;
@@ -457,11 +462,11 @@ fn preview_lockfile_packages(
 
     let mut headers = LinearGuard::new(Vec::<String>::try_with_capacity(3)?, |v| v.drop_with_alloc_elems(alloc));
     for name in ["package", "version", "source"].iter().take(limits.max_cols) {
-        append_owned(&mut headers, String::try_from_str(name)?)?;
+        append_owned(&mut headers, String::try_from_str(name)?, alloc)?;
     }
     let suffix = if truncated { " (partial)" } else { "" };
     let title = LinearGuard::new(String::try_from_str(label)?, |s| s.drop_with(alloc));
-    let subtitle = formatted(|out| write!(out, "{total} packages{suffix}"))?;
+    let subtitle = formatted(|out| write!(out, "{total} packages{suffix}"), alloc)?;
     Ok(Some(PreviewTable {
         title: LinearGuard::dismiss(title),
         subtitle,
@@ -526,7 +531,8 @@ fn preview_delimited(
     mut text: &str,
     sep: u8,
     limits: PreviewLimits,
-) -> Result<Option<PreviewTable>, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<PreviewTable>, AllocFailure> {
     let mut headers = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
     let mut rows = LinearGuard::new(Vec::<Vec<String>>::new(), |v| {
         v.drop_with_fn(alloc, |row| row.drop_with_alloc_elems(alloc));
@@ -554,8 +560,8 @@ fn preview_delimited(
                         let _ = chars.next();
                     }
                 }
-                clip_cell(&mut value, limits.max_cell_chars)?;
-                append_owned(&mut row, LinearGuard::dismiss(value))?;
+                clip_cell(&mut value, limits.max_cell_chars, alloc)?;
+                append_owned(&mut row, LinearGuard::dismiss(value), alloc)?;
             }
             columns = columns.saturating_add(1);
             text = next;
@@ -574,7 +580,7 @@ fn preview_delimited(
                 return Ok(None);
             }
             if total < limits.max_rows {
-                append_row(&mut rows, LinearGuard::dismiss(row))?;
+                append_row(&mut rows, LinearGuard::dismiss(row), alloc)?;
             }
             total = total.saturating_add(1);
         }
@@ -584,7 +590,7 @@ fn preview_delimited(
     }
     let ncols = headers.len();
     let title = LinearGuard::new(String::try_from_str(label)?, |s| s.drop_with(alloc));
-    let subtitle = formatted(|out| write!(out, "{total} rows · {ncols} cols"))?;
+    let subtitle = formatted(|out| write!(out, "{total} rows · {ncols} cols"), alloc)?;
     Ok(Some(PreviewTable {
         title: LinearGuard::dismiss(title),
         subtitle,
@@ -598,7 +604,8 @@ fn preview_toml(
     label: &str,
     text: &str,
     limits: PreviewLimits,
-) -> Result<Option<PreviewBody>, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<PreviewBody>, AllocFailure> {
     // Borrow the parsed fields only for the duration of the document brand.
     // Only displayed cells need owned strings.
     let parsed = blaze_toml::Document::with_parsed(text, blaze_toml::Limits::SHIPPED, alloc, |doc| {
@@ -609,7 +616,7 @@ fn preview_toml(
             |item| item.is_table().then(|| {
                 (item.len(), item.children().map(|child| (child.key(), child)))
             }),
-            |item, width| format_toml_item(item, width),
+            |item, width| format_toml_item(item, width, alloc),
         )
     });
     // An invalid manifest is still previewable as highlighted source.
@@ -624,44 +631,44 @@ fn preview_toml(
     }
 }
 
-fn format_toml_item(item: blaze_toml::Item<'_, '_, '_>, max_chars: usize) -> Result<String, AllocFailure> using alloc: Alloc<'_> {
+fn format_toml_item(item: blaze_toml::Item<'_, '_, '_>, max_chars: usize, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     use blaze_toml::Kind;
 
     let value = match item.kind() {
-        Kind::String => return display_cell(item.as_str().unwrap_or("<invalid TOML string>"), max_chars),
-        Kind::Integer => formatted(|out| write!(out, "{}", item.as_integer().ok_or(fmt::Error)?)),
-        Kind::Float => formatted(|out| write!(out, "{}", item.as_float().ok_or(fmt::Error)?)),
+        Kind::String => return display_cell(item.as_str().unwrap_or("<invalid TOML string>"), max_chars, alloc),
+        Kind::Integer => formatted(|out| write!(out, "{}", item.as_integer().ok_or(fmt::Error)?), alloc),
+        Kind::Float => formatted(|out| write!(out, "{}", item.as_float().ok_or(fmt::Error)?), alloc),
         Kind::Bool => String::try_from_str(match item.as_bool() {
             Some(true) => "true",
             Some(false) => "false",
             None => "<invalid TOML boolean>",
         }),
-        Kind::Datetime => formatted(|out| write!(out, "{}", item.as_datetime().ok_or(fmt::Error)?)),
-        Kind::Array => formatted(|out| write!(out, "[{} items]", item.len())),
+        Kind::Datetime => formatted(|out| write!(out, "{}", item.as_datetime().ok_or(fmt::Error)?), alloc),
+        Kind::Array => formatted(|out| write!(out, "[{} items]", item.len()), alloc),
         Kind::Table => {
             // TOML datetimes have the same textual representation as lowered data values.
             let field = |key: &str, prefix: &str| {
                 let child = item.get(key)?;
                 if let Some(text) = child.as_str() {
                     return Some(if prefix.is_empty() {
-                        display_cell(text, max_chars)
+                        display_cell(text, max_chars, alloc)
                     } else {
-                        display_path(text, max_chars)
+                        display_path(text, max_chars, alloc)
                     });
                 }
-                child.as_datetime().map(|dt| formatted(|out| write!(out, "{prefix}{dt}")))
+                child.as_datetime().map(|dt| formatted(|out| write!(out, "{prefix}{dt}"), alloc))
             };
             if let Some(text) = field("path", PATH_PREFIX).or_else(|| field("version", "")) {
                 text
             } else if item.get("workspace").and_then(|child| child.as_bool()) == Some(true) {
                 String::try_from_str("workspace")
             } else {
-                formatted(|out| write!(out, "{{{} keys}}", item.len()))
+                formatted(|out| write!(out, "{{{} keys}}", item.len()), alloc)
             }
         }
     }?;
     let mut value = LinearGuard::new(value, |s| s.drop_with(alloc));
-    clip_cell(&mut value, max_chars)?;
+    clip_cell(&mut value, max_chars, alloc)?;
     Ok(LinearGuard::dismiss(value))
 }
 
@@ -669,17 +676,19 @@ fn preview_json(
     label: &str,
     text: &str,
     limits: PreviewLimits,
-) -> Result<Option<PreviewBody>, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<PreviewBody>, AllocFailure> {
     let Ok(val) = blaze_json::read_in(text.as_bytes(), blaze_json::Limits::SHIPPED, alloc) else {
         return Ok(None);
     };
-    preview_data_value(label, &val, limits)
+    preview_data_value(label, &val, limits, alloc)
 }
 
 fn preview_jsonl(
     text: &str,
     limits: PreviewLimits,
-) -> Result<Option<PreviewTable>, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<PreviewTable>, AllocFailure> {
     let mut headers = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
     let mut rows = LinearGuard::new(Vec::<Vec<String>>::new(), |v| {
         v.drop_with_fn(alloc, |row| row.drop_with_alloc_elems(alloc));
@@ -699,7 +708,7 @@ fn preview_jsonl(
         total = total.saturating_add(1);
         if headers.is_empty() {
             for (k, _) in map.iter().take(limits.max_cols) {
-                append_owned(&mut headers, String::try_from_str(k)?)?;
+                append_owned(&mut headers, String::try_from_str(k)?, alloc)?;
             }
         }
         if headers.is_empty() || map.len() < headers.len() {
@@ -710,18 +719,18 @@ fn preview_jsonl(
         for h in headers.iter() {
             let Some(value) = map.get(h.as_str()) else { return Ok(None) };
             if visible {
-                append_owned(&mut row, format_compact_value(value, limits.max_cell_chars)?)?;
+                append_owned(&mut row, format_compact_value(value, limits.max_cell_chars, alloc)?, alloc)?;
             }
         }
         if visible {
-            append_row(&mut rows, LinearGuard::dismiss(row))?;
+            append_row(&mut rows, LinearGuard::dismiss(row), alloc)?;
         }
     }
     if headers.is_empty() || rows.is_empty() {
         return Ok(None);
     }
     let title = LinearGuard::new(String::try_from_str("JSONL")?, |s| s.drop_with(alloc));
-    let subtitle = formatted(|out| write!(out, "{total} records"))?;
+    let subtitle = formatted(|out| write!(out, "{total} records"), alloc)?;
     Ok(Some(PreviewTable {
         title: LinearGuard::dismiss(title),
         subtitle,
@@ -735,7 +744,8 @@ fn preview_data_value(
     label: &str,
     val: &DataValue<Alloc<'_>>,
     limits: PreviewLimits,
-) -> Result<Option<PreviewBody>, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<PreviewBody>, AllocFailure> {
     match val {
         DataValue::List(items) => {
             // Array of objects -> crisp tabular view!
@@ -745,7 +755,7 @@ fn preview_data_value(
             }
             let mut headers = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
             for (k, _) in first_map.iter().take(limits.max_cols) {
-                append_owned(&mut headers, String::try_from_str(k)?)?;
+                append_owned(&mut headers, String::try_from_str(k)?, alloc)?;
             }
             if headers.is_empty() {
                 return Ok(None);
@@ -760,12 +770,12 @@ fn preview_data_value(
                 });
                 for h in headers.iter() {
                     let Some(value) = m.get(h.as_str()) else { return Ok(None) };
-                    append_owned(&mut row, format_compact_value(value, limits.max_cell_chars)?)?;
+                    append_owned(&mut row, format_compact_value(value, limits.max_cell_chars, alloc)?, alloc)?;
                 }
-                append_row(&mut rows, LinearGuard::dismiss(row))?;
+                append_row(&mut rows, LinearGuard::dismiss(row), alloc)?;
             }
             let title = LinearGuard::new(String::try_from_str(label)?, |s| s.drop_with(alloc));
-            let subtitle = formatted(|out| write!(out, "{} rows", items.len()))?;
+            let subtitle = formatted(|out| write!(out, "{} rows", items.len()), alloc)?;
             Ok(Some(PreviewBody::Table(PreviewTable {
                 title: LinearGuard::dismiss(title),
                 subtitle,
@@ -782,7 +792,7 @@ fn preview_data_value(
                 let DataValue::Map(map) = value else { return None };
                 Some((map.len(), map.iter()))
             },
-            |value, width| format_compact_value(value, width),
+            |value, width| format_compact_value(value, width, alloc),
         ),
         DataValue::Null | DataValue::Bool(_) | DataValue::Int(_)
         | DataValue::Float(_) | DataValue::Text(_) | DataValue::Bytes(_) => Ok(None),
@@ -797,7 +807,8 @@ fn preview_map<'k, V: Copy, I: Iterator<Item = (&'k str, V)>>(
     limits: PreviewLimits,
     fields: impl Fn(V) -> Option<(usize, I)>,
     compact: impl Fn(V, usize) -> Result<String, AllocFailure>,
-) -> Result<Option<PreviewBody>, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<PreviewBody>, AllocFailure> {
     let Some((count, entries)) = fields(root) else { return Ok(None) };
     let mut pairs = LinearGuard::new(Vec::<(String, String)>::new(), |v| v.drop_with_alloc_elems(alloc));
     let mut table = LinearGuard::new(None::<PreviewTable>, |t| t.drop_with(alloc));
@@ -805,14 +816,14 @@ fn preview_map<'k, V: Copy, I: Iterator<Item = (&'k str, V)>>(
         match (key, fields(value)) {
             ("package" | "project", Some((_, package))) => {
                 for (name, field) in package.take(8) {
-                    append_pair(&mut pairs, name, compact(field, limits.max_cell_chars)?)?;
+                    append_pair(&mut pairs, name, compact(field, limits.max_cell_chars)?, alloc)?;
                 }
             }
             ("dependencies" | "dev-dependencies" | "nodes", Some((total_rows, deps)))
                 if table.is_none() && limits.max_cols >= 2 =>
             {
                 let title = LinearGuard::new(String::try_from_str(key)?, |s| s.drop_with(alloc));
-                let subtitle = formatted(|out| write!(out, "{total_rows} entries"))?;
+                let subtitle = formatted(|out| write!(out, "{total_rows} entries"), alloc)?;
                 let mut next = LinearGuard::new(PreviewTable {
                     title: LinearGuard::dismiss(title),
                     subtitle,
@@ -821,21 +832,21 @@ fn preview_map<'k, V: Copy, I: Iterator<Item = (&'k str, V)>>(
                     total_rows,
                 }, |t| t.drop_with(alloc));
                 let first = if key == "nodes" { "input" } else { "dependency" };
-                append_owned(&mut next.headers, String::try_from_str(first)?)?;
-                append_owned(&mut next.headers, String::try_from_str("spec")?)?;
+                append_owned(&mut next.headers, String::try_from_str(first)?, alloc)?;
+                append_owned(&mut next.headers, String::try_from_str("spec")?, alloc)?;
                 for (name, spec) in deps.take(limits.max_rows) {
                     let mut row = LinearGuard::new(Vec::<String>::try_with_capacity(2)?, |v| {
                         v.drop_with_alloc_elems(alloc);
                     });
-                    append_owned(&mut row, display_cell(name, limits.max_cell_chars)?)?;
-                    append_owned(&mut row, compact(spec, limits.max_cell_chars)?)?;
-                    append_row(&mut next.rows, LinearGuard::dismiss(row))?;
+                    append_owned(&mut row, display_cell(name, limits.max_cell_chars, alloc)?, alloc)?;
+                    append_owned(&mut row, compact(spec, limits.max_cell_chars)?, alloc)?;
+                    append_row(&mut next.rows, LinearGuard::dismiss(row), alloc)?;
                 }
                 replace_linear(&mut *table, Some(LinearGuard::dismiss(next))).drop_with(alloc);
             }
             (_, Some(_) | None) => {
                 if pairs.len() < 16 {
-                    append_pair(&mut pairs, key, compact(value, limits.max_cell_chars)?)?;
+                    append_pair(&mut pairs, key, compact(value, limits.max_cell_chars)?, alloc)?;
                 }
             }
         }
@@ -844,7 +855,7 @@ fn preview_map<'k, V: Copy, I: Iterator<Item = (&'k str, V)>>(
         return Ok(None);
     }
     let title = LinearGuard::new(String::try_from_str(label)?, |s| s.drop_with(alloc));
-    let subtitle = formatted(|out| write!(out, "{count} fields"))?;
+    let subtitle = formatted(|out| write!(out, "{count} fields"), alloc)?;
     Ok(Some(PreviewBody::KeyValues(PreviewKv {
         title: LinearGuard::dismiss(title),
         subtitle,
@@ -853,29 +864,29 @@ fn preview_map<'k, V: Copy, I: Iterator<Item = (&'k str, V)>>(
     })))
 }
 
-fn format_compact_value(val: &DataValue<Alloc<'_>>, max_chars: usize) -> Result<String, AllocFailure> using alloc: Alloc<'_> {
+fn format_compact_value(val: &DataValue<Alloc<'_>>, max_chars: usize, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     let s = match val {
         DataValue::Null => String::try_from_str("null"),
         DataValue::Bool(b) => String::try_from_str(if *b { "true" } else { "false" }),
-        DataValue::Int(n) => formatted(|out| write!(out, "{n}")),
-        DataValue::Float(f) => formatted(|out| write!(out, "{f}")),
-        DataValue::Text(t) => return display_cell(t.as_str(), max_chars),
-        DataValue::Bytes(b) => formatted(|out| write!(out, "<{} bytes>", b.len())),
-        DataValue::List(xs) => formatted(|out| write!(out, "[{} items]", xs.len())),
+        DataValue::Int(n) => formatted(|out| write!(out, "{n}"), alloc),
+        DataValue::Float(f) => formatted(|out| write!(out, "{f}"), alloc),
+        DataValue::Text(t) => return display_cell(t.as_str(), max_chars, alloc),
+        DataValue::Bytes(b) => formatted(|out| write!(out, "<{} bytes>", b.len()), alloc),
+        DataValue::List(xs) => formatted(|out| write!(out, "[{} items]", xs.len()), alloc),
         DataValue::Map(m) => {
             if let Some(DataValue::Text(p)) = m.get("path") {
-                display_path(p.as_str(), max_chars)
+                display_path(p.as_str(), max_chars, alloc)
             } else if let Some(DataValue::Text(v)) = m.get("version") {
-                return display_cell(v.as_str(), max_chars);
+                return display_cell(v.as_str(), max_chars, alloc);
             } else if let Some(DataValue::Bool(true)) = m.get("workspace") {
                 String::try_from_str("workspace")
             } else {
-                formatted(|out| write!(out, "{{{} keys}}", m.len()))
+                formatted(|out| write!(out, "{{{} keys}}", m.len()), alloc)
             }
         }
     }?;
     let mut s = LinearGuard::new(s, |s| s.drop_with(alloc));
-    clip_cell(&mut s, max_chars)?;
+    clip_cell(&mut s, max_chars, alloc)?;
     Ok(LinearGuard::dismiss(s))
 }
 
@@ -883,7 +894,7 @@ const PATH_PREFIX: &str = "path: ";
 
 // Keep one extra character for clip_cell to distinguish exact fits from overflow,
 // including when the width cuts through the prefix.
-fn display_path(path: &str, max_chars: usize) -> Result<String, AllocFailure> using alloc: Alloc<'_> {
+fn display_path(path: &str, max_chars: usize, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     let mut out = LinearGuard::new(String::new(), |s| s.drop_with(alloc));
     for ch in PATH_PREFIX.chars().chain(path.chars()).take(max_chars.saturating_add(1)) {
         out.try_push(ch)?;
@@ -891,7 +902,7 @@ fn display_path(path: &str, max_chars: usize) -> Result<String, AllocFailure> us
     Ok(LinearGuard::dismiss(out))
 }
 
-fn display_cell(text: &str, max_chars: usize) -> Result<String, AllocFailure> using alloc: Alloc<'_> {
+fn display_cell(text: &str, max_chars: usize, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     if max_chars == 0 {
         return Ok(String::new());
     }
@@ -908,7 +919,7 @@ fn display_cell(text: &str, max_chars: usize) -> Result<String, AllocFailure> us
     String::try_from_str(text)
 }
 
-fn clip_cell(s: &mut String, max_chars: usize) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+fn clip_cell(s: &mut String, max_chars: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     if max_chars == 0 {
         s.truncate(0);
     } else if s.char_indices().nth(max_chars).is_some() {

@@ -90,7 +90,7 @@ const SAMPLE_PAGE_JSON: &[u8] = br#"{
 #[test]
 fn parses_page_model_and_mounts_ecs_with_dont_fragment_tags() {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let model = PageModel::parse_json(SAMPLE_PAGE_JSON, a).expect("parse sample json");
         assert_eq!(model.blocks.len(), 4);
         assert_eq!(model.links.len(), 2);
@@ -100,7 +100,7 @@ fn parses_page_model_and_mounts_ecs_with_dont_fragment_tags() {
 
         let mut owner = guard_in(BlazeSite::new_in(a).expect("new site"), a);
         let site = &mut owner.0;
-        site.load_page_json(SAMPLE_PAGE_JSON).expect("load json");
+        site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load json");
         let handles = site.handles.as_ref().expect("ecs handles");
         assert_eq!(handles.link_entities.len(), 2);
         assert_eq!(handles.part_entities.len(), 2);
@@ -138,13 +138,13 @@ fn selshape_merges_rows_emits_concave_fillets_and_pulses() {
         Row { left: 10.0, top: 10.0, right: 120.0, bottom: 30.0 },
         Row { left: 40.0, top: 34.0, right: 160.0, bottom: 54.0 },
     ];
-    let joined = with alloc = a { join_rows(&frags, 10.0, 1.0) }.expect("join_rows");
+    let joined = { let alloc = a; join_rows(&frags, 10.0, 1.0, alloc) }.expect("join_rows");
     let joined = guard_in(joined, a);
     assert_eq!(joined.0.len(), 2);
     // Neighboring lines snapped together cleanly
     assert!((joined.0.first().unwrap().bottom - joined.0.get(1).unwrap().top).abs() < 0.01);
 
-    let (radii, fillets) = with alloc = a { outline_rows(joined.0.as_slice(), 4.0) }.expect("outline_rows");
+    let (radii, fillets) = { let alloc = a; outline_rows(joined.0.as_slice(), 4.0, alloc) }.expect("outline_rows");
     let radii = guard_in(radii, a);
     let fillets = guard_in(fillets, a);
     assert_eq!(radii.0.len(), 2);
@@ -161,10 +161,10 @@ fn selshape_merges_rows_emits_concave_fillets_and_pulses() {
 #[test]
 fn layout_find_matches_and_cursor_anchored_pinch_zoom_work() {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
         let site = &mut owner.0;
-        site.load_page_json(SAMPLE_PAGE_JSON).expect("load");
+        site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load");
         assert!(site.render_frame(1440.0, 400.0, 2.0, 100.0).is_ok());
 
         // Find case-insensitively matches both occurrences of "Rust"
@@ -184,14 +184,14 @@ fn layout_find_matches_and_cursor_anchored_pinch_zoom_work() {
         let sx = 680.0;
         let sy = 120.0;
         let (before_px, before_py) = site.screen_to_page(sx, sy);
-        assert!(site.on_pinch(sx, sy, 3.0).expect("pinch 3x"));
+        assert!(site.on_pinch(sx, sy, 3.0, alloc).expect("pinch 3x"));
         assert!((site.zoom() - 3.0).abs() < 1e-4);
         let (after_px, after_py) = site.screen_to_page(sx, sy);
         assert!((before_px - after_px).abs() < 0.05);
         assert!((before_py - after_py).abs() < 0.05);
 
         // Cmd+F opens native WebGPU find bar and finds "rust"
-        assert!(site.on_key_down(key::FIND_F, false, true, 200.0).expect("cmd+f"));
+        assert!(site.on_key_down(key::FIND_F, false, true, 200.0, alloc).expect("cmd+f"));
         assert!(site.find_open());
         for ch in "rust".chars() {
             assert!(site.on_text_char(ch, 210.0).expect("type"));
@@ -213,7 +213,7 @@ fn layout_find_matches_and_cursor_anchored_pinch_zoom_work() {
         }
 
         // Reset zoom returns to 100% centered
-        assert!(site.reset_zoom().expect("reset"));
+        assert!(site.reset_zoom(alloc).expect("reset"));
         assert!((site.zoom() - 1.0).abs() < 1e-5);
         assert!((site.pan_x()).abs() < 1e-5);
 
@@ -233,10 +233,10 @@ fn layout_find_matches_and_cursor_anchored_pinch_zoom_work() {
 #[test]
 fn projects_live_ecs_world_into_semantic_html_for_non_webgpu_browsers() {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
         let site = &mut owner.0;
-        site.load_page_json(SAMPLE_PAGE_JSON).expect("load");
+        site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load");
         let mut html = OwnString::new_in(a);
         let count = site.project_html(&mut html).expect("project_html");
         assert!(count >= 8);
@@ -260,13 +260,14 @@ fn projects_live_ecs_world_into_semantic_html_for_non_webgpu_browsers() {
 #[test]
 fn projection_uses_svg_presentation_attributes_and_escaped_links() {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
         let site = &mut owner.0;
         site.load_page_json(br#"{
             "blocks": [{"kind":"title","words":[{"image":"helix"},{"text":"A&B","link":0}]}],
             "links": [{"href":"/docs?a=1&b=2"}]
-        }"#).expect("load");
+        }"#,
+        alloc).expect("load");
         let mut html = OwnString::new_in(a);
         site.project_html(&mut html).expect("project");
         let s = html.as_str();
@@ -303,7 +304,7 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
     impl Relation for Likes {}
 
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut owner = guard_in(World::new().expect("world"), a);
         let w = &mut owner.0;
         w.mark_tag_dont_fragment::<HoveredSparse>().expect("df");
@@ -419,11 +420,11 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
 #[test]
 fn renders_ecs_driven_open_graph_card_via_rust_gpu_slug_shader() {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
         let site = &mut owner.0;
-        site.load_page_json(SAMPLE_PAGE_JSON).expect("load");
-        let (stats, rgba) = site.render_og_rgba().expect("render_og_rgba");
+        site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load");
+        let (stats, rgba) = site.render_og_rgba(alloc).expect("render_og_rgba");
         assert_eq!(stats.width, crate::OG_WIDTH);
         assert_eq!(stats.height, crate::OG_HEIGHT);
         assert_eq!(rgba.len(), 1200 * 630 * 4);
@@ -458,7 +459,7 @@ fn scene_builder_declares_prefabs_relations_tags_singletons_and_hierarchies() {
     impl Relation for Orbits {}
 
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut owner = guard_in(World::new().expect("world"), a);
         let w = &mut owner.0;
 
@@ -505,10 +506,10 @@ fn scene_builder_declares_prefabs_relations_tags_singletons_and_hierarchies() {
 #[test]
 fn ios_touch_selection_long_press_handles_drag_copy_and_dismiss() {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
         let site = &mut owner.0;
-        site.load_page_json(SAMPLE_PAGE_JSON).expect("load");
+        site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load");
         let _ = site.render_frame(390.0, 844.0, 2.0, 100.0).expect("render");
         assert!(!site.has_selection());
 
@@ -576,13 +577,13 @@ fn ios_touch_selection_long_press_handles_drag_copy_and_dismiss() {
             }
         }
         let copy_tap_x = hit_x.expect("expected to hit floating Copy pill");
-        assert_eq!(site.on_touch_tap(copy_tap_x, pill_y, 700.0).expect("tap copy"), 1);
+        assert_eq!(site.on_touch_tap(copy_tap_x, pill_y, 700.0, alloc).expect("tap copy"), 1);
         let mut copied = OwnString::new_in(a);
         assert!(site.take_pending_copy(&mut copied).expect("pending copy"));
         assert_eq!(copied.as_str(), expected_copy.as_str());
 
         // 6. Tapping outside dismisses selection cleanly
-        assert_eq!(site.on_touch_tap(10.0, 800.0, 1200.0).expect("dismiss"), 1);
+        assert_eq!(site.on_touch_tap(10.0, 800.0, 1200.0, alloc).expect("dismiss"), 1);
         assert!(!site.has_selection());
     }
 }
@@ -590,10 +591,10 @@ fn ios_touch_selection_long_press_handles_drag_copy_and_dismiss() {
 #[test]
 fn ios_touch_double_tap_word_and_triple_tap_paragraph_selection() {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
         let site = &mut owner.0;
-        site.load_page_json(SAMPLE_PAGE_JSON).expect("load");
+        site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load");
         let _ = site.render_frame(390.0, 844.0, 2.0, 100.0).expect("render");
 
         let r_idx = site
@@ -610,9 +611,9 @@ fn ios_touch_double_tap_word_and_triple_tap_paragraph_selection() {
         );
 
         // Tap 1 + Tap 2 => selects word "Rust"
-        let _ = site.on_touch_tap(sx, sy, 200.0).expect("tap1");
+        let _ = site.on_touch_tap(sx, sy, 200.0, alloc).expect("tap1");
         assert!(!site.has_selection());
-        assert_eq!(site.on_touch_tap(sx, sy, 320.0).expect("tap2"), 1);
+        assert_eq!(site.on_touch_tap(sx, sy, 320.0, alloc).expect("tap2"), 1);
         let word_sel = site.selection_range().expect("word_sel");
         let mut txt = OwnString::new_in(a);
         crate::layout::copy_text(&site.layout, word_sel.from, word_sel.to, &mut txt).expect("copy");
@@ -624,7 +625,7 @@ fn ios_touch_double_tap_word_and_triple_tap_paragraph_selection() {
             assert!(!site.has_touch_handle_moved());
             site.on_touch_end_selection();
         }
-        assert_eq!(site.on_touch_tap(sx, sy, 460.0).expect("tap3"), 1);
+        assert_eq!(site.on_touch_tap(sx, sy, 460.0, alloc).expect("tap3"), 1);
         let para_sel = site.selection_range().expect("para_sel");
         assert!(para_sel.from < word_sel.from && para_sel.to == word_sel.to);
         crate::layout::copy_text(&site.layout, para_sel.from, para_sel.to, &mut txt).expect("copy");
@@ -635,10 +636,10 @@ fn ios_touch_double_tap_word_and_triple_tap_paragraph_selection() {
 #[test]
 fn touch_scroll_inertia_friction_decay_and_overscroll_clamping() {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
         let site = &mut owner.0;
-        site.load_page_json(SAMPLE_PAGE_JSON).expect("load");
+        site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load");
         // Use a short viewport so the page has plenty of scrollable height
         let _ = site.render_frame(390.0, 260.0, 2.0, 100.0).expect("render");
         assert!(site.layout.height > 320.0, "expected scrollable layout");
@@ -686,10 +687,10 @@ fn touch_scroll_inertia_friction_decay_and_overscroll_clamping() {
 #[test]
 fn touch_pinch_to_zoom_focal_scaling_and_zoom_bounds() {
     let a = alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
         let site = &mut owner.0;
-        site.load_page_json(SAMPLE_PAGE_JSON).expect("load");
+        site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load");
         let _ = site.render_frame(390.0, 260.0, 2.0, 100.0).expect("render");
         assert!((site.zoom() - 1.0).abs() < 1e-4);
 
@@ -697,7 +698,7 @@ fn touch_pinch_to_zoom_focal_scaling_and_zoom_bounds() {
         // with focal point preserved on screen.
         let (anchor_px, anchor_py) = site.screen_to_page(200.0, 120.0);
         site.on_touch_pinch_start(150.0, 120.0, 250.0, 120.0);
-        assert!(site.on_touch_pinch_move(100.0, 120.0, 300.0, 120.0).expect("pinch_in"));
+        assert!(site.on_touch_pinch_move(100.0, 120.0, 300.0, 120.0, alloc).expect("pinch_in"));
         assert!((site.zoom() - 2.0).abs() < 0.02, "got zoom {}", site.zoom());
         let (after_sx, after_sy) = site.page_to_screen(anchor_px, anchor_py);
         assert!((after_sx - 200.0).abs() < 2.0, "expected focal x preserved, got {after_sx}");
@@ -706,14 +707,14 @@ fn touch_pinch_to_zoom_focal_scaling_and_zoom_bounds() {
         // Repeated extreme pinch-out clamps strictly at MAX_ZOOM
         for _ in 0..16 {
             site.on_touch_pinch_start(150.0, 120.0, 250.0, 120.0);
-            let _ = site.on_touch_pinch_move(50.0, 120.0, 350.0, 120.0).expect("max_zoom");
+            let _ = site.on_touch_pinch_move(50.0, 120.0, 350.0, 120.0, alloc).expect("max_zoom");
         }
         assert!((site.zoom() - crate::MAX_ZOOM).abs() < 1e-4, "expected MAX_ZOOM clamp");
 
         // Repeated extreme pinch-in clamps strictly at MIN_ZOOM
         for _ in 0..24 {
             site.on_touch_pinch_start(50.0, 120.0, 350.0, 120.0);
-            let _ = site.on_touch_pinch_move(150.0, 120.0, 250.0, 120.0).expect("min_zoom");
+            let _ = site.on_touch_pinch_move(150.0, 120.0, 250.0, 120.0, alloc).expect("min_zoom");
         }
         assert!((site.zoom() - crate::MIN_ZOOM).abs() < 1e-4, "expected MIN_ZOOM clamp");
         site.on_touch_pinch_end();

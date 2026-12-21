@@ -127,9 +127,10 @@ pub fn render_html(
     scheme: ColorScheme,
     limits: HtmlLimits,
     max_blocks: usize,
-) -> Result<Vec<RenderBlock>, AllocFailure> using alloc: Alloc<'_> {
-    let doc = LinearGuard::new(parse_html(src, limits)?, move |doc| doc.drop_with(alloc));
-    render_document(&doc, scheme, max_blocks)
+    alloc: Alloc<'_>,
+) -> Result<Vec<RenderBlock>, AllocFailure> {
+    let doc = LinearGuard::new(parse_html(src, limits, alloc)?, move |doc| doc.drop_with(alloc));
+    render_document(&doc, scheme, max_blocks, alloc)
 }
 
 #[derive(Clone, Copy)]
@@ -159,8 +160,9 @@ pub fn render_document(
     doc: &Document,
     scheme: ColorScheme,
     max_blocks: usize,
-) -> Result<Vec<RenderBlock>, AllocFailure> using alloc: Alloc<'_> {
-    BrandedAlloc::scope(alloc, |cx| render_document_scoped(doc, scheme, max_blocks, cx))
+    alloc: Alloc<'_>,
+) -> Result<Vec<RenderBlock>, AllocFailure> {
+    BrandedAlloc::scope(alloc, |cx| render_document_scoped(doc, scheme, max_blocks, cx, alloc))
 }
 
 fn render_document_scoped(
@@ -168,7 +170,8 @@ fn render_document_scoped(
     scheme: ColorScheme,
     max_blocks: usize,
     cx: &BrandedAlloc<'_, Alloc<'_>>,
-) -> Result<Vec<RenderBlock>, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<RenderBlock>, AllocFailure> {
     let mut blocks = LinearGuard::new(Vec::<RenderBlock>::new(), |v| v.drop_with_alloc_elems(alloc));
     let mut cur_spans = LinearGuard::new(Vec::<RenderSpan>::new(), |v| v.drop_with_alloc_elems(alloc));
     let mut cur_align = TextAlign::Left;
@@ -205,6 +208,7 @@ fn render_document_scoped(
                             &mut cur_spans,
                             FlushTarget::Heading(level, cur_align),
                             max_blocks,
+                            alloc,
                         )?;
                     }
                 } else if entered_li {
@@ -214,6 +218,7 @@ fn render_document_scoped(
                             &mut cur_spans,
                             FlushTarget::Bullet(indent, marker),
                             max_blocks,
+                            alloc,
                         )?;
                     } else if !cur_spans.is_empty() {
                         flush_spans(
@@ -221,6 +226,7 @@ fn render_document_scoped(
                             &mut cur_spans,
                             FlushTarget::Paragraph(cur_align),
                             max_blocks,
+                            alloc,
                         )?;
                     }
                 } else if entered_p || matches!(tag, Tag::Div | Tag::Center | Tag::Figcaption | Tag::Dt | Tag::Dd) {
@@ -232,11 +238,11 @@ fn render_document_scoped(
                         } else {
                             FlushTarget::Paragraph(cur_align)
                         };
-                        flush_spans(&mut blocks, &mut cur_spans, target, max_blocks)?;
+                        flush_spans(&mut blocks, &mut cur_spans, target, max_blocks, alloc)?;
                     }
                 } else if entered_quote {
                     if !cur_spans.is_empty() {
-                        flush_spans(&mut blocks, &mut cur_spans, FlushTarget::Quote, max_blocks)?;
+                        flush_spans(&mut blocks, &mut cur_spans, FlushTarget::Quote, max_blocks, alloc)?;
                     }
                     quote_depth = quote_depth.saturating_sub(1);
                 }
@@ -262,7 +268,7 @@ fn render_document_scoped(
                     }
                     NodeKind::Text(text) => {
                         let href = href_stack.last().copied();
-                        append_collapsed_text(&mut cur_spans, text.as_str(), cur_style, href)?;
+                        append_collapsed_text(&mut cur_spans, text.as_str(), cur_style, href, alloc)?;
                     }
                     NodeKind::Element { tag, .. } => {
                         let tag = *tag;
@@ -283,7 +289,7 @@ fn render_document_scoped(
                                 } else {
                                     FlushTarget::Paragraph(cur_align)
                                 };
-                                flush_spans(&mut blocks, &mut cur_spans, target, max_blocks)?;
+                                flush_spans(&mut blocks, &mut cur_spans, target, max_blocks, alloc)?;
                             }
                             continue;
                         }
@@ -297,9 +303,10 @@ fn render_document_scoped(
                                 &mut pending_li_marker,
                                 cur_align,
                                 max_blocks,
+                                alloc,
                             )?;
                             if blocks.len() < max_blocks {
-                                crate::push_owned(&mut blocks, RenderBlock::Rule)?;
+                                crate::push_owned(&mut blocks, RenderBlock::Rule, alloc)?;
                             }
                             continue;
                         }
@@ -313,6 +320,7 @@ fn render_document_scoped(
                                 &mut pending_li_marker,
                                 cur_align,
                                 max_blocks,
+                                alloc,
                             )?;
                             let align = doc.element_align(id).unwrap_or(cur_align);
                             if blocks.len() < max_blocks {
@@ -330,7 +338,8 @@ fn render_document_scoped(
                                         width: choice.width,
                                         height: choice.height,
                                         align,
-                                    })?;
+                                    },
+                                    alloc)?;
                                 }
                             }
                             continue;
@@ -345,10 +354,11 @@ fn render_document_scoped(
                                 &mut pending_li_marker,
                                 cur_align,
                                 max_blocks,
+                                alloc,
                             )?;
                             if blocks.len() < max_blocks {
-                                let (lang, code) = collect_pre_code(doc, id, cx)?;
-                                crate::push_owned(&mut blocks, RenderBlock::CodeFence { lang, code })?;
+                                let (lang, code) = collect_pre_code(doc, id, cx, alloc)?;
+                                crate::push_owned(&mut blocks, RenderBlock::CodeFence { lang, code }, alloc)?;
                             }
                             continue;
                         }
@@ -362,22 +372,23 @@ fn render_document_scoped(
                                 &mut pending_li_marker,
                                 cur_align,
                                 max_blocks,
+                                alloc,
                             )?;
                             if blocks.len() < max_blocks {
-                                if let Some(tbl) = collect_table(doc, id, cx)? {
-                                    crate::push_owned(&mut blocks, RenderBlock::Table(tbl))?;
+                                if let Some(tbl) = collect_table(doc, id, cx, alloc)? {
+                                    crate::push_owned(&mut blocks, RenderBlock::Table(tbl), alloc)?;
                                 }
                             }
                             continue;
                         }
 
                         if tag == Tag::Summary {
-                            let summary = collect_inline_spans(doc, id, cx)?;
+                            let summary = collect_inline_spans(doc, id, cx, alloc)?;
                             if !summary.is_empty() && blocks.len() < max_blocks {
                                 let open_flag = node
                                     .parent
                                     .map_or(false, |pid| doc.attr(pid, "open").is_some());
-                                crate::push_owned(&mut blocks, RenderBlock::Details { summary, open: open_flag })?;
+                                crate::push_owned(&mut blocks, RenderBlock::Details { summary, open: open_flag }, alloc)?;
                             } else {
                                 summary.drop_with_alloc_elems(alloc);
                             }
@@ -406,6 +417,7 @@ fn render_document_scoped(
                                 &mut pending_li_marker,
                                 prev_align,
                                 max_blocks,
+                                alloc,
                             )?;
                             active_heading = Some(level);
                             entered_heading = true;
@@ -420,6 +432,7 @@ fn render_document_scoped(
                                         &mut pending_li_marker,
                                         prev_align,
                                         max_blocks,
+                                        alloc,
                                     )?;
                                     entered_p = true;
                                 }
@@ -432,6 +445,7 @@ fn render_document_scoped(
                                         &mut pending_li_marker,
                                         prev_align,
                                         max_blocks,
+                                        alloc,
                                     )?;
                                 }
                                 Tag::Blockquote => {
@@ -443,6 +457,7 @@ fn render_document_scoped(
                                         &mut pending_li_marker,
                                         prev_align,
                                         max_blocks,
+                                        alloc,
                                     )?;
                                     quote_depth = quote_depth.saturating_add(1);
                                     entered_quote = true;
@@ -456,6 +471,7 @@ fn render_document_scoped(
                                         &mut pending_li_marker,
                                         prev_align,
                                         max_blocks,
+                                        alloc,
                                     )?;
                                     list_stack.try_push(cx, ListKind::Unordered).map_err(|e| e.why)?;
                                     pushed_list = true;
@@ -469,6 +485,7 @@ fn render_document_scoped(
                                         &mut pending_li_marker,
                                         prev_align,
                                         max_blocks,
+                                        alloc,
                                     )?;
                                     let start = doc
                                         .attr(id, "start")
@@ -486,6 +503,7 @@ fn render_document_scoped(
                                         &mut pending_li_marker,
                                         prev_align,
                                         max_blocks,
+                                        alloc,
                                     )?;
                                     let indent = u8::try_from(list_stack.len().saturating_sub(1))
                                         .unwrap_or(4)
@@ -571,6 +589,7 @@ fn render_document_scoped(
             &mut pending_li_marker,
             cur_align,
             max_blocks,
+            alloc,
         )?;
     }
 
@@ -595,7 +614,8 @@ fn flush_open(
     pending_li_marker: &mut Option<(u8, Option<u32>)>,
     cur_align: TextAlign,
     max_blocks: usize,
-) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AllocFailure> {
     if cur_spans.is_empty() {
         return Ok(());
     }
@@ -608,7 +628,7 @@ fn flush_open(
     } else {
         FlushTarget::Paragraph(cur_align)
     };
-    flush_spans(blocks, cur_spans, target, max_blocks)
+    flush_spans(blocks, cur_spans, target, max_blocks, alloc)
 }
 
 fn flush_spans(
@@ -616,8 +636,9 @@ fn flush_spans(
     cur_spans: &mut Vec<RenderSpan>,
     target: FlushTarget,
     max_blocks: usize,
-) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
-    trim_span_edges(cur_spans)?;
+    alloc: Alloc<'_>,
+) -> Result<(), AllocFailure> {
+    trim_span_edges(cur_spans, alloc)?;
     let taken = blaze_own::replace_linear(cur_spans, Vec::new());
     if taken.is_empty() || blocks.len() >= max_blocks {
         taken.drop_with_alloc_elems(alloc);
@@ -629,17 +650,17 @@ fn flush_spans(
         FlushTarget::Paragraph(align) => RenderBlock::Paragraph { align, spans: LinearGuard::dismiss(taken) },
         FlushTarget::Bullet(indent, number) => {
             let marker = match number {
-                Some(n) => format_ordered_marker(n)?,
+                Some(n) => format_ordered_marker(n, alloc)?,
                 None => String::try_from_str("•")?,
             };
             RenderBlock::Bullet { indent, marker, spans: LinearGuard::dismiss(taken) }
         }
         FlushTarget::Quote => RenderBlock::Quote { spans: LinearGuard::dismiss(taken) },
     };
-    crate::push_owned(blocks, blk)
+    crate::push_owned(blocks, blk, alloc)
 }
 
-fn trim_span_edges(spans: &mut Vec<RenderSpan>) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+fn trim_span_edges(spans: &mut Vec<RenderSpan>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     // Move surviving spans forward in order, then consume the whitespace spans.
     let leading = spans.iter().take_while(|span| {
         !span.style.code && !span.style.kbd && span.text.as_str().trim_start().is_empty()
@@ -698,7 +719,8 @@ fn append_collapsed_text(
     raw: &str,
     style: InlineStyle,
     href: Option<&str>,
-) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AllocFailure> {
     // A single ancestor's URL can otherwise be compared and cloned for every styled run.
     let href = href.filter(|url| url.len() <= 8 * 1024 && crate::href::safe_href(url) == *url);
     let mut buf = LinearGuard::new(String::try_with_capacity(raw.len().min(4096))?, |s| s.drop_with(alloc));
@@ -735,14 +757,15 @@ fn append_collapsed_text(
         Some(url) => Some(String::try_from_str(url)?),
         None => None,
     };
-    crate::push_owned(spans, RenderSpan { text: LinearGuard::dismiss(buf), style, href })
+    crate::push_owned(spans, RenderSpan { text: LinearGuard::dismiss(buf), style, href }, alloc)
 }
 
 fn collect_pre_code(
     doc: &Document,
     pre_id: NodeId,
     cx: &BrandedAlloc<'_, Alloc<'_>>,
-) -> Result<(String, String), AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(String, String), AllocFailure> {
     let mut lang = LinearGuard::new(String::new(), |s| s.drop_with(alloc));
     let mut code = LinearGuard::new(String::new(), |s| s.drop_with(alloc));
     let mut stack = LinearGuard::new(BrandedVec::<NodeId>::new(), |v| v.free(cx));
@@ -788,7 +811,8 @@ fn collect_inline_spans(
     doc: &Document,
     root: NodeId,
     cx: &BrandedAlloc<'_, Alloc<'_>>,
-) -> Result<Vec<RenderSpan>, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<RenderSpan>, AllocFailure> {
     let mut spans = LinearGuard::new(Vec::<RenderSpan>::new(), |v| v.drop_with_alloc_elems(alloc));
     let mut style = InlineStyle::default();
     let mut href_stack = LinearGuard::new(BrandedVec::<&str>::new(), |v| v.free(cx));
@@ -813,7 +837,7 @@ fn collect_inline_spans(
         match &node.kind {
             NodeKind::Text(t) => {
                 let href = href_stack.last().copied();
-                append_collapsed_text(&mut spans, t.as_str(), style, href)?;
+                append_collapsed_text(&mut spans, t.as_str(), style, href, alloc)?;
             }
             NodeKind::Element { tag, .. } => {
                 if tag.is_non_visual() {
@@ -837,7 +861,7 @@ fn collect_inline_spans(
                         }
                     }
                     Tag::Br => {
-                        append_collapsed_text(&mut spans, " ", style, None)?;
+                        append_collapsed_text(&mut spans, " ", style, None, alloc)?;
                         continue;
                     }
                     Tag::Html | Tag::Head | Tag::Title | Tag::Meta | Tag::Link | Tag::Style
@@ -861,7 +885,7 @@ fn collect_inline_spans(
     }
     drop(stack);
     drop(href_stack);
-    trim_span_edges(&mut spans)?;
+    trim_span_edges(&mut spans, alloc)?;
     Ok(LinearGuard::dismiss(spans))
 }
 
@@ -869,7 +893,8 @@ fn collect_table(
     doc: &Document,
     table_id: NodeId,
     cx: &BrandedAlloc<'_, Alloc<'_>>,
-) -> Result<Option<RenderTable>, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Option<RenderTable>, AllocFailure> {
     let table = RenderTable { headers: Vec::new(), alignments: Vec::new(), rows: Vec::new() };
     let mut table = LinearGuard::new(table, |t| t.drop_with(alloc));
 
@@ -913,7 +938,7 @@ fn collect_table(
                 if matches!(cell_node.kind, NodeKind::Element { tag: Tag::Th, .. }) {
                     saw_th = true;
                 }
-                let cell = collect_inline_spans(doc, cid, cx)?;
+                let cell = collect_inline_spans(doc, cid, cx, alloc)?;
                 if let Err(e) = cells.try_push(cell) {
                     e.value.drop_with_alloc_elems(alloc);
                     return Err(e.why);
@@ -948,7 +973,7 @@ fn collect_table(
     Ok(Some(LinearGuard::dismiss(table)))
 }
 
-fn format_ordered_marker(n: u32) -> Result<String, AllocFailure> using alloc: Alloc<'_> {
+fn format_ordered_marker(n: u32, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     let mut digits = [0u8; 12];
     let mut idx = digits.len();
     let mut val = n;

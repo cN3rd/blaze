@@ -65,7 +65,7 @@ pub fn extrude_faces(
     }
 
     if selected_count == 0 || dist.as_nm() == 0 {
-        with alloc = scratch {
+        { let alloc = scratch;
             fmask.free();
         }
         return mesh.clone_in(alloc);
@@ -74,7 +74,7 @@ pub fn extrude_faces(
     let extrude_dir = match unit(avg_n) {
         Some(n) => n,
         None => {
-            with alloc = scratch {
+            { let alloc = scratch;
                 fmask.free();
             }
             return Err(PolyError::DegenerateFace);
@@ -85,7 +85,7 @@ pub fn extrude_faces(
     let adj = match mesh.build_adjacency(scratch) {
         Ok(a) => a,
         Err(e) => {
-            with alloc = scratch {
+            { let alloc = scratch;
                 fmask.free();
             }
             return Err(e);
@@ -100,7 +100,7 @@ pub fn extrude_faces(
     // Keep all scratch buffers outside the fallible walk so every exit frees them.
     let result = (|| -> Result<(), PolyError> {
         let op = out.alloc_op()?;
-        with alloc = scratch {
+        { let alloc = scratch;
             v_role.try_resize(idx(vc), 0)?;
             top_map.try_reserve_exact(idx(vc))?;
         }
@@ -122,8 +122,8 @@ pub fn extrude_faces(
         for (&orig_p, &role) in mesh.vertices().iter().zip(v_role.as_slice()) {
             let p = if role == 1 { add(orig_p, delta) } else { orig_p };
             let new_id = out.add_vertex(p, alloc)?;
-            with alloc = scratch {
-                push_cap(&mut top_map, new_id)?;
+            { let alloc = scratch;
+                push_cap(&mut top_map, new_id, alloc)?;
             }
         }
         for ((&p, &role), top) in mesh.vertices().iter().zip(v_role.as_slice()).zip(top_map.as_mut_slice()) {
@@ -137,9 +137,9 @@ pub fn extrude_faces(
             let mut meta = source_meta;
             if item(&fmask, face)? != 0 {
                 tmp_ring.clear();
-                with alloc = scratch {
+                { let alloc = scratch;
                     for &v in fv {
-                        push_cap(&mut tmp_ring, item(&top_map, idx(v))?)?;
+                        push_cap(&mut tmp_ring, item(&top_map, idx(v))?, alloc)?;
                     }
                 }
                 meta.op = op;
@@ -179,7 +179,7 @@ pub fn extrude_faces(
         }
         Ok(())
     })();
-    with alloc = scratch {
+    { let alloc = scratch;
         tmp_ring.free();
         top_map.free();
         v_role.free();
@@ -218,7 +218,7 @@ pub fn inset_faces(
     let d_depth = depth.as_m();
     let fmask = face_mask(mesh, selector, scratch)?;
     if !fmask.as_slice().iter().any(|&selected| selected != 0) {
-        with alloc = scratch {
+        { let alloc = scratch;
             fmask.free();
         }
         return mesh.clone_in(alloc);
@@ -247,8 +247,8 @@ pub fn inset_faces(
             for i in 0..n {
                 let inset = face_corner_miter(mesh, fv, nrm, i, d_in).ok_or(PolyError::DegenerateFace)?;
                 let qid = out.add_vertex(add(inset, depth_vec), alloc)?;
-                with alloc = scratch {
-                    push_cap(&mut inset_ring, qid)?;
+                { let alloc = scratch;
+                    push_cap(&mut inset_ring, qid, alloc)?;
                 }
             }
 
@@ -282,7 +282,7 @@ pub fn inset_faces(
         }
         Ok(())
     })();
-    with alloc = scratch {
+    { let alloc = scratch;
         inset_ring.free();
         fmask.free();
     }
@@ -383,7 +383,7 @@ pub fn bevel_edges(
         if selected != 0 {
             let hs = adj.edge_halves(u32_len(edge));
             if !matches!(hs, [a, b] if a.origin == b.target && a.face != b.face) {
-                with alloc = scratch {
+                { let alloc = scratch;
                     emask.free();
                 }
                 adj.drop_with(scratch);
@@ -394,7 +394,7 @@ pub fn bevel_edges(
     }
 
     if selected_edges == 0 {
-        with alloc = scratch {
+        { let alloc = scratch;
             emask.free();
         }
         adj.drop_with(scratch);
@@ -409,7 +409,7 @@ pub fn bevel_edges(
     let mut edge_arc_v1: CompactVec<u32> = CompactVec::new();
 
     // All tables share the same lifetime and cleanup on allocation failure.
-    let setup = with alloc = scratch {
+    let setup = { let alloc = scratch;
         (|| -> Result<(), PolyError> {
             // Budget the ribbon corners before building either endpoint's profile.
             let strips = idx(selected_edges).checked_mul(idx(segments)).ok_or(PolyError::InvalidParameter)?;
@@ -419,10 +419,10 @@ pub fn bevel_edges(
             face_corner_start.try_reserve_exact(idx(fc) + 1)?;
             let mut total_corners = 0u32;
             for f in 0..fc {
-                push_cap(&mut face_corner_start, total_corners)?;
+                push_cap(&mut face_corner_start, total_corners, alloc)?;
                 total_corners += u32_len(mesh.face_vertices(f).len());
             }
-            push_cap(&mut face_corner_start, total_corners)?;
+            push_cap(&mut face_corner_start, total_corners, alloc)?;
             vcorners.try_reserve_exact(idx(total_corners))?;
             // Adjacency omits zero-length steps between repeated vertex IDs.
             let edge_id = |a, b| adj.find_edge(a, b).ok_or(PolyError::DegenerateFace);
@@ -444,7 +444,7 @@ pub fn bevel_edges(
                         prev_v,
                         next_v,
                     };
-                    push_cap(&mut vcorners, corner)?;
+                    push_cap(&mut vcorners, corner, alloc)?;
                 }
             }
             vcorners.sort_unstable_by(|a, b| a.v.cmp(&b.v).then_with(|| a.face.cmp(&b.face)).then_with(|| a.slot.cmp(&b.slot)));
@@ -519,10 +519,10 @@ pub fn bevel_edges(
             // matching our proved orientation where moving `m -> m+1` crosses `ordered[m].in_edge`).
             fan.clear();
             ordered_fan.clear();
-            with alloc = scratch {
+            { let alloc = scratch;
                 let mut k = run_start;
                 while k < run_end {
-                    push_cap(&mut fan, item(&vcorners, k)?)?;
+                    push_cap(&mut fan, item(&vcorners, k)?, alloc)?;
                     k += 1;
                 }
             }
@@ -555,8 +555,8 @@ pub fn bevel_edges(
                     }
                 };
                 let cur_c = item(&fan, cur_idx)?;
-                with alloc = scratch {
-                    push_cap(&mut ordered_fan, cur_c)?;
+                { let alloc = scratch;
+                    push_cap(&mut ordered_fan, cur_c, alloc)?;
                 }
                 target_edge = cur_c.in_edge;
                 steps += 1;
@@ -573,14 +573,14 @@ pub fn bevel_edges(
             // The last corner of sector `s` has beveled `in_edge`, which equals the `out_edge` of the first corner of sector `(s+1) % M`.
             sector_starts.clear();
             sector_vid.clear();
-            with alloc = scratch {
-                push_cap(&mut sector_starts, 0usize)?;
+            { let alloc = scratch;
+                push_cap(&mut sector_starts, 0usize, alloc)?;
             }
             let mut k = 0usize;
             while k + 1 < deg {
                 if item(&emask, idx(item(&ordered_fan, k)?.in_edge))? != 0 {
-                    with alloc = scratch {
-                        push_cap(&mut sector_starts, k + 1)?;
+                    { let alloc = scratch;
+                        push_cap(&mut sector_starts, k + 1, alloc)?;
                     }
                 }
                 k += 1;
@@ -639,8 +639,8 @@ pub fn bevel_edges(
                         let pt = bevel_arc_point(pv, a_pt, b_pt, seg_k, segments);
                         out.add_vertex(pt, alloc)?
                     };
-                    with alloc = scratch {
-                        push_cap(&mut arc_verts, vid)?;
+                    { let alloc = scratch;
+                        push_cap(&mut arc_verts, vid, alloc)?;
                     }
                     seg_k += 1;
                 }
@@ -668,8 +668,8 @@ pub fn bevel_edges(
                             // arc runs in -> out
                             item(&arc_verts, idx(arc_start + sk))?
                         };
-                        with alloc = scratch {
-                            push_cap(&mut extra_verts, vid)?;
+                        { let alloc = scratch;
+                            push_cap(&mut extra_verts, vid, alloc)?;
                         }
                         sk += 1;
                     }
@@ -681,16 +681,16 @@ pub fn bevel_edges(
                     // `ordered_fan[1]` shares `out_edge` with `c_out.in_edge` (`vid_out`), so it replaces `v` with `[vid_orig, vid_out]`.
                     let c1 = item(&ordered_fan, 1)?;
                     let ex1_s = u32_len(extra_verts.len());
-                    with alloc = scratch {
-                        push_cap(&mut extra_verts, vid_orig).and_then(|()| push_cap(&mut extra_verts, vid_out))?;
+                    { let alloc = scratch;
+                        push_cap(&mut extra_verts, vid_orig, alloc).and_then(|()| push_cap(&mut extra_verts, vid_out, alloc))?;
                     }
                     *extra_range.get_mut(idx(c1.corner_id)).ok_or(PolyError::InvalidVertexIndex)? = (ex1_s, u32_len(extra_verts.len()));
 
                     // `ordered_fan[deg - 2]` shares `in_edge` with `c_in.out_edge` (`vid_in`), so it replaces `v` with `[vid_in, vid_orig]`.
                     let c_last = item(&ordered_fan, deg - 2)?;
                     let ex2_s = u32_len(extra_verts.len());
-                    with alloc = scratch {
-                        push_cap(&mut extra_verts, vid_in).and_then(|()| push_cap(&mut extra_verts, vid_orig))?;
+                    { let alloc = scratch;
+                        push_cap(&mut extra_verts, vid_in, alloc).and_then(|()| push_cap(&mut extra_verts, vid_orig, alloc))?;
                     }
                     *extra_range.get_mut(idx(c_last.corner_id)).ok_or(PolyError::InvalidVertexIndex)? = (ex2_s, u32_len(extra_verts.len()));
 
@@ -714,11 +714,11 @@ pub fn bevel_edges(
                         } else {
                             item(&arc_verts, idx(arc_start + sk + 1))?
                         };
-                        with alloc = scratch {
-                            push_cap(&mut cap_verts, vid_orig)
-                                .and_then(|()| push_cap(&mut cap_verts, va))
-                                .and_then(|()| push_cap(&mut cap_verts, vb))
-                                .and_then(|()| push_cap(&mut cap_ends, u32_len(cap_verts.len())))?;
+                        { let alloc = scratch;
+                            push_cap(&mut cap_verts, vid_orig, alloc)
+                                .and_then(|()| push_cap(&mut cap_verts, va, alloc))
+                                .and_then(|()| push_cap(&mut cap_verts, vb, alloc))
+                                .and_then(|()| push_cap(&mut cap_ends, u32_len(cap_verts.len()), alloc))?;
                         }
                         sk += 1;
                     }
@@ -777,8 +777,8 @@ pub fn bevel_edges(
                 };
 
                 let svid = out.add_vertex(pt, alloc)?;
-                with alloc = scratch {
-                    push_cap(&mut sector_vid, svid)?;
+                { let alloc = scratch;
+                    push_cap(&mut sector_vid, svid, alloc)?;
                 }
                 let mut k = s_start;
                 while k < s_end {
@@ -809,8 +809,8 @@ pub fn bevel_edges(
                         let pt = bevel_arc_point(pv, p0, p1, sk, segments);
                         out.add_vertex(pt, alloc)?
                     };
-                    with alloc = scratch {
-                        push_cap(&mut arc_verts, vid)?;
+                    { let alloc = scratch;
+                        push_cap(&mut arc_verts, vid, alloc)?;
                     }
                     sk += 1;
                 }
@@ -820,8 +820,8 @@ pub fn bevel_edges(
                 let mut sk = 0u32;
                 while sk <= segments {
                     let vid = item(&arc_verts, idx(shared_start + segments - sk))?;
-                    with alloc = scratch {
-                        push_cap(&mut arc_verts, vid)?;
+                    { let alloc = scratch;
+                        push_cap(&mut arc_verts, vid, alloc)?;
                     }
                     sk += 1;
                 }
@@ -883,12 +883,12 @@ pub fn bevel_edges(
                             let pt = bevel_arc_point(pv, p_from, p_to, sk, segments);
                             out.add_vertex(pt, alloc)?
                         };
-                        with alloc = scratch {
-                            push_cap(&mut arc_verts, vid)?;
+                        { let alloc = scratch;
+                            push_cap(&mut arc_verts, vid, alloc)?;
                         }
                         if sk < segments {
-                            with alloc = scratch {
-                                push_cap(&mut cap_ring, vid)?;
+                            { let alloc = scratch;
+                                push_cap(&mut cap_ring, vid, alloc)?;
                             }
                         }
                         sk += 1;
@@ -902,8 +902,8 @@ pub fn bevel_edges(
                         let mut sk = 0u32;
                         while sk <= segments {
                             let vid = item(&arc_verts, idx(arc_start_forward + segments - sk))?;
-                            with alloc = scratch {
-                                push_cap(&mut arc_verts, vid)?;
+                            { let alloc = scratch;
+                                push_cap(&mut arc_verts, vid, alloc)?;
                             }
                             sk += 1;
                         }
@@ -917,11 +917,11 @@ pub fn bevel_edges(
                 let rlen = cap_ring.len();
                 if segments == 1 {
                     // Single M-gon corner face (e.g., exact chamfer triangle at a cube corner).
-                    with alloc = scratch {
+                    { let alloc = scratch;
                         for &vid in cap_ring.as_slice() {
-                            push_cap(&mut cap_verts, vid)?;
+                            push_cap(&mut cap_verts, vid, alloc)?;
                         }
-                        push_cap(&mut cap_ends, u32_len(cap_verts.len()))?;
+                        push_cap(&mut cap_ends, u32_len(cap_verts.len()), alloc)?;
                     }
                 } else {
                     // Smooth fillet corner patch: push a smooth center vertex toward the fillet dome
@@ -938,11 +938,11 @@ pub fn bevel_edges(
                     while ri < rlen {
                         let a = item(&cap_ring, ri)?;
                         let b = item(&cap_ring, (ri + 1) % rlen)?;
-                        with alloc = scratch {
-                            push_cap(&mut cap_verts, center_vid)
-                                .and_then(|()| push_cap(&mut cap_verts, a))
-                                .and_then(|()| push_cap(&mut cap_verts, b))
-                                .and_then(|()| push_cap(&mut cap_ends, u32_len(cap_verts.len())))?;
+                        { let alloc = scratch;
+                            push_cap(&mut cap_verts, center_vid, alloc)
+                                .and_then(|()| push_cap(&mut cap_verts, a, alloc))
+                                .and_then(|()| push_cap(&mut cap_verts, b, alloc))
+                                .and_then(|()| push_cap(&mut cap_ends, u32_len(cap_verts.len()), alloc))?;
                         }
                         ri += 1;
                     }
@@ -954,7 +954,7 @@ pub fn bevel_edges(
 
         Ok(())
     })();
-    with alloc = scratch {
+    { let alloc = scratch;
         fan.free();
         ordered_fan.free();
         sector_starts.free();
@@ -996,14 +996,14 @@ pub fn bevel_edges(
                 if ex_e > ex_s {
                     let mut k = ex_s;
                     while k < ex_e {
-                        with alloc = scratch {
-                            push_cap(&mut ring_buf, item(&extra_verts, idx(k))?)?;
+                        { let alloc = scratch;
+                            push_cap(&mut ring_buf, item(&extra_verts, idx(k))?, alloc)?;
                         }
                         k += 1;
                     }
                 } else {
-                    with alloc = scratch {
-                        push_cap(&mut ring_buf, item(&corner_vid, cid)?)?;
+                    { let alloc = scratch;
+                        push_cap(&mut ring_buf, item(&corner_vid, cid)?, alloc)?;
                     }
                 }
                 slot += 1;
@@ -1063,7 +1063,7 @@ pub fn bevel_edges(
         }
         Ok(())
     })();
-    with alloc = scratch {
+    { let alloc = scratch;
         ring_buf.free();
         cap_ends.free();
         cap_verts.free();
@@ -1111,7 +1111,7 @@ pub fn creases_from_selector(
     }
     let emask = edge_mask(mesh, adj, selector, alloc)?;
     let ec = adj.edge_count();
-    with alloc = alloc {
+    {
         let mut out: CompactVec<EdgeCrease> = match CompactVec::try_with_capacity(idx(ec)) {
             Ok(v) => v,
             Err(e) => {
@@ -1121,7 +1121,7 @@ pub fn creases_from_selector(
         };
         for (pe, &selected) in adj.edges().iter().zip(emask.as_slice()) {
             if selected != 0 {
-                if let Err(err) = push_cap(&mut out, EdgeCrease { v0: pe.v0, v1: pe.v1, weight }) {
+                if let Err(err) = push_cap(&mut out, EdgeCrease { v0: pe.v0, v1: pe.v1, weight }, alloc) {
                     out.free();
                     emask.free();
                     return Err(PolyError::Alloc(err));
@@ -1174,7 +1174,7 @@ fn subsurf_one_level(
     out.set_counters(mesh.next_lineage_counter(), mesh.next_op_counter());
     let result = (|| -> Result<(), PolyError> {
         let op = out.alloc_op()?;
-        with alloc = scratch {
+        { let alloc = scratch;
             e_weight.try_resize(idx(ec), 0.0)?;
             for c in in_creases {
                 let eid = adj.find_edge(c.v0, c.v1).ok_or(PolyError::InvalidParameter)?;
@@ -1187,7 +1187,7 @@ fn subsurf_one_level(
             sums.try_resize(idx(vc), VertexSums::default())?;
             for f in 0..fc {
                 let fp = mesh.face_centroid(f);
-                push_cap(&mut face_pts, fp)?;
+                push_cap(&mut face_pts, fp, alloc)?;
                 for &v in mesh.face_vertices(f) {
                     let sum = sums.get_mut(idx(v)).ok_or(PolyError::InvalidVertexIndex)?;
                     sum.faces = add(sum.faces, fp);
@@ -1210,7 +1210,7 @@ fn subsurf_one_level(
                 } else {
                     mid
                 };
-                push_cap(&mut edge_pts, pt)?;
+                push_cap(&mut edge_pts, pt, alloc)?;
                 for (v, neighbor) in [(pe.v0, p1), (pe.v1, p0)] {
                     let sum = sums.get_mut(idx(v)).ok_or(PolyError::InvalidVertexIndex)?;
                     sum.midpoints = add(sum.midpoints, mid);
@@ -1282,19 +1282,19 @@ fn subsurf_one_level(
             }
         }
         out_creases.clear();
-        with alloc = scratch {
+        { let alloc = scratch;
             for (e, pe) in adj.edges().iter().enumerate() {
                 let w = item(&e_weight, e)?;
                 if w > 0.0 {
                     let e_vid = vc + u32_len(e);
-                    push_cap(out_creases, EdgeCrease { v0: pe.v0, v1: e_vid, weight: w })?;
-                    push_cap(out_creases, EdgeCrease { v0: pe.v1, v1: e_vid, weight: w })?;
+                    push_cap(out_creases, EdgeCrease { v0: pe.v0, v1: e_vid, weight: w }, alloc)?;
+                    push_cap(out_creases, EdgeCrease { v0: pe.v1, v1: e_vid, weight: w }, alloc)?;
                 }
             }
         }
         Ok(())
     })();
-    with alloc = scratch {
+    { let alloc = scratch;
         sums.free();
         edge_pts.free();
         face_pts.free();
@@ -1365,7 +1365,7 @@ pub fn subsurf(
     ) {
         Ok(m) => m,
         Err(e) => {
-            with alloc = scratch {
+            { let alloc = scratch;
                 cur_creases.free();
                 next_creases.free();
             }
@@ -1381,7 +1381,7 @@ pub fn subsurf(
             Ok(m) => m,
             Err(e) => {
                 cur_mesh.drop_with(scratch);
-                with alloc = scratch {
+                { let alloc = scratch;
                     cur_creases.free();
                     next_creases.free();
                 }
@@ -1393,7 +1393,7 @@ pub fn subsurf(
         lvl += 1;
     }
 
-    with alloc = scratch {
+    { let alloc = scratch;
         cur_creases.free();
         next_creases.free();
     }
@@ -1455,7 +1455,7 @@ pub fn bisect_mesh(
     // Signed distance per original vertex (`<= EPS` kept, `> EPS` discarded).
     let mut dists = LinearGuard::new(CompactVec::<f64>::new(), |v| v.drop_with(scratch));
     let mut keep_map = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(scratch));
-    with alloc = scratch {
+    { let alloc = scratch;
         dists.try_reserve_exact(idx(vc))?;
         keep_map.try_reserve_exact(idx(vc))?;
     }
@@ -1471,9 +1471,9 @@ pub fn bisect_mesh(
         } else {
             u32::MAX
         };
-        with alloc = scratch {
-            push_cap(&mut dists, d)?;
-            push_cap(&mut keep_map, mapped)?;
+        { let alloc = scratch;
+            push_cap(&mut dists, d, alloc)?;
+            push_cap(&mut keep_map, mapped, alloc)?;
         }
     }
 
@@ -1498,7 +1498,7 @@ pub fn bisect_mesh(
     // Build deterministic edge-cut lookup for straddling edges `(lo, hi) -> cut_vid`.
     let adj = LinearGuard::new(mesh.build_adjacency(scratch)?, |a| a.drop_with(scratch));
     let ec = adj.edge_count();
-    let mut edge_cut_vid: CompactVec<u32> = with alloc = scratch {
+    let mut edge_cut_vid: CompactVec<u32> = { let alloc = scratch;
         CompactVec::try_with_capacity(idx(ec))?
     };
     let mut clipped: CompactVec<u32> = CompactVec::new();
@@ -1513,8 +1513,8 @@ pub fn bisect_mesh(
             } else {
                 u32::MAX
             };
-            with alloc = scratch {
-                push_cap(&mut edge_cut_vid, cut_id)?;
+            { let alloc = scratch;
+                push_cap(&mut edge_cut_vid, cut_id, alloc)?;
             }
         }
 
@@ -1537,9 +1537,9 @@ pub fn bisect_mesh(
             if has_neg && !has_pos {
                 // Entirely inside or touching plane from inside: keep verbatim.
                 clipped.clear();
-                with alloc = scratch {
+                { let alloc = scratch;
                     for &v in fv {
-                        push_cap(&mut clipped, item(&keep_map, idx(v))?)?;
+                        push_cap(&mut clipped, item(&keep_map, idx(v))?, alloc)?;
                     }
                 }
                 out.add_face(clipped.as_slice(), orig_meta, alloc)?;
@@ -1551,9 +1551,9 @@ pub fn bisect_mesh(
                 if let Some(fnrm) = mesh.face_normal(f) {
                     if dot(fnrm, n_unit) > 0.0 {
                         clipped.clear();
-                        with alloc = scratch {
+                        { let alloc = scratch;
                             for &v in fv {
-                                push_cap(&mut clipped, item(&keep_map, idx(v))?)?;
+                                push_cap(&mut clipped, item(&keep_map, idx(v))?, alloc)?;
                             }
                         }
                         out.add_face(clipped.as_slice(), orig_meta, alloc)?;
@@ -1582,8 +1582,8 @@ pub fn bisect_mesh(
                         if a_in {
                             let ka = item(&keep_map, idx(a))?;
                             if clipped.last() != Some(&ka) {
-                                with alloc = scratch {
-                                    push_cap(&mut clipped, ka)?;
+                                { let alloc = scratch;
+                                    push_cap(&mut clipped, ka, alloc)?;
                                 }
                             }
                         }
@@ -1596,8 +1596,8 @@ pub fn bisect_mesh(
                                 return Err(PolyError::DegenerateFace);
                             }
                             if clipped.last() != Some(&cut_v) {
-                                with alloc = scratch {
-                                    push_cap(&mut clipped, cut_v)?;
+                                { let alloc = scratch;
+                                    push_cap(&mut clipped, cut_v, alloc)?;
                                 }
                             }
                         }
@@ -1629,8 +1629,8 @@ pub fn bisect_mesh(
                                 let crosses = (da < -EPS && db > EPS) || (da > EPS && db < -EPS);
                                 if a < b && crosses && adj.find_edge(a, b).is_none() {
                                     let id = cut_vertex(&mut out, a, b)?;
-                                    with alloc = scratch {
-                                        push_cap(&mut diagonal_cuts, ((a, b), id))?;
+                                    { let alloc = scratch;
+                                        push_cap(&mut diagonal_cuts, ((a, b), id), alloc)?;
                                     }
                                 }
                             }
@@ -1647,8 +1647,8 @@ pub fn bisect_mesh(
                                 if da <= EPS {
                                     let ka = item(&keep_map, idx(a))?;
                                     if clipped.last() != Some(&ka) {
-                                        with alloc = scratch {
-                                            push_cap(&mut clipped, ka)?;
+                                        { let alloc = scratch;
+                                            push_cap(&mut clipped, ka, alloc)?;
                                         }
                                     }
                                 }
@@ -1669,8 +1669,8 @@ pub fn bisect_mesh(
                                         return Err(PolyError::DegenerateFace);
                                     }
                                     if clipped.last() != Some(&cut_v) {
-                                        with alloc = scratch {
-                                            push_cap(&mut clipped, cut_v)?;
+                                        { let alloc = scratch;
+                                            push_cap(&mut clipped, cut_v, alloc)?;
                                         }
                                     }
                                 }
@@ -1691,7 +1691,7 @@ pub fn bisect_mesh(
         }
         Ok(())
     })();
-    with alloc = scratch {
+    { let alloc = scratch;
         diagonal_cuts.free();
         tris_buf.free();
         clipped.free();
@@ -1726,7 +1726,7 @@ fn cap_planar_boundaries(
 
     // Collect directed cap edges `(from, to) = (he.target, he.origin)` for every boundary half-edge on plane.
     let mut cap_edges: CompactVec<(u32, u32)> = CompactVec::new();
-    let collected = with alloc = scratch {
+    let collected = { let alloc = scratch;
         (|| -> Result<(), PolyError> {
             for e in 0..ec {
                 if adj.is_boundary(e) {
@@ -1737,7 +1737,7 @@ fn cap_planar_boundaries(
                         return Err(PolyError::NonFiniteCoordinate);
                     }
                     if d0 <= 1e-6 && d1 <= 1e-6 {
-                        push_cap(&mut cap_edges, (he.target, he.origin))?;
+                        push_cap(&mut cap_edges, (he.target, he.origin), alloc)?;
                     }
                 }
             }
@@ -1746,7 +1746,7 @@ fn cap_planar_boundaries(
     };
     adj.drop_with(scratch);
     if collected.is_err() || cap_edges.is_empty() {
-        with alloc = scratch {
+        { let alloc = scratch;
             cap_edges.free();
         }
         return collected;
@@ -1758,7 +1758,7 @@ fn cap_planar_boundaries(
     let mut used: CompactVec<u8> = CompactVec::new();
     let mut loop_verts: CompactVec<u32> = CompactVec::new();
     let mut loop_ends: CompactVec<u32> = CompactVec::new();
-    let traced = with alloc = scratch {
+    let traced = { let alloc = scratch;
         (|| -> Result<(), PolyError> {
             used.try_resize(num_e, 0)?;
             for (start_i, &(loop_start_v, _)) in cap_edges.as_slice().iter().enumerate() {
@@ -1770,7 +1770,7 @@ fn cap_planar_boundaries(
                 loop {
                     *used.get_mut(cur_e).ok_or(PolyError::InvalidVertexIndex)? = 1;
                     let (from_v, to_v) = item(&cap_edges, cur_e)?;
-                    push_cap(&mut loop_verts, from_v)?;
+                    push_cap(&mut loop_verts, from_v, alloc)?;
                     if to_v == loop_start_v {
                         break;
                     }
@@ -1786,12 +1786,12 @@ fn cap_planar_boundaries(
                 if loop_verts.len() - before_len < 3 {
                     return Err(PolyError::NonManifoldEdge);
                 }
-                push_cap(&mut loop_ends, u32_len(loop_verts.len()))?;
+                push_cap(&mut loop_ends, u32_len(loop_verts.len()), alloc)?;
             }
             Ok(())
         })()
     };
-    with alloc = scratch {
+    { let alloc = scratch;
         used.free();
         cap_edges.free();
     }
@@ -1810,11 +1810,11 @@ fn cap_planar_boundaries(
             let start = if i == 0 { 0 } else { idx(item(&loop_ends, i - 1)?) };
             Ok(start..idx(item(&loop_ends, i)?))
         };
-        with alloc = scratch {
+        { let alloc = scratch;
             pts2.try_reserve_exact(total_lv)?;
             for &vid in loop_verts.as_slice() {
                 let rel = sub(item(mesh.vertices(), idx(vid))?, plane_origin);
-                push_cap(&mut pts2, [dot(rel, u_ax), dot(rel, v_ax)])?;
+                push_cap(&mut pts2, [dot(rel, u_ax), dot(rel, v_ax)], alloc)?;
             }
             loop_area.try_reserve_exact(num_loops)?;
             for i in 0..num_loops {
@@ -1826,7 +1826,7 @@ fn cap_planar_boundaries(
                 if area == 0.0 {
                     return Err(PolyError::DegenerateFace);
                 }
-                push_cap(&mut loop_area, area)?;
+                push_cap(&mut loop_area, area, alloc)?;
             }
             if loop_area.as_slice().iter().any(|&area| area < 0.0) {
                 if num_loops.checked_mul(total_lv).map_or(true, |work| work > MAX_RING_VERTICES * MAX_RING_VERTICES) {
@@ -1852,11 +1852,11 @@ fn cap_planar_boundaries(
                             return Err(PolyError::NonManifoldEdge);
                         }
                     }
-                    push_cap(&mut hole_owner, owner)?;
+                    push_cap(&mut hole_owner, owner, alloc)?;
                 }
                 local_idx.try_reserve_exact(total_lv)?;
                 for i in 0..total_lv {
-                    push_cap(&mut local_idx, i)?;
+                    push_cap(&mut local_idx, i, alloc)?;
                 }
             }
         }
@@ -1869,11 +1869,11 @@ fn cap_planar_boundaries(
                     continue;
                 }
                 holes.clear();
-                with alloc = scratch {
+                { let alloc = scratch;
                     for (hi, &owner) in hole_owner.as_slice().iter().enumerate() {
                         if owner == oi {
                             let hole = indices.get(bounds(hi)?).ok_or(PolyError::NonManifoldEdge)?;
-                            push_cap(&mut holes, hole)?;
+                            push_cap(&mut holes, hole, alloc)?;
                         }
                     }
                 }
@@ -1899,12 +1899,12 @@ fn cap_planar_boundaries(
             }
             Ok(())
         })();
-        with alloc = scratch {
+        { let alloc = scratch;
             holes.free();
         }
         emitted
     })();
-    with alloc = scratch {
+    { let alloc = scratch;
         cap_tris.free();
         local_idx.free();
         hole_owner.free();

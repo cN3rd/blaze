@@ -328,7 +328,8 @@ impl<'a, A: Allocator + Copy> DropWith<Alloc<'a>> for TipEntry<A> {
 fn append_row<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] rows: &mut Vec<T>,
     #[blaze::consumes] row: T,
-) -> Result<(), SiteError> using alloc: Alloc<'a> {
+    alloc: Alloc<'a>,
+) -> Result<(), SiteError> {
     if let Err(refused) = rows.try_push(row) {
         refused.value.drop_with(alloc);
         return Err(SiteError::Alloc(refused.why));
@@ -393,7 +394,7 @@ fn copy_words_in<A: Allocator + Copy>(
     storage: A,
 ) -> Result<EcsWords<A>, SiteError> {
     let erased = Erased::new(storage);
-    with alloc = erased.handle() {
+    { let alloc = erased.handle();
         let mut out = EcsWords(Vec::try_with_capacity(words.len())?, storage);
         for w in words {
             let mut copy = guard_in(Word {
@@ -417,7 +418,7 @@ fn copy_words_in<A: Allocator + Copy>(
             copy.0.glyphs.try_extend_from_slice(w.glyphs.as_slice())?;
             copy.0.xs.try_extend_from_slice(w.xs.as_slice())?;
             copy.0.scramble.try_extend_from_slice(w.scramble.as_slice())?;
-            append_row(&mut out.0, dismiss_in(copy))?;
+            append_row(&mut out.0, dismiss_in(copy), alloc)?;
         }
         Ok(out)
     }
@@ -566,8 +567,8 @@ impl<A: Allocator + Copy + 'static> PageModel<A> {
     /// Mount this page's blocks, items, links, command parts, copy button, and find bar into a
     /// relational `blaze_ecs::World` (`ChildOf` + `OrderedChildren` + `EcsWords<A>` +
     /// Flecs 4.2 `DontFragment` interaction tags + `SiteMeta<A>` singleton).
-    pub fn mount_into_ecs<'a>(&self, world: &mut World<'a>, storage: A) -> Result<SiteEcsHandles<A>, SiteError>
-    using alloc: Alloc<'a> {
+    pub fn mount_into_ecs<'a>(&self, world: &mut World<'a>, storage: A, alloc: Alloc<'a>) -> Result<SiteEcsHandles<A>, SiteError>
+{
         self.validate_items(storage)?;
         let _ = world.register_copy::<SiteNodeKind>()?;
         let _ = world.register_copy::<ChildOrder>()?;
@@ -686,14 +687,14 @@ impl<A: Allocator + Copy + 'static> PageModel<A> {
 
         let erased = Erased::new(storage);
         let mut link_entities = guard_in(Vec::new(), erased.handle());
-        with alloc = erased.handle() {
+        ({ let alloc = erased.handle();
             link_entities.0.try_reserve(self.links.len().min(crate::MAX_INITIAL_CAPACITY))
-        }?;
+        })?;
         for i in 0..self.links.len() {
             let e = world.spawn()?;
             world.set_copy(e, SiteNodeKind::Link(u32::try_from(i).unwrap_or(0)))?;
             world.relate::<ChildOf>(e, root)?;
-            with alloc = erased.handle() { link_entities.0.try_push(e) }.map_err(|r| SiteError::Alloc(r.why))?;
+            ({ let alloc = erased.handle(); link_entities.0.try_push(e) }).map_err(|r| SiteError::Alloc(r.why))?;
         }
 
         let mut part_entities = guard_in(Vec::new(), erased.handle());
@@ -703,7 +704,7 @@ impl<A: Allocator + Copy + 'static> PageModel<A> {
                     let e = world.spawn()?;
                     world.set_copy(e, SiteNodeKind::CommandPart(u32::try_from(i).unwrap_or(0)))?;
                     world.relate::<ChildOf>(e, root)?;
-                    with alloc = erased.handle() { part_entities.0.try_push(e) }.map_err(|r| SiteError::Alloc(r.why))?;
+                    ({ let alloc = erased.handle(); part_entities.0.try_push(e) }).map_err(|r| SiteError::Alloc(r.why))?;
                 }
             }
         }
@@ -746,20 +747,20 @@ impl<A: Allocator + Copy + 'static> PageModel<A> {
                             read_string_into(&mut r, &mut model.table)?;
                         }
                         "blocks" => {
-                            with alloc = erased.handle() {
-                                parse_blocks(&mut r, &mut model.blocks, &mut model.items_arena, storage)
-                            }?;
+                            ({ let alloc = erased.handle();
+                                parse_blocks(&mut r, &mut model.blocks, &mut model.items_arena, storage, alloc)
+                            })?;
                         }
                         "links" => {
-                            with alloc = erased.handle() { parse_links(&mut r, &mut model.links, storage) }?;
+                            ({ let alloc = erased.handle(); parse_links(&mut r, &mut model.links, storage, alloc) })?;
                         }
                         "tips" => {
-                            with alloc = erased.handle() { parse_tips(&mut r, &mut model.tips, storage) }?;
+                            ({ let alloc = erased.handle(); parse_tips(&mut r, &mut model.tips, storage, alloc) })?;
                         }
                         "scramble" => {
-                            with alloc = erased.handle() {
-                                parse_scramble(&mut r, &mut model.scramble_note, &mut model.scramble_tip, storage)
-                            }?;
+                            ({ let alloc = erased.handle();
+                                parse_scramble(&mut r, &mut model.scramble_note, &mut model.scramble_tip, storage, alloc)
+                            })?;
                         }
                         _ => skip_value(&mut r)?,
                     }
@@ -857,7 +858,8 @@ fn read_number_list<A: Allocator, T>(
     r: &mut Reader<'_, A>,
     dst: &mut Vec<T>,
     decode: impl Fn(Event<'_>) -> Result<T, SiteError>,
-) -> Result<(), SiteError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SiteError> {
     expect_event(r, Event::StartList)?;
     loop {
         let event = next_ev(r)?.ok_or(SiteError::JsonParse)?;
@@ -907,7 +909,8 @@ fn parse_word_list<A: Allocator + Copy>(
     r: &mut Reader<'_, A>,
     out: &mut Vec<Word<A>>,
     storage: A,
-) -> Result<(), SiteError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SiteError> {
     expect_event(r, Event::StartList)?;
     let mut key = OwnString::new_in(storage);
     let mut val_s = OwnString::new_in(storage);
@@ -928,8 +931,8 @@ fn parse_word_list<A: Allocator + Copy>(
                                     read_string_into(r, &mut val_s)?;
                                     w.role = RoleName::from_str(val_s.as_str()).unwrap_or(RoleName::Sub);
                                 }
-                                "glyphs" => read_number_list(r, &mut w.glyphs, model_integer)?,
-                                "xs" => read_number_list(r, &mut w.xs, model_number)?,
+                                "glyphs" => read_number_list(r, &mut w.glyphs, model_integer, alloc)?,
+                                "xs" => read_number_list(r, &mut w.xs, model_number, alloc)?,
                                 "adv" => w.adv = read_f32(r)?,
                                 "space" => w.space = read_f32(r)?,
                                 "link" => w.link = Some(read_u32(r)?),
@@ -947,7 +950,7 @@ fn parse_word_list<A: Allocator + Copy>(
                                 "drop" => w.drop = read_f32(r)?,
                                 "raise" => w.raise = read_f32(r)?,
                                 "part" => w.part = Some(read_u32(r)?),
-                                "scramble" => read_number_list(r, &mut w.scramble, model_integer)?,
+                                "scramble" => read_number_list(r, &mut w.scramble, model_integer, alloc)?,
                                 _ => skip_value(r)?,
                             }
                         }
@@ -957,7 +960,7 @@ fn parse_word_list<A: Allocator + Copy>(
                         }
                     }
                 }
-                append_row(out, dismiss_in(word))?;
+                append_row(out, dismiss_in(word), alloc)?;
             }
             Event::EndMap | Event::Key(_) | Event::StartList | Event::Null
             | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Text(_) => {
@@ -974,7 +977,8 @@ fn parse_item_tree<A: Allocator + Copy>(
     arena: &mut Vec<ItemNode<A>>,
     root_out: &mut Vec<usize>,
     cx: &BrandedAlloc<'_, A>,
-) -> Result<(), SiteError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SiteError> {
     let storage = *cx.alloc();
     expect_event(r, Event::StartList)?;
     // Stack of `Option<usize>` parent indices (`None` = top-level `root_out`).
@@ -1003,11 +1007,11 @@ fn parse_item_tree<A: Allocator + Copy>(
                                 match key.as_str() {
                                     "words" => {
                                         let node = arena.get_mut_at(cur_idx).ok_or(SiteError::InvalidModel)?;
-                                        parse_word_list(r, &mut node.words, storage)?;
+                                        parse_word_list(r, &mut node.words, storage, alloc)?;
                                     }
                                     "race" => {
                                         let node = arena.get_mut_at(cur_idx).ok_or(SiteError::InvalidModel)?;
-                                        let race = parse_race(r, storage)?;
+                                        let race = parse_race(r, storage, alloc)?;
                                         replace_linear(&mut node.race, Some(race)).drop_with(alloc);
                                     }
                                     "children" => {
@@ -1032,7 +1036,8 @@ fn parse_item_tree<A: Allocator + Copy>(
                     words: Vec::new(),
                     children: Vec::new(),
                     race: None,
-                })?;
+                },
+                alloc)?;
                 match parent_opt {
                     None => root_out.try_push(my_idx).map_err(|e| SiteError::Alloc(e.why))?,
                     Some(p_idx) => {
@@ -1049,11 +1054,11 @@ fn parse_item_tree<A: Allocator + Copy>(
                             match key.as_str() {
                                 "words" => {
                                     let node = arena.get_mut_at(my_idx).ok_or(SiteError::InvalidModel)?;
-                                    parse_word_list(r, &mut node.words, storage)?;
+                                    parse_word_list(r, &mut node.words, storage, alloc)?;
                                 }
                                 "race" => {
                                     let node = arena.get_mut_at(my_idx).ok_or(SiteError::InvalidModel)?;
-                                    let race = parse_race(r, storage)?;
+                                    let race = parse_race(r, storage, alloc)?;
                                     replace_linear(&mut node.race, Some(race)).drop_with(alloc);
                                 }
                                 "children" => {
@@ -1080,7 +1085,7 @@ fn parse_item_tree<A: Allocator + Copy>(
     Ok(())
 }
 
-fn parse_race<A: Allocator + Copy>(r: &mut Reader<'_, A>, storage: A) -> Result<Race<A>, SiteError> using alloc: Alloc<'_> {
+fn parse_race<A: Allocator + Copy>(r: &mut Reader<'_, A>, storage: A, alloc: Alloc<'_>) -> Result<Race<A>, SiteError> {
     expect_event(r, Event::StartMap)?;
     let mut rows = guard_vec_linear(Vec::new(), alloc);
     let mut title = OwnString::new_in(storage);
@@ -1111,8 +1116,8 @@ fn parse_race<A: Allocator + Copy>(r: &mut Reader<'_, A>, storage: A) -> Result<
                                             Event::Key(rk) => {
                                                 decode_str_into(rk, &mut key)?;
                                                 match key.as_str() {
-                                                    "who" => parse_word_list(r, &mut row.who, storage)?,
-                                                    "took" => parse_word_list(r, &mut row.took, storage)?,
+                                                    "who" => parse_word_list(r, &mut row.who, storage, alloc)?,
+                                                    "took" => parse_word_list(r, &mut row.took, storage, alloc)?,
                                                     "share" => row.share = read_f32(r)?,
                                                     "lead" => row.lead = read_bool(r)?,
                                                     _ => skip_value(r)?,
@@ -1124,7 +1129,7 @@ fn parse_race<A: Allocator + Copy>(r: &mut Reader<'_, A>, storage: A) -> Result<
                                             }
                                         }
                                     }
-                                    append_row(&mut rows.0, dismiss_in(guarded))?;
+                                    append_row(&mut rows.0, dismiss_in(guarded), alloc)?;
                                 }
                                 Event::EndMap | Event::Key(_) | Event::StartList | Event::Null
                                 | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Text(_) => {
@@ -1150,7 +1155,8 @@ fn parse_blocks<A: Allocator + Copy>(
     blocks: &mut Vec<Block<A>>,
     arena: &mut Vec<ItemNode<A>>,
     storage: A,
-) -> Result<(), SiteError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SiteError> {
     expect_event(r, Event::StartList)?;
     let mut key = OwnString::new_in(storage);
     let mut kind_s = OwnString::new_in(storage);
@@ -1183,11 +1189,11 @@ fn parse_blocks<A: Allocator + Copy>(
                             decode_str_into(k, &mut key)?;
                             match key.as_str() {
                                 "kind" => read_string_into(r, &mut kind_s)?,
-                                "name" => parse_word_list(r, &mut name.0, storage)?,
-                                "links" => parse_word_list(r, &mut links.0, storage)?,
-                                "backed" => parse_word_list(r, &mut backed.0, storage)?,
-                                "words" => parse_word_list(r, &mut words.0, storage)?,
-                                "label" => parse_word_list(r, &mut label.0, storage)?,
+                                "name" => parse_word_list(r, &mut name.0, storage, alloc)?,
+                                "links" => parse_word_list(r, &mut links.0, storage, alloc)?,
+                                "backed" => parse_word_list(r, &mut backed.0, storage, alloc)?,
+                                "words" => parse_word_list(r, &mut words.0, storage, alloc)?,
+                                "label" => parse_word_list(r, &mut label.0, storage, alloc)?,
                                 "parts" => {
                                     expect_event(r, Event::StartList)?;
                                     while let Some(pev) = next_ev(r)? {
@@ -1206,17 +1212,17 @@ fn parse_blocks<A: Allocator + Copy>(
                                     }
                                 }
                                 "copy" => read_string_into(r, &mut copy)?,
-                                "button" => parse_word_list(r, &mut button.0, storage)?,
-                                "copied" => parse_word_list(r, &mut copied.0, storage)?,
+                                "button" => parse_word_list(r, &mut button.0, storage, alloc)?,
+                                "copied" => parse_word_list(r, &mut copied.0, storage, alloc)?,
                                 "items" => BrandedAlloc::scope(storage, |cx| {
-                                    parse_item_tree(r, arena, &mut items.0, cx)
+                                    parse_item_tree(r, arena, &mut items.0, cx, alloc)
                                 })?,
                                 "image" => {
                                     read_string_into(r, &mut img_s)?;
                                     image = ImageName::from_str(img_s.as_str()).unwrap_or(ImageName::Signature);
                                 }
-                                "closing" => parse_word_list(r, &mut closing.0, storage)?,
-                                "contact" => parse_word_list(r, &mut contact.0, storage)?,
+                                "closing" => parse_word_list(r, &mut closing.0, storage, alloc)?,
+                                "contact" => parse_word_list(r, &mut contact.0, storage, alloc)?,
                                 "notes" => {
                                     expect_event(r, Event::StartList)?;
                                     while let Some(nev) = next_ev(r)? {
@@ -1232,7 +1238,7 @@ fn parse_blocks<A: Allocator + Copy>(
                                                             decode_str_into(nk, &mut key)?;
                                                             match key.as_str() {
                                                                 "id" => read_string_into(r, &mut nid)?,
-                                                                "words" => parse_word_list(r, &mut nwords.0, storage)?,
+                                                                "words" => parse_word_list(r, &mut nwords.0, storage, alloc)?,
                                                                 _ => skip_value(r)?,
                                                             }
                                                         }
@@ -1245,7 +1251,8 @@ fn parse_blocks<A: Allocator + Copy>(
                                                 append_row(&mut notes.0, NoteEntry {
                                                     id: nid,
                                                     words: dismiss_in(nwords),
-                                                })?;
+                                                },
+                                                alloc)?;
                                             }
                                             Event::EndMap | Event::Key(_) | Event::StartList | Event::Null
                                             | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Text(_) => {
@@ -1294,7 +1301,7 @@ fn parse_blocks<A: Allocator + Copy>(
                     "footer" => Block::Footer { links: dismiss_in(links) },
                     _ => return Err(SiteError::InvalidModel),
                 };
-                append_row(blocks, blk)?;
+                append_row(blocks, blk, alloc)?;
             }
             Event::EndMap | Event::Key(_) | Event::StartList | Event::Null
             | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Text(_) => {
@@ -1309,7 +1316,8 @@ fn parse_links<A: Allocator + Copy>(
     r: &mut Reader<'_, A>,
     out: &mut Vec<Link<A>>,
     storage: A,
-) -> Result<(), SiteError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SiteError> {
     expect_event(r, Event::StartList)?;
     let mut key = OwnString::new_in(storage);
     while let Some(ev) = next_ev(r)? {
@@ -1360,7 +1368,8 @@ fn parse_tips<A: Allocator + Copy>(
     r: &mut Reader<'_, A>,
     out: &mut Vec<TipEntry<A>>,
     storage: A,
-) -> Result<(), SiteError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SiteError> {
     expect_event(r, Event::StartMap)?;
     let mut fkey = OwnString::new_in(storage);
     let mut kind_s = OwnString::new_in(storage);
@@ -1384,10 +1393,10 @@ fn parse_tips<A: Allocator + Copy>(
                                 "kind" => read_string_into(r, &mut kind_s)?,
                                 "title" => {
                                     let mut t = guard_vec_linear(Vec::new(), alloc);
-                                    parse_word_list(r, &mut t.0, storage)?;
+                                    parse_word_list(r, &mut t.0, storage, alloc)?;
                                     title = Some(t);
                                 }
-                                "body" => parse_word_list(r, &mut body.0, storage)?,
+                                "body" => parse_word_list(r, &mut body.0, storage, alloc)?,
                                 "rows" => {
                                     expect_event(r, Event::StartList)?;
                                     while let Some(rev) = next_ev(r)? {
@@ -1402,8 +1411,8 @@ fn parse_tips<A: Allocator + Copy>(
                                                         Event::Key(rk) => {
                                                             decode_str_into(rk, &mut fkey)?;
                                                             match fkey.as_str() {
-                                                                "says" => parse_word_list(r, &mut says.0, storage)?,
-                                                                "does" => parse_word_list(r, &mut does.0, storage)?,
+                                                                "says" => parse_word_list(r, &mut says.0, storage, alloc)?,
+                                                                "does" => parse_word_list(r, &mut does.0, storage, alloc)?,
                                                                 _ => skip_value(r)?,
                                                             }
                                                         }
@@ -1416,7 +1425,8 @@ fn parse_tips<A: Allocator + Copy>(
                                                 append_row(&mut rows.0, TipRow {
                                                     says: dismiss_in(says),
                                                     does: dismiss_in(does),
-                                                })?;
+                                                },
+                                                alloc)?;
                                             }
                                             Event::EndMap | Event::Key(_) | Event::StartList | Event::Null
                                             | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Text(_) => {
@@ -1443,7 +1453,7 @@ fn parse_tips<A: Allocator + Copy>(
                     };
                     TipKind::Text { title, body: dismiss_in(body) }
                 };
-                append_row(out, TipEntry { key: entry_key, kind })?;
+                append_row(out, TipEntry { key: entry_key, kind }, alloc)?;
             }
             Event::StartMap | Event::StartList | Event::EndList | Event::Null
             | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Text(_) => {
@@ -1459,7 +1469,8 @@ fn parse_scramble<A: Allocator + Copy>(
     note_out: &mut Vec<u32>,
     tip_out: &mut Vec<u32>,
     storage: A,
-) -> Result<(), SiteError> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), SiteError> {
     expect_event(r, Event::StartMap)?;
     let mut key = OwnString::new_in(storage);
     while let Some(ev) = next_ev(r)? {
@@ -1473,7 +1484,7 @@ fn parse_scramble<A: Allocator + Copy>(
                     _ => None,
                 };
                 if let Some(dst) = target {
-                    read_number_list(r, dst, model_integer)?;
+                    read_number_list(r, dst, model_integer, alloc)?;
                 } else {
                     skip_value(r)?;
                 }

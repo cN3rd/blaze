@@ -6,8 +6,8 @@ use crate::{MdBlock, MdStyle, PreviewBody, PreviewDoc, PreviewLimits, TokenKind,
 
 fn preview(name: &str, bytes: &[u8]) -> LinearGuard<PreviewDoc, fn(PreviewDoc)> {
     let size = u64::try_from(bytes.len()).expect("fixture length");
-    let doc = with alloc = heap().alloc() {
-        build_preview(name, bytes, size, PreviewLimits::SHIPPED)
+    let doc = { let alloc = heap().alloc();
+        build_preview(name, bytes, size, PreviewLimits::SHIPPED, alloc)
     };
     LinearGuard::new(doc, |doc| doc.drop_with(heap().alloc()))
 }
@@ -16,7 +16,7 @@ fn repeated(unit: &str) -> LinearGuard<String, fn(String)> {
     let mut text = LinearGuard::<String, fn(String)>::new(String::new(), |s| {
         s.drop_with(heap().alloc())
     });
-    with alloc = heap().alloc() {
+    { let alloc = heap().alloc();
         for _ in 0..4096 {
             text.try_push_str(unit).expect("fixture allocation");
         }
@@ -61,8 +61,8 @@ fn lockfile_prefix_does_not_invent_workspace_packages() {
         write!(prefix, "{first}[[package]]\nname = \"remote\"\nsource = \"git+https://")
             .expect("lockfile prefix fits");
         let size = u64::try_from(prefix.len()).expect("fixture length") + 20;
-        let raw = with alloc = heap {
-            build_preview("Cargo.lock", prefix.as_bytes(), size, PreviewLimits::SHIPPED)
+        let raw = { let alloc = heap;
+            build_preview("Cargo.lock", prefix.as_bytes(), size, PreviewLimits::SHIPPED, alloc)
         };
         let doc = LinearGuard::new(raw, |doc| doc.drop_with(heap));
         if first.is_empty() {
@@ -275,7 +275,7 @@ fn previews_github_alerts_and_task_checkboxes() {
 fn shell_hash_mid_word_is_not_comment() {
     let sh = "nix run github:indexable-inc/blaze#life # actual comment\n";
     let alloc = blaze_own::testing::heap().alloc();
-    let result = with alloc = alloc { crate::highlight_code(sh, "Shell", 8) };
+    let result = { crate::highlight_code(sh, "Shell", 8, alloc) };
     let raw = match result {
         Ok(lines) => lines,
         Err(prefix) => {
@@ -295,7 +295,7 @@ fn fence_allocation_failure_keeps_only_complete_blocks() {
     blaze_own::testing::every_failure(&blaze_own::testing::TestHeap, |allocator| {
         let erased = blaze_own::Erased::new(allocator);
         let alloc = erased.handle();
-        let result = with alloc = alloc { crate::parse_markdown(source, 8) };
+        let result = { crate::parse_markdown(source, 8, alloc) };
         let (blocks, outcome) = match result {
             Ok(blocks) => (blocks, Ok(())),
             Err(prefix) => (prefix.value, Err(prefix.why)),
@@ -321,8 +321,8 @@ fn table_allocation_failures_release_rows_and_cells() {
         let alloc = erased.handle();
         let sniff = blaze_sniff::sniff_file("example.csv", csv);
         let size = u64::try_from(csv.len()).expect("fixture length");
-        let result = with alloc = alloc {
-            crate::try_build_preview(sniff, csv, size, PreviewLimits::SHIPPED)
+        let result = {
+            crate::try_build_preview(sniff, csv, size, PreviewLimits::SHIPPED, alloc)
         };
         let doc = LinearGuard::new(result?, |doc| doc.drop_with(alloc));
         assert!(matches!(&doc.body, PreviewBody::Table(table) if table.rows.len() == 2));
@@ -336,9 +336,9 @@ fn unmatched_openers_preserve_text_and_allow_other_inline_styles() {
     for opener in ["[", "[x](", "<a>", "<a ", "<B>", "<code>"] {
         let mut text = repeated(opener);
         let prefix_len = text.len();
-        let result = with alloc = heap {
+        let result = { let alloc = heap;
             text.try_push_str("<strong>λ</strong>").expect("fixture allocation");
-            crate::markdown::parse_inline(text.as_str())
+            crate::markdown::parse_inline(text.as_str(), alloc)
         };
         let raw = result.expect("inline text allocation");
         let spans = LinearGuard::new(raw, |spans| spans.drop_with_alloc_elems(heap));
@@ -387,7 +387,7 @@ fn toml_dependency_cells_bound_retained_capacity() {
     let heap = blaze_own::testing::heap().alloc();
     let long = repeated("λ");
     let mut text = LinearGuard::new(String::new(), |s| s.drop_with(heap));
-    with alloc = heap {
+    { let alloc = heap;
         for part in [
             "[dependencies]\na = { path = \"", long.as_str(),
             "\" }\nb = { version = \"", long.as_str(), "\" }",
@@ -398,8 +398,8 @@ fn toml_dependency_cells_bound_retained_capacity() {
     let size = u64::try_from(text.len()).expect("fixture length");
     for (width, path, version) in [(0, "", ""), (3, "pa…", "λλ…"), (8, "path: λ…", "λλλλλλλ…")] {
         let limits = PreviewLimits { max_cell_chars: width, ..PreviewLimits::SHIPPED };
-        let raw = with alloc = heap {
-            build_preview("Cargo.toml", text.as_bytes(), size, limits)
+        let raw = { let alloc = heap;
+            build_preview("Cargo.toml", text.as_bytes(), size, limits, alloc)
         };
         let doc = LinearGuard::new(raw, |doc| doc.drop_with(heap));
         let PreviewBody::KeyValues(kv) = &doc.body else { panic!("expected manifest") };
@@ -435,7 +435,7 @@ fn release_nested_previews_and_rejected_tables() {
             PreviewLimits { max_cell_chars: 3, max_lines: 1, ..PreviewLimits::SHIPPED },
         ] {
             let size = u64::try_from(text.len()).expect("fixture length");
-            let doc = with alloc = heap { build_preview(name, text.as_bytes(), size, limits) };
+            let doc = { let alloc = heap; build_preview(name, text.as_bytes(), size, limits, alloc) };
             doc.drop_with(heap);
             counting.assert_empty();
         }

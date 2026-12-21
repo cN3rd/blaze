@@ -10,8 +10,8 @@ use crate::{
 fn decodes_named_and_numeric_entities() {
     let h = heap();
     let a = h.alloc();
-    let decoded = with alloc = a {
-        decode_entities("Install &middot; Docs &amp; &lt;code&gt; &#x2192; &#65;")
+    let decoded = { let alloc = a;
+        decode_entities("Install &middot; Docs &amp; &lt;code&gt; &#x2192; &#65;", alloc)
     }.expect("entity storage");
     let decoded = LinearGuard::new(decoded, |text| text.drop_with(a));
     assert_eq!(decoded.as_str(), "Install · Docs & <code> → A");
@@ -28,7 +28,7 @@ fn numeric_references_consume_digits_once_and_replace_invalid_scalars() {
         ("&#x82;&#159;&#65!&#x42é", "‚ŸA!Bé"),
         ("&amp;#65; &#+65; &#x+41; &#; &#x;", "&#65; &#+65; &#x+41; &#; &#x;"),
     ] {
-        let decoded = with alloc = a { decode_entities(raw) }.expect("entity storage");
+        let decoded = { let alloc = a; decode_entities(raw, alloc) }.expect("entity storage");
         let decoded = LinearGuard::new(decoded, |text| text.drop_with(a));
         assert_eq!(decoded.as_str(), expected);
     }
@@ -38,12 +38,12 @@ fn numeric_references_consume_digits_once_and_replace_invalid_scalars() {
 fn deep_fragments_preserve_outer_quote_and_bound_unmatched_closes() {
     let h = heap();
     let a = h.alloc();
-    with alloc = a {
+    { let alloc = a;
         let mut html = LinearGuard::new(String::new(), |s| s.drop_with(a));
         for _ in 0..256 {
             html.push_str("<blockquote>");
         }
-        let doc = parse_html(html.as_str(), HtmlLimits::SHIPPED).expect("HTML storage");
+        let doc = parse_html(html.as_str(), HtmlLimits::SHIPPED, alloc).expect("HTML storage");
         let result = (doc.truncated, doc.nodes.len());
         doc.drop_with(a);
         assert_eq!(result, (true, 129));
@@ -53,7 +53,7 @@ fn deep_fragments_preserve_outer_quote_and_bound_unmatched_closes() {
             html.push_str("</blockquote>");
         }
         html.push_str("<p>outer</p></blockquote>");
-        let blocks = render_html(html.as_str(), ColorScheme::Dark, limits, 2).expect("HTML storage");
+        let blocks = render_html(html.as_str(), ColorScheme::Dark, limits, 2, alloc).expect("HTML storage");
         let blocks = LinearGuard::new(blocks, |blocks| blocks.drop_with_alloc_elems(a));
         let quote = if let Some(RenderBlock::Quote { spans }) = blocks.first() {
             spans.first().map(|s| s.text.as_str())
@@ -68,7 +68,7 @@ fn deep_fragments_preserve_outer_quote_and_bound_unmatched_closes() {
             fragment.push_str("<div>");
         }
         fragment.push_str("</CUSTOM>");
-        let doc = parse_html(fragment.as_str(), limits).expect("HTML storage");
+        let doc = parse_html(fragment.as_str(), limits, alloc).expect("HTML storage");
         let complete = !doc.truncated;
         doc.drop_with(a);
         assert!(complete);
@@ -78,7 +78,7 @@ fn deep_fragments_preserve_outer_quote_and_bound_unmatched_closes() {
         for _ in 0..64 {
             fragment.push_str("</aside>");
         }
-        let doc = parse_html(fragment.as_str(), limits).expect("HTML storage");
+        let doc = parse_html(fragment.as_str(), limits, alloc).expect("HTML storage");
         let truncated = doc.truncated;
         doc.drop_with(a);
         assert!(truncated);
@@ -91,9 +91,9 @@ fn unterminated_tokens_consume_the_tail_and_limit_attributes() {
     let a = h.alloc();
     for raw in ["<!--<!--<!--é", "<p a=1 b=2 c='é<p>", "<script>a</scriptx>é", "<style>a</stylex>é"] {
         let mut tokenizer = crate::Tokenizer::new(raw);
-        with alloc = a {
+        { let alloc = a;
             let mut count = 0usize;
-            while let Some(token) = tokenizer.next_token(1) {
+            while let Some(token) = tokenizer.next_token(1, alloc) {
                 if let crate::Token::StartTag { attrs, .. } = &token {
                     assert!(attrs.len() <= 1);
                 }
@@ -126,7 +126,7 @@ fn renders_readme_hero_picture_dark_and_light() {
 </p>
 "##;
 
-    let dark = with alloc = a { render_html(html, ColorScheme::Dark, HtmlLimits::SHIPPED, 64) }.expect("HTML storage");
+    let dark = { let alloc = a; render_html(html, ColorScheme::Dark, HtmlLimits::SHIPPED, 64, alloc) }.expect("HTML storage");
     let dark = LinearGuard::new(dark, |blocks| blocks.drop_with_alloc_elems(a));
     assert!(matches!(
         dark.first(),
@@ -134,7 +134,7 @@ fn renders_readme_hero_picture_dark_and_light() {
             if src.as_str() == "docs/brand/readme-dark.gif" && alt.as_str() == "blaze"
     ));
 
-    let light = with alloc = a { render_html(html, ColorScheme::Light, HtmlLimits::SHIPPED, 64) }.expect("HTML storage");
+    let light = { let alloc = a; render_html(html, ColorScheme::Light, HtmlLimits::SHIPPED, 64, alloc) }.expect("HTML storage");
     let light = LinearGuard::new(light, |blocks| blocks.drop_with_alloc_elems(a));
     assert!(matches!(
         light.first(),
@@ -188,7 +188,7 @@ fn parses_html_tables_lists_code_and_skips_scripts_styles() {
 </body>
 </html>"#;
 
-    let blocks = with alloc = a { render_html(html, ColorScheme::Dark, HtmlLimits::SHIPPED, 64) }.expect("HTML storage");
+    let blocks = { let alloc = a; render_html(html, ColorScheme::Dark, HtmlLimits::SHIPPED, 64, alloc) }.expect("HTML storage");
     let blocks = LinearGuard::new(blocks, |blocks| blocks.drop_with_alloc_elems(a));
     assert!(matches!(blocks.first(), Some(RenderBlock::Heading { level: 1, .. })));
     assert!(blocks.iter().any(|b| matches!(b, RenderBlock::Bullet { .. })));
@@ -215,7 +215,7 @@ fn rendered_links_and_images_check_decoded_attribute_values() {
         "<picture><source srcset='//host/x 1x'><img src='local.png'></picture>",
         "<img src='FiLe:///x'>",
     );
-    let blocks = with alloc = a { render_html(html, ColorScheme::Dark, HtmlLimits::SHIPPED, 64) }.expect("HTML storage");
+    let blocks = { let alloc = a; render_html(html, ColorScheme::Dark, HtmlLimits::SHIPPED, 64, alloc) }.expect("HTML storage");
     let blocks = LinearGuard::new(blocks, |blocks| blocks.drop_with_alloc_elems(a));
     assert_eq!(blocks.len(), 2);
     assert!(matches!(blocks.first(), Some(RenderBlock::Paragraph { spans, .. })
@@ -232,13 +232,13 @@ fn html_ignores_trailing_slashes_on_hidden_containers() {
         "<SCRIPT/>é &amp; <img src='hidden'></script>",
         "<style/>hidden</style><template/>hidden</template><p>visible</p>",
     );
-    let doc = with alloc = a { parse_html(html, HtmlLimits::SHIPPED) }.expect("HTML storage");
+    let doc = { let alloc = a; parse_html(html, HtmlLimits::SHIPPED, alloc) }.expect("HTML storage");
     let doc = LinearGuard::new(doc, |doc| doc.drop_with(a));
     assert!(matches!(
         doc.nodes.get(2).map(|node| &node.kind),
         Some(crate::NodeKind::Text(text)) if text.as_str() == "é &amp; <img src='hidden'>"
     ));
-    let blocks = with alloc = a { render_html(html, ColorScheme::Dark, HtmlLimits::SHIPPED, 64) }.expect("HTML storage");
+    let blocks = { let alloc = a; render_html(html, ColorScheme::Dark, HtmlLimits::SHIPPED, 64, alloc) }.expect("HTML storage");
     let blocks = LinearGuard::new(blocks, |blocks| blocks.drop_with_alloc_elems(a));
     assert_eq!(blocks.len(), 1);
     assert!(matches!(
@@ -262,19 +262,19 @@ fn bounded_rendering_releases_nested_owners() {
     let events = blaze_own::testing::every_failure(&heap().alloc(), |failing| -> Result<(), blaze_own::AllocFailure> {
         let erased = blaze_own::Erased::new(failing);
         let alloc = erased.handle();
-        let blocks = with alloc = alloc { render_html(html, ColorScheme::Dark, HtmlLimits::SHIPPED, 64) }?;
+        let blocks = { render_html(html, ColorScheme::Dark, HtmlLimits::SHIPPED, 64, alloc) }?;
         blocks.drop_with_alloc_elems(alloc);
         Ok(())
     }).expect("every failed growth must release the partial document and rendered blocks");
     assert!(events > 0);
     for max_nodes in [0, 1, 3, HtmlLimits::SHIPPED.max_nodes] {
         let limits = HtmlLimits { max_nodes, ..HtmlLimits::SHIPPED };
-        let doc = with alloc = a { parse_html(html, limits) }.expect("HTML storage");
+        let doc = { let alloc = a; parse_html(html, limits, alloc) }.expect("HTML storage");
         let node_count = doc.nodes.len();
         doc.drop_with(a);
         assert!(node_count <= max_nodes);
         for max_blocks in [0, 1, 2, 3, 64] {
-            let blocks = with alloc = a { render_html(html, ColorScheme::Dark, limits, max_blocks) }.expect("HTML storage");
+            let blocks = { let alloc = a; render_html(html, ColorScheme::Dark, limits, max_blocks, alloc) }.expect("HTML storage");
             let len = blocks.len();
             blocks.drop_with_alloc_elems(a);
             assert!(len <= max_blocks);
@@ -282,7 +282,7 @@ fn bounded_rendering_releases_nested_owners() {
         }
     }
     let limits = HtmlLimits { max_depth: 1, ..HtmlLimits::SHIPPED };
-    let doc = with alloc = a { parse_html("<p>visible<script src='x'>hidden</script>", limits) }.expect("HTML storage");
+    let doc = { let alloc = a; parse_html("<p>visible<script src='x'>hidden</script>", limits, alloc) }.expect("HTML storage");
     let result = (doc.truncated, doc.nodes.len());
     doc.drop_with(a);
     assert_eq!(result, (true, 3));
@@ -318,7 +318,7 @@ fn sim_fuzz_never_panics_and_respects_bounds() {
             "</unclosed>",
         ];
         let count = usize::try_from(t.int_in(1..=48, "count")).unwrap_or(1);
-        with alloc = a {
+        { let alloc = a;
             let mut s = LinearGuard::new(String::new(), |s| s.drop_with(a));
             for _ in 0..count {
                 let idx = usize::try_from(t.below(u64::try_from(tokens.len()).expect("token count fits u64"), "tok")).unwrap_or(0);
@@ -327,10 +327,10 @@ fn sim_fuzz_never_panics_and_respects_bounds() {
                 }
             }
             let limits = HtmlLimits { max_nodes: 256, max_depth: 32, max_attrs_per_tag: 16 };
-            let doc = parse_html(s.as_str(), limits).expect("HTML storage");
+            let doc = parse_html(s.as_str(), limits, alloc).expect("HTML storage");
             let doc = LinearGuard::new(doc, |doc| doc.drop_with(a));
             assert!(doc.nodes.len() <= limits.max_nodes);
-            let blocks = render_html(s.as_str(), ColorScheme::Dark, limits, 32).expect("HTML storage");
+            let blocks = render_html(s.as_str(), ColorScheme::Dark, limits, 32, alloc).expect("HTML storage");
             let blocks = LinearGuard::new(blocks, |blocks| blocks.drop_with_alloc_elems(a));
             assert!(blocks.len() <= 32);
         };

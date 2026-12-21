@@ -132,24 +132,24 @@ pub fn highlight_code(
     src: &str,
     lang: &str,
     max_lines: usize,
-) -> Result<Vec<CodeLine>, Refused<Vec<CodeLine>>> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Vec<CodeLine>, Refused<Vec<CodeLine>>> {
     let style = lang_style(lang);
     let mut out = LinearGuard::new(Vec::<CodeLine>::new(), |v| v.drop_with_alloc_elems(alloc));
     for (line_no, raw_line) in (1..=u32::MAX).zip(src.lines().take(max_lines)) {
         let mut spans = LinearGuard::new(Vec::<CodeSpan>::new(), |v| v.drop_with_alloc_elems(alloc));
-        if let Err(why) = tokenize_line(raw_line, lang, style, &mut spans) {
+        if let Err(why) = tokenize_line(raw_line, lang, style, &mut spans, alloc) {
             return Err(Refused { value: LinearGuard::dismiss(out), why });
         }
         let line = CodeLine { line_no, spans: LinearGuard::dismiss(spans) };
-        if let Err(why) = append_owned(&mut out, line) {
+        if let Err(why) = append_owned(&mut out, line, alloc) {
             return Err(Refused { value: LinearGuard::dismiss(out), why });
         }
     }
     Ok(LinearGuard::dismiss(out))
 }
 
-fn push_span(spans: &mut Vec<CodeSpan>, text: &str, kind: TokenKind) -> Result<(), AllocFailure>
-    using alloc: Alloc<'_>
+fn push_span(spans: &mut Vec<CodeSpan>, text: &str, kind: TokenKind, alloc: Alloc<'_>) -> Result<(), AllocFailure>
 {
     if text.is_empty() {
         return Ok(());
@@ -160,7 +160,7 @@ fn push_span(spans: &mut Vec<CodeSpan>, text: &str, kind: TokenKind) -> Result<(
         }
     }
     let text = String::try_from_str(text)?;
-    append_owned(spans, CodeSpan { text, kind })
+    append_owned(spans, CodeSpan { text, kind }, alloc)
 }
 
 fn tokenize_line(
@@ -168,11 +168,12 @@ fn tokenize_line(
     lang: &str,
     style: LangStyle,
     spans: &mut Vec<CodeSpan>,
-) -> Result<(), AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<(), AllocFailure> {
     // Leading `#` Rust attribute (`#[...]`, `#![...]`) or TOML `[section]` header.
     let trimmed = line.trim_start();
     if matches!(lang, "Rust") && (trimmed.starts_with("#[") || trimmed.starts_with("#![")) {
-        return push_span(spans, line, TokenKind::Attr);
+        return push_span(spans, line, TokenKind::Attr, alloc);
     }
     if matches!(
         lang,
@@ -180,7 +181,7 @@ fn tokenize_line(
     ) && trimmed.starts_with('[')
         && trimmed.ends_with(']')
     {
-        return push_span(spans, line, TokenKind::Attr);
+        return push_span(spans, line, TokenKind::Attr, alloc);
     }
 
     let mut chars = line.chars();
@@ -193,7 +194,7 @@ fn tokenize_line(
             LangStyle::Sql | LangStyle::Lean => ch == '-' && rest.starts_with('-'),
         };
         if is_comment {
-            return push_span(spans, line, TokenKind::Comment);
+            return push_span(spans, line, TokenKind::Comment, alloc);
         }
 
         let kind = if ch == '"' || (ch == '\'' && !(lang == "Rust" && is_rust_lifetime(rest))) {
@@ -255,7 +256,7 @@ fn tokenize_line(
         };
         let Some(token) = line.get(..line.len().saturating_sub(chars.as_str().len())) else { break };
         hash_allowed = token.ends_with(|c: char| c.is_ascii_whitespace() || c == ';');
-        push_span(spans, token, kind)?;
+        push_span(spans, token, kind, alloc)?;
         line = chars.as_str();
     }
     Ok(())

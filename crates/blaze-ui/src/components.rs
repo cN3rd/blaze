@@ -238,7 +238,7 @@ pub struct ShapedText<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for ShapedText<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             self.glyphs.clear_and_free();
         }
     }
@@ -354,7 +354,7 @@ pub struct CanvasBatch<A: Allocator + Copy> {
 impl<A: Allocator + Copy> Drop for CanvasBatch<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             self.rects.clear_and_free();
             self.glyphs.clear_and_free();
         }
@@ -383,7 +383,7 @@ impl<A: Allocator + Copy> CanvasBatch<A> {
 
     pub fn replace(&mut self, rects: &[RectInst], glyphs: &[GlyphInst]) -> Result<(), UiError> {
         let storage = Erased::new(self.alloc);
-        with alloc = storage.handle() {
+        { let alloc = storage.handle();
             self.rects.try_reserve(rects.len().saturating_sub(self.rects.len()))?;
             self.glyphs.try_reserve(glyphs.len().saturating_sub(self.glyphs.len()))?;
             self.clear();
@@ -402,8 +402,9 @@ impl<A: Allocator + Copy> CanvasBatch<A> {
 /// Register all canonical `blaze-ui` components, relations, and tags in `world`.
 pub fn register_ui_schema<'a, A: Allocator + Copy + 'static>(
     world: &mut World<'a>,
+    alloc: Alloc<'a>,
 ) -> Result<(), UiError>
-using alloc: Alloc<'a> {
+{
     let _ = world.register_copy::<LayoutStyle>()?;
     let _ = world.register_copy::<PaintStyle>()?;
     let _ = world.register_copy::<ChildOrder>()?;

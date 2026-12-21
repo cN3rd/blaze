@@ -555,7 +555,7 @@ impl Document {
         })
     }
 
-    fn append_node(&mut self, parent: NodeId, #[blaze::consumes] kind: NodeKind) -> Result<Option<NodeId>, AllocFailure> using alloc: Alloc<'_> {
+    fn append_node(&mut self, parent: NodeId, #[blaze::consumes] kind: NodeKind, alloc: Alloc<'_>) -> Result<Option<NodeId>, AllocFailure> {
         let Ok(next_idx) = u32::try_from(self.nodes.len()) else {
             kind.drop_with(alloc);
             self.truncated = true;
@@ -568,7 +568,8 @@ impl Document {
             last_child: None,
             next_sibling: None,
             kind,
-        })?;
+        },
+        alloc)?;
         let prev_last = self.nodes.get(parent.index()).and_then(|p| p.last_child);
         if let Some(prev_id) = prev_last {
             if let Some(prev) = self.nodes.get_mut_at(prev_id.index()) {
@@ -588,15 +589,16 @@ impl Document {
 /// Parse an HTML5 document or fragment into an arena [`Document`] using `alloc`.
 /// With custom depths above the shipped limit, repeated unmatched end tags
 /// may exhaust the linear ancestor search budget and mark the document truncated.
-pub fn parse_html(src: &str, limits: HtmlLimits) -> Result<Document, AllocFailure> using alloc: Alloc<'_> {
-    BrandedAlloc::scope(alloc, |cx| parse_html_scoped(src, limits, cx))
+pub fn parse_html(src: &str, limits: HtmlLimits, alloc: Alloc<'_>) -> Result<Document, AllocFailure> {
+    BrandedAlloc::scope(alloc, |cx| parse_html_scoped(src, limits, cx, alloc))
 }
 
 fn parse_html_scoped(
     src: &str,
     limits: HtmlLimits,
     cx: &BrandedAlloc<'_, Alloc<'_>>,
-) -> Result<Document, AllocFailure> using alloc: Alloc<'_> {
+    alloc: Alloc<'_>,
+) -> Result<Document, AllocFailure> {
     let doc = Document { nodes: Vec::new(), attrs: Vec::new(), truncated: limits.max_nodes == 0 };
     if limits.max_nodes == 0 {
         return Ok(doc);
@@ -608,7 +610,8 @@ fn parse_html_scoped(
         last_child: None,
         next_sibling: None,
         kind: NodeKind::Document,
-    })?;
+    },
+    alloc)?;
     let mut open = LinearGuard::new(BrandedVec::<(NodeId, Tag)>::new(), |v| v.free(cx));
     open.try_push(cx, (NodeId::ROOT, Tag::Html)).map_err(|e| e.why)?;
 
@@ -622,7 +625,7 @@ fn parse_html_scoped(
             doc.truncated = true;
             break;
         }
-        let Some(token) = tok.try_next_token(limits.max_attrs_per_tag)? else {
+        let Some(token) = tok.try_next_token(limits.max_attrs_per_tag, alloc)? else {
             break;
         };
         match token {
@@ -635,10 +638,10 @@ fn parse_html_scoped(
                 let decoded = if matches!(open.last(), Some(&(_, Tag::Script | Tag::Style))) {
                     String::try_from_str(raw)?
                 } else {
-                    decode_entities(raw)?
+                    decode_entities(raw, alloc)?
                 };
                 let parent = open.last().map_or(NodeId::ROOT, |&(id, _)| id);
-                if doc.append_node(parent, NodeKind::Text(decoded))?.is_none() {
+                if doc.append_node(parent, NodeKind::Text(decoded), alloc)?.is_none() {
                     break;
                 }
             }
@@ -668,8 +671,8 @@ fn parse_html_scoped(
                 for raw_attr in attrs.iter() {
                     let mut lname = LinearGuard::new(String::try_from_str(raw_attr.name)?, |s| s.drop_with(alloc));
                     lname.as_mut_str().make_ascii_lowercase();
-                    let val = decode_entities(raw_attr.value)?;
-                    crate::push_owned(&mut doc.attrs, Attr { name: LinearGuard::dismiss(lname), value: val })?;
+                    let val = decode_entities(raw_attr.value, alloc)?;
+                    crate::push_owned(&mut doc.attrs, Attr { name: LinearGuard::dismiss(lname), value: val }, alloc)?;
                 }
                 drop(attrs);
                 let mut tag_name = String::try_from_str(name)?;
@@ -679,6 +682,7 @@ fn parse_html_scoped(
                 let Some(new_id) = doc.append_node(
                     parent,
                     NodeKind::Element { tag, tag_name, attr_start, attr_len: attr_count },
+                    alloc,
                 )? else {
                     break;
                 };

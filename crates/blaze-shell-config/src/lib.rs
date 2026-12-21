@@ -116,7 +116,7 @@ pub struct NamedDesc {
 }
 
 impl NamedDesc {
-    fn new(name: &str, desc: &str) -> Result<Self, AllocFailure> using alloc: Alloc<'_> {
+    fn new(name: &str, desc: &str, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
         let name = LinearGuard::new(String::try_from_str(name)?, |s| s.drop_with(alloc));
         let desc = String::try_from_str(desc)?;
         Ok(Self { name: LinearGuard::dismiss(name), desc })
@@ -168,7 +168,7 @@ pub struct RejectedValue<'a> {
 }
 
 impl<'a> RejectedValue<'a> {
-    fn new(value: &str) -> Result<Self, AllocFailure> using alloc: Alloc<'a> {
+    fn new(value: &str, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         Ok(Self { text: String::try_from_str(value)?, alloc })
     }
 
@@ -368,18 +368,18 @@ impl<'a> UserConfig<'a> {
             ..blaze_toml::Limits::SHIPPED
         };
         blaze_toml::Document::with_parsed(toml_src, limits, alloc, |doc| {
-            with alloc = alloc {
+            {
                 Self::parse(doc.root())
             }
         })?.map_err(|cause| blaze_toml::Error { at: 0, what: ParseFailure::Memory(cause) })
     }
 
-    fn parse(root: Item<'_, '_, '_>) -> Result<Self, AllocFailure> using alloc: Alloc<'a> {
+    fn parse(root: Item<'_, '_, '_>, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         let mut cfg = Self::empty_in(alloc);
         for v in root.children() {
             match v.key() {
                 "host" => {
-                    if let Some(rule) = parse_symbol_rule(v)? {
+                    if let Some(rule) = parse_symbol_rule(v, alloc)? {
                         replace_linear(&mut cfg.host, rule).drop_with(alloc);
                     }
                 }
@@ -390,7 +390,7 @@ impl<'a> UserConfig<'a> {
                         if !rule_key(entry.key()) {
                             continue;
                         }
-                        if let Some(rule) = parse_symbol_rule(entry)? {
+                        if let Some(rule) = parse_symbol_rule(entry, alloc)? {
                             let rule = LinearGuard::new(rule, |r| r.drop_with(alloc));
                             rules.try_reserve(1)?;
                             let mut key = String::try_from_str(entry.key())?;
@@ -461,7 +461,7 @@ impl<'a> UserConfig<'a> {
                 }
                 "completions" if v.is_table() => {
                     for entry in v.children() {
-                        if let Some(spec) = parse_completion_override(entry)? {
+                        if let Some(spec) = parse_completion_override(entry, alloc)? {
                             let spec = LinearGuard::new(spec, |s| s.drop_with(alloc));
                             cfg.completions.try_reserve(1)?;
                             cfg.completions.push(LinearGuard::dismiss(spec));
@@ -545,7 +545,7 @@ fn rule_key(key: &str) -> bool {
     key.len() <= 4096 && single_line(key) && !key.trim().is_empty()
 }
 
-fn parse_symbol_rule(v: Item<'_, '_, '_>) -> Result<Option<SymbolRule>, AllocFailure> using alloc: Alloc<'_> {
+fn parse_symbol_rule(v: Item<'_, '_, '_>, alloc: Alloc<'_>) -> Result<Option<SymbolRule>, AllocFailure> {
     // Resolve aliases before allocating so the last matching value wins.
     let mut symbol = v.as_str().filter(|s| single_line(s)).map(str::trim).filter(|s| !s.is_empty());
     let mut label = None;
@@ -573,7 +573,7 @@ fn parse_symbol_rule(v: Item<'_, '_, '_>) -> Result<Option<SymbolRule>, AllocFai
     Ok(Some(LinearGuard::dismiss(rule)))
 }
 
-fn parse_completion_override(v: Item<'_, '_, '_>) -> Result<Option<CompletionSpecOverride>, AllocFailure> using alloc: Alloc<'_> {
+fn parse_completion_override(v: Item<'_, '_, '_>, alloc: Alloc<'_>) -> Result<Option<CompletionSpecOverride>, AllocFailure> {
     if !v.is_table() || !rule_key(v.key()) {
         return Ok(None);
     }
@@ -767,7 +767,7 @@ mod tests {
     #[test]
     fn rule_key_limit_counts_utf8_bytes() {
         let alloc = test_alloc();
-        with alloc = alloc {
+        {
             let mut key = String::new();
             for _ in 0..1024 {
                 key.push_str("👋");
