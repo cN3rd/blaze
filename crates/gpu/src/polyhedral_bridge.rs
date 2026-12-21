@@ -398,7 +398,7 @@ mod tests {
         let alloc = erased.handle();
         let domain = rectangular_domain(2, 32)?;
         let accesses = [AffineAccess::write_2d(0, AffineExpr::var(0), AffineExpr::var(1))];
-        let proof = { prove_loop_independence(&domain, &accesses) }?;
+        let proof = { prove_loop_independence(&domain, &accesses, alloc) }?;
         let swizzle = Swizzle::xor(5, 0, 5);
         let config = schedule(swizzle);
         let target = TargetModel::NVIDIA_SM90;
@@ -455,9 +455,9 @@ mod tests {
             AffineAccess::read_2d(2, m, n),
             AffineAccess::write_2d(2, m, n),
         ];
-        let proof = { prove_level_independence(&domain, &accesses, 0b011) }?;
+        let proof = { prove_level_independence(&domain, &accesses, 0b011, alloc) }?;
         assert_eq!(
-            { prove_loop_independence(&domain, &accesses) },
+            { prove_loop_independence(&domain, &accesses, alloc) },
             Err(PolyhedralError::DependenceFound { level: 2 }),
         );
         let mut nest = LoopNest::new();
@@ -486,10 +486,10 @@ mod tests {
         );
 
         let len = AffineExpr::constant(32);
-        let bounds = { prove_bounds_in_range(&domain, &m, &len) }?;
+        let bounds = { prove_bounds_in_range(&domain, &m, &len, alloc) }?;
         let wrong_domain = rectangular_domain(2, 32)?;
         let wrong_bounds =
-            { prove_bounds_in_range(&wrong_domain, &m, &len) }?;
+            { prove_bounds_in_range(&wrong_domain, &m, &len, alloc) }?;
         for target in [TargetModel::NVIDIA_SM90, TargetModel::APPLE_M4, TargetModel::CPU_NEON_SME] {
             let (plan, bound) =
                 bind_proven_tile_nest(&mut nest, &proof, &target, configured, [0, 1])?;
@@ -530,7 +530,7 @@ mod tests {
         let erased = blaze_own::Erased::new(alloc::alloc::Global);
         let alloc = erased.handle();
         let domain = rectangular_domain(2, 32)?;
-        let proof = { prove_loop_independence(&domain, &[]) }?;
+        let proof = { prove_loop_independence(&domain, &[], alloc) }?;
 
         let nvidia = TargetModel::NVIDIA_SM90;
         let b_conflict = Schedule { tile_m: 1, ..schedule(Swizzle::NONE) };
@@ -579,16 +579,16 @@ mod tests {
         let target = &TargetModel::NVIDIA_SM90;
         let schedule = schedule(Swizzle::xor(5, 0, 5));
         assert_eq!(
-            { prove_loop_independence(&domain, &accesses) },
+            { prove_loop_independence(&domain, &accesses, alloc) },
             Err(PolyhedralError::DependenceFound { level: 0 }),
         );
         let independence =
-            { prove_level_independence(&domain, &accesses, 0) }?;
+            { prove_level_independence(&domain, &accesses, 0, alloc) }?;
         assert_eq!(
             prove_tiled_schedule(schedule, target, independence, [0, 1]),
             Err(PolyhedralBridgeError::AxisNotIndependent { axis: 0 }),
         );
-        let band = { prove_permutable_band(&domain, &accesses, 0, 1) }?;
+        let band = { prove_permutable_band(&domain, &accesses, 0, 1, alloc) }?;
         let plan = prove_permutable_tiled_schedule(schedule, target, band)?;
         assert_eq!(plan.tile_proof(), TileProofKind::Permutable(band));
         assert_eq!(plan.tiled_axes(), [0, 1]);
@@ -603,7 +603,7 @@ mod tests {
         let [i, j, k] = [0, 1, 2].map(AffineExpr::var);
         let accesses = [AffineAccess::write_2d(0, i, j.checked_add(k).ok_or(PolyhedralError::Overflow)?)];
         let endpoints =
-            { prove_level_independence(&domain, &accesses, 0b101) }?;
+            { prove_level_independence(&domain, &accesses, 0b101, alloc) }?;
         assert_eq!(
             prove_tiled_schedule(
                 schedule(Swizzle::xor(5, 0, 5)),

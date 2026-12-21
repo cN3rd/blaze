@@ -1566,26 +1566,28 @@ mod tests {
 
     fn input(graph: &mut MuGraph, slot: u16, rows: u32, cols: u32, alloc: Alloc<'_>) -> Result<NodeId, MuGraphError> {
         let shape = TensorShape { rows, cols };
-        push(graph, MuOp::Input { slot, shape }, shape)
+        push(graph, MuOp::Input { slot, shape }, shape, alloc)
     }
 
     fn attention_graph(width: u32, alloc: Alloc<'_>) -> Result<MuGraph, MuGraphError> {
         let mut graph = LinearGuard::new(MuGraph::new(), |v: MuGraph| v.drop_with(alloc));
-        let q = input(&mut graph, 0, 3, 4)?;
-        let k = input(&mut graph, 1, 4, width)?;
-        let v = input(&mut graph, 2, width, 5)?;
+        let q = input(&mut graph, 0, 3, 4, alloc)?;
+        let k = input(&mut graph, 1, 4, width, alloc)?;
+        let v = input(&mut graph, 2, width, 5, alloc)?;
         let scores = TensorShape { rows: 3, cols: width };
-        let qk = push(&mut graph, MuOp::MatMul { lhs: q, rhs: k }, scores)?;
+        let qk = push(&mut graph, MuOp::MatMul { lhs: q, rhs: k }, scores, alloc)?;
         let qk = push(
             &mut graph,
             MuOp::ElemWise { op: ElemOp::Scale { numer: 1, denom: 4 }, lhs: qk, rhs: None },
             scores,
+            alloc,
         )?;
-        let lhs = push(&mut graph, MuOp::SoftMax { src: qk }, scores)?;
+        let lhs = push(&mut graph, MuOp::SoftMax { src: qk }, scores, alloc)?;
         let output = push(
             &mut graph,
             MuOp::MatMul { lhs, rhs: v },
             TensorShape { rows: 3, cols: 5 },
+            alloc,
         )?;
         graph.set_output(output)?;
         Ok(LinearGuard::dismiss(graph))
@@ -1593,24 +1595,25 @@ mod tests {
 
     fn mlp_graph(width: u32, alloc: Alloc<'_>) -> Result<MuGraph, MuGraphError> {
         let mut graph = LinearGuard::new(MuGraph::new(), |v: MuGraph| v.drop_with(alloc));
-        let x = input(&mut graph, 0, width, width)?;
-        let w = input(&mut graph, 1, width, width)?;
-        let b = input(&mut graph, 2, 1, width)?;
+        let x = input(&mut graph, 0, width, width, alloc)?;
+        let w = input(&mut graph, 1, width, width, alloc)?;
+        let b = input(&mut graph, 2, 1, width, alloc)?;
         let shape = TensorShape { rows: width, cols: width };
-        let lhs = push(&mut graph, MuOp::MatMul { lhs: x, rhs: w }, shape)?;
-        let lhs = push(&mut graph, MuOp::ElemWise { op: ElemOp::Bias, lhs, rhs: Some(b) }, shape)?;
-        let output = push(&mut graph, MuOp::ElemWise { op: ElemOp::Silu, lhs, rhs: None }, shape)?;
+        let lhs = push(&mut graph, MuOp::MatMul { lhs: x, rhs: w }, shape, alloc)?;
+        let lhs = push(&mut graph, MuOp::ElemWise { op: ElemOp::Bias, lhs, rhs: Some(b) }, shape, alloc)?;
+        let output = push(&mut graph, MuOp::ElemWise { op: ElemOp::Silu, lhs, rhs: None }, shape, alloc)?;
         graph.set_output(output)?;
         Ok(LinearGuard::dismiss(graph))
     }
 
     fn reduce_graph(width: u32, alloc: Alloc<'_>) -> Result<MuGraph, MuGraphError> {
         let mut graph = LinearGuard::new(MuGraph::new(), |v: MuGraph| v.drop_with(alloc));
-        let src = input(&mut graph, 0, width, width)?;
+        let src = input(&mut graph, 0, width, width, alloc)?;
         let output = push(
             &mut graph,
             MuOp::Reduce { kind: ReduceKind::Sum, src, axis: 0 },
             TensorShape { rows: 1, cols: width },
+            alloc,
         )?;
         graph.set_output(output)?;
         Ok(LinearGuard::dismiss(graph))
@@ -1693,12 +1696,12 @@ mod tests {
         let alloc = erased.handle();
         {
             let mut graph = LinearGuard::new(MuGraph::new(), move |v: MuGraph| v.drop_with(alloc));
-            let lhs = input(&mut graph, 0, 3, 2)?;
-            let rhs = input(&mut graph, 1, 2, 5)?;
+            let lhs = input(&mut graph, 0, 3, 2, alloc)?;
+            let rhs = input(&mut graph, 1, 2, 5, alloc)?;
             let shape = TensorShape { rows: 3, cols: 5 };
-            let src = push(&mut graph, MuOp::MatMul { lhs, rhs }, shape)?;
+            let src = push(&mut graph, MuOp::MatMul { lhs, rhs }, shape, alloc)?;
             let scale = ElemOp::Scale { numer: -3, denom: 4 };
-            let output = push(&mut graph, MuOp::ElemWise { op: scale, lhs: src, rhs: None }, shape)?;
+            let output = push(&mut graph, MuOp::ElemWise { op: scale, lhs: src, rhs: None }, shape, alloc)?;
             graph.set_output(output)?;
             let optimized = superoptimize_mugraph(&graph, &TargetModel::APPLE_M4, SuperoptBudget {
                 max_candidates: 1,
@@ -1727,14 +1730,14 @@ mod tests {
         {
             let target = TargetModel::APPLE_M4;
             let mut graph = LinearGuard::new(MuGraph::new(), move |v: MuGraph| v.drop_with(alloc));
-            let src = input(&mut graph, 0, 4, 4)?;
-            let rhs = input(&mut graph, 1, 4, 5)?;
+            let src = input(&mut graph, 0, 4, 4, alloc)?;
+            let rhs = input(&mut graph, 1, 4, 5, alloc)?;
             let row = TensorShape { rows: 1, cols: 4 };
-            let lhs = push(&mut graph, MuOp::Reduce { kind: ReduceKind::Sum, src, axis: 0 }, row)?;
+            let lhs = push(&mut graph, MuOp::Reduce { kind: ReduceKind::Sum, src, axis: 0 }, row, alloc)?;
             let shape = TensorShape { rows: 1, cols: 5 };
-            let product = push(&mut graph, MuOp::MatMul { lhs, rhs }, shape)?;
-            let transposed = push(&mut graph, MuOp::Transpose { src: product }, shape.transposed())?;
-            let output = push(&mut graph, MuOp::Transpose { src: transposed }, shape)?;
+            let product = push(&mut graph, MuOp::MatMul { lhs, rhs }, shape, alloc)?;
+            let transposed = push(&mut graph, MuOp::Transpose { src: product }, shape.transposed(), alloc)?;
+            let output = push(&mut graph, MuOp::Transpose { src: transposed }, shape, alloc)?;
             graph.set_output(output)?;
             let optimized = superoptimize_mugraph(&graph, &target, SuperoptBudget::RELEASE_DEFAULT, alloc)?;
             let optimized = LinearGuard::new(optimized, move |v: VerifiedMuGraph| v.drop_with(alloc));
