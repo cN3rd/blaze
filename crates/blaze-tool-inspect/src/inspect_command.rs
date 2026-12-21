@@ -8,7 +8,7 @@
 //! Filesystem reads use `bstd::fs::Fs` and `bstd::fs::Dir`. Output lives in the request frame or heap.
 
 use blaze_hash::cap::Set;
-use blaze_ladder::front2::inspect::BLAZE_EDITION;
+use blaze_ladder::front2::inspect::RUST_2024;
 use blaze_ladder::front2::inspect_view::{
     ContextFile, InspectTarget, LineRange, ViewOpts, collect_import_hints, inspect_file_view,
     render_llm_json, render_llm_view,
@@ -522,7 +522,7 @@ pub(crate) fn run(
         Some(val) => edition::PackageEdition::of_manifest(val).map_err(|err| CliError::UsageText(format_usage_text(
             &format_args!("blaze inspect --edition: {err} (expected 2015, 2018, 2021, 2024, or 2024)"),
         )))?,
-        None => BLAZE_EDITION,
+        None => RUST_2024,
     };
     let mut opts = ViewOpts::default();
     opts.show_docs = !parsed.flag("no-docs");

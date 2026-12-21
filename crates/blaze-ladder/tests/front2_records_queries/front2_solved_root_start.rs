@@ -57,8 +57,6 @@ impl SourceTexts<'static> for Texts {
     }
 }
 
-/// A blaze-edition program crate whose `fn main` was given no `bstd::main` expansion.
-const BLAZE_NO_EXPANSION: Implicit = Implicit { std: StdIs::Bstd(BlazeEdition::Blaze2026_11), prelude: Prelude::Blaze(BlazeEdition::Blaze2026_11), proc_macro: false, entry: false };
 
 /// One crate, `app`, its root [`ROOT`], resolved over no toolchain crate.
 fn names_of(implicit: Implicit) -> &'static Names<'static> {
@@ -78,27 +76,6 @@ fn names_of(implicit: Implicit) -> &'static Names<'static> {
     }];
     let names = resolve_crates(&crates, Sysroot::default(), &Texts, &Serial, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     Box::leak(Box::new(names))
-}
-
-/// The blaze-edition root exporting no hosted entry: refused by name on the SOLVED front, the
-/// same refusal as the record walk's, never `Entry2::Direct`.
-#[test]
-fn a_blaze_root_with_no_hosted_entry_is_refused_on_the_solved_front() {
-    let names = names_of(BLAZE_NO_EXPANSION);
-    let start = RootStart::of_names(names).must("the names hold crate 0");
-    assert_eq!(start, RootStart::Hosted, "a blaze-edition root (bstd, neither `#![no_core]` nor `#![no_std]`) starts hosted");
-    assert!(start.unexported().is_err(), "a hosted root that exports nothing has no other start");
-    let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame")));
-    let sources = [SourceFile { path: "src/main.rs", text: ROOT }];
-    match Front2Program::new(names, frame, &sources, blaze_own::Alloc::global()) {
-        Err(e @ Front2Refusal::NoHostedStart) => {
-            let said = format!("{e}");
-            println!("SOLVED ROOT START: {said}");
-            assert!(said.contains("exports no `bstd_hosted_start`"), "{said}");
-        }
-        Err(other) => panic!("SOLVED ROOT START: refused, but not as a missing hosted start: {other}"),
-        Ok(program) => panic!("SOLVED ROOT START: started as {:?} (the quiet Direct route)", program.start()),
-    }
 }
 
 /// A Rust-edition root with no std linked (no shelf): `RootStart` says `LangStart`, the solved

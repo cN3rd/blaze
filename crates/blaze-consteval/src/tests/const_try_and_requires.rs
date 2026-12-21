@@ -77,7 +77,6 @@ fn check_failure(
     let failure = error.as_const_try_failure().ok_or_else(|| alloc::format!("{error}"))?;
     assert_eq!((failure.kind, failure.payload), (kind, payload));
     let Ok(Some(typed)) = w.body(item) else { return Err(String::from("missing BAD body")) };
-    assert_eq!(typed.body.blaze_edition, Some(BlazeEdition::Blaze2026_11));
     let root = typed.body.root;
     let Some(&range) = typed.body.expr_ranges.get(root.ix()) else { return Err(String::from("missing span")) };
     assert_eq!(typed.text.get(host_index(range.start)..host_index(range.end)), Some(source));
