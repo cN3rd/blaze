@@ -2544,10 +2544,7 @@ fn load_or_build_workspace<'f>(
             let manifest = u32_to_usize(member.manifest.0)
                 .and_then(|at| units.manifests.get(at))
                 .ok_or_else(|| CliError::Text { what: "the layout names a manifest it did not read (run_package.rs)" })?;
-            let edition = match member.edition.blaze {
-                Some(blaze) => blaze.manifest(),
-                None => &*blaze_own::text::format(frame, core::format_args!("{}", member.edition.syntax)).into_bump_str(),
-            };
+            let edition = &*blaze_own::text::format(frame, core::format_args!("{}", member.edition.syntax)).into_bump_str();
             let mut bins: Vec<IndexedBin<'f>, &'f Frame> = Vec::with_capacity_in(member.bins.len(), frame);
             for bin in member.bins.iter() {
                 bins.push(IndexedBin {

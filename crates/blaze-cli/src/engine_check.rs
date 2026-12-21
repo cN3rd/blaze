@@ -4813,10 +4813,7 @@ fn try_bin_selection_from_stored<'f>(
         } else {
             frame.alloc_str(blaze_own::text::format(frame, core::format_args!("{dir}/Cargo.toml")).as_str())
         };
-        let edition_str: &'f str = match unit.edition.blaze {
-            Some(blaze) => blaze.manifest(),
-            None => frame.alloc_str(blaze_own::text::format(frame, core::format_args!("{}", unit.edition.syntax)).as_str()),
-        };
+        let edition_str: &'f str = frame.alloc_str(blaze_own::text::format(frame, core::format_args!("{}", unit.edition.syntax)).as_str());
         return Ok(Some(crate::run_package::Program {
             package: frame.alloc_str(pkg),
             bin: frame.alloc_str(bin),
