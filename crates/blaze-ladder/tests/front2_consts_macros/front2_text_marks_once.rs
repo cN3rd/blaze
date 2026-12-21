@@ -108,7 +108,7 @@ fn origins_of(call: ItemKey, bump: blaze_own::Bump<'static>) -> &'static [u8] {
 /// text the solve made for it.
 fn solved(bump: blaze_own::Bump<'static>) -> (CrateItemKey, OneExpansion<'static>) {
     let alloc = bump.alloc();
-    let rust = PackageEdition { syntax: edition::Edition::Edition2024, blaze: None };
+    let rust = PackageEdition { syntax: edition::Edition::Edition2024 };
     let key = CrateItemKey(ContentId::of("front2_text_marks_once crate", b"app"));
     let crates = [CrateInput {
         name: "app",

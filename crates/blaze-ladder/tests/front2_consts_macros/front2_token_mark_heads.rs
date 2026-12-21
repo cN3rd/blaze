@@ -105,7 +105,7 @@ fn token_mark_heads() {
     let alloc = blaze_own::testing::heap().alloc();
     let tc = Toolchain::none(alloc);
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
-    let rust = PackageEdition { syntax: edition::Edition::Edition2024, blaze: None };
+    let rust = PackageEdition { syntax: edition::Edition::Edition2024 };
     let lib = implicit(rust, &blaze_unit_graph::UnitKind::Lib);
     let deps: [(&str, usize); 1] = [("dep", 1)];
     let crates = [
@@ -277,7 +277,7 @@ dep::define_plain_crate!(PlainId);
     let alloc = blaze_own::testing::heap().alloc();
     let tc = Toolchain::none(alloc);
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
-    let rust = PackageEdition { syntax: edition::Edition::Edition2024, blaze: None };
+    let rust = PackageEdition { syntax: edition::Edition::Edition2024 };
     let lib = implicit(rust, &blaze_unit_graph::UnitKind::Lib);
     let pm = implicit(rust, &blaze_unit_graph::UnitKind::ProcMacro);
     let root_deps: [(&str, usize); 2] = [("dep", 1), ("macros", 2)];

@@ -263,7 +263,7 @@ fn cross_crate_value_path_args_are_inferred_not_defaulted() {
     assert!(sysroot.core.is_some() && sysroot.std.is_some(), "the toolchain at {shelf} has `core` and `std` units");
     let dep = crates.len();
     let user_deps: &'static [(&'static str, usize)] = Box::leak(vec![("dep", dep)].into_boxed_slice());
-    let lib = implicit(edition::PackageEdition { syntax: edition::Edition::Edition2021, blaze: None }, &UnitKind::Lib);
+    let lib = implicit(edition::PackageEdition { syntax: edition::Edition::Edition2021 }, &UnitKind::Lib);
     let cfg = crates[0].cfg;
     crates[0].deps = user_deps;
     crates.push(CrateInput {
