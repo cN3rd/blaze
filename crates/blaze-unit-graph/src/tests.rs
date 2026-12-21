@@ -319,7 +319,7 @@ impl P {
         }
         Package {
             name: t(&self.name),
-            edition: PackageEdition { syntax: self.edition, blaze: None },
+            edition: PackageEdition { syntax: self.edition },
             lib: self.lib.then(|| Lib { crate_name: {
                     let mut name = String::new_in(a());
                     name.extend(self.name.chars().map(|c| if c == '-' { '_' } else { c }));
@@ -1437,7 +1437,7 @@ fn a_missing_manifest_is_partial_not_done() {
 /// Rule 6's defaults.
 #[test]
 fn resolver_defaults() {
-    let ed = |syntax| Some(PackageEdition { syntax, blaze: None });
+    let ed = |syntax| Some(PackageEdition { syntax });
     assert_eq!(Resolver::of(None, ed(Edition::Edition2018)), Ok(Resolver::V1));
     assert_eq!(Resolver::of(None, ed(Edition::Edition2021)), Ok(Resolver::V2));
     assert_eq!(Resolver::of(None, ed(Edition::Edition2024)), Ok(Resolver::V3));
@@ -1850,7 +1850,7 @@ version = \"0.1.0\"
     let empty_pkg = |name: &str, deps: Vs<Dep<'static>>| -> Package<'static> {
         Package {
             name: t(name),
-            edition: PackageEdition { syntax: Edition::Edition2021, blaze: None },
+            edition: PackageEdition { syntax: Edition::Edition2021 },
             lib: Some(Lib { crate_name: t(name), root: t("src/lib.rs"), proc_macro: false }),
             bins: scratch(a()),
             extras: scratch(a()),
@@ -1976,7 +1976,7 @@ version = \"0.0.0\"
     let pkg = |name: &str, deps: Vs<Dep<'static>>| -> Package<'static> {
         Package {
             name: t(name),
-            edition: PackageEdition { syntax: Edition::Edition2021, blaze: None },
+            edition: PackageEdition { syntax: Edition::Edition2021 },
             lib: Some(Lib { crate_name: t(name), root: t("src/lib.rs"), proc_macro: false }),
             bins: scratch(a()),
             extras: scratch(a()),
@@ -2081,7 +2081,7 @@ dependencies = [
     let remote_id = crate::must_some(lock.named("remote").next(), "remote");
     let make_pkg = |name: &str, deps: Vs<Dep<'static>>| Package {
         name: t(name),
-        edition: PackageEdition { syntax: Edition::Edition2021, blaze: None },
+        edition: PackageEdition { syntax: Edition::Edition2021 },
         lib: Some(Lib { crate_name: t(name), root: t("src/lib.rs"), proc_macro: false }),
         bins: scratch(a()),
         extras: scratch(a()),
@@ -2233,7 +2233,7 @@ version = "2.0.0"
         }
         Package {
             name: t(name),
-            edition: PackageEdition { syntax: Edition::Edition2021, blaze: None },
+            edition: PackageEdition { syntax: Edition::Edition2021 },
             lib: Some(Lib { crate_name: t(name), root: t("src/lib.rs"), proc_macro: false }),
             bins: scratch(a()),
             extras: scratch(a()),

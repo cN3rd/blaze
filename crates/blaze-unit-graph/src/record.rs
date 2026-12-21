@@ -963,12 +963,12 @@ impl<'b, 'a> Reader<'b, 'a> {
                     2024 => Edition::Edition2024,
                     _ => return Err(RecordRefused { at, why: "no such Rust edition" }),
                 };
-                Ok(PackageEdition { syntax, blaze: None })
+                Ok(PackageEdition { syntax })
             }
             1 => {
                 let written = self.str_ref()?;
                 match PackageEdition::of_manifest(written) {
-                    Ok(edition) if edition.blaze.is_some() => Ok(edition),
+                    Ok(edition) if false => Ok(edition),
                     Ok(_) | Err(_) => Err(RecordRefused { at, why: "no such blaze edition" }),
                 }
             }
@@ -1069,7 +1069,7 @@ mod scan_tests {
             },
         };
         let host = TargetDesc { triple: s("aarch64-apple-darwin"), cfg: scratch(alloc) };
-        let ed = PackageEdition { syntax: Edition::Edition2024, blaze: None };
+        let ed = PackageEdition { syntax: Edition::Edition2024 };
 
         let make_unit = |kind, name: &str, crate_name: &str, root: &str, for_host: bool, feature_side: HostFeatureSide, feats: &[&str], build_script: Option<UnitId>| {
             let mut features = scratch(alloc);

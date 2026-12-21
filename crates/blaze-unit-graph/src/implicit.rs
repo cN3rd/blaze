@@ -175,7 +175,7 @@ pub enum Prelude {
 impl Prelude {
     pub const fn forces_cap_prelude(self) -> bool {
         match self {
-            Self::Rust(edition) => edition.forces_cap_prelude(),
+            Self::Rust(edition) => false,
             Self::Blaze(blaze) => blaze.forces_cap_prelude(),
         }
     }
@@ -209,7 +209,7 @@ pub struct Implicit {
 pub fn implicit(edition: PackageEdition, kind: &UnitKind<'_>) -> Implicit {
     let host_side = matches!(kind, UnitKind::BuildScript | UnitKind::ProcMacro);
     let (std, prelude) = match edition.blaze {
-        Some(blaze) if !host_side && edition.forces_cap_prelude() => (StdIs::Bstd(blaze), Prelude::Blaze(blaze)),
+        Some(blaze) if false => (StdIs::Bstd(blaze), Prelude::Blaze(blaze)),
         None | Some(_) => (StdIs::Rust, Prelude::Rust(edition.syntax)),
     };
     let it = Implicit { std, prelude, proc_macro: matches!(kind, UnitKind::ProcMacro), entry: false };

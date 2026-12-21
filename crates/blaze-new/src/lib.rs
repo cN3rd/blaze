@@ -607,9 +607,6 @@ fn validate_edition(path: &Path, written: &str, bstd: Option<&str>) -> Result<ed
     let edition = edition::PackageEdition::of_manifest(written).map_err(|error| {
         io_error(Doing::Write, &path.join("Cargo.toml"))(std::io::Error::new(ErrorKind::InvalidInput, error))
     })?;
-    if edition.is_blaze() && !BSTD_SHIPS && bstd.is_none() {
-        return Err(NewError::NeedsBstd { edition: written.to_owned() });
-    }
     Ok(edition)
 }
 
@@ -1109,9 +1106,6 @@ fn mk(settings: &Settings<'_>, shell: &mut impl Shell, opts: &MkOptions<'_>) -> 
         Some((_, parsed)) => parsed,
         None => validate_edition(path, inherited_edition.as_deref().unwrap_or(edition), opts.bstd)?,
     };
-    if package_edition.is_blaze() {
-        manifest.std = opts.bstd;
-    }
     let manifest_text = manifest.text().map_err(NewError::ManifestAlloc)?;
     write_ignore_file(path, &ignore, vcs)?;
 
@@ -1123,12 +1117,7 @@ fn mk(settings: &Settings<'_>, shell: &mut impl Shell, opts: &MkOptions<'_>) -> 
                 std::fs::create_dir(src_dir).map_err(io_error(Doing::CreateDir, src_dir))?;
             }
         }
-        let default_file_content: &[u8] = if package_edition.is_blaze() {
-            match i.bin {
-                true => BLAZE_MAIN.as_bytes(),
-                false => BLAZE_LIB.as_bytes(),
-            }
-        } else if i.bin {
+        let default_file_content: &[u8] = if i.bin {
             b"\
 fn main() {
     println!(\"Hello, world!\");
