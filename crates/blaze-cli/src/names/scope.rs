@@ -600,7 +600,7 @@ impl Par for FilePar<'_> {
         if let Some(cache) = self.outlines {
             use crate::engine_names::engine_outlines::OutlineCacheKey;
             if let &[(path, text)] = files {
-                let file_defaults = edition::default_extensions_for_path(path, defaults);
+                let file_defaults = defaults;
                 let key = OutlineCacheKey::of(text, edition, file_defaults);
                 if let Some(hit) = cache.get_key_into(&key, alloc) {
                     out.push(hit);
@@ -616,7 +616,7 @@ impl Par for FilePar<'_> {
             cached_slots.reserve(n);
             let mut misses = blaze_scope::GuardedVec::new_in(self.heap.local());
             for (idx, &(path, text)) in files.iter().enumerate() {
-                let file_defaults = edition::default_extensions_for_path(path, defaults);
+                let file_defaults = defaults;
                 let key = OutlineCacheKey::of(text, edition, file_defaults);
                 if let Some(hit) = cache.get_key_into(&key, alloc) {
                     cached_slots.push(Some(hit));
@@ -630,7 +630,7 @@ impl Par for FilePar<'_> {
                 if misses.len() < 2 || par_workers <= 1 {
                     for &(idx, key) in misses.iter() {
                         let Some(&(path, text)) = files.get(idx) else { continue };
-                        let file_defaults = edition::default_extensions_for_path(path, defaults);
+                        let file_defaults = defaults;
                         let parsed = blaze_scope::resolve::SharedOutline::parse_with_defaults(text, edition, file_defaults, heap);
                         if let Some(slot) = cached_slots.get_mut(idx) {
                             *slot = Some(parsed.copy_into(alloc));
@@ -654,7 +654,7 @@ impl Par for FilePar<'_> {
                                 let m = next_ref.fetch_add(1, Ordering::Relaxed);
                                 let Some(&(file_idx, _)) = misses_slice.get(m) else { break };
                                 let Some(&(path, text)) = files.get(file_idx) else { break };
-                                let file_defaults = edition::default_extensions_for_path(path, defaults);
+                                let file_defaults = defaults;
                                 let parsed = blaze_scope::resolve::SharedOutline::parse_with_defaults(text, edition, file_defaults, heap);
                                 local.push((m, parsed));
                             }
@@ -669,7 +669,7 @@ impl Par for FilePar<'_> {
                         let m = next_ref.fetch_add(1, Ordering::Relaxed);
                         let Some(&(file_idx, _)) = misses_slice.get(m) else { break };
                         let Some(&(path, text)) = files.get(file_idx) else { break };
-                        let file_defaults = edition::default_extensions_for_path(path, defaults);
+                        let file_defaults = defaults;
                         let parsed = blaze_scope::resolve::SharedOutline::parse_with_defaults(text, edition, file_defaults, heap);
                         if let Some(slot) = miss_slots.get_mut(m) {
                             *slot = Some(parsed);
@@ -701,7 +701,7 @@ impl Par for FilePar<'_> {
                             Some(file) => file,
                             None => {
                                 let Some(&(path, text)) = files.get(file_idx) else { continue };
-                                let file_defaults = edition::default_extensions_for_path(path, defaults);
+                                let file_defaults = defaults;
                                 blaze_scope::resolve::SharedOutline::parse_with_defaults(text, edition, file_defaults, heap)
                             }
                         };
@@ -718,7 +718,7 @@ impl Par for FilePar<'_> {
                     Some(outlined) => out.push(outlined),
                     None => {
                         let Some(&(path, text)) = files.get(idx) else { continue };
-                        let file_defaults = edition::default_extensions_for_path(path, defaults);
+                        let file_defaults = defaults;
                         let parsed = blaze_scope::resolve::SharedOutline::parse_with_defaults(text, edition, file_defaults, self.heap);
                         out.push(parsed.into_frame(alloc));
                     }
@@ -746,7 +746,7 @@ impl Par for FilePar<'_> {
                     let Some(&(path, text)) = files.get(idx) else {
                         break;
                     };
-                    let file_defaults = edition::default_extensions_for_path(path, defaults);
+                    let file_defaults = defaults;
                     let parsed = blaze_scope::resolve::SharedOutline::parse_with_defaults(text, edition, file_defaults, heap);
                     local.push((idx, parsed));
                 }
@@ -761,7 +761,7 @@ impl Par for FilePar<'_> {
             let Some(&(path, text)) = files.get(idx) else {
                 break;
             };
-            let file_defaults = edition::default_extensions_for_path(path, defaults);
+            let file_defaults = defaults;
             let parsed = blaze_scope::resolve::SharedOutline::parse_with_defaults(text, edition, file_defaults, heap);
             if let Some(slot) = slots.get_mut(idx) {
                 *slot = Some(parsed);
@@ -793,7 +793,7 @@ impl Par for FilePar<'_> {
                 Some(file) => file,
                 None => {
                     let Some(&(path, text)) = files.get(idx) else { continue };
-                    let file_defaults = edition::default_extensions_for_path(path, defaults);
+                    let file_defaults = defaults;
                     blaze_scope::resolve::SharedOutline::parse_with_defaults(text, edition, file_defaults, heap)
                 }
             };

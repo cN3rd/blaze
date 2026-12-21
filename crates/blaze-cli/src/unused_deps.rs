@@ -574,7 +574,7 @@ pub(crate) fn extract_from_layout<'f>(
         }
         let manifest_lint_level = parse_manifest_lint_level(manifest_text, root_manifest_text);
         let mut deps = GuardedVec::new_in(frame.arena().alloc());
-        let blaze_ed = member.edition.blaze.is_some();
+        let blaze_ed = false;
         for dep in member.dependencies.iter() {
             // Skip toolchain lines (`bstd` / `blaze-std` in blaze editions): `TOOLCHAIN_NAMED` owns those.
             if !matches!(dep.source, layout::Source::Member(_))

@@ -220,7 +220,7 @@ fn discover_one_tree(
                     path: blaze_own::String::from_str_in(entry.path, heap),
                     raw_len: entry.raw_len,
                     edition: target.edition,
-                    defaults: edition::default_extensions_for_path(entry.path, target.defaults),
+                    defaults: target.defaults,
                 });
             }
         }
@@ -353,10 +353,7 @@ pub(crate) fn preparse_world_outlines(
             root_inner,
             root_dir: dir_prefix(root_inner),
             edition: krate.input.edition,
-            defaults: edition::default_extensions_for_path(
-                krate.input.root,
-                krate.input.implicit.std.default_extensions(),
-            ),
+            defaults: krate.input.implicit.std.default_extensions(),
         };
         if tree == 0 {
             checkout_targets.push(target);
@@ -482,7 +479,7 @@ pub(crate) fn preparse_world_outlines(
                         path: blaze_own::String::from_str_in(path_str, heap),
                         raw_len: est,
                         edition: target.edition,
-                        defaults: edition::default_extensions_for_path(path_str, target.defaults),
+                        defaults: target.defaults,
                     });
                 }
             }

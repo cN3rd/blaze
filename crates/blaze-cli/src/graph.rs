@@ -358,7 +358,7 @@ pub fn reaches_outside(units: &layout::Units<'_>, scope: Option<ScopeReach<'_>>)
             continue;
         }
         let check_dev = scope.is_none_or(|s| s.include_root_dev && s.root_members.get(idx).copied().unwrap_or(false));
-        let blaze = member.edition.blaze.is_some();
+        let blaze = false;
         if member
             .dependencies
             .iter()
@@ -372,7 +372,7 @@ pub fn reaches_outside(units: &layout::Units<'_>, scope: Option<ScopeReach<'_>>)
         if scope.is_some_and(|s| !s.path_packages.get(idx).copied().unwrap_or(false)) {
             continue;
         }
-        let blaze = pkg.edition.blaze.is_some();
+        let blaze = false;
         if pkg
             .dependencies
             .iter()
@@ -504,7 +504,7 @@ impl Members {
         let mut dirs = Vec::with_capacity_in(units.members.len(), heap.alloc());
         for member in units.members.iter() {
             let mut package = Package::from_member(member, heap.alloc());
-            let blaze = member.edition.blaze.is_some();
+            let blaze = false;
             package.deps.retain(|dep| !toolchain_line(blaze, dep.key.as_str(), dep.package.as_str()));
             packages.push(package);
             dirs.push(blaze_unit_graph::Text::from_str_in(member.dir.as_str(), heap.alloc()));
@@ -512,7 +512,7 @@ impl Members {
         let mut path_packages = Vec::with_capacity_in(units.path_packages.len(), heap.alloc());
         for pkg in units.path_packages.iter() {
             let mut package = Package::from_member(pkg, heap.alloc());
-            let blaze = pkg.edition.blaze.is_some();
+            let blaze = false;
             package.deps.retain(|dep| !toolchain_line(blaze, dep.key.as_str(), dep.package.as_str()));
             let version = pkg.version.as_ref().map(|v| blaze_unit_graph::Text::from_str_in(v.as_str(), heap.alloc()));
             let dir = blaze_unit_graph::Text::from_str_in(pkg.dir.as_str(), heap.alloc());

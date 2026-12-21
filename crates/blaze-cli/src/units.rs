@@ -2048,13 +2048,9 @@ fn member_units<'f>(
         if !dep.source.is_external() {
             continue;
         }
-        if crate::graph::toolchain_line(member.edition.is_blaze(), dep.name.as_str(), dep.package.as_str()) {
+        if crate::graph::toolchain_line(false, dep.name.as_str(), dep.package.as_str()) {
             made.find(TOOLCHAIN_NAMED, whole_line(text, dep.span)?, &[dep.name.as_str()]);
             continue;
-        }
-        if member.edition.is_blaze() && dep.is_external_normal() {
-            has_blaze_external_dep = true;
-            made.find(external_dep_rule, (dep.span.start, dep.span.end), &[member.name.as_str(), "\x1f", dep.package.as_str()]);
         }
     }
     // Workspace-level `[workspace.metadata.blaze] std = "bstd"` gate ([`StdGate`]): a member

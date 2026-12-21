@@ -1895,7 +1895,7 @@ impl Par for SysrootPar<'_> {
         let par_workers = usize::try_from(self.workers.get().min(self.cx.workers())).unwrap_or(1);
         if files.len() < 2 || par_workers <= 1 {
             for &(path, text) in files {
-                let file_defaults = edition::default_extensions_for_path(path, defaults);
+                let file_defaults = defaults;
                 out.push(blaze_zir::file_items::outline_with_defaults(
                     text,
                     edition,
@@ -1926,7 +1926,7 @@ impl Par for SysrootPar<'_> {
                         let Some(&(path, text)) = files.get(idx) else {
                             break;
                         };
-                        let file_defaults = edition::default_extensions_for_path(path, defaults);
+                        let file_defaults = defaults;
                         local.push((idx, SharedOutline::parse_with_defaults(text, edition, file_defaults, heap)));
                     }
                     Ok::<_, core::convert::Infallible>(local)
@@ -1941,7 +1941,7 @@ impl Par for SysrootPar<'_> {
             let Some(&(path, text)) = files.get(idx) else {
                 break;
             };
-            let file_defaults = edition::default_extensions_for_path(path, defaults);
+            let file_defaults = defaults;
             if let Some(slot) = slots.get_mut(idx) {
                 *slot = Some(SharedOutline::parse_with_defaults(text, edition, file_defaults, heap));
             }

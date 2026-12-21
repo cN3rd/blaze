@@ -1004,7 +1004,7 @@ mod elision_tests {
             kind,
             for_host,
             feature_side: if for_host { HostFeatureSide::Host } else { HostFeatureSide::Target },
-            edition: edition::PackageEdition { syntax: edition::Edition::Edition2024, blaze: None },
+            edition: edition::PackageEdition { syntax: edition::Edition::Edition2024 },
             crate_name: String::from_str_in(name, alloc),
             root: String::from_str_in("src/lib.rs", alloc),
             features: blaze_unit_graph::scratch(alloc),
