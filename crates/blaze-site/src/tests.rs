@@ -98,7 +98,7 @@ fn parses_page_model_and_mounts_ecs_with_dont_fragment_tags() {
         assert!(model.find_tip("part:flags").is_some());
         assert!(model.find_tip("ref:ReadOnly").is_some());
 
-        let mut owner = guard_in(BlazeSite::new_in(a).expect("new site"), a);
+        let mut owner = guard_in(BlazeSite::new_in(a, alloc).expect("new site"), a);
         let site = &mut owner.0;
         site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load json");
         let handles = site.handles.as_ref().expect("ecs handles");
@@ -110,22 +110,23 @@ fn parses_page_model_and_mounts_ecs_with_dont_fragment_tags() {
         let tables_before = site.world.table_count();
         let root = handles.root;
         let e0 = handles.link_entities.first().copied().expect("link 0");
-        site.world.add_tag_typed::<SiteHovered>(e0).expect("add hover");
+        site.world.add_tag_typed::<SiteHovered>(e0, alloc).expect("add hover");
         assert!(site.world.has_tag_typed::<SiteHovered>(e0).expect("has hover"));
 
         let mut hovered_links = 0usize;
         site.world.query::<&crate::SiteNodeKind>()
-            .with_relation::<blaze_ecs::ChildOf>(root).expect("child")
-            .with_tag::<SiteHovered>().expect("hover")
+            .with_relation::<blaze_ecs::ChildOf>(root, alloc).expect("child")
+            .with_tag::<SiteHovered>(alloc).expect("hover")
             .each_with_entity(|ent, kind| {
                 assert_eq!(ent, e0);
                 assert_eq!(*kind, crate::SiteNodeKind::Link(0));
                 hovered_links += 1;
-            })
+            },
+            alloc)
             .expect("hovered link query");
         assert_eq!(hovered_links, 1);
 
-        let _ = site.world.remove_tag_typed::<SiteHovered>(e0).expect("remove hover");
+        let _ = site.world.remove_tag_typed::<SiteHovered>(e0, alloc).expect("remove hover");
         assert!(!site.world.has_tag_typed::<SiteHovered>(e0).expect("no hover"));
         assert_eq!(site.world.table_count(), tables_before);
     }
@@ -162,7 +163,7 @@ fn selshape_merges_rows_emits_concave_fillets_and_pulses() {
 fn layout_find_matches_and_cursor_anchored_pinch_zoom_work() {
     let a = alloc();
     { let alloc = a;
-        let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
+        let mut owner = guard_in(BlazeSite::new_in(a, alloc).expect("site"), a);
         let site = &mut owner.0;
         site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load");
         assert!(site.render_frame(1440.0, 400.0, 2.0, 100.0).is_ok());
@@ -234,7 +235,7 @@ fn layout_find_matches_and_cursor_anchored_pinch_zoom_work() {
 fn projects_live_ecs_world_into_semantic_html_for_non_webgpu_browsers() {
     let a = alloc();
     { let alloc = a;
-        let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
+        let mut owner = guard_in(BlazeSite::new_in(a, alloc).expect("site"), a);
         let site = &mut owner.0;
         site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load");
         let mut html = OwnString::new_in(a);
@@ -261,7 +262,7 @@ fn projects_live_ecs_world_into_semantic_html_for_non_webgpu_browsers() {
 fn projection_uses_svg_presentation_attributes_and_escaped_links() {
     let a = alloc();
     { let alloc = a;
-        let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
+        let mut owner = guard_in(BlazeSite::new_in(a, alloc).expect("site"), a);
         let site = &mut owner.0;
         site.load_page_json(br#"{
             "blocks": [{"kind":"title","words":[{"image":"helix"},{"text":"A&B","link":0}]}],
@@ -305,53 +306,53 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
 
     let a = alloc();
     { let alloc = a;
-        let mut owner = guard_in(World::new().expect("world"), a);
+        let mut owner = guard_in(World::new(alloc).expect("world"), a);
         let w = &mut owner.0;
-        w.mark_tag_dont_fragment::<HoveredSparse>().expect("df");
+        w.mark_tag_dont_fragment::<HoveredSparse>(alloc).expect("df");
 
-        let hero = w.spawn().expect("hero");
-        let enemy = w.spawn().expect("enemy");
-        let root = w.spawn().expect("root");
-        let child = w.spawn().expect("child");
-        let grandchild = w.spawn().expect("grandchild");
-        let frozen = w.spawn().expect("frozen");
-        let prefab = w.spawn().expect("prefab");
+        let hero = w.spawn(alloc).expect("hero");
+        let enemy = w.spawn(alloc).expect("enemy");
+        let root = w.spawn(alloc).expect("root");
+        let child = w.spawn(alloc).expect("child");
+        let grandchild = w.spawn(alloc).expect("grandchild");
+        let frozen = w.spawn(alloc).expect("frozen");
+        let prefab = w.spawn(alloc).expect("prefab");
 
         // Hierarchy: root (depth 0) -> child (depth 1) -> grandchild (depth 2)
-        w.set_copy(root, Pos { x: 10, y: 0 }).expect("p");
-        w.set_copy(root, Vel { dx: 1, dy: 0 }).expect("v");
-        w.set_copy(root, Depth(0)).expect("d");
-        w.add_tag_typed::<Active>(root).expect("t");
+        w.set_copy(root, Pos { x: 10, y: 0 }, alloc).expect("p");
+        w.set_copy(root, Vel { dx: 1, dy: 0 }, alloc).expect("v");
+        w.set_copy(root, Depth(0), alloc).expect("d");
+        w.add_tag_typed::<Active>(root, alloc).expect("t");
 
-        w.set_copy(child, Pos { x: 20, y: 0 }).expect("p");
-        w.set_copy(child, Vel { dx: 2, dy: 0 }).expect("v");
-        w.set_copy(child, Depth(1)).expect("d");
-        w.add_tag_typed::<Active>(child).expect("t");
-        w.relate::<ChildOf>(child, root).expect("r");
-        w.relate::<Likes>(child, hero).expect("likes");
-        w.add_tag_typed::<HoveredSparse>(child).expect("df hover");
+        w.set_copy(child, Pos { x: 20, y: 0 }, alloc).expect("p");
+        w.set_copy(child, Vel { dx: 2, dy: 0 }, alloc).expect("v");
+        w.set_copy(child, Depth(1), alloc).expect("d");
+        w.add_tag_typed::<Active>(child, alloc).expect("t");
+        w.relate::<ChildOf>(child, root, alloc).expect("r");
+        w.relate::<Likes>(child, hero, alloc).expect("likes");
+        w.add_tag_typed::<HoveredSparse>(child, alloc).expect("df hover");
 
-        w.set_copy(grandchild, Pos { x: 30, y: 0 }).expect("p");
-        w.set_copy(grandchild, Vel { dx: 3, dy: 0 }).expect("v");
-        w.set_copy(grandchild, Depth(2)).expect("d");
-        w.add_tag_typed::<Active>(grandchild).expect("t");
-        w.relate::<ChildOf>(grandchild, child).expect("r");
-        w.relate::<Likes>(grandchild, enemy).expect("likes enemy");
+        w.set_copy(grandchild, Pos { x: 30, y: 0 }, alloc).expect("p");
+        w.set_copy(grandchild, Vel { dx: 3, dy: 0 }, alloc).expect("v");
+        w.set_copy(grandchild, Depth(2), alloc).expect("d");
+        w.add_tag_typed::<Active>(grandchild, alloc).expect("t");
+        w.relate::<ChildOf>(grandchild, child, alloc).expect("r");
+        w.relate::<Likes>(grandchild, enemy, alloc).expect("likes enemy");
 
-        w.set_copy(frozen, Pos { x: 100, y: 0 }).expect("p");
-        w.set_copy(frozen, Vel { dx: 50, dy: 0 }).expect("v");
-        w.add_tag_typed::<Active>(frozen).expect("t");
-        w.add_tag_typed::<Frozen>(frozen).expect("frozen");
+        w.set_copy(frozen, Pos { x: 100, y: 0 }, alloc).expect("p");
+        w.set_copy(frozen, Vel { dx: 50, dy: 0 }, alloc).expect("v");
+        w.add_tag_typed::<Active>(frozen, alloc).expect("t");
+        w.add_tag_typed::<Frozen>(frozen, alloc).expect("frozen");
 
-        w.set_copy(prefab, Pos { x: 999, y: 0 }).expect("p");
-        w.set_copy(prefab, Vel { dx: 1, dy: 0 }).expect("v");
-        w.add_tag(prefab, w.prefab()).expect("prefab");
+        w.set_copy(prefab, Pos { x: 999, y: 0 }, alloc).expect("p");
+        w.set_copy(prefab, Vel { dx: 1, dy: 0 }, alloc).expect("v");
+        w.add_tag(prefab, w.prefab(), alloc).expect("prefab");
 
         // 1. Inline Flecs `each` query with `&mut`, `&`, `!Frozen`, `tag(Active)` (excludes prefab & frozen)
         w.query::<(&mut Pos, &Vel)>()
-            .without::<Frozen>().expect("not frozen")
-            .with_tag::<Active>().expect("active")
-            .each(|(p, v)| p.x += v.dx)
+            .without::<Frozen>(alloc).expect("not frozen")
+            .with_tag::<Active>(alloc).expect("active")
+            .each(|(p, v)| p.x += v.dx, alloc)
             .expect("inline each");
         assert_eq!(w.get::<Pos>(root).unwrap().unwrap().x, 11);
         assert_eq!(w.get::<Pos>(child).unwrap().unwrap().x, 22);
@@ -361,58 +362,59 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
 
         // 2. Flecs `cascade(ChildOf)` visits strictly parent-before-child (`0 -> 1 -> 2`)!
         let mut visited_depths = guard_in(Vec::<u32>::new(), a);
-        w.query::<&Depth>().cascade::<ChildOf>().expect("cascade filter")
-            .each(|d| visited_depths.0.try_push(d.0).expect("depth"))
+        w.query::<&Depth>().cascade::<ChildOf>(alloc).expect("cascade filter")
+            .each(|d| visited_depths.0.try_push(d.0, alloc).expect("depth"), alloc)
             .expect("cascade");
         assert_eq!(visited_depths.0.as_slice(), &[0, 1, 2]);
 
         // 3. Flecs 4.2 `DontFragment` sparse tag filtering (`tag(HoveredSparse)` & `!tag(HoveredSparse)`)!
         let mut hovered_ents = guard_in(Vec::<Entity>::new(), a);
-        w.query::<&Pos>().with_tag::<HoveredSparse>().expect("hovered")
-            .each_with_entity(|ent, _p| hovered_ents.0.try_push(ent).expect("entity"))
+        w.query::<&Pos>().with_tag::<HoveredSparse>(alloc).expect("hovered")
+            .each_with_entity(|ent, _p| hovered_ents.0.try_push(ent, alloc).expect("entity"), alloc)
             .expect("sparse tag query");
         assert_eq!(hovered_ents.0.as_slice(), &[child]);
 
         let not_hovered = w.query::<&Pos>()
-            .with_tag::<Active>().expect("active")
-            .without::<Frozen>().expect("not frozen")
-            .without_tag::<HoveredSparse>()
+            .with_tag::<Active>(alloc).expect("active")
+            .without::<Frozen>(alloc).expect("not frozen")
+            .without_tag::<HoveredSparse>(alloc)
             .expect("not hovered")
-            .count()
+            .count(alloc)
             .expect("count");
         assert_eq!(not_hovered, 2); // root and grandchild
 
         // 4. Exact & wildcard relation pairs: `(Likes, *)`, `!(Likes, enemy)`, `(ChildOf, root)`!
-        let likes_any = w.query::<&Pos>().with_any_relation::<Likes>().expect("q").count().expect("c");
+        let likes_any = w.query::<&Pos>().with_any_relation::<Likes>(alloc).expect("q").count(alloc).expect("c");
         assert_eq!(likes_any, 2);
         let likes_not_enemy = w.query::<&Pos>()
-            .with_any_relation::<Likes>().expect("likes")
-            .without_relation::<Likes>(enemy)
+            .with_any_relation::<Likes>(alloc).expect("likes")
+            .without_relation::<Likes>(enemy, alloc)
             .expect("q")
-            .count()
+            .count(alloc)
             .expect("c");
         assert_eq!(likes_not_enemy, 1);
 
         // 5. SoA `chunk` mode & `prefabs` inclusion + `.build_cached()`
         let mut chunk_sum = 0i32;
-        w.query::<&Pos>().with_relation::<ChildOf>(root).expect("child")
+        w.query::<&Pos>().with_relation::<ChildOf>(root, alloc).expect("child")
             .each_chunk(|ps| {
                 for p in ps {
                     chunk_sum += p.x;
                 }
-            })
+            },
+            alloc)
             .expect("chunk");
         assert_eq!(chunk_sum, 22);
 
-        let with_prefabs = w.query::<&Pos>().include_prefabs().count().expect("prefabs");
+        let with_prefabs = w.query::<&Pos>().include_prefabs().count(alloc).expect("prefabs");
         assert_eq!(with_prefabs, 5);
 
-        let cached = w.query::<(&Pos, &Vel)>().without::<Frozen>()
+        let cached = w.query::<(&Pos, &Vel)>().without::<Frozen>(alloc)
             .expect("build")
-            .build_cached()
+            .build_cached(alloc)
             .expect("cached");
         let mut cached = guard_in(cached, a);
-        let matched_tables = w.query_tables(&mut cached.0).expect("sync");
+        let matched_tables = w.query_tables(&mut cached.0, alloc).expect("sync");
         assert!(!matched_tables.is_empty());
     }
 }
@@ -421,7 +423,7 @@ fn typed_query_supports_fetches_filters_relations_dont_fragment_and_cascade() {
 fn renders_ecs_driven_open_graph_card_via_rust_gpu_slug_shader() {
     let a = alloc();
     { let alloc = a;
-        let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
+        let mut owner = guard_in(BlazeSite::new_in(a, alloc).expect("site"), a);
         let site = &mut owner.0;
         site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load");
         let (stats, rgba) = site.render_og_rgba(alloc).expect("render_og_rgba");
@@ -460,27 +462,31 @@ fn scene_builder_declares_prefabs_relations_tags_singletons_and_hierarchies() {
 
     let a = alloc();
     { let alloc = a;
-        let mut owner = guard_in(World::new().expect("world"), a);
+        let mut owner = guard_in(World::new(alloc).expect("world"), a);
         let w = &mut owner.0;
 
         let mut scene = SceneBuilder::new(w);
-        scene.singleton(Gravity(98)).expect("gravity");
+        scene.singleton(Gravity(98), alloc).expect("gravity");
         let planet = scene.prefab("Planet", |scene, planet| {
-            scene.world_mut().set_copy(planet, Mass(100))?;
-            scene.world_mut().set_copy(planet, Radius(64))
-        }).expect("planet");
+            scene.world_mut().set_copy(planet, Mass(100), alloc)?;
+            scene.world_mut().set_copy(planet, Radius(64), alloc)
+        },
+        alloc).expect("planet");
         scene.entity("SolarSystem", |scene, _| {
             scene.instantiate(planet, "Earth", |scene, earth| {
-                scene.world_mut().add_tag_typed::<Habitable>(earth)?;
-                scene.world_mut().set_copy(earth, Radius(6371))?;
+                scene.world_mut().add_tag_typed::<Habitable>(earth, alloc)?;
+                scene.world_mut().set_copy(earth, Radius(6371), alloc)?;
                 scene.entity("Moon", |scene, moon| {
-                    scene.world_mut().relate::<Orbits>(moon, earth)?;
-                    scene.world_mut().set_copy(moon, Mass(1))
-                })?;
+                    scene.world_mut().relate::<Orbits>(moon, earth, alloc)?;
+                    scene.world_mut().set_copy(moon, Mass(1), alloc)
+                },
+                alloc)?;
                 Ok(())
-            })?;
+            },
+            alloc)?;
             Ok(())
-        }).expect("solar system");
+        },
+        alloc).expect("solar system");
 
         assert_eq!(w.singleton::<Gravity>().unwrap().copied(), Some(Gravity(98)));
         let sys = w.entity_by_name("SolarSystem").expect("SolarSystem");
@@ -494,10 +500,10 @@ fn scene_builder_declares_prefabs_relations_tags_singletons_and_hierarchies() {
         assert_eq!(w.get::<Radius>(earth).unwrap().copied(), Some(Radius(6371)));
 
         let orbiters = w.query::<&Mass>()
-            .with_relation::<Orbits>(earth).expect("orbits")
-            .with_relation::<ChildOf>(earth)
+            .with_relation::<Orbits>(earth, alloc).expect("orbits")
+            .with_relation::<ChildOf>(earth, alloc)
             .expect("q")
-            .count()
+            .count(alloc)
             .expect("c");
         assert_eq!(orbiters, 1);
     }
@@ -507,7 +513,7 @@ fn scene_builder_declares_prefabs_relations_tags_singletons_and_hierarchies() {
 fn ios_touch_selection_long_press_handles_drag_copy_and_dismiss() {
     let a = alloc();
     { let alloc = a;
-        let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
+        let mut owner = guard_in(BlazeSite::new_in(a, alloc).expect("site"), a);
         let site = &mut owner.0;
         site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load");
         let _ = site.render_frame(390.0, 844.0, 2.0, 100.0).expect("render");
@@ -592,7 +598,7 @@ fn ios_touch_selection_long_press_handles_drag_copy_and_dismiss() {
 fn ios_touch_double_tap_word_and_triple_tap_paragraph_selection() {
     let a = alloc();
     { let alloc = a;
-        let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
+        let mut owner = guard_in(BlazeSite::new_in(a, alloc).expect("site"), a);
         let site = &mut owner.0;
         site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load");
         let _ = site.render_frame(390.0, 844.0, 2.0, 100.0).expect("render");
@@ -637,7 +643,7 @@ fn ios_touch_double_tap_word_and_triple_tap_paragraph_selection() {
 fn touch_scroll_inertia_friction_decay_and_overscroll_clamping() {
     let a = alloc();
     { let alloc = a;
-        let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
+        let mut owner = guard_in(BlazeSite::new_in(a, alloc).expect("site"), a);
         let site = &mut owner.0;
         site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load");
         // Use a short viewport so the page has plenty of scrollable height
@@ -688,7 +694,7 @@ fn touch_scroll_inertia_friction_decay_and_overscroll_clamping() {
 fn touch_pinch_to_zoom_focal_scaling_and_zoom_bounds() {
     let a = alloc();
     { let alloc = a;
-        let mut owner = guard_in(BlazeSite::new_in(a).expect("site"), a);
+        let mut owner = guard_in(BlazeSite::new_in(a, alloc).expect("site"), a);
         let site = &mut owner.0;
         site.load_page_json(SAMPLE_PAGE_JSON, alloc).expect("load");
         let _ = site.render_frame(390.0, 260.0, 2.0, 100.0).expect("render");

@@ -330,7 +330,7 @@ fn append_row<'a, T: DropWith<Alloc<'a>>>(
     #[blaze::consumes] row: T,
     alloc: Alloc<'a>,
 ) -> Result<(), SiteError> {
-    if let Err(refused) = rows.try_push(row) {
+    if let Err(refused) = rows.try_push(row, alloc) {
         refused.value.drop_with(alloc);
         return Err(SiteError::Alloc(refused.why));
     }
@@ -395,7 +395,7 @@ fn copy_words_in<A: Allocator + Copy>(
 ) -> Result<EcsWords<A>, SiteError> {
     let erased = Erased::new(storage);
     { let alloc = erased.handle();
-        let mut out = EcsWords(Vec::try_with_capacity(words.len())?, storage);
+        let mut out = EcsWords(Vec::try_with_capacity(words.len(), alloc)?, storage);
         for w in words {
             let mut copy = guard_in(Word {
                 text: OwnString::try_from_str_in(w.text.as_str(), storage)?,
@@ -415,9 +415,9 @@ fn copy_words_in<A: Allocator + Copy>(
                 part: w.part,
                 scramble: Vec::new(),
             }, erased.handle());
-            copy.0.glyphs.try_extend_from_slice(w.glyphs.as_slice())?;
-            copy.0.xs.try_extend_from_slice(w.xs.as_slice())?;
-            copy.0.scramble.try_extend_from_slice(w.scramble.as_slice())?;
+            copy.0.glyphs.try_extend_from_slice(w.glyphs.as_slice(), alloc)?;
+            copy.0.xs.try_extend_from_slice(w.xs.as_slice(), alloc)?;
+            copy.0.scramble.try_extend_from_slice(w.scramble.as_slice(), alloc)?;
             append_row(&mut out.0, dismiss_in(copy), alloc)?;
         }
         Ok(out)
@@ -570,74 +570,74 @@ impl<A: Allocator + Copy + 'static> PageModel<A> {
     pub fn mount_into_ecs<'a>(&self, world: &mut World<'a>, storage: A, alloc: Alloc<'a>) -> Result<SiteEcsHandles<A>, SiteError>
 {
         self.validate_items(storage)?;
-        let _ = world.register_copy::<SiteNodeKind>()?;
-        let _ = world.register_copy::<ChildOrder>()?;
-        world.mark_tag_dont_fragment::<SiteHovered>()?;
-        world.mark_tag_dont_fragment::<SiteFocused>()?;
-        world.mark_tag_dont_fragment::<SitePressed>()?;
+        let _ = world.register_copy::<SiteNodeKind>(alloc)?;
+        let _ = world.register_copy::<ChildOrder>(alloc)?;
+        world.mark_tag_dont_fragment::<SiteHovered>(alloc)?;
+        world.mark_tag_dont_fragment::<SiteFocused>(alloc)?;
+        world.mark_tag_dont_fragment::<SitePressed>(alloc)?;
 
-        let root = world.spawn_named("BlazeSite::Root")?;
-        world.set_copy(root, SiteNodeKind::PageRoot)?;
+        let root = world.spawn_named("BlazeSite::Root", alloc)?;
+        world.set_copy(root, SiteNodeKind::PageRoot, alloc)?;
         let ordered_tag = world.ordered_children();
-        world.add_tag(root, ordered_tag)?;
+        world.add_tag(root, ordered_tag, alloc)?;
 
-        let copy_button = world.spawn_named("BlazeSite::CopyButton")?;
-        world.set_copy(copy_button, SiteNodeKind::CopyButton)?;
-        world.relate::<ChildOf>(copy_button, root)?;
+        let copy_button = world.spawn_named("BlazeSite::CopyButton", alloc)?;
+        world.set_copy(copy_button, SiteNodeKind::CopyButton, alloc)?;
+        world.relate::<ChildOf>(copy_button, root, alloc)?;
 
         let mut domain_str: Option<&str> = None;
         let mut first_list_tagged = false;
         let mut first_cmd_tagged = false;
 
         for (bi, block) in self.blocks.as_slice().iter().enumerate() {
-            let b_ent = world.spawn()?;
-            world.set_copy(b_ent, SiteNodeKind::Block(u32::try_from(bi).unwrap_or(0)))?;
-            world.set_copy(b_ent, ChildOrder(u32::try_from(bi).unwrap_or(0)))?;
-            world.relate::<ChildOf>(b_ent, root)?;
+            let b_ent = world.spawn(alloc)?;
+            world.set_copy(b_ent, SiteNodeKind::Block(u32::try_from(bi).unwrap_or(0)), alloc)?;
+            world.set_copy(b_ent, ChildOrder(u32::try_from(bi).unwrap_or(0)), alloc)?;
+            world.relate::<ChildOf>(b_ent, root, alloc)?;
 
             match block {
                 Block::Bar { name, backed, .. } => {
-                    let wm = world.spawn()?;
-                    world.set(wm, copy_words_in(name.as_slice(), storage)?)?;
-                    world.add_tag_typed::<SiteWordmark>(wm)?;
-                    world.relate::<ChildOf>(wm, b_ent)?;
+                    let wm = world.spawn(alloc)?;
+                    world.set(wm, copy_words_in(name.as_slice(), storage)?, alloc)?;
+                    world.add_tag_typed::<SiteWordmark>(wm, alloc)?;
+                    world.relate::<ChildOf>(wm, b_ent, alloc)?;
 
                     if !backed.is_empty() {
-                        let bk = world.spawn()?;
-                        world.set(bk, copy_words_in(backed.as_slice(), storage)?)?;
-                        world.add_tag_typed::<SiteBacked>(bk)?;
-                        world.relate::<ChildOf>(bk, b_ent)?;
+                        let bk = world.spawn(alloc)?;
+                        world.set(bk, copy_words_in(backed.as_slice(), storage)?, alloc)?;
+                        world.add_tag_typed::<SiteBacked>(bk, alloc)?;
+                        world.relate::<ChildOf>(bk, b_ent, alloc)?;
                     }
                 }
                 Block::Title { words } => {
-                    world.set(b_ent, copy_words_in(words.as_slice(), storage)?)?;
-                    world.add_tag_typed::<SiteHeroTitle>(b_ent)?;
+                    world.set(b_ent, copy_words_in(words.as_slice(), storage)?, alloc)?;
+                    world.add_tag_typed::<SiteHeroTitle>(b_ent, alloc)?;
                 }
                 Block::Label { words } => {
-                    world.set(b_ent, copy_words_in(words.as_slice(), storage)?)?;
+                    world.set(b_ent, copy_words_in(words.as_slice(), storage)?, alloc)?;
                 }
                 Block::Command { words, copy, button, .. } => {
-                    world.set(b_ent, copy_words_in(words.as_slice(), storage)?)?;
-                    world.set(b_ent, SiteCopyText(OwnString::try_from_str_in(copy.as_str(), storage)?))?;
+                    world.set(b_ent, copy_words_in(words.as_slice(), storage)?, alloc)?;
+                    world.set(b_ent, SiteCopyText(OwnString::try_from_str_in(copy.as_str(), storage)?), alloc)?;
                     if !first_cmd_tagged {
                         first_cmd_tagged = true;
-                        world.add_tag_typed::<SiteInstallCmd>(b_ent)?;
+                        world.add_tag_typed::<SiteInstallCmd>(b_ent, alloc)?;
                         let dom = extract_domain_from_copy(copy.as_str());
                         if !dom.is_empty() {
                             domain_str = Some(dom);
                         }
                         if !button.is_empty() {
-                            world.set(copy_button, copy_words_in(button.as_slice(), storage)?)?;
-                            world.add_tag_typed::<SiteCopyLabel>(copy_button)?;
+                            world.set(copy_button, copy_words_in(button.as_slice(), storage)?, alloc)?;
+                            world.add_tag_typed::<SiteCopyLabel>(copy_button, alloc)?;
                         }
                     }
                 }
                 Block::List { items } | Block::Soon { items, .. } => {
-                    world.add_tag(b_ent, ordered_tag)?;
+                    world.add_tag(b_ent, ordered_tag, alloc)?;
                     let is_primary_list = matches!(block, Block::List { .. }) && !first_list_tagged;
                     if is_primary_list {
                         first_list_tagged = true;
-                        world.add_tag_typed::<SiteFeatureList>(b_ent)?;
+                        world.add_tag_typed::<SiteFeatureList>(b_ent, alloc)?;
                     }
                     // Iterative walk over nested items in exact document order (push in reverse onto LIFO stack).
                     BrandedAlloc::scope(storage, |cx| -> Result<(), SiteError> {
@@ -652,14 +652,14 @@ impl<A: Allocator + Copy + 'static> PageModel<A> {
                             }
                         }
                         while let Some((item_idx, parent_ent, sibling_ord)) = stack.pop() {
-                            let it_ent = world.spawn()?;
-                            world.set_copy(it_ent, SiteNodeKind::ListItem(u32::try_from(item_idx).unwrap_or(0)))?;
-                            world.set_copy(it_ent, ChildOrder(sibling_ord))?;
-                            world.relate::<ChildOf>(it_ent, parent_ent)?;
+                            let it_ent = world.spawn(alloc)?;
+                            world.set_copy(it_ent, SiteNodeKind::ListItem(u32::try_from(item_idx).unwrap_or(0)), alloc)?;
+                            world.set_copy(it_ent, ChildOrder(sibling_ord), alloc)?;
+                            world.relate::<ChildOf>(it_ent, parent_ent, alloc)?;
                             if let Some(node) = self.items_arena.get(item_idx) {
-                                world.set(it_ent, copy_words_in(node.words.as_slice(), storage)?)?;
+                                world.set(it_ent, copy_words_in(node.words.as_slice(), storage)?, alloc)?;
                                 if is_primary_list && parent_ent == b_ent {
-                                    world.add_tag_typed::<SiteFeatureItem>(it_ent)?;
+                                    world.add_tag_typed::<SiteFeatureItem>(it_ent, alloc)?;
                                 }
                                 let mut ci = node.children.len();
                                 while ci > 0 {
@@ -676,42 +676,42 @@ impl<A: Allocator + Copy + 'static> PageModel<A> {
                     })?;
                 }
                 Block::Sign { closing, .. } => {
-                    world.set(b_ent, copy_words_in(closing.as_slice(), storage)?)?;
+                    world.set(b_ent, copy_words_in(closing.as_slice(), storage)?, alloc)?;
                 }
                 Block::Notes { .. } | Block::Footer { .. } => {}
             }
         }
 
         let dom_owned = OwnString::try_from_str_in(domain_str.unwrap_or(""), storage)?;
-        let _ = world.set_singleton(SiteMeta { domain: dom_owned })?;
+        let _ = world.set_singleton(SiteMeta { domain: dom_owned }, alloc)?;
 
         let erased = Erased::new(storage);
         let mut link_entities = guard_in(Vec::new(), erased.handle());
         ({ let alloc = erased.handle();
-            link_entities.0.try_reserve(self.links.len().min(crate::MAX_INITIAL_CAPACITY))
+            link_entities.0.try_reserve(self.links.len().min(crate::MAX_INITIAL_CAPACITY), alloc)
         })?;
         for i in 0..self.links.len() {
-            let e = world.spawn()?;
-            world.set_copy(e, SiteNodeKind::Link(u32::try_from(i).unwrap_or(0)))?;
-            world.relate::<ChildOf>(e, root)?;
-            ({ let alloc = erased.handle(); link_entities.0.try_push(e) }).map_err(|r| SiteError::Alloc(r.why))?;
+            let e = world.spawn(alloc)?;
+            world.set_copy(e, SiteNodeKind::Link(u32::try_from(i).unwrap_or(0)), alloc)?;
+            world.relate::<ChildOf>(e, root, alloc)?;
+            ({ let alloc = erased.handle(); link_entities.0.try_push(e, alloc) }).map_err(|r| SiteError::Alloc(r.why))?;
         }
 
         let mut part_entities = guard_in(Vec::new(), erased.handle());
         for block in self.blocks.as_slice() {
             if let Block::Command { parts, .. } = block {
                 for i in 0..parts.len() {
-                    let e = world.spawn()?;
-                    world.set_copy(e, SiteNodeKind::CommandPart(u32::try_from(i).unwrap_or(0)))?;
-                    world.relate::<ChildOf>(e, root)?;
-                    ({ let alloc = erased.handle(); part_entities.0.try_push(e) }).map_err(|r| SiteError::Alloc(r.why))?;
+                    let e = world.spawn(alloc)?;
+                    world.set_copy(e, SiteNodeKind::CommandPart(u32::try_from(i).unwrap_or(0)), alloc)?;
+                    world.relate::<ChildOf>(e, root, alloc)?;
+                    ({ let alloc = erased.handle(); part_entities.0.try_push(e, alloc) }).map_err(|r| SiteError::Alloc(r.why))?;
                 }
             }
         }
 
-        let find_bar = world.spawn_named("BlazeSite::FindBar")?;
-        world.set_copy(find_bar, SiteNodeKind::FindBar)?;
-        world.relate::<ChildOf>(find_bar, root)?;
+        let find_bar = world.spawn_named("BlazeSite::FindBar", alloc)?;
+        world.set_copy(find_bar, SiteNodeKind::FindBar, alloc)?;
+        world.relate::<ChildOf>(find_bar, root, alloc)?;
 
         Ok(SiteEcsHandles {
             storage,
@@ -866,7 +866,7 @@ fn read_number_list<A: Allocator, T>(
         if matches!(event, Event::EndList) {
             return Ok(());
         }
-        dst.try_push(decode(event)?).map_err(|e| SiteError::Alloc(e.why))?;
+        dst.try_push(decode(event)?, alloc).map_err(|e| SiteError::Alloc(e.why))?;
     }
 }
 
@@ -1039,10 +1039,10 @@ fn parse_item_tree<A: Allocator + Copy>(
                 },
                 alloc)?;
                 match parent_opt {
-                    None => root_out.try_push(my_idx).map_err(|e| SiteError::Alloc(e.why))?,
+                    None => root_out.try_push(my_idx, alloc).map_err(|e| SiteError::Alloc(e.why))?,
                     Some(p_idx) => {
                         let p = arena.get_mut_at(p_idx).ok_or(SiteError::InvalidModel)?;
-                        p.children.try_push(my_idx).map_err(|e| SiteError::Alloc(e.why))?;
+                        p.children.try_push(my_idx, alloc).map_err(|e| SiteError::Alloc(e.why))?;
                     }
                 }
                 // Read item map keys until EndMap or descending into `children`.
@@ -1202,7 +1202,7 @@ fn parse_blocks<A: Allocator + Copy>(
                                             Event::Text(ps) => {
                                                 let mut s = OwnString::new_in(storage);
                                                 decode_str_into(ps, &mut s)?;
-                                                parts.0.try_push(s).map_err(|e| SiteError::Alloc(e.why))?;
+                                                parts.0.try_push(s, alloc).map_err(|e| SiteError::Alloc(e.why))?;
                                             }
                                             Event::StartMap | Event::EndMap | Event::Key(_) | Event::StartList
                                             | Event::Null | Event::Bool(_) | Event::Int(_) | Event::Float(_) => {
@@ -1353,7 +1353,7 @@ fn parse_links<A: Allocator + Copy>(
                         }
                     }
                 }
-                out.try_push(Link { href, tip, note }).map_err(|e| SiteError::Alloc(e.why))?;
+                out.try_push(Link { href, tip, note }, alloc).map_err(|e| SiteError::Alloc(e.why))?;
             }
             Event::EndMap | Event::Key(_) | Event::StartList | Event::Null
             | Event::Bool(_) | Event::Int(_) | Event::Float(_) | Event::Text(_) => {

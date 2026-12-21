@@ -258,14 +258,14 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         let mut reactive = guard_in(ReactiveGraph::new(), alloc);
         let sig_dark = reactive.0.signal(true, alloc)?;
         let sig_zoom = reactive.0.signal(1.0f32, alloc)?;
-        let sig_hover_link = reactive.0.signal::<Option<u32>>(None)?;
-        let sig_hover_part = reactive.0.signal::<Option<u32>>(None)?;
+        let sig_hover_link = reactive.0.signal::<Option<u32>>(None, alloc)?;
+        let sig_hover_part = reactive.0.signal::<Option<u32>>(None, alloc)?;
         let sig_hover_button = reactive.0.signal(false, alloc)?;
         let sig_find_open = reactive.0.signal(false, alloc)?;
 
         Ok(Self {
             alloc: storage,
-            world: World::new()?,
+            world: World::new(alloc)?,
             reactive: dismiss_in(reactive),
             sig_dark,
             sig_zoom,
@@ -351,15 +351,15 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
 {
         let model = PageModel::parse_json(bytes, self.alloc)?;
         // Keep the published handles paired with their world if mounting fails.
-        let mut world = guard_in(World::new()?, alloc);
+        let mut world = guard_in(World::new(alloc)?, alloc);
         let handles = model.mount_into_ecs(&mut world.0, self.alloc, alloc)?;
         if self.find_open() {
-            world.0.add_tag_typed::<SiteFocused>(handles.find_bar)?;
+            world.0.add_tag_typed::<SiteFocused>(handles.find_bar, alloc)?;
         }
         self.set_hover_link(None, alloc)?;
         self.set_hover_part(None, alloc)?;
         self.set_hover_button(false, alloc)?;
-        blaze_own::replace_linear(&mut self.world, dismiss_in(world)).free();
+        blaze_own::replace_linear(&mut self.world, dismiss_in(world)).free(alloc);
         self.model = model;
         self.handles = Some(handles);
         self.model_loaded = true;
@@ -393,7 +393,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
 
     pub fn set_dark(&mut self, dark: bool, alloc: Alloc<'a>) -> Result<bool, SiteError>
 {
-        Ok(self.reactive.set(self.sig_dark, dark)?)
+        Ok(self.reactive.set(self.sig_dark, dark, alloc)?)
     }
 
     pub fn is_dark(&self) -> bool {
@@ -550,7 +550,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         let (anchor_px, anchor_py) = self.screen_to_page(sx, sy);
         let old_z = self.zoom();
         let new_z = (old_z * factor).clamp(MIN_ZOOM, MAX_ZOOM);
-        let changed = self.reactive.set(self.sig_zoom, new_z)?;
+        let changed = self.reactive.set(self.sig_zoom, new_z, alloc)?;
         if !changed {
             return Ok(false);
         }
@@ -752,7 +752,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
     /// Reset zoom to `100%` and re-center column cleanly.
     pub fn reset_zoom(&mut self, alloc: Alloc<'a>) -> Result<bool, SiteError>
 {
-        let changed = self.reactive.set(self.sig_zoom, 1.0)?;
+        let changed = self.reactive.set(self.sig_zoom, 1.0, alloc)?;
         self.pan_x = 0.0;
         self.clamp_camera();
         Ok(changed)
@@ -883,9 +883,9 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
     fn sync_tag_hovered(&mut self, ent: Entity, active: bool, alloc: Alloc<'a>) -> Result<(), SiteError>
 {
         if active {
-            self.world.add_tag_typed::<SiteHovered>(ent)?;
+            self.world.add_tag_typed::<SiteHovered>(ent, alloc)?;
         } else {
-            let _ = self.world.remove_tag_typed::<SiteHovered>(ent)?;
+            let _ = self.world.remove_tag_typed::<SiteHovered>(ent, alloc)?;
         }
         Ok(())
     }
@@ -896,7 +896,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         if prev == next {
             return Ok(false);
         }
-        let _ = self.reactive.set(self.sig_hover_link, next)?;
+        let _ = self.reactive.set(self.sig_hover_link, next, alloc)?;
         let prev_ent = prev.and_then(|id| self.handles.as_ref()?.link_entities.get(blaze_int::idx(id)).copied());
         let next_ent = next.and_then(|id| self.handles.as_ref()?.link_entities.get(blaze_int::idx(id)).copied());
         if let Some(e) = prev_ent {
@@ -914,7 +914,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         if prev == next {
             return Ok(false);
         }
-        let _ = self.reactive.set(self.sig_hover_part, next)?;
+        let _ = self.reactive.set(self.sig_hover_part, next, alloc)?;
         let prev_ent = prev.and_then(|id| self.handles.as_ref()?.part_entities.get(blaze_int::idx(id)).copied());
         let next_ent = next.and_then(|id| self.handles.as_ref()?.part_entities.get(blaze_int::idx(id)).copied());
         if let Some(e) = prev_ent {
@@ -932,7 +932,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         if prev == next {
             return Ok(false);
         }
-        let _ = self.reactive.set(self.sig_hover_button, next)?;
+        let _ = self.reactive.set(self.sig_hover_button, next, alloc)?;
         if let Some(ent) = self.handles.as_ref().map(|h| h.copy_button) {
             self.sync_tag_hovered(ent, next, alloc)?;
         }
@@ -941,13 +941,13 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
 
     fn set_find_open(&mut self, open: bool, alloc: Alloc<'a>) -> Result<bool, SiteError>
 {
-        let changed = self.reactive.set(self.sig_find_open, open)?;
+        let changed = self.reactive.set(self.sig_find_open, open, alloc)?;
         if changed {
             if let Some(ent) = self.handles.as_ref().map(|h| h.find_bar) {
                 if open {
-                    self.world.add_tag_typed::<SiteFocused>(ent)?;
+                    self.world.add_tag_typed::<SiteFocused>(ent, alloc)?;
                 } else {
-                    let _ = self.world.remove_tag_typed::<SiteFocused>(ent)?;
+                    let _ = self.world.remove_tag_typed::<SiteFocused>(ent, alloc)?;
                 }
             }
         }
@@ -1168,7 +1168,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         if self.layout.button.map_or(false, |r| point_in_rect(px, py, r)) {
             self.press_button = true;
             if let Some(ent) = self.handles.as_ref().map(|h| h.copy_button) {
-                self.world.add_tag_typed::<SitePressed>(ent)?;
+                self.world.add_tag_typed::<SitePressed>(ent, alloc)?;
             }
             return Ok(());
         }
@@ -1245,7 +1245,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         if self.press_button {
             self.press_button = false;
             if let Some(ent) = self.handles.as_ref().map(|h| h.copy_button) {
-                let _ = self.world.remove_tag_typed::<SitePressed>(ent)?;
+                let _ = self.world.remove_tag_typed::<SitePressed>(ent, alloc)?;
             }
             if self.layout.button.map_or(false, |r| point_in_rect(px, py, r)) {
                 self.trigger_copy_command(now_ms)?;
@@ -1691,7 +1691,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
         let scratch = storage.handle();
         let mut matches = guard_in(Vec::new(), scratch);
         visit_matches(&self.layout, self.find_query.as_str(), self.alloc, |range| {
-            ({ let alloc = scratch; matches.0.try_push(range) }).map_err(|r| SiteError::Alloc(r.why))
+            ({ let alloc = scratch; matches.0.try_push(range, alloc) }).map_err(|r| SiteError::Alloc(r.why))
         })?;
         // Keep the old matches intact on failure.
         replace_linear(&mut self.find_matches, dismiss_in(matches)).drop_with(scratch);
@@ -1863,7 +1863,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
                     }
                     if !merged {
                         ({ let alloc = scratch;
-                            rows.0.try_push(Row { left: lx, top: ty, right: rx, bottom: by })
+                            rows.0.try_push(Row { left: lx, top: ty, right: rx, bottom: by }, alloc)
                         })
                         .map_err(|e| SiteError::Alloc(e.why))?;
                     }
@@ -1897,7 +1897,8 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
                         top: gpu::math::round(p2d_y(c.top)),
                         right: p2d_x(c.x1),
                         bottom: gpu::math::round(p2d_y(c.bottom)),
-                    })
+                    },
+                    alloc)
                 })
                 .map_err(|e| SiteError::Alloc(e.why))?;
             }
@@ -2153,7 +2154,7 @@ impl<'a, A: Allocator + Copy + 'static> BlazeSite<'a, A> {
     #[inline]
     fn push_inst(&mut self, inst: SiteInst) -> Result<(), SiteError> {
         let storage = Erased::new(self.alloc);
-        ({ let alloc = storage.handle(); self.insts.try_push(inst) }).map_err(|r| SiteError::Alloc(r.why))
+        ({ let alloc = storage.handle(); self.insts.try_push(inst, alloc) }).map_err(|r| SiteError::Alloc(r.why))
     }
 
     fn emit_shape(
