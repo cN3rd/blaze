@@ -238,3 +238,21 @@ fn printing_preserves_small_nonzero_magnitudes() {
     assert_eq!(shown(&Angle::<crate::Plain>::microarcsec(-1)).text(), Ok("-1 µas"));
     assert!(matches!(shown(&Mass::<crate::Plain>::kg(1e-10)).text(), Ok(text) if text != "0 g"));
 }
+
+/// Quotients past 2^53 take the long-division path; they once came out 2^52 too small
+/// (`i64::MAX` micro-arcseconds read as about 0.00001 radians). Each case is the
+/// correctly rounded quotient, checked against exact arithmetic.
+#[test]
+fn ratio_rounds_wide_operands_once() {
+    let cases: [(u64, u64, f64); 5] = [
+        (i64::MAX.unsigned_abs(), 1, 9.223_372_036_854_776e18),
+        (1 << 60, 1, 1.152_921_504_606_847e18),
+        ((1 << 53) + 1, 1, 9_007_199_254_740_992.0),
+        (u64::MAX, 3, 6.148_914_691_236_517e18),
+        (12_345_678_901_234_567, (1 << 55) + 7, 0.342_661_424_269_490_4),
+    ];
+    for (magnitude, divisor, want) in cases {
+        assert_eq!(crate::exact::ratio(magnitude, divisor).to_bits(), want.to_bits(), "{magnitude}/{divisor}");
+    }
+    assert!(Angle::<crate::Plain>::microarcsec(i64::MAX).as_radians() > 4.4e7);
+}
