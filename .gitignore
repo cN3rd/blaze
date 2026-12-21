@@ -2,7 +2,15 @@
 # hir-ty's `target_feature/`, blaze-link's `target/`, fuzz/targets).
 /target*/
 /apps/target*/
+# Nested Cargo workspaces (tools/bfind) build beside their own manifest.
+/tools/*/target/
+# rustfmt backups.
+**/*.rs.bk
 __pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 # uv's environment for the workspace's Python (pyproject.toml), and wrangler's state for the
 # Cloudflare Workers (site/, tools/remote-cache/) when run from the root.
 /.venv/
@@ -19,3 +27,16 @@ __pycache__/
 /crates/blaze-hvbox/
 
 /site/explore/wasm/target/
+
+# Profiles and core dumps written into the working directory.
+/perf.data*
+/core
+/core.[0-9]*
+
+# Editors and operating systems.
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
