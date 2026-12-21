@@ -1,7 +1,7 @@
 //! Open row-polymorphic structural records (`{ pos: Pos, vel: Vel, ..R }`) and `Lacks`
 //! disjointness bounds (`where R: Lacks<"hp">`, `where R: Lacks<hp>`, `fn f<R: Lacks<"hp">>`).
 
-use crate::{BlazeEdition, Edition, Extensions, LexedStr, StrStep, SyntaxKind, Tokens, TopEntryPoint};
+use crate::{Edition, Extensions, LexedStr, StrStep, SyntaxKind, Tokens, TopEntryPoint};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StepExpect<'a> {
@@ -81,7 +81,7 @@ fn check_parse_subseq(text: &str, extensions: Extensions, expected: &[StepExpect
 
 #[test]
 fn explicit_record_literals_are_enabled_by_blaze_2026_11() {
-    let extensions = BlazeEdition::Blaze2026_11.default_extensions();
+    let extensions = Extensions::ALL_BLAZE;
     for text in [
         r#"fn f() { .{ a: 1, b: "hi" } }"#,
         "fn f() { .{ a, b } }",
@@ -119,7 +119,7 @@ fn explicit_record_literals_are_enabled_by_blaze_2026_11() {
 
 #[test]
 fn comptime_functions_parse_typed_string_parameters() {
-    let extensions = BlazeEdition::Blaze2026_11.default_extensions();
+    let extensions = Extensions::ALL_BLAZE;
     check_parse("comptime fn route_id(s: &str) -> u32 { 1 }", extensions, &[
         StepExpect::Enter(SyntaxKind::FN),
         StepExpect::Token(SyntaxKind::COMPTIME_KW, "comptime"),
@@ -132,7 +132,7 @@ fn comptime_functions_parse_typed_string_parameters() {
 
 #[test]
 fn leading_dot_variants_are_rejected_in_expressions_and_patterns() {
-    let blaze = BlazeEdition::Blaze2026_11.default_extensions();
+    let blaze = Extensions::ALL_BLAZE;
     for text in [
         "fn f() { let _ = .Precompiled; }",
         "fn f() { let _ = .Some(1); }",
@@ -171,7 +171,7 @@ fn leading_dot_variants_are_rejected_in_expressions_and_patterns() {
 
 #[test]
 fn callable_capture_and_reference_syntax_are_distinct() {
-    let blaze = BlazeEdition::Blaze2026_11.default_extensions();
+    let blaze = Extensions::ALL_BLAZE;
     for (ty, kind, spelling) in [
         ("move fn(A) -> B / e", SyntaxKind::MOVE_KW, "move"),
         ("fn[move](A) -> B / pure", SyntaxKind::MOVE_KW, "move"),
@@ -215,7 +215,7 @@ fn unions_in_records_and_callable_signatures() {
     };
     use StepExpect::{Enter, Token};
 
-    let blaze = BlazeEdition::Blaze2026_11.default_extensions();
+    let blaze = Extensions::ALL_BLAZE;
     for text in ["type Record = { value: A | B };", "type Spread = { ..A | B };"] {
         check_parse_subseq(text, blaze, &[Enter(RECORD_FIELD), Enter(UNION_TYPE)]);
     }
@@ -244,7 +244,7 @@ fn unions_in_records_and_callable_signatures() {
 
 #[test]
 fn slash_effect_rows_in_signatures_and_bounds() {
-    let blaze = BlazeEdition::Blaze2026_11.default_extensions();
+    let blaze = Extensions::ALL_BLAZE;
     let row = [StepExpect::Enter(SyntaxKind::EFFECT_ROW), StepExpect::Token(SyntaxKind::SLASH, "/")];
     for effects in [
         "{diverge, suspend}", "{diverge,}", "{}", "e", "{diverge, ..e}",
@@ -319,7 +319,7 @@ fn open_row_record_types_and_lacks_predicates_parse_cleanly() {
 
 #[test]
 fn record_type_omission_and_value_multi_spread_parse_cleanly() {
-    let extensions = BlazeEdition::Blaze2026_11.default_extensions();
+    let extensions = Extensions::ALL_BLAZE;
 
     for text in [
         "type Narrow = { ..A, -b };",
@@ -374,7 +374,7 @@ fn record_type_omission_and_value_multi_spread_parse_cleanly() {
 
 #[test]
 fn regex_pattern_literals_parse_in_blaze_edition_and_leave_plain_rust_untouched() {
-    let extensions = BlazeEdition::Blaze2026_11.default_extensions();
+    let extensions = Extensions::ALL_BLAZE;
     let src = r##"fn content_type(name: &str) -> &str {
         match name {
             re".*\.tar\.gz" => "application/gzip",
@@ -429,7 +429,7 @@ fn regex_pattern_literals_parse_in_blaze_edition_and_leave_plain_rust_untouched(
 
 #[test]
 fn inline_struct_field_defaults_and_inferred_record_literal_parse_cleanly() {
-    let extensions = BlazeEdition::Blaze2026_11.default_extensions();
+    let extensions = Extensions::ALL_BLAZE;
     let src = r#"
 struct ConnectOpts<'a> {
     host: &'a str,

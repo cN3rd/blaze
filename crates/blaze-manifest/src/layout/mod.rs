@@ -1287,7 +1287,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
     ) -> Result<Option<Member<'a>>, LayoutError<'a>> {
         let alloc = self.alloc();
         let package = found.package;
-        let (mut edition, edition_span) = match &package.edition {
+        let (edition, edition_span) = match &package.edition {
             RawEdition::Absent => (PackageEdition::DEFAULT, None),
             RawEdition::Written(edition, span) => (*edition, Some(*span)),
             RawEdition::Inherited(span) => match ws.and_then(|ws| ws.edition) {
@@ -1295,19 +1295,13 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                 None => return Err(LayoutError::NotInherited { at: *span, key: "edition" }),
             },
         };
-        if matches!(&package.edition, RawEdition::Absent) {
-            let Some(has_bl) = self.has_bl_target(found, role)? else { return Ok(None) };
-            if has_bl {
-                edition = PackageEdition::BLAZE_DEFAULT;
-            }
-        }
-        // Check declarations after inheritance and `.bl` inference, before resolving targets.
+        // Check declarations after inheritance, before resolving targets.
         if edition.syntax >= edition::Edition::Edition2024 {
             if let Some(at) = package.underscored_table {
                 return Err(LayoutError::Underscored { at });
             }
         }
-        let forbids_scripts = edition.forbids_scripts_and_proc_macros();
+        let forbids_scripts = false;
         if forbids_scripts {
             let explicit = match &package.build {
                 RawBuild::Path(path, span) => Some((join(&found.dir, path, alloc).unwrap_or_else(|| path.clone_in(alloc)), *span)),
@@ -1479,79 +1473,6 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             meta,
             patched_from: Vec::new_in(alloc),
         }))
-    }
-
-    /// Whether any declared or auto-discovered target of `found` uses a `.bl` source file;
-    /// `None` while any required directory listing is still pending.
-    fn has_bl_target(
-        &mut self,
-        found: &Found<'l, 'a>,
-        role: MemberRole,
-    ) -> Result<Option<bool>, LayoutError<'a>> {
-        let alloc = self.alloc();
-        let package = found.package;
-        let check_extras = role == MemberRole::Workspace && self.layout.test_targets;
-        if package.lib.as_ref().and_then(|t| t.path.as_ref()).is_some_and(|p| edition::is_bl_file(p))
-            || package.bins.iter().any(|t| t.path.as_ref().is_some_and(|p| edition::is_bl_file(p)))
-            || (check_extras
-                && package.extras.iter().any(|t| t.path.as_ref().is_some_and(|p| edition::is_bl_file(p))))
-        {
-            return Ok(Some(true));
-        }
-        let dir = &found.dir;
-        let Some(src) = join(dir, "src", alloc) else {
-            return Err(LayoutError::OutsideAnchor { at: package.span });
-        };
-        // An explicitly rooted target hides its namesake. When discovery is
-        // disabled only a written table without a path still needs inference.
-        let infer_lib = package.lib.as_ref().map_or(package.autolib, |lib| lib.path.is_none());
-        let mut bins = BTreeMap::new_in(alloc);
-        for bin in package.bins.iter() {
-            if let Some(name) = &bin.name {
-                bins.insert(name.as_str(), bin.path.is_none());
-            }
-        }
-        let infer_bin = |name: &str| bins.get(name).copied().unwrap_or(package.autobins.unwrap_or(true));
-        let mut pending = false;
-        match self.list(&src) {
-            None => pending = true,
-            Some(Some(entries)) => {
-                if entries
-                    .iter()
-                    .any(|(n, is_dir)| !*is_dir && (n.as_str() == "lib.bl" && infer_lib
-                        || n.as_str() == "main.bl" && infer_bin(package.name.as_str())))
-                {
-                    return Ok(Some(true));
-                }
-                if entries.iter().any(|(n, is_dir)| *is_dir && n.as_str() == "bin") {
-                    let bin = file(&src, "bin", alloc);
-                    match self.dir_has_bl(&bin, infer_bin) {
-                        None => pending = true,
-                        Some(true) => return Ok(Some(true)),
-                        Some(false) => {}
-                    }
-                }
-            }
-            Some(None) => {}
-        }
-        if check_extras {
-            for kind in ExtraKind::ALL {
-                let base = file(dir, kind.dir(), alloc);
-                let auto = extra::auto_written(package, kind).unwrap_or(true);
-                let mut names = BTreeMap::new_in(alloc);
-                for target in package.extras.iter().filter(|target| target.kind == kind) {
-                    if let Some(name) = &target.name {
-                        names.insert(name.as_str(), target.path.is_none());
-                    }
-                }
-                match self.dir_has_bl(&base, |name| names.get(name).copied().unwrap_or(auto)) {
-                    None => pending = true,
-                    Some(true) => return Ok(Some(true)),
-                    Some(false) => {}
-                }
-            }
-        }
-        if pending { Ok(None) } else { Ok(Some(false)) }
     }
 
     /// Whether a target directory (`src/bin`, `tests`, `examples`, `benches`) contains any

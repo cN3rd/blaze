@@ -342,7 +342,7 @@ pub(crate) fn impl_type<S: Sink>(p: &mut Parser<'_, S>) {
 
 #[cfg(test)]
 mod tests {
-    use crate::{BlazeEdition, Edition, Extensions, LexedStr, StrStep, Tokens, TopEntryPoint};
+    use crate::{Edition, Extensions, LexedStr, StrStep, Tokens, TopEntryPoint};
 
     fn parse_with_extensions(
         text: &str,
@@ -417,7 +417,7 @@ mod tests {
             panic!("missing trait item list reparser");
         };
         assert!(Reparser::for_node(ASSOC_ITEM_LIST, Some(L_CURLY), Some(IMPL)).is_none());
-        let ext = BlazeEdition::Blaze2026_11.default_extensions();
+        let ext = Extensions::ALL_BLAZE;
         for (entry, src) in [
             (Reparser::trait_item(), "law ok(): true;"),
             (list, "{ law ok(): true; }"),
@@ -464,19 +464,19 @@ mod tests {
             }
         "#;
 
-        for blaze_ed in BlazeEdition::ALL {
+        {
             let (tree, errors) =
-                parse_with_extensions(src, blaze_ed.rust(), blaze_ed.default_extensions());
-            assert!(errors.is_empty(), "{blaze_ed:?}: {errors:#?}\n{tree:#?}");
+                parse_with_extensions(src, Edition::Edition2024, Extensions::ALL_BLAZE);
+            assert!(errors.is_empty(), "{errors:#?}\n{tree:#?}");
             assert_eq!(
                 tree.iter().filter(|it| *it == "SPEC_CLAUSE").count(),
                 6,
-                "{blaze_ed:?}: expected 3 trait laws + 3 impl proofs in {tree:#?}"
+                "expected 3 trait laws + 3 impl proofs in {tree:#?}"
             );
             assert_eq!(
                 tree.iter().filter(|it| *it == "FN").count(),
                 2,
-                "{blaze_ed:?}: laws/proofs must not become FN items: {tree:#?}"
+                "laws/proofs must not become FN items: {tree:#?}"
             );
         }
 
@@ -527,7 +527,7 @@ mod tests {
             }
         "#;
 
-        let ext = BlazeEdition::Blaze2026_11.default_extensions();
+        let ext = Extensions::ALL_BLAZE;
         let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, ext);
         assert!(errors.is_empty(), "{errors:#?}\n{tree:#?}");
         assert_eq!(tree.iter().filter(|it| *it == "SPEC_CLAUSE").count(), 4, "{tree:#?}");

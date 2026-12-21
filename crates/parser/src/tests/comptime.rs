@@ -3,7 +3,7 @@
 //! crate; hir-def lowering refuses them without the feature.
 
 use super::{clean, has_run, parse_lines};
-use crate::{BlazeEdition, Edition, Extensions, LexedStr, StrStep, Tokens, TopEntryPoint};
+use crate::{Edition, Extensions, LexedStr, StrStep, Tokens, TopEntryPoint};
 
 fn parse_with_extensions(text: &str, edition: Edition, extensions: Extensions) -> (Vec<String>, Vec<String>) {
     let lexed = LexedStr::new(edition, text);
@@ -229,13 +229,13 @@ fn comptime_for_in_impl_blocks_and_interp_idents_are_blaze_edition_gated() {
         }
     "#;
 
-    for blaze_ed in BlazeEdition::ALL {
+    {
         let (tree, errors) =
-            parse_with_extensions(src, blaze_ed.rust(), blaze_ed.default_extensions());
-        assert!(errors.is_empty(), "{blaze_ed:?}: {errors:#?}\n{tree:#?}");
+            parse_with_extensions(src, Edition::Edition2024, Extensions::ALL_BLAZE);
+        assert!(errors.is_empty(), "{errors:#?}\n{tree:#?}");
         assert!(
             has_run(&tree, &["FOR_EXPR", "COMPTIME_KW \"comptime\"", "WHITESPACE \" \"", "FOR_KW \"for\""]),
-            "{blaze_ed:?}: {tree:#?}"
+            "{tree:#?}"
         );
         assert_eq!(tree.iter().filter(|it| *it == "FN").count(), 3, "{tree:#?}");
         assert_eq!(tree.iter().filter(|it| *it == "ASSOC_ITEM_LIST").count(), 2, "{tree:#?}");
@@ -281,7 +281,7 @@ fn comptime_structural_type_aliases_and_struct_from_parse_cleanly() {
             type Patch = Partial(T);
         }
     "#;
-    let ext = BlazeEdition::Blaze2026_11.default_extensions();
+    let ext = Extensions::ALL_BLAZE;
     let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, ext);
     assert!(errors.is_empty(), "{errors:#?}\n{tree:#?}");
     assert_eq!(tree.iter().filter(|it| *it == "TYPE_ALIAS").count(), 2, "{tree:#?}");
@@ -320,16 +320,16 @@ fn comptime_for_item_level_type_lists_and_const_lists_are_blaze_edition_gated() 
         }
     "#;
 
-    for blaze_ed in BlazeEdition::ALL {
-        let ext = blaze_ed.default_extensions();
-        let (inline_tree, inline_errors) = parse_with_extensions(inline_src, blaze_ed.rust(), ext);
-        assert!(inline_errors.is_empty(), "{blaze_ed:?}: {inline_errors:#?}\n{inline_tree:#?}");
+    {
+        let ext = Extensions::ALL_BLAZE;
+        let (inline_tree, inline_errors) = parse_with_extensions(inline_src, Edition::Edition2024, ext);
+        assert!(inline_errors.is_empty(), "{inline_errors:#?}\n{inline_tree:#?}");
         assert!(
             has_run(
                 &inline_tree,
                 &["FOR_EXPR", "COMPTIME_KW \"comptime\"", "WHITESPACE \" \"", "FOR_KW \"for\""]
             ),
-            "{blaze_ed:?}: {inline_tree:#?}"
+            "{inline_tree:#?}"
         );
         assert_eq!(inline_tree.iter().filter(|it| *it == "IMPL").count(), 1, "{inline_tree:#?}");
         assert_eq!(
@@ -338,19 +338,19 @@ fn comptime_for_item_level_type_lists_and_const_lists_are_blaze_edition_gated() 
             "{inline_tree:#?}"
         );
 
-        let (const_tree, const_errors) = parse_with_extensions(const_src, blaze_ed.rust(), ext);
-        assert!(const_errors.is_empty(), "{blaze_ed:?}: {const_errors:#?}\n{const_tree:#?}");
+        let (const_tree, const_errors) = parse_with_extensions(const_src, Edition::Edition2024, ext);
+        assert!(const_errors.is_empty(), "{const_errors:#?}\n{const_tree:#?}");
         assert!(
             has_run(
                 &const_tree,
                 &["IN_KW \"in\"", "WHITESPACE \" \"", "PATH_EXPR"]
             ),
-            "{blaze_ed:?}: {const_tree:#?}"
+            "{const_tree:#?}"
         );
         assert_eq!(const_tree.iter().filter(|it| *it == "IMPL").count(), 1, "{const_tree:#?}");
 
-        let (rich_tree, rich_errors) = parse_with_extensions(rich_src, blaze_ed.rust(), ext);
-        assert!(rich_errors.is_empty(), "{blaze_ed:?}: {rich_errors:#?}\n{rich_tree:#?}");
+        let (rich_tree, rich_errors) = parse_with_extensions(rich_src, Edition::Edition2024, ext);
+        assert!(rich_errors.is_empty(), "{rich_errors:#?}\n{rich_tree:#?}");
         assert_eq!(rich_tree.iter().filter(|it| *it == "FOR_EXPR").count(), 4, "{rich_tree:#?}");
         assert_eq!(rich_tree.iter().filter(|it| *it == "IMPL").count(), 4, "{rich_tree:#?}");
         assert_eq!(rich_tree.iter().filter(|it| *it == "TUPLE_PAT").count(), 1, "{rich_tree:#?}");

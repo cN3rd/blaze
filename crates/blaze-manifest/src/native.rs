@@ -501,7 +501,7 @@ impl<'a> PackageNativeC<'a> {
         }
         let value = table.to_value_in(alloc);
         let cursor = Cursor::root(&value, alloc);
-        let default_safety = CSafetyMode::default_for_blaze_edition(edition.blaze.is_some());
+        let default_safety = CSafetyMode::default_for_blaze_edition(false);
         let refuse = |at: Item<'_, '_, '_>, error| {
             let (line, column) = at.line_col();
             PackageNativeRefused { line, column, span: at.span(), error }
