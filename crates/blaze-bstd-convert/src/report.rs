@@ -58,7 +58,7 @@ pub fn render_analysis_markdown(analysis: &WorkspaceAnalysis) -> String {
     ));
 
     if analysis.crates.iter().any(|c| !c.advisories.is_empty()) {
-        append_line(&mut out, format_args!("## blaze-2026.11 migration advisories\n"));
+        append_line(&mut out, format_args!("## 2024 migration advisories\n"));
         for site in analysis.crates.iter().flat_map(|c| &c.advisories) {
             append_line(&mut out, format_args!(
                 "- `{}:{}` [{}] {}", site.file, site.line, site.rule, site.detail

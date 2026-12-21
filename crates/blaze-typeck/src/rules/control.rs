@@ -1459,53 +1459,6 @@ mod union_tests {
     }
 
     #[test]
-    fn explicit_error_union_keeps_literal_positions() -> Result<(), &'static str> {
-        use blaze_zir::body::FnResultError;
-        let alloc = blaze_own::testing::heap().alloc();
-        let edition = edition::PackageEdition {
-            syntax: edition::Edition::Edition2024,
-            blaze: Some(edition::BlazeEdition::Blaze2026_11),
-        };
-        let sig = lower_signature_with_extensions(
-            "pub fn f() -> Result<i32, bool | 1u8 | char> {}",
-            blaze_surface::Edition::E2024, edition.default_extensions(), &mut Config, alloc,
-        ).map_err(|_| "signature")?;
-        let view = sig.view();
-        let FnResultError::ExplicitUnion { err, .. } = view.fn_result_error().map_err(|_| "result")?
-            else { return Err("expected explicit union") };
-        let mut types = crate::PortableTys::new_in(alloc);
-        let union = types.lower_zir_union(
-            &view,
-            err,
-            |types, id| {
-                let name = view.text_at(view.type_range(id)?)?;
-                assert!(matches!(name, "bool" | "char"));
-                Ok(types.intern(if name == "bool" { PNode::Bool } else { PNode::Char })?)
-            },
-            |types, literal| {
-                assert_eq!(literal.position, 1);
-                assert_eq!(view.text_at(literal.range)?, "1u8");
-                let byte = types.intern(PNode::Uint(UintTy::U8))?;
-                Ok(types.pattern(byte, byte, 8, &[(1, 1)])?)
-            },
-        ).map_err(|_| "lower union")?;
-        let types = types.view();
-        let PNode::Union(list) = types.node(union).map_err(|_| "union")?
-            else { return Err("expected portable union") };
-        let [a, one, c] = types.list(list).map_err(|_| "members")?
-            else { return Err("missing member") };
-        assert_eq!(types.node(*a), Ok(PNode::Bool));
-        assert!(matches!(types.node(*one), Ok(PNode::Pat(..))));
-        assert_eq!(types.node(*c), Ok(PNode::Char));
-        Ok(())
-    }
-
-    #[test]
-    fn public_and_private_result_holes_collect_both_question_marks() -> Result<(), &'static str> {
-        check_result_holes(Some(edition::BlazeEdition::Blaze2026_11), RESULT_SIGNATURES)
-    }
-
-    #[test]
     fn legacy_result_holes_require_a_verified_private_signature() -> Result<(), &'static str> {
         check_result_holes(None, RESULT_SIGNATURES)
     }

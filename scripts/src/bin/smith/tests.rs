@@ -487,7 +487,7 @@ fn check_canary_export_valid(alloc: Alloc<'_>) -> Result<(), String> {
             expected_exit: 0,
         },
     );
-    if !b2040_snippet.contains("run_no_core(\"blaze-2026.11\"")
+    if !b2040_snippet.contains("run_no_core(\"2024\"")
         || b2040_snippet.contains("#![blaze::edition")
         || !zir_is_syntactically_valid(&b2040_snippet, alloc)
     {

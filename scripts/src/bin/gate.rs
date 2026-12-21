@@ -424,7 +424,7 @@ fn parse_stage1_graph(text: &str) -> Result<Stage1Graph<'_>, GateError> {
     Ok(graph)
 }
 
-const STAGE1_BLAZE_DEFAULT: &str = "blaze-2026.11";
+const STAGE1_BLAZE_DEFAULT: &str = "2024";
 
 fn stage1_edition_error(pkg: &str, edition: &str) -> Option<String> {
     (edition.starts_with("blaze-")
@@ -2135,12 +2135,12 @@ fn stage1_tree_selftest() -> std::io::Result<()> {
         if why == "ambiguous library root"), "reject ambiguous implicit library roots");
     fs::remove_file(dir.join("src/lib.rs"))?;
     expect(matches!(check_stage1_subset(&root), Err(GateError::Stage1 { path, why, .. })
-        if path == dir.join("Cargo.toml") && why.contains("blaze-2026.11")),
+        if path == dir.join("Cargo.toml") && why.contains("2024")),
         "an omitted edition with a .bl root still requires the Stage-1 allowlist");
     fs::rename(dir.join("src/lib.bl"), dir.join("src/.bl"))?;
     manifest("[lib]\npath = \"src/.bl\"")?;
     expect(matches!(check_stage1_subset(&root), Err(GateError::Stage1 { path, why, .. })
-        if path == dir.join("Cargo.toml") && why.contains("blaze-2026.11")),
+        if path == dir.join("Cargo.toml") && why.contains("2024")),
         "an explicit .bl dotfile also infers the restricted edition");
     fs::rename(dir.join("src/.bl"), dir.join("src/lib.rs"))?;
     manifest("")?;
@@ -2449,7 +2449,7 @@ fn selftest() {
     let workspace = manifest(None, "[workspace.dependencies]\nid.package = 'blaze-id'\nid.path = 'crates/blaze-id'\nblaze-id.package = 'missing'\nleaf.path = 'other/leaf'")
         .unwrap_or_else(|e| fail(SCRIPT, &e.to_string()));
     let crate_manifest = |pkg, fields: &str| manifest(Some((pkg, &workspace)), &format!("[package]\nname = '{pkg}'\n{fields}\n"));
-    expect(manifest(Some(("blaze-id", &workspace)), "[package]\nname = 'new'\nedition = 'blaze-2026.11'").is_err(),
+    expect(manifest(Some(("blaze-id", &workspace)), "[package]\nname = 'new'\nedition = '2024'").is_err(),
         "renamed packages cannot inherit edition allowances");
     expect(crate_manifest("leaf", "[target.'cfg(unix)'.dependencies]\nid.workspace = true").is_err(),
         "reject platform-specific inherited dependencies on transitive packages");
@@ -2487,11 +2487,11 @@ fn selftest() {
     expect(crate_manifest(BOOTSTRAP, "[dependencies]\nid = { package = 'blaze-id', path = '.././blaze-id' }").is_ok(),
         "normalize member-relative paths using the resolved package");
     expect(crate_manifest("new", "edition = '2024'").is_ok(), "Rust 2024 is allowed");
-    expect(crate_manifest("blaze-id", "edition = 'blaze-2026.11'").is_ok(), "existing Blaze edition allowed");
+    expect(crate_manifest("blaze-id", "edition = '2024'").is_ok(), "existing Blaze edition allowed");
     expect(crate_manifest("new", "build = false\n[build-dependencies]").is_ok(), "disabled build and empty table allowed");
     for (pkg, fields) in [
-        ("new", "edition = 'blaze-2026.11'"),
-        ("blaze-id", "edition = 'blaze-2027'"),
+        ("new", "edition = '2024'"),
+        ("blaze-id", "edition = '2024'"),
         ("new", "build = 'build.rs'"),
         ("new", "build = true"),
         ("new", "[build-dependencies]\ncc = '1'"),
@@ -2525,7 +2525,7 @@ fn selftest() {
     }
     expect(crate_manifest(BOOTSTRAP, "edition.workspace = true\n[dependencies]\nid = { package = 'blaze-id', path = '../blaze-id' }\nother.optional = true").is_ok(),
         "resolve dependency aliases and omit optional edges");
-    expect(matches!(manifest(None, "[workspace.package]\nedition = 'blaze-2026.11'"), Err(GateError::Stage1 { line: 2, .. })),
+    expect(matches!(manifest(None, "[workspace.package]\nedition = '2024'"), Err(GateError::Stage1 { line: 2, .. })),
         "workspace edition cannot change to Blaze");
     for table in ["[patch.crates-io]", "[replace]"] {
         expect(manifest(None, table).is_err(), "refuse unsupported stage graph overrides");

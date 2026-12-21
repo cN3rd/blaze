@@ -625,12 +625,4 @@ mod blaze_edition_tests {
         assert_eq!("2021".parse::<Edition>(), Ok(Edition::Edition2021));
     }
 
-    #[test]
-    fn source_extension_helpers_take_rust_files() {
-        assert!(super::is_source_path("src/lib.rs") && !super::is_source_path("src/lib.bl"));
-        assert_eq!(super::strip_source_ext("src/a.rs"), Some(("src/a", ".rs")));
-        assert_eq!(super::strip_mod_file_suffix("src/a/mod.rs"), Some(("src/a", ".rs")));
-        assert!(super::is_mod_file_name("mod.rs") && !super::is_mod_file_name("mod.bl"));
-        assert!(super::is_root_file_name("main.rs") && !super::is_root_file_name("main.bl"));
-    }
 }

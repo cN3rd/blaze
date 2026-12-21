@@ -567,7 +567,7 @@ mod auto_copy_pub_tests {
 
     const BLAZE: NewFront<'static> = NewFront {
         package: "ladder",
-        edition: "blaze-2026.11",
+        edition: "2024",
         shelf: None,
         overflow: blaze_build::OverflowChecks::Off,
     };

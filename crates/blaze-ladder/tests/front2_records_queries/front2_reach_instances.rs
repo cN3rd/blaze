@@ -208,7 +208,7 @@ fn walk(krate: &'static str, src: &'static str, trait_name: Option<&'static str>
     let dir = format!("/{krate}/");
     let root = format!("/{krate}/src/main.rs");
     let files = [(root.clone(), src.to_string())];
-    let edition = edition::PackageEdition::of_manifest("blaze-2026.11").must("a known edition");
+    let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
     let user = UserCrate { name: krate, dir: &dir, root: &root, files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();

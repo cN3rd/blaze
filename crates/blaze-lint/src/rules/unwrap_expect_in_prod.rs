@@ -12,7 +12,7 @@ pub(crate) const RULE: Module = Module {
     exempt: TestBits::NONE,
     kinds: &[Kind {
         name: "unwrap-expect-in-prod",
-        message: "`unwrap`, `expect`, `unwrap_err` and `expect_err` can panic. `blaze-2026.11` and later deny these calls even in tests. Propagate with `?`, match both variants or assert the expected variant.",
+        message: "`unwrap`, `expect`, `unwrap_err` and `expect_err` can panic. `2024` and later deny these calls even in tests. Propagate with `?`, match both variants or assert the expected variant.",
     }],
 };
 

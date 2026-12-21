@@ -34,7 +34,7 @@ use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
 /// The test crate's `Cargo.toml` edition line.
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// Five bodies that each read the library (a slice's `len`, `Clone`, `PartialOrd`, inherent
 /// integer methods, a closure): each has a read list of its own.

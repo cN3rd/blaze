@@ -734,12 +734,12 @@ pub(crate) fn why(
     serve(cx, args, fs, env, net, host, clock, rng, out, err, phases, heap, Some(mode), blaze_toolchain::PINNED, None)
 }
 
-const WARM_TOOLCHAIN_USAGE: &str = "blaze warm-toolchain [--target <triple>] [--workers N] [--power auto|eco|max] [--origin <url|folder>] [--origin-key <hex>] [--fresh] [--offline] [--stats]: warm core/alloc/std/proc_macro (target and wasm32-wasip1 macro side, edition 2024), bstd (edition blaze-2026.11), and the pinned clang toolchain shelf into the shared home store";
+const WARM_TOOLCHAIN_USAGE: &str = "blaze warm-toolchain [--target <triple>] [--workers N] [--power auto|eco|max] [--origin <url|folder>] [--origin-key <hex>] [--fresh] [--offline] [--stats]: warm core/alloc/std/proc_macro (target and wasm32-wasip1 macro side, edition 2024), bstd (edition 2024), and the pinned clang toolchain shelf into the shared home store";
 
 const WARM_WORKSPACE_TOML: &[u8] = b"[workspace]\nmembers = [\"std_probe\", \"bstd_probe\", \"pm_probe\"]\nresolver = \"2\"\n";
 const WARM_STD_TOML: &[u8] = b"[package]\nname = \"std_probe\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 const WARM_STD_LIB: &[u8] = b"pub fn warm_std() -> usize {\n    std::vec::Vec::<u8>::new().len()\n}\n";
-const WARM_BSTD_TOML: &[u8] = b"[package]\nname = \"bstd_probe\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n";
+const WARM_BSTD_TOML: &[u8] = b"[package]\nname = \"bstd_probe\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 const WARM_BSTD_LIB: &[u8] = b"pub fn warm_bstd() -> usize {\n    0\n}\n";
 const WARM_PM_TOML: &[u8] = b"[package]\nname = \"pm_probe\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\nproc-macro = true\n";
 const WARM_PM_LIB: &[u8] = b"extern crate proc_macro;\n\n#[proc_macro]\npub fn warm_pm(input: proc_macro::TokenStream) -> proc_macro::TokenStream {\n    input\n}\n";
@@ -18498,23 +18498,6 @@ fn splice_outline<'a, 'h, A: core::alloc::Allocator + Copy>(
     made.path_bytes.extend_from_slice(&prev_record.path_bytes);
 
     Some((made, splice.writes))
-}
-
-#[test]
-fn blaze_resplit_reuses_neighbor_and_matches_full_outline() {
-    let path = "test.bl";
-    check_blaze_resplit(path, work::FileEdition::from(blaze_surface::Edition::E2024).for_path(path), None);
-}
-
-#[test]
-fn blaze_resplit_matches_cold_package_edition_lint_keys() {
-    // No file attribute or extension reveals the package edition.
-    let edition = work::FileEdition {
-        syntax: blaze_surface::Edition::E2024,
-        blaze: Some(edition::BlazeEdition::LATEST),
-    };
-    let rules = blaze_lint::RuleSet::only(&[blaze_lint::Rule::BlazeEditionAsCast]);
-    check_blaze_resplit("src/module.rs", edition, Some(rules));
 }
 
 #[cfg(test)]

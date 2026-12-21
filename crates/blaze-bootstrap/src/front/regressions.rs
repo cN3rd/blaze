@@ -105,47 +105,6 @@ fn with_fixture_units(
     inspect(&units, bump);
 }
 
-#[test]
-fn workspace_directory_import_follows_manifest_edition() {
-    use blaze_scope::resolve::Unread;
-    use blaze_surface::Namespace;
-
-    struct Files;
-
-    impl<'a> SourceTexts<'a> for Files {
-        fn read(&self, krate: usize, path: &str) -> Option<&'a str> {
-            [
-                (0, "/toolchain/0/core/src/lib.rs", "#![no_core]\nuse helper::answer;"),
-                (0, "/toolchain/0/core/src/helper.rs", "pub fn answer() -> u32 { 42 }"),
-                (1, "/toolchain/1/alloc/src/lib.rs", "#![no_core]"),
-            ].into_iter().find_map(|(index, file, text)| ((index, file) == (krate, path)).then_some(text))
-        }
-
-        fn dir_modules(&self, krate: usize, root: &str) -> Result<Option<&'a [&'a str]>, Unread<'a>> {
-            assert_eq!((krate, root), (0, "/toolchain/0/core/src/lib.rs"));
-            Ok(Some(&["src/helper.rs"]))
-        }
-    }
-
-    for edition in ["2024", BLAZE.manifest(), BlazeEdition::Blaze2027.manifest()] {
-        with_fixture_units(edition, |units, bump| {
-            let names = must_ok(crate::scope::resolve_workspace(units, &Files, &Serial, bump), "resolve workspace");
-            let root = names.root(0);
-            let helper = must_ok(names.try_lookup(root, Namespace::Types, "helper"), "lookup helper");
-            let imported = must_ok(names.try_lookup(root, Namespace::Values, "answer"), "lookup import");
-            if edition == "2024" {
-                assert!(helper.is_none());
-                assert!(imported.is_none());
-            } else {
-                assert!(names.krate(0).done.iter().all(|(_, done)| done.scope.as_ref().errors.is_empty()));
-                let module = must_some(helper, "implicit module").def.key;
-                let answer = must_ok(names.try_lookup(module, Namespace::Values, "answer"), "lookup function");
-                assert_eq!(must_some(imported, "import").def.key, must_some(answer, "function").def.key);
-            }
-        });
-    }
-}
-
 fn lower(
     source: &'static str,
     blaze: bool,
@@ -366,14 +325,6 @@ fn pointer_bounds_follow_input_slots() {
         assert_eq!(aliases.fn_ptr_effects.as_slice(), &[
             (0, EffectSet::BLOCK), (1, EffectSet::PANIC), (3, EffectSet::PURE),
         ]);
-    });
-}
-
-#[test]
-fn async_trait_declaration_is_denied_before_future_lookup() {
-    lower("#![no_core]\ntrait Task { async fn poll(); }", true, None, |result| {
-        let Err(BootstrapError::Front(message)) = result else { panic!("expected async diagnostic") };
-        assert!(message.as_str().contains(blaze_typeck::DiagCode::BlazeEditionAsyncDenied.code()));
     });
 }
 

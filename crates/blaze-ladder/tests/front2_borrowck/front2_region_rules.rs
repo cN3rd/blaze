@@ -30,7 +30,7 @@ use blaze_surface::{Namespace, PathKind};
 use blaze_typeck::region_facts::{Outlives, RegionFacts};
 use blaze_typeck::regions::Region;
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 const P0: Region = Region::Param(0);
 const P1: Region = Region::Param(1);

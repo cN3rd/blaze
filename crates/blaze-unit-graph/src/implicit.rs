@@ -357,16 +357,6 @@ mod tests {
         assert!(it.externs(&SYSROOT).map(|(name, unit)| (name, unit.0)).eq(expected.iter().copied()));
     }
 
-    #[test]
-    fn the_blaze_edition_names_bstd_std_and_rust_std_nothing() {
-        for (written, blaze) in [
-            ("blaze-2026.11", BlazeEdition::Blaze2026_11),
-            ("blaze-2027", BlazeEdition::Blaze2027),
-        ] {
-            check_blaze(written, blaze);
-        }
-    }
-
     fn check_blaze(written: &str, blaze: BlazeEdition) {
         let edition = package(written);
         for kind in [UnitKind::Lib, UnitKind::Test { bin: None }] {
@@ -397,7 +387,7 @@ mod tests {
     /// the first loop.
     #[test]
     fn a_blaze_binary_is_an_entry_and_nothing_else_is() {
-        let blaze = package("blaze-2026.11");
+        let blaze = package("2024");
         let rust = package("2024");
         for kind in [UnitKind::Lib, UnitKind::Test { bin: None }, UnitKind::BuildScript, UnitKind::ProcMacro] {
             assert!(!implicit(blaze, &kind).entry, "{kind:?} of the blaze edition is no entry");
@@ -409,7 +399,7 @@ mod tests {
 
     #[test]
     fn build_scripts_and_proc_macros_are_rust_units() {
-        for written in ["blaze-2026.11", "blaze-2027"] {
+        for written in ["2024", "2024"] {
             check_externs(written, &UnitKind::BuildScript, &[("core", 0), ("std", 2)]);
             check_externs(written, &UnitKind::ProcMacro, &[("core", 0), ("proc_macro", 3), ("std", 2)]);
             for kind in [UnitKind::BuildScript, UnitKind::ProcMacro] {

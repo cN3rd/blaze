@@ -181,7 +181,7 @@ fn hello_world_runs_and_the_second_run_replays_its_start_list() {
 
 /// A blaze-edition binary: its root `fn main` is `bstd::main`'s input unasked (D104), so the
 /// program starts at the launcher's local `bstd_hosted_start`.
-const BLAZE_BIN: &str = "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n";
+const BLAZE_BIN: &str = "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 const EMPTY_MAIN: &str = "fn main() {}\n";
 /// A `main` that calls a fn it declares: a body checked inside `main`'s check (front2
 /// every_body.rs `each_from`), never an outline entry of its own.
@@ -531,7 +531,7 @@ fn editing_blaze_edition_main_body_rebuilds_warm_and_after_checkout_clean() {
     let main_for = |word: &str| format!("fn main(cx: &Cx, out: Out) -> Result<(), Error> {{\n    out.line(cx, \"{word}\")?;\n    Ok(())\n}}\n");
     fixture("engine_start_blaze_edit_main", &[("Cargo.toml", BLAZE_BIN), ("src/main.rs", &main_for("v1"))], |dir, home| {
         let first = blaze(dir, home, "run", &[]);
-        assert_eq!((first.code, first.stdout.as_str()), (Some(0), "v1\n"), "{}", first.evidence("initial blaze-2026.11 run prints v1"));
+        assert_eq!((first.code, first.stdout.as_str()), (Some(0), "v1\n"), "{}", first.evidence("initial 2024 run prints v1"));
 
         // Warm edit: ONLY inside `fn main`'s body.
         write(dir, "src/main.rs", &main_for("v2"));

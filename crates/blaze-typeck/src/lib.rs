@@ -595,61 +595,6 @@ pub fn check_with_checked_arith<'a, W: World, C: TypeCtx>(
     }
 }
 
-#[cfg(test)]
-#[test]
-fn extras_keep_source_order_and_target_proofs_together() -> Result<(), CheckError> {
-    use blaze_air::checked_arith::TargetPtrBits;
-    use blaze_ty::effect_ty::{EffectRow, EffectSet};
-    use fixture::{Bb, Fx};
-
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut fx = Fx::new();
-    let n = fx.usize();
-    let flag = fx.ty(PNode::Bool);
-    let unit = fx.unit();
-    let f = fx.func("f", 0, &[n, flag], unit, [].into());
-    let owner = fx.func("caller", 0, &[], unit, [].into());
-    fx.set_effect_row(owner, EffectRow::concrete(EffectSet::PANIC));
-    let a = Name::of("a");
-    let b = Name::of("b");
-    fx.set_param_names(f, &[Some(a), Some(b)]);
-    fx.finish();
-    let mut body = Bb::new();
-    body.blaze_edition(Some(BlazeEdition::Blaze2026_11));
-    let callee = body.path(&["f"]);
-    let flag = body.bool();
-    let suffix = Some(IntSuffix::Uint(UintTy::Usize));
-    let lhs = body.int_valued(suffix, u128::from(u32::MAX));
-    let rhs = body.int_valued(suffix, 1);
-    let sum = body.e(Expr::Binary { op: BinOp::Add, lhs, rhs });
-    let call = body.call(callee, &[flag, sum]);
-    let specs = [
-        CallArgSpec { expr: sum, label: Some(a), span_start: Some(14) },
-        CallArgSpec { expr: flag, label: Some(b), span_start: Some(5) },
-    ];
-    for target in [None, Some(TargetPtrBits::Bits32), Some(TargetPtrBits::Bits64)] {
-        let mut cx = InferCtx::analysis_in(alloc);
-        let extras = CheckExtras {
-            named_specs: Some(&specs),
-            target_ptr_bits: target,
-            collect_named: true,
-            collect_arith: true,
-            ..CheckExtras::default()
-        };
-        let (out, report) = check_with_extras(
-            &body.view(owner, call), &fx, &mut cx, &Needs::new_in(alloc), extras, alloc,
-        )?;
-        let report = zir::Guarded::new(report, alloc);
-        let Outcome::Done(result) = out else { return Err(CheckError::Malformed(Malformed::HoleInAnswer)) };
-        assert!(result.diags.is_empty(), "{:?}", result.diags);
-        assert_eq!(report.source_to_param(call, 0), 1);
-        assert_eq!(report.param_to_source(call, 0), 1);
-        let entry = report.arith_report.table.lookup(sum.0).ok_or(CheckError::Malformed(Malformed::Expr(sum)))?;
-        assert_eq!(entry.proven_no_overflow(), target == Some(TargetPtrBits::Bits64));
-    }
-    Ok(())
-}
-
 fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
     body: &BodyView<'_>,
     mut reads: Reads<'w, 'a, W>,

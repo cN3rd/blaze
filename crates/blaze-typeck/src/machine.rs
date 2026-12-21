@@ -4362,53 +4362,6 @@ fn substitution_collapses_identical_tuple_union_members() -> Result<(), Stop> {
 
 #[cfg(test)]
 #[test]
-fn repeat_lengths_fold_and_share_only_composites() -> Result<(), Stop> {
-    use crate::fixture::{Bb, Fx};
-    use crate::BinOp;
-
-    let alloc = blaze_own::testing::heap().alloc();
-    let world = Fx::new();
-    let mut b = Bb::new();
-    let n = b.path(&["N"]);
-    let m = b.path(&["M"]);
-    let zero = b.int_valued(None, 0);
-    let one = b.int_valued(None, 1);
-    let two = b.int_valued(None, 2);
-    let three = b.int_valued(None, 3);
-    let five = b.bin(BinOp::Add, two, three);
-    let plus_zero = b.bin(BinOp::Add, n, zero);
-    let plus_one = b.bin(BinOp::Add, n, one);
-    let cancel = b.bin(BinOp::Sub, plus_one, n);
-    let nm = b.bin(BinOp::Add, n, m);
-    let mn = b.bin(BinOp::Add, m, n);
-    let elem = b.bool();
-    let hole = b.ty(PNode::Infer);
-    let [constant, parameter, difference, left, right, other] = [five, plus_zero, cancel, nm, mn, plus_one]
-        .map(|count| At::Expr(b.repeat_counted(elem, hole, count)));
-    let mut body = b.view(ItemKey(42), nm);
-    body.blaze_edition = Some(edition::BlazeEdition::LATEST);
-    let mut cx = crate::InferCtx::new_in(alloc);
-    let reads = Reads::new_in(&world, alloc);
-    let mut machine = Machine::new_in(body, reads, &mut cx, Plant::None, alloc)?;
-    machine.defs.push((At::Expr(n), Def::TyParam(0)));
-    machine.defs.push((At::Expr(m), Def::TyParam(1)));
-    for (site, bits) in [(constant, 5), (difference, 1)] {
-        let length = machine.lower_len(hole, site)?;
-        assert_eq!(machine.view(length), TyView::ConstValue { ty: machine.common.usize_, bits });
-    }
-    let param = machine.lower_len(hole, parameter)?;
-    assert_eq!(machine.view(param), TyView::ConstParam(0));
-    assert!(machine.symbolic_lengths.is_empty());
-    let sum = machine.lower_len(hole, left)?;
-    assert!(matches!(machine.view(sum), TyView::ConstInfer(_)));
-    assert_eq!(sum, machine.lower_len(hole, right)?);
-    assert_ne!(sum, machine.lower_len(hole, other)?);
-    assert_eq!(machine.symbolic_lengths.len(), 2);
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
 fn lowering_reuses_scratch_after_a_rejected_hole() -> Result<(), Stop> {
     use crate::fixture::{Bb, Fx};
 

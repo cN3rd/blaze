@@ -520,7 +520,7 @@ pub(crate) fn run(
     ))).transpose()?;
     let edition = match parsed.opt("edition") {
         Some(val) => edition::PackageEdition::of_manifest(val).map_err(|err| CliError::UsageText(format_usage_text(
-            &format_args!("blaze inspect --edition: {err} (expected 2015, 2018, 2021, 2024, or blaze-2026.11)"),
+            &format_args!("blaze inspect --edition: {err} (expected 2015, 2018, 2021, 2024, or 2024)"),
         )))?,
         None => BLAZE_EDITION,
     };

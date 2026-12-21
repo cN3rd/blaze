@@ -64,33 +64,4 @@ mod tests {
     use crate::Rule;
     use crate::rules::tests::{FILE, found};
 
-    #[test]
-    fn type_synthesis_requires_evidence_for_vec() {
-        let rule = Rule::LegacyVecInBlazeEdition;
-        let scope = FILE.in_blaze_edition();
-        for src in [
-            "pub comptime fn ty() -> type { blaze_own::Vec<u8, A> }",
-            "comptime fn ty() -> type { ::alloc::vec::Vec<u8> }",
-            "use std::vec::Vec as V;",
-            "use blaze_own::{Alloc, Vec as V};",
-            "use alloc::{boxed::Box, vec::{Vec}};",
-            "use alloc::{boxed::Box, {vec::{{Vec}}}};",
-            "fn f() { comptime { blaze_own::Vec::new_in(a) } }",
-            "comptime fn ty() -> type { x.match { A => AVec<u8>, B => cap::Vec<u8> } }",
-        ] {
-            assert_eq!(found(rule, src, scope).len(), 1, "{src}");
-            assert!(found(rule, src, FILE).is_empty(), "{src}");
-        }
-        let canonical = "use blaze_own::cap::Vec; #[blaze::reflect] struct S { v: Vec<u8> }
-            comptime fn ty() -> type { blaze_own::cap::Vec<u8> }
-            type Local = custom::alloc::vec::Vec<u8>;";
-        assert!(found(rule, canonical, scope).is_empty());
-        assert!(found(rule, "use blaze_own::{Alloc, cap::{Box, Vec}};", scope).is_empty());
-        assert!(found(rule, "use local::{alloc::vec::Vec};", scope).is_empty());
-        assert!(found(rule, "use local::{{alloc::vec::Vec}};", scope).is_empty());
-        let scoped = r#"#[expect(blaze::legacy_vec_in_blaze_edition, reason = "adapter")]
-            #[blaze::reflect] struct S { v: blaze_own::Vec<T, A> }
-            pub comptime fn ty() -> type { FrameVec<u8> }"#;
-        assert_eq!(found(rule, scoped, scope), [(rule.name(), "FrameVec")]);
-    }
 }

@@ -29,7 +29,7 @@ const TINT: &str = "\x1b[0;38;2;118;134;156m";
 const LINK_END: &str = "\x1b]8;;\x1b\\";
 
 /// The owner's manifest, as it stood when he ran `blaze check`.
-const MANIFEST: &str = "[package]\nname = \"hello-world\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n\n[dependencies]\nbstd = { package = \"blaze-std\", path = \"/Volumes/Projects/blaze-macbuild-1112/crates/blaze-std\" }\n";
+const MANIFEST: &str = "[package]\nname = \"hello-world\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbstd = { package = \"blaze-std\", path = \"/Volumes/Projects/blaze-macbuild-1112/crates/blaze-std\" }\n";
 
 fn truecolor(width: u16) -> Caps {
     Caps { width, ..Caps::RICH }

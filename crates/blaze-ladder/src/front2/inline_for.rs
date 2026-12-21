@@ -4975,7 +4975,7 @@ mod tests {
 
     const NEW_FRONT: NewFront<'static> = NewFront {
         package: "ladder",
-        edition: "blaze-2026.11",
+        edition: "2024",
         shelf: None,
         overflow: blaze_build::OverflowChecks::Off,
     };

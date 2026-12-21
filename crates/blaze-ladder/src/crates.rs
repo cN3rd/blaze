@@ -761,7 +761,7 @@ mod tests {
 
         // Deterministic for identical inputs.
         assert_eq!(mac_key, mac(UnitKind::Lib, "2024"));
-        assert_ne!(mac_key, mac(UnitKind::Lib, "blaze-2026.11"), "same Rust syntax, different prelude");
+        assert_ne!(mac_key, mac(UnitKind::Lib, "2024"), "same Rust syntax, different prelude");
         assert_ne!(mac_key, mac(UnitKind::ProcMacro, "2024"), "proc macros have different implicit externs");
         // Negative control: distinct target cfgs produce distinct unit keys.
         assert_ne!(mac_key, linux_key, "target cfg must enter Toolchain unit_key");
@@ -847,7 +847,7 @@ mod tests {
                 krate("std", "2024", blaze_toolchain::Role::Std),
                 krate("proc_macro", "2024", blaze_toolchain::Role::ProcMacro),
                 krate("blaze_ecs", ecs_edition, blaze_toolchain::Role::Library),
-                krate("bstd", "blaze-2026.11", blaze_toolchain::Role::Bstd),
+                krate("bstd", "2024", blaze_toolchain::Role::Bstd),
             ];
             let lib = |krate: u32, deps: &'static [(&'static str, u32)]| blaze_toolchain::record::UnitIn {
                 krate,
@@ -874,12 +874,12 @@ mod tests {
             Ok(id)
         };
 
-        let ok_id = write_manifest("blaze-2026.11")?;
+        let ok_id = write_manifest("2024")?;
         let mut shelf = super::DirShelf::new(dir.to_string_lossy().into_owned());
         let missing = super::Toolchain::open_target(&mut shelf, ok_id, "other-target").err().ok_or("missing target must fail")?;
         assert_eq!(missing.to_string(), "the toolchain holds no sysroot for `other-target`");
         let tc = super::Toolchain::open_target(&mut shelf, ok_id, "aarch64-unknown-linux-gnu")
-            .map_err(|_| "blaze-2026.11 toolchain crate must open")?;
+            .map_err(|_| "2024 toolchain crate must open")?;
         let core = tc.units.iter().find(|u| u.name == "core").ok_or("core unit missing")?;
         let alloc = tc.units.iter().find(|u| u.name == "alloc").ok_or("alloc unit missing")?;
         assert_ne!(core.key, alloc.key, "shared pack must not alias crates");

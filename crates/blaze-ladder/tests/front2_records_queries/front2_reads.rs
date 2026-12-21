@@ -29,7 +29,7 @@ use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::resolve::{Ns, Paths};
 use blaze_own::Alloc;
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// The program with `f`'s parameter written as `X`.
 const PROGRAM: &str = "mod a {

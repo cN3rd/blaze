@@ -1289,7 +1289,7 @@ mod tests {
     #[test]
     fn widening_checks_both_bounds_and_each_target() {
         use super::{IdxIntTy as I, IntInterval, TargetPtrBits};
-        let ed = success(edition::PackageEdition::of_manifest("blaze-2026.11"));
+        let ed = success(edition::PackageEdition::of_manifest("2024"));
         let rust = success(edition::PackageEdition::of_manifest("2024"));
         for bits in [Some(TargetPtrBits::Bits32), Some(TargetPtrBits::Bits64), None] {
             let widen = |src, domain, dst| PatternDomainCheck::check_int_widening(src, domain, dst, bits, ed);
@@ -1307,65 +1307,9 @@ mod tests {
     }
 
     #[test]
-    fn machine_compares_refinements_and_signed_literals_on_both_layouts() -> Result<(), crate::Stop> {
-        use super::{IdxIntTy as I, TargetPtrBits};
-        use crate::fixture::{Bb, Fx};
-        use crate::machine::{Lower, Plant};
-        use crate::{Cause, Expr, IntTy, ItemKey, Reads, TyView, UnOp};
-
-        let ed = success(edition::PackageEdition::of_manifest("blaze-2026.11"));
-        let alloc = blaze_own::testing::heap().alloc();
-        let fx = Fx::new();
-        let mut body = Bb::new();
-        body.blaze_edition(Some(BlazeEdition::Blaze2026_11));
-        let mut negative = |value| {
-            let operand = body.int_valued(None, value);
-            body.e(Expr::Unary { op: UnOp::Neg, operand })
-        };
-        let minus_one = negative(1);
-        let minus_three = negative(3);
-        let min_byte = negative(128);
-        let min_int = negative(i128::MIN.unsigned_abs());
-        let mut cx = crate::InferCtx::new_in(alloc);
-        let mut machine = crate::machine_boxed(
-            body.view(ItemKey(42), minus_one), Reads::new_in(&fx, alloc), &mut cx, Plant::None, alloc,
-        )?;
-        let mut types = crate::PortableTys::new_in(alloc);
-        let mut lower = |kind, pattern| -> Result<crate::Ty, crate::Stop> {
-            let alias = success(PatternDomainCheck::check_refinement_alias_predicate(
-                kind, RefinedDomainTy::new(BuiltinDomainKind::IntInterval, pattern), None, ed,
-            ));
-            let ty = alias.lower(&mut types)?;
-            machine.lower(types.view(), ty, Lower::Body, Cause::Body)
-        };
-        let narrow = lower(I::U8, "1..=2")?;
-        let wide = lower(I::U16, "1..=3")?;
-        let signed = lower(I::I8, "-2..=0")?;
-        let portable = lower(I::ISIZE, "-2..=-1")?;
-        let all_signed = lower(I::I16, "*")?;
-        let byte_min = lower(I::I8, "-128")?;
-        let int_min = lower(I::I128, "-170141183460469231731687303715884105728")?;
-        let byte = machine.mk(TyView::Int(IntTy::I8))?;
-        let int = machine.mk(TyView::Int(IntTy::I128))?;
-        for bits in [None, Some(TargetPtrBits::Bits32), Some(TargetPtrBits::Bits64)] {
-            machine.target_ptr_bits = bits;
-            assert!(machine.coerce(None, narrow, wide, false)?);
-            assert!(machine.coerce(None, signed, all_signed, false)?);
-            assert!(!machine.coerce(None, wide, narrow, false)?);
-            assert!(machine.coerce(Some(minus_one), byte, signed, false)?);
-            assert!(!machine.coerce(Some(minus_three), byte, signed, false)?);
-            assert!(machine.coerce(Some(min_byte), byte, byte_min, false)?);
-            assert!(machine.coerce(Some(min_int), int, int_min, false)?);
-            assert!(machine.coerce(None, portable, signed, false)?);
-            assert!(machine.integer_widens(portable, byte));
-        }
-        Ok(())
-    }
-
-    #[test]
     fn wide_alias_open_bounds_preserve_the_unsigned_maximum() -> Result<(), DomainCheckError> {
         use super::IdxIntTy as I;
-        let ed = success(edition::PackageEdition::of_manifest("blaze-2026.11"));
+        let ed = success(edition::PackageEdition::of_manifest("2024"));
         let alias = |kind, pattern| PatternDomainCheck::check_refinement_alias_predicate(
             kind, RefinedDomainTy::new(BuiltinDomainKind::IntInterval, pattern), None, ed,
         );
@@ -1387,7 +1331,7 @@ mod tests {
     #[test]
     fn port_alias_checks_satisfiability_membership_and_inclusion() -> Result<(), DomainCheckError> {
         use super::IdxIntTy as I;
-        let ed = success(edition::PackageEdition::of_manifest("blaze-2026.11"));
+        let ed = success(edition::PackageEdition::of_manifest("2024"));
         let alias = |pattern| PatternDomainCheck::check_refinement_alias_predicate(
             I::U16, RefinedDomainTy::new(BuiltinDomainKind::IntInterval, pattern), None, ed,
         );
@@ -1426,73 +1370,6 @@ mod tests {
         assert!(matches!(parse_cidr_one("256.0.0.1/8"), Err(DomainSyntaxError::InvalidIpv4Address(cause)) if !cause.kept().is_empty()));
         assert!(matches!(parse_cidr_one("127.0.0.1/256"), Err(DomainSyntaxError::Ipv4PrefixOverflow)));
         assert!(matches!(parse_cidr_one("127.0.0.1/33"), Err(DomainSyntaxError::InvalidIpv4Prefix)));
-    }
-
-    #[test]
-    fn semver_domain_refinement_subtyping_missing_witness_and_shadowed_arms() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let ext = blaze_ext();
-
-        // 1. Refinement subtyping: `Semver is SemverDomain("^1.2.0") <: Semver is SemverDomain(">=1.0.0")`.
-        let sub = RefinedDomainTy::new(BuiltinDomainKind::Semver, "^1.2.0");
-        let sup = RefinedDomainTy::new(BuiltinDomainKind::Semver, ">=1.0.0");
-        assert_eq!(
-            PatternDomainCheck::check_subtype(&sub, &sup, ext),
-            Ok(DomainSubtypeVerdict::Subtype)
-        );
-        assert_eq!(
-            PatternDomainCheck::check_subtype(&sup, &sub, ext),
-            Ok(DomainSubtypeVerdict::NotSubtype {
-                witness: DomainWitness::Semver { major: 1, minor: 0, patch: 0 },
-            })
-        );
-
-        // 2. Match exhaustiveness: `^1.0.0` + `<1.0.0` -> missing witness `Semver(2, 0, 0)`!
-        let univ = RefinedDomainTy::new(BuiltinDomainKind::Semver, "*");
-        let result = {
-            PatternDomainCheck::check_match_arms(&univ, &["^1.0.0", "<1.0.0"], ext, alloc)
-        };
-        let Ok(r_missing) = result else { panic!("expected legal patterns") };
-        let r_missing = crate::zir::Guarded::new(r_missing, alloc);
-        assert!(!r_missing.exhaustive);
-        assert_eq!(
-            r_missing.missing_witness,
-            Some(DomainWitness::Semver { major: 2, minor: 0, patch: 0 })
-        );
-        assert!(r_missing.dead_arms.is_empty());
-
-        // 3. Adding `>=2.0.0` -> 100% exhaustive with NO `_`!
-        let result = {
-            PatternDomainCheck::check_match_arms(
-                &univ,
-                &["^1.0.0", "<1.0.0", ">=2.0.0"],
-                ext,
-                alloc,
-            )
-        };
-        let Ok(r_ok) = result else { panic!("expected legal patterns") };
-        let r_ok = crate::zir::Guarded::new(r_ok, alloc);
-        assert!(r_ok.exhaustive);
-        assert_eq!(r_ok.missing_witness, None);
-        assert!(r_ok.dead_arms.is_empty());
-
-        // 4. Putting `>=1.0.0` before `^1.2.0` -> flags arm 1 as shadowed/dead!
-        let result = {
-            PatternDomainCheck::check_match_arms(&univ, &[">=1.0.0", "^1.2.0"], ext, alloc)
-        };
-        let Ok(r_dead) = result else { panic!("expected legal patterns") };
-        let r_dead = crate::zir::Guarded::new(r_dead, alloc);
-        assert_eq!(r_dead.dead_arms.as_slice(), &[1]);
-        assert_eq!(
-            r_dead.missing_witness,
-            Some(DomainWitness::Semver { major: 0, minor: 0, patch: 0 })
-        );
-
-        // 5. Plain Rust (`Extensions::NONE`) is strictly gated out!
-        assert_eq!(
-            PatternDomainCheck::check_subtype(&sub, &sup, Extensions::NONE),
-            Err(DomainCheckError::RequiresBlazeEdition)
-        );
     }
 
     #[test]

@@ -103,7 +103,7 @@ use blaze_surface::ItemKind;
 use blaze_typeck::Shape;
 
 /// His `Cargo.toml`'s edition line.
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// His `src/main.rs`, as written.
 const MAIN: &str = "fn main(cx: &Cx, out: Out) -> Result<(), Error> {

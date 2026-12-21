@@ -21,7 +21,7 @@ use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// For each run of `runs`: each fn of the run in the crate `text`, lowered and checked in order
 /// over ONE front end and store made fresh for that run (the resolved names are shared: they

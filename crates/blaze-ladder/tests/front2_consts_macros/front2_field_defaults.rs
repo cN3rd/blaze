@@ -31,7 +31,7 @@ use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
 /// A blaze edition: the feature is on unasked.
-const BLAZE: &str = "blaze-2026.11";
+const BLAZE: &str = "2024";
 /// A Rust edition: the feature must be asked for.
 const RUST: &str = "2024";
 

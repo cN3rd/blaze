@@ -93,7 +93,7 @@ fn alias_path_keeps_the_fixed_argument() {
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/als/src/main.rs".to_string(), PATHS.to_string())];
-    let edition = edition::PackageEdition::of_manifest("blaze-2026.11").must("a known edition");
+    let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
     let user = UserCrate { name: "als", dir: "/als/", root: "/als/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -185,7 +185,7 @@ fn alias_of_a_generic_associated_type_builds_its_impl() {
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/gat/src/main.rs".to_string(), GAT.to_string())];
-    let edition = edition::PackageEdition::of_manifest("blaze-2026.11").must("a known edition");
+    let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
     let user = UserCrate { name: "gat", dir: "/gat/", root: "/gat/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();

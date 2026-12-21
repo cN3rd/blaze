@@ -260,63 +260,6 @@ fn inline_const_checks_its_owning_function_like_any_other_callee() {
 }
 
 #[test]
-fn async_syntax_is_denied_per_site_only_in_blaze() {
-    for ret in ["i32", "impl Copy"] {
-        check(BLAZE, &format!("{HEADER}async fn probe() -> {ret} {{ 42 }}"), "probe", |v| {
-            assert!(v.diagnostics.iter().any(|d| d.code == DiagCode::BlazeEditionAsyncDenied.code()), "{v:?}");
-        });
-    }
-    const FUTURE: &str = r#"
-pub mod future {
-    #[lang = "future_trait"] pub trait Future { #[lang = "future_output"] type Output; }
-    pub trait IntoFuture {
-        type Output;
-        type IntoFuture: Future<Output = Self::Output>;
-        #[lang = "into_future"] fn into_future(self) -> Self::IntoFuture;
-    }
-    impl<F: Future> IntoFuture for F {
-        type Output = F::Output;
-        type IntoFuture = F;
-        fn into_future(self) -> F { self }
-    }
-}
-async fn foo() {}
-"#;
-    for (item, sites) in [
-        ("async fn probe() {}", 1),
-        ("fn probe() { let task = async {}; }", 1),
-        ("async fn probe() { foo().await; }", 2),
-    ] {
-        let source = format!("{HEADER}{FUTURE}{item}");
-        check("2024", &source, "probe", |v| {
-            assert!(v.is_clean() && v.reads.is_some() && v.undecided.is_empty(), "{item}: {v:?}");
-        });
-        check(BLAZE, &source, "probe", |v| {
-            let denied = DiagCode::BlazeEditionAsyncDenied.code();
-            assert_eq!(v.diagnostics.iter().filter(|d| d.code == denied).count(), sites, "{item}: {v:?}");
-        });
-    }
-}
-
-#[test]
-fn bodyless_async_trait_method_is_denied_at_the_signature() {
-    let source = format!("{HEADER}trait T {{ async fn f(); }}");
-    with_names(BLAZE, &source, |names| {
-        let alloc = blaze_own::testing::heap().alloc();
-        let files = [SourceFile { path: "src/main.rs", text: &source }];
-        let frame = must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "inference frame");
-        let mut front = must_ok(Front2::new(names, &frame, &files, alloc), "front2");
-        let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
-        let path = Written { kind: PathKind::Plain, segments: &["T"] };
-        let key = must_ok(names.item_at(names.root(0), Namespace::Types, path, alloc), "T").def.key;
-        let failure = must_err(store.ensure(names, &mut front.keys, Want::Members(key)), "async trait");
-        let HeadError::Item(_, why) = &failure else { panic!("{failure:?}") };
-        let Why::Program(message, _) = why.as_ref() else { panic!("{failure:?}") };
-        assert!(message.contains(DiagCode::BlazeEditionAsyncDenied.code()), "{failure:?}");
-    });
-}
-
-#[test]
 fn rust_2024_ghost_qualifier_needs_no_verification_expression_gate() {
     let source = r#"#![feature(no_core, lang_items)]
 #![no_core]

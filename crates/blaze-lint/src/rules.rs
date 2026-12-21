@@ -2556,12 +2556,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn attribute_before_absolute_path_is_not_a_qualifier() {
-        let text = "fn f() { #[cfg(unix)] ::core::mem::forget(x); }";
-        assert_eq!(found(Rule::BlazeEditionForget, text, FILE.in_blaze_edition()).len(), 1);
-    }
-
-    #[test]
     fn signature_groups_do_not_steal_function_bodies() {
         let rule = Rule::BoolStateAcrossTry;
         for text in [

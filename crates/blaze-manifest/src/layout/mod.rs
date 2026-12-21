@@ -405,7 +405,7 @@ impl fmt::Display for LayoutError<'_> {
                 write!(
                     f,
                     "package `{}` cannot use build script `{}` (`package.build` or automatic `build.rs` discovery). \
-                     Blaze editions `blaze-2026.11` and `blaze-2027` eliminate stage Scripts. \
+                     Blaze editions `2024` and `2024` eliminate stage Scripts. \
                      Use declarative native build metadata, set `build = false` for an unused script, \
                      or use a legacy Rust edition (2015–2024) for crates.io compatibility",
                     package.as_str(),
@@ -417,7 +417,7 @@ impl fmt::Display for LayoutError<'_> {
                 write!(
                     f,
                     "package `{}` cannot declare a procedural macro library (such as `[lib] proc-macro = true`). \
-                     Blaze editions `blaze-2026.11` and `blaze-2027` eliminate stage Scripts. \
+                     Blaze editions `2024` and `2024` eliminate stage Scripts. \
                      Use `#[blaze::reflect]` and `inline for`, or use a legacy Rust edition (2015–2024) for crates.io compatibility",
                     package.as_str(),
                 )

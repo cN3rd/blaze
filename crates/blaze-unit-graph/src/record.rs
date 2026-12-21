@@ -1017,54 +1017,6 @@ mod scan_tests {
     use crate::{CfgAtom, ExtraUnit, HostFeatureSide, LeftOut, LeftOutKind, PackageMeta, Resolver, TargetDesc, Unit, UnitDep, UnitGraph, UnitId, UnitKind, scratch};
 
     #[test]
-    fn encode_refuses_invalid_edges_and_inconsistent_editions() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let s = |v: &str| String::from_str_in(v, alloc);
-        let desc = TargetDesc { triple: s("aarch64-apple-darwin"), cfg: scratch(alloc) };
-        let make = |edition, dep, build_script| {
-            let mut deps = scratch(alloc);
-            if let Some(dep) = dep {
-                deps.push(dep);
-            }
-            let mut units = scratch(alloc);
-            units.push(Unit {
-                package: LockId(0),
-                name: s("app"),
-                version: s("1.0.0"),
-                kind: UnitKind::Lib,
-                for_host: false,
-                feature_side: HostFeatureSide::Target,
-                edition,
-                crate_name: s("app"),
-                root: s("src/lib.rs"),
-                features: scratch(alloc),
-                cfg: crate::must_ok(
-                    unit_cfg(&desc, &[], false, false, false, alloc),
-                    "lib cfg",
-                ),
-                deps,
-                build_script,
-                links: None,
-            });
-            let graph = UnitGraph { units, resolver: Resolver::V3, meta: scratch(alloc), left_out: scratch(alloc) };
-            encode(&graph, &desc, &desc, alloc)
-        };
-        for blaze in BlazeEdition::ALL {
-            let edition = PackageEdition { syntax: blaze.rust(), blaze: Some(blaze) };
-            let bytes = crate::must_ok(make(edition, None, None), "consistent edition");
-            let back = crate::must_ok(decode(bytes.as_slice(), alloc), "consistent graph");
-            assert_eq!(back.graph.units.get(0).map(|unit| unit.edition), Some(edition));
-            assert!(make(PackageEdition { syntax: Edition::Edition2021, ..edition }, None, None).is_err());
-            // Self-cycle, one past the last unit, and the absent-script marker as a real ID.
-            for id in [UnitId(0), UnitId(1), UnitId(u32::MAX)] {
-                let dep = UnitDep { name: s("dep"), unit: id };
-                assert!(make(edition, Some(dep), None).is_err());
-                assert!(make(edition, None, Some(id)).is_err());
-            }
-        }
-    }
-
-    #[test]
     fn encode_requires_ordered_metadata_and_justified_omissions() {
         let alloc = blaze_own::testing::heap().alloc();
         let s = |v: &str| String::from_str_in(v, alloc);

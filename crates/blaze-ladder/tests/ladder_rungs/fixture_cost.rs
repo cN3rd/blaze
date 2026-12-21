@@ -33,7 +33,7 @@ use blaze_toolchain::PINNED;
 
 use toolchain_store::{Made, OverRecords, front_over_records, is_made, shelf_dir, toolchain_only, world_key};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 const MAIN: &str = "fn main(cx: &Cx, out: Out) -> Result<(), Error> {
     out.line(cx, \"Hello, world!\")?;

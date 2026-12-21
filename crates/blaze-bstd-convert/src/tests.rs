@@ -269,7 +269,7 @@ fn package_editions_are_local_and_repeatable() {
     {
         let src = format!("[package] # keep\nname = 'sample'\n{edition}\n{workspace}");
         let out = convert(&src);
-        assert!(out.contains("edition = \"blaze-2026.11\""), "{out}");
+        assert!(out.contains("edition = \"2024\""), "{out}");
         assert!(out.ends_with(workspace), "{out}");
         assert_eq!(convert(&out), out);
     }
@@ -286,7 +286,7 @@ pub fn bytes(n: u32) -> Vec<u8> {
 "#.to_owned());
     let analysis = analyze_workspace(&snap, heap());
     let result = convert_workspace(&snap, &analysis, &Decisions::default(), None, heap()).expect("workspace scratch");
-    assert!(result.files["Cargo.toml"].contains("edition = \"blaze-2026.11\""));
+    assert!(result.files["Cargo.toml"].contains("edition = \"2024\""));
     let code = &result.files["src/lib.rs"];
     assert!(code.contains("#![no_std]\n#![forbid(unsafe_code)]"), "{code}");
     assert!(code.contains("-> bstd::cap::Vec<u8>"), "{code}");
@@ -381,7 +381,7 @@ sample = "unchanged"
     let bin = "[[bin]]\nname = \"demo\"\n";
     let src = format!("{package}[dependencies] # keep this comment\nrsa = \"1\"\n{bin}");
     let out = rewrite_manifest(&src, &[], &[], true, None, &[], &[], None, heap());
-    let expected = package.replacen("[package]\n", "[package]\nedition = \"blaze-2026.11\"\n", 1);
+    let expected = package.replacen("[package]\n", "[package]\nedition = \"2024\"\n", 1);
     assert!(out.starts_with(expected.as_str()), "{out}");
     assert!(out.contains("# keep this comment"), "{out}");
     assert!(out.ends_with(bin), "{out}");
@@ -1613,7 +1613,7 @@ fn vector_factories_move_the_handle_to_growth_and_keep_the_element() {
         let analysis = analyze_workspace(&snapshot, heap());
         let result = convert_workspace(&snapshot, &analysis, &Decisions::default(), None, heap()).expect("workspace scratch");
         let manifest = result.files.get("Cargo.toml").expect("converted manifest");
-        assert!(manifest.contains("blaze-2026.11") && manifest.contains("bstd"), "{manifest}");
+        assert!(manifest.contains("2024") && manifest.contains("bstd"), "{manifest}");
         assert!(result.files.get("src/lib.rs").is_some_and(|text| text.contains(&code)));
     }
 }

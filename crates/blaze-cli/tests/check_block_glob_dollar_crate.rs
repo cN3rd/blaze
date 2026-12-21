@@ -97,15 +97,15 @@ fn workspace(base: &Path, main: &str) -> std::path::PathBuf {
     );
     write(
         &ws.join("app/Cargo.toml"),
-        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n\n[dependencies]\nfacade = { path = \"../facade\" }\n",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nfacade = { path = \"../facade\" }\n",
     );
     write(&ws.join("app/src/main.rs"), main);
     write(
         &ws.join("facade/Cargo.toml"),
-        "[package]\nname = \"facade\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n",
+        "[package]\nname = \"facade\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n",
     );
     write(&ws.join("facade/src/lib.rs"), FACADE);
-    write(&ws.join("dep/Cargo.toml"), "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n");
+    write(&ws.join("dep/Cargo.toml"), "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(&ws.join("dep/src/lib.rs"), DEP);
     ws
 }

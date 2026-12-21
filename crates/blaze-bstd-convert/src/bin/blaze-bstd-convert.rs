@@ -685,10 +685,10 @@ fn convert_crate_dir_no_std_core(crate_dir: &Path, write: bool, alloc: blaze_own
 
 fn require_modern_edition(path: &str, text: &str, alloc: blaze_own::Alloc<'_>) -> Result<(), String> {
     let modern = blaze_toml::Document::with_parsed(text, blaze_toml::Limits::CARGO, alloc, |doc| {
-        doc.root().get("package").and_then(|p| p.get("edition")).and_then(|e| e.as_str()) == Some("blaze-2026.11")
+        doc.root().get("package").and_then(|p| p.get("edition")).and_then(|e| e.as_str()) == Some("2024")
     }).map_err(|e| format!("parse {path}: {e:?}"))?;
     if !modern {
-        return Err(format!("{path}: failed to set edition to blaze-2026.11, no files written"));
+        return Err(format!("{path}: failed to set edition to 2024, no files written"));
     }
     Ok(())
 }

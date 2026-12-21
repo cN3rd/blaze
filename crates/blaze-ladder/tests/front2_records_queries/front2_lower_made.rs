@@ -35,7 +35,7 @@ use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// Each fn of `fns` in the crate `text`: first lowered by plain `lower_fn` over a store of its
 /// own with nothing made (what today's path says: `generics need` when it stops on

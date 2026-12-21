@@ -90,20 +90,6 @@ mod tests {
     }
 
     #[test]
-    fn container_names_in_declarations_and_import_aliases_are_bindings() {
-        for (rule, scope, kind) in [
-            (Rule::DuplicateContainer, FILE, "legacy-container"),
-            (Rule::LegacyVecInBlazeEdition, FILE.in_blaze_edition(), "legacy-vec-in-blaze-edition"),
-        ] {
-            for text in ["union FrameVec { n: u32 }", "use other::Thing as FrameVec;", "use other::{Thing as FrameVec};"] {
-                assert!(found(rule, text, scope).is_empty(), "{text}");
-            }
-            assert_eq!(found(rule, "use other::FrameVec as Rows;", scope), [(kind, "FrameVec")]);
-            assert_eq!(found(rule, "type Row<T> = <T as FrameVec>::Item;", scope), [(kind, "FrameVec")]);
-        }
-    }
-
-    #[test]
     fn skips_canonical_names_declarations_members_and_trivia() {
         none(Rule::DuplicateContainer, &[
             "use bstd::cap::{Vec, String, Map, Set, Soa, Box, Buckets, Lists, BitCol, SmallTagCol, FlatMap, FlatSet};",

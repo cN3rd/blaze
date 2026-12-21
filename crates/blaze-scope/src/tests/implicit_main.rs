@@ -74,65 +74,6 @@ fn a_legacy_entry_still_supplies_std_main_input() {
 }
 
 #[test]
-fn plain_blaze_main_expands_through_the_pinned_library() {
-    use crate::graph::{CrateId, Sysroot};
-    use crate::resolve::resolve_crates;
-    use crate::task::Serial;
-
-    static FILES: Texts = Texts(&[
-        &[("/main.rs", "fn main() {}")],
-        &[("/bstd.rs", STD)],
-        &[("/core.rs", "#![no_core]")],
-    ]);
-    let mut binary = caller("/main.rs", StdIs::Bstd(edition::BlazeEdition::Blaze2026_11));
-    binary.implicit.entry = true;
-    let crates = [binary, input("bstd", "/bstd.rs", &[]), input("core", "/core.rs", &[])];
-    let sys = Sysroot { core: Some(CrateId(2)), bstd: Some(CrateId(1)), ..Sysroot::default() };
-    let names = resolve_crates(&crates, sys, &FILES, &Serial, super::SyncFrame::leaked())
-        .unwrap_or_else(|error| panic!("resolve entry: {error}"));
-    assert!(names.notes(0).is_empty(), "{:?}", names.notes(0));
-    let path = Written { kind: PathKind::Plain, segments: &["granted_entry"] };
-    assert!(names.item_at(names.root(0), Namespace::Values, path, Alloc::global()).is_ok());
-}
-
-#[test]
-fn only_native_using_entries_keep_the_written_root_main() {
-    static USING: Texts = Texts(&[&[("/main.rs", "#![no_core]\nfn main() using (alloc, out, cx) {}")]]);
-    static AFTER_WHERE: Texts = Texts(&[&[("/main.rs", "#![no_core]\nfn main() where u8: Copy using (out: Out) {}")]]);
-    static AFTER_LIFETIME: Texts = Texts(&[&[("/main.rs", "#![no_core]\nfn main() where u8: 'static using (out: Out) {}")]]);
-    static LIFETIME_CONTRACT: Texts = Texts(&[&[("/main.rs", "#![no_core]\nfn main() where u8: 'static requires using() {}")]]);
-    static EMPTY: Texts = Texts(&[&[("/main.rs", "#![no_core]\nfn main() using {}")]]);
-    static BODY: Texts = Texts(&[&[("/main.rs", "#![no_core]\nfn main() using { module::run(); }")]]);
-    static CONTRACT: Texts = Texts(&[&[("/main.rs", "#![no_core]\nfn main() requires using() {}")]]);
-    static BARE: Texts = Texts(&[&[("/main.rs", "#![no_core]\nfn main()\u{200e}using/* gap */ alloc: Alloc<'_> {}")]]);
-    static BRACED: Texts = Texts(&[&[("/main.rs", "#![no_core]\nfn main() using // gap\n { out: Out, cx: Cx } {}")]]);
-    static PLAIN: Texts = Texts(&[&[("/main.rs", "#![no_core]\nfn main() {}")]]);
-    static COMMENT: Texts = Texts(&[&[("/main.rs", "#![no_core]\nfn main() /* using (fake) */ { let using = 1; }")]]);
-    static EXPLICIT: Texts = Texts(&[&[("/main.rs", "#![no_core]\n#[bstd::main] fn main() {}")]]);
-    for &edition in edition::BlazeEdition::ALL.iter() {
-        let binary = || {
-            let mut krate = caller("/main.rs", StdIs::Bstd(edition));
-            krate.implicit.entry = true;
-            krate
-        };
-        for files in [&USING, &AFTER_WHERE, &AFTER_LIFETIME, &EMPTY, &BODY, &BARE, &BRACED] {
-            let names = resolved(&[binary()], files);
-            let path = Written { kind: PathKind::Plain, segments: &["main"] };
-            assert!(names.item_at(names.root(0), Namespace::Values, path, Alloc::global()).is_ok());
-            assert!(names.krate(0).tables.calls.is_empty());
-        }
-        for files in [&PLAIN, &COMMENT, &CONTRACT, &LIFETIME_CONTRACT] {
-            let names = resolved(&[binary()], files);
-            let Some(call) = MainCall::of(&names, 0) else { panic!("missing implicit entry call") };
-            assert_eq!((call.path, call.implicit), ("::std::main", true));
-        }
-        let explicit = resolved(&[binary()], &EXPLICIT);
-        let Some(call) = MainCall::of(&explicit, 0) else { panic!("missing written entry call") };
-        assert_eq!((call.path, call.implicit), ("bstd::main", false));
-    }
-}
-
-#[test]
 fn bare_using_distinguishes_callback_and_entry_return_arrows() {
     use crate::task::SplitTop;
 

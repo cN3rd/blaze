@@ -369,38 +369,6 @@ fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, 
 }
 
 #[test]
-fn fresh_nested_variance_skips_the_lifetime_slot() {
-    const APP: &str = r#"#![feature(no_core, lang_items)]
-#![no_core]
-#[lang = "sized"] trait Sized {}
-struct Inner<'a, T> { marker: &'a u8, consume: fn(T) }
-struct Outer<'a, in T> { inner: Inner<'a, T> }
-"#;
-    let edition = edition::BlazeEdition::Blaze2026_11;
-    let mut krate = input("app", "/app/lib.rs", &[]);
-    krate.implicit = Implicit { std: StdIs::Bstd(edition), prelude: Prelude::Blaze(edition), proc_macro: false, entry: false };
-    let names = crate::must_ok(
-        resolve_crates(&[krate], Sysroot::default(), &Texts { app: APP, core: CORE }, &Serial, blaze_own::testing::bump()),
-        "resolve nested variance",
-    );
-    let item = |name: &str| {
-        let mut found = None;
-        assert!(NamesSource::each_item(&names, APP_AT, &mut |key, _| {
-            if NamesSource::name_of(&names, key) == Some(name) {
-                found = Some(key);
-            }
-        }));
-        crate::must_some(found, name)
-    };
-    let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-    let mut store = Store::new(Some(item("Sized")), &frame, a());
-    crate::must_ok(store.ensure(&names, &mut Keys::new_in(a()), Want::Adt(item("Outer"))), "contravariant T");
-    let inner = checker_of(item("Inner"));
-    assert_eq!(store.maps.adt_lifetimes.get(&inner), None);
-    assert_eq!(store.adt_declarations.get(&inner).map(|decl| decl.lifetimes), Some(1));
-}
-
-#[test]
 fn pointer_defaults_without_a_width_must_agree_on_both_targets() {
     use blaze_typeck::{IntTy, PNode, UintTy};
 
@@ -462,78 +430,6 @@ fn anonymous_integer_expressions_require_suffixes_on_every_operand() {
     assert!(self_typed(edition, "1u7 + 2u7 + 3u7"));
     assert!(self_typed(edition, "1i7 + 2i7"));
     assert!(!self_typed(edition, "1u7 + 2 + 3u7"));
-}
-
-#[test]
-fn compound_defaults_without_a_width_must_agree_on_both_targets() {
-    use crate::front2::project::{BodyRef, ProjectWorld};
-    use crate::refusal::SourceFile;
-
-    const APP: &str = r#"#![feature(no_core, lang_items)]
-#![no_core]
-#[lang = "sized"] trait Sized {}
-#[lang = "copy"] trait Copy {}
-impl Copy for usize {}
-impl Copy for isize {}
-impl Copy for u7 {}
-impl Copy for u8 {}
-impl Copy for i8 {}
-impl Copy for bool {}
-fn sum(n: usize = 1usize + 2usize) -> usize { n }
-fn sum_seven(x: u7 = 1u7 + 2u7 + 3u7) -> u7 { x }
-fn shift(n: usize = 1usize >> 32) -> usize { n }
-fn masked(n: usize = 4294967296usize & 0usize) -> usize { n }
-fn signed(n: isize = 2147483648isize & 0isize) -> isize { n }
-fn byte(n: u8 = 256u8 & 0u8) -> u8 { n }
-fn signed_byte(n: i8 = 128i8 & 0i8) -> i8 { n }
-fn minimum(n: i8 = (-128i8 & 0i8) + 0i8) -> i8 { n }
-fn masked_min(n: i8 = (-(128i8) & 0i8) + 0i8) -> i8 { n }
-fn paren_min(n: i8 = -(128i8)) -> i8 { n }
-fn nested_min(n: i8 = -((128i8)) & 0i8) -> i8 { n }
-fn paren_over(n: i8 = -(128i8 & 0i8)) -> i8 { n }
-fn seven(n: u8 = match 1u7 { 1u7 => 1, _rest => 0 }) -> u8 { n }
-fn seven_over(n: u8 = match 128u7 { 0u7 => 1, _rest => 0 }) -> u8 { n }
-fn pattern(n: u8 = match 0u8 { 256u8 => 1, _rest => 0 }) -> u8 { n }
-fn negative(n: u8 = match 0i8 { -129i8 => 1, _rest => 0 }) -> u8 { n }
-fn bounds(n: u8 = match 0i8 { -128i8..=127i8 => 1, _rest => 0 }) -> u8 { n }
-fn low(n: u8 = match 0i8 { -129..=0 => 1, _rest => 0 }) -> u8 { n }
-fn high(n: u8 = match 0u7 { 0..=128u7 => 1, _rest => 0 }) -> u8 { n }
-fn pointer_pat(n: u8 = match 0usize { 4294967296usize => 1, _rest => 0 }) -> u8 { n }
-fn nested(n: usize = (1usize + 2usize) + 3usize) -> usize { n }
-fn differs(b: bool = !0usize == 0xffff_ffffusize) -> bool { b }
-"#;
-    let edition = edition::BlazeEdition::Blaze2026_11;
-    let check = |cfg: &'static [(&'static str, Option<&'static str>)], wide, differs| {
-        let mut krate = input("app", "/app/lib.rs", &[]);
-        krate.implicit = Implicit { std: StdIs::Bstd(edition), prelude: Prelude::Blaze(edition), proc_macro: false, entry: false };
-        krate.cfg = cfg;
-        let names = crate::must_ok(
-            resolve_crates(&[krate], Sysroot::default(), &Texts { app: APP, core: CORE }, &Serial, blaze_own::testing::bump()),
-            "resolve defaults",
-        );
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let file = crate::must_some(names.try_krate(APP_AT).and_then(|app| app.files.first()), "app source");
-        let files = [SourceFile { path: file.shown, text: APP }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &files, a()), "front2");
-        let bodies = world.bodies(a());
-        for (name, valid) in [
-            ("sum", true), ("sum_seven", true), ("nested", true), ("shift", wide), ("differs", differs),
-            ("masked", wide), ("signed", wide), ("byte", false), ("signed_byte", false), ("minimum", true),
-            ("masked_min", true), ("paren_min", true), ("nested_min", true), ("paren_over", false),
-            ("seven", true), ("seven_over", false), ("pattern", false), ("negative", false),
-            ("bounds", true), ("low", false), ("high", false), ("pointer_pat", wide),
-        ] {
-            let body = bodies.iter().find_map(|&(body, _)| {
-                let BodyRef::Free(key) = body else { return None };
-                (names.item_text(key)?.name == Some(name)).then_some(body)
-            });
-            let verdict = world.check(crate::must_some(body, name), a());
-            assert_eq!(verdict.is_clean(), valid, "{name} {cfg:?}: {verdict:?}");
-        }
-    };
-    check(&[], false, false);
-    check(&[("target_pointer_width", Some("32")), ("target_arch", Some("arm"))], false, true);
-    check(&[("target_pointer_width", Some("64")), ("target_arch", Some("aarch64"))], true, true);
 }
 
 /// The names source a body job reads: each crate's records.

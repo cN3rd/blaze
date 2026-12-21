@@ -16,7 +16,7 @@ use crate::fix::{Change, Id, Listed};
 
 /// A package of the blaze edition that names the toolchain's crate again: one finding, with a
 /// certain fix (its line deleted).
-const BLAZE_MANIFEST: &str = "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n\n[dependencies]\nbstd = { package = \"blaze-std\", path = \"/x/blaze-std\" }\n";
+const BLAZE_MANIFEST: &str = "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbstd = { package = \"blaze-std\", path = \"/x/blaze-std\" }\n";
 const BSTD_LINE: &str = "bstd = { package = \"blaze-std\", path = \"/x/blaze-std\" }\n";
 
 fn agent(io: &Io, fix: Option<&[&str]>) -> (Checked, std::string::String) {
@@ -152,8 +152,8 @@ fn fix_deletes_the_toolchain_line_by_id_and_checks_again() {
     golden(
         &out,
         &[
-            r#"vf9w8  error[toolchain-crate-named]  Cargo.toml:7:1  under edition blaze-2026.11 blaze gives this package `bstd`: this line names another copy"#,
-            r#"       fix: delete `bstd = { package = "blaze-std", path = "/x/blaze-std" }` (7:1-8:1): under edition blaze-2026.11 the package is given `bstd` with no line"#,
+            r#"vf9w8  error[toolchain-crate-named]  Cargo.toml:7:1  under edition 2024 blaze gives this package `bstd`: this line names another copy"#,
+            r#"       fix: delete `bstd = { package = "blaze-std", path = "/x/blaze-std" }` (7:1-8:1): under edition 2024 the package is given `bstd` with no line"#,
             "1 error, 1 fix: blaze check --fix vf9w8",
         ],
     );

@@ -515,7 +515,7 @@ mod tests {
         let crates = [
             CrateInput {
                 name: "app", key: CrateItemKey(key(b"app")), edition: blaze_surface::Edition::E2024,
-                implicit: implicit("blaze-2026.11"), root: "/app/lib.rs", shown_from: "/app/",
+                implicit: implicit("2024"), root: "/app/lib.rs", shown_from: "/app/",
                 features: &[], deps: &[("dep", 1)], cfg: &[], script: None,
             },
             CrateInput {

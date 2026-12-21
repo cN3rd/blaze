@@ -12328,7 +12328,7 @@ pub extern "C" fn main() -> i32 {
         let tc = Toolchain::none(alloc);
         let new = NewFront {
             package: "do_make_one",
-            edition: "blaze-2026.11",
+            edition: "2024",
             shelf: None,
             overflow: OverflowChecks::Off,
         };
@@ -12467,7 +12467,7 @@ pub extern "C" fn main() -> i32 {
         let tc = Toolchain::none(alloc);
         let new = NewFront {
             package: "shared_query_caches",
-            edition: "blaze-2026.11",
+            edition: "2024",
             shelf: None,
             overflow: OverflowChecks::Off,
         };

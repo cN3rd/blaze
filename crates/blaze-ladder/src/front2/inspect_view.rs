@@ -1698,7 +1698,7 @@ fn shorten_reason<A: Allocator>(msg: &str, alloc: A) -> OwnString<A> {
 
 fn edition_label(ed: PackageEdition) -> &'static str {
     if ed.blaze.is_some() {
-        return "blaze-2026.11";
+        return "2024";
     }
     match ed.syntax {
         edition::Edition::Edition2015 => "2015",

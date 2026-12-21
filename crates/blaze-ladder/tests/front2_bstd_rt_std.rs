@@ -38,7 +38,7 @@ use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
 use blaze_surface::{Namespace, PathKind};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 const MAIN: &str = "fn main() {}\n";
 
 struct Kept<'n> {

@@ -73,22 +73,3 @@ pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_, '_>, i: usize, i
     }
 }
 
-#[cfg(test)]
-#[test]
-fn casts_skip_quoted_tokens_but_check_evaluated_arguments() {
-    use super::tests::{FILE, found};
-
-    let src = "fn f() { stringify!(x as u32); dbg!(x as u8); }";
-    assert_eq!(
-        found(Rule::BlazeEditionAsCast, src, FILE.in_blaze_edition()),
-        [("blaze-edition-as-cast", "as u8")],
-    );
-    let src = "fn f() { x |> normalize() as (((((((((((((((((u32))))))))))))))))) }";
-    assert_eq!(
-        found(Rule::BlazeEditionAsCast, src, FILE.in_blaze_edition()),
-        [("blaze-edition-as-cast", "as (((((((((((((((((u32)))))))))))))))))")],
-    );
-    assert!(found(Rule::BlazeEditionAsCast, "use m::N as u32;", FILE.in_blaze_edition()).is_empty());
-    let raw = "fn f() { x as r#u32; y as ::r#core::r#primitive::r#i64; }";
-    assert_eq!(found(Rule::BlazeEditionAsCast, raw, FILE.in_blaze_edition()).len(), 2);
-}

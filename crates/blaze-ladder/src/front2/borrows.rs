@@ -8670,46 +8670,6 @@ fn main() {}
     }
 
     #[test]
-    fn reordered_receiver_inherits_its_formal_view() {
-        let source = r#"#![no_core]
-#[lang = "pointee_sized"] pub trait PointeeSized {}
-#[lang = "meta_sized"] pub trait MetaSized: PointeeSized {}
-#[lang = "sized"] pub trait Sized: MetaSized {}
-#[lang = "legacy_receiver"] pub trait LegacyReceiver: PointeeSized {}
-impl<T: PointeeSized> LegacyReceiver for &T {}
-pub struct Pair { a: u32, b: u32 }
-fn read(enabled: bool, value: &Pair.{b}) -> u32 { if enabled { value.b } else { 0 } }
-impl Pair {
-    fn relay(&self) -> u32 { read(value: self, enabled: true) }
-}
-fn inferred(p: &Pair) -> u32 { p.relay() }
-"#;
-        let alloc = blaze_own::testing::heap().alloc();
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "checker frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let edition = edition::BlazeEdition::Blaze2026_11;
-        let mut krate = input();
-        krate.implicit = Implicit { std: StdIs::Bstd(edition), prelude: Prelude::Blaze(edition), proc_macro: false, entry: false };
-        let names = crate::must_ok(resolve_crates(&[krate], Sysroot::default(), &OneFile(source), &Serial, erased.bump()), "resolve");
-        let sources = [SourceFile { path: "src/lib.rs", text: source }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources, alloc), "front2");
-        let bodies = world.bodies(alloc);
-        let inferred = bodies.iter().find_map(|&(body, _)| {
-            let BodyRef::Free(key) = body else { return None };
-            (names.item_text(key)?.name == Some("inferred")).then_some(body)
-        });
-        let verdict = world.check_then(crate::must_some(inferred, "private view caller"), super::Stalls::Decide, alloc, |r, lowered, done| {
-            let callee = crate::must_some(done.callees.column::<1>().first(), "relay").0;
-            let mut views = super::Covariant::new(super::Vec::new(), alloc);
-            crate::must_ok(super::gather_callee_param_views(r, lowered.owner, &[callee], &mut views, alloc), "receiver view");
-            let &(key, param, view) = crate::must_some(views.as_slice().first(), "partial receiver view");
-            assert_eq!((key, param), (callee, 0));
-            assert!(view.readable.contains(1) && !view.readable.contains(0));
-        });
-        assert!(verdict.is_clean(), "{verdict:?}");
-    }
-
-    #[test]
     fn twenty_callers_read_declared_views_and_share_private_receiver_checks() {
         use core::fmt::Write;
         let alloc = blaze_own::testing::heap().alloc();

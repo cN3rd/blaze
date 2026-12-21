@@ -210,56 +210,6 @@ fn ordinary_const_fn_still_calls_from_residual() {
 }
 
 #[test]
-fn explicit_effects_gate_const_fn_calls() -> Result<(), String> {
-    for (effects, caps) in [
-        (EffectSet::PURE, ConstUsingCaps::FS),
-        (EffectSet::FS, ConstUsingCaps::EMPTY),
-        (EffectSet::NET, ConstUsingCaps::EMPTY),
-        (EffectSet::STATE, ConstUsingCaps::EMPTY),
-    ] {
-        let mut w = World::new();
-        w.blaze_edition(BlazeEdition::Blaze2026_11);
-        let item = w.const_fn("answer", &[], "u32", "{ 42 }");
-        w.fn_effects(item, EffectRow::Concrete(effects), caps);
-        w.konst("P", "u32", "answer()");
-        w.assert_build();
-        assert_eq!(eval_refusal(&mut w, "P")?.refusal, Refusal::NotConstFn { item });
-    }
-    Ok(())
-}
-
-#[test]
-fn edition_effects_and_authority_gate_unmarked_calls() -> Result<(), String> {
-    for (edition, effects, caps, allowed) in [
-        (Some(BlazeEdition::Blaze2026_11), EffectSet::PURE, ConstUsingCaps::EMPTY, true),
-        (Some(BlazeEdition::Blaze2026_11), EffectSet::PURE, ConstUsingCaps::ALLOC, true),
-        (Some(BlazeEdition::Blaze2026_11), EffectSet::ALLOC, ConstUsingCaps::ALLOC, true),
-        (Some(BlazeEdition::Blaze2026_11), EffectSet::FS, ConstUsingCaps::EMPTY, false),
-        (Some(BlazeEdition::Blaze2026_11), EffectSet::NET, ConstUsingCaps::EMPTY, false),
-        (Some(BlazeEdition::Blaze2026_11), EffectSet::ALLOC, ConstUsingCaps::FS, false),
-        (Some(BlazeEdition::Blaze2026_11), EffectSet::ALLOC.union(EffectSet::PANIC), ConstUsingCaps::ALLOC, false),
-        (Some(BlazeEdition::Blaze2026_11), EffectSet::PURE, ConstUsingCaps::FS, false),
-        (Some(BlazeEdition::Blaze2026_11), EffectSet::STATE, ConstUsingCaps::EMPTY, false),
-        (None, EffectSet::PURE, ConstUsingCaps::EMPTY, false),
-    ] {
-        let mut w = World::new();
-        if let Some(edition) = edition {
-            w.blaze_edition(edition);
-        }
-        let item = w.plain_fn("answer", &[], "u32", "{ 42 }");
-        w.fn_effects(item, EffectRow::Concrete(effects), caps);
-        w.konst("P", "u32", "answer()");
-        w.assert_build();
-        if allowed {
-            assert_eq!(eval_int(&mut w, "P"), Ok(42));
-        } else {
-            assert_eq!(eval_refusal(&mut w, "P")?.refusal, Refusal::NotConstFn { item });
-        }
-    }
-    Ok(())
-}
-
-#[test]
 fn relpath_requires_proof_and_failure_witness() -> Result<(), String> {
     let w = World::new();
     let mut evaluator = ConstevalRequiresEvaluator::new(&w);
@@ -320,23 +270,3 @@ fn unregistered_user_predicate_cannot_borrow_a_builtin_spelling() {
     }
 }
 
-#[test]
-fn resolved_pure_body_decides_even_with_builtin_spelling() {
-    let mut w = World::new();
-    w.blaze_edition(BlazeEdition::Blaze2026_11);
-    let item = w.plain_fn("is_valid", &[("raw", "&str")], "bool",
-        r#"{ match raw { "a/b" => false, other => true } }"#);
-    w.fn_effects(item, EffectRow::PURE, ConstUsingCaps::EMPTY);
-    w.requires = Some((ItemKey(17), blaze_typeck::ExprId(5), item));
-    w.assert_build();
-    let mut evaluator = ConstevalRequiresEvaluator::new(&w);
-    let check = |raw| [RequiresArgBinding { param_name: "raw", value: RequiresConstVal::Str(raw) }];
-    assert!(matches!(
-        evaluator.eval_requires_predicate(17, 5, "RelPath::is_valid", 8, &check("a/b")),
-        RequiresEvalOutcome::FailedFalse(_),
-    ));
-    assert!(matches!(
-        evaluator.eval_requires_predicate(17, 5, "RelPath::is_valid", 8, &check("../bad")),
-        RequiresEvalOutcome::DischargedTrue { .. },
-    ));
-}

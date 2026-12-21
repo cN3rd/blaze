@@ -1660,7 +1660,7 @@ def fold_false(source):
     return source, []
 
 
-RETIRED_RE = re.compile(rb'BlazeEdition|blaze-20(?:26|27)|BLAZE_DEFAULT|\.blaze_edition\b|\bblaze: Some\(|\.blaze\.(?:is_some|is_none|unwrap|expect|map)|\bis_bl_file\b|\.bl"|std_crate\(\)|default_extensions_for_path|KnownBlazeEditions|UnknownBlazeEdition|NoEdition::UnknownBlaze')
+RETIRED_RE = re.compile(rb'BlazeEdition|BLAZE_DEFAULT|\.blaze_edition\b|\bblaze: Some\(|\.blaze\.(?:is_some|is_none|unwrap|expect|map)|\bis_bl_file\b|\.bl"|std_crate\(\)|default_extensions_for_path|KnownBlazeEditions|UnknownBlazeEdition|NoEdition::UnknownBlaze')
 
 
 def drop_edition_tests(source):
@@ -1691,7 +1691,21 @@ def drop_edition_tests(source):
     return apply_edits(source, edits), []
 
 
-RULES = {"drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None}
+def retire_edition_strings(source):
+    """`blaze-2026.11` / `blaze-2027` inside string literals (fixture manifests, generated
+    crates) -> `2024`: the retired editions' code is Rust 2024. Comments are left alone."""
+    root = PARSER.parse(source).root_node
+    edits = []
+    for node in walk(root, opaque=COMMENTS):
+        if node.type not in ("string_literal", "raw_string_literal") or b"blaze-20" not in node.text:
+            continue
+        new = re.sub(rb"blaze-20(?:26\.11|27)\b", b"2024", node.text)
+        if new != node.text:
+            edits.append((node.start_byte, node.end_byte, new.decode()))
+    return apply_edits(source, edits), []
+
+
+RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None}
 
 
 def rust_files(paths):

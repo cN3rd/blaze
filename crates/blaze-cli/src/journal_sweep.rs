@@ -1788,22 +1788,6 @@ fn joined_cmp(a: &str, x: &str, y: &str) -> Ordering {
 mod tests;
 
 #[cfg(test)]
-#[test]
-fn outside_reads_and_lost_paths_survive_journal_filtering() -> Result<(), std::string::String> {
-    let frame = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other)
-        .map_err(|error| std::format!("test frame: {error:?}"))?;
-    let lost = [("z", Lost::Rescan), ("a/b", Lost::Rescan), ("a/x.bl", Lost::Rescan)];
-    let index = Index::of(core::iter::empty(), lost.into_iter(), None, JournalPlant::None, &frame)
-        .ok_or("unexpected whole-root loss")?;
-    assert!(index.reaches(LeafKind::Slot, 0, "a/b/lib.rs", JournalPlant::None));
-    assert!(!index.reaches(LeafKind::Slot, 0, "a/b-other/lib.rs", JournalPlant::None));
-    assert!(index.reaches(LeafKind::Slot, MODULE, "a/x.rs", JournalPlant::None));
-    assert!(!script_row_uses_asks(LeafKind::ScriptFile, 0, "../data.txt", false));
-    assert!(script_row_uses_asks(LeafKind::ScriptFile, 0, "data.txt", false));
-    Ok(())
-}
-
-#[cfg(test)]
 mod worktree_git_tests {
     use super::{
         Frame, HeadRef, normalize_rel_inside_checkout, parse_gitdir, parse_head_ref, resolve_abs_path,

@@ -530,7 +530,7 @@ mod tests {
             input("core", "/core/lib.rs", "2024", &[]),
             input("blaze_own", "/sysroot/blaze-own/lib.rs", "2024", &[]),
             input("bstd", "/bstd/lib.rs", "2024", &[("blaze_own", OWN)]),
-            input("app", "/app/lib.rs", "blaze-2026.11", &[("blaze_own", OWN)]),
+            input("app", "/app/lib.rs", "2024", &[("blaze_own", OWN)]),
             input("other", "/other/lib.rs", "2024", &[]),
         ];
         let sysroot = Sysroot { core: Some(CrateId(0)), bstd: Some(CrateId(2)), ..Sysroot::default() };

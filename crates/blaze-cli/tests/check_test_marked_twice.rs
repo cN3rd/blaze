@@ -75,7 +75,7 @@ fn write(path: &Path, text: &str) {
 /// The package under `base/ws`, its `src/lib.rs` being `lib`.
 fn package(base: &Path, lib: &str) -> std::path::PathBuf {
     let ws = base.join("ws");
-    write(&ws.join("Cargo.toml"), "[package]\nname = \"lib\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n");
+    write(&ws.join("Cargo.toml"), "[package]\nname = \"lib\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(&ws.join("Cargo.lock"), "version = 4\n\n[[package]]\nname = \"lib\"\nversion = \"0.1.0\"\n");
     write(&ws.join("src/lib.rs"), lib);
     ws

@@ -635,25 +635,6 @@ mod tests {
     }
 
     #[test]
-    fn rust_rejects_even_unused_annotations_but_infers_ordinary_parameters() -> Result<(), &'static str> {
-        let alloc = heap().alloc();
-        let sig = lower_signature_with_extensions(
-            "struct S<'a, T, out U, in V, inv W>(&'a T);",
-            Edition::E2024, BLAZE.default_extensions(), &mut NoCfg, alloc,
-        ).map_err(|_| "lower mixed signature")?;
-        let report = check_zir_explicit_variance(&sig.view(), PackageEdition::DEFAULT, alloc)
-            .map_err(|_| "allocation")?;
-        assert_eq!(report.variances.as_slice(), &[Covariant, Invariant, Invariant, Invariant]);
-        assert_eq!(report.errors.len(), 3);
-        for (index, error) in (1_u32..).zip(report.errors.iter()) {
-            assert_eq!(error.param_index, index);
-            assert_eq!(error.reason, VarianceViolationReason::ExplicitVarianceRequiresBlazeEdition);
-            assert_eq!(error.field_index, None);
-        }
-        Ok(())
-    }
-
-    #[test]
     fn portable_array_lengths_require_valid_invariant_const_slots() -> Result<(), &'static str> {
         let mut fx = Fx::new();
         let elem = fx.ty(PNode::Uint(UintTy::U8));

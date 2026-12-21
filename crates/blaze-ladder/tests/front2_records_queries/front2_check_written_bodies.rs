@@ -40,7 +40,7 @@ use blaze_own::Alloc;
 use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 const MAIN: &str = "fn main() {
     let m: u8 = \"main\";

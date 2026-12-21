@@ -35,7 +35,7 @@ use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 use blaze_typeck::Shape;
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 const BODY: &str = "use core::ops::Add;\nstruct P(u32);\nimpl Add for P {\n    type Output = P;\n    fn add(self, o: P) -> P {\n        P(self.0.wrapping_add(o.0))\n    }\n}\nfn adds(a: P, b: P) -> P {\n    a + b\n}\nfn main() {}\n";
 

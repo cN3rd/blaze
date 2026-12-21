@@ -28,7 +28,7 @@ use blaze_scope::resolve::Names;
 use blaze_surface::{Namespace, PathKind};
 
 /// His `Cargo.toml`'s edition line.
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// His `src/main.rs`, as written (D104: `main` names its grants; no whole `Io`).
 const MAIN: &str = "fn main(cx: &Cx, out: Out) -> Result<(), Error> {
@@ -654,7 +654,7 @@ fn the_entry_programs_as_far_as_each_gets() {
         ("main(cx: &Cx, out: Out)", MAIN),
         ("main(cx: &Cx, io: Io)", whole),
     ];
-    let mut out = String::from("ENTRY PROGRAMS (D104, edition blaze-2026.11):\n");
+    let mut out = String::from("ENTRY PROGRAMS (D104, edition 2024):\n");
     // Every row runs and is printed; what each missed is said at the end, all together.
     let alloc = blaze_own::testing::heap().alloc();
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));

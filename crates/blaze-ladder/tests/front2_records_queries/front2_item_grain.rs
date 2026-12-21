@@ -55,7 +55,7 @@ use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
 
 /// The program's `Cargo.toml` edition line.
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// `src/main.rs` as the records were written from it.
 const BEFORE: &str = "fn main(cx: &Cx, io: Io) -> Result<(), Error> {

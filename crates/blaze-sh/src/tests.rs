@@ -1424,7 +1424,7 @@ fn dot_subject_queries_previous_output_pipeline_and_rows() {
 
     // 1. Seed `$_` with a Cargo.toml-like nested record and query `.package.version` directly!
     let r0 = host.run(
-        r#"{ package: { name: "hello-world", version: "0.1.0", edition: "blaze-2026.11" } }"#,
+        r#"{ package: { name: "hello-world", version: "0.1.0", edition: "2024" } }"#,
         st.fork(),
     );
     assert_eq!(r0.exit_code, 0);

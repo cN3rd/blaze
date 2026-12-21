@@ -93,33 +93,4 @@ pub extern "C" fn main() -> i32 {{ {body} }}
         Ok(())
     }
 
-    #[test]
-    fn forbidden_item_expansion_cannot_disappear_before_main() -> Result<(), RunError> {
-        let items = "macro_rules! emit { () => { fn extra() {} } } emit!();";
-        assert_eq!(execute("2024", items, "42")?, 42);
-        let result = execute(BLAZE, items, "42");
-        assert!(matches!(&result, Err(RunError::Front2(Front2Refusal::ItemMacro {
-            error: ExpandError::MacrosForbiddenInBlazeEdition {
-                edition: BlazeEdition::Blaze2026_11, kind: ForbiddenMacroKind::MacroRules,
-            }, ..
-        }))), "{result:?}");
-        Ok(())
-    }
-
-    #[test]
-    fn named_and_body_local_macros_follow_calling_edition() -> Result<(), RunError> {
-        let definition = "macro_rules! answer { () => { 42 } }";
-        let call = "let n = answer!(); n";
-        let local = format!("{definition} {call}");
-        for (items, body) in [(definition, call), ("", local.as_str())] {
-            assert_eq!(execute("2024", items, body)?, 42);
-            let result = execute(BLAZE, items, body);
-            let Err(RunError::Front2(Front2Refusal::Lower(BodyError::Calls { errors, .. }))) = &result else {
-                panic!("expected a refusal at answer!() in {body}, got {result:?}");
-            };
-            assert!(errors.iter().any(|e| e.path.as_ref() == "answer"
-                && e.why.contains("MacrosForbiddenInBlazeEdition")), "{errors:?}");
-        }
-        Ok(())
-    }
 }

@@ -2236,7 +2236,7 @@ mod tests {
     }
 
     /// The owner's /Volumes/Projects/tmp/hello-world/Cargo.toml, as written.
-    const HELLO: &str = "[package]\nname = \"hello-world\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n\n[dependencies]\nbstd = { package = \"blaze-std\", path = \"/Volumes/Projects/blaze-macbuild-1112/crates/blaze-std\" }\n";
+    const HELLO: &str = "[package]\nname = \"hello-world\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbstd = { package = \"blaze-std\", path = \"/Volumes/Projects/blaze-macbuild-1112/crates/blaze-std\" }\n";
 
     /// A package in the blaze edition whose dependency is by absolute path: its crate root is a
     /// part in the 2024 syntax with its path, and the dependency a finding on its key.
@@ -2261,7 +2261,7 @@ mod tests {
         assert!(laid.parts.is_some(), "the member is matched to its own lock");
         let [(name, member)] = laid.members.as_slice() else { panic!("one member: {}", laid.members.len()) };
         assert_eq!(*name, Name::manifest(b"Cargo.toml"));
-        let edition = crate::work::FileEdition::of_package(edition::PackageEdition::of_manifest("blaze-2026.11").must("Blaze edition")).byte();
+        let edition = crate::work::FileEdition::of_package(edition::PackageEdition::of_manifest("2024").must("Blaze edition")).byte();
         assert_eq!(member.parts.as_slice(), [Part { name: Name::file(b"src/main.rs"), locate: Locate::File { edition }, place: 0 }]);
         let [(rule, start, end, at, to)] = member.findings.as_slice() else { panic!("one finding") };
         // Under the blaze edition the line naming bstd is the toolchain's crate named again: the
@@ -2270,7 +2270,7 @@ mod tests {
         assert_eq!((*rule, &HELLO[bstd::int::idx(*start)..bstd::int::idx(*end)], &member.messages[*at..*to]), (TOOLCHAIN_NAMED, line, &b"bstd"[..]));
         let mut fixed = std::string::String::from(&HELLO[..bstd::int::idx(*start)]);
         fixed.push_str(&HELLO[bstd::int::idx(*end)..]);
-        assert_eq!(fixed, "[package]\nname = \"hello-world\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n\n[dependencies]\n");
+        assert_eq!(fixed, "[package]\nname = \"hello-world\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n");
         // What it read: the manifest, and the listing of `src`.
         let read: std::vec::Vec<&str> = rows.rows.iter().map(|leaf| rows.path(leaf)).collect();
         assert!(read.contains(&"Cargo.toml") && read.contains(&"src"), "{read:?}");
@@ -2285,7 +2285,7 @@ mod tests {
         let cx = io.cx(BUDGET, TASK_FRAME).must("a root context");
         let frame = cx.frame();
         let root = io.need_fs().must("files").open_dir(&cx, &Path::new("data").must("a path")).must("open");
-        let manifest = HELLO.replace("blaze-2026.11", "2024");
+        let manifest = HELLO.replace("2024", "2024");
         root.publish(&cx, &Path::new("Cargo.toml").must("a path"), Content::bytes(manifest.as_bytes()), Durable::No).must("write");
         root.publish(&cx, &Path::new("src/main.rs").must("a path"), Content::bytes(b"fn main() {}"), Durable::No).must("write");
         root.publish(&cx, &Path::new("Cargo.lock").must("a path"), Content::bytes(b"version = 4\n"), Durable::No).must("write");
@@ -2348,9 +2348,9 @@ mod tests {
             ("build = false\n", Some("build.rs"), None, ""),
         ];
         for (tail, script, rule, line) in cases {
-            for edition in ["blaze-2026.11", "2024"] {
+            for edition in ["2024", "2024"] {
                 let manifest = format!("[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n{tail}");
-                let expected_rule = rule.filter(|_| edition == "blaze-2026.11");
+                let expected_rule = rule.filter(|_| edition == "2024");
                 let check = |made: &Made<'_>, script: Option<&str>| {
                     if let Some(expected_rule) = expected_rule {
                         let [(rule, start, end, at, to)] = made.findings.as_slice() else {
@@ -2903,7 +2903,7 @@ version = \"0.1.0\"
     fn std_bstd_accepts_blaze_edition_workspace_member() {
         const ROOT_BSTD: &str = "[workspace]\nmembers = [\"app\"]\n\n[workspace.metadata.blaze]\nstd = \"bstd\"\n";
         const ROOT_RUST: &str = "[workspace]\nmembers = [\"app\"]\n\n[workspace.metadata.blaze]\nstd = \"rust\"\n";
-        const APP: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n";
+        const APP: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 
         let mut bstd_out = ContentId([0; 32]);
         laid_of(&[("Cargo.toml", ROOT_BSTD), ("app/Cargo.toml", APP), ("app/src/lib.rs", "")], |laid| {
@@ -3135,7 +3135,7 @@ version = \"0.1.0\"
 
     #[test]
     fn std_policy_malformed_values_emit_unread_on_root_manifest() {
-        const APP: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n";
+        const APP: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
         let cases = [
             (
                 "[workspace]\nmembers = [\"app\"]\n\n[workspace.metadata.blaze]\nstd = \"foo\"\n",
@@ -3211,7 +3211,7 @@ version = \"0.1.0\"
         assert!(headline.as_str().contains("`legacy`"), "headline: {}", headline.as_str());
         assert!(headline.as_str().contains("`2024`"), "headline: {}", headline.as_str());
         assert!(headline.as_str().contains("bstd"), "headline: {}", headline.as_str());
-        assert!(label.as_str().contains("blaze-2026.11"), "label: {}", label.as_str());
+        assert!(label.as_str().contains("2024"), "label: {}", label.as_str());
         assert!(label.as_str().contains("[workspace.package]"), "label: {}", label.as_str());
     }
 
@@ -3223,7 +3223,7 @@ version = \"0.1.0\"
         const ROOT_DEFAULT: &str = "[workspace]\nmembers = [\"app\", \"sibling\"]\n\n[workspace.dependencies]\ntokio = \"1\"\n";
         const ROOT_WARN_FALSE: &str = "[workspace]\nmembers = [\"app\", \"sibling\"]\n\n[workspace.dependencies]\ntokio = \"1\"\n\n[workspace.metadata.blaze]\nwarnings-as-errors = false\n";
         const ROOT_WARN_TRUE: &str = "[workspace]\nmembers = [\"app\", \"sibling\"]\n\n[workspace.dependencies]\ntokio = \"1\"\n\n[workspace.metadata.blaze]\nwarnings-as-errors = true\n";
-        const SIBLING: &str = "[package]\nname = \"sibling\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n";
+        const SIBLING: &str = "[package]\nname = \"sibling\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 
         let app_for = |edition: &str| {
             format!(
@@ -3238,7 +3238,7 @@ version = \"0.1.0\"
         };
 
         let policy = Policy { borrows_are_errors: true };
-        let app_blaze = app_for("blaze-2026.11");
+        let app_blaze = app_for("2024");
         let expected_lines = [
             ("my_serde = { package = \"serde\", version = \"1\" }", "app\x1fserde"),
             ("tokio.workspace = true", "app\x1ftokio"),

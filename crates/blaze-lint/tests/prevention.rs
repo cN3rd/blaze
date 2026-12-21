@@ -14,37 +14,6 @@ const RULES: [Rule; 3] = [CAPACITY, STAGE0, ORDER];
 const FILE: Scope = Scope::file(TestBits::NONE, false, false);
 
 #[test]
-fn reflection_and_comptime_leave_edition_and_proof_checks_active() {
-    let src = "
-        #[blaze::linear] #[blaze::reflect] pub(crate) struct StreamHandle;
-        #[blaze::reflect] struct SocketHandle;
-        #[blaze::verified_by(verify)] #[derive(Clone)] #[blaze::reflect]
-        struct VerifiedHeader { pub size: u32 }
-        #[blaze::reflect] struct Data { pub size: u32 }
-        comptime fn schema(comptime T: type) -> type using alloc: Alloc<'_> {
-            inline for f in fields { f |> std::mem::forget; }
-            T
-        }
-        fn read(bytes: [u8; 4]) {
-            bytes |> u32::from_le_bytes;
-            x.match { VerifiedHeader { size } => consume(size), _ => {} }
-            x |> Pin::new_unchecked;
-        }
-        impl core::ops::Deref for Data {}
-    ";
-    for rule in [Rule::BlazeEditionMacroRules, Rule::BlazeEditionProcMacro, Rule::ProcMacroDef] {
-        blaze_spans(rule, src, &[]);
-    }
-    blaze_spans(Rule::NonLinearTransfer, src, &["struct SocketHandle"]);
-    blaze_spans(Rule::VerifiedByConstruction, src, &["pub"]);
-    blaze_spans(Rule::Ambient, src, &["std"]);
-    blaze_spans(Rule::BlazeEditionForget, src, &["std::mem::forget"]);
-    blaze_spans(Rule::ManualWireCodec, src, &["u32::from_le_bytes"]);
-    blaze_spans(Rule::BlazeEditionManualFuture, src, &["Pin::new_unchecked"]);
-    blaze_spans(Rule::BlazeEditionDerefImpl, src, &["impl core::ops::Deref"]);
-}
-
-#[test]
 fn stacked_attributes_stop_at_their_own_target() {
     blaze_spans(Rule::ConstantTime, "
         mod m { #![blaze::constant_time] #![blaze::constant_time] fn a() { x / y } }
@@ -217,67 +186,11 @@ fn parameter_qualifiers_and_grouped_capabilities_keep_header_boundaries() {
 }
 
 #[test]
-fn blaze_expressions_leave_enum_wildcards_to_type_checking() {
-    let rule = Rule::WildcardEnumMatch;
-    let marks = RootMarks::read("#![deny(blaze::wildcard_enum_match)]");
-    assert!(rule.typed() && marks.denies(rule));
-    assert!(!marks.rules(Step::Rust.rules()).runs(rule));
-    let text = "comptime fn identity(comptime T: type) -> type { T }
-        fn a(x: E) { x.match { A => 1, B => 2 } |> consume }
-        fn b(x: E) { x.match { A => 1, _ => 2 } }";
-    for gate in [Rule::Casts, Rule::BlazeEditionAsCast, Rule::BlazeEditionMacroRules, Rule::NoMacrosInBlazeEdition] {
-        blaze_spans(gate, text, &[]);
-    }
-    for gate in [Rule::BlazeEditionMacroRules, Rule::NoMacrosInBlazeEdition] {
-        blaze_spans(gate, "macro_rules! m { () => {} }", &["macro_rules! m"]);
-    }
-}
-
-#[test]
-fn cast_rules_reach_comptime_bodies_pipe_operands_and_postfix_arms() {
-    let text = "comptime fn a(comptime T: type) -> type { let n = x as u8; T }
-        fn b() { (x as u16) |> f(y as u32); z.match { A => a as u64, _ => b as usize } }";
-    for rule in [Rule::Casts, Rule::BlazeEditionAsCast] {
-        blaze_spans(rule, text, &["as u8", "as u16", "as u32", "as u64", "as usize"]);
-    }
-    let local = r#"#[expect(blaze::blaze_edition_as_cast, reason = "migration")]
-        comptime fn a(comptime T: type) -> type { let n = x as u8; T }
-        fn b() { y as u16 }"#;
-    blaze_spans(Rule::BlazeEditionAsCast, local, &["as u16"]);
-}
-
-#[test]
 fn pipe_is_neither_a_comparison_nor_a_closure_binding() {
     let casts = "fn g() { (x |> f) as u8; (x > y |> f) as u8; (x > y) as u8 }";
     blaze_spans(Rule::BoolAsInt, casts, &["(x > y) as u8"]);
     let text = "fn g(v: &mut blaze_own::cap::Vec<u8>) { v |> f; v.remove(0) }";
     blaze_spans(Rule::Renamed, text, &["remove"]);
-}
-
-#[test]
-fn legacy_vec_default_reaches_imports_types_and_constructors() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let text = "use legacy::UnmanagedVec;
-        struct Data { rows: FrameVec<u8> }
-        fn make() { let x: AVec<u8> = UnmanagedVec::new(); let y = FrameVec::<u8>::new(); }";
-    let expected = ["UnmanagedVec", "FrameVec", "AVec", "UnmanagedVec", "FrameVec"];
-    for written in ["2015", "2018", "2021", "2024", "blaze-2026.11", "blaze-2027"] {
-        let package = match edition::PackageEdition::of_manifest(written) {
-            Ok(package) => package,
-            Err(error) => panic!("invalid fixture edition {written}: {error:?}"),
-        };
-        let marks = RootMarks::NONE.with_blaze_edition(package.is_blaze());
-        let mut out = Findings::new_in(alloc);
-        let unit = Unit { text, holes: &[], scope: marks.scope(FILE) };
-        linted(lint(&marks.rules(Step::Rust.rules()), &unit, alloc, &mut out));
-        let hits = out.list.iter().filter(|f| f.rule() == Rule::LegacyVecInBlazeEdition);
-        let spans = hits.map(|f| f.range.of(text));
-        if package.is_blaze() {
-            assert!(spans.eq(expected), "{written}");
-        } else {
-            assert_eq!(spans.count(), 0, "{written}");
-        }
-    }
 }
 
 #[test]

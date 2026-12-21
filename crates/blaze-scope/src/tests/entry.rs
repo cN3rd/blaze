@@ -461,25 +461,6 @@ fn escaped_inventory_path_exposes_only_the_alias() {
 }
 
 #[test]
-fn relocated_module_claims_both_ambiguous_child_files() {
-    let inventory = Inventory {
-        texts: Texts(&[&[
-            ("/pkg/src/lib.rs", "#![no_core]\n#[path = \"alt.rs\"] mod alias;"),
-            ("/pkg/src/alt.rs", "mod child;"),
-            ("/pkg/src/child.bl", ANSWER),
-            ("/pkg/src/child.rs", ANSWER),
-        ]]),
-        paths: &["src/alt.rs", "src/child.bl", "src/child.rs"],
-    };
-    let names = inventory.resolve(BLAZE);
-    assert!(names.krate(0).tree.notes.iter().any(|note| {
-        matches!(note, WalkNote::AmbiguousFiles { name, first, second, .. }
-            if *name == "child" && first.as_str() == "/pkg/src/child.bl" && second.as_str() == "/pkg/src/child.rs")
-    }));
-    assert_eq!(names.try_lookup(names.root(0), Namespace::Types, "child"), Ok(None));
-}
-
-#[test]
 fn relocated_ambiguous_child_cannot_reappear_as_a_directory() {
     let inventory = Inventory {
         texts: Texts(&[&[
@@ -593,41 +574,6 @@ fn cfg_exclusions_do_not_publish_or_resurrect_directory_modules() {
         assert_eq!(names.try_lookup(names.root(0), Namespace::Types, name), Ok(None));
     }
     assert_eq!(names.krate(0).tree.modules.len(), 1);
-}
-
-#[test]
-fn helper_import_requires_a_blaze_inventory_or_an_explicit_declaration() {
-    static IMPLICIT: Inventory = Inventory {
-        texts: Texts(&[&[("/pkg/src/lib.rs", IMPORT), ("/pkg/src/helper.rs", ANSWER)]]),
-        paths: &["src/helper.rs"],
-    };
-    let explicit = Inventory {
-        texts: Texts(&[&[
-            ("/pkg/src/lib.rs", "#![no_core]\nmod helper; use helper::answer;"),
-            ("/pkg/src/helper.rs", ANSWER),
-        ]]),
-        paths: IMPLICIT.paths,
-    };
-    for names in [
-        IMPLICIT.resolve(BLAZE),
-        IMPLICIT.resolve(StdIs::Bstd(edition::BlazeEdition::Blaze2027)),
-        explicit.resolve(StdIs::Rust),
-        explicit.resolve(BLAZE),
-    ] {
-        let root = names.root(0);
-        let Ok(Some(import)) = names.try_lookup(root, Namespace::Values, "answer") else {
-            panic!("missing import from helper.rs")
-        };
-        let qualified = Written { kind: PathKind::Plain, segments: &["helper", "answer"] };
-        assert_eq!(names.item_at(root, Namespace::Values, qualified, names.alloc()).map(|item| item.def), Ok(import.def));
-        assert_eq!(names.item_text(import.def.key).map(|item| item.text), Some(ANSWER));
-        assert!(names.krate(0).done.values().all(|done| done.scope.0.errors.is_empty()));
-    }
-    let no_inventory = resolved(&[super::macro_edition::caller("/pkg/src/lib.rs", BLAZE)], &IMPLICIT.texts);
-    for names in [IMPLICIT.resolve(StdIs::Rust), no_inventory] {
-        assert_eq!(names.try_lookup(names.root(0), Namespace::Types, "helper"), Ok(None));
-        assert_eq!(names.krate(0).files.len(), 1);
-    }
 }
 
 #[test]

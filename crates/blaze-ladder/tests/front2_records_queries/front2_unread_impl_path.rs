@@ -37,7 +37,7 @@ use blaze_scope::body_macros::Prepares;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// Each fn of `fns` in the crate `text`, lowered and checked in order over one store: its
 /// name and its outcome ("clean", the diagnostics, or the failure as printed).

@@ -202,8 +202,8 @@ std = "c17"
 #[test]
 fn native_c_defaults_follow_the_edition_when_opted_in() -> TestResult {
     for (edition, safety) in [
-        ("blaze-2026.11", CSafetyMode::CheckedPointers),
-        ("blaze-2027", CSafetyMode::CheckedPointers),
+        ("2024", CSafetyMode::CheckedPointers),
+        ("2024", CSafetyMode::CheckedPointers),
         ("2024", CSafetyMode::RawC),
     ] {
         let text = format_in!(heap().alloc(), "[package]\nedition = {edition:?}\n[package.metadata.blaze.native]\nsources = [\"a.c\"]\n");
@@ -213,7 +213,7 @@ fn native_c_defaults_follow_the_edition_when_opted_in() -> TestResult {
         assert_eq!(read_c(rendered.as_str())??, parsed);
     }
     let explicit = r#"[package]
-edition = "blaze-2027"
+edition = "2024"
 [package.metadata.blaze.native]
 sources = ["a.c"]
 safety = "raw"

@@ -73,7 +73,7 @@ fn an_options_struct_from_another_crate() {
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     // Both crates on the blaze edition: the feature is on unasked.
-    let edition = edition::PackageEdition::of_manifest("blaze-2026.11").must("a known edition");
+    let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
     let user_files = [("/user/src/main.rs".to_string(), USER.to_string())];
     let dep_files = [("/opts/src/lib.rs".to_string(), OPTS.to_string())];
     let user = UserCrate { name: "user", dir: "/user/", root: "/user/src/main.rs", files: &user_files, edition, panic: blaze_build::Panic::Unwind };

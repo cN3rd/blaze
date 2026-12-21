@@ -804,7 +804,7 @@ fn a_refused_callee_stops_the_run_by_its_name_at_the_call() {
 // ---- A World's program. ----
 
 const MANIFEST_2024: &str = "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
-const MANIFEST_BLAZE: &str = "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n";
+const MANIFEST_BLAZE: &str = "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 
 /// `main` calls `good`; `bad` has a type error and nothing calls it.
 const UNCALLED_ERROR: &str = "fn main() {\n    good();\n}\n\nfn good() {}\n\nfn bad() -> u8 {\n    \"x\"\n}\n";

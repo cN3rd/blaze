@@ -39,7 +39,7 @@ use blaze_surface::{ItemDetail, Namespace, PathKind};
 use blaze_ladder::front2::lifetimes::LifeOf;
 use blaze_ladder::front2::rows::stable_tys;
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// Every head kind the store makes: a fn with generics, lifetimes and a where clause; a struct,
 /// an enum with discriminants, a union, a tuple struct (its constructor); a trait with an

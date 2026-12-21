@@ -117,7 +117,7 @@ fn multi_turn_variable_survival_and_zero_reexecution() {
         let cell2 = some(st2.rendered.as_ref(), "rendered cell");
         assert_eq!(cell2.defs_rs.as_str(), defs_after_t1.as_str());
         assert!(cell2.cell_rs.as_str().contains("state.store(\"db\""));
-        assert!(cell2.cargo_toml.as_str().contains("edition = \"blaze-2026.11\""));
+        assert!(cell2.cargo_toml.as_str().contains("edition = \"2024\""));
 
         let out2 =
             session.commit_with_slot(st2, SlotAddr(0x1000), DropFnAddr(0xD001), None, alloc);
@@ -835,7 +835,7 @@ fn split_snippet_units_and_session_main_helpers() {
             let staged = stage_ok(&session, raw, alloc);
             assert!(matches!(&staged.snippet, Snippet::Expr { src } if src.as_str() == raw));
             let cell = some(staged.rendered.as_ref(), "expression cell");
-            assert!(cell.cargo_toml.as_str().contains("edition = \"blaze-2026.11\""));
+            assert!(cell.cargo_toml.as_str().contains("edition = \"2024\""));
             assert!(cell.cargo_toml.as_str().contains("default = [\"blaze_entry\"]"));
             assert!(cell.main_rs.as_str().contains("fn main(cx: &Cx, out: Out, host: Host)"));
             assert!(cell.main_rs.as_str().contains("extern crate alloc;"));
@@ -1230,11 +1230,11 @@ fn sample_workspace(alloc: Alloc<'_>) -> crate::WorkspaceCatalog {
     //   blaze-solo (isolated lib, 2024)
     let mut crates = CompactVec::new();
     crates.push(
-        crate::CrateRecord::new_in("blaze-anchor", "crates/blaze-anchor", "blaze-2026.11", false, false, true, &[], alloc),
+        crate::CrateRecord::new_in("blaze-anchor", "crates/blaze-anchor", "2024", false, false, true, &[], alloc),
         alloc,
     );
     crates.push(
-        crate::CrateRecord::new_in("blaze-lir", "crates/blaze-lir", "blaze-2026.11", false, false, true, &["blaze-anchor"], alloc),
+        crate::CrateRecord::new_in("blaze-lir", "crates/blaze-lir", "2024", false, false, true, &["blaze-anchor"], alloc),
         alloc,
     );
     crates.push(
@@ -1514,7 +1514,7 @@ fn datalog_fixpoint_reachable_from_sccs_and_dual_tab_vs_tty_rendering() {
 
         // 2. Arbitrary edge predicate via `reachable_from`: follow deps ONLY into `blaze-2026.11` crates.
         let reach = crate::eval_pipeline(
-            r#"reachable_from(crates.package("blaze-cli"), |a, b| a.depends_on(b) && b.edition == "blaze-2026.11").names()"#,
+            r#"reachable_from(crates.package("blaze-cli"), |a, b| a.depends_on(b) && b.edition == "2024").names()"#,
             &catalog,
             &mut env,
             &mut host,

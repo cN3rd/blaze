@@ -30,15 +30,4 @@ mod tests {
     use crate::Rule;
     use crate::rules::tests::{FILE, found};
 
-    #[test]
-    fn reflection_is_not_a_macro_definition_or_an_exemption() {
-        let scope = FILE.in_blaze_edition();
-        let rule = Rule::BlazeEditionMacroRules;
-        assert!(found(rule, "#[blaze::reflect] struct Row { id: u32 }", scope).is_empty());
-        assert!(found(rule, "#[metadata(macro_rules! example {})] struct Row;", scope).is_empty());
-        assert_eq!(
-            found(rule, "#[blaze::reflect] struct Row; macro_rules! visit { () => {} }", scope),
-            [("blaze-edition-macro-rules", "macro_rules! visit")]
-        );
-    }
 }

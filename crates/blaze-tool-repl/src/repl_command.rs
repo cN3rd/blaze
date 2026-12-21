@@ -1080,7 +1080,7 @@ pub fn run(
     let edition = match parsed.opt("edition") {
         Some(ed) => {
             let Some(parsed_ed) = ReplEdition::parse(ed) else {
-                return Err(CliError::Usage("`--edition` must be `blaze-2026.11` or `2024`"));
+                return Err(CliError::Usage("`--edition` must be `2024` or `2024`"));
             };
             Some(parsed_ed)
         }

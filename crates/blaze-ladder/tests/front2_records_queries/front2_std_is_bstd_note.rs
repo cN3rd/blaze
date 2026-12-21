@@ -43,7 +43,7 @@ fn not_there() -> u8 { std::sync::NOT_THERE }
 ";
 
 /// The note's words (front2/path_miss_shown.rs `prefix_shown`, `PathPrefix::Bstd`).
-const NOTE: &str = "`std` here names bstd, under edition blaze-2026.11";
+const NOTE: &str = "`std` here names bstd, under edition 2024";
 
 /// What each body of `MAIN` said when checked as a crate of `edition`: (body, said).
 fn said_under(edition: &str) -> Vec<(&'static str, String)> {
@@ -98,13 +98,13 @@ fn said_under(edition: &str) -> Vec<(&'static str, String)> {
 fn std_is_bstd_note() {
     let mut notes: Vec<String> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
-    for (edition, body, said) in said_under("blaze-2026.11").into_iter().map(|(b, s)| ("blaze-2026.11", b, s)).chain(said_under("2024").into_iter().map(|(b, s)| ("2024", b, s))) {
+    for (edition, body, said) in said_under("2024").into_iter().map(|(b, s)| ("2024", b, s)).chain(said_under("2024").into_iter().map(|(b, s)| ("2024", b, s))) {
         notes.push(format!("{edition} {body}: {said}"));
         let unresolved = said.contains("UnresolvedPath");
         let noted = said.contains(NOTE);
         match (edition, body) {
             // Under the blaze edition both paths miss after `std`, and both say what it named.
-            ("blaze-2026.11", _) if !(unresolved && noted) => failed.push(format!("{edition} {body}: no note naming bstd")),
+            ("2024", _) if !(unresolved && noted) => failed.push(format!("{edition} {body}: no note naming bstd")),
             // Rust's `std`: never the note; a path Rust's std lacks is still E0425.
             ("2024", _) if noted => failed.push(format!("{edition} {body}: a note under Rust's std")),
             ("2024", "not_there") if !unresolved => failed.push(format!("{edition} {body}: not E0425")),

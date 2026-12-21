@@ -35,7 +35,7 @@ use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::resolve::{Ns, Paths};
 use blaze_typeck::{Mutbl, Shape, UintTy};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 const C: &str = "pub struct Local;
 pub trait Mine {

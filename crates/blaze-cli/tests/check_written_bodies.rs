@@ -44,7 +44,7 @@ const DEADLINE: Duration = Duration::from_secs(300);
 /// How long the child killed at [`DEADLINE`] may take to be reaped.
 const REAP: Duration = Duration::from_secs(10);
 
-const MANIFEST: &str = "[package]\nname = \"written-bodies\"\nversion = \"0.1.0\"\nedition = \"blaze-2026.11\"\n";
+const MANIFEST: &str = "[package]\nname = \"written-bodies\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 
 const MAIN: &str = "#[std::main]
 fn main(cx: &Cx, out: Out) -> Result<(), Error> {

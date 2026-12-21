@@ -11,7 +11,7 @@ use blaze_scope::names::{self, Written};
 use blaze_surface::{DefKind, Namespace, PathKind};
 
 /// His `Cargo.toml`'s edition line.
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// His `src/main.rs`, as written.
 const MAIN: &str = "fn main(cx: &Cx, io: Io) -> Result<(), Error> {

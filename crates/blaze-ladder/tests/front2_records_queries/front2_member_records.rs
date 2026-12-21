@@ -58,7 +58,7 @@ use blaze_scope::names::{self, Written};
 use blaze_scope::resolve::Names;
 use blaze_surface::{ItemDetail, ItemKind, Namespace, PathKind};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// The most constants one fn's lowering may need evaluated before it converts.
 const MOST_LENS: u32 = 8;

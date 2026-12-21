@@ -117,7 +117,7 @@ fn library_harness(
     };
     // Blaze editions drop explicit blaze-std edges and use the sysroot's std.
     let local_std = project.packages.iter().any(|pkg| pkg == "blaze-std");
-    let edition = if local_std { "2024" } else { "blaze-2026.11" };
+    let edition = if local_std { "2024" } else { "2024" };
     let identity = format!("name = \"{name}\"\nversion = \"0.1.0\"\n");
     let mut manifest = format!("[package]\n{identity}edition = \"{edition}\"\n\n[dependencies]\n");
     let lock_path = project.command_cwd.join("Cargo.lock");
@@ -753,7 +753,7 @@ mod tests {
                 assert_eq!(package.get("version").and_then(toml::Value::as_str), Some("0.1.0"));
                 assert_eq!(
                     package.get("edition").and_then(toml::Value::as_str),
-                    Some(if rung == CrateRung::C2 { "2024" } else { "blaze-2026.11" })
+                    Some(if rung == CrateRung::C2 { "2024" } else { "2024" })
                 );
                 let deps = doc.get("dependencies").ok_or("missing harness dependencies")?;
                 let cold =

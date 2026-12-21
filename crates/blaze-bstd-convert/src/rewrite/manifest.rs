@@ -397,7 +397,7 @@ fn after_header(text: &str, end: usize, entries: &str) -> Option<SpanEdit> {
 
 // Override inherited editions locally so unselected workspace members keep their edition.
 fn set_package_edition(src: &str, package: Item<'_, '_, '_>, edits: &mut Vec<SpanEdit>) -> Option<()> {
-    const EDITION: &str = "\"blaze-2026.11\"";
+    const EDITION: &str = "\"2024\"";
     if !package.is_table() {
         return None;
     }

@@ -688,7 +688,7 @@ mod tests {
             krate("std", "2024", blaze_toolchain::Role::Std),
             krate("proc_macro", "2024", blaze_toolchain::Role::ProcMacro),
             krate("blaze_ecs", ecs_edition, blaze_toolchain::Role::Library),
-            krate("bstd", "blaze-2026.11", blaze_toolchain::Role::Bstd),
+            krate("bstd", "2024", blaze_toolchain::Role::Bstd),
         ];
         let lib = |krate: u32, deps: &'static [(&'static str, u32)]| blaze_toolchain::record::UnitIn {
             krate,
@@ -726,7 +726,7 @@ mod tests {
 
     #[test]
     fn requested_test_library_must_exist() {
-        let (id, files) = make_shelf("blaze-2026.11", false);
+        let (id, files) = make_shelf("2024", false);
         let needs = Needs { test: true, ..ALL };
         let opened = Toolchain::open(&mut MemShelf(&files), id, TRIPLE, needs, blaze_own::testing::bump());
         assert!(matches!(opened, Err(crate::WorldError::NoToolchainCrate { role: "test" })));
@@ -734,7 +734,7 @@ mod tests {
 
     #[test]
     fn manifest_only_matches_full_without_access_to_packs() {
-        let (id, files) = make_shelf("blaze-2026.11", false);
+        let (id, files) = make_shelf("2024", false);
         let bump = blaze_own::testing::bump();
         let full = match Toolchain::open(&mut MemShelf(&files), id, TRIPLE, ALL, bump) {
             Ok(tc) => tc,
@@ -758,7 +758,7 @@ mod tests {
 
     #[test]
     fn unrelated_needs_shift_roots_without_moving_keys() {
-        let (id, files) = make_shelf("blaze-2026.11", false);
+        let (id, files) = make_shelf("2024", false);
         let bump = blaze_own::testing::bump();
         let needs = Needs { proc_macro: false, ..ALL };
         let small = match Toolchain::open(&mut MemShelf(&files), id, TRIPLE, needs, bump) {
@@ -803,8 +803,8 @@ mod tests {
 
     #[test]
     fn feature_and_dependency_order_do_not_move_keys() {
-        let (id, files) = make_shelf("blaze-2026.11", false);
-        let (other_id, other) = make_shelf("blaze-2026.11", true);
+        let (id, files) = make_shelf("2024", false);
+        let (other_id, other) = make_shelf("2024", true);
         let bump = blaze_own::testing::bump();
         let first = match Toolchain::open(&mut MemShelf(&files), id, TRIPLE, ALL, bump) {
             Ok(tc) => tc,
@@ -846,7 +846,7 @@ mod tests {
 
     #[test]
     fn only_std_and_its_dependents_move_without_backtrace() {
-        let (id, files) = make_shelf("blaze-2026.11", false);
+        let (id, files) = make_shelf("2024", false);
         let bump = blaze_own::testing::bump();
         let full = match Toolchain::open(&mut MemShelf(&files), id, TRIPLE, ALL, bump) {
             Ok(tc) => tc,
@@ -865,7 +865,7 @@ mod tests {
     #[test]
     fn toolchain_open_accepts_blaze_2026_11_edition_and_rejects_unknown_edition() {
         let bump = blaze_own::testing::bump();
-        let (ok_id, ok_files) = make_shelf("blaze-2026.11", false);
+        let (ok_id, ok_files) = make_shelf("2024", false);
         let mut ok_shelf = MemShelf(&ok_files);
         let tc = match super::Toolchain::open(
             &mut ok_shelf,
@@ -875,7 +875,7 @@ mod tests {
             bump,
         ) {
             Ok(tc) => tc,
-            Err(err) => panic!("{}: {err:?}", "blaze-2026.11 toolchain crate must open cleanly"),
+            Err(err) => panic!("{}: {err:?}", "2024 toolchain crate must open cleanly"),
         };
         let Some(ecs) = tc.crates().iter().find(|c| c.name == "blaze_ecs") else { panic!("blaze_ecs present") };
         assert_eq!(ecs.edition, blaze_surface::Edition::E2024);

@@ -783,7 +783,7 @@ fn build_blaze_eval_tool<A: Allocator + Clone>(alloc: A) -> Value<A> {
     insert_str(
         &mut edition_prop,
         "description",
-        "New sessions default to blaze-2026.11. Omit to keep the current edition or select 2024 for standard Rust.",
+        "New sessions default to 2024. Omit to keep the current edition or select 2024 for standard Rust.",
         &alloc,
     );
 
@@ -806,7 +806,7 @@ fn build_blaze_eval_tool<A: Allocator + Clone>(alloc: A) -> Value<A> {
     insert_str(
         &mut tool,
         "description",
-        "Evaluate persistent Rust/bstd snippets or workspace `crates` pipelines (`rdeps`, `deps`, `changed`, `fixpoint`, `reachable_from`, `sccs`, `inspect`) with `BuildSpec` actions. The default blaze-2026.11 edition supports pipes (`x |> f(_, 2)`) and postfix matching (`x.match { Some(v) => v, None => 0 }`). Returns `blaze-tab` tables or typed values and diagnostics.",
+        "Evaluate persistent Rust/bstd snippets or workspace `crates` pipelines (`rdeps`, `deps`, `changed`, `fixpoint`, `reachable_from`, `sccs`, `inspect`) with `BuildSpec` actions. The default 2024 edition supports pipes (`x |> f(_, 2)`) and postfix matching (`x.match { Some(v) => v, None => 0 }`). Returns `blaze-tab` tables or typed values and diagnostics.",
         &alloc,
     );
     tool.insert(DataString::from_str_in("inputSchema", alloc), Value::Map(schema));

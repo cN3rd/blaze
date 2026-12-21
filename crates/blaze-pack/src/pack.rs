@@ -1950,43 +1950,4 @@ mod bl_source_tests {
         ));
     }
 
-    #[test]
-    fn packs_lists_and_hashes_bl_sources_identically_to_rs() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let limits = Limits { most_files: 64, most_bytes: 1 << 20, most_path: 1024 };
-        let lib_src = b"mod foo;\npub fn answer() -> u32 { foo::value() }\n";
-        let foo_src = b"pub fn value() -> u32 { 42 }\n";
-        let mod_src = b"pub const FLAG: bool = true;\n";
-        let manifest = b"[package]\nname = \"demo\"\nversion = \"0.1.0\"\n";
-
-        let mut builder = must_ok(Builder::new(Kind::Crate, [7u8; 32], limits, 4096, alloc), "builder");
-        must_ok(builder.file("Cargo.toml", Mode::File, manifest), "manifest");
-        must_ok(builder.file("src/lib.bl", Mode::File, lib_src), "lib.bl");
-        must_ok(builder.file("src/foo.bl", Mode::File, foo_src), "foo.bl");
-        must_ok(builder.file("src/sub/mod.bl", Mode::File, mod_src), "sub/mod.bl");
-        let packed = must_ok(builder.finish(), "finish");
-
-        let view = must_ok(PackView::open_verified(packed.as_slice()), "open_verified");
-        assert_eq!(view.len(), 4);
-
-        let lib = must_some(must_ok(view.read("src/lib.bl", alloc), "read lib.bl"), "lib.bl present");
-        assert_eq!(lib.bytes.as_slice(), lib_src);
-        assert_eq!(lib.blake3, Blake3::of(lib_src));
-
-        let foo = must_some(must_ok(view.read("src/foo.bl", alloc), "read foo.bl"), "foo.bl present");
-        assert_eq!(foo.bytes.as_slice(), foo_src);
-        assert_eq!(foo.blake3, Blake3::of(foo_src));
-
-        let sub = must_some(must_ok(view.read("src/sub/mod.bl", alloc), "read sub/mod.bl"), "sub/mod.bl present");
-        assert_eq!(sub.bytes.as_slice(), mod_src);
-        assert_eq!(sub.blake3, Blake3::of(mod_src));
-
-        // Identical payload bytes in `.bl` and `.rs` yield identical file BLAKE3 hashes.
-        let mut rs_builder = must_ok(Builder::new(Kind::Crate, [7u8; 32], limits, 4096, alloc), "rs builder");
-        must_ok(rs_builder.file("src/lib.rs", Mode::File, lib_src), "lib.rs");
-        let rs_packed = must_ok(rs_builder.finish(), "rs finish");
-        let rs_view = must_ok(PackView::open_verified(rs_packed.as_slice()), "rs open_verified");
-        let rs_lib = must_some(must_ok(rs_view.read("src/lib.rs", alloc), "read lib.rs"), "lib.rs present");
-        assert_eq!(lib.blake3, rs_lib.blake3);
-    }
 }

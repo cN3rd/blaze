@@ -351,7 +351,7 @@ mod do_defer_run_tests {
     use crate::run::{NewFront, run};
     use crate::seam::FrontEnd;
 
-    const EDITION: &str = "blaze-2026.11";
+    const EDITION: &str = "2024";
 
     const NEW: NewFront<'static> = NewFront {
         package: "ladder",

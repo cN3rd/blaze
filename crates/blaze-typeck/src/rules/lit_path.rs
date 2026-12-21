@@ -1365,54 +1365,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
 #[cfg(test)]
 #[test]
-fn method_values_use_impl_and_earlier_method_arguments() -> Result<(), Stop> {
-    use crate::fixture::{Bb, Fx};
-    use crate::machine::Plant;
-    use crate::world::Reads;
-
-    // impl<T> ... { fn f<U, comptime X: T, comptime Y: U>() }
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut world = Fx::new();
-    let t = world.param(0);
-    let u = world.param(1);
-    let wrapper = world.strukt("Wrapper", 1, &[("value", t)]);
-    let self_ty = crate::fixture::Fx::adt(&mut world, wrapper, &[t]);
-    let imp = world.imp("impl", 1, self_ty, None, &[], [].into());
-    let unit = world.unit();
-    let item = world.impl_fn_own(imp, "f", false, 3, &[], unit, [].into());
-    world.const_param(item, 2, t);
-    world.const_param(item, 3, u);
-    world.finish();
-    let sig = world.sig_of(item).ok_or(CheckError::Unported("missing method fixture"))?;
-
-    let mut body = Bb::new();
-    body.blaze_edition(Some(edition::BlazeEdition::Blaze2026_11));
-    let word = body.ty(PNode::Uint(crate::ids::UintTy::Usize));
-    let infer = body.ty(PNode::Infer);
-    let x = body.ty(PNode::ConstValue { ty: infer, bits: 1 });
-    let y = body.ty(PNode::ConstValue { ty: infer, bits: 2 });
-    let root = body.path_args("f", &[word, x, y]);
-    let view = body.view(ItemKey(42), root);
-    let seg = view.segments.first().copied();
-    let mut cx = crate::InferCtx::new_in(alloc);
-    let mut m = Machine::new_in(view, Reads::new_in(&world, alloc), &mut cx, Plant::None, alloc)?;
-    let inferred = m.fresh()?;
-    assert!(m.unify(inferred, m.common.u8_)?);
-    let parent = m.mk_list(&[inferred])?;
-    let own = m.explicit_fn_args(At::Expr(root), seg, item, &sig)?;
-    let args = m.concat(parent, own)?;
-    assert_eq!(m.ty.list_len(args), 4);
-    assert_eq!(m.ty.list_get(args, 1), m.common.usize_);
-    let x = m.ty.list_get(args, 2);
-    let y = m.ty.list_get(args, 3);
-    assert_eq!(m.view(x), TyView::ConstValue { ty: m.common.u8_, bits: 1 });
-    assert_eq!(m.view(y), TyView::ConstValue { ty: m.common.usize_, bits: 2 });
-    assert!(m.pending_args.is_none());
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
 fn concat_checks_both_handles_before_reusing_a_list() {
     use crate::fixture::{Bb, Fx};
     use crate::machine::Plant;

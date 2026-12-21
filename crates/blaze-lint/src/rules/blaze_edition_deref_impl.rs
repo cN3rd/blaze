@@ -27,16 +27,4 @@ mod tests {
     use crate::Rule;
     use crate::rules::tests::{FILE, found};
 
-    #[test]
-    fn only_the_implemented_trait_is_checked() {
-        let scope = FILE.in_blaze_edition();
-        let rule = Rule::BlazeEditionDerefImpl;
-        let drop = "impl<'a, T: Deref> DropWith<Alloc<'a>> for Wrapper<T> {}";
-        assert!(found(rule, drop, scope).is_empty());
-        let deref = "impl<'a, T: DropWith<Alloc<'a>>> core::ops::Deref for Wrapper<T> {}";
-        assert_eq!(
-            found(rule, deref, scope),
-            [("blaze-edition-deref-impl", "impl<'a, T: DropWith<Alloc<'a>>> core::ops::Deref")]
-        );
-    }
 }

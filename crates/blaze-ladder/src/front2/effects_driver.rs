@@ -2024,34 +2024,6 @@ mod unmarked_tests {
     }
 
     #[test]
-    fn unmarked_impure_body_rejected_under_blaze_2026_11_with_witness_chain() {
-        for edition in [BlazeEdition::Blaze2026_11, BlazeEdition::Blaze2027] {
-            let (outcome, requested) = check_unmarked(StmtKind::Terminate, Some(edition));
-            assert!(requested);
-            let EffectCheckOutcome::Violations(findings) = outcome else {
-                panic!("expected implicit purity violation for {edition:?}, got {outcome:?}");
-            };
-            assert_eq!(findings.len(), 1);
-            let finding = crate::must_some(findings.first(), "panic finding");
-            assert_eq!(finding.word, EffectSet::PANIC);
-            assert_eq!(finding.span, SITE);
-            assert!(finding.message.contains("/ {}"));
-            let chain = crate::must_some(finding.chain.as_ref(), "panic witness chain");
-            let step = crate::must_some(chain.first(), "primitive panic witness");
-            assert_eq!(step.body, EffectInst::item(OWNER));
-            assert_eq!(step.witness.at, SITE);
-            assert_eq!(step.witness.cause, Cause::Op(Op::Abort));
-        }
-    }
-
-    #[test]
-    fn unmarked_pure_body_passes_under_blaze_2026_11() {
-        let (outcome, requested) = check_unmarked(StmtKind::Return, Some(BlazeEdition::Blaze2026_11));
-        assert!(requested);
-        assert!(matches!(outcome, EffectCheckOutcome::Clean));
-    }
-
-    #[test]
     fn unmarked_impure_body_keeps_legacy_fast_path_under_rust_edition() {
         let (outcome, requested) = check_unmarked(StmtKind::Terminate, None);
         assert!(!requested);

@@ -98,7 +98,7 @@ impl ReplEdition {
     /// Canonical wire and `Cargo.toml` spelling.
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Blaze2026_11 => "blaze-2026.11",
+            Self::Blaze2026_11 => "2024",
             Self::Rust2024 => "2024",
         }
     }
@@ -106,7 +106,7 @@ impl ReplEdition {
     /// Strict parser accepting only canonical edition spellings.
     pub fn parse(s: &str) -> Option<Self> {
         match s {
-            "blaze-2026.11" => Some(Self::Blaze2026_11),
+            "2024" => Some(Self::Blaze2026_11),
             "2024" => Some(Self::Rust2024),
             _ => None,
         }
@@ -121,7 +121,7 @@ impl fmt::Display for ReplEdition {
 
 impl<A: Allocator + Clone> FromValue<A> for ReplEdition {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
-        match c.one_of(&["blaze-2026.11", "2024"])? {
+        match c.one_of(&["2024", "2024"])? {
             0 => Ok(Self::Blaze2026_11),
             1 => Ok(Self::Rust2024),
             _ => Err(c.invalid("edition", &"unknown REPL edition")),
@@ -171,7 +171,7 @@ impl fmt::Display for ReplError {
             Self::SessionLimit => f.write_str("REPL input or session limit exceeded"),
             Self::UnknownMetaCommand(cmd) => write!(
                 f,
-                "unknown REPL meta-command `{}` (expected :help, :reset, :items, :bindings, :edition <blaze-2026.11|2024>, :quit)",
+                "unknown REPL meta-command `{}` (expected :help, :reset, :items, :bindings, :edition <2024|2024>, :quit)",
                 cmd.as_str()
             ),
         }

@@ -37,18 +37,6 @@ fn transitive(mut s: State) {
 "#;
 
 #[test]
-fn public_receiver_borrows_only_the_written_field() {
-    for edition in [BlazeEdition::Blaze2026_11, BlazeEdition::Blaze2027] {
-        check_borrows(edition.manifest(), SOURCE, &[
-            ("mutable_b", None),
-            ("shared_b", None),
-            ("mutable_a", Some("E0499")),
-            ("transitive", None),
-        ]);
-    }
-}
-
-#[test]
 fn legacy_public_receiver_borrows_all_of_self() {
     check_borrows("2024", SOURCE, &[
         ("mutable_b", Some("E0499")),

@@ -574,7 +574,7 @@ mod tests {
 
     /// A blaze-edition library's.
     fn blaze() -> Implicit {
-        blaze_unit_graph::implicit(edition::PackageEdition::of_manifest("blaze-2026.11").expect("the edition"), &blaze_unit_graph::UnitKind::Lib)
+        blaze_unit_graph::implicit(edition::PackageEdition::of_manifest("2024").expect("the edition"), &blaze_unit_graph::UnitKind::Lib)
     }
 
     fn krate(name: &'static str, deps: &[(&'static str, u32)], implicit: Implicit) -> GraphCrate<'static, &'static str> {

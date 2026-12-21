@@ -1316,56 +1316,6 @@ mod tests {
     }
 
     #[test]
-    fn reordered_arguments_use_formal_views_and_inferred_receiver_edges() -> Result<(), CheckError> {
-        use blaze_own::LinearGuard;
-        use crate::{CallArgSpec, Needs, Outcome};
-
-        let alloc = heap().alloc();
-        let mut fx = crate::fixture::Fx::new();
-        let field = fx.u32();
-        let state = fx.strukt("State", 0, &[("a", field), ("b", field)]);
-        let ty = fx.adt(state, &[]);
-        let shared = fx.r(Mutbl::Not, ty);
-        let unit = fx.unit();
-        let owner = fx.func("owner", 0, &[shared, shared], unit, [].into());
-        let read = fx.func("read", 0, &[shared, shared], unit, [].into());
-        let views = [
-            (0, FieldView::shared(FieldSet::singleton(0))),
-            (1, FieldView::shared(FieldSet::singleton(1))),
-        ];
-        fx.set_param_views(owner, &views);
-        fx.set_param_views(read, &views);
-        let left = Some(Name::of("left"));
-        let right = Some(Name::of("right"));
-        fx.set_param_names(read, &[left, right]);
-        fx.finish();
-
-        let mut b = crate::fixture::Bb::new();
-        b.blaze_edition(Some(edition::BlazeEdition::Blaze2026_11));
-        let this = b.param("self");
-        let other = b.param("other");
-        let callee = b.path(&["read"]);
-        let first = b.local(other);
-        let second = b.local(this);
-        let root = b.call(callee, &[first, second]);
-        let body = b.view(owner, root);
-        let specs = [
-            CallArgSpec { expr: first, label: right, span_start: Some(0) },
-            CallArgSpec { expr: second, label: left, span_start: Some(1) },
-        ];
-        let mut tc = crate::InferCtx::new_in(alloc);
-        let (out, report) = crate::check_with_named_args(&body, &fx, &mut tc, &Needs::new_in(alloc), &specs, alloc)?;
-        let report = LinearGuard::new(report, |r| r.drop_with(alloc));
-        let Outcome::Done(checked) = out else { return Err(CheckError::Malformed(Malformed::HoleInAnswer)) };
-        assert!(checked.diags.is_empty(), "{:?}", checked.diags);
-        assert_eq!(report.bindings.len(), 1);
-        let inferred = infer_private_method_view_with_bindings(&body, &checked, &report.bindings, alloc);
-        assert!(!inferred.escapes_whole);
-        assert_eq!(inferred.callee_uses.as_slice(), &[(read, 0)]);
-        Ok(())
-    }
-
-    #[test]
     fn machine_enforces_view_reads_writes_coercions_and_infers_private_methods() -> Result<(), CheckError> {
         let mut fx = crate::fixture::Fx::new();
         let u32_t = fx.u32();

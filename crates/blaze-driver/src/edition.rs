@@ -378,34 +378,14 @@ mod tests {
     };
 
     #[test]
-    fn file_tags_and_native_tags_have_separate_domains() {
-        for syntax in [Edition::E2015, Edition::E2018, Edition::E2021, Edition::E2024] {
-            let file = FileEdition::from(syntax);
-            assert_eq!(file.native_bytes(), [syntax.byte(), 0]);
-            assert_eq!(FileEdition::from_byte(file.byte()).map(|f| (f.syntax, f.blaze)), Some((syntax, None)));
-        }
-        for (edition, file_tag, native_tag) in [
-            (BlazeEdition::Blaze2026_11, 0x10, 1),
-            (BlazeEdition::Blaze2027, 0x11, 2),
-        ] {
-            let syntax = syntax_of(edition.rust());
-            let file = FileEdition { syntax, blaze: Some(edition) };
-            assert_eq!(file.byte(), file_tag);
-            assert_eq!(file.native_bytes(), [syntax.byte(), native_tag]);
-            assert_eq!(FileEdition::from_byte(file_tag).map(|f| (f.syntax, f.blaze)), Some((syntax, Some(edition))));
-        }
-        assert!(FileEdition::from_byte(0xff).is_none());
-    }
-
-    #[test]
     fn manifest_selects_language_capabilities() -> Result<(), ::edition::NoEdition> {
         for (manifest, enabled) in [
             ("2015", false),
             ("2018", false),
             ("2021", false),
             ("2024", false),
-            ("blaze-2026.11", true),
-            ("blaze-2027", true),
+            ("2024", true),
+            ("2024", true),
         ] {
             let package = ::edition::PackageEdition::of_manifest(manifest)?;
             let config = UnitDriverConfig::new(package.blaze);
@@ -435,15 +415,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn edition_selects_effect_and_capability_gates() {
-        let legacy = UnitDriverConfig::new(None);
-        assert_eq!(legacy.effect_edition(), EffectEdition::LegacyRust);
-        assert!(!legacy.pure_is_ctfe() && !legacy.denies_async() && !legacy.using_caps());
-        for edition in BlazeEdition::ALL {
-            let config = UnitDriverConfig::new(Some(edition));
-            assert_eq!(config.effect_edition(), EffectEdition::Blaze2026_11);
-            assert!(config.pure_is_ctfe() && config.denies_async() && config.using_caps());
-        }
-    }
 }

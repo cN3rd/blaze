@@ -46,7 +46,7 @@ impl<B: AsRef<[u8]>> TypedRecords for RefTyped<'_, B> {
 
 /// The blaze edition: field defaults are on unasked. Overflow wraps (the `release` profile's):
 /// a `no_core` program declares no `panic_const_add_overflow`, and no sum here overflows.
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "blaze-2026.11", shelf: None, overflow: blaze_build::OverflowChecks::Off };
+const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
 
 /// The lang items, `Copy` for what the union holds, and `len` of a `&'static str`.
 const HEAD: &str = "#![feature(no_core, lang_items)]
@@ -2138,7 +2138,7 @@ pub extern \"C\" fn main() -> i32 {
         settings: Settings::baseline(OverflowChecks::Off, Panic::Abort),
         toolchain: ToolchainId([7; 32]),
         producer,
-        edition: edition::PackageEdition::of_manifest("blaze-2026.11").must("blaze edition"),
+        edition: edition::PackageEdition::of_manifest("2024").must("blaze edition"),
     };
 
     let run_lazy_mode = |label: &str, use_records: bool| {
@@ -2661,7 +2661,7 @@ pub extern \"C\" fn main() -> i32 {
     let entry = whole.function(entry_row).must("indexed function row").key;
     let producer = Producers::for_tests(b"for-fields lazy").get::<CodeBuilder>();
     let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux } };
-    let Ok(pkg_ed) = edition::PackageEdition::of_manifest("blaze-2026.11") else {
+    let Ok(pkg_ed) = edition::PackageEdition::of_manifest("2024") else {
         assert!(false, "blaze edition");
         return;
     };
@@ -3088,7 +3088,7 @@ pub extern \"C\" fn main() -> i32 {
         settings: Settings::baseline(OverflowChecks::Off, Panic::Abort),
         toolchain: ToolchainId([7; 32]),
         producer,
-        edition: edition::PackageEdition::of_manifest("blaze-2026.11").must("blaze edition"),
+        edition: edition::PackageEdition::of_manifest("2024").must("blaze edition"),
     };
 
     let run_lazy_mode = |label: &str, use_records: bool| {
@@ -3667,7 +3667,7 @@ pub extern "C" fn main() -> i32 {
         settings: Settings::baseline(OverflowChecks::Off, Panic::Abort),
         toolchain: ToolchainId([8; 32]),
         producer,
-        edition: edition::PackageEdition::of_manifest("blaze-2026.11").must("blaze edition"),
+        edition: edition::PackageEdition::of_manifest("2024").must("blaze edition"),
     };
 
     let run_lazy = |label: &str, use_records: bool| {

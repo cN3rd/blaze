@@ -37,7 +37,7 @@ use blaze_scope::body_macros::Prepares;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 const NESTED: &str = "mod outer { pub mod inner { pub fn deep() {} } }
 fn main() { outer::inner::deep() }

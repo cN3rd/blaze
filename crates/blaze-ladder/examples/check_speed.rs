@@ -46,7 +46,7 @@ use blaze_surface::ItemDetail;
 mod count;
 use count::{count_f64, len_f64};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 const MAIN: &str = "fn main(cx: &Cx, io: Io) -> Result<(), Error> {
     io.need_out()?.line(cx, \"Hello, world!\")?;
     Ok(())

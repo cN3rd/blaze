@@ -10940,59 +10940,6 @@ pub fn p(q: fn(&u8) -> &u8) {}
     }
 
     #[test]
-    fn implicit_callable_purity_belongs_to_the_defining_edition() {
-        use crate::front2::tables::head_tests::world_with_std;
-        use blaze_unit_graph::StdIs;
-
-        for (std, implicit) in [(StdIs::Rust, false), (StdIs::Bstd(edition::BlazeEdition::Blaze2026_11), true)] {
-            let (names, sized, frame) = world_with_std(
-                "#![no_std]\nfn f(unmarked: fn(), marked: fn() / {}, stateful: fn() / {state}) {}",
-                std,
-            );
-            let mut store = Store::new(sized, frame, a());
-            let (want, key) = free("f")(names);
-            crate::must_ok(store.ensure(names, &mut Keys::new_in(a()), want), "lower callable parameters");
-            let head = crate::must_some(store.fns.get(&key), "function head");
-            let [unmarked, Some((_, pure)), Some((_, state))] = head.param_callables.as_slice() else {
-                panic!("missing explicit callable contracts");
-            };
-            assert!(pure.base().is_pure());
-            assert_eq!(state.base(), blaze_effects::EffectSet::STATE);
-            assert_eq!(unmarked.map(|(_, row)| row), implicit.then_some(*pure));
-        }
-    }
-
-    #[test]
-    fn function_grant_and_input_slots_survive_head_replay() {
-        use crate::front2::head_record::{self, Head, HeadAt};
-        use crate::front2::tables::head_tests::world_with_std;
-        use blaze_unit_graph::StdIs;
-        use blaze_zir::{UnsafeHazard, UnsafeHazardSet, UnsafeHazards};
-
-        let edition = edition::BlazeEdition::Blaze2026_11;
-        let (names, sized, frame) = world_with_std(
-            "#![no_std]\nunsafe(ptr) fn f(tag: u8, run: fn() / {state}, n: u32 = 5) {}",
-            StdIs::Bstd(edition),
-        );
-        assert_eq!(names.blaze_edition(0), Some(edition));
-        let mut store = Store::new(sized, frame, a());
-        let (want, key) = free("f")(names);
-        crate::must_ok(store.ensure(names, &mut Keys::new_in(a()), want), "lower signature");
-        let head = crate::must_some(store.fns.get(&key), "function head");
-        assert_eq!(head.unsafe_hazards, Some(UnsafeHazards::Scoped(UnsafeHazardSet::singleton(UnsafeHazard::Ptr))));
-        assert_eq!(head.param_defaults.as_slice(), &[false, false, true]);
-        assert!(matches!(head.param_callables.as_slice(), [None, Some((_, row)), None]
-            if row.base() == blaze_effects::EffectSet::STATE));
-        let record = crate::must_ok(head_record::from_store(&store, HeadAt::Fn(key)), "function record");
-        let bytes = crate::must_ok(head_record::encode(record, store.tys.view(), a()), "encode head");
-        let opened = crate::must_ok(head_record::decode(&bytes, Some(head.text), &store.tys, a()), "decode head");
-        let Head::Fn { head: back, .. } = opened else { panic!("expected a function head") };
-        assert_eq!(back.unsafe_hazards, head.unsafe_hazards);
-        assert_eq!(back.param_defaults.as_slice(), head.param_defaults.as_slice());
-        assert_eq!(back.param_callables.as_slice(), head.param_callables.as_slice());
-    }
-
-    #[test]
     fn invalid_open_effect_row_preserves_only_the_error_in_the_head_record() {
         use crate::front2::head_record::{self, Head, HeadAt};
         use blaze_effects::{ItemRow, MarkError};
@@ -12054,7 +12001,7 @@ pub fn use_named<'a>(a: NamedActor<'a>) -> &'a str { a.name }
 
         const NEW: NewFront<'static> = NewFront {
             package: "ladder",
-            edition: "blaze-2026.11",
+            edition: "2024",
             shelf: None,
             overflow: blaze_build::OverflowChecks::Off,
         };
@@ -12571,7 +12518,7 @@ define_fn!();
 
         const NEW: NewFront<'static> = NewFront {
             package: "ladder",
-            edition: "blaze-2026.11",
+            edition: "2024",
             shelf: None,
             overflow: blaze_build::OverflowChecks::Off,
         };

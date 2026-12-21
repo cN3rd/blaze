@@ -23,7 +23,7 @@ use blaze_own::Alloc;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 
 /// An options struct and its takers; one fn per case.
 const TEXT: &str = "#[blaze::args]

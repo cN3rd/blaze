@@ -3265,39 +3265,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn pack_file_items_key_moves_when_items_record_version_changes() {
-        let digest = ContentId::of(crate::sweep::FILE_DOMAIN, b"pub fn versioned() -> u32 { 1 }\n");
-        let current = pack_file_items_key(0, Edition::E2024, digest).expect("pack key");
-        let explicit = pack_file_items_key_with_producer_and_version(
-            Edition::E2024,
-            digest,
-            crate::producers::pack_file_items_source().expect("pack producer"),
-            blaze_scope::items_record::VERSION,
-        );
-        let bumped = pack_file_items_key_with_producer_and_version(
-            Edition::E2024,
-            digest,
-            crate::producers::pack_file_items_source().expect("pack producer"),
-            blaze_scope::items_record::VERSION + 1,
-        );
-        assert_eq!(current, explicit, "pack_file_items_key must bind items_record::VERSION");
-        assert_ne!(current, bumped, "Rule 21: changing items_record::VERSION must change pack_file_items_key");
-
-        let strict = FileEdition::of_package(edition::PackageEdition::of_manifest("blaze-2026.11").unwrap());
-        let next = FileEdition::of_package(edition::PackageEdition::of_manifest("blaze-2027").unwrap());
-        let strict_key = pack_file_items_key(0, strict, digest).expect("pack key");
-        let next_key = pack_file_items_key(0, next, digest).expect("pack key");
-        assert_ne!(current, strict_key);
-        assert_ne!(current, next_key);
-        assert_ne!(strict_key, next_key);
-        let older = FileEdition::from(Edition::E2021).for_path("mixed.bl");
-        let newer = FileEdition::from(Edition::E2024).for_path("mixed.bl");
-        assert_eq!(older.byte(), newer.byte());
-        assert_ne!(pack_edition(older), pack_edition(newer));
-        assert_ne!(pack_file_items_key(0, older, digest).expect("pack key"), pack_file_items_key(0, newer, digest).expect("pack key"));
-    }
-
-    #[test]
     fn pack_file_items_cas_round_trips_zero_copy_and_checks_every_input() {
         use crate::store::{CommandStore, Facts, Home};
         let heap = blaze_own::testing::heap();

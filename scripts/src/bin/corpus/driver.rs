@@ -763,7 +763,7 @@ impl<'a> perses::ReproReplay<'a> {
                 "edition" if edition.is_some() => continue,
                 "target" if target.is_some() => continue,
                 "stage" if matches!(value, "check" | "build" | "test") => stage = Some(value),
-                "edition" if matches!(value, "2015" | "2018" | "2021" | "2024" | "blaze-2026.11") => {
+                "edition" if matches!(value, "2015" | "2018" | "2021" | "2024" | "2024") => {
                     edition = Some(value);
                 }
                 "target" if matches!(value, "lib" | "bin") => target = Some(value),

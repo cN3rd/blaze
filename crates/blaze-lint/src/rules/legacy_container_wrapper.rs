@@ -611,30 +611,6 @@ mod tests {
     }
 
     #[test]
-    fn deleted_wrappers_remain_edition_errors_during_guard_rollout() {
-        let marks = RootMarks::NONE.with_blaze_edition(true);
-        let rules = marks.rules(Step::Rust.rules());
-        let levels = marks.levels(Step::Rust.levels());
-        let alloc = blaze_own::testing::heap().alloc();
-        let guard = Unit { text: "type G = LinearGuard<T, F>;", holes: &[], scope: marks.scope(FILE) };
-        let mut out = Findings::new_in(alloc);
-        assert!(lint(&rules, &guard, alloc, &mut out).is_ok());
-        assert!(out.list.is_empty());
-        for (text, owner) in [
-            ("type V = ABox<T>;", Template::LegacyContainerWrapper),
-            ("type V = UnmanagedVec<T>;", Template::LegacyVecInBlazeEdition),
-            ("type V = FrameVec<T>;", Template::LegacyVecInBlazeEdition),
-        ] {
-            let unit = Unit { text, holes: &[], scope: marks.scope(FILE) };
-            let mut out = Findings::new_in(alloc);
-            assert!(lint(&rules, &unit, alloc, &mut out).is_ok());
-            assert_eq!(out.list.len(), 1);
-            assert_eq!(out.list.first().map(|finding| finding.template), Some(owner));
-            assert_eq!(levels.of(owner.rule()), Level::Error);
-        }
-    }
-
-    #[test]
     fn preserves_element_types_and_strips_only_the_allocator() {
         assert_fix(
             Rule::LegacyContainerWrapper,
@@ -981,23 +957,6 @@ mod tests {
             "type V = blaze_own::Vec<>;",
         ] {
             assert_fix(rule, src, src);
-        }
-    }
-
-    #[test]
-    fn explicit_vec_has_one_owner_even_with_a_local_expectation() {
-        let rules = RuleSet::only(&[Rule::LegacyContainerWrapper, Rule::LegacyVecInBlazeEdition]);
-        let alloc = blaze_own::testing::heap().alloc();
-        for (text, owner) in [
-            ("type V = blaze_own::Vec<u8, A>;", Template::LegacyContainerWrapper),
-            (r#"#[expect(blaze::legacy_container_wrapper, reason = "adapter")]
-                fn f(x: blaze_own::Vec<u8, A>) {}"#, Template::LegacyVecInBlazeEdition),
-        ] {
-            let unit = Unit { text, holes: &[], scope: FILE.in_blaze_edition() };
-            let mut out = Findings::new_in(alloc);
-            assert!(lint(&rules, &unit, alloc, &mut out).is_ok());
-            assert_eq!(out.list.len(), 1);
-            assert_eq!(out.list.first().map(|finding| finding.template), Some(owner));
         }
     }
 

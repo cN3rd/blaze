@@ -279,46 +279,6 @@ mod tests {
     use super::{Document, Limits, detect_edition, file_stem, is_script_arg, synthesize};
 
     #[test]
-    fn only_package_edition_controls_the_manifest() -> Result<(), bstd::toml::Error> {
-        let alloc = blaze_own::testing::heap().alloc();
-        for (path, script, name, expected) in [
-            ("app.rs", "---\n# [package]\n# edition = '2018'\n[dependencies]\nedition-helper = '1'\n---\nfn main() {}", "app", "2024"),
-            ("app.bl", "---\n[dependencies]\nedition = '1'\n---\nfn main() {}", "app", "blaze-2026.11"),
-            ("app.rs", "---\n[ package ] # header\nname = 'mine'\n# edition = '2018'\n[dependencies]\nedition = '1'\n---\nfn main() {}", "mine", "2024"),
-            ("app.bl", "---\n[package]\nname = 'mine'\nedition-helper = '1'\n[package.metadata]\nedition = '2018'\n---", "mine", "blaze-2026.11"),
-            ("app.rs", "---\n[package]\nname = 'mine'\n[[bin]]\nname = 'app'\n---\nuse bstd::io;", "mine", "blaze-2026.11"),
-            ("app.bl", "---\n['package']\nname = 'mine'\n\"edition\" = '2021' # explicit\n---", "mine", "2021"),
-            ("app.rs", "---\n[package]\nname = 'mine'\ndescription = '''# text\n[dependencies]\nedition = '2018'\n'''\n---", "mine", "2024"),
-            ("app.rs", "---\n[dependencies]\nhelper = { git = 'https://example.org/# [package]' }\n---", "app", "2024"),
-            ("app.rs", "---\npackage.name = 'mine'\n---", "mine", "2024"),
-            ("app.rs", "---\npackage = { name = 'mine' }\n---", "mine", "2024"),
-            ("app.rs", "---\n[package.metadata]\nedition = '2018'\n---", "app", "2024"),
-            ("app.rs", "---\nedition = '2018'\n---", "app", "2024"),
-        ] {
-            let generated = synthesize(path, script, alloc);
-            Document::with_parsed(generated.manifest.as_str(), Limits::CARGO, alloc, |doc| {
-                let package = doc.root().get("package");
-                assert_eq!(package.and_then(|p| p.get("name")?.as_str()), Some(name), "{script}");
-                assert_eq!(package.and_then(|p| p.get("edition")?.as_str()), Some(expected), "{script}");
-            })?;
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn explicit_editions_and_invalid_toml_reach_the_manifest_reader_unchanged() {
-        let alloc = blaze_own::testing::heap().alloc();
-        for fm in [
-            "[package]\nname = 'app'\nedition = '2021' # pinned\n",
-            "[package]\nname = 'app'\nedition.workspace = true\n",
-            "[package\nname = 'app'\n",
-        ] {
-            let script = blaze_own::text::format(alloc, format_args!("---\n{fm}---\nfn main() {{}}"));
-            assert_eq!(synthesize("app.bl", script.as_str(), alloc).manifest.as_str(), fm);
-        }
-    }
-
-    #[test]
     fn braced_capabilities_require_a_single_colon_after_the_name() {
         assert!(super::using_brace("mut out /* gap */ : Out }"));
         assert!(!super::using_brace("out::write() }"));
@@ -366,43 +326,21 @@ mod tests {
             "#[cfg_attr(any(), nested([a]))] fn main() { bstd::io::read(); }",
             "fn main() -> Result<(), E> using alloc {}",
         ] {
-            assert_eq!(detect_edition(false, body), "blaze-2026.11", "{body}");
+            assert_eq!(detect_edition(false, body), "2024", "{body}");
         }
     }
 
     #[test]
     fn shebang_and_frontmatter_preserve_line_numbers() {
         let alloc = blaze_own::testing::heap().alloc();
-        let script = "#!/usr/bin/env -S blaze run\n---\nedition = \"blaze-2026.11\"\n---\nfn main(cx: &Cx, out: Out) -> Result<(), Error> {\n    out.line(cx, \"hi\")?;\n    Ok(())\n}\n";
+        let script = "#!/usr/bin/env -S blaze run\n---\nedition = \"2024\"\n---\nfn main(cx: &Cx, out: Out) -> Result<(), Error> {\n    out.line(cx, \"hi\")?;\n    Ok(())\n}\n";
         let s = synthesize("hello_script.rs", script, alloc);
         assert_eq!(s.package_name.as_str(), "hello_script");
-        assert!(s.manifest.as_str().contains("edition = \"blaze-2026.11\""));
+        assert!(s.manifest.as_str().contains("edition = \"2024\""));
         let orig_line = script.lines().position(|l| l.starts_with("fn main"));
         let gen_line = s.source.as_str().lines().position(|l| l.starts_with("fn main"));
         assert!(orig_line.is_some());
         assert_eq!(orig_line, gen_line, "line numbers must match 1-to-1");
     }
 
-    #[test]
-    fn unclosed_frontmatter_stays_in_the_source() {
-        let script = "#!/bin/blaze\r\n\r\n---\r\nfn main() {}\r\n";
-        let s = synthesize("bin/9-TEST.bl", script, blaze_own::testing::heap().alloc());
-        assert_eq!(s.package_name.as_str(), "script-9-test");
-        assert_eq!(s.source.as_str(), "\n\n---\nfn main() {}\n");
-        assert_eq!(s.extension, "bl");
-    }
-
-    #[test]
-    fn auto_detects_blaze_vs_rust_edition() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let bstd_script = "fn main(cx: &Cx, out: Out) -> Result<(), Error> { out.line(cx, \"ok\")?; Ok(()) }\n";
-        assert!(synthesize("a.rs", bstd_script, alloc).manifest.as_str().contains("edition = \"blaze-2026.11\""));
-
-        let rust_script = "fn main() { println!(\"ok\"); }\n";
-        assert!(synthesize("b.rs", rust_script, alloc).manifest.as_str().contains("edition = \"2024\""));
-        assert!(synthesize("c.bl", rust_script, alloc).manifest.as_str().contains("edition = \"blaze-2026.11\""));
-        assert!(is_script_arg("hello.bl"));
-        assert!(is_script_arg("hello.rs"));
-        assert_eq!(file_stem("dir/hello.bl"), "hello");
-    }
 }

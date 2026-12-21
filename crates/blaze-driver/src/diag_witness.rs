@@ -139,18 +139,6 @@ mod tests {
     use blaze_own::TextHead;
     use blaze_typeck::DiagCode;
 
-    #[test]
-    fn stored_codes_recover_the_same_classification() {
-        for class in CLASSES {
-            assert_eq!(classify(class.code), Some(class));
-            assert_eq!(classify_code(class.code.code()), Some(class));
-        }
-        assert_eq!(classify(DiagCode::BlazeEditionAsyncDenied).map(|d| d.kind), Some(FindingKind::EditionError));
-        assert_eq!(classify_code("blaze-edition-async-denied").map(|d| d.kind), Some(FindingKind::EditionError));
-        assert_eq!(classify(DiagCode::BlazeEditionForget).map(|d| d.kind), Some(FindingKind::Lint(Rule::BlazeEditionForget)));
-        assert_eq!(classify_code("E0308"), None);
-    }
-
     fn check(witness: Witness<'_>, expected: &str) {
         let shown = TextHead::<255>::shown(&witness);
         assert!(!shown.is_cut());

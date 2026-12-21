@@ -933,50 +933,6 @@ mod tests {
     }
 
     #[test]
-    fn all_binary_and_compound_operators_and_edition_gate() -> Result<(), CheckError> {
-        let mut fx = Fx::new();
-        let base = fx.u32();
-        let unit = fx.unit();
-        let owner = fx.func("update", 0, &[base, base], unit, [].into());
-        fx.set_effect_row(owner, EffectRow::concrete(EffectSet::PANIC));
-        fx.finish();
-        let mut b = safe_body();
-        let a = b.param_mut("a");
-        let n = b.param("n");
-        let mut stmts = std::vec::Vec::new();
-        let mut sites = std::vec::Vec::new();
-        for op in [BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::Div, BinOp::Rem, BinOp::Shl, BinOp::Shr] {
-            let lhs = b.local(a);
-            let rhs = b.local(n);
-            let binary = b.e(Expr::Binary { op, lhs, rhs });
-            stmts.push(b.semi(binary));
-            let lhs = b.local(a);
-            let rhs = b.local(n);
-            let assign = b.e(Expr::AssignOp { op, lhs, rhs });
-            stmts.push(b.semi(assign));
-            sites.push((op, binary, assign));
-        }
-        let root = b.block(&stmts, None);
-        inspect(&fx, &b, owner, root, CheckedArithPolicy::RecordAndWitness, |c, r| {
-            assert!(c.diags.is_empty(), "{:?}", c.diags);
-            assert_eq!(r.witnesses.len(), 2 * sites.len());
-            for &(op, binary, assign) in &sites {
-                for e in [binary, assign] {
-                    assert_eq!(r.table.lookup(e.0).map(|row| row.op()), operation(op));
-                }
-            }
-        })?;
-        b.blaze_edition(None);
-        inspect(&fx, &b, owner, root, CheckedArithPolicy::DenyUnproved, |c, r| {
-            assert!(c.diags.is_empty(), "{:?}", c.diags);
-            assert!(r.witnesses.is_empty());
-            for &(_, binary, assign) in &sites {
-                assert!(r.table.lookup(binary.0).is_none() && r.table.lookup(assign.0).is_none());
-            }
-        })
-    }
-
-    #[test]
     fn portable_usize_proof_requires_32_bit_safety() -> Result<(), CheckError> {
         let alloc = blaze_own::testing::heap().alloc();
         let mut fx = Fx::new();

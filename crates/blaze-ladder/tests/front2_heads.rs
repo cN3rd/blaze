@@ -55,7 +55,7 @@ use blaze_scope::body_macros::Prepares;
 use blaze_scope::resolve::{At, Names};
 use blaze_surface::{ItemDetail, Range};
 
-const EDITION: &str = "blaze-2026.11";
+const EDITION: &str = "2024";
 const MAIN: &str = "fn main(cx: &Cx, io: Io) -> Result<(), Error> {
     Ok(())
 }
