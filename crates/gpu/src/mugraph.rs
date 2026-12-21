@@ -1111,7 +1111,7 @@ enum Rewrite {
     FlipReduction { kind: ReduceKind, src: NodeId, axis: u8 },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum SuperoptPlant {
     None,
     #[cfg(test)]
@@ -1119,6 +1119,8 @@ enum SuperoptPlant {
     #[cfg(test)]
     WrongReductionAxis,
 }
+
+impl blaze_own::planted::Plants for SuperoptPlant {}
 
 fn single_consumer(graph: &MuGraph, id: NodeId) -> bool {
     graph.output != Some(id)
