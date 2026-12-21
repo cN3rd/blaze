@@ -113,7 +113,7 @@ fn solved(text: &str) -> &'static Names<'static> {
         name: "ring",
         key: CrateItemKey(ContentId::of("blaze-ladder ring in-body test crate", b"ring")),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
         root: ROOT,
         shown_from: "/ring/",
         features: &[],

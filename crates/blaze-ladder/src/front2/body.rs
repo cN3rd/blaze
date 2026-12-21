@@ -140,8 +140,7 @@ pub struct CallError {
     pub why: Box<str, Global>,
 }
 
-/// Whether a body call's finding is a program error ([`CallError`]). Edition policy can
-/// refuse a macro during scoped lookup or expansion. Builtins can report an included
+/// Whether a body call's finding is a program error ([`CallError`]). Builtins can report an included
 /// file that is missing, not UTF-8 or does not lex (Rust's rules), or whose path leaves what
 /// the crate may read (D60 as D111 amends it: "refused by its path and the rule", an error at
 /// the call naming the path and D60, blaze-cli include_outside_tests.rs), `compile_error!`, an
@@ -152,9 +151,7 @@ pub fn call_error(why: &blaze_zir::body::by_name::NotExpanded<'_>) -> bool {
     use blaze_zir::body::by_name::{Failure, NotExpanded};
     matches!(
         why,
-        NotExpanded::NoMacro(NoMacro::Names(MacroLookupError::Refused { category: super::scoped::FORBIDDEN_MACRO, .. }))
-        | NotExpanded::Failed(Failure::Expand(ExpandError::MacrosForbiddenInBlazeEdition { .. }))
-        | NotExpanded::Failed(Failure::Diagnostic {
+        NotExpanded::Failed(Failure::Diagnostic {
             diagnostic: D::Include { why: I::Missing | I::NotUtf8 | I::DoesNotLex | I::Outside, .. } | D::CompileError { .. } | D::EnvNotDefined { .. },
             ..
         })
@@ -793,36 +790,6 @@ impl<'n> Body<'n> {
     }
 }
 
-/// ZIR's cfg-aware BodyCx forwards the edition but has no library lookup.
-/// Carry the defining crate's permission on the definition across that boundary.
-struct BodyMacros<M, L> {
-    scope: M,
-    library: L,
-}
-
-impl<'d, M: MacroNames<'d>, L: Fn(blaze_id::CrateItemKey) -> bool> MacroNames<'d> for BodyMacros<M, L> {
-    fn resolve<'a>(&self, path: &str, at: PathAt, kind: blaze_expand::ProcKind, alloc: Alloc<'a>) -> Result<Resolved<'d, 'a>, NoMacro<'a>>
-    where
-        'd: 'a,
-    {
-        match self.scope.resolve(path, at, kind, alloc)? {
-            Resolved::Def(def) => {
-                let library = (self.library)(def.at().site.krate);
-                Ok(Resolved::Def(def.with_library_macro(library)))
-            }
-            kept @ (Resolved::Prepared(_) | Resolved::Failed { .. }) => Ok(kept),
-        }
-    }
-
-    fn local_site(&self) -> Option<blaze_expand::DefSite> {
-        self.scope.local_site()
-    }
-
-    fn expansion_block(&self, expansions: blaze_zir::body::Expansions<'_>, call: Range) -> Result<Option<LibKey>, &'static str> {
-        self.scope.expansion_block(expansions, call)
-    }
-}
-
 /// Keep the resolver and its expansion buffers local to one lowering. Only
 /// the lowered record and owned diagnostics survive the resolver borrow.
 pub(super) fn with_expander<'d, C: ExpandCx, R, E>(
@@ -836,22 +803,13 @@ pub(super) fn with_expander<'d, C: ExpandCx, R, E>(
 }
 
 /// Signature expansion knows the caller's edition but refuses all host reads.
-pub(super) struct NoHost(pub(super) Option<edition::BlazeEdition>);
+pub(super) struct NoHost;
 
 fn refused(ask: HostAsk) -> HostError {
     HostError { ask, why: HostWhy::Refused }
 }
 
 impl ExpandCx for NoHost {
-    fn blaze_edition(&self) -> Option<edition::BlazeEdition> {
-        self.0
-    }
-
-    fn allows_library_macros(&self, _: blaze_id::CrateItemKey) -> bool {
-        // Signature expansion supplies no graph. Only a marked definition can opt in.
-        false
-    }
-
     fn env(&self, _: &str) -> Result<Option<&str>, HostError> {
         Err(refused(HostAsk::Env))
     }
@@ -2545,9 +2503,9 @@ fn defaults_gate<'n, S: NamesSource<'n>>(names: S, krate: usize, typeck: &Typeck
     };
     let range = typeck.expr_ranges.get(i).map_or(Range::new(0, 0), |r| Range::new(r.start, r.end));
     match (names.std_is(krate), names.has_feature(krate, "default_field_values")) {
-        (Some(blaze_unit_graph::StdIs::Bstd(_)), _) | (Some(blaze_unit_graph::StdIs::Rust), Some(true)) => Ok(()),
+        (Some(blaze_unit_graph::StdIs::Rust), Some(true)) => Ok(()),
         (Some(blaze_unit_graph::StdIs::Rust), Some(false)) => Err(Why::Program(
-            Box::from("a struct expression with `..` and no base needs `#![feature(default_field_values)]` at the crate root in a Rust edition (on unasked in a blaze edition)"),
+            Box::from("a struct expression with `..` and no base needs `#![feature(default_field_values)]` at the crate root"),
             range,
         )),
         (Some(blaze_unit_graph::StdIs::Rust), None) => {
@@ -2705,15 +2663,10 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
         None => (module, scope_body.or_else(|| at.map(|place| place.lib)).unwrap_or(item)),
     };
     // A shared preparation may have been built by a Rust caller without a library mark.
-    let blaze_edition = names.blaze_edition(krate);
-    let strict = blaze_expand::denies_rust_macros(blaze_edition);
-    let scoped = BodyMacros {
-        scope: ScopedBy {
-            names, module: macro_module, prepared: (!strict).then_some(prepared),
-            blocks: blocks.as_ref().map(super::scoped::BodyBlocks::modules),
-        }.with_owner(macro_owner),
-        library: move |key| strict && super::body_host::library_macros(names, key),
-    };
+    let scoped = ScopedBy {
+        names, module: macro_module, prepared: Some(prepared),
+        blocks: blocks.as_ref().map(super::scoped::BodyBlocks::modules),
+    }.with_owner(macro_owner);
     let arena = blaze_own::Erased::new(store.locals.frame);
     let includes = super::body_host::IncludeFiles::new(arena.bump());
     let mut included_sites = Covariant::new(blaze_hash::cap::Map::new(), arena.bump().alloc());
@@ -2830,9 +2783,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
         return Err(BodyError::Lowered { item, findings });
     }
     // Check written bounds before local types become effect-erased FnPtr nodes.
-    let config = blaze_driver::edition::UnitDriverConfig::new(blaze_edition);
-    let effect_edition = config.effect_edition();
-    if let Some((error, range)) = super::heads::pointer_row_error(&view, effect_edition).map_err(record)? {
+    if let Some((error, range)) = super::heads::pointer_row_error(&view, blaze_effects::EffectEdition::LegacyRust).map_err(record)? {
         findings.push(BodyFinding::PointerRow { error, range });
         return Err(BodyError::Lowered { item, findings });
     }
@@ -2847,9 +2798,6 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
         None => None,
         Some(t) => match super::async_output::of(store, owner) {
             Some(output) => Some((t, Some(output))),
-            // No Future projection in this denied signature. Avoid re-lowering
-            // return opaques in a body context before the coroutine diagnostic.
-            None if config.denies_async() && store.fns.contains_key(&owner) => Some((t, None)),
             None => return Err(BodyError::NoHead(owner)),
         },
     };
@@ -3659,7 +3607,7 @@ mod closure_param_regions_tests {
             root: "/fnptr/src/lib.rs",
             shown_from: "/fnptr/",
             edition: Edition::E2024,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
             features: &[],
             deps: &[],
             cfg: &[],
@@ -3690,7 +3638,7 @@ mod closure_param_regions_tests {
             root: "/fnptr/src/lib.rs",
             shown_from: "/fnptr/",
             edition: Edition::E2024,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
             features: &[],
             deps: &[],
             cfg: &[],
@@ -3921,7 +3869,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: Pool<'a>> Machine<'w, 'l, 'g, 't, 'wk, 'a, W> {
                 root: "/fnptr/src/lib.rs",
                 shown_from: "/fnptr/",
                 edition: Edition::E2024,
-                implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false, entry: false },
+                implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
                 features: &[],
                 deps: &[],
                 cfg: &[],
@@ -4023,7 +3971,7 @@ pub fn make_from() {
             root: "/fnptr/src/lib.rs",
             shown_from: "/fnptr/",
             edition: Edition::E2024,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
             features: &[],
             deps: &[],
             cfg: &[],
@@ -4208,7 +4156,7 @@ pub fn use_bit_array() {
             root: "/fnptr/src/lib.rs",
             shown_from: "/fnptr/",
             edition: Edition::E2024,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
             features: &[],
             deps: &[],
             cfg: &[],
@@ -4313,7 +4261,7 @@ pub fn from_value<'a>(x: &'a [u32]) -> &'a S<'a> {
                 root: "/user/src/lib.rs",
                 shown_from: "/user/",
                 edition: Edition::E2024,
-                implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false, entry: false },
+                implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
                 features: &[],
                 deps: &[("macros", 1)],
                 cfg: &[],
@@ -4325,7 +4273,7 @@ pub fn from_value<'a>(x: &'a [u32]) -> &'a S<'a> {
                 root: "/macros/src/lib.rs",
                 shown_from: "/macros/",
                 edition: Edition::E2024,
-                implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: true, entry: false },
+                implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: true },
                 features: &[],
                 deps: &[],
                 cfg: &[],

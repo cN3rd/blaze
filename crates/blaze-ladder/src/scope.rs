@@ -169,7 +169,6 @@ impl Front2Refusal {
             | Front2Refusal::MainNotWritten { .. }
             | Front2Refusal::NoLangStart { .. }
             | Front2Refusal::Start { .. }
-            | Front2Refusal::NoHostedStart
             | Front2Refusal::StartFact { .. }
             | Front2Refusal::TwoEntries { .. } => Scope::Suite,
             // Each was `_`.
@@ -271,13 +270,13 @@ mod tests {
     /// A class the old `_ => false` arms held is the instance's by name now (`TlsCap`,
     /// `NoTabledFn`, `NoBody`); TWINS: each carried (by `NotBuilt`, by a row's refusal, by a code
     /// record) keeps its scope; CONTROLS: the same carriers around a suite's class
-    /// (`NoHostedStart`, a store's `TwoValues`) stop the suite.
+    /// (`NoMain`, a store's `TwoValues`) stop the suite.
     /// Prints nothing; passes as `scope::tests::a_refusal_is_the_scope_of_what_it_carries ... ok`.
     #[test]
     fn a_refusal_is_the_scope_of_what_it_carries() {
         let item = ItemKey(3);
         let one = || Front2Refusal::NoBody { function: "lib::callee".into() };
-        let suite = || Front2Refusal::NoHostedStart;
+        let suite = || Front2Refusal::NoMain;
         let row = |refusal| {
             Front2Refusal::Lazy(LazyRefusal::Row {
                 function: "lib::callee".into(),

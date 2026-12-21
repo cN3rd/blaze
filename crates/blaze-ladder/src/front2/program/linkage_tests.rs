@@ -120,7 +120,7 @@ fn solved_as(crate_name: &'static str, text: &str) -> &'static Names<'static> {
         name: crate_name,
         key: CrateItemKey(ContentId::of("blaze-ladder linkage test crate", crate_name.as_bytes())),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
         root: ROOT,
         shown_from: "/linkage/",
         features: &[],

@@ -276,7 +276,7 @@ fn both(files: Files<'_>, feature: bool, cases: &[Case]) {
         name: ["app", "dep", "macros"][i],
         key: CrateItemKey(ContentId::of(if feature { "macro written names fixture with fields" } else { "macro written names fixture" }, ROOTS[i].as_bytes())),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: i == 2, entry: false },
+        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: i == 2 },
         root: ROOTS[i],
         shown_from: ["/app/", "/dep/", "/macros/"][i],
         features: if feature && i == 1 { &["fields"] } else { &[] },

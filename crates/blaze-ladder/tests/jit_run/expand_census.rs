@@ -14,7 +14,6 @@ use crate::test_assert::Must;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use blaze_expand::{ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::heads::CrateCfg;
@@ -22,7 +21,6 @@ use blaze_ladder::front2::scoped::ScopedBy;
 use blaze_ladder::refusal::SourceFile;
 use blaze_zir::body::by_name::{ByName, NotExpanded};
 use blaze_scope::body_macros::Prepares;
-use blaze_own::Alloc;
 use blaze_scope::resolve::Names;
 use blaze_surface::ItemDetail;
 
@@ -33,34 +31,6 @@ const MAIN: &str = "fn main(cx: &Cx, io: Io) -> Result<(), Error> {
 }
 ";
 const EXAMPLES: usize = 2;
-
-/// front2's host (body.rs `NoHost`): every read refused, by what it asked.
-struct NoHost(Option<blaze_expand::BlazeEdition>);
-
-fn refused(ask: HostAsk) -> HostError {
-    HostError { ask, why: HostWhy::Refused }
-}
-
-impl ExpandCx for NoHost {
-    fn blaze_edition(&self) -> Option<blaze_expand::BlazeEdition> {
-        self.0
-    }
-    fn env(&self, _: &str) -> Result<Option<&str>, HostError> {
-        Err(refused(HostAsk::Env))
-    }
-    fn cfg(&self, _: &TokenStream<'_>) -> Result<bool, HostError> {
-        Err(refused(HostAsk::Cfg))
-    }
-    fn include(&self, _: &str, _: IncludeAs) -> Result<Included<'_>, HostError> {
-        Err(refused(HostAsk::Include))
-    }
-    fn place(&self, _: PlaceOf) -> Result<Place<'_>, HostError> {
-        Err(refused(HostAsk::Place))
-    }
-    fn run_proc_macro<'a>(&self, _: &MacroDefinition<'_>, _: ProcCall<'_>, _: Alloc<'a>) -> Result<Produced<'a>, HostError> {
-        Err(refused(HostAsk::ProcMacro))
-    }
-}
 
 /// A path as written, its spaces gone (`$crate :: panic :: panic_2021` -> `$crate::panic::panic_2021`).
 fn squeeze(path: &str) -> String {

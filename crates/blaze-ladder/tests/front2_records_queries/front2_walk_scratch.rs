@@ -115,7 +115,7 @@ fn input() -> CrateInput<'static> {
         name: "app",
         key: CrateItemKey(ContentId::of("blaze-ladder walk scratch test crate", b"app")),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
         root: "/app/lib.rs",
         shown_from: "/",
         features: &[],

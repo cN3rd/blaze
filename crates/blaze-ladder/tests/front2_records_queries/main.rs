@@ -52,7 +52,6 @@ mod front2_solved_root_start;
 mod front2_solver_cost;
 mod front2_stalled_goals;
 mod front2_start_rule;
-mod front2_std_is_bstd_note;
 mod front2_suite;
 mod front2_survey;
 mod front2_survey_closure_drop;

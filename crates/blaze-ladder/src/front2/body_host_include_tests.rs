@@ -172,7 +172,7 @@ fn package() -> CrateInput<'static> {
     CrateInput {
         name: "pkg", key: CrateItemKey(ContentId::of("record-backed body include test", b"pkg")),
         root: "/old/pkg/src/lib.rs", shown_from: "/old/pkg/", edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
         features: &[], deps: &[], cfg: &[], script: None,
     }
 }

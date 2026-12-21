@@ -1,6 +1,5 @@
 //! The program's own crate as the names library takes it: its files under the package's
-//! directory, as written (D104: nothing is appended; the root's `fn main` is `std::main`'s
-//! input, blaze-scope `IMPLICIT_MAIN`), its edition. The first
+//! directory, as written (nothing is appended), its edition. The first
 //! step of `run::build_new`, apart so a runner that resolves the toolchain library once
 //! (`crates::library`) makes it per program.
 

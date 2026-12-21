@@ -1923,8 +1923,8 @@ pub fn own() {}
             }
         }
         static FILES: Runner = Runner;
-        let implicit_user = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false };
-        let implicit_pm = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+        let implicit_user = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
+        let implicit_pm = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
         let inputs = [
             CrateInput {
                 name: "user",

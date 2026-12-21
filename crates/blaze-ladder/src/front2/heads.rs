@@ -15,8 +15,6 @@ extern crate alloc;
 use self::alloc::{alloc::Global, boxed::Box, format, vec::Vec};
 use core::fmt;
 
-pub(super) use blaze_driver::edition::effect_edition;
-use blaze_driver::edition::UnitDriverConfig;
 use blaze_driver::world_hooks::{FnAuthority, FrontFunction, UsingParams};
 use blaze_hash::HashMap;
 use blaze_hash::cap::Map;
@@ -1197,103 +1195,6 @@ impl Heads for Maps {
     }
 }
 
-/// Compact 8-bit side-table flags for Blaze-edition automatic structural trait derivation
-/// (`Debug`, `PartialEq`, `Eq`, `Hash`, `Clone`, `Copy`) and `#[blaze::no_auto(...)]` /
-/// `#[no_auto(...)]` suppression on an all-`pub` struct.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct AutoPubFlags(pub u8);
-
-impl AutoPubFlags {
-    pub(crate) const NONE: Self = Self(0);
-    /// Blaze-edition all-`pub` struct (or `pub` unit struct): eligible for structural
-    /// `Debug`, `PartialEq`, `Eq`, `Hash` (even when `#[blaze::linear]` / `#[blaze::immovable]`).
-    pub(crate) const STRUCTURAL: u8 = 1 << 0;
-    /// Also neither `#[blaze::linear]`, `#[blaze::must_handle]`, nor `#[blaze::immovable]`:
-    /// eligible for automatic `Copy` and `Clone`.
-    pub(crate) const COPY_CLONE: u8 = 1 << 1;
-    pub(crate) const NO_DEBUG: u8 = 1 << 2;
-    pub(crate) const NO_PARTIAL_EQ: u8 = 1 << 3;
-    pub(crate) const NO_EQ: u8 = 1 << 4;
-    pub(crate) const NO_HASH: u8 = 1 << 5;
-    pub(crate) const NO_CLONE: u8 = 1 << 6;
-    pub(crate) const NO_COPY: u8 = 1 << 7;
-    pub(crate) const NO_ALL: u8 =
-        Self::NO_DEBUG | Self::NO_PARTIAL_EQ | Self::NO_EQ | Self::NO_HASH | Self::NO_CLONE | Self::NO_COPY;
-
-    #[inline]
-    pub(crate) const fn has(self, bits: u8) -> bool {
-        (self.0 & bits) != 0
-    }
-}
-
-/// Whether an attribute path is `blaze::no_auto` (spaces around `::` allowed) or bare `no_auto`.
-pub(crate) fn is_no_auto_attr(path: &str) -> bool {
-    is_blaze_attr(path, "no_auto") || path.trim() == "no_auto"
-}
-
-/// Parses the trait list inside `#[blaze::no_auto(...)]` / `#[no_auto(...)]` into [`AutoPubFlags`]
-/// suppression bits. Empty arguments (`#[blaze::no_auto]`) or `all` suppress all 6 auto traits.
-pub(crate) fn parse_no_auto_args(args: &str) -> Result<u8, &'static str> {
-    let trimmed = args.trim();
-    if trimmed.is_empty() {
-        return Ok(AutoPubFlags::NO_ALL);
-    }
-    let inner = trimmed.strip_prefix('(').and_then(|s| s.strip_suffix(')')).unwrap_or(trimmed).trim();
-    if inner.is_empty() {
-        return Ok(AutoPubFlags::NO_ALL);
-    }
-    let mut mask = 0u8;
-    for part in inner.split(',').map(|part| part.trim()).filter(|p| !p.is_empty()) {
-        let last = part.rsplit("::").next().unwrap_or(part).trim();
-        mask |= match last {
-            "Debug" => AutoPubFlags::NO_DEBUG,
-            "PartialEq" => AutoPubFlags::NO_PARTIAL_EQ,
-            "Eq" => AutoPubFlags::NO_EQ,
-            "Hash" => AutoPubFlags::NO_HASH,
-            "Clone" => AutoPubFlags::NO_CLONE,
-            "Copy" => AutoPubFlags::NO_COPY,
-            "all" => AutoPubFlags::NO_ALL,
-            _ => return Err("unknown trait in `#[blaze::no_auto(..)]` (expected `Debug`, `PartialEq`, `Eq`, `Hash`, `Clone`, `Copy`, or `all`)"),
-        };
-    }
-    Ok(mask)
-}
-
-/// Whether a lowered struct view `v` of item `key` (in `module`) is eligible for Blaze-edition
-/// automatic structural traits (`AdtFlags::AUTO_STRUCTURAL_PUB` / `AdtFlags::AUTO_COPY_PUB`):
-/// - defined in a crate on Blaze edition (`StdIs::Bstd(_)`),
-/// - `AdtKind::Struct`,
-/// - if it has fields: every field is `pub` (`lf::Vis::Pub`),
-/// - if it has no fields (unit/empty struct): the struct itself is `pub` (`lf::Vis::Pub`).
-pub(crate) fn is_auto_copy_pub_view<'n, S: NamesSource<'n>>(
-    names: S,
-    key: LibKey,
-    module: LibKey,
-    kind: tc::AdtKind,
-    v: &ZirBodyView<'_>,
-) -> Result<bool, Why> {
-    if kind != tc::AdtKind::Struct {
-        return Ok(false);
-    }
-    let Some(krate) = names.crate_of(key).or_else(|| names.crate_of(module)) else {
-        return Ok(false);
-    };
-    if !matches!(names.std_is(krate), Some(blaze_unit_graph::StdIs::Bstd(_))) {
-        return Ok(false);
-    }
-    let field_rows = v.rows(v.list(head::FIELDS))?;
-    if field_rows.is_empty() {
-        return Ok(v.vis() == lf::Vis::Pub);
-    }
-    for &n in field_rows {
-        let f = lf::Field::decode(n)?;
-        if f.vis != lf::Vis::Pub {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
 /// Whether a field default (`a: u8 = 1`, RFC 3681 `default_field_values`) may be written on
 /// a field of `adt`'s variant of constructor `ctor`, at `r`:
 /// - only on a named field of a struct or an enum's struct variant: a tuple struct's or tuple
@@ -1314,9 +1215,9 @@ pub(crate) fn field_default_allowed<'n, S: NamesSource<'n>>(names: S, adt: LibKe
         return Err(Why::Program(Box::from("a field default: the item's crate is not answered"), r));
     };
     match (names.std_is(krate), names.has_feature(krate, "default_field_values")) {
-        (Some(blaze_unit_graph::StdIs::Bstd(_)), _) | (Some(blaze_unit_graph::StdIs::Rust), Some(true)) => Ok(()),
+        (Some(blaze_unit_graph::StdIs::Rust), Some(true)) => Ok(()),
         (Some(blaze_unit_graph::StdIs::Rust), Some(false)) => Err(Why::Program(
-            Box::from("a field default needs `#![feature(default_field_values)]` at the crate root in a Rust edition (on unasked in a blaze edition)"),
+            Box::from("a field default needs `#![feature(default_field_values)]` at the crate root"),
             r,
         )),
         (Some(blaze_unit_graph::StdIs::Rust), None) => Err(Why::Program(Box::from("a field default: the crate root's features are not answered"), r)),
@@ -1357,20 +1258,6 @@ fn head_offset(base: u32, index: usize) -> Result<u32, Why> {
 
 fn head_word(v: &ZirBodyView<'_>, word: usize) -> Result<u32, Why> {
     v.head.get(word).copied().ok_or(Why::Unsupported("missing ZIR head word", Range::new(0, 0)))
-}
-
-/// Required methods and foreign declarations never enter start_body. Check them
-/// before member lowering can defer a signature refusal until a body uses it.
-fn declaration_edition<'n, S: NamesSource<'n>>(names: S, lib: LibKey, module: LibKey, v: &ZirBodyView<'_>) -> Result<(Option<usize>, UnitDriverConfig), Why> {
-    let krate = names.crate_of(lib).or_else(|| names.crate_of(module));
-    let config = UnitDriverConfig::new(krate.and_then(|id| names.blaze_edition(id)));
-    let flags = head_word(v, head::FLAGS)?;
-    if flags & (sig::ASYNC | sig::HAS_BODY) == sig::ASYNC && config.denies_async() {
-        let code = tc::DiagCode::BlazeEditionAsyncDenied.code();
-        let whole = Range::new(0, head_offset(0, v.item().len())?);
-        return Err(Why::Program(format!("{code}: use the suspend effect in place of `async fn`").into_boxed_str(), whole));
-    }
-    Ok((krate, config))
 }
 
 /// An ADT head's own syntax errors (its lowering's `Syntax` findings) refuse it at their place
@@ -3998,7 +3885,6 @@ pub struct Store<'n> {
     /// Queued `where const { COND }` condition requests waiting to be evaluated between rounds.
     pub(super) where_const_pending: core::cell::RefCell<OwnedVec<'static, PendingConstHolds>>,
     /// Installed only for the synchronous semantic pass of one finished body.
-    pub(super) lint_reads: core::cell::RefCell<Option<super::world_items::LintReads>>,
     /// Maps a `PClause::Const` condition key loaded from a frozen `HeadRecord` back to its
     /// owning item (`Want`) so its synthetic `FnHead` can be reconstructed on demand.
     pub(super) where_const_owners: Rows<ItemKey, Want>,
@@ -4008,7 +3894,6 @@ pub struct Store<'n> {
     pub(super) variant_non_exhaustive: Rows<ItemKey, (ItemKey, bool, tc::CtorKind)>,
     /// Each ADT's Blaze-edition automatic structural-trait eligibility and `no_auto` suppression
     /// bits, kept in a side table so `AdtRow` and `head_record::VERSION` stay untouched.
-    pub(crate) auto_copy_pub: Rows<ItemKey, AutoPubFlags>,
     /// Each ADT's `#[blaze::hot_state]` / `#[hot_state]` marker, kept in a side table so `AdtRow`
     /// and `head_record::VERSION` stay untouched.
     pub hot_state: Rows<ItemKey, bool>,
@@ -4613,7 +4498,7 @@ fn lower_in_with_scratch<'a, 's, 'n, S: super::source::NamesSource<'n>>(
         && view.head_opt(head::SYNTAX) != Some(u32::from(u16::from(parser::SyntaxKind::FN)))
     {
         let krate = names.crate_of(key).ok_or(HeadError::NoText(key))?;
-        let effects = effect_edition(names.blaze_edition(krate));
+        let effects = blaze_effects::EffectEdition::LegacyRust;
         if let Some((error, range)) = pointer_row_error(&view, effects).map_err(|why| HeadError::item(key, why))? {
             return Err(HeadError::item(key, Why::Program(format!("{error}").into_boxed_str(), range)));
         }
@@ -5017,11 +4902,9 @@ impl<'n> Store<'n> {
             maps: Maps::new_in(alloc),
             where_const_answers: Rows::new_in(alloc),
             where_const_pending: core::cell::RefCell::new(OwnedVec::new_in(alloc)),
-            lint_reads: core::cell::RefCell::new(None),
             where_const_owners: Rows::new_in(alloc),
             adts: Rows::new_in(alloc),
             variant_non_exhaustive: Rows::new_in(alloc),
-            auto_copy_pub: Rows::new_in(alloc),
             hot_state: Rows::new_in(alloc),
             adt_declarations: Rows::new_in(alloc),
             field_defaults: Rows::new_in(alloc),
@@ -5106,8 +4989,8 @@ impl<'n> Store<'n> {
             freeze_consts,
             method_views,
             stable_tys_error: _,
-            tys, work, maps, where_const_answers, where_const_pending, lint_reads, where_const_owners,
-            adts, variant_non_exhaustive, auto_copy_pub, hot_state, adt_declarations, field_defaults,
+            tys, work, maps, where_const_answers, where_const_pending, where_const_owners,
+            adts, variant_non_exhaustive, hot_state, adt_declarations, field_defaults,
             impls, provisional_impls, provisional_used, active_consts, fns, parametric,
             regions, region_gaps, container_regions, container_scopes, trait_inherits, trait_inherit_refusals, preds,
             sized: sized_slot, from_trait, alloc_shims, pointers: pointers_slot,
@@ -5137,11 +5020,9 @@ impl<'n> Store<'n> {
         maps.clear();
         where_const_answers.clear();
         where_const_pending.get_mut().clear();
-        *lint_reads.get_mut() = None;
         where_const_owners.clear();
         adts.clear();
         variant_non_exhaustive.clear();
-        auto_copy_pub.clear();
         hot_state.clear();
         adt_declarations.clear();
         field_defaults.clear();
@@ -5229,7 +5110,6 @@ impl<'n> Store<'n> {
     fn rebind_body(&mut self, work: Alloc<'static>) {
         self.where_const_answers = Rows::new_in(work);
         *self.where_const_pending.get_mut() = OwnedVec::new_in(work);
-        self.auto_copy_pub = Rows::new_in(work);
         self.hot_state = Rows::new_in(work);
         self.provisional_impls = Rows::new_in(work);
         *self.provisional_used.get_mut() = OwnedVec::new_in(work);
@@ -5770,69 +5650,6 @@ impl<'n> Store<'n> {
                 .map_err(|e| Why::Program(format!("{e}").into_boxed_str(), Range::new(0, 0)))?;
         }
         Ok(())
-    }
-
-    /// Blaze-edition automatic structural-trait flags (`AutoPubFlags`) for ADT `item`.
-    /// Cached in `self.auto_copy_pub` so `AdtRow` and `head_record::VERSION` stay untouched; for
-    /// an ADT loaded from a frozen head record, Rust-edition crates immediately answer and cache
-    /// [`AutoPubFlags::NONE`] without lowering text.
-    pub(crate) fn auto_pub_flags<S: NamesSource<'n>>(&self, names: S, keys: &Keys, item: ItemKey) -> AutoPubFlags {
-        if let Some(&v) = self.auto_copy_pub.get(&item) {
-            return v;
-        }
-        let Some(row) = self.adts.get(&item) else {
-            return AutoPubFlags::NONE;
-        };
-        let flags = if row.kind == tc::AdtKind::Struct {
-            keys.library_in(names, item).map_or(AutoPubFlags::NONE, |lib| {
-                let Some(krate) = names.crate_of(lib) else { return AutoPubFlags::NONE };
-                if !matches!(names.std_is(krate), Some(blaze_unit_graph::StdIs::Bstd(_))) {
-                    return AutoPubFlags::NONE;
-                }
-                let Some(text) = names.signature_text_of(lib) else { return AutoPubFlags::NONE };
-                let Ok(low) = self.lower_alloc_here(names, lib, text.text, self.work_alloc()) else {
-                    return AutoPubFlags::NONE;
-                };
-                let view = low.view();
-                if !is_auto_copy_pub_view(names, lib, lib, tc::AdtKind::Struct, &view).is_ok_and(|x| x) {
-                    return AutoPubFlags::NONE;
-                }
-                let mut bits = AutoPubFlags::STRUCTURAL;
-                if !row.linear.linear() && !row.linear.must_handle() && !row.immovable {
-                    bits |= AutoPubFlags::COPY_CLONE;
-                }
-                if let Ok(attr_rows) = view.rows(view.list(head::ATTRS)) {
-                    for &n in attr_rows {
-                        if let Ok(a) = view.attr(n) {
-                            if let Ok(path) = view.text_at(a.path) {
-                                if is_no_auto_attr(path) {
-                                    if let Ok(arg_text) = view.text_at(a.args) {
-                                        if let Ok(mask) = parse_no_auto_args(arg_text) {
-                                            bits |= mask;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                AutoPubFlags(bits)
-            })
-        } else {
-            AutoPubFlags::NONE
-        };
-        // The computed answer is complete even if the memo table cannot retain it.
-        match self.auto_copy_pub.insert_absent(item, flags) {
-            Ok(Some(stored)) => *stored,
-            Ok(None) | Err(RowsError::Full { .. } | RowsError::ReentrantInsert) => flags,
-        }
-    }
-
-    /// Whether ADT `item` is eligible for Blaze-edition automatic `Copy` (excluding
-    /// `#[blaze::no_auto(Copy)]` and `#[blaze::no_auto(Clone)]`, used by borrow analysis).
-    pub(crate) fn is_auto_copy_pub<S: NamesSource<'n>>(&self, names: S, keys: &Keys, item: ItemKey) -> bool {
-        let f = self.auto_pub_flags(names, keys, item);
-        f.has(AutoPubFlags::COPY_CLONE) && !f.has(AutoPubFlags::NO_COPY) && !f.has(AutoPubFlags::NO_CLONE)
     }
 
     /// Whether ADT `root` is directly `#[blaze::immovable]` or transitively owns an immovable
@@ -6417,7 +6234,7 @@ impl<'n> Store<'n> {
             (Want::Fn(_), ItemDetail::Fn { .. } | ItemDetail::Const { .. } | ItemDetail::Static { .. }) => {
                 let env = Env { module, params: &[], bounds: Bounds::Done(&[]), self_: SelfTy::None, self_assoc: &[], anon: &[], consts: &[], body: None };
                 let marks = self.marks(names, key, text).map_err(|why| HeadError::item(key, why))?;
-                let edition = declaration_edition(names, key, env.module, &v).map_err(|why| HeadError::item(key, why))?;
+                let edition = names.crate_of(key).or_else(|| names.crate_of(env.module));
                 let made = self.fn_head(names, keys, key, key, ck, None, member_fn::FnParent::new(&env, 0, 0, &[], self.tys.alloc()), &[], &v, text, detail, marks, false, None, false, edition);
                 if made.is_ok() && matches!(detail, ItemDetail::Static { .. }) {
                     let m = if v.head.get(head::FLAGS).is_some_and(|&f| f & sig::MUT != 0) { tc::Mutbl::Mut } else { tc::Mutbl::Not };
@@ -7305,9 +7122,7 @@ impl<'n> Store<'n> {
             }
         }
         let bound = if let Some(pointer) = pointer {
-            let edition = names.crate_of(key).or_else(|| names.crate_of(module))
-                .and_then(|krate| names.blaze_edition(krate));
-            pointer_bound(&b, self.tys.view(), &env, v, pointer, effect_edition(edition))?
+            pointer_bound(&b, self.tys.view(), &env, v, pointer, blaze_effects::EffectEdition::LegacyRust)?
         } else {
             None
         };
@@ -8552,7 +8367,6 @@ impl<'n> Store<'n> {
             slot += 1;
         }
         let mut asserted = !declared_variance.is_empty();
-        let mut no_auto_mask = 0u8;
         let mut linear = LinearMarks::default();
         let decl = self.adt_declarations.get(&ck).ok_or(Why::Need(key))?;
         let coherence = decl.marks;
@@ -8601,11 +8415,6 @@ impl<'n> Store<'n> {
             }
             non_exhaustive |= path == "non_exhaustive";
             hot_state |= is_hot_state_attr(path);
-            if is_no_auto_attr(path) {
-                let r = v.site(v.row_range(head_offset(attrs.start, i)?)?)?;
-                no_auto_mask |= parse_no_auto_args(v.text_at(a.args)?)
-                    .map_err(|what| Why::Program(Box::from(what), r))?;
-            }
         }
         soa |= repr.soa;
         sans_io |= names.in_sans_io_scope(key, module);
@@ -8613,19 +8422,6 @@ impl<'n> Store<'n> {
         self.register_record_defaults(names, keys, key, ck, owner, &env, marks, v)?;
         let (lifetimes, field_region_at, field_region_list) = super::borrows::freeze_field_regions(names, keys, self, ck, v, kind, &fields, self.tys.alloc())?;
         let field_regions = super::borrows::FieldRegions::new(field_region_at, field_region_list, self.tys.alloc());
-        // Blaze-edition all-`pub` structs get structural `Debug`/`PartialEq`/`Eq`/`Hash` even
-        // when `#[blaze::linear]` / `#[blaze::must_handle]` / `#[blaze::immovable]` (those traits
-        // only borrow `&self`). Linear, must-handle, and immovable types never get auto `Copy`/`Clone`.
-        let auto_pub = if is_auto_copy_pub_view(names, key, module, kind, v)? {
-            let mut bits = AutoPubFlags::STRUCTURAL | no_auto_mask;
-            if !linear.linear() && !linear.must_handle() && !immovable {
-                bits |= AutoPubFlags::COPY_CLONE;
-            }
-            AutoPubFlags(bits)
-        } else {
-            AutoPubFlags::NONE
-        };
-        self.auto_copy_pub.insert(ck, auto_pub)?;
         self.hot_state.insert(ck, hot_state && kind == tc::AdtKind::Struct)?;
         let field_index = AdtRow::index_fields(&fields, alloc);
         let row = AdtRow { kind, generics, declared_variance, variants, variant_non_exhaustive, fields, field_index, field_vis, repr, valid, discrs, args, capability, handle, sans_io, coarse_key, pod, zeroable, immovable, reflect, soa, non_exhaustive, linear, marks: coherence, always_sized, lifetimes, field_regions };
@@ -9332,7 +9128,7 @@ impl<'n> Store<'n> {
     #[expect(clippy::too_many_arguments, reason = "the fn's parts and its container's")]
     fn member_fn_head<S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, lib: LibKey, key: ItemKey, container: Option<ItemKey>, outer: member_fn::FnParent, inherited: &[PClause], v: &ZirBodyView<'_>, member: &Member<'n>, marks: Option<TextMarks<'n>>, container_const: bool, container_const_unstable: Option<&Unstable>) -> Result<(), Why> {
         names.read_member_signature(member.lib, member.written_by);
-        let edition = declaration_edition(names, lib, outer.module, v)?;
+        let edition = names.crate_of(lib).or_else(|| names.crate_of(outer.module));
         match self.fn_head(names, keys, lib, member.lib, key, container, outer, inherited, v, member.text, member.detail, marks, container_const, container_const_unstable, member.text_inline, edition) {
             Err(why) if propagate_before_gap(&why) => Err(why),
             Err(why) => {
@@ -9535,7 +9331,7 @@ impl<'n> Store<'n> {
     /// `inherited` its container's clauses, `v` its own text's, `marks` its text's tokens'
     /// (front2 item_site.rs).
     #[expect(clippy::too_many_arguments, reason = "the fn's parts and its container's")]
-    fn fn_head<S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, lib: LibKey, owner_lib: LibKey, key: ItemKey, container: Option<ItemKey>, outer: member_fn::FnParent, inherited: &[PClause], v: &ZirBodyView<'_>, text: &'n str, detail: ItemDetail, marks: Option<TextMarks<'n>>, container_const: bool, container_const_unstable: Option<&Unstable>, text_inline: bool, (krate, config): (Option<usize>, UnitDriverConfig)) -> Result<(), Why> {
+    fn fn_head<S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, lib: LibKey, owner_lib: LibKey, key: ItemKey, container: Option<ItemKey>, outer: member_fn::FnParent, inherited: &[PClause], v: &ZirBodyView<'_>, text: &'n str, detail: ItemDetail, marks: Option<TextMarks<'n>>, container_const: bool, container_const_unstable: Option<&Unstable>, text_inline: bool, krate: Option<usize>) -> Result<(), Why> {
         if self.has_variant_key(key) {
             return Err(Why::Program("a function key is already a variant key".into(), Range::new(0, 0)));
         }
@@ -9688,14 +9484,14 @@ impl<'n> Store<'n> {
         let mut self_param = false;
         let mut consumes_params = 0u64;
         let mut param_views: OwnedVec<'static, (u16, tc::FieldView)> = OwnedVec::new_in(alloc);
-        let effect_edition = config.effect_edition();
+        let effect_edition = blaze_effects::EffectEdition::LegacyRust;
         let mut fn_ptr_effects = OwnedVec::new_in(alloc);
         let mut param_defaults = OwnedVec::new_in(alloc);
         let mut default_scalars = OwnedVec::new_in(alloc);
         let mut param_callables = OwnedVec::new_in(alloc);
         // Keep malformed rows on the existing declaration diagnostic path.
         let mut pointer_error = if matches!(detail, ItemDetail::Fn { .. }) {
-            super::check::check_result_signature(v, krate.and_then(|index| names.blaze_edition(index)))?;
+            super::check::check_result_signature(v)?;
             pointer_row_error(v, effect_edition)?
         } else {
             None
@@ -9887,12 +9683,10 @@ impl<'n> Store<'n> {
                 None => None,
                 // Legacy capability rows live only in fn_ptr_effects. The callable
                 // decoder accepts intrinsic effects only.
-                Some(_) if !config.unifies_callable_effects()
-                    && bound.is_some_and(blaze_effects::EffectSet::has_legacy_capability_bits) => None,
+                Some(_) if bound.is_some_and(blaze_effects::EffectSet::has_legacy_capability_bits) => None,
                 // The decoder supplies an implicit pure row for Blaze pointers.
                 // Legacy declarations only constrain explicitly marked slots.
-                Some(id) if !config.unifies_callable_effects()
-                    && matches!(v.ty(id)?, lf::TypeRef::FnPtr { pure: false, effects: None, .. }) => None,
+                Some(id) if matches!(v.ty(id)?, lf::TypeRef::FnPtr { pure: false, effects: None, .. }) => None,
                 Some(id) => match tc::effect_row::decode_zir_callable(v, id) {
                     // The ZIR decoder resolves names and variables but does not check
                     // device eligibility. Keep the first diagnostic even for Fn paths,
@@ -10118,12 +9912,9 @@ impl<'n> Store<'n> {
             // Its clauses are derived (`Future`, `Output = T`, `Sized`); `Future` and `Output = T`
             // are laid below once `written_output` is numbered by `fn_regions`.
             let mut op = Preds::new_in(fn_scope.clone_in(alloc));
-            // Keep the coroutine root and its opaque so typeck can report
-            // BlazeEditionAsyncDenied even when the unit has no Future lang item.
             let future = match self.sized {
                 Some(sized) => super::langs::future_trait(Paths { names }, sized)
                     .map_err(|e| Why::Program(format!("the `Future` trait of an `async fn`: {e}").into_boxed_str(), whole))?,
-                None if config.denies_async() => None,
                 None => return Err(Why::Unsupported("an `async fn` in a program with no `Sized` (no core)", whole)),
             };
             if let Some(fut) = future {
@@ -10131,7 +9922,7 @@ impl<'n> Store<'n> {
                 op.push(PClause::Trait { trait_: fut_ck, args }, hreg::Src::Derived);
                 op.push(PClause::Projection { trait_: fut_ck, args, name: Name::of("Output"), term: written }, hreg::Src::Derived);
                 async_info = Some((k, fut_ck, args));
-            } else if !config.denies_async() {
+            } else {
                 return Err(Why::Unsupported("an `async fn` in a program whose core has no `future::Future`", whole));
             }
             if let Some(s) = self.sized {
@@ -11928,7 +11719,7 @@ pub fn use_named<'a>(a: NamedActor<'a>) -> &'a str { a.name }
             name: "app",
             key: CrateItemKey(ContentId::of("record spread test", b"app")),
             edition: Edition::E2024,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
             root: "/app/lib.rs",
             shown_from: "/",
             features: &[],
@@ -12188,7 +11979,7 @@ pub type AliasUserRefusal = [u8; { non_const_fn() + 1 }];
             name: "app",
             key: crate_key,
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             root: "/0/lib.rs",
             shown_from: "/",
             features: &[],
@@ -12477,7 +12268,7 @@ define_fn!();
             name: "app",
             key: CrateItemKey(ContentId::of("fn return macro marks test", b"app")),
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
             root: "/app/lib.rs",
             shown_from: "/",
             features: &[],

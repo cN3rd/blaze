@@ -29,7 +29,6 @@ use std::format;
 use std::vec::Vec;
 
 use blaze_consteval::{Fact, FnKind};
-use blaze_driver::edition::{CalleeEdition, CallerEdition, UnitDriverConfig};
 use blaze_driver::world_hooks::ConstCallDecision;
 use blaze_id::ItemKey as LibKey;
 use blaze_own::Alloc;
@@ -44,13 +43,7 @@ use super::item_shown::{ItemShown, head_error_shown};
 use super::keys::{Keys, MemberKind, Origin, checker_of};
 use super::source::NamesSource;
 
-/// A known Rust unit has no Blaze edition. A missing unit has no policy.
-pub(super) fn unit_config<'n>(names: impl NamesSource<'n>, module: LibKey) -> Option<UnitDriverConfig> {
-    Some(UnitDriverConfig::new(names.std_is(names.crate_of(module)?)?.blaze_edition()))
-}
-
-/// The caller selects the CTFE rule. The callee's defining module supplies
-/// its effect default, including for methods without independent library keys.
+/// A missing caller or defining unit cannot certify a const-evaluation decision.
 pub(super) fn call_decision<'n>(
     names: impl NamesSource<'n>,
     store: &Store<'n>,
@@ -58,10 +51,10 @@ pub(super) fn call_decision<'n>(
     callee: ItemKey,
 ) -> Result<ConstCallDecision, ItemKey> {
     let caller_head = store.fns.get(&caller).ok_or(caller)?;
-    let caller_edition = CallerEdition::new(unit_config(names, caller_head.module).ok_or(caller)?);
+    names.std_is(names.crate_of(caller_head.module).ok_or(caller)?).ok_or(caller)?;
     let head = store.fns.get(&callee).ok_or(callee)?;
-    let callee_edition = CalleeEdition::new(unit_config(names, head.module).ok_or(callee)?);
-    Ok(caller_edition.const_eval_call_decision(callee_edition, head.front_function()))
+    names.std_is(names.crate_of(head.module).ok_or(callee)?).ok_or(callee)?;
+    Ok(head.front_function().const_eval_call_decision())
 }
 
 /// Missing authority to interpret a call is a failed head read. Propagate

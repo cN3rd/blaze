@@ -515,7 +515,7 @@ pub(crate) fn check_body_keyed<'n, S: NamesSource<'n>>(
     // matching `ProjectWorld::check` and `ProjectWorld::check_borrows`. `check_counted` has no
     // deferring entry and keeps `Stalls::Gap`.
     let stalls = if count.is_none() { super::stalled_goals::Stalls::Decide } else { super::stalled_goals::Stalls::Gap };
-    let (mut done, report, _, defaults) = super::check::check_rounds_as(r, body, scope, count, asked, stalls, root_keys)?;
+    let (mut done, report, defaults) = super::check::check_rounds_as(r, body, scope, count, asked, stalls, root_keys)?;
     let scratch = r.store.work_alloc();
     let owner = body.typeck.owner;
     let mut used_provisional = false;
@@ -615,23 +615,23 @@ pub fn check_body_filed_as<'n, S: NamesSource<'n>>(
     asked: Option<&mut super::reads::Asked<'_>>,
     stalls: super::stalled_goals::Stalls,
 ) -> Result<(tc::Checked<'static>, Filed), CheckFail> {
-    check_body_filed_with_findings(r, body, scope, count, asked, stalls)
-        .map(|(done, filed, _, _)| (done, filed))
+    check_body_filed_with_report(r, body, scope, count, asked, stalls)
+        .map(|(done, filed, _)| (done, filed))
 }
 
-pub(super) fn check_body_filed_with_findings<'n, S: NamesSource<'n>>(
+pub(super) fn check_body_filed_with_report<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     body: &Body<'_>,
     scope: &BodyScope<'_>,
     count: Option<(&mut tc::Tally, &dyn tc::Clock)>,
     asked: Option<&mut super::reads::Asked<'_>>,
     stalls: super::stalled_goals::Stalls,
-) -> Result<(tc::Checked<'static>, Filed, super::check::SemanticFindings<'static>, super::check::CallReport), CheckFail> {
-    let (mut done, report, findings, defaults) = super::check::check_rounds_as(r, body, scope, count, asked, stalls, None)?;
+) -> Result<(tc::Checked<'static>, Filed, super::check::CallReport), CheckFail> {
+    let (mut done, report, defaults) = super::check::check_rounds_as(r, body, scope, count, asked, stalls, None)?;
     // Runtime closures and opaque types use the same projected ordinals.
     super::opaque_auto::file(r, body, &done)?;
     let filed = Filed::new(done.file_out(), defaults);
-    Ok((done, filed, findings, report))
+    Ok((done, filed, report))
 }
 
 #[cfg(test)]

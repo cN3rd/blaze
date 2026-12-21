@@ -208,10 +208,6 @@ pub enum Front2Refusal {
     /// The Rust start refuses `item` (the root's `main`, or two `#[lang = "start"]` items):
     /// `what` says which rule (start.rs [`super::start::rust_start`]).
     Start { item: Box<str>, what: &'static str },
-    /// A blaze-edition program crate exports no hosted entry (run_entry.rs
-    /// [`run_entry::HostedStartMissing`], the record walk's `EntryRefusal::NoHostedStart`):
-    /// never started at its `main` directly.
-    NoHostedStart,
     /// The names source did not answer a fact the start rule reads (over records: the error is
     /// in the source's log): `what` names the question, `krate` the crate it was asked of.
     StartFact { krate: usize, what: &'static str },
@@ -315,7 +311,6 @@ impl core::fmt::Display for Front2Refusal {
             }
             Front2Refusal::NoLangStart { shelf } => write!(f, "the shelf has no `#[lang = \"start\"]` item: {shelf}"),
             Front2Refusal::Start { item, what } => write!(f, "front2: the Rust start: `{item}` {what}"),
-            Front2Refusal::NoHostedStart => write!(f, "front2: the program's start: {}", run_entry::HostedStartMissing),
             Front2Refusal::StartFact { krate, what } => {
                 write!(f, "front2: the program's start: the names source did not answer {what} of crate {krate} (the start rule reads it: program.rs `start_of`)")
             }
@@ -1607,23 +1602,6 @@ impl<'n> Front2Program<'n> {
             Starts::Tests(keys) | Starts::Within { roots: keys, .. } => super::linked::Linked::of_keys(names, keys, alloc),
         }
         .map_err(|e| Front2Refusal::Front(super::FrontError::Roots(e)))?;
-        // A rejected item expansion leaves no invocation for reachability to visit.
-        // Include test roots and dependencies, but exclude unrelated workspace crates.
-        use blaze_scope::resolve::{ExpandNote, NamesNote};
-        for krate in linked.crates() {
-            for note in names.notes(krate) {
-                if let NamesNote::Expand {
-                    call,
-                    note: ExpandNote::Expand {
-                        macro_name,
-                        error: error @ blaze_expand::ExpandError::MacrosForbiddenInBlazeEdition { .. },
-                    },
-                    ..
-                } = note {
-                    return Err(Front2Refusal::ItemMacro { call: *call, name: (*macro_name).into(), error: *error });
-                }
-            }
-        }
         let mut front = Front2::for_program_in(names, frame, user, &linked, alloc).map_err(Front2Refusal::Front)?;
         // Made before the roots: a Rust program's start reads `main`'s head (start.rs).
         let mut store = Store::new(front.index.lang("sized"), front.frame, alloc);
@@ -1759,7 +1737,7 @@ pub enum StartOf {
 
 /// THE START RULE (one home): an exported entry ([`exported_entry`]); else the root's start
 /// ([`run_entry::RootStart`], from crate 0's `Implicit::std` and root attributes: a
-/// blaze-edition root with no export is refused, [`Front2Refusal::NoHostedStart`]), refined by
+/// the root's start choice), refined by
 /// what is linked (start.rs `linked_lang_start`: a `#![no_std]` root's `extern crate std`, a
 /// shelf-less program), which `RootStart` does not read. Reads crate 0's items and the linked
 /// crates' lang rows; no head, no body. [`Front2Program`]'s walk and `blaze run`'s choice of
@@ -1779,8 +1757,8 @@ pub fn start_of<'n, S: super::source::NamesSource<'n>>(names: S, alloc: Alloc<'n
         return Err(Front2Refusal::NoMain);
     }
     let start = run_entry::RootStart::of_names(names).ok_or(Front2Refusal::StartFact { krate: 0, what: "its `Implicit::std` and its root's `#![no_core]`/`#![no_std]`" })?;
-    match start.unexported().map_err(|run_entry::HostedStartMissing| Front2Refusal::NoHostedStart)? {
-        run_entry::Unhosted::LangStart | run_entry::Unhosted::Direct => match super::start::linked_lang_start(names, alloc)? {
+    match start {
+        run_entry::RootStart::LangStart | run_entry::RootStart::Direct => match super::start::linked_lang_start(names, alloc)? {
             Some(lang_start) => Ok(StartOf::LangStart(lang_start)),
             None => Ok(StartOf::Direct),
         },
@@ -3245,7 +3223,6 @@ pub fn anchor() {}
                 std: StdIs::Rust,
                 prelude: Prelude::Rust(edition::Edition::Edition2021),
                 proc_macro: false,
-                entry: false,
             },
             root,
             shown_from: "/",

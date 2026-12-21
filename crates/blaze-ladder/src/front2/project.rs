@@ -189,9 +189,6 @@ pub struct BodyVerdict<'a> {
     /// Registered typed lints, sorted by range. The CLI resolves each name with
     /// `blaze_lint::Rule::from_name`. These do not affect [`BodyVerdict::is_clean`].
     pub findings: Covariant<'a, Vec<BodyLintFinding<'a>>>,
-    /// Semantic advice without a registered CLI rule. Preserve the typed evidence
-    /// for consumers that can present it directly.
-    pub semantic_advisories: Covariant<'a, Vec<blaze_typeck::semantic_lints::SemanticLintFinding>>,
     /// What a check that finished could not decide, sorted by range: each is "not checked" to
     /// whoever prints the verdict ([`BodyUndecided`]).
     pub undecided: Covariant<'a, Vec<BodyUndecided<'a>>>,
@@ -648,7 +645,6 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         let view = blaze_typeck::BodyView {
             owner: item,
             edition: blaze_typeck::Edition::E2024,
-            blaze_edition: None,
             params: &[],
             root: blaze_typeck::ExprId(0),
             exprs: &[],
@@ -762,7 +758,6 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             diagnostics: Covariant::new(Vec::new(), alloc),
             effect_witnesses: Covariant::new(Vec::new(), alloc),
             findings: Covariant::new(Vec::new(), alloc),
-            semantic_advisories: Covariant::new(Vec::new(), alloc),
             undecided: Covariant::new(Vec::new(), alloc),
             gaps: Covariant::new(Vec::new(), alloc),
             refused: None,
@@ -876,7 +871,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         let rounds = Cost::enter(cost, Part::Rounds);
         let checked = {
             let scope = lowered.scope(&spell);
-            super::body_reads::check_body_filed_with_findings(&mut r, &*lowered, &scope, None, Some(&mut asked), stalls)
+            super::body_reads::check_body_filed_with_report(&mut r, &*lowered, &scope, None, Some(&mut asked), stalls)
         };
         drop(rounds);
         let _reads = Cost::enter(cost, Part::Reads);
@@ -893,7 +888,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             Ok(BodyReads { rows, reach: Reach::Whole })
         };
         verdict.facts = match (&checked, &asked.finished) {
-            (Ok((_, filed, _, _)), _) => whole(&filed.reads.body),
+            (Ok((_, filed, _)), _) => whole(&filed.reads.body),
             (Err(_), Some(list)) => whole(list),
             (Err(_), None) => match buckets {
                 Some(b) => seen.and_then(|seen| super::reads::facts_with_buckets(&asked.questions, None, module, written.paths, written.segments, Some((b, seen)), alloc)),
@@ -901,7 +896,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             }
             .map(|rows| BodyReads { rows, reach: Reach::Asked }),
         };
-        if let Ok((_, filed, _, _)) = &checked {
+        if let Ok((_, filed, _)) = &checked {
             super::borrow_reads::file_borrow_reads(&mut verdict, &filed.reads.defaults, alloc);
         }
         if let Ok(list) = &verdict.facts {
@@ -910,7 +905,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             }
         }
         match checked {
-            Ok((mut done, _, semantic, report)) => {
+            Ok((mut done, _, report)) => {
                 for d in done.diags.iter() {
                     let about = super::check::diag_about(&r, &spell, done.types.view(), &written, d, &done.why);
                     verdict.diagnostics.push(BodyDiagnostic {
@@ -927,7 +922,6 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                 for f in done.findings.iter() {
                     verdict.findings.push(lint_finding(&r, f, alloc), alloc);
                 }
-                append_semantic_findings(&mut verdict, &semantic, alloc);
                 for u in done.undecided.iter() {
                     let at = u.at();
                     let text = match *u {
@@ -1069,7 +1063,6 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             diagnostics: Covariant::new(Vec::new(), alloc),
             effect_witnesses: Covariant::new(Vec::new(), alloc),
             findings: Covariant::new(Vec::new(), alloc),
-            semantic_advisories: Covariant::new(Vec::new(), alloc),
             undecided: Covariant::new(Vec::new(), alloc),
             gaps: Covariant::new(Vec::new(), alloc),
             refused: None,
@@ -1081,20 +1074,6 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         };
         for finding in checked.findings.iter() {
             verdict.findings.push(lint_finding(&r, finding, alloc), alloc);
-        }
-        // Semantic findings are outside the checked columns. Recompute them
-        // on replay, requesting a full check if the saved facts are incomplete.
-        {
-            let scope = lowered.scope(&spell);
-            let types = match lowered.tys.view(&r.store.tys) {
-                Ok(types) => types,
-                Err(_) => return None,
-            };
-            let mut body_view = lowered.typeck.view(types);
-            super::check::configure_body(&r, scope.module, &mut body_view);
-            let world = super::check::world_at(&r, &scope);
-            let Ok(semantic) = super::check::semantic_lints(&body_view, checked, &world, alloc) else { return None };
-            append_semantic_findings(&mut verdict, &semantic, alloc);
         }
         check_contracts(&mut r, prepared, &lowered, checked, &mut verdict, alloc);
         then(&mut r, &lowered, checked);
@@ -1147,31 +1126,6 @@ fn check_diagnostics<'a, 'n, S: NamesSource<'n>>(
             code: code.code(), text, start, end, notes: Covariant::new(Vec::new(), alloc),
         },
         alloc);
-    }
-}
-
-fn append_semantic_findings<'a>(
-    verdict: &mut BodyVerdict<'a>, findings: &[blaze_typeck::semantic_lints::SemanticLintFinding], alloc: Alloc<'a>,
-) {
-    use blaze_typeck::semantic_lints::SemanticLintKind;
-    let before = verdict.findings.len();
-    for finding in findings {
-        match finding.kind {
-            SemanticLintKind::LossyMapErrPayloadDiscard => {
-                let text = "map_err discards an error payload. Keep the source error in the converted value.";
-                verdict.findings.push(BodyLintFinding {
-                    lint: "lossy-map-err", text: Covariant::new(String::from_str(text, alloc), alloc),
-                    start: finding.at.start, end: finding.at.end,
-                },
-                alloc);
-            }
-            SemanticLintKind::CapabilityGenericShouldUseUsingOrDyn => {
-                verdict.semantic_advisories.push(*finding, alloc);
-            }
-        }
-    }
-    if verdict.findings.len() != before {
-        verdict.findings.sort_by_key(|finding| (finding.start, finding.end, finding.lint));
     }
 }
 
@@ -3557,7 +3511,7 @@ fn collect_closure_rows<'n, S: NamesSource<'n>>(
     }
     let view = body.lowered.view();
     let typed = body.typeck.view(blaze_typeck::PTys::EMPTY);
-    let edition = super::heads::effect_edition(names.crate_of(body.module).and_then(|id| names.blaze_edition(id)));
+    let edition = blaze_effects::EffectEdition::LegacyRust;
     for (ordinal, &expr) in done.closures.column::<0>().iter().enumerate() {
         let source = typed.source_expr(expr);
         let Expr::Closure { row } = view.expr(source)? else {
@@ -3586,12 +3540,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
     let Some(owner_head) = r.store.fns.get(&body.owner) else {
         return;
     };
-    // Methods have no standalone library key. Their defining module carries the edition.
-    let owner_blaze_edition = r.keys.library_in(r.names, body.owner)
-        .and_then(|lib| r.names.crate_of(lib))
-        .or_else(|| r.names.crate_of(body.module))
-        .and_then(|owner_krate| r.names.blaze_edition(owner_krate));
-    let declared = super::effects_driver::effective_declared(owner_head.authority.effects(), owner_blaze_edition);
+    let declared = owner_head.authority.effects();
     let has_owner_param_bounds = !owner_head.effect_type_params.is_empty();
     let has_any_bounded_callee = done
         .callees
@@ -3688,7 +3637,7 @@ fn run_effect_check_inner<'n, 'a, S: NamesSource<'n>>(
             };
             check_body_effects_with_solver(
                 &mut solver, root_inst, done.callees.column::<1>(), root_summary,
-                owner_blaze_edition, &provider, &mut bodies,
+                &provider, &mut bodies,
                 alloc,
             )
         };

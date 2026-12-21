@@ -15,12 +15,11 @@
 //! Expected lines:
 //!   test entry_key_is_the_roots_main ... ok
 //!   test exported_wins ... ok
-//!   test blaze_edition_without_export_is_refused ... ok
 
 
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::keys::checker_of;
-use blaze_ladder::front2::program::run_entry::{EntryHow, EntryRefusal, RootStart, run_entry};
+use blaze_ladder::front2::program::run_entry::{EntryHow, RootStart, run_entry};
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Edition, Namespace, PathKind};
@@ -93,11 +92,7 @@ fn exported_wins() {
 }
 
 #[test]
-fn blaze_edition_without_export_is_refused() {
-    with_names(DIRECT, |names, _| match run_entry(names, RootStart::Hosted, blaze_own::testing::heap().alloc()) {
-        Err(EntryRefusal::NoHostedStart) => {}
-        other => panic!("a blaze-edition root with no `bstd_hosted_start` is refused by name, got {other:?}"),
-    });
+fn rust_program_with_std_uses_lang_start() {
     assert_eq!(RootStart::of(blaze_unit_graph::StdIs::Rust, false, false), RootStart::LangStart);
 }
 

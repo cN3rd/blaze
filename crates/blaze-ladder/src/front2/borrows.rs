@@ -1483,33 +1483,6 @@ fn auto_copy_walk<'n, 'a, S: NamesSource<'n>>(
                             }
                         }
                     }
-                    CopyImpl::None if r.store.is_auto_copy_pub(r.names, r.keys, nested_k) => {
-                        // No `Drop` impl (none without the lang item) and no negative `Clone`
-                        // impl: each asked in turn, an unanswered one the walk's error.
-                        let has_drop = match has_impl(r, langs.drop, nested_k) {
-                            Ok(has) => has,
-                            Err(ImplsUnknown::NoLangItem) => false,
-                            Err(why) => return Err(FactUnread::Impls { adt: nested_k, fact: "Drop", why }),
-                        };
-                        if has_drop {
-                            return Ok(false);
-                        }
-                        match copy_impl_state(r, langs.clone, nested_k, alloc) {
-                            Ok(CopyImpl::Negative) => return Ok(false),
-                            Ok(CopyImpl::None | CopyImpl::Positive) | Err(ImplsUnknown::NoLangItem) => {}
-                            Err(why) => return Err(FactUnread::Impls { adt: nested_k, fact: "Clone", why }),
-                        }
-                        let env_id = envs.len();
-                        envs.push((env, nested_args), alloc);
-                        let nrow = r.store.adts.get(&nested_k).ok_or(FactUnread::Unmade {
-                            item: nested_k,
-                            why: AdtUnmade::NoRow,
-                            what: "an ADT an auto-`Copy` struct's field names",
-                        })?;
-                        for f in nrow.fields.iter() {
-                            stack.push((f.ty, Some(env_id)), alloc);
-                        }
-                    }
                     CopyImpl::None | CopyImpl::Negative => return Ok(false),
                 }
             }
@@ -2254,11 +2227,7 @@ fn inferable_receiver<'n>(
         .and_then(|at| ih.fn_vis.as_slice().get(at))
         .ok_or(FactUnread::Malformed { item: key, what: "method's visibility in its impl head" })?;
     if *vis != super::heads::MemberVis::SelfMod {
-        let unit = super::const_fn_fact::unit_config(names, f.module)
-            .ok_or(FactUnread::Malformed { item: key, what: "method's defining unit for receiver inference" })?;
-        if !unit.allows_pub_signature_inference() {
-            return Ok(None);
-        }
+        return Ok(None);
     }
     let tys = store.tys.view();
     let Ok(tc::PNode::Adt(adt, _)) = tys.node(ih.self_ty) else { return Ok(None) };
@@ -2338,7 +2307,6 @@ fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Metho
         return Ok(summary);
     }
     let mut source = body.typeck.view(r.store.tys.view());
-    super::check::configure_body(r, body.module, &mut source);
     let projected = { let alloc = scratch; tc::project_exec(&source, &done, alloc) };
     let Some(exec) = projected.map_err(|error| FactUnread::Table {
         item: Some(item), what: "a method's executable body", error,
@@ -3399,31 +3367,6 @@ fn gather_copy_drop<'n, 'a, S: NamesSource<'n>>(
                 noted(&mut g.unread, fields::copy_args_of(r, langs, key, copy, &mut g.copy_need, alloc)).flatten()
             };
             (copy, copy_need)
-        }
-        Ok(CopyImpl::None) if no_drop && r.store.is_auto_copy_pub(r.names, r.keys, key) => {
-            // An auto-`Copy` ADT's `Clone` answer decides it (a negative `Clone` impl: not
-            // `Copy`); an answer not given is the body's refusal, not "has no `Clone`"
-            // (before, `!matches!(.., Ok(Negative))` took every error as a pass).
-            let clone_negative = match copy_impl_state(r, langs.clone, key, alloc) {
-                Ok(state) => state == CopyImpl::Negative,
-                Err(ImplsUnknown::NoLangItem) => false,
-                Err(why) => {
-                    note_unread(&mut g.unread, FactUnread::Impls { adt: key, fact: "Clone", why });
-                    true
-                }
-            };
-            if clone_negative {
-                (Some(false), None)
-            } else {
-                match auto_copy_of(r, langs, key, &mut g.copy_need, alloc) {
-                    Ok((true, mask)) => (Some(true), if plant == FactsPlant::NoCopyArgs { None } else { mask }),
-                    Ok((false, _)) => (Some(false), None),
-                    Err(why) => {
-                        note_unread(&mut g.unread, why);
-                        (None, None)
-                    }
-                }
-            }
         }
         Ok(CopyImpl::None | CopyImpl::Negative) => (Some(false), None),
         Err(_) => (None, None),
@@ -4633,7 +4576,6 @@ pub(super) fn witness_and_decide<'n, 'a, S: NamesSource<'n>>(
     let result = super::check::with_round_scratch(&mut slot, |scratch| {
         // This path also runs directly from body_reads, before publication.
         let mut source = body.typeck.view(tc::PTys::EMPTY);
-        super::check::configure_body(r, body.module, &mut source);
         let projected = { let alloc = scratch; tc::project_exec(&source, done, alloc) };
         let exec = match projected {
             Ok(Some(exec)) => exec,
@@ -4964,7 +4906,6 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
         }
     };
     let mut view = body.typeck.view(tys);
-    super::check::configure_body(r, body.module, &mut view);
     let replay;
     let calls = if let Some(calls) = body.call_plans.as_deref().filter(|_| view.source_exprs.is_empty()) {
         calls
@@ -8544,7 +8485,7 @@ fn crc_for_loop_ok() -> u32 {
             root: "/cval/src/lib.rs",
             shown_from: "/cval/",
             edition: Edition::E2024,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false, entry: false },
+            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
             features: &[],
             deps: &[],
             cfg: &[],

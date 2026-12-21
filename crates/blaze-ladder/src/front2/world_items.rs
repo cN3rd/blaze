@@ -540,224 +540,7 @@ fn checked_scopes_partition_one_cache_and_track_impl_edits() {
     assert_eq!(original, scopes(initial));
 }
 
-#[cfg(test)]
-#[test]
-fn lint_only_adt_and_trait_reads_replay_in_a_fresh_world() {
-    use super::project::ProjectWorld;
-    use super::tables::head_tests::{CORE, CORE_AT, a, cells, paired_world_with_core};
-    use tc::{Question, ReadList, Replay};
-
-    let fixture = |attribute: &str, scalar: &str| {
-        let app = alloc::format!("#![no_std]
-            {attribute} pub trait Clock {{}}
-            pub struct Payload<T> {{ source: (T, *const {scalar}), extra: T }}
-            pub fn observe<T: Clock>(clock: &T) {{}}
-        ").leak();
-        let (names, records, frame) = paired_world_with_core(app, CORE);
-        let mut project = crate::must_ok(ProjectWorld::from_records(records, frame, &[CORE_AT], a()), "project");
-        for want in cells(records).iter().copied() {
-            crate::must_ok(project.store.ensure(records, &mut project.front.keys, want), "head");
-        }
-        let key = |name: &str| checker_of(crate::must_some(names.items(0).find_map(|(key, _, _)| {
-            (names.item_text(key)?.name == Some(name)).then_some(key)
-        }), name));
-        (project, key("observe"), key("Clock"), key("Payload"))
-    };
-    let marked = "#[blaze::capability]";
-    let (original, owner, clock, payload) = fixture(marked, "u8");
-    // Ask the same world methods as semantic_lints. No checker read is
-    // available to shadow a wrong digest in the supplemental list.
-    let empty = ReadList { rows: blaze_own::Soa::with_capacity_in(0, a()) };
-    let pending = crate::must_ok(ctor_world(
-        original.front.names, &original.front.keys, &original.front.index, &original.store, None, owner,
-        &RefCell::new(Vec::new_in(Global)), &RefCell::new(Vec::new_in(Global)), |world| {
-            assert!(world.store.lint_reads.replace(Some(LintReads::new(a()))).is_none());
-            assert!(crate::must_ok(world.lint_adt(payload), "payload").is_some());
-            assert!(crate::must_ok(world.lint_attrs(clock), "bound").is_capability());
-            crate::must_some(world.store.lint_reads.take(), "lint reads")
-        },
-    ), "owner");
-    let mut answers = crate::must_ok(pending.finish(&original.store, &empty, a()), "lint digests");
-    answers.sort_unstable_by_key(|&(q, _)| q);
-    let mut rows = blaze_own::Soa::with_capacity_in(2, a());
-    for &row in answers.iter() {
-        rows.push(row);
-    }
-    let kept = ReadList { rows };
-    assert!(kept.holds(&Question::Adt(payload)) && kept.holds(&Question::Attrs(clock)));
-    let bound_answer = crate::must_some(kept.hash_of(&Question::Attrs(clock)), "trait attributes");
-    for (attr, scalar, expected) in [
-        (marked, "u8", Replay::Holds),
-        ("", "u8", Replay::Moved(Question::Attrs(clock))),
-        (marked, "u16", Replay::Moved(Question::Adt(payload))),
-    ] {
-        let (today, observer, bound, error) = fixture(attr, scalar);
-        assert_eq!((observer, bound, error), (owner, clock, payload));
-        assert_eq!(today.replay_head_reads(owner, &kept, a()), Ok(expected));
-        assert_eq!(today.attrs_holds(bound, bound_answer, a()), attr == marked);
-    }
-}
-
-/// The standalone pass owns a private typeck recorder. Keep ordinary
-/// answers directly and defer tabled ones until checker reuse is known.
-pub(super) struct LintReads {
-    ordinary: OwnedVec<'static, (tc::Question, u64)>,
-    adts: OwnedVec<'static, ItemKey>,
-}
-
-impl LintReads {
-    pub(super) fn new(alloc: blaze_own::Alloc<'static>) -> Self {
-        Self { ordinary: OwnedVec::new_in(alloc), adts: OwnedVec::new_in(alloc) }
-    }
-
-    pub(super) fn finish(
-        mut self, store: &Store<'_>, kept: &tc::ReadList<'_>, scratch: blaze_own::Alloc<'_>,
-    ) -> Result<OwnedVec<'static, (tc::Question, u64)>, tc::CheckError> {
-        use tc::ContentHash;
-        if self.adts.is_empty() {
-            return Ok(self.ordinary);
-        }
-        self.adts.sort_unstable();
-        self.adts.dedup();
-        let types = store.tys.view();
-        let mut memo = blaze_hash::HashMap::<PTy, u64, _>::new_in(scratch);
-        let mut work = OwnedVec::new_in(scratch);
-        let mut kids = OwnedVec::new_in(scratch);
-        for &item in self.adts.iter() {
-            let question = tc::Question::Adt(item);
-            if kept.holds(&question) {
-                continue;
-            }
-            // world.rs: Hashes::rooted<Option<Adt>>. All ADTs read by
-            // adt_once share this store's type table throughout the round.
-            let mut h = tc::StableHasher::new("answer shape");
-            let adt = store.adts.get(&item);
-            h.tag(u8::from(adt.is_some()));
-            if let Some(a) = adt {
-                h.tag(match a.kind {
-                    tc::AdtKind::Struct => 0, tc::AdtKind::Enum => 1, tc::AdtKind::Union => 2,
-                });
-                h.u32(a.generics);
-                a.variants.as_slice().hash_into(&mut h);
-                h.u64(blaze_own::blaze_int::Cast::<usize, u64>::widen(a.fields.len()));
-                for field in a.fields.iter() {
-                    h.u64(field.name.0);
-                }
-                for field in a.fields.iter() {
-                    work.push_in((field.ty, false));
-                    while let Some((ty, expanded)) = work.pop() {
-                        if memo.contains_key(&ty) {
-                            continue;
-                        }
-                        let node = types.node(ty)?;
-                        kids.clear();
-                        types.children_of(node, &mut kids)?;
-                        let invalid = |child: PTy| tc::CheckError::Malformed(tc::Malformed::TypeOrder {
-                            node: ty.0, child: child.0,
-                        });
-                        if !expanded {
-                            work.push_in((ty, true));
-                            for &child in kids.iter() {
-                                if child >= ty {
-                                    return Err(invalid(child));
-                                }
-                                work.push_in((child, false));
-                            }
-                        } else {
-                            let mut term = lint_term_shape(node);
-                            if matches!(node, tc::PNode::Record(..)) {
-                                term.u64(types.record_defaults_tag(ty));
-                            }
-                            for child in kids.iter() {
-                                term.u64(*memo.get(child).ok_or_else(|| invalid(*child))?);
-                            }
-                            memo.insert(ty, term.finish());
-                        }
-                    }
-                    h.u64(*memo.get(&field.ty).ok_or(tc::CheckError::Malformed(tc::Malformed::NoRecord(question)))?);
-                }
-            }
-            self.ordinary.push_in((question, h.finish()));
-        }
-        Ok(self.ordinary)
-    }
-}
-
-/// Typeck's portable::hash_node_shape is private. Use its handle erasure
-/// and exact read-list tags here (the head wire format has different tags).
-fn lint_term_shape(node: tc::PNode) -> tc::StableHasher {
-    use super::head_record::{float_tag, mutbl_tag};
-    use tc::PNode;
-    let mut h = tc::StableHasher::new("term shape");
-    let list = |h: &mut tc::StableHasher, l: tc::List| { h.u32(l.start); h.u32(l.len); };
-    match tc::node_shape(node) {
-        PNode::Bool => h.tag(0),
-        PNode::Char => h.tag(1),
-        PNode::Int(i) => { h.tag(2); h.tag(i.code_u8()); }
-        PNode::Uint(u) => { h.tag(3); h.tag(u.code_u8()); }
-        PNode::Float(f) => { h.tag(4); h.tag(float_tag(f)); }
-        PNode::Str => h.tag(5),
-        PNode::Never => h.tag(6),
-        PNode::Tuple(l) => { h.tag(7); list(&mut h, l); }
-        PNode::Ref(m, t) => { h.tag(8); h.tag(mutbl_tag(m)); h.u32(t.0); }
-        PNode::Ptr(m, t) => { h.tag(9); h.tag(mutbl_tag(m)); h.u32(t.0); }
-        PNode::Array(t, n) => { h.tag(10); h.u32(t.0); h.u32(n.0); }
-        PNode::Slice(t) => { h.tag(11); h.u32(t.0); }
-        PNode::Adt(k, l) => { h.tag(12); h.u128(k.0); list(&mut h, l); }
-        PNode::FnDef(k, l) => { h.tag(13); h.u128(k.0); list(&mut h, l); }
-        PNode::FnPtr(l, hdr) => { h.tag(14); list(&mut h, l); h.u32(u32::from(hdr.bits())); }
-        PNode::Closure { owner, ordinal, args } => { h.tag(15); h.u128(owner.0); h.u32(ordinal); list(&mut h, args); }
-        PNode::Param(i) => { h.tag(16); h.u32(i); }
-        PNode::Alias { trait_, name, args } => { h.tag(17); h.u128(trait_.0); h.u64(name.0); list(&mut h, args); }
-        PNode::Opaque(k, l) => { h.tag(18); h.u128(k.0); list(&mut h, l); }
-        PNode::Infer => h.tag(19),
-        PNode::Error => h.tag(20),
-        PNode::Future(e, output, interior) => { h.tag(21); h.u32(e.0); h.u32(output.0); h.u32(interior.0); }
-        PNode::ConstValue { ty, bits } => { h.tag(22); h.u32(ty.0); h.u128(bits); }
-        PNode::ConstParam(i) => { h.tag(23); h.u32(i); }
-        PNode::Pat(t, l) => { h.tag(24); h.u32(t.0); list(&mut h, l); }
-        PNode::Dynamic(l) => { h.tag(25); list(&mut h, l); }
-        PNode::ExTrait(k, l) => { h.tag(26); h.u128(k.0); list(&mut h, l); }
-        PNode::ExProj { trait_, name, args, term } => {
-            h.tag(27); h.u128(trait_.0); h.u64(name.0); list(&mut h, args); h.u32(term.0);
-        }
-        PNode::ExAuto(k) => { h.tag(28); h.u128(k.0); }
-        PNode::Coroutine { owner, ordinal, args } => { h.tag(29); h.u128(owner.0); h.u32(ordinal); list(&mut h, args); }
-        PNode::Foreign(k) => { h.tag(30); h.u128(k.0); }
-        PNode::Record(s, l) => { h.tag(31); h.u64(s.0); list(&mut h, l); }
-        PNode::Union(l) => { h.tag(32); list(&mut h, l); }
-        PNode::OutRef(t) => { h.tag(33); h.u32(t.0); }
-    }
-    h
-}
-
 impl<'w, 'n, S: NamesSource<'n>> BodyWorld<'w, 'n, S> {
-    fn lint_adt(&self, item: ItemKey) -> Fetch<Option<tc::Adt<'_>>> {
-        let adt = self.again(|| self.adt_once(item))?;
-        if let Some(rows) = self.store.lint_reads.borrow_mut().as_mut() {
-            rows.adts.push_in(item);
-        }
-        Ok(adt)
-    }
-
-    fn lint_attrs(&self, item: ItemKey) -> Fetch<TypeAttrs> {
-        let answer = self.again(|| self.attrs_once(item))?;
-        // The semantic pass asks only about trait bounds. A trait has no
-        // const initializer, so Reads::attrs records these bits unchanged.
-        self.note_lint_read(tc::Question::Attrs(item), |h| tc::ContentHash::hash_into(&answer, h));
-        Ok(answer)
-    }
-
-    /// Typeck's standalone semantic pass hides its Reads. Capture its
-    /// additional answers at the World seam, including negative answers.
-    fn note_lint_read(&self, q: tc::Question, hash: impl FnOnce(&mut tc::StableHasher)) {
-        if let Some(rows) = self.store.lint_reads.borrow_mut().as_mut() {
-            let mut h = tc::StableHasher::new("answer");
-            hash(&mut h);
-            rows.ordinary.push_in((q, h.finish()));
-        }
-    }
-
     fn body_proofs(&self) -> Option<(&tc::SharedObligationCache<'static>, u128)> {
         // Whole-program revelation, local definitions and provisional rounds
         // are outside the immutable crate snapshot used for body checking.
@@ -1199,12 +982,15 @@ impl<'n, S: NamesSource<'n>> World for BodyWorld<'_, 'n, S> {
         let Some(head) = self.store.fns.get(&item) else { return Ok(None) };
         // Typeck selects the call policy from the body edition. The bound
         // belongs to the defining module, including for methods and locals.
-        let Some(callee) = super::const_fn_fact::unit_config(self.names, head.module) else {
+        let Some(krate) = self.names.crate_of(head.module) else {
             return self.gap(Gap::Fill(FillError::NoDetail(head.module)));
         };
+        if self.names.std_is(krate).is_none() {
+            return self.gap(Gap::Fill(FillError::NoDetail(head.module)));
+        }
         // Legacy bodies skip check_effect_rows in typeck. Keep the same
         // guarantee for recursive calls as for calls from another item.
-        Ok(Some(blaze_driver::edition::CalleeEdition::new(callee).callee_effect_row(head.front_function())))
+        Ok(Some(head.front_function().callee_effect_row()))
     }
     fn fn_using_caps(&self, _: Seal, item: ItemKey) -> Fetch<Option<blaze_air::const_eval_seam::ConstUsingCaps>> {
         // Both World tracking flags stay false. An absent row or withheld
@@ -1224,7 +1010,7 @@ impl<'n, S: NamesSource<'n>> World for BodyWorld<'_, 'n, S> {
         self.again(|| self.member_unstable_once(container, name))
     }
     fn adt(&self, _: Seal, item: ItemKey) -> Fetch<Option<tc::Adt<'_>>> {
-        self.lint_adt(item)
+        self.again(|| self.adt_once(item))
     }
     fn adt_header(&self, _: Seal, item: ItemKey) -> Fetch<Option<tc::AdtHeader<'_>>> {
         self.again(|| self.adt_header_once(item))
@@ -1242,9 +1028,7 @@ impl<'n, S: NamesSource<'n>> World for BodyWorld<'_, 'n, S> {
         self.again(|| self.impl_header_once(item))
     }
     fn inherent(&self, _: Seal, shape: Shape, name: Name) -> Fetch<&[AssocItem]> {
-        let answer = self.again(|| self.inherent_once(shape, name))?;
-        self.note_lint_read(tc::Question::Inherent(shape, name), |h| tc::ContentHash::hash_into(answer, h));
-        Ok(answer)
+        self.again(|| self.inherent_once(shape, name))
     }
     fn assoc_item(&self, _: Seal, container: ItemKey, name: Name) -> Fetch<Option<AssocItem>> {
         self.again(|| self.assoc_item_once(container, name))
@@ -1256,9 +1040,7 @@ impl<'n, S: NamesSource<'n>> World for BodyWorld<'_, 'n, S> {
         self.again(|| self.path(scope, p, segments))
     }
     fn lang_item(&self, _: Seal, item: LangItem) -> Fetch<Option<ItemKey>> {
-        let answer = self.lang_item_once(item)?;
-        self.note_lint_read(tc::Question::Lang(item), |h| tc::ContentHash::hash_into(&answer, h));
-        Ok(answer)
+        self.lang_item_once(item)
     }
     fn lang_path(&self, _: Seal, item: LangItem) -> Fetch<Option<Def>> {
         self.again(|| self.lang_path_once(item))
@@ -1306,7 +1088,7 @@ impl<'n, S: NamesSource<'n>> World for BodyWorld<'_, 'n, S> {
         self.closure_once(owner, ordinal)
     }
     fn attrs(&self, _: Seal, item: ItemKey) -> Fetch<TypeAttrs> {
-        self.lint_attrs(item)
+        self.again(|| self.attrs_once(item))
     }
     fn supports_variant_attrs(&self) -> bool {
         true
@@ -1948,41 +1730,10 @@ impl<'n, S: NamesSource<'n>> BodyWorld<'_, 'n, S> {
             // and exact POD layout checking (`with_repr_packed_log2`).
             let packed = if a.repr.packed.is_some() { TypeAttrs::PACKED } else { 0 };
             let wire = if a.repr.wire_version.is_some() { TypeAttrs::WIRE } else { 0 };
-            let auto_bits = if a.kind == tc::AdtKind::Struct {
-                let f = self.store.auto_pub_flags(self.names, self.keys, item);
-                let mut bits = 0u64;
-                if f.has(super::heads::AutoPubFlags::COPY_CLONE) {
-                    bits |= TypeAttrs::AUTO_COPY_PUB;
-                }
-                if f.has(super::heads::AutoPubFlags::STRUCTURAL) {
-                    bits |= TypeAttrs::AUTO_STRUCTURAL_PUB;
-                }
-                if f.has(super::heads::AutoPubFlags::NO_DEBUG) {
-                    bits |= TypeAttrs::NO_AUTO_DEBUG;
-                }
-                if f.has(super::heads::AutoPubFlags::NO_PARTIAL_EQ) {
-                    bits |= TypeAttrs::NO_AUTO_PARTIAL_EQ;
-                }
-                if f.has(super::heads::AutoPubFlags::NO_EQ) {
-                    bits |= TypeAttrs::NO_AUTO_EQ;
-                }
-                if f.has(super::heads::AutoPubFlags::NO_HASH) {
-                    bits |= TypeAttrs::NO_AUTO_HASH;
-                }
-                if f.has(super::heads::AutoPubFlags::NO_CLONE) {
-                    bits |= TypeAttrs::NO_AUTO_CLONE;
-                }
-                if f.has(super::heads::AutoPubFlags::NO_COPY) {
-                    bits |= TypeAttrs::NO_AUTO_COPY;
-                }
-                bits
-            } else {
-                0
-            };
             let attrs = match a.kind {
                 tc::AdtKind::Enum => TypeAttrs(base).with_discr(super::heads::discr_ty(a.repr)),
-                tc::AdtKind::Struct if a.repr.simd => TypeAttrs(TypeAttrs::SIMD | base | packed | wire | auto_bits),
-                tc::AdtKind::Struct | tc::AdtKind::Union => TypeAttrs(base | packed | wire | auto_bits),
+                tc::AdtKind::Struct if a.repr.simd => TypeAttrs(TypeAttrs::SIMD | base | packed | wire),
+                tc::AdtKind::Struct | tc::AdtKind::Union => TypeAttrs(base | packed | wire),
             };
             return Ok(attrs.with_repr_align_log2(a.repr.align).with_repr_packed_log2(a.repr.packed));
         }

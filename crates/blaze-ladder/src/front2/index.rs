@@ -296,7 +296,8 @@ impl<'n> Index<'n> {
                 let id = blaze_scope::graph::CrateId(u32::try_from(i).ok()?);
                 let unit = solved.graph().crates().get(i)?;
                 h.id(&c.key.0).part(c.name.as_bytes()).part(c.implicit.prelude.module().as_bytes());
-                h.update(&[c.edition.byte(), u8::from(c.implicit.entry), u8::from(c.root_attrs.no_std),
+                h.update(&[c.edition.byte(), 0, // Rust-edition root records hashed no implicit entry.
+                    u8::from(c.root_attrs.no_std),
                     u8::from(c.root_attrs.no_core), u8::from(c.root_attrs.arbitrary_ints)]);
                 h.update(&c.root_attrs.recursion_limit.to_le_bytes());
                 h.update(&u64::try_from(unit.features.len()).ok()?.to_le_bytes());

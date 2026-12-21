@@ -358,7 +358,7 @@ fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, 
         name,
         key: CrateItemKey(ContentId::of("blaze-ladder frozen heads crate", name.as_bytes())),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false, entry: false },
+        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
         root,
         shown_from: "/",
         features: &[],
@@ -475,11 +475,7 @@ fn world() -> (Src, Option<LibKey>, &'static blaze_mem::Frame) {
 
 /// [`world`] over `app` as the app's text.
 pub(crate) fn world_of(app: &'static str) -> (Src, Option<LibKey>, &'static blaze_mem::Frame) {
-    world_with_std(app, StdIs::Rust)
-}
-
-pub(crate) fn world_with_std(app: &'static str, std: StdIs) -> (Src, Option<LibKey>, &'static blaze_mem::Frame) {
-    let (_, names, frame) = paired_world_with_std(app, CORE, std);
+    let (_, names, frame) = paired_world_with_core(app, CORE);
     let mut sized = None;
     NamesSource::each_lang(names, CORE_AT, &mut |name, key| {
         if name == "sized" {
@@ -496,19 +492,11 @@ fn paired_world(app: &'static str) -> (&'static Names<'static>, Src, &'static bl
 
 /// Keep the same records pipeline when a test needs declarations in the dependency.
 pub(crate) fn paired_world_with_core(app: &'static str, core: &'static str) -> (&'static Names<'static>, Src, &'static blaze_mem::Frame) {
-    paired_world_with_std(app, core, StdIs::Rust)
-}
-
-fn paired_world_with_std(app: &'static str, core: &'static str, std: StdIs) -> (&'static Names<'static>, Src, &'static blaze_mem::Frame) {
     let g = a();
     let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "the records reader's frame");
     let frame: &'static blaze_mem::Frame = blaze_own::Box::leak_static(blaze_own::Box::new_in(frame, g));
     let bump = frame.alloc(blaze_own::Erased::new(frame)).bump();
-    let mut app_input = input("app", "/app/lib.rs", &[("core", CORE_AT)]);
-    if let StdIs::Bstd(blaze) = std {
-        app_input.edition = Edition::E2024;
-        app_input.implicit = Implicit { std, prelude: Prelude::Blaze(blaze), proc_macro: false, entry: false };
-    }
+    let app_input = input("app", "/app/lib.rs", &[("core", CORE_AT)]);
     let crates = [app_input, input("core", "/core/lib.rs", &[])];
     let sysroot = Sysroot { core: Some(CrateId(crate::must_ok(u32::try_from(CORE_AT), "core crate index"))), ..Sysroot::default() };
     let solved = resolve_crates(&crates, sysroot, &Texts { app, core }, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));

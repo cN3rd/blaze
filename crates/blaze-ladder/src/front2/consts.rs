@@ -1257,7 +1257,7 @@ fn item_code_in_unit<'n, S: NamesSource<'n>>(names: S, item: ItemKey, text: Opti
     let mut h = Hasher::new("blaze-ladder front2 constant item 3");
     h.update(&[
         verification_byte(unit.map(|id| names.verification_enabled(id))),
-        blaze_driver::edition::blaze_byte(unit.and_then(|id| names.blaze_edition(id))),
+        0, // Rust-edition item keys always hashed the absent Blaze tag as zero.
     ]);
     h.update(&item.0.to_le_bytes());
     if let Some(t) = text {

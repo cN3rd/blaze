@@ -28,7 +28,7 @@ use blaze_typeck::{
     ItemKey, LangItem, Mutbl, Name, PNode, PTy, PTys, Pat, PatId, Safety, Stmt, UintTy,
 };
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
-use edition::{BlazeEdition, Edition as RustEdition, PackageEdition};
+use edition::{Edition as RustEdition, PackageEdition};
 
 use super::Front2;
 use super::body::{Body, BodyError, lower_fn, lower_member};
@@ -1798,7 +1798,7 @@ pub(super) const fn to_surface_edition(ed: RustEdition) -> SurfaceEdition {
 }
 
 fn implicit_for(edition: PackageEdition) -> Implicit {
-    Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition.syntax), proc_macro: false, entry: false }
+    Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition.syntax), proc_macro: false }
 }
 
 /// Extracts the short type name from an `impl` header (e.g. `impl Opts` -> `"Opts"`).

@@ -41,8 +41,6 @@ use crate::guarded::{Guarded, guard};
 
 use super::source::NamesSource;
 
-pub(super) const FORBIDDEN_MACRO: &str = "MacrosForbiddenInBlazeEdition";
-
 /// The macro names of one module, from the source `S`.
 pub struct ScopedBy<'d, 'n, S> {
     /// The source; every definition built from it lives for `'n` (the command's).
@@ -382,23 +380,7 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, 'n, S> {
             Some(_) | None => self.names.macro_at(module, written),
         }
         .map_err(|e| NoMacro::Names(macro_lookup_error(MacroDefError::Path(e))))?;
-        // Reject forbidden named calls before consulting the shared preparation
-        // cache. ZIR also forwards the caller's edition for body-local expansion.
-        let edition = self.names.crate_of(self.module).and_then(|krate| self.names.blaze_edition(krate));
         let library = self.names.library_macros(found.krate);
-        if blaze_expand::denies_rust_macros(edition) {
-            let cause = match found.src.map(|src| src.body) {
-                Some(MacroBody::Rules(_) | MacroBody::Macro2 { .. }) if library => None,
-                Some(MacroBody::Rules(_)) => Some("the calling edition forbids `macro_rules!`"),
-                Some(MacroBody::Macro2 { .. }) => Some("the calling edition forbids `macro`"),
-                Some(MacroBody::Proc { .. }) => Some("the calling edition forbids procedural macros"),
-                None if found.proc_key.is_some() => Some("the calling edition forbids procedural macros"),
-                None | Some(MacroBody::BuiltinFn(_) | MacroBody::BuiltinDerive { .. } | MacroBody::BuiltinOther(_)) => None,
-            };
-            if let Some(cause) = cause {
-                return Err(NoMacro::Names(MacroLookupError::Refused { category: FORBIDDEN_MACRO, cause }));
-            }
-        }
         let Some(src) = found.src else {
             // A procedural macro with no source row: its crate's runner, by the name it is
             // defined under. The last segment is that name unless a `use .. as` renamed it,
@@ -486,82 +468,6 @@ mod tests {
     use crate::guarded::{Guarded, guard};
 
     use super::{BlockModules, UNFILED_BLOCK, body_blocks};
-
-    #[test]
-    fn a_blaze_body_refuses_a_macro_already_prepared_by_its_rust_dependency() {
-        use crate::front2::body::{BodyError, lower_fn};
-        use crate::front2::heads::Store;
-        use crate::front2::keys::Keys;
-        use blaze_scope::graph::{CrateId, Sysroot};
-        use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
-        use blaze_scope::task::Serial;
-        use blaze_zir::body::by_name::{MacroNames, PathAt, Resolved};
-
-        struct Files;
-        impl<'a> SourceTexts<'a> for Files {
-            fn read(&self, krate: usize, path: &str) -> Option<&'a str> {
-                match (krate, path) {
-                    // The spelling of a standard macro grants no exemption.
-                    (0, "/app/lib.rs") => Some("#![no_core]\npub fn f() -> u8 { dep::write!() }"),
-                    (1, "/dep/lib.rs") => Some("#![no_core]\n#[macro_export]\nmacro_rules! write { () => { 7 } }"),
-                    _ => None,
-                }
-            }
-        }
-        let implicit = |manifest| {
-            let package = crate::must_ok(edition::PackageEdition::of_manifest(manifest), "known edition");
-            blaze_unit_graph::implicit(package, &blaze_unit_graph::UnitKind::Lib)
-        };
-        let crates = [
-            CrateInput {
-                name: "app", key: CrateItemKey(key(b"app")), edition: blaze_surface::Edition::E2024,
-                implicit: implicit("2024"), root: "/app/lib.rs", shown_from: "/app/",
-                features: &[], deps: &[("dep", 1)], cfg: &[], script: None,
-            },
-            CrateInput {
-                name: "dep", key: CrateItemKey(key(b"dep")), edition: blaze_surface::Edition::E2024,
-                implicit: implicit("2024"), root: "/dep/lib.rs", shown_from: "/dep/",
-                features: &[], deps: &[], cfg: &[], script: None,
-            },
-        ];
-        let alloc = blaze_own::testing::heap().alloc();
-        let frame = crate::must_ok(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer), "test frame");
-        let erased = blaze_own::Erased::new(&frame);
-        let names = crate::must_ok(resolve_crates(&crates, Sysroot::default(), &Files, &Serial, erased.bump()), "resolve app and dep");
-        let prepared = super::Prepares::new_in(erased.bump());
-        let dep = super::ScopedBy { names: &names, module: crate::must_some(names.try_root(1), "dep root"), prepared: Some(prepared), blocks: None };
-        assert!(matches!(
-            dep.resolve("write", PathAt::default(), blaze_expand::ProcKind::FnLike, alloc),
-            Ok(Resolved::Prepared(_))
-        ));
-        let (item, _, _) = crate::must_some(
-            names.items(0).find(|(key, _, _)| names.item_text(*key).and_then(|row| row.name) == Some("f")),
-            "app function",
-        );
-        let mut store = Store::new(None, &frame, alloc);
-        let mut keys = Keys::new_in(alloc);
-        match lower_fn(&names, prepared, &mut keys, &mut store, item) {
-            Err(BodyError::Calls { errors, .. }) => assert!(errors.iter().any(|error| error.why.contains(super::FORBIDDEN_MACRO))),
-            Err(other) => panic!("unexpected refusal: {other}"),
-            Ok(_) => panic!("the Blaze caller expanded the Rust macro"),
-        };
-
-        // `store` shares the cache's lifetime with `library` below; end it first.
-        drop(store);
-
-        // Give the same dependency the core slot, retaining the old cache as a control.
-        let sysroot = Sysroot { core: Some(CrateId(1)), ..Sysroot::default() };
-        let library = crate::must_ok(resolve_crates(&crates, sysroot, &Files, &Serial, erased.bump()), "resolve with core");
-        let fresh = super::Prepares::new_in(erased.bump());
-        for cache in [Some(prepared), None, Some(fresh)] {
-            let app = super::ScopedBy { names: &library, module: crate::must_some(library.try_root(0), "app root"), prepared: cache, blocks: None };
-            match app.resolve("dep::write", PathAt::default(), blaze_expand::ProcKind::FnLike, alloc) {
-                Ok(Resolved::Def(def)) => assert!(def.is_library_macro()),
-                Ok(Resolved::Prepared(p)) => assert!(p.def().is_library_macro()),
-                Ok(Resolved::Failed { .. }) | Err(_) => panic!("core macro should resolve"),
-            }
-        }
-    }
 
     fn key(s: &[u8]) -> ContentId {
         ContentId::of("blaze-ladder scoped test", s)

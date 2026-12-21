@@ -158,7 +158,7 @@ fn verdicts() -> Vec<(&'static str, Option<usize>)> {
             name,
             key: CrateItemKey(ContentId::of("blaze-ladder tracing edition test crate", name.as_bytes())),
             edition: ed,
-            implicit: Implicit { prelude: Prelude::Rust(prelude), proc_macro: false, entry: false, ..user_implicit },
+            implicit: Implicit { prelude: Prelude::Rust(prelude), proc_macro: false, ..user_implicit },
             root,
             shown_from: if name == "t" { "/t/" } else { "/t24/" },
             features: &[],

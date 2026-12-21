@@ -1118,7 +1118,7 @@ dep::make_body_macro_fn!();
 
     let rust = PackageEdition { syntax: edition::Edition::Edition2021 };
     let lib = implicit(rust, &blaze_unit_graph::UnitKind::Lib);
-    let proc_implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true, entry: false };
+    let proc_implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
     const CFG: &[(&str, Option<&str>)] = &[];
     const APP_DEPS: &[(&str, usize)] = &[("dep", 1), ("procs", 2)];
     let crates = [

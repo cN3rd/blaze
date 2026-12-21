@@ -1,22 +1,12 @@
-//! How a program crate that exports no entry starts is ONE rule on both fronts (wiring
-//! solved-root-start-1.md; front2/program/run_entry.rs `RootStart`, `RootStart::unexported`).
-//!
-//! D104 (decision row; front2/program/run_entry.rs's module doc): a blaze-edition binary's root
-//! `fn main` is the input of `bstd::main`, whose expansion exports bstd's hosted entry
-//! (`bstd_hosted_start`); so a blaze-edition program's entry is always an exported fn, and one
-//! with none is refused by name, never started at its `main` directly (that would skip the
-//! grants `bstd::main` makes). The record walk refused it already (`EntryRefusal::NoHostedStart`);
-//! the SOLVED front (program.rs `make_from`) fell to `linked_lang_start`, which answers `None`
-//! for a bstd root, and so to `Entry2::Direct(main)`: a quiet other route (rule 3).
+//! How a program crate that exports no entry starts is one rule on both fronts
+//! (front2/program/run_entry.rs `RootStart`).
 //!
 //! A Rust-edition root keeps Rust's rule (the pinned std, library/std/src/rt.rs: `#[lang =
 //! "start"] fn lang_start<T: crate::process::Termination + 'static>(..)`, found in the crates
 //! linked into the binary): with std linked, through `rt::lang_start`; with none linked (a
 //! program run with no shelf), its `fn main` directly.
 //!
-//! The blaze-edition root here is resolved with `Implicit::entry` clear: the names library makes
-//! no `bstd::main` expansion, which is the "main expansion missing" case (a bstd root whose
-//! expansion exported nothing). No shelf: the root links no crate.
+//! Without a shelf, a Rust root links no standard library and starts at `main` directly.
 //!
 //! CONTROL (rule 8): with make_from's `None =>` arm back to the old one (straight to
 //! `linked_lang_start`, else `Entry2::Direct(rust_main)`), the first test fails with
@@ -33,7 +23,7 @@
 use crate::test_assert::Must;
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
-use blaze_ladder::front2::program::run_entry::{RootStart, Unhosted};
+use blaze_ladder::front2::program::run_entry::RootStart;
 use blaze_ladder::front2::program::{Front2Program, Front2Refusal};
 use blaze_ladder::front2::start::{Entry2, linked_lang_start};
 use blaze_ladder::refusal::SourceFile;
@@ -42,7 +32,6 @@ use blaze_scope::resolve::{CrateInput, Names, SourceTexts, resolve_crates};
 use blaze_scope::task::Serial;
 use blaze_surface::Edition;
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
-use edition::BlazeEdition;
 
 const ROOT: &str = "pub fn main() {}\n";
 
@@ -83,11 +72,10 @@ fn names_of(implicit: Implicit) -> &'static Names<'static> {
 /// as before this change.
 #[test]
 fn a_rust_root_without_std_still_starts_at_main() {
-    let rust = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false, entry: false };
+    let rust = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false };
     let names = names_of(rust);
     let start = RootStart::of_names(names).must("the names hold crate 0");
     assert_eq!(start, RootStart::LangStart);
-    assert_eq!(start.unexported(), Ok(Unhosted::LangStart));
     let frame: &'static blaze_mem::Frame = Box::leak(Box::new(blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("the test's frame")));
     let sources = [SourceFile { path: "src/main.rs", text: ROOT }];
     let program = Front2Program::new(names, frame, &sources, blaze_own::Alloc::global()).unwrap_or_else(|e| panic!("a std-less Rust program is refused: {e}"));
@@ -110,7 +98,6 @@ fn a_rust_root_with_std_starts_through_lang_start() {
     let names: Names<'_> = inputs.resolve(&crates, blaze_own::testing::bump()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let start = RootStart::of_names(&names).must("the names hold crate 0");
     assert_eq!(start, RootStart::LangStart, "an edition-2024 root with std");
-    assert_eq!(start.unexported(), Ok(Unhosted::LangStart));
     let linked = linked_lang_start(&names, blaze_own::testing::heap().alloc()).unwrap_or_else(|e| panic!("the start rule: {e}"));
     let lib = linked.must("a program with std links `#[lang = \"start\"]`");
     let name = names.item_text(lib).and_then(|t| t.name).must("lang_start has a name");

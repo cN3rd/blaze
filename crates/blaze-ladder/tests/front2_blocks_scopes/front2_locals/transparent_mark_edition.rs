@@ -308,7 +308,7 @@ fn crate_input(
         name,
         key: CrateItemKey(ContentId::of("front2 transparent mark edition test crate", name.as_bytes())),
         edition,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(prelude_ed), proc_macro, entry: false },
+        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(prelude_ed), proc_macro },
         root,
         shown_from: "/",
         features: &[],
