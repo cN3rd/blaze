@@ -866,7 +866,6 @@ mod tests {
             BodyView {
                 owner: ItemKey(1),
                 edition: Edition::E2024,
-                blaze_edition: None,
                 params: &[],
                 root: ExprId(0),
                 exprs,

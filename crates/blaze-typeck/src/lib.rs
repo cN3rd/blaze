@@ -161,7 +161,6 @@ pub use error::AllocationCause;
 pub use rules::contracts;
 pub use rules::drop_with;
 pub use rules::pure_inline;
-pub use rules::smartcast;
 #[cfg(feature = "machine-check")]
 pub use rules::machine_check;
 pub use rules::pattern_domain;
@@ -202,7 +201,6 @@ pub use rules::suggest;
 pub use error::{CheckError, Limit, Malformed, ParamSite, Recorded, RegionColumnWhy, Stop, UndecidedLeaf};
 pub use filed::Filed;
 pub use hash::{ContentHash, StableHasher};
-pub use edition::BlazeEdition;
 pub use ids::{
     Abi, Edition, ExprId, FloatTy, FnPtrHeader, IntTy, ItemKey, LangItem, List, Mutbl, Name, PatId, PathIdx, Range,
     RecordSchema, Safety, ScopeId, StmtId, UintTy,

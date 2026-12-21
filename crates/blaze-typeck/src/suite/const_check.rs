@@ -21,7 +21,6 @@ use crate::portable::PNode;
 use crate::world::{CtorKind, Def, Question};
 use blaze_air::const_eval_seam::ConstUsingCaps;
 use blaze_ty::effect_ty::{EffectRow, EffectSet, EffectVar};
-use edition::BlazeEdition;
 
 struct Env {
     fx: Fx,

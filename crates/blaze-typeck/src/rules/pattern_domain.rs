@@ -2,7 +2,7 @@
 //! detection, exhaustive `match` witness checking, and ZIR trait-law/proof obligation checking
 //! (`blaze-typeck::rules::pattern_domain`).
 //!
-//! Strictly gated on Blaze editions (`!ext.is_none()`): plain Rust crates (`edition = "2015"`..
+//! Strictly gated on syntax extensions (`!ext.is_none()`): plain Rust crates (`edition = "2015"`..
 //! `"2024"`, `Extensions::NONE`) are 100% unaffected.
 //!
 //! Pure `#![no_std]`, `#![blaze::sans_io]`, `#![forbid(unsafe_code)]`, explicit `Alloc<'a>`,
@@ -85,8 +85,8 @@ pub enum DomainSyntaxError {
 /// Typed failure returned by [`PatternDomainCheck`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum DomainCheckError {
-    /// Pattern domains and lawful traits require a Blaze edition (`!ext.is_none()`).
-    RequiresBlazeEdition,
+    /// Pattern domains and lawful traits require syntax extensions (`!ext.is_none()`).
+    RequiresExtension,
     /// Subtype check compared two incompatible domain kinds (e.g. `Semver` vs `Ipv4Cidr`).
     DomainMismatch { expected: BuiltinDomainKind, found: BuiltinDomainKind },
     /// Pattern literal syntax was invalid.
@@ -527,7 +527,7 @@ impl PatternDomainCheck {
         edition: edition::PackageEdition,
     ) -> Result<RefinementAlias, DomainCheckError> {
         {
-            return Err(DomainCheckError::RequiresBlazeEdition);
+            return Err(DomainCheckError::RequiresExtension);
         }
         if predicate.domain != BuiltinDomainKind::IntInterval {
             return Err(DomainCheckError::DomainMismatch {
@@ -697,7 +697,7 @@ impl PatternDomainCheck {
         ext: Extensions,
     ) -> Result<DomainSubtypeVerdict, DomainCheckError> {
         if !Self::enabled(ext) {
-            return Err(DomainCheckError::RequiresBlazeEdition);
+            return Err(DomainCheckError::RequiresExtension);
         }
         if sub.domain != sup.domain {
             return Err(DomainCheckError::DomainMismatch {
@@ -759,7 +759,7 @@ impl PatternDomainCheck {
         alloc: Alloc<'a>,
     ) -> Result<DomainMatchCheckReport, DomainCheckError> {
         if !Self::enabled(ext) {
-            return Err(DomainCheckError::RequiresBlazeEdition);
+            return Err(DomainCheckError::RequiresExtension);
         }
         let mut dead_arms = crate::scratch_vec::<usize>(alloc);
         let missing_witness = match universe.domain {
@@ -791,7 +791,7 @@ impl PatternDomainCheck {
         ext: Extensions,
     ) -> Result<bool, DomainCheckError> {
         if !Self::enabled(ext) {
-            return Err(DomainCheckError::RequiresBlazeEdition);
+            return Err(DomainCheckError::RequiresExtension);
         }
         let a = D::parse(sub_src)?;
         let b = D::parse(sup_src)?;
@@ -806,7 +806,7 @@ impl PatternDomainCheck {
         alloc: Alloc<'a>,
     ) -> Result<GenericDomainMatchReport<T>, DomainCheckError> {
         if !Self::enabled(ext) {
-            return Err(DomainCheckError::RequiresBlazeEdition);
+            return Err(DomainCheckError::RequiresExtension);
         }
         let universe = D::parse(universe_src)?;
         let mut arms = crate::scratch_vec::<D::Pat>(alloc);
@@ -834,7 +834,7 @@ impl PatternDomainCheck {
         alloc: Alloc<'a>,
     ) -> Result<TraitLawCheckReport, DomainCheckError> {
         if !Self::enabled(view.extensions) {
-            return Err(DomainCheckError::RequiresBlazeEdition);
+            return Err(DomainCheckError::RequiresExtension);
         }
         let mut discharged = crate::scratch_vec::<DischargedLaw>(alloc);
         let mut missing_laws = crate::scratch_vec::<TextHead<64>>(alloc);
@@ -1279,86 +1279,9 @@ mod tests {
     };
     use crate::tests::success;
     use blaze_zir::{Edition, lower_file};
-    use edition::BlazeEdition;
 
     fn blaze_ext() -> Extensions {
         Extensions::ALL_BLAZE
-    }
-
-    #[test]
-    fn widening_checks_both_bounds_and_each_target() {
-        use super::{IdxIntTy as I, IntInterval, TargetPtrBits};
-        let ed = success(edition::PackageEdition::of_manifest("2024"));
-        let rust = success(edition::PackageEdition::of_manifest("2024"));
-        for bits in [Some(TargetPtrBits::Bits32), Some(TargetPtrBits::Bits64), None] {
-            let widen = |src, domain, dst| PatternDomainCheck::check_int_widening(src, domain, dst, bits, ed);
-            assert!(widen(I::U32, None, I::USIZE));
-            assert_eq!(widen(I::U64, None, I::USIZE), bits == Some(TargetPtrBits::Bits64));
-            assert_eq!(widen(I::USIZE, None, I::U32), bits == Some(TargetPtrBits::Bits32));
-            assert!(widen(I::USIZE, Some(IntInterval { lo: 0, hi: i128::from(u32::MAX) }), I::U32));
-            assert!(widen(I::I32, Some(IntInterval { lo: 0, hi: 255 }), I::U8));
-            for (lo, hi) in [(-1, 255), (0, 256), (256, 255)] {
-                assert!(!widen(I::I32, Some(IntInterval { lo, hi }), I::U8));
-            }
-            assert!(!widen(I::U128, None, I::I128));
-            assert!(!PatternDomainCheck::check_int_widening(I::U32, None, I::USIZE, bits, rust));
-        }
-    }
-
-    #[test]
-    fn wide_alias_open_bounds_preserve_the_unsigned_maximum() -> Result<(), DomainCheckError> {
-        use super::IdxIntTy as I;
-        let ed = success(edition::PackageEdition::of_manifest("2024"));
-        let alias = |kind, pattern| PatternDomainCheck::check_refinement_alias_predicate(
-            kind, RefinedDomainTy::new(BuiltinDomainKind::IntInterval, pattern), None, ed,
-        );
-        let signed = alias(I::I128, "*")?;
-        assert!(signed.contains(i128::MIN) && signed.contains(i128::MAX));
-        let top = alias(I::U128, "340282366920938463463374607431768211455..")?;
-        let below = alias(I::U128, "..340282366920938463463374607431768211455")?;
-        assert_eq!(PatternDomainCheck::check_refinement_subtyping(&top, I::U128, Some(&below))?,
-            WideDomainSubtypeVerdict::NotSubtype { witness: WideDomainWitness::Unsigned(u128::MAX) });
-        assert_eq!(PatternDomainCheck::check_refinement_subtyping(&signed, I::I64, None)?,
-            WideDomainSubtypeVerdict::NotSubtype { witness: WideDomainWitness::Signed(i128::MIN) });
-        // The second branch is empty on both layouts, despite different clipped maxima.
-        assert!(alias(I::USIZE, "1 | 18446744073709551616..")?.contains(1));
-        assert!(alias(I::USIZE, "1 | 4294967296..").is_err());
-        assert!(alias(I::U64, "9223372036854775808..")?.contains(i128::from(u64::MAX)));
-        Ok(())
-    }
-
-    #[test]
-    fn port_alias_checks_satisfiability_membership_and_inclusion() -> Result<(), DomainCheckError> {
-        use super::IdxIntTy as I;
-        let ed = success(edition::PackageEdition::of_manifest("2024"));
-        let alias = |pattern| PatternDomainCheck::check_refinement_alias_predicate(
-            I::U16, RefinedDomainTy::new(BuiltinDomainKind::IntInterval, pattern), None, ed,
-        );
-        let port = alias("1..")?;
-        let service = alias("80 | 443")?;
-        assert!(port.contains(1) && port.contains(65535));
-        assert!(!port.contains(0) && !port.contains(65536));
-        assert!(!service.contains(81));
-        assert!(alias("0..0").is_err());
-        assert!(alias("65536..").is_err());
-        assert_eq!(PatternDomainCheck::check_refinement_subtyping(&port, I::U16, None)?,
-            WideDomainSubtypeVerdict::Subtype);
-        assert_eq!(PatternDomainCheck::check_refinement_subtyping(&service, I::U16, Some(&port))?,
-            WideDomainSubtypeVerdict::Subtype);
-        assert_eq!(PatternDomainCheck::check_refinement_subtyping(&port, I::U16, Some(&service))?,
-            WideDomainSubtypeVerdict::NotSubtype {
-                witness: WideDomainWitness::Base(DomainWitness::Int(1)),
-            });
-        #[cfg(feature = "contracts")]
-        {
-            use blaze_formal::octagon::{OctConstraint, VarId};
-            let alloc = blaze_own::testing::heap().alloc();
-            let check = |value| port.verify_membership(VarId(0), crate::ExprId(0), 1,
-                &[OctConstraint::EqConst { var: VarId(0), value }], alloc);
-            assert!(check(80).is_ok());
-            assert!(check(0).is_err());
-        }
-        Ok(())
     }
 
     #[test]

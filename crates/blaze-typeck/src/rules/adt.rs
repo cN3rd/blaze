@@ -564,7 +564,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             f.state = 1;
         }
-        self.finish_nominal_struct(f, e, inits, base, 1, 2, self.body.blaze_edition.is_some())
+        self.finish_nominal_struct(f, e, inits, base, 1, 2, false)
     }
 
     /// Whether ADT `k` is a braced nominal struct (eligible for `.{ ... }` inferred struct

@@ -769,8 +769,6 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     pub soa_if_scopes: Vec<crate::rules::soa_bounds::ScopeMark, Alloc<'a>>,
     /// Stack of `SoaLenEnv` scope marks pushed for `for i in col.indices()` loops (`expr_loop`).
     pub soa_loop_scopes: Vec<crate::rules::soa_bounds::ScopeMark, Alloc<'a>>,
-    /// Borrowck-safe flow-sensitive smartcast narrowing environment (`rules/smartcast.rs`).
-    pub smartcast_env: crate::rules::smartcast::NarrowEnv<'a, 'static>,
     pub frames: Vec<Frame, Alloc<'a>>,
     pub max_frames: usize,
     /// Foreign records whose output, witness, or signature is being instantiated.
@@ -1072,10 +1070,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         }
         let mut expr_modes: Vec<FnMode, Alloc<'a>> = Vec::new_in(alloc);
         let mut expr_closures = Vec::new_in(alloc);
-        if body.blaze_edition.is_some_and(edition::BlazeEdition::is_blaze_safe_by_default) {
-            expr_closures = Vec::try_with_capacity_in(n_exprs, alloc).map_err(crate::error::table_alloc)?;
-            expr_closures.resize(n_exprs, None);
-        }
         let mut ghost_bindings: Vec<bool, Alloc<'a>> = Vec::new_in(alloc);
         if body.fn_mode != FnMode::Exec || body.needs_erasure() {
             expr_modes.resize(n_exprs, body.fn_mode);
@@ -1107,7 +1101,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             soa_block_borrow_marks: Vec::new_in(alloc),
             soa_if_scopes: Vec::new_in(alloc),
             soa_loop_scopes: Vec::new_in(alloc),
-            smartcast_env: crate::rules::smartcast::NarrowEnv::new_in(alloc),
             frames: Vec::new_in(alloc),
             lowering_records: Vec::new_in(alloc),
             record_steps_left: MAX_TYPE_STEPS,
@@ -1587,9 +1580,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     fn forbidden_control(&mut self, f: Frame, e: ExprId, expr: crate::body::Expr) -> Result<(), Stop> {
         use crate::body::Expr;
         if f.state == 0 {
-            if matches!(expr, Expr::Await(_)) {
-                self.deny_edition_async(At::Expr(e));
-            }
             self.diag(DiagCode::ModeControl, At::Expr(e), About::Rule {
                 rule: "mode.control", says: "verification code cannot suspend or escape its checking mode",
             });

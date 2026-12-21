@@ -95,7 +95,6 @@ pub(crate) mod row_poly;
 pub(crate) mod rpitit_use;
 pub(crate) mod self_path;
 pub mod semantic_lints;
-pub mod smartcast;
 pub(crate) mod soa_bounds;
 pub(crate) mod tail_call;
 pub(crate) mod target_feature;
@@ -194,7 +193,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 says: "Specifications cannot mutate places. Proofs may mutate only logical storage. Neither may execute assembly.",
             });
         }
-        let track = self.body.blaze_edition.is_some() && self.mode == FnMode::Exec;
         if f.state == 0 && matches!(expr, Expr::Let { .. } | Expr::Match { .. })
             && self.body.is_pattern_expr(e).is_some()
         {
@@ -207,11 +205,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             // The generated true/false arms have an intrinsic result type, even
             // when the surrounding expression expects a wider union.
             f.expect = Expectation::HasType(self.common.bool_);
-        }
-        let deferred = matches!(expr, Expr::Closure { .. } | Expr::AsyncBlock { .. } | Expr::Defer(_));
-        // Deferred code may run much later or repeatedly, with different captures.
-        if track && deferred && f.state == 0 {
-            self.smartcast_env.invalidate_aliases();
         }
         let flow = match expr {
             Expr::Missing => Ok(Flow::Done(self.common.err)),
@@ -254,9 +247,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             Expr::Record { fields, base } => self.expr_record(f, e, fields, base),
             Expr::Index { base, index } => self.expr_index(f, e, base, index),
             Expr::Closure { params, param_tys, ret, body, is_async, .. } => {
-                if is_async && f.state == 0 {
-                    self.deny_edition_async(At::Expr(e));
-                }
                 self.expr_closure(f, e, params, param_tys, ret, body, is_async)
             }
             Expr::FormatArgs { args, uses } => self.expr_format_args(f, e, args, uses),
@@ -273,28 +263,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }?;
         if boundary && matches!(flow, Flow::Done(_)) {
             self.const_block_depth = f.c;
-        }
-        if track && matches!(flow, Flow::Done(_)) {
-            // An argument or RHS may have re-established facts after the initial kill.
-            // Calls can mutate captures or escaped pointers, even without a visible &mut.
-            // Overloaded operators and indexing are calls too.
-            if deferred || self.has_callee(e) || matches!(expr, Expr::Call { .. } | Expr::MethodCall { .. }
-                | Expr::Asm { .. } | Expr::Await(_))
-            {
-                self.smartcast_env.invalidate_aliases();
-            } else if let Expr::Assign { lhs, .. } | Expr::AssignOp { lhs, .. } = expr {
-                self.smartcast_on_assign(lhs)?;
-            } else if let Expr::Ref { mutbl: Mutbl::Mut, operand }
-                | Expr::RawRef { mutbl: Mutbl::Mut, operand } | Expr::OutRef { operand } = expr
-            {
-                self.smartcast_on_borrow(Mutbl::Mut, operand)?;
-            }
-            // Shared borrows keep the proof alive but still address the original storage.
-            if let Flow::Done(ty) = flow {
-                if matches!(expr, Expr::Local(_) | Expr::Field { .. } | Expr::TupleField { .. }) {
-                    return Ok(Flow::Done(self.smartcast_value_ty(e, ty, f.expect.only_has_type())?));
-                }
-            }
         }
         Ok(flow)
     }

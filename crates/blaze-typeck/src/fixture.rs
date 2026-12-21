@@ -1829,8 +1829,6 @@ pub struct Bb {
     unsafe_blocks: Vec<ExprId>,
     /// The body's edition (`BodyView::edition`), 2021 unless [`Bb::body_edition`] says.
     edition: Edition,
-    /// The package Blaze edition (`BodyView::blaze_edition`), `None` unless [`Bb::blaze_edition`] says.
-    blaze_edition: Option<edition::BlazeEdition>,
     /// The expressions [`Bb::expr_edition`] marks as written in another edition, ascending,
     /// and the runs `BodyView::expr_editions` made of them against `edition`.
     expr_marks: Vec<(ExprId, Edition)>,
@@ -1879,7 +1877,6 @@ impl Bb {
             call_arg_ints: Vec::new(),
             unsafe_blocks: Vec::new(),
             edition: Edition::E2021,
-            blaze_edition: None,
             expr_marks: Vec::new(),
             expr_editions: Vec::new(),
             pat_marks: Vec::new(),
@@ -1947,11 +1944,6 @@ impl Bb {
             Ok(i) => self.for_indices_loops[i] = entry,
             Err(i) => self.for_indices_loops.insert(i, entry),
         }
-    }
-
-    /// Sets the body's Blaze edition (`BodyView::blaze_edition`).
-    pub fn blaze_edition(&mut self, ed: Option<edition::BlazeEdition>) {
-        self.blaze_edition = ed;
     }
 
     /// An anonymous record / inferred struct literal with explicit `..` defaults (`{ a: x, .. }`).
@@ -2451,7 +2443,6 @@ impl Bb {
         BodyView {
             owner,
             edition: self.edition,
-            blaze_edition: self.blaze_edition,
             params: &self.params,
             root,
             exprs: &self.exprs,

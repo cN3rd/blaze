@@ -910,11 +910,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         match def {
             Def::Fn(k) => {
                 // Check the resolved item before it can be reified to a function pointer.
-                if self.body.blaze_edition.is_some()
-                    && self.reads.lang_item(LangItem::MemForget)? == Some(k)
-                {
-                    self.diag(DiagCode::BlazeEditionForget, at, About::path(name));
-                }
                 let Some(sig) = self.reads.fn_sig(k)? else {
                     self.diag(DiagCode::UnresolvedPath, at, About::path(name));
                     return Ok(self.common.err);

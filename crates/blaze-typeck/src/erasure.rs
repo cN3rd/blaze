@@ -93,7 +93,6 @@ impl<'a> CheckedExecBody<'a> {
         match &self.compact {
             Some(rows) => {
                 let mut view = rows.body.view(source.types);
-                view.blaze_edition = source.blaze_edition;
                 view
             }
             None => source,

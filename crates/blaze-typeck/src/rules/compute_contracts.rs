@@ -1,25 +1,20 @@
-//! Compute Contract Checking: `Blaze2027` Closed Effects, GPU Device Eligibility,
+//! Compute Contract Checking: GPU Device Eligibility,
 //! Lexical `with numeric(...)` Refinement, and Convergent Reduction Uniformity
 //! (`blaze-typeck::rules::compute_contracts`).
 //!
 //! Enforces Blaze's compute contracts in a bounded, fixed-stack, `#![no_std]` sans-IO checker
 //! with zero heap allocation (Rule 18, Rule 74, Rule 75):
 //!
-//! 1. **Edition-gated closed effects**: under [`BlazeEdition::Blaze2027`]
-//!    (`closed_effects_by_default() == true`), every effect performed by a body must be declared
-//!    in its `/ { ... }` row. Runtime capabilities belong in `using`.
-//!    Under [`BlazeEdition::Blaze2026_11`] or plain Rust editions
-//!    (`None`), unmarked host bodies remain open.
-//! 2. **GPU/compute device eligibility**: inside a device body (`device_mode: Some(mode)`),
+//! 1. **GPU/compute device eligibility**: inside a device body (`device_mode: Some(mode)`),
 //!    verifies effects via [`check_device_eligible`] and mints a sealed [`DeviceProof`] token
 //!    (Rule 74), rejecting host-only effects (`block`, `diverge`, `state`, `suspend`,
 //!    and `panic` in [`DeviceMode::StrictNoPanic`]).
-//! 3. **Lexical `with numeric(...)` scope stack**: tracks active [`NumericContract`] scopes up
+//! 2. **Lexical `with numeric(...)` scope stack**: tracks active [`NumericContract`] scopes up
 //!    to [`MAX_NUMERIC_SCOPE_DEPTH`] (`32`) starting at [`NumericContract::STRICT`], verifies
 //!    callee refinement via [`check_numeric_refinement`] to mint a zero-sized [`NumericProof`],
 //!    and gates online/tree reductions (`allows_online_reduction`) and tensor-core lowering
 //!    (`allows_tensor_core`).
-//! 4. **Convergent reduction uniformity**: rejects workgroup- or subgroup-convergent reductions
+//! 3. **Convergent reduction uniformity**: rejects workgroup- or subgroup-convergent reductions
 //!    invoked under divergent control flow ([`Uniformity`]).
 
 #![blaze::sans_io]
@@ -33,7 +28,6 @@ use blaze_ty::effect_ty::{
 use blaze_ty::numeric_contract::{
     NumericContract, NumericContractError, NumericProof, check_numeric_refinement,
 };
-use edition::BlazeEdition;
 
 use crate::rules::uniformity::Uniformity;
 
@@ -48,9 +42,6 @@ const MAX_NUMERIC_STACK: usize = blaze_own::blaze_int::Cast::<u8, usize>::widen(
 /// Typed diagnostic emitted by [`ComputeContractChecker`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ComputeContractDiag {
-    /// Under [`BlazeEdition::Blaze2027`] (`closed_effects_by_default`), the body performed
-    /// intrinsic effects missing from its declared `/ { ... }` row.
-    UndeclaredEffectInBlaze2027 { missing: EffectSet },
     /// A GPU/compute device body performed effects forbidden under its [`DeviceMode`].
     DeviceIneligible(DeviceIneligibleReason),
     /// A callee's [`NumericContract`] failed to refine the active lexical `with numeric(...)`
@@ -62,7 +53,6 @@ pub(crate) enum ComputeContractDiag {
     /// control flow (e.g. [`Uniformity::Varying`]).
     DivergentReduction { required: Uniformity, found: Uniformity },
 }
-
 blaze_own::enum_from!(ComputeContractDiag {
     DeviceIneligible(DeviceIneligibleReason),
     NumericRefinementViolation(NumericContractError),
@@ -71,12 +61,6 @@ blaze_own::enum_from!(ComputeContractDiag {
 impl fmt::Display for ComputeContractDiag {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            ComputeContractDiag::UndeclaredEffectInBlaze2027 { missing } => {
-                write!(
-                    f,
-                    "undeclared effects in `2024` closed-effect body: add {missing} to the signature"
-                )
-            }
             ComputeContractDiag::DeviceIneligible(reason) => fmt::Display::fmt(&reason, f),
             ComputeContractDiag::NumericRefinementViolation(err) => fmt::Display::fmt(&err, f),
             ComputeContractDiag::NumericStackOverflow { max_depth } => {
@@ -102,16 +86,12 @@ impl core::error::Error for ComputeContractDiag {}
 /// Bounded, fixed-stack, zero-allocation sans-IO compute contract checker for one function body.
 ///
 /// Combines:
-/// - [`BlazeEdition::closed_effects_by_default`] closed-effect enforcement,
 /// - GPU [`DeviceMode`] eligibility verification returning [`DeviceProof`],
 /// - a bounded lexical stack of [`NumericContract`] scopes (`[NumericContract; 32]`) returning
 ///   [`NumericProof`] on callee refinement checks, and
 /// - current control-flow [`Uniformity`] verification for convergent reductions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ComputeContractChecker {
-    edition: Option<BlazeEdition>,
-    closed_effects_default: bool,
-    declared_effects: EffectSet,
     device_mode: Option<DeviceMode>,
     current_numeric: NumericContract,
     numeric_stack: [NumericContract; MAX_NUMERIC_STACK],
@@ -120,49 +100,19 @@ pub(crate) struct ComputeContractChecker {
 }
 
 impl ComputeContractChecker {
-    /// Creates a checker configured for `edition`, `declared_effects` (`/ { ... }`), and
-    /// optional GPU `device_mode`.
+    /// Creates a checker for an optional GPU `device_mode`.
     ///
     /// Starts with a single root [`NumericContract::STRICT`] scope (`numeric_depth == 1`) and
     /// [`Uniformity::Uniform`] control flow.
     #[inline]
-    pub(crate) const fn for_edition(
-        edition: Option<BlazeEdition>,
-        declared_effects: EffectSet,
-        device_mode: Option<DeviceMode>,
-    ) -> Self {
-        let closed_effects_default = match edition {
-            Some(ed) => ed.closed_effects_by_default(),
-            None => false,
-        };
+    pub(crate) const fn new(device_mode: Option<DeviceMode>) -> Self {
         Self {
-            edition,
-            closed_effects_default,
-            declared_effects,
             device_mode,
             current_numeric: NumericContract::STRICT,
             numeric_stack: [NumericContract::STRICT; MAX_NUMERIC_STACK],
             numeric_depth: 1,
             ctrl_uniformity: Uniformity::Uniform,
         }
-    }
-
-    /// Blaze edition governing this body (`None` for plain Rust editions).
-    #[inline]
-    pub(crate) const fn edition(&self) -> Option<BlazeEdition> {
-        self.edition
-    }
-
-    /// Whether undeclared effects are rejected by default for this body (`true` on `Blaze2027`).
-    #[inline]
-    pub(crate) const fn closed_effects_by_default(&self) -> bool {
-        self.closed_effects_default
-    }
-
-    /// Declared intrinsic effects on the function signature.
-    #[inline]
-    pub(crate) const fn declared_effects(&self) -> EffectSet {
-        self.declared_effects
     }
 
     /// Active GPU/compute device mode, if this body executes on a device.
@@ -234,14 +184,12 @@ impl ComputeContractChecker {
         Some(core::mem::replace(&mut self.current_numeric, parent))
     }
 
-    /// Verifies the body's observed `actual` [`EffectSet`] against both GPU device eligibility
-    /// (when `device_mode` is `Some`) and [`BlazeEdition::Blaze2027`] closed-effect defaults.
+    /// Verifies the body's observed `actual` [`EffectSet`] against GPU device eligibility.
     ///
     /// Returns:
     /// - `Ok(Some(proof))` with a sealed [`DeviceProof`] (Rule 74) for a valid device body,
     /// - `Ok(None)` for a valid host body, or
-    /// - `Err(ComputeContractDiag::DeviceIneligible(..))` /
-    ///   `Err(ComputeContractDiag::UndeclaredEffectInBlaze2027 { .. })` on contract violation.
+    /// - `Err(ComputeContractDiag::DeviceIneligible(..))` on contract violation.
     #[inline]
     pub(crate) const fn check_body_effects(
         &self,
@@ -254,18 +202,6 @@ impl ComputeContractChecker {
             },
             None => None,
         };
-
-        if self.closed_effects_default {
-            let allowed_declared = if self.device_mode.is_some() {
-                self.declared_effects.union(EffectSet::DEVICE)
-            } else {
-                self.declared_effects
-            };
-            let missing = actual.difference(allowed_declared);
-            if !missing.is_pure() {
-                return Err(ComputeContractDiag::UndeclaredEffectInBlaze2027 { missing });
-            }
-        }
 
         Ok(proof)
     }
@@ -314,27 +250,4 @@ impl ComputeContractChecker {
     pub(crate) const fn allows_tensor_core(&self) -> bool {
         self.current_numeric().allows_tensor_core()
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::tests::{failure, present, success};
-    use core::fmt::Write as _;
-
-    use blaze_own::FixedString;
-    use blaze_ty::effect_ty::{DeviceMode, EffectSet};
-    use blaze_ty::numeric_contract::{
-        AccumTy, NumericContract, NumericContractError, NumericFlags, NumericProof,
-    };
-    use edition::BlazeEdition;
-
-    use super::{ComputeContractChecker, ComputeContractDiag, MAX_NUMERIC_SCOPE_DEPTH};
-    use crate::rules::uniformity::Uniformity;
-
-    fn fmt_diag(diag: ComputeContractDiag) -> FixedString<256> {
-        let mut out = FixedString::new();
-        assert_eq!(write!(&mut out, "{diag}"), Ok(()));
-        out
-    }
-
 }

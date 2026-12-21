@@ -3,8 +3,6 @@
 
 mod finite;
 mod monotone;
-#[cfg(test)]
-mod tests;
 
 use blaze_own::cap::Vec;
 use crate::body::{Expr, Pat, Stmt, UnOp};

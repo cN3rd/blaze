@@ -2,7 +2,7 @@
 //! associated types `impl<T: Reflect> HasPartial for T { type Patch = Partial(T); }`) and
 //! `comptime for f in T::FIELDS { ... }` impl-block expansion (`blaze-typeck::rules::comptime_types`).
 //!
-//! Strictly gated on Blaze editions / [`Extensions`]: plain Rust crates (`edition = "2015"`..`"2024"`,
+//! Strictly gated on [`Extensions`]: plain Rust crates (`edition = "2015"`..`"2024"`,
 //! [`Extensions::NONE`]) never trigger comptime structural type synthesis or `comptime for`
 //! expansion.
 //!
@@ -200,9 +200,8 @@ pub const fn comptime_types_enabled(ext: Extensions) -> bool {
     ext.bits() == Extensions::ALL_BLAZE.bits()
 }
 
-/// Rust syntax editions carry the package's Blaze defaults in the extension set.
 /// Individual unrelated syntax extensions do not opt into type synthesis.
-pub const fn comptime_types_enabled_for(edition: SyntaxEdition, ext: Extensions) -> bool {
+pub const fn comptime_types_enabled_for(_edition: SyntaxEdition, ext: Extensions) -> bool {
     comptime_types_enabled(ext)
 }
 
@@ -441,8 +440,8 @@ pub struct BlanketAssocType {
 pub enum ComptimeTypeError {
     Evaluation(ComptimeEvalFailure),
     AliasCycle { name: TextHead<64> },
-    /// Feature requires a Blaze edition (`blaze-2026.11` / `blaze-2027`) or Blaze extensions.
-    RequiresBlazeEdition,
+    /// Feature requires the full set of Blaze syntax extensions.
+    RequiresExtension,
     /// Item is not a comptime structural type alias (`type Alias = ComptimeFn(Arg);`).
     NotAComptimeTypeAlias { item: ItemIdx },
     /// Referenced `comptime fn` is not registered.
@@ -507,8 +506,8 @@ impl fmt::Display for ComptimeTypeError {
         match *self {
             Self::AliasCycle { name } => write!(f, "cyclic comptime type alias `{}`", name.kept()),
             Self::Evaluation(error) => write!(f, "comptime type evaluation failed: {error:?}"),
-            Self::RequiresBlazeEdition => f.write_str(
-                "comptime structural types and `comptime for` in `impl` blocks require a Blaze edition",
+            Self::RequiresExtension => f.write_str(
+                "comptime structural types and `comptime for` in `impl` blocks require the full syntax extension set",
             ),
             Self::NotAComptimeTypeAlias { item } => {
                 write!(f, "ZIR item {} is not a comptime structural type alias", item.0)
@@ -769,7 +768,7 @@ impl<'a> ComptimeAliasView<'a> {
     /// Capture the directory revision once, including fileless ZIR item fingerprints.
     pub fn new(view: ZirView<'a>) -> Result<Self, ComptimeTypeError> {
         if !comptime_types_enabled_for(view.edition, view.extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         let mut hash = Hasher::new("blaze.typeck.alias_siblings.v3");
         if let (Some(file), Some(surface)) = (view.file_items(), view.outline().surface()) {
@@ -931,7 +930,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<(SynthTypeId, bool), ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         self.intern_definition(key, def, alloc)
     }
@@ -966,7 +965,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<(SynthTypeId, bool), ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         self.lower_builtin(ty, comptime_args_digest, alloc)
     }
@@ -1088,7 +1087,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<(SynthTypeId, ContentId, bool), ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         let key = comptime_call_key(&self.arena, function, args).map_err(ComptimeTypeError::Evaluation)?;
         self.intern_outcome(key, ComptimeTypeEvalOutcome::Definition(def), alloc)
@@ -1155,7 +1154,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<ComptimeTypeEvalResult, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         let (key, ty) = self.evaluate_call(hook, function, args, limits, alloc)?;
         if self.arena.get_synthesized_by_ty(ty).is_none()
@@ -1194,7 +1193,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<ResolvedNominalComptimeType, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         let (key, ty) = self.evaluate_call(hook, function, args, limits, alloc)?;
         self.publish_nominal_call(key, ty, edition, extensions, alias_name, None, alloc)
@@ -1430,7 +1429,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         let transform = self.lookup_registered_fn(fn_name).ok_or_else(|| {
             ComptimeTypeError::UnknownComptimeFn { name: TextHead::of(fn_name) }
@@ -1481,7 +1480,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         let target_ty = self.alias_target(alias_name, target_name)?;
         let hits_before = self.arena.cache_hits();
@@ -1502,7 +1501,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         let target_ty = self.alias_target(alias_name, target_name)?;
         let hits_before = self.arena.cache_hits();
@@ -1535,7 +1534,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         let target_ty = self.alias_target(alias_name, target_name)?;
         let hits_before = self.arena.cache_hits();
@@ -1558,7 +1557,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         let target_ty = self.alias_target(alias_name, target_name)?;
         let hits_before = self.arena.cache_hits();
@@ -1591,7 +1590,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<ResolvedComptimeEnum, ComptimeTypeError> {
         if !comptime_types_enabled(extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         let target_ty = self.lookup_target_ty(target_name).ok_or_else(|| {
             ComptimeTypeError::TargetNotReflectable { target_name: TextHead::of(target_name) }
@@ -1634,7 +1633,7 @@ impl ComptimeTypeResolver {
         extensions: Extensions,
     ) -> Result<ResolvedFieldType, ComptimeTypeError> {
         if !comptime_types_enabled(extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         let target_ty = self.lookup_target_ty(target_name).ok_or_else(|| {
             ComptimeTypeError::TargetNotReflectable { target_name: TextHead::of(target_name) }
@@ -1693,7 +1692,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<ResolvedComptimeType, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         let mut clean_buf = LinearGuard::new(BrandedVecIdx::<u8, usize>::new(), |v| v.free(cx));
         let trimmed = strip_rust_comments(cx, expr, &mut clean_buf)?;
@@ -2108,7 +2107,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<ResolvedComptimeStruct, ComptimeTypeError> {
         if !comptime_types_enabled_for(edition, extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         let blanket = self
             .blanket_assocs
@@ -2144,7 +2143,7 @@ impl ComptimeTypeResolver {
         alloc: Alloc<'_>,
     ) -> Result<ResolvedImplFor, ComptimeTypeError> {
         if !comptime_types_enabled_for(view.edition, view.extensions) {
-            return Err(ComptimeTypeError::RequiresBlazeEdition);
+            return Err(ComptimeTypeError::RequiresExtension);
         }
         let blocks = crate::zir::Guarded::new(extract_comptime_for_blocks(view, impl_item, alloc), alloc);
         if blocks.as_slice().is_empty() {
@@ -2845,7 +2844,7 @@ mod tests {
     use blaze_air::consteval_host::ComptimeTypeExpr as Expr;
     use blaze_comptime::{FieldDesc, IdentError, ImplForError, PrimType, StructRepr, TypeExprKind};
     use blaze_zir::lower_file;
-    use edition::{BlazeEdition, Edition};
+    use edition::Edition;
 
     use super::{
         AirComptimeEvaluatorHook, Alloc, ComptimeAlias, ComptimeEvalFailure, ComptimeEvalLimits,
@@ -3581,6 +3580,6 @@ mod generic_tests {
     use blaze_own::testing::heap;
     use blaze_ty::{ComptimeValue, PtrBytes, TargetLayout};
     use crate::{BinOp, Expr, ItemKey, fixture::Bb};
-    use edition::{BlazeEdition, Edition, PackageEdition};
+    use edition::{Edition, PackageEdition};
 
 }

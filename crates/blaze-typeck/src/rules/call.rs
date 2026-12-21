@@ -134,12 +134,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     // Selection runs after the expression walk, when the closure stack is empty.
     fn record_operator_effect(&mut self, e: ExprId, method: Option<ItemKey>) -> Result<(), Stop> {
-        if self.body.blaze_edition.is_some_and(edition::BlazeEdition::is_blaze_safe_by_default) {
-            let enclosing = *self.expr_closures.get(e.ix()).ok_or(CheckError::Malformed(Malformed::Expr(e)))?;
-            self.indirect_calls.try_push(crate::effect_row::IndirectCall {
-                call: e, enclosing_closure: enclosing, receiver: None, method,
-            }).map_err(|r| table_alloc(r.why))?;
-        }
         Ok(())
     }
 
@@ -413,11 +407,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn record_callable_effect(
         &mut self, call: ExprId, callee: ExprId, ty: Ty, method: Option<ItemKey>,
     ) -> Result<(), Stop> {
-        if self.body.blaze_edition.is_some_and(edition::BlazeEdition::is_blaze_safe_by_default) {
-            self.indirect_calls.try_push(crate::effect_row::IndirectCall {
-                call, enclosing_closure: self.closure_stack.last().copied(), receiver: Some((callee, ty)), method,
-            }).map_err(|r| table_alloc(r.why))?;
-        }
         Ok(())
     }
 

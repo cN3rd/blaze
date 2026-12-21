@@ -160,8 +160,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     }
 
     pub(super) fn arithmetic_base(&mut self, op: BinOp, t: Ty) -> Ty {
-        if self.body.blaze_edition.is_some_and(edition::BlazeEdition::is_blaze_safe_by_default)
-            && operation(op).is_some()
+        if false
             && let TyView::Pat(base, list) = self.view(t)
             && self.range_endpoint_count(list).is_some()
             && self.arithmetic_kind(t).is_some()

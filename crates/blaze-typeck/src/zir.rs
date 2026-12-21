@@ -1084,7 +1084,6 @@ impl TypeckBody {
             owner: self.owner,
             fn_mode: self.fn_mode,
             edition: self.edition,
-            blaze_edition: None,
             params: &self.params,
             root: self.root,
             exprs: &self.exprs,

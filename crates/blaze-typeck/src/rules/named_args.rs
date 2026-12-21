@@ -329,7 +329,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     pub(super) fn bind_call_site(
         &mut self, call: ExprId, callee: ItemKey, args: List, has_self: bool, inputs: TyList,
     ) -> Result<TyList, Stop> {
-        if !self.body.blaze_edition.is_some_and(edition::BlazeEdition::is_blaze_safe_by_default) {
+        {
             self.reject_arg_labels(call, args)?;
             return Ok(inputs);
         }
@@ -767,7 +767,6 @@ pub fn check_zir_param_defaults_with_reads<'a, W: World>(
             crate::zir::check_lowering(&expr.view()).map_err(ParamDefaultError::Lower)?;
             let lowered = crate::zir::to_typeck(&expr.view(), owner, tys, types, alloc)?;
             let mut body = lowered.view(tys.view().with_param_default(slot));
-            body.blaze_edition = None;
             let mut specs = crate::scratch_vec(alloc);
             default_arg_labels(&expr.view(), &body, &mut specs, alloc)?;
             let (outcome, report) = crate::infer::with_worker(alloc, |cx| {
