@@ -22,6 +22,9 @@ env:
   TOOLCHAIN: nightly-2026-12-18
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # apps crates that build with Cargo (see the apps steps).
+  APPS_PORTED: >-
+    -p blaze-cad-field -p blaze-cad-mesh -p blaze-cad-poly -p blaze-diag-parse -p blaze-dust -p blaze-html -p blaze-preview -p blaze-shell-config -p blaze-site -p blaze-sniff -p blaze-sysmon -p blaze-term-api -p blaze-ui -p blaze-vim -p gpu -p gpu-macros
 
 jobs:
   rustc:
@@ -55,3 +58,13 @@ jobs:
       - name: library tests (report only)
         continue-on-error: true
         run: cargo test --workspace --lib --locked --no-fail-fast
+      # The apps workspace (apps/Cargo.toml) builds with Cargo for the crates ported off the
+      # blaze edition and the apps crates they depend on; its other members are still Blaze
+      # syntax. gpu's storm_vessel_120hz example exceeds gpu-macros' IR nesting limit.
+      - name: apps check libraries (ported crates)
+        working-directory: apps
+        run: cargo check --lib --locked --keep-going $APPS_PORTED
+      - name: apps library tests (report only)
+        continue-on-error: true
+        working-directory: apps
+        run: cargo test --lib --locked --no-fail-fast $APPS_PORTED
