@@ -458,7 +458,7 @@ impl<'a> Tape<'a> {
         let mut written = Ok(());
         self.write(|bytes| {
             if written.is_ok() {
-                written = { out.try_extend_from_slice(bytes) };
+                written = { out.try_extend_from_slice(bytes, alloc) };
             }
         }, parts);
         if written.is_err() {
@@ -570,7 +570,7 @@ impl<'a> Tape<'a> {
         }
         let [x0, y0, z0, x1, y1, z1] = f;
         let aabb = Aabb3::new(Vec3::new(x0, y0, z0), Vec3::new(x1, y1, z1));
-        let mut instrs = { crate::work_vec::<Instr>(idx(n)).map_err(DecodeError::Alloc)? };
+        let mut instrs = { crate::work_vec::<Instr>(idx(n), alloc).map_err(DecodeError::Alloc)? };
         for at in 0..n {
             let [byte, p, q, s] = r.take::<4>()?;
             let Some(op) = Op::from_byte(byte) else {
@@ -595,18 +595,18 @@ impl<'a> Tape<'a> {
             if !ok_extra {
                 return Err(if op.table() { DecodeError::Table { at: u64::from(at) } } else { DecodeError::Pool { at: u64::from(at) } });
             }
-            { instrs.try_push(Instr { op, args, extra }).map_err(|err| DecodeError::Alloc(err.why))? };
+            { instrs.try_push(Instr { op, args, extra }, alloc).map_err(|err| DecodeError::Alloc(err.why))? };
         }
         let pool_start = wide(r.at);
-        let mut pool = { crate::work_vec::<f64>(idx(np)).map_err(DecodeError::Alloc)? };
+        let mut pool = { crate::work_vec::<f64>(idx(np), alloc).map_err(DecodeError::Alloc)? };
         for _ in 0..np {
             let value = f64::from_bits(r.u64()?);
             if value.is_nan() {
                 return Err(DecodeError::NonFinite { at: wide(r.at) - 8 });
             }
-            { pool.try_push(value).map_err(|err| DecodeError::Alloc(err.why))? };
+            { pool.try_push(value, alloc).map_err(|err| DecodeError::Alloc(err.why))? };
         }
-        let mut tables = { crate::work_vec::<Table>(idx(nt)).map_err(DecodeError::Alloc)? };
+        let mut tables = { crate::work_vec::<Table>(idx(nt), alloc).map_err(DecodeError::Alloc)? };
         // Each table owns its rows. Aliasing could amplify one small input into
         // quadratic grid summary work and wrap the summary offsets.
         let mut next_row = 0u32;
@@ -647,7 +647,7 @@ impl<'a> Tape<'a> {
             if [p, q, s] != [0, 0, 0] || !shaped {
                 return Err(DecodeError::Table { at: u64::from(at) });
             }
-            { tables.try_push(Table { kind, head, start, len }).map_err(|err| DecodeError::Alloc(err.why))? };
+            { tables.try_push(Table { kind, head, start, len }, alloc).map_err(|err| DecodeError::Alloc(err.why))? };
         }
         if next_row != nd {
             return Err(DecodeError::Table { at: u64::from(nt) });
@@ -684,13 +684,13 @@ impl<'a> Tape<'a> {
                 }
             }
         }
-        let mut data = { crate::work_vec::<f64>(idx(nd)).map_err(DecodeError::Alloc)? };
+        let mut data = { crate::work_vec::<f64>(idx(nd), alloc).map_err(DecodeError::Alloc)? };
         for _ in 0..nd {
             let value = f64::from_bits(r.u64()?);
             if !value.is_finite() {
                 return Err(DecodeError::NonFinite { at: wide(r.at) - 8 });
             }
-            { data.try_push(value).map_err(|err| DecodeError::Alloc(err.why))? };
+            { data.try_push(value, alloc).map_err(|err| DecodeError::Alloc(err.why))? };
         }
         for (at, table) in tables.iter().enumerate() {
             if table.kind == TableKind::Path2 {
@@ -789,12 +789,12 @@ fn finish<'a>(
     let Parts { instrs, tables, data, .. } = &*parts;
     let n = instrs.len();
     // Last uses: a value is freed after the last instruction reading it; the root never is.
-    let mut last = crate::work_vec::<u32>(n).map_err(FinishError::Alloc)?;
+    let mut last = crate::work_vec::<u32>(n, alloc).map_err(FinishError::Alloc)?;
     let Ok(end) = u32::try_from(n) else {
         return Err(FinishError::Operand { at: wide(n), operand: root });
     };
     for j in 0..end {
-        last.try_push(j).map_err(|err| FinishError::Alloc(err.why))?;
+        last.try_push(j, alloc).map_err(|err| FinishError::Alloc(err.why))?;
     }
     for (j, i) in (0..end).zip(instrs.iter()) {
         for &a in i.args.iter().take(i.op.arity()) {
@@ -803,9 +803,9 @@ fn finish<'a>(
     }
     let bad_root = FinishError::Operand { at: wide(n), operand: root };
     *last.get_mut(idx(root)).ok_or(bad_root)? = u32::MAX;
-    let mut reg = crate::work_vec::<u16>(n).map_err(FinishError::Alloc)?;
-    let mut free = crate::work_vec::<u16>(0).map_err(FinishError::Alloc)?;
-    let mut prog = crate::work_vec::<RInstr>(n).map_err(FinishError::Alloc)?;
+    let mut reg = crate::work_vec::<u16>(n, alloc).map_err(FinishError::Alloc)?;
+    let mut free = crate::work_vec::<u16>(0, alloc).map_err(FinishError::Alloc)?;
+    let mut prog = crate::work_vec::<RInstr>(n, alloc).map_err(FinishError::Alloc)?;
     let mut next: u32 = 0;
     let mut sites = 0u32;
     for (j, i) in (0..end).zip(instrs.iter()) {
@@ -814,7 +814,7 @@ fn finish<'a>(
             let bad = FinishError::Operand { at: u64::from(j), operand: a };
             *slot = *reg.get(idx(a)).ok_or(bad)?;
             if *last.get(idx(a)).ok_or(bad)? == j && !i.args.iter().take(x).any(|&prev| prev == a) {
-                free.try_push(*slot).map_err(|err| FinishError::Alloc(err.why))?;
+                free.try_push(*slot, alloc).map_err(|err| FinishError::Alloc(err.why))?;
             }
         }
         let out = match free.pop() {
@@ -830,19 +830,19 @@ fn finish<'a>(
                 r
             }
         };
-        reg.try_push(out).map_err(|err| FinishError::Alloc(err.why))?;
-        prog.try_push(RInstr { op: i.op, out, args, extra: i.extra }).map_err(|err| FinishError::Alloc(err.why))?;
+        reg.try_push(out, alloc).map_err(|err| FinishError::Alloc(err.why))?;
+        prog.try_push(RInstr { op: i.op, out, args, extra: i.extra }, alloc).map_err(|err| FinishError::Alloc(err.why))?;
         if i.op.choice() {
             sites += 1;
         }
     }
     let out = *reg.get(idx(root)).ok_or(bad_root)?;
     // Deterministic 2-level coarse min-max block summaries (4^3 and 16^3) for `Grid3` tables.
-    let mut grid_blocks = crate::work_vec::<[f64; 2]>(0).map_err(FinishError::Alloc)?;
-    let mut grid_summaries = crate::work_vec::<GridSummary>(tables.len()).map_err(FinishError::Alloc)?;
+    let mut grid_blocks = crate::work_vec::<[f64; 2]>(0, alloc).map_err(FinishError::Alloc)?;
+    let mut grid_summaries = crate::work_vec::<GridSummary>(tables.len(), alloc).map_err(FinishError::Alloc)?;
     for (at, tb) in tables.iter().enumerate() {
         if tb.kind != TableKind::Grid3 {
-            grid_summaries.try_push(GridSummary { start: 0 }).map_err(|err| FinishError::Alloc(err.why))?;
+            grid_summaries.try_push(GridSummary { start: 0 }, alloc).map_err(|err| FinishError::Alloc(err.why))?;
             continue;
         }
         let bad = FinishError::Grid(wide(at));
@@ -855,9 +855,9 @@ fn finish<'a>(
         // summary level uses at most 1/8 of its disjoint u32-sized rows.
         let b1_start = grid_blocks.len();
         let b1_len = bx * by * bz;
-        grid_blocks.try_reserve(b1_len).map_err(FinishError::Alloc)?;
+        grid_blocks.try_reserve(b1_len, alloc).map_err(FinishError::Alloc)?;
         for _ in 0..b1_len {
-            grid_blocks.try_push([f64::INFINITY, f64::NEG_INFINITY]).map_err(|err| FinishError::Alloc(err.why))?;
+            grid_blocks.try_push([f64::INFINITY, f64::NEG_INFINITY], alloc).map_err(|err| FinishError::Alloc(err.why))?;
         }
         for k in 0..nz {
             let bk = k / GRID_BLOCK;
@@ -876,9 +876,9 @@ fn finish<'a>(
         let [sx, sy, sz] = b1.map(blocks_per_axis);
         let b2_start = grid_blocks.len();
         let b2_len = sx * sy * sz;
-        grid_blocks.try_reserve(b2_len).map_err(FinishError::Alloc)?;
+        grid_blocks.try_reserve(b2_len, alloc).map_err(FinishError::Alloc)?;
         for _ in 0..b2_len {
-            grid_blocks.try_push([f64::INFINITY, f64::NEG_INFINITY]).map_err(|err| FinishError::Alloc(err.why))?;
+            grid_blocks.try_push([f64::INFINITY, f64::NEG_INFINITY], alloc).map_err(|err| FinishError::Alloc(err.why))?;
         }
         for bk in 0..bz {
             let sk = bk / GRID_BLOCK;
@@ -895,7 +895,7 @@ fn finish<'a>(
             }
         }
         let start = u32::try_from(b1_start).map_err(|_| bad)?;
-        grid_summaries.try_push(GridSummary { start }).map_err(|err| FinishError::Alloc(err.why))?;
+        grid_summaries.try_push(GridSummary { start }, alloc).map_err(|err| FinishError::Alloc(err.why))?;
     }
     let Parts { instrs, pool, tables, data, root } = LinearGuard::dismiss(parts);
     let release: for<'b> fn(TapeBuffers<'b>) = |buffers| {
@@ -1017,8 +1017,8 @@ impl<'a> Emit<'a> {
         if values.len() > idx(u32::MAX - i) {
             return Err(CompileError::StorageOverflow);
         }
-        { let alloc = self.buffers.alloc; self.buffers.pool.try_extend_from_slice(values).map_err(CompileError::Alloc)? };
-        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_group.try_insert(key, i).map_err(|err| CompileError::Alloc(err.why))? };
+        { let alloc = self.buffers.alloc; self.buffers.pool.try_extend_from_slice(values, alloc).map_err(CompileError::Alloc)? };
+        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_group.try_insert(key, i, alloc).map_err(|err| CompileError::Alloc(err.why))? };
         Ok(i)
     }
 
@@ -1036,9 +1036,9 @@ impl<'a> Emit<'a> {
         if head.iter().chain(rows.iter()).any(|v| !v.is_finite()) {
             return Err(CompileError::NonFinite);
         }
-        { let alloc = self.buffers.alloc; self.buffers.data.try_extend_from_slice(rows).map_err(CompileError::Alloc)? };
-        { let alloc = self.buffers.alloc; self.buffers.tables.try_push(Table { kind, head, start, len }).map_err(|err| CompileError::Alloc(err.why))? };
-        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_table.try_insert((kind.byte(), key), i).map_err(|err| CompileError::Alloc(err.why))? };
+        { let alloc = self.buffers.alloc; self.buffers.data.try_extend_from_slice(rows, alloc).map_err(CompileError::Alloc)? };
+        { let alloc = self.buffers.alloc; self.buffers.tables.try_push(Table { kind, head, start, len }, alloc).map_err(|err| CompileError::Alloc(err.why))? };
+        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_table.try_insert((kind.byte(), key), i, alloc).map_err(|err| CompileError::Alloc(err.why))? };
         Ok(i)
     }
 
@@ -1147,8 +1147,8 @@ impl<'a> Emit<'a> {
         if v >= self.most {
             return Err(CompileError::TooLong { most: u64::from(self.most) });
         }
-        { let alloc = self.buffers.alloc; self.buffers.instrs.try_push(i).map_err(|err| CompileError::Alloc(err.why))? };
-        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_instr.try_insert(i, v).map_err(|err| CompileError::Alloc(err.why))? };
+        { let alloc = self.buffers.alloc; self.buffers.instrs.try_push(i, alloc).map_err(|err| CompileError::Alloc(err.why))? };
+        let _previous = { let alloc = self.buffers.alloc; self.buffers.by_instr.try_insert(i, v, alloc).map_err(|err| CompileError::Alloc(err.why))? };
         Ok(v)
     }
 
@@ -1203,12 +1203,12 @@ const NONE: u32 = u32::MAX;
 pub(crate) fn emit_from(src: Source<'_>, root: u32, out: &mut Emit<'_>, rewrite: impl Fn(u32, &Instr) -> Rw) -> Result<u32, CompileError> {
     let alloc = out.alloc();
     let n = src.instrs.len();
-    let mut map = { crate::work_vec::<u32>(n).map_err(CompileError::Alloc)? };
+    let mut map = { crate::work_vec::<u32>(n, alloc).map_err(CompileError::Alloc)? };
     for _ in 0..n {
-        { map.try_push(NONE).map_err(|err| CompileError::Alloc(err.why))? };
+        { map.try_push(NONE, alloc).map_err(|err| CompileError::Alloc(err.why))? };
     }
-    let mut stack = { crate::work_vec::<(u32, bool)>(0).map_err(CompileError::Alloc)? };
-    { stack.try_push((root, false)).map_err(|err| CompileError::Alloc(err.why))? };
+    let mut stack = { crate::work_vec::<(u32, bool)>(0, alloc).map_err(CompileError::Alloc)? };
+    { stack.try_push((root, false), alloc).map_err(|err| CompileError::Alloc(err.why))? };
     // Each expansion pushes one return and at most four earlier operands.
     let mut expansions = n;
     while let Some((i, ready)) = stack.pop() {
@@ -1224,14 +1224,14 @@ pub(crate) fn emit_from(src: Source<'_>, root: u32, out: &mut Emit<'_>, rewrite:
         };
         if !ready {
             expansions = expansions.checked_sub(1).ok_or(CompileError::StorageOverflow)?;
-            { stack.try_push((i, true)).map_err(|err| CompileError::Alloc(err.why))? };
+            { stack.try_push((i, true), alloc).map_err(|err| CompileError::Alloc(err.why))? };
             for &dep in deps.iter().take(nd).rev() {
                 // Both retained operands and aliases must precede this instruction.
                 if dep >= i {
                     return Err(CompileError::StorageOverflow);
                 }
                 if *map.get(idx(dep)).ok_or(CompileError::StorageOverflow)? == NONE {
-                    { stack.try_push((dep, false)).map_err(|err| CompileError::Alloc(err.why))? };
+                    { stack.try_push((dep, false), alloc).map_err(|err| CompileError::Alloc(err.why))? };
                 }
             }
             continue;

@@ -110,7 +110,7 @@ fn ensure<T: Copy>(v: &mut Vec<T>, n: u32, zero: T, alloc: Alloc<'_>) -> Result<
     // Register addresses are u16. Never resize from a larger, malformed count.
     let need = idx(n.min(u32::from(u16::MAX) + 1));
     if v.len() < need {
-        v.try_resize(need, zero)?;
+        v.try_resize(need, zero, alloc)?;
     }
     Ok(())
 }
@@ -540,7 +540,7 @@ pub(crate) fn eval_box_each<'s>(
     s.choices.clear();
     { let alloc = s.alloc;
         ensure(&mut s.boxes, t.regs, Interval::point(0.0), alloc)?;
-        s.choices.try_reserve(idx(t.sites))?;
+        s.choices.try_reserve(idx(t.sites), alloc)?;
     }
     let inward = plant.has(CadPlant::IntervalNotOutward);
     let alloc = s.alloc;
@@ -582,7 +582,7 @@ pub(crate) fn eval_box_each<'s>(
                 } else {
                     Choice::Both
                 };
-                { ch.try_push(choice).map_err(|err| err.why)? };
+                { ch.try_push(choice, alloc).map_err(|err| err.why)? };
                 a.min(bb)
             }
             Op::Max => {
@@ -593,7 +593,7 @@ pub(crate) fn eval_box_each<'s>(
                 } else {
                     Choice::Both
                 };
-                { ch.try_push(choice).map_err(|err| err.why)? };
+                { ch.try_push(choice, alloc).map_err(|err| err.why)? };
                 a.max(bb)
             }
             Op::Select => {
@@ -604,7 +604,7 @@ pub(crate) fn eval_box_each<'s>(
                 } else {
                     Choice::Both
                 };
-                { ch.try_push(choice).map_err(|err| err.why)? };
+                { ch.try_push(choice, alloc).map_err(|err| err.why)? };
                 Interval::select_lt(a, bb, c, d)
             }
             Op::Atan2 => a.atan2(bb),
@@ -776,7 +776,7 @@ pub fn simplify_with<'a>(t: &Tape<'_>, choices: Choices<'_>, alloc: Alloc<'a>, p
     if wide(choices.of.len()) != u64::from(t.sites) {
         return Err(CompileError::WrongChoices { sites: u64::from(t.sites), given: wide(choices.of.len()) });
     }
-    let mut site = { crate::work_vec::<Choice>(t.buffers.instrs.len()).map_err(CompileError::Alloc)? };
+    let mut site = { crate::work_vec::<Choice>(t.buffers.instrs.len(), alloc).map_err(CompileError::Alloc)? };
     let mut choice_iter = choices.of.iter().copied();
     for &Instr { op, .. } in t.buffers.instrs.iter() {
         let value = if op.choice() {
@@ -786,7 +786,7 @@ pub fn simplify_with<'a>(t: &Tape<'_>, choices: Choices<'_>, alloc: Alloc<'a>, p
         } else {
             Choice::Both
         };
-        { site.try_push(value).map_err(|err| CompileError::Alloc(err.why))? };
+        { site.try_push(value, alloc).map_err(|err| CompileError::Alloc(err.why))? };
     }
     let wrong = plant.has(CadPlant::SimplifyWrongSide);
     let keep = plant.has(CadPlant::SimplifyKeepsBothSides);
