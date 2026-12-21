@@ -25,12 +25,7 @@ pub struct Classification {
     pub message: &'static str,
 }
 
-const CLASSES: [Classification; 5] = [
-    Classification {
-        code: DiagCode::BlazeEditionAsyncDenied,
-        kind: FindingKind::EditionError,
-        message: "Use the suspend effect and .do in place of async and .await.",
-    },
+const CLASSES: [Classification; 4] = [
     Classification {
         code: DiagCode::ConstBlockRuntimeLocal,
         kind: FindingKind::TypeError,

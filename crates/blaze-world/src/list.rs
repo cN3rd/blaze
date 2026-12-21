@@ -236,20 +236,6 @@ pub fn crate_list<'w, P: Packages<'w>>(
     }
     let mut list = unit_crates(graph, lock, &membership.members, view, triple, alloc).map_err(WorldError::Units)?;
     for c in list.crates.iter_mut() {
-        // Scope also gives a proc macro's library test harness Rust's prelude.
-        // Check its own graph edition, and shelf rows on the macro side that
-        // never pass through the target Toolchain::open.
-        if c.implicit.proc_macro {
-            match c.origin {
-                ListOrigin::Unit(id) => {
-                    let unit = graph.units.get(id.index()).ok_or_else(|| missing_unit(c.name, "proc macro", true))?;
-                }
-                ListOrigin::Toolchain { krate, .. } => {
-                    let row = view.krate(krate);
-                    crate::toolchain::validate_proc_macro_edition(row.edition, || row.name)?;
-                }
-            }
-        }
         c.deps.sort_unstable();
         c.cfg.sort_unstable();
     }

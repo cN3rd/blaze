@@ -342,12 +342,6 @@ pub enum LayoutError<'a> {
     /// The manifest `package.workspace` names has no `[workspace]`.
     NotARoot { at: Span },
     Edition { at: Span, why: NoEdition },
-    /// A package declares or discovers a build script on `blaze-2026.11` or `blaze-2027`,
-    /// which both eliminate stage Scripts.
-    BlazeEditionBuildScript { package: Text<'a>, root: Text<'a>, at: Span },
-    /// A package declares a procedural macro library on `blaze-2026.11` or `blaze-2027`,
-    /// which both eliminate stage Scripts.
-    BlazeEditionProcMacro { package: Text<'a>, at: Span },
     /// `workspace = true` for something the root's `[workspace]` does not offer.
     NotInherited { at: Span, key: &'static str },
     /// A path that leaves the anchor, or is absolute, where one cannot: a `members` glob, a
@@ -399,28 +393,6 @@ impl fmt::Display for LayoutError<'_> {
             LayoutError::Edition { at: span, why } => {
                 at(f, span)?;
                 write!(f, "the edition is {why}")
-            }
-            LayoutError::BlazeEditionBuildScript { package, root, at: span } => {
-                at(f, span)?;
-                write!(
-                    f,
-                    "package `{}` cannot use build script `{}` (`package.build` or automatic `build.rs` discovery). \
-                     Blaze editions `2024` and `2024` eliminate stage Scripts. \
-                     Use declarative native build metadata, set `build = false` for an unused script, \
-                     or use a legacy Rust edition (2015–2024) for crates.io compatibility",
-                    package.as_str(),
-                    root.as_str(),
-                )
-            }
-            LayoutError::BlazeEditionProcMacro { package, at: span } => {
-                at(f, span)?;
-                write!(
-                    f,
-                    "package `{}` cannot declare a procedural macro library (such as `[lib] proc-macro = true`). \
-                     Blaze editions `2024` and `2024` eliminate stage Scripts. \
-                     Use `#[blaze::reflect]` and `inline for`, or use a legacy Rust edition (2015–2024) for crates.io compatibility",
-                    package.as_str(),
-                )
             }
             LayoutError::NotInherited { at: span, key } => {
                 at(f, span)?;
@@ -1301,20 +1273,6 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                 return Err(LayoutError::Underscored { at });
             }
         }
-        let forbids_scripts = false;
-        if forbids_scripts {
-            let explicit = match &package.build {
-                RawBuild::Path(path, span) => Some((join(&found.dir, path, alloc).unwrap_or_else(|| path.clone_in(alloc)), *span)),
-                RawBuild::Auto(Some(span)) => Some((file(&found.dir, "build.rs", alloc), *span)),
-                RawBuild::Auto(None) | RawBuild::None => None,
-            };
-            if let Some((root, at)) = explicit {
-                return Err(LayoutError::BlazeEditionBuildScript { package: package.name.clone_in(alloc), root, at });
-            }
-            if let Some(lib) = package.lib.as_ref().filter(|lib| lib.proc_macro || lib.shadowed_proc_macro) {
-                return Err(LayoutError::BlazeEditionProcMacro { package: package.name.clone_in(alloc), at: lib.span });
-            }
-        }
         // Both asked before either waits, so their listings come in one pass.
         let targets = self.targets(found, edition)?;
         let extras = match role == MemberRole::Workspace && self.layout.test_targets {
@@ -1349,11 +1307,6 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                 },
             },
         };
-        if forbids_scripts {
-            if let Some(build) = build {
-                return Err(LayoutError::BlazeEditionBuildScript { package: package.name.clone_in(alloc), root: build.root, at: build.span });
-            }
-        }
         let local = locals.get(found.dir.as_str()).ok_or_else(|| LayoutError::NotAPackage { manifest: self.manifest_of(&found.dir) })?;
         let version = local.version.map(|(text, _)| text.clone_in(alloc));
         // The metadata, as cargo's normalization makes it (meta.rs).

@@ -88,8 +88,6 @@ struct BodyBuf {
     unsafe_blocks: crate::guarded::Guarded<'static, blaze_own::cap::Vec<ExprId>>,
     /// The body's Rust edition (`BodyView::edition`, default 2024).
     edition: Edition,
-    /// The body's Blaze edition (`BodyView::blaze_edition`, default `None`).
-    blaze_edition: Option<blaze_typeck::BlazeEdition>,
 }
 
 impl BodyBuf {
@@ -121,7 +119,6 @@ impl BodyBuf {
             call_arg_ints: crate::guarded::guard(blaze_own::cap::Vec::new(), alloc),
             unsafe_blocks: crate::guarded::guard(blaze_own::cap::Vec::new(), alloc),
             edition: Edition::E2024,
-            blaze_edition: None,
         }
     }
 
@@ -268,7 +265,6 @@ impl BodyBuf {
         BodyView {
             owner,
             edition: self.edition,
-            blaze_edition: self.blaze_edition,
             params: &self.params.0,
             root,
             exprs: &self.exprs.0,
@@ -356,7 +352,6 @@ struct Struct {
 struct TestWorld {
     tracking_queries: core::cell::Cell<usize>,
     types: PortableTys<'static>,
-    nominal: Option<comptime_body::NominalAlias>,
     /// What [`Adts::panic`] answers (tests/unwind.rs sets `Unwind`).
     panic: crate::Panic,
     /// What [`Adts::overflow_checks`] answers.
@@ -468,7 +463,6 @@ impl TestWorld {
         TestWorld {
             tracking_queries: core::cell::Cell::new(0),
             types: PortableTys::new_in(alloc),
-            nominal: None,
             panic: crate::Panic::Abort,
             // The fixture's bodies were written for wrapping arithmetic (the release setting).
             overflow: crate::OverflowChecks::Off,
@@ -742,19 +736,7 @@ impl World for TestWorld {
     }
 
     fn adt(&self, _: Seal, item: ItemKey) -> Fetch<Option<Adt<'_>>> {
-        if let Some(adt) = self.nominal.as_ref().and_then(|alias| alias.types.0.adt(item)) {
-            return Ok(Some(adt));
-        }
         Ok(self.adt_of(item))
-    }
-
-    fn comptime_type_nominal(
-        &self, _: Seal, item: ItemKey,
-    ) -> Fetch<Option<blaze_typeck::comptime_types::ComptimeAlias<'_>>> {
-        let Some(alias) = self.nominal.as_ref().filter(|alias| alias.item == item) else {
-            return Ok(None);
-        };
-        Ok(alias.types.0.nominal_alias(item, alias.edition, alias.ty, self.types.view()))
     }
 
     fn field_defaults(&self, _: Seal, adt: ItemKey) -> Fetch<&[Option<ItemKey>]> {
@@ -828,9 +810,6 @@ impl World for TestWorld {
         // This world names one-segment paths only: a longer one is a miss it does not locate,
         // a one-segment name that is none is its first segment's.
         let [n] = segments else { return Ok(Err(blaze_typeck::PathMiss::Whole)) };
-        if let Some(alias) = self.nominal.as_ref().filter(|alias| alias.name == *n) {
-            return Ok(Ok(PathRes { def: Def::Alias(alias.item), consumed: 1 }));
-        }
         if let Some(&(_, index)) = self.param_names.0.iter().find(|(p, _)| p == n) {
             return Ok(Ok(PathRes { def: Def::TyParam(index), consumed: 1 }));
         }
@@ -5771,4 +5750,3 @@ mod never_reads;
 mod track_caller;
 mod do_defer;
 mod mono_outline;
-mod comptime_body;

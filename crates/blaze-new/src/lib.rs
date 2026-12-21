@@ -1250,7 +1250,7 @@ impl<'a> NewManifest<'a> {
         }
         out.try_push_str("\n[dependencies]\n")?;
         if let Some(bstd) = self.std {
-            out.try_push_str(edition::BlazeEdition::STD)?;
+            out.try_push_str("bstd")?;
             out.try_push_str(" = { package = ")?;
             quoted("blaze-std", &mut out)?;
             out.try_push_str(", path = ")?;

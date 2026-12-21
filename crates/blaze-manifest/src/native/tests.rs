@@ -200,10 +200,11 @@ std = "c17"
 }
 
 #[test]
-fn native_c_defaults_follow_the_edition_when_opted_in() -> TestResult {
+fn native_c_defaults_to_raw_pointers_for_rust_editions() -> TestResult {
     for (edition, safety) in [
-        ("2024", CSafetyMode::CheckedPointers),
-        ("2024", CSafetyMode::CheckedPointers),
+        ("2015", CSafetyMode::RawC),
+        ("2018", CSafetyMode::RawC),
+        ("2021", CSafetyMode::RawC),
         ("2024", CSafetyMode::RawC),
     ] {
         let text = format_in!(heap().alloc(), "[package]\nedition = {edition:?}\n[package.metadata.blaze.native]\nsources = [\"a.c\"]\n");
