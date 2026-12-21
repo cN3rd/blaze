@@ -3,7 +3,6 @@
 
 use blaze_text::{Put, Writes};
 
-use crate::rules::ad_hoc_const_or_safe_prefix::strip_safe_prefix;
 use crate::{Arg, Finding, Findings, RuleSet, Template};
 
 /// Writes `finding`'s message to `out`. `item` is the text of the item it was found in (its
@@ -426,42 +425,16 @@ pub fn show_message<P: Put + ?Sized>(rules: &RuleSet, item: &str, findings: &Fin
         | Template::NonLinearTransfer | Template::ManualAnyAllFind | Template::ManualMapFilterPush
         | Template::ManualFoldReduce | Template::TempVecBetweenLoops | Template::ImpureCombinatorCapture
         | Template::ManualOptionResultCombinator | Template::PreferExpectOverAllow | Template::SwallowedErrorCause
-        | Template::BlazeEditionForget | Template::BlazeEditionProcMacro | Template::BlazeEditionMacroRules
-        | Template::BlazeEditionDerefImpl | Template::BlazeEditionManualFuture | Template::BlazeEditionAsCast
-        | Template::DuplicateContainer | Template::ChainedStrMatch | Template::RedundantAutoDerive
+        | Template::DuplicateContainer | Template::ChainedStrMatch
         | Template::SilentStoreErrorDrop | Template::IncompleteKeyHashDestructure | Template::LossyMapErr
         | Template::FailOpenBudgetBreak | Template::BoolStateAcrossTry | Template::LossyIoInDigest
         | Template::NestedLinearScan
         | Template::UncheckedAlignRound | Template::BrandedAllocNew | Template::UncheckedSliceCopyCast
         | Template::UncheckedSymbolUnderscoreStrip | Template::TransmuteLifetimeExtend | Template::UncheckedNanPartialCmpSort
         | Template::UnboundedWithCapacity | Template::Stage0UnsupportedStd | Template::UnorderedMapIterInCodegen
-        | Template::UnwrapExpectInProd | Template::UncheckedIndexInProd | Template::ForbidUnsafeByDefault
-        | Template::ProcMacroFnLike | Template::NoMacrosInBlazeEdition | Template::IgnoredFallibleResult
-        | Template::UnusedNonUnitReturn | Template::LegacyVecInBlazeEdition
-        | Template::GlobImport | Template::LegacyEffectAttr | Template::ReversedSyntaxSugar
-        | Template::AmbiguousPositionalArgs | Template::UncheckedIntArith
-        | Template::LegacyContainerWrapper | Template::AsyncAwaitInEdition
-        | Template::LegacyProofSyntax | Template::AdHocConstOrSafePrefix => match crate::rules::by_template(finding.template) {
+        | Template::ProcMacroFnLike | Template::IgnoredFallibleResult => match crate::rules::by_template(finding.template) {
             Some(module) => {
                 crate::rules::show(module, range, args, out);
-                if finding.template == Template::AdHocConstOrSafePrefix {
-                    // Updating references and checking for name collisions requires resolution.
-                    let name = range.strip_prefix("r#").or_else(|| range.strip_prefix("k#")).unwrap_or(range);
-                    let mut short = name.strip_prefix("const_").unwrap_or(name);
-                    while let Some(rest) = strip_safe_prefix(short) {
-                        short = rest;
-                    }
-                    if short != name && short != "Self" && !short.is_empty() {
-                        out.str(" Rename the declaration and its uses to `").str(short).str("`.");
-                    }
-                }
-                if finding.template == Template::AmbiguousPositionalArgs {
-                    if let Some(edit) = findings.fixes_of(finding).first()
-                        .and_then(|fix| findings.edits_of(fix).first())
-                    {
-                        out.str(" Write `").str(findings.text_of(edit)).str(range).str("`.");
-                    }
-                }
             }
             None => {
                 out.str("`").str(range).str("`");

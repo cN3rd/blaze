@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn postfix_match_uses_the_receiver_and_comptime_is_not_a_hot_traversal() {
-        let scope = FILE.in_blaze_edition();
+        let scope = FILE;
         for src in [
             "fn f() { for p in &ps { p.match { A => x, B => y }; } }",
             "fn f() { comptime { for p in &ps { use_val(p.mass); } } }",

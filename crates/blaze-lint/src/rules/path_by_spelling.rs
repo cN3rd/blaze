@@ -375,7 +375,7 @@ mod tests {
 
     #[test]
     fn patterns_by_spelling() {
-        let scope = FILE.in_blaze_edition();
+        let scope = FILE;
         for src in [
             r#"fn f() { seg.ident.as_str().match { "core" => 1, _ => 0 } }"#,
             r#"fn f() { krate |> match { "core" => 1, _ => 0 } }"#,

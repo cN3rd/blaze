@@ -78,13 +78,12 @@ fn blaze_is_a_tool_with_its_lints_and_group() {
     let Some(lint) = lint("blaze::const_impure") else { panic!("blaze's lint") };
     assert_eq!(lint.default_level, Level::Warn);
     // Pin the registered tool lint count independently of the generated index.
-    assert_eq!(blaze_lints().len(), 368);
-    assert_eq!(index::LINT_COUNT, 1481);
+    assert_eq!(blaze_lints().len(), 346);
+    assert_eq!(index::LINT_COUNT, 1459);
     assert_eq!(core::mem::size_of::<LintSet>(), 24 * 8);
     assert_eq!(blaze_phf::slots(index::LINT_COUNT), 4096);
-    assert_eq!(blaze_phf::buckets(index::LINT_COUNT), 371);
+    assert_eq!(blaze_phf::buckets(index::LINT_COUNT), 365);
     assert_eq!(groups().len(), 32);
-    assert_eq!(crate::lint("blaze::redundant_auto_derive").map(|it| it.default_level), Some(Level::Warn));
     assert_eq!(crate::lint("blaze::duplicate_container").map(|it| it.default_level), Some(Level::Allow));
     assert_eq!(crate::lint("blaze::chained_str_match").map(|it| it.default_level), Some(Level::Warn));
     assert_eq!(crate::lint("blaze::unused_dependency").map(|it| it.default_level), Some(Level::Deny));
@@ -130,28 +129,6 @@ fn blaze_is_a_tool_with_its_lints_and_group() {
         // `program_lifetime` is `deny` where it fires (below); the two that say where it would
         // pay are `blaze::suggest`'s.
         ("blaze::program_lifetime", false),
-        ("blaze::blaze_edition_forget", false),
-        ("blaze::blaze_edition_proc_macro", false),
-        ("blaze::blaze_edition_macro_rules", false),
-        ("blaze::blaze_edition_deref_impl", false),
-        ("blaze::blaze_edition_manual_future", false),
-        ("blaze::blaze_edition_as_cast", false),
-        ("blaze::unwrap_expect_in_prod", false),
-        ("blaze::unchecked_index_in_prod", false),
-        ("blaze::forbid_unsafe_by_default", false),
-        ("blaze::no_macros_in_blaze_edition", false),
-        ("blaze::unused_non_unit_return", false),
-        ("blaze::legacy_vec_in_blaze_edition", false),
-        ("blaze::redundant_auto_derive", true),
-        ("blaze::glob_import", false),
-        ("blaze::legacy_effect_attr", false),
-        ("blaze::reversed_syntax_sugar", false),
-        ("blaze::ambiguous_positional_args", false),
-        ("blaze::unchecked_int_arith", false),
-        ("blaze::legacy_container_wrapper", false),
-        ("blaze::async_await_in_edition", false),
-        ("blaze::legacy_proof_syntax", false),
-        ("blaze::ad_hoc_const_or_safe_prefix", false),
     ];
     assert_eq!(edition.lints.len(), warns.len());
     for it in edition.lints.iter() {
@@ -161,24 +138,8 @@ fn blaze_is_a_tool_with_its_lints_and_group() {
     // `#[blaze::nopanic]`, `#[blaze::noalloc]`, `#[blaze::nonblocking]`, `#[blaze::pure]`, a
     // `#[blaze::expect(..)]`, `#![blaze::effects]` or `#![blaze::capabilities]`).
     let deny = [
-        "blaze::glob_import",
-        "blaze::legacy_effect_attr",
-        "blaze::reversed_syntax_sugar",
-        "blaze::ambiguous_positional_args",
-        "blaze::unchecked_int_arith",
-        "blaze::legacy_container_wrapper",
-        "blaze::async_await_in_edition",
-        "blaze::legacy_proof_syntax",
-        "blaze::ad_hoc_const_or_safe_prefix",
-        "blaze::blaze_edition_as_cast",
-        "blaze::unwrap_expect_in_prod",
-        "blaze::unchecked_index_in_prod",
-        "blaze::forbid_unsafe_by_default",
-        "blaze::no_macros_in_blaze_edition",
         "blaze::lossy_map_err",
         "blaze::ignored_fallible_result",
-        "blaze::unused_non_unit_return",
-        "blaze::legacy_vec_in_blaze_edition",
         "blaze::checkfree",
         "blaze::nopanic",
         "blaze::noalloc",
@@ -1289,7 +1250,7 @@ fn high_perf_warn_by_default_lints_are_registered_in_general() {
 
 #[test]
 fn correctness_lint_ids_round_trip_through_the_store() {
-    const IDS: [LintId; 22] = [
+    const IDS: [LintId; 15] = [
         LintId::named("blaze::fail_open_budget_break"),
         LintId::named("blaze::bool_state_across_try"),
         LintId::named("blaze::lossy_io_in_digest"),
@@ -1303,15 +1264,8 @@ fn correctness_lint_ids_round_trip_through_the_store() {
         LintId::named("blaze::unbounded_with_capacity"),
         LintId::named("blaze::stage0_unsupported_std"),
         LintId::named("blaze::unordered_map_iter_in_codegen"),
-        LintId::named("blaze::blaze_edition_as_cast"),
-        LintId::named("blaze::unwrap_expect_in_prod"),
-        LintId::named("blaze::unchecked_index_in_prod"),
-        LintId::named("blaze::forbid_unsafe_by_default"),
-        LintId::named("blaze::no_macros_in_blaze_edition"),
         LintId::named("blaze::lossy_map_err"),
         LintId::named("blaze::ignored_fallible_result"),
-        LintId::named("blaze::unused_non_unit_return"),
-        LintId::named("blaze::legacy_vec_in_blaze_edition"),
     ];
     let store = Store::default();
     for id in IDS {

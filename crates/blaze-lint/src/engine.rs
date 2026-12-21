@@ -322,9 +322,6 @@ pub(crate) enum Plan {
     Strip { tokens: [Span; 4] },
     /// Replace one token span with fixed text (e.g. `mut` -> `uniq` in `&mut` / `ref mut`).
     Replace { range: Span, text: &'static str },
-    /// Replace a path and remove its allocator argument, leaving the element
-    /// type available for independent edits.
-    ReplaceAndDelete { range: Span, text: &'static str, delete: Span },
     /// Rewrite `&recv[..N] == RHS` -> `recv.starts_with(RHS)` in three disjoint edits:
     /// delete `&`, replace `[..N] == ` with `.starts_with(`, and insert `)` after `RHS`.
     WrapStartsWith { amp: Span, middle: Span, after_rhs: u32 },
@@ -335,8 +332,6 @@ pub(crate) enum Plan {
     NegateReplace { bang_at: u32, range: Span, text: &'static str },
     /// `range` replaced by the UTF-8 slice `text` in `Pass::fix_buf` (empty for deletion).
     ReplaceBuf { range: Span, text: Run },
-    /// Keep the signature available for independent type edits.
-    MoveEffects { delete: Span, at: u32, text: Run },
 }
 
 /// A finding before test code is known.
@@ -674,17 +669,6 @@ fn run<'a>(
         cap_types: unit.scope.cap_types,
     };
     pass.lex(unit.holes, tokens, alloc)?;
-    if unit.scope.blaze_edition && (rules.runs(Rule::AmbiguousPositionalArgs) || rules.runs(Rule::UncheckedIntArith)) {
-        let view = crate::rules::View {
-            text: pass.text,
-            toks: pass.toks,
-            match_pos: pass.match_pos,
-            saw_allow_attr: pass.saw_allow_attr,
-            local_allows: pass.local_allows,
-            scope: pass.scope,
-        };
-        crate::rules::edition_unit(rules, &view, pass.cands, pass.fix_buf, alloc)?;
-    }
     match wave1.active.waves() {
         (false, false) => pass.walk::<false, false>(false, wave1, alloc),
         (true, false) => pass.walk::<true, false>(false, wave1, alloc),
@@ -1717,14 +1701,6 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         let run_battery = self.rules.runs(Rule::PreferBstdBattery);
         let run_module_stream = !top_level_imports && crate::large_result::Stream::enabled(self.rules);
         let read_impl_bounds = !top_level_imports && (self.has_holes || self.rules.runs(Rule::UncheckedSliceCopyCast));
-        let run_edition = !top_level_imports && self.scope.blaze_edition
-            && self.rules.runs_any(RuleSet::BLAZE_EDITION_ONLY_MASK);
-        // Item declarations can shadow uses that precede them in the same scope.
-        let wrappers = if run_edition && self.rules.runs(Rule::LegacyContainerWrapper) {
-            crate::rules::WrapperLocals::collect(&self.token_view(), alloc)?
-        } else {
-            crate::rules::WrapperLocals::new()
-        };
         let mut module_stream = crate::large_result::Stream::new(self.saw, (run_module_stream && n != 0).then_some(self.rules), alloc);
         let read_symbols = self.rules.runs(Rule::UncheckedSymbolUnderscoreStrip);
         // A const argument before an impl body can itself contain another impl.
@@ -1871,7 +1847,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 }
             }
             if store_word || err_arm || map_call || macro_scope || map_errors.active() || generic_impl
-                || run_module_stream || run_edition
+                || run_module_stream
             {
                 let view = crate::rules::View {
                     text: self.text,
@@ -1929,18 +1905,10 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         evaluated_until = end + 1;
                     }
                 }
-                if (map_call || run_edition) && i >= module_stream.quoted_until() {
+                if map_call && i >= module_stream.quoted_until() {
                     if map_call {
                         map_errors.check(&view, i, self.rules, self.test_at(t.start), alloc);
                         if let Some(error) = map_errors.refusal() {
-                            break Err(error);
-                        }
-                    }
-                    if run_edition {
-                        if let Err(error) = crate::rules::edition_token(
-                            self.rules, &view, self.cands, self.fix_buf, i, self.in_use, &wrappers,
-                            alloc,
-                        ) {
                             break Err(error);
                         }
                     }
@@ -2060,9 +2028,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 K::P(b'(') => self.deeper(),
                 K::P(b'[') => {
                     self.deeper();
-                    if self.rules.runs(Rule::Stops) && t.stop_site(i, quoted_until)
-                        && !(self.scope.blaze_edition && self.rules.runs(Rule::UncheckedIndexInProd))
-                    {
+                    if self.rules.runs(Rule::Stops) && t.stop_site(i, quoted_until) {
                         self.cost.add(Rule::Stops);
                         self.index(i);
                     }
@@ -2207,7 +2173,6 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         if let Some(index) = mutations {
             index.free(alloc);
         }
-        wrappers.free(alloc);
         pending_impls.free(alloc);
         mut_borrows.active.free(alloc);
         mut_borrows.names.free(alloc);
@@ -2528,7 +2493,6 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
             in_module: self.in_module(),
             bin_root: self.scope.bin_root,
             build_script: self.scope.build_script,
-            blaze_edition: self.scope.blaze_edition,
             sans_io: self.scope.sans_io,
             own_heads: self.scope.own_heads,
             statics: self.scope.statics | inherited,
@@ -2639,9 +2603,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                     }
                 }
                 W_AS => {
-                    if rules.runs(Rule::Casts)
-                        && !(self.scope.blaze_edition && rules.runs(Rule::BlazeEditionAsCast))
-                    {
+                    if rules.runs(Rule::Casts) {
                         self.cost.add(Rule::Casts);
                         self.cast(i, t);
                     }
@@ -2944,8 +2906,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         }
                     }
                 }
-                W_UNWRAP | W_EXPECT if t.stop_site(i, quoted_until) && rules.runs(Rule::Stops)
-                    && !(self.scope.blaze_edition && rules.runs(Rule::UnwrapExpectInProd)) =>
+                W_UNWRAP | W_EXPECT if t.stop_site(i, quoted_until) && rules.runs(Rule::Stops) =>
                 {
                     self.cost.add(Rule::Stops);
                     self.stop(i, t, word_id);
@@ -3085,8 +3046,6 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 W_PROC_MACRO | W_PROC_MACRO_DERIVE | W_PROC_MACRO_ATTRIBUTE
                     if i >= quoted_until && rules.runs(Rule::ProcMacroDef)
                         && !(word_id == W_PROC_MACRO && rules.runs(Rule::ProcMacroFnLike))
-                        && !rules.macro_policy(self.scope.blaze_edition)
-                        && !(self.scope.blaze_edition && rules.runs(Rule::BlazeEditionProcMacro))
                         && !self.colons_at(i + 1)
                         && self.back(i, 1).is_some_and(|b| b.k == K::P(b'['))
                         && self.back(i, 2).is_some_and(|b| b.k == K::P(b'#')) =>
@@ -7120,10 +7079,6 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 Plan::Replace { range, text } => {
                     out.push_edit(range, text, alloc)?;
                 }
-                Plan::ReplaceAndDelete { range, text, delete } => {
-                    out.push_edit(range, text, alloc)?;
-                    out.push_edit(delete, "", alloc)?;
-                }
                 Plan::WrapStartsWith { amp, middle, after_rhs } => {
                     out.push_edit(amp, "", alloc)?;
                     out.push_edit(middle, ".starts_with(", alloc)?;
@@ -7136,10 +7091,6 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                 Plan::NegateReplace { bang_at, range, text } => {
                     out.push_edit(Span::new(bang_at, bang_at), "!", alloc)?;
                     out.push_edit(range, text, alloc)?;
-                }
-                Plan::MoveEffects { delete, at, text } => {
-                    out.push_edit(delete, "", alloc)?;
-                    out.push_edit(Span::new(at, at), fix_text(self.fix_buf.as_slice(), text)?, alloc)?;
                 }
                 Plan::ReplaceBuf { range, text } => {
                     out.push_edit(range, fix_text(self.fix_buf.as_slice(), text)?, alloc)?;

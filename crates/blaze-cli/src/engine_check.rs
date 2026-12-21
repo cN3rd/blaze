@@ -18119,7 +18119,7 @@ fn record_from_clean_outline<'h>(
                 text,
                 path,
                 file.subject(),
-                crate::lints::marks_for_file(edition, text),
+                crate::lints::marks_for_file(text),
                 rules,
                 erased.handle(),
                 &mut parts,
@@ -18236,7 +18236,7 @@ fn splice_outline<'a, 'h, A: core::alloc::Allocator + Copy>(
     let extensions = edition.extensions(text);
     let file_sig = crate::signature::SignatureFile::new(path.as_bytes());
     let file_subject = file_sig.subject();
-    let marks = crate::lints::marks_for_file(edition, text);
+    let marks = crate::lints::marks_for_file(text);
     let mut changes = GuardedVec::new_in(scratch.arena().alloc());
     let mut delta = 0i64;
     for edit in edits {
@@ -18526,7 +18526,7 @@ fn tail() {}";
             let mut cold = Vec::new_in(&scratch);
             crate::lints::parts_in(
                 &outline, text, path, crate::signature::SignatureFile::new(path.as_bytes()).subject(),
-                crate::lints::marks_for_file(edition, text), rules, erased.handle(), &mut cold,
+                crate::lints::marks_for_file(text), rules, erased.handle(), &mut cold,
             ).expect("cold lint keys");
             cold.sort_unstable_by_key(|part| part.name);
             assert!(cold.len() > 2);

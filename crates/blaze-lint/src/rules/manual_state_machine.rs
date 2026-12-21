@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn postfix_matches_require_the_state_receiver() {
-        let scope = sans_io_scope().in_blaze_edition();
+        let scope = sans_io_scope();
         for (src, span) in [
             ("fn step(self) { self.state.match { _ => {} } }", "self.state.match"),
             ("fn step(self) { self.state |> match { _ => {} } }", "self.state |> match"),

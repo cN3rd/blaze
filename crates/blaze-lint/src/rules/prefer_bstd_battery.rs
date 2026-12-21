@@ -1030,7 +1030,7 @@ mod tests {
     fn absolute_pipe_targets_bypass_shadows_in_reflected_code() {
         let src = "use bstd::url; #[blaze::reflect] struct S; \
             comptime fn f() -> type { x.match { _ => x |> url::parse } |> ::r#url::parse }";
-        assert_eq!(found(R, src, FILE.in_blaze_edition()), [("prefer-bstd-battery", "r#url")]);
+        assert_eq!(found(R, src, FILE), [("prefer-bstd-battery", "r#url")]);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! A wildcard binding discards the result of a known fallible call.
 
-use super::{Kind, Module, View, discarded_error, path_end, unused_non_unit_return};
+use super::{Kind, Module, View, discarded_error, path_end};
 use crate::{Rule, Template, TestBits, engine::K};
 
 pub(crate) const RULE: Module = Module {
@@ -15,6 +15,24 @@ pub(crate) const RULE: Module = Module {
         message: "This binding discards a fallible call. Propagate the error with `?` or handle the result explicitly.",
     }],
 };
+
+fn standard_call(v: &View<'_, '_>, name: usize) -> Option<usize> {
+    if name < 6 || !v.colons(name - 2) || !v.colons(name - 5) {
+        return None;
+    }
+    match (v.ident(name - 6)?, v.ident(name - 3)?, v.ident(name)?) {
+        ("std", "fs", "read" | "read_to_string" | "read_dir" | "write" | "copy" | "rename"
+            | "remove_file" | "remove_dir" | "remove_dir_all" | "create_dir" | "create_dir_all"
+            | "metadata" | "canonicalize") => Some(name - 6),
+        ("std" | "core", "mem", "size_of_val" | "align_of_val" | "discriminant") => Some(name - 6),
+        ("option", "Option", "Some") | ("result", "Result", "Ok" | "Err")
+            if name >= 9 && v.colons(name - 8) && matches!(v.ident(name - 9), Some("core" | "std")) =>
+        {
+            Some(name - 9)
+        }
+        _ => None,
+    }
+}
 
 /// The stream dispatches only on `let`. Jump argument groups so a nested
 /// call says nothing about the enclosing operation's return value.
@@ -106,7 +124,7 @@ pub(super) fn fallible(v: &View<'_, '_>, mut at: usize, mut end: usize) -> bool 
                         || name >= 6 && v.is_ident(name - 6, "std") && !v.has_path_prefix(name - 6));
                 let bare_pipe = pipe && name == path;
                 let known = word.starts_with("try_")
-                    || fs_call && unused_non_unit_return::standard_call(v, name).is_some()
+                    || fs_call && standard_call(v, name).is_some()
                     || bare_pipe && pipe_result(word)
                     || pipe && word == "map_err" && super::lossy_map_err::pipe_target(v, name) == Some(path);
                 if !v.punct(open, b'(') {

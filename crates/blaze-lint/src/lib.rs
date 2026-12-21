@@ -61,7 +61,6 @@ mod loop_tokens;
 mod marks;
 mod message;
 pub mod pgo;
-mod redundant_auto_derive;
 mod rules;
 pub mod scan;
 mod sequences;
@@ -569,118 +568,67 @@ pub enum Rule {
     /// Error conversions that discard the cause: `blaze::swallowed_error_cause`,
     /// rules/swallowed_error_cause.rs.
     SwallowedErrorCause = 100,
-    BlazeEditionForget = 101,
-    BlazeEditionProcMacro = 102,
-    BlazeEditionMacroRules = 103,
-    BlazeEditionDerefImpl = 104,
-    BlazeEditionManualFuture = 105,
-    /// Silent numeric and raw-pointer `as` casts on Blaze editions: `blaze::blaze_edition_as_cast`,
-    /// rules/blaze_edition_as_cast.rs.
-    BlazeEditionAsCast = 106,
     /// Legacy duplicate containers and transitional aliases: `blaze::duplicate_container`.
-    DuplicateContainer = 107,
+    DuplicateContainer = 101,
     /// Chained `if`/`else if` string tests replaceable by `match s { re"..." => ... }`:
     /// `blaze::chained_str_match`, rules/chained_str_match.rs.
-    ChainedStrMatch = 108,
+    ChainedStrMatch = 102,
     /// Loop pushing into `>= 2` distinct collections backed by the same bump `Frame`/`Arena`
     /// without dominating `with_capacity` / `reserve` (deny-by-default on core compiler crates):
     /// `blaze::interleaved_bump_vec_push`, complexity_lint.rs.
-    InterleavedBumpVecPush = 109,
+    InterleavedBumpVecPush = 103,
     /// `O(N)` collection shift/scan (`insert_shift`, `remove(0)`, `.contains(..)`, `.position(..)`,
     /// `.iter().find(..)`) nested inside a non-constant loop (deny-by-default on core compiler
     /// crates): `blaze::quadratic_loop_op`, complexity_lint.rs.
-    QuadraticLoopOp = 110,
+    QuadraticLoopOp = 104,
     /// Compile-time enforcement of `#[blaze::max_complexity(O(1) | O(N) | O(N log N))]` loop
     /// nesting depth and callee complexity contracts (deny-by-default on core compiler crates):
     /// `blaze::max_complexity_attr`, complexity_lint.rs.
-    MaxComplexityAttr = 111,
-    /// Redundant `#[derive(Debug, PartialEq, Eq, Hash, Clone, Copy)]` on all-`pub`-field structs
-    /// in Blaze editions (machine-applicable autofix): `blaze::redundant_auto_derive`,
-    /// redundant_auto_derive.rs.
-    RedundantAutoDerive = 112,
+    MaxComplexityAttr = 105,
     /// A store failure discarded or silently treated as a cache miss.
-    SilentStoreErrorDrop = 113,
+    SilentStoreErrorDrop = 106,
     /// Rest pattern hides fields from a cache-key digest.
-    IncompleteKeyHashDestructure = 114,
+    IncompleteKeyHashDestructure = 107,
     /// The existing function-like procedural macro lint, distinct from derive.
-    ProcMacroFnLike = 115,
+    ProcMacroFnLike = 108,
     /// An eager error constructor passed to `Option::ok_or`.
-    EagerOkOrConstruct = 116,
+    EagerOkOrConstruct = 109,
     /// A large payload, multiple inline errors, or an inline cause of unknown size.
-    LargeResultErr = 117,
+    LargeResultErr = 110,
     /// A budget check breaks out of a search that then reports success.
-    FailOpenBudgetBreak = 118,
+    FailOpenBudgetBreak = 111,
     /// A fallible operation can bypass restoration of a boolean field.
-    BoolStateAcrossTry = 119,
+    BoolStateAcrossTry = 112,
     /// A digest computation can silently omit directory entries.
-    LossyIoInDigest = 120,
+    LossyIoInDigest = 113,
     /// A loop performs a linear search via UFCS or a visible helper.
-    NestedLinearScan = 121,
+    NestedLinearScan = 114,
     /// Alignment rounding can overflow before the low bits are cleared.
-    UncheckedAlignRound = 122,
+    UncheckedAlignRound = 115,
     /// A caller constructs a brand outside the generative scope.
-    BrandedAllocNew = 123,
+    BrandedAllocNew = 116,
     /// Reinterpreting bytes as a slice needs more than a Copy bound.
-    UncheckedSliceCopyCast = 124,
+    UncheckedSliceCopyCast = 117,
     /// Removing a symbol prefix without checking the object format.
-    UncheckedSymbolUnderscoreStrip = 125,
+    UncheckedSymbolUnderscoreStrip = 118,
     /// A transmute gives borrowed storage a static lifetime.
-    TransmuteLifetimeExtend = 126,
+    TransmuteLifetimeExtend = 119,
     /// A sort comparator assumes partial comparisons always succeed.
-    UncheckedNanPartialCmpSort = 127,
+    UncheckedNanPartialCmpSort = 120,
     /// Unbounded allocation from a decoded count.
-    UnboundedWithCapacity = 128,
+    UnboundedWithCapacity = 121,
     /// Calls unavailable in the Stage-0 standard library.
-    Stage0UnsupportedStd = 129,
+    Stage0UnsupportedStd = 122,
     /// Code generation depends on hash table iteration order.
-    UnorderedMapIterInCodegen = 130,
-    /// Calls to `unwrap`, `expect`, `unwrap_err` or `expect_err` in Blaze editions, including tests.
-    UnwrapExpectInProd = 131,
-    /// A production index or slice without a bounds proof in a Blaze edition.
-    UncheckedIndexInProd = 132,
-    /// An unsafe block or declaration without an explicit opt-in in a Blaze edition.
-    ForbidUnsafeByDefault = 133,
-    /// Declarative or procedural macro definition in a Blaze edition that denies macros.
-    NoMacrosInBlazeEdition = 134,
+    UnorderedMapIterInCodegen = 123,
     /// Discarded pattern or unused binding in a production error conversion,
     /// except for wildcard conversions to a unit `AllocFailure` path.
-    LossyMapErr = 135,
+    LossyMapErr = 124,
     /// A wildcard binding discards a fallible operation in production.
-    IgnoredFallibleResult = 136,
-    /// A standalone, syntactically non-unit value in Blaze production code.
-    UnusedNonUnitReturn = 137,
-    /// A legacy blaze-own container referenced outside its defining crate in a Blaze edition.
-    LegacyVecInBlazeEdition = 138,
-    /// A wildcard import hides which names enter scope.
-    GlobImport = 139,
-    /// An effect attribute or bang clause predating slash effect rows.
-    LegacyEffectAttr = 140,
-    /// Inferred variants, Elvis expressions and prefixed format strings.
-    ReversedSyntaxSugar = 141,
-    /// Positional arguments for adjacent parameters of the same type.
-    AmbiguousPositionalArgs = 142,
-    /// Potentially overflowing arithmetic on size and offset values in production.
-    UncheckedIntArith = 143,
-    /// Legacy container wrappers. Track 1B still needs explicit `LinearGuard` cleanup.
-    LegacyContainerWrapper = 144,
-    /// Rust async syntax in a Blaze edition.
-    AsyncAwaitInEdition = 145,
-    /// A law declaration or a specification function using legacy proof syntax.
-    LegacyProofSyntax = 146,
-    /// A constructor or type name encoding compile-time evaluation or safety.
-    AdHocConstOrSafePrefix = 147,
+    IgnoredFallibleResult = 125,
 }
 
 impl Rule {
-    /// Language restrictions that apply to every Blaze edition, independent of lint settings.
-    pub const BLAZE_EDITION: [Rule; 5] = [
-        Rule::BlazeEditionForget,
-        Rule::BlazeEditionProcMacro,
-        Rule::BlazeEditionMacroRules,
-        Rule::BlazeEditionDerefImpl,
-        Rule::BlazeEditionManualFuture,
-    ];
-
     /// Compile-time complexity & bump-arena leak rules enforced as deny-by-default errors across
     /// Blaze's core compiler crates and `Step::Edition` / `Step::Strict`.
     pub const COMPLEXITY_DENY: [Rule; 3] = [
@@ -688,10 +636,6 @@ impl Rule {
         Rule::QuadraticLoopOp,
         Rule::MaxComplexityAttr,
     ];
-
-    pub const fn is_blaze_edition_gate(self) -> bool {
-        RuleSet::BLAZE_EDITION_MASK.contains(self)
-    }
 
     /// How many rules there are: the largest id.
     pub const COUNT: usize = core::mem::variant_count::<Rule>();
@@ -915,20 +859,13 @@ impl Rule {
             | Rule::ManualStateMachine | Rule::ManualCapThreading | Rule::NonLinearTransfer | Rule::ManualAnyAllFind
             | Rule::ManualMapFilterPush | Rule::ManualFoldReduce | Rule::TempVecBetweenLoops
             | Rule::ImpureCombinatorCapture | Rule::ManualOptionResultCombinator | Rule::PreferExpectOverAllow
-            | Rule::SwallowedErrorCause | Rule::BlazeEditionForget | Rule::BlazeEditionProcMacro
-            | Rule::BlazeEditionMacroRules | Rule::BlazeEditionDerefImpl | Rule::BlazeEditionManualFuture
-            | Rule::BlazeEditionAsCast | Rule::DuplicateContainer | Rule::ChainedStrMatch | Rule::RedundantAutoDerive
+            | Rule::SwallowedErrorCause | Rule::DuplicateContainer | Rule::ChainedStrMatch
             | Rule::SilentStoreErrorDrop | Rule::IncompleteKeyHashDestructure | Rule::LossyMapErr
             | Rule::FailOpenBudgetBreak | Rule::BoolStateAcrossTry | Rule::LossyIoInDigest | Rule::NestedLinearScan
             | Rule::UncheckedAlignRound | Rule::BrandedAllocNew | Rule::UncheckedSliceCopyCast
             | Rule::UncheckedSymbolUnderscoreStrip | Rule::TransmuteLifetimeExtend | Rule::UncheckedNanPartialCmpSort
             | Rule::UnboundedWithCapacity | Rule::Stage0UnsupportedStd | Rule::UnorderedMapIterInCodegen
-            | Rule::UnwrapExpectInProd | Rule::UncheckedIndexInProd | Rule::ForbidUnsafeByDefault
-            | Rule::ProcMacroFnLike | Rule::NoMacrosInBlazeEdition | Rule::IgnoredFallibleResult
-            | Rule::UnusedNonUnitReturn | Rule::LegacyVecInBlazeEdition
-            | Rule::GlobImport | Rule::LegacyEffectAttr | Rule::ReversedSyntaxSugar
-            | Rule::AmbiguousPositionalArgs | Rule::UncheckedIntArith | Rule::LegacyContainerWrapper
-            | Rule::AsyncAwaitInEdition | Rule::LegacyProofSyntax | Rule::AdHocConstOrSafePrefix => {
+            | Rule::ProcMacroFnLike | Rule::IgnoredFallibleResult => {
                 let Some(module) = rules::module(self) else { panic!("module rule missing from MODULES") };
                 (module.name, Some(module.lint), module.version, module.exempt)
             }
@@ -1284,50 +1221,28 @@ pub enum Template {
     ManualOptionResultCombinator = 1097,
     PreferExpectOverAllow = 1098,
     SwallowedErrorCause = 1100,
-    BlazeEditionForget = 1101,
-    BlazeEditionProcMacro = 1102,
-    BlazeEditionMacroRules = 1103,
-    BlazeEditionDerefImpl = 1104,
-    BlazeEditionManualFuture = 1105,
-    BlazeEditionAsCast = 1106,
-    DuplicateContainer = 1107,
-    ChainedStrMatch = 1108,
-    RedundantAutoDerive = 1112,
+    DuplicateContainer = 1101,
+    ChainedStrMatch = 1102,
     /// A discarded store result or an error converted to a cache miss.
-    SilentStoreErrorDrop = 1113,
+    SilentStoreErrorDrop = 1106,
     /// The `..` that omits fields from a cache-key input pattern.
-    IncompleteKeyHashDestructure = 1114,
-    ProcMacroFnLike = 1115,
-    FailOpenBudgetBreak = 1118,
-    BoolStateAcrossTry = 1119,
-    LossyIoInDigest = 1120,
-    NestedLinearScan = 1121,
-    UncheckedAlignRound = 1122,
-    BrandedAllocNew = 1123,
-    UncheckedSliceCopyCast = 1124,
-    UncheckedSymbolUnderscoreStrip = 1125,
-    TransmuteLifetimeExtend = 1126,
-    UncheckedNanPartialCmpSort = 1127,
-    UnboundedWithCapacity = 1128,
-    Stage0UnsupportedStd = 1129,
-    UnorderedMapIterInCodegen = 1130,
-    UnwrapExpectInProd = 1131,
-    UncheckedIndexInProd = 1132,
-    ForbidUnsafeByDefault = 1133,
-    NoMacrosInBlazeEdition = 1134,
-    LossyMapErr = 1135,
-    IgnoredFallibleResult = 1136,
-    UnusedNonUnitReturn = 1137,
-    LegacyVecInBlazeEdition = 1138,
-    GlobImport = 1139,
-    LegacyEffectAttr = 1140,
-    ReversedSyntaxSugar = 1141,
-    AmbiguousPositionalArgs = 1142,
-    UncheckedIntArith = 1143,
-    LegacyContainerWrapper = 1144,
-    AsyncAwaitInEdition = 1145,
-    LegacyProofSyntax = 1146,
-    AdHocConstOrSafePrefix = 1147,
+    IncompleteKeyHashDestructure = 1107,
+    ProcMacroFnLike = 1108,
+    FailOpenBudgetBreak = 1111,
+    BoolStateAcrossTry = 1112,
+    LossyIoInDigest = 1113,
+    NestedLinearScan = 1114,
+    UncheckedAlignRound = 1115,
+    BrandedAllocNew = 1116,
+    UncheckedSliceCopyCast = 1117,
+    UncheckedSymbolUnderscoreStrip = 1118,
+    TransmuteLifetimeExtend = 1119,
+    UncheckedNanPartialCmpSort = 1120,
+    UnboundedWithCapacity = 1121,
+    Stage0UnsupportedStd = 1122,
+    UnorderedMapIterInCodegen = 1123,
+    LossyMapErr = 1124,
+    IgnoredFallibleResult = 1125,
 }
 
 impl Template {
@@ -1463,21 +1378,14 @@ impl Template {
             | Template::NonLinearTransfer | Template::ManualAnyAllFind | Template::ManualMapFilterPush
             | Template::ManualFoldReduce | Template::TempVecBetweenLoops | Template::ImpureCombinatorCapture
             | Template::ManualOptionResultCombinator | Template::PreferExpectOverAllow | Template::SwallowedErrorCause
-            | Template::BlazeEditionForget | Template::BlazeEditionProcMacro | Template::BlazeEditionMacroRules
-            | Template::BlazeEditionDerefImpl | Template::BlazeEditionManualFuture | Template::BlazeEditionAsCast
-            | Template::DuplicateContainer | Template::ChainedStrMatch | Template::RedundantAutoDerive
+            | Template::DuplicateContainer | Template::ChainedStrMatch
             | Template::SilentStoreErrorDrop | Template::IncompleteKeyHashDestructure | Template::LossyMapErr
             | Template::FailOpenBudgetBreak | Template::BoolStateAcrossTry | Template::LossyIoInDigest
             | Template::NestedLinearScan
             | Template::UncheckedAlignRound | Template::BrandedAllocNew | Template::UncheckedSliceCopyCast
             | Template::UncheckedSymbolUnderscoreStrip | Template::TransmuteLifetimeExtend | Template::UncheckedNanPartialCmpSort
             | Template::UnboundedWithCapacity | Template::Stage0UnsupportedStd | Template::UnorderedMapIterInCodegen
-            | Template::UnwrapExpectInProd | Template::UncheckedIndexInProd | Template::ForbidUnsafeByDefault
-            | Template::ProcMacroFnLike | Template::NoMacrosInBlazeEdition | Template::IgnoredFallibleResult
-            | Template::UnusedNonUnitReturn | Template::LegacyVecInBlazeEdition
-            | Template::GlobImport | Template::LegacyEffectAttr | Template::ReversedSyntaxSugar
-            | Template::AmbiguousPositionalArgs | Template::UncheckedIntArith | Template::LegacyContainerWrapper
-            | Template::AsyncAwaitInEdition | Template::LegacyProofSyntax | Template::AdHocConstOrSafePrefix => {
+            | Template::ProcMacroFnLike | Template::IgnoredFallibleResult => {
                 let Some(module) = rules::by_template(self) else { panic!("template missing from MODULES") };
                 (module.rule, module.name)
             }
@@ -1796,8 +1704,6 @@ pub struct Scope {
     pub bin_root: bool,
     /// The file is a build script (`build.rs` outside `src`).
     pub build_script: bool,
-    /// The package edition or source root explicitly opts into Blaze.
-    pub blaze_edition: bool,
     /// The file is in a sans-IO core: its crate's root, or the file's own top, says
     /// `#![blaze::sans_io]` ([`RootMarks`]). What `sans-io-core` reads.
     pub sans_io: bool,
@@ -1900,7 +1806,6 @@ impl Scope {
             in_module: false,
             bin_root,
             build_script,
-            blaze_edition: false,
             sans_io: false,
             own_heads: OwnHeads::NONE,
             statics: 0,
@@ -1932,11 +1837,6 @@ impl Scope {
     /// says `#![blaze::sans_io]` ([`RootMarks::scope`]).
     pub const fn in_core(self) -> Scope {
         Scope { sans_io: true, ..self }
-    }
-
-    /// The same scope with the Blaze edition language gates enabled.
-    pub const fn in_blaze_edition(self) -> Scope {
-        Scope { blaze_edition: true, ..self }
     }
 
     /// The same scope with a valid `#![blaze::trust(unsafe, reason = "..")]` grant
@@ -2062,7 +1962,6 @@ impl Scope {
             | flag(self.query) << 80
             | flag(self.in_fmt_impl) << 81
             | flag(self.unsafe_proven) << 82
-            | flag(self.blaze_edition) << 83
             | u128::from_le_bytes(zero_extend(self.cap_types.to_le_bytes())) << 84
             | flag(self.has_digest_context) << 100
             | u128::from_le_bytes(zero_extend((self.impl_copy_params & 0x03FF_FFFF).to_le_bytes())) << 101;
@@ -2217,48 +2116,9 @@ pub struct RuleSet {
 }
 
 impl RuleSet {
-    pub(crate) const BLAZE_EDITION_MASK: RuleMask = RuleSet::only(&Rule::BLAZE_EDITION).enabled;
-    /// Blaze-only safety defaults whose levels can be overridden by attributes.
-    pub(crate) const SAFETY_MASK: RuleMask = RuleSet::only(&[
-        Rule::BlazeEditionAsCast,
-        Rule::UnwrapExpectInProd,
-        Rule::UncheckedIndexInProd,
-        Rule::ForbidUnsafeByDefault,
-        Rule::NoMacrosInBlazeEdition,
-        Rule::UnusedNonUnitReturn,
-        Rule::LegacyVecInBlazeEdition,
-        Rule::GlobImport,
-        Rule::LegacyEffectAttr,
-        Rule::ReversedSyntaxSugar,
-        Rule::AmbiguousPositionalArgs,
-        Rule::UncheckedIntArith,
-        Rule::LegacyContainerWrapper,
-        Rule::AsyncAwaitInEdition,
-        Rule::LegacyProofSyntax,
-        Rule::AdHocConstOrSafePrefix,
-    ]).enabled;
-    /// Defaults enabled even at the Rust step for safe Blaze packages.
-    /// Error handling rules can also run in Rust packages at Edition and Strict.
-    pub(crate) const DEFAULT_DENY_MASK: RuleMask = Self::SAFETY_MASK
-        .union(Rule::PreferExpectOverAllow.bit())
+    pub(crate) const DEFAULT_DENY_MASK: RuleMask = Rule::PreferExpectOverAllow.bit()
         .union(Rule::LossyMapErr.bit())
         .union(Rule::IgnoredFallibleResult.bit());
-
-    /// Rules and levels must agree even if the macro and general safety defaults diverge.
-    const EDITION_DEFAULTS: RuleMask = {
-        let macros = Rule::NoMacrosInBlazeEdition.bit();
-        let safety = {
-            RuleMask::EMPTY
-        };
-        { safety }
-    };
-
-    /// Every rule that applies exclusively on Blaze editions (`.bl` / `blaze-2026.11` /
-    /// `blaze-2027`, complete no-op on Rust 2015–2024): the mandatory unsuppressible gates in
-    /// [`Self::BLAZE_EDITION_MASK`], [`Self::SAFETY_MASK`], and
-    /// [`Rule::RedundantAutoDerive`].
-    pub(crate) const BLAZE_EDITION_ONLY_MASK: RuleMask =
-        Self::BLAZE_EDITION_MASK.union(Self::SAFETY_MASK).union(Rule::RedundantAutoDerive.bit());
     /// Bitmask of [`Rule::COMPLEXITY_DENY`].
     pub(crate) const COMPLEXITY_DENY_MASK: RuleMask = RuleSet::only(&Rule::COMPLEXITY_DENY).enabled;
 
@@ -2293,24 +2153,9 @@ impl RuleSet {
         RuleSet { enabled: self.enabled.union(Self::COMPLEXITY_DENY_MASK), renames: self.renames }
     }
 
-    /// The same set with its Blaze edition gates made consistent with the active edition.
-    pub(crate) const fn with_edition(self, blaze_edition: bool) -> RuleSet {
-        let enabled = if blaze_edition {
-            self.enabled.union(Self::BLAZE_EDITION_MASK).union(Self::EDITION_DEFAULTS)
-        } else {
-            self.enabled.without(Self::BLAZE_EDITION_ONLY_MASK)
-        };
-        RuleSet { enabled, ..self }
-    }
-
     #[inline]
     pub const fn runs(&self, rule: Rule) -> bool {
         self.enabled.contains(rule)
-    }
-
-    /// Only an active definition policy can take over from the legacy macro checks.
-    pub(crate) const fn macro_policy(&self, blaze_edition: bool) -> bool {
-        false
     }
 
     /// Whether direct use items must supply name bindings to sibling lint units.
@@ -2405,7 +2250,7 @@ pub enum Step {
     /// Advice for what is a defect class in any Rust: an `unsafe` with no stated assumption, an
     /// untyped error, a function that calls itself.
     Suggest,
-    /// And what the blaze edition makes an error later: stops, casts, clones; still advice.
+    /// Additional rules for projects opting into stricter lint levels.
     Edition,
     /// The ten house rules ([`Rule::HOUSE`]), at blaze's own levels, and `variant-count`, which
     /// every step from [`Step::Suggest`] runs. The other rules after them (`ambient-heap`,
@@ -2443,7 +2288,7 @@ impl Step {
         Rule::ManualOptionResultCombinator,
     ];
     /// The rules of [`Step::Edition`].
-    pub const EDITION: [Rule; 76] = [
+    pub const EDITION: [Rule; 59] = [
         Rule::UnsafeComment,
         Rule::Untyped,
         Rule::Recursion,
@@ -2487,11 +2332,9 @@ impl Step {
         Rule::LargeResultErr,
         Rule::SilentStoreErrorDrop,
         Rule::IncompleteKeyHashDestructure,
-        Rule::BlazeEditionAsCast,
         Rule::InterleavedBumpVecPush,
         Rule::QuadraticLoopOp,
         Rule::MaxComplexityAttr,
-        Rule::RedundantAutoDerive,
         Rule::FailOpenBudgetBreak,
         Rule::BoolStateAcrossTry,
         Rule::LossyIoInDigest,
@@ -2505,21 +2348,6 @@ impl Step {
         Rule::UnboundedWithCapacity,
         Rule::Stage0UnsupportedStd,
         Rule::UnorderedMapIterInCodegen,
-        Rule::UnwrapExpectInProd,
-        Rule::UncheckedIndexInProd,
-        Rule::ForbidUnsafeByDefault,
-        Rule::NoMacrosInBlazeEdition,
-        Rule::UnusedNonUnitReturn,
-        Rule::LegacyVecInBlazeEdition,
-        Rule::GlobImport,
-        Rule::LegacyEffectAttr,
-        Rule::ReversedSyntaxSugar,
-        Rule::AmbiguousPositionalArgs,
-        Rule::UncheckedIntArith,
-        Rule::LegacyContainerWrapper,
-        Rule::AsyncAwaitInEdition,
-        Rule::LegacyProofSyntax,
-        Rule::AdHocConstOrSafePrefix,
     ];
 
     /// The step as configuration writes it (`rust`, `suggest`, `edition`, `strict`).
@@ -2578,12 +2406,10 @@ impl Step {
                 .with(Rule::LargeResultErr)
                 .with(Rule::SilentStoreErrorDrop)
                 .with(Rule::IncompleteKeyHashDestructure)
-                .with(Rule::BlazeEditionAsCast)
                 .with(Rule::ChainedStrMatch)
                 .with(Rule::InterleavedBumpVecPush)
                 .with(Rule::QuadraticLoopOp)
                 .with(Rule::MaxComplexityAttr)
-                .with(Rule::RedundantAutoDerive)
                 .with(Rule::FailOpenBudgetBreak)
                 .with(Rule::BoolStateAcrossTry)
                 .with(Rule::LossyIoInDigest)
@@ -2597,22 +2423,8 @@ impl Step {
                 .with(Rule::UnboundedWithCapacity)
                 .with(Rule::Stage0UnsupportedStd)
                 .with(Rule::UnorderedMapIterInCodegen)
-                .with(Rule::UnwrapExpectInProd)
-                .with(Rule::UncheckedIndexInProd)
-                .with(Rule::ForbidUnsafeByDefault)
-                .with(Rule::NoMacrosInBlazeEdition)
                 .with(Rule::IgnoredFallibleResult)
-                .with(Rule::UnusedNonUnitReturn)
-                .with(Rule::LegacyVecInBlazeEdition)
-                .with(Rule::GlobImport)
-                .with(Rule::LegacyEffectAttr)
-                .with(Rule::ReversedSyntaxSugar)
-                .with(Rule::AmbiguousPositionalArgs)
-                .with(Rule::UncheckedIntArith)
-                .with(Rule::LegacyContainerWrapper)
-                .with(Rule::AsyncAwaitInEdition)
-                .with(Rule::LegacyProofSyntax)
-                .with(Rule::AdHocConstOrSafePrefix),
+                ,
         }
     }
 
@@ -2648,23 +2460,8 @@ impl Step {
             .with(Rule::UnboundedWithCapacity, edition_error)
             .with(Rule::Stage0UnsupportedStd, edition_error)
             .with(Rule::UnorderedMapIterInCodegen, edition_error)
-            .with(Rule::UnwrapExpectInProd, edition_error)
-            .with(Rule::UncheckedIndexInProd, edition_error)
-            .with(Rule::ForbidUnsafeByDefault, edition_error)
-            .with(Rule::NoMacrosInBlazeEdition, edition_error)
             .with(Rule::LossyMapErr, edition_error)
             .with(Rule::IgnoredFallibleResult, edition_error)
-            .with(Rule::UnusedNonUnitReturn, edition_error)
-            .with(Rule::LegacyVecInBlazeEdition, edition_error)
-            .with(Rule::GlobImport, edition_error)
-            .with(Rule::LegacyEffectAttr, edition_error)
-            .with(Rule::ReversedSyntaxSugar, edition_error)
-            .with(Rule::AmbiguousPositionalArgs, edition_error)
-            .with(Rule::UncheckedIntArith, edition_error)
-            .with(Rule::LegacyContainerWrapper, edition_error)
-            .with(Rule::AsyncAwaitInEdition, edition_error)
-            .with(Rule::LegacyProofSyntax, edition_error)
-            .with(Rule::AdHocConstOrSafePrefix, edition_error)
             .with(Rule::CostContract, Level::Error)
             .with(Rule::CapabilityInSansIo, Level::Error)
             .with(Rule::LocalBorrowAcrossDo, Level::Error)
@@ -2681,7 +2478,6 @@ impl Step {
             .with(Rule::PreferExpectOverAllow, Level::Error)
             .with(Rule::SwallowedErrorCause, Level::Error)
             .with(Rule::IncompleteKeyHashDestructure, Level::Error)
-            .with(Rule::BlazeEditionAsCast, Level::Error)
             .with(Rule::InterleavedBumpVecPush, Level::Error)
             .with(Rule::QuadraticLoopOp, Level::Error)
             .with(Rule::MaxComplexityAttr, Level::Error)

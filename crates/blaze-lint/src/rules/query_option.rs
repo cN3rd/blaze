@@ -287,7 +287,7 @@ mod tests {
             comptime fn ty(&self) -> type;
             fn ok(&self) -> bool ensures ready(self);
         }";
-        assert_eq!(found(R, facts, FILE.in_blaze_edition()), [
+        assert_eq!(found(R, facts, FILE), [
             ("bool", "bool"), ("option", "Option<Key>"), ("bool", "bool"),
         ]);
         none(

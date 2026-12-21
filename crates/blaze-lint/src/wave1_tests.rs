@@ -375,7 +375,7 @@ fn both_waves_walk_deep_matches_and_attributes_once() -> Result<(), crate::LintE
     let mut scratch = Scratch::new_in(alloc);
     let mut findings = Findings::new_in(alloc);
     let mut syntax = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
-    let unit = Unit { text: source.as_str(), holes: &[], scope: FILE.in_blaze_edition() };
+    let unit = Unit { text: source.as_str(), holes: &[], scope: FILE };
     let variants = Variants::new_in(alloc);
     let mut stream = Stream::new(ActiveLintMask::ALL, true, &mut syntax, alloc);
     let done = crate::lint_in_scratch_with_wave1(

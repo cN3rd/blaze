@@ -40,11 +40,7 @@ pub(crate) fn index(view: &View<'_, '_>, masks: &mut Vec<RuleMask>, alloc: Alloc
             if view.tok(open + 1).is_some_and(|tok| tok.word() == W_CFG_ATTR) {
                 continue;
             }
-            let mut bits = if open + 2 == close && view.is_ident(open + 1, "allow_unsafe") {
-                Rule::ForbidUnsafeByDefault.bit()
-            } else {
-                RuleMask::EMPTY
-            };
+            let mut bits = RuleMask::EMPTY;
             lint_attrs(view, open + 1, close, false, |expect, from, to| {
                 let documented = expect && from == open + 3 && has_non_empty_reason(view, from, to);
                 let mut j = from;
@@ -55,8 +51,6 @@ pub(crate) fn index(view: &View<'_, '_>, masks: &mut Vec<RuleMask>, alloc: Alloc
                         if let Some(word) = view.ident(name) {
                             let selected = if qualified {
                                 Rule::lint_bits(word)
-                            } else if word == "unsafe_code" {
-                                Rule::ForbidUnsafeByDefault.bit()
                             } else {
                                 Rule::from_lint(word).map_or(RuleMask::EMPTY, Rule::bit)
                             };
@@ -90,12 +84,8 @@ pub(crate) fn index(view: &View<'_, '_>, masks: &mut Vec<RuleMask>, alloc: Alloc
             }
             while let Some(bit) = bits.pop_first() {
                 let id = usize::from(bit);
-                // Macro definitions and legacy effects are diagnosed on the attribute itself. A
-                // later allow on the same item covers earlier outer attributes.
-                let from = if !inner && (id == Rule::NoMacrosInBlazeEdition.index()
-                    || id == Rule::LegacyEffectAttr.index()
-                    || id == Rule::ProcMacroFnLike.index())
-                {
+                // Function-like macro definitions are diagnosed on the attribute itself.
+                let from = if !inner && id == Rule::ProcMacroFnLike.index() {
                     outer_start
                 } else {
                     i
@@ -288,10 +278,6 @@ pub(crate) fn annotated_end(view: &View<'_, '_>, mut at: usize) -> usize {
         let Some(end) = super::item_terminator(view, at + 1, lead == Some("fn")) else { return at };
         return view.closing(end).unwrap_or(end);
     }
-    // A missing semicolon must not extend a law's suppression into a sibling.
-    if lead == Some("law") && super::decl_ident(view, at + 1).is_some() {
-        return super::legacy_proof_syntax::law_terminator(view, at).unwrap_or(at);
-    }
     // Validate a type alias's parameter header before scanning the statement.
     if lead == Some("type") && super::decl_ident(view, at + 1).is_some()
         && view.punct(at + 2, b'<') && matching_angle_close(view, at + 2).is_none()
@@ -405,204 +391,10 @@ pub(crate) fn matching_angle_close(view: &View<'_, '_>, open: usize) -> Option<u
     crate::loop_tokens::match_delim(view.match_pos, open)
 }
 
-/// True when token `i` is the declared name after `struct`, `enum`, `union`, `trait`, `mod`, `fn`,
-/// `type`, or an alias target after `as` (read in O(1) from `Tok::flags`).
-#[inline]
-pub(crate) fn is_decl_name(view: &View<'_, '_>, i: usize) -> bool {
-    view.tok(i).is_some_and(|t| t.is_decl_name())
-}
-
 #[cfg(test)]
 mod tests {
     use crate::Rule;
     use crate::rules::tests::{FILE, found};
-
-    #[test]
-    fn law_suppression_stops_before_the_next_law() {
-        for src in [
-            "trait T { #[allow(blaze::legacy_proof_syntax)] law broken(): true law visible(): true; }",
-            "trait T { #[allow(blaze::legacy_proof_syntax)] law broken<U>(x: U): check(x) law visible(): true; }",
-            "trait T {
-                 #[allow(blaze::legacy_proof_syntax)]
-                 law broken(): check::<T
-                 law visible(x: u8): x > 0;
-             }",
-        ] {
-            assert_eq!(found(Rule::LegacyProofSyntax, src, FILE.in_blaze_edition()), [
-                ("legacy-law", "law visible"),
-            ], "{src}");
-        }
-        let src = "trait T { #[allow(blaze::async_await_in_edition)]
-                   law hidden<U>(x: U): { let a = [x; 2]; valid(a) }.await;
-                   law visible(): async {}; }";
-        assert_eq!(found(Rule::AsyncAwaitInEdition, src, FILE.in_blaze_edition()), [
-            ("async-block", "async {"),
-        ]);
-    }
-
-    #[test]
-    fn proof_suppression_ends_at_the_quotient_body() {
-        let src = "#[allow(blaze::legacy_proof_syntax)] quotient Q { law a(): true; }
-                   trait T { law b(): true; }";
-        assert_eq!(found(Rule::LegacyProofSyntax, src, FILE.in_blaze_edition()), [
-            ("legacy-law", "law b"),
-        ]);
-    }
-
-    #[test]
-    fn where_const_predicate_does_not_end_impl_suppression() {
-        let src = "#[allow(blaze::legacy_proof_syntax)] impl<T> S<T> where const { small::<T>() } { spec fn f() {} }
-                   spec fn visible() {}";
-        assert_eq!(found(Rule::LegacyProofSyntax, src, FILE.in_blaze_edition()), [
-            ("spec-fn", "spec fn visible"),
-        ]);
-    }
-
-    #[test]
-    fn effect_rows_inside_bounds_stay_in_the_header() {
-        for src in [
-            "#[allow(blaze::legacy_proof_syntax)] fn f<F: FnOnce() / {}>() { spec fn hidden() {} }",
-            "#[allow(blaze::legacy_proof_syntax)] fn f<F: Fn() / {panic}, T>() { spec fn hidden() {} }",
-            "#[allow(blaze::legacy_proof_syntax)] fn f<F: Fn() / {} + Send>() { spec fn hidden() {} }",
-            "#[allow(blaze::legacy_proof_syntax)] trait T<F: Fn() / {}> { spec fn hidden(); }",
-            "#[allow(blaze::legacy_proof_syntax)] trait T<F: FnOnce() / {} = fn()> { spec fn hidden(); }",
-        ] {
-            let text = crate::tests::fixture_text(format_args!("{src} spec fn visible() {{}}"));
-            assert_eq!(found(Rule::LegacyProofSyntax, text.as_str(), FILE.in_blaze_edition()), [
-                ("spec-fn", "spec fn visible"),
-            ], "{src}");
-        }
-    }
-
-    #[test]
-    fn record_return_type_does_not_end_function_suppression() {
-        for clause in ["", "where R: Copy", "/ {}", "using (alloc)", "requires(true)", "ensures(true)"] {
-            let text = crate::tests::fixture_text(format_args!(
-                "#[allow(blaze::async_await_in_edition)] fn f<R>(e: {{ ..R }}) -> {{ ..R }} {clause}
-                 {{ let _ = async {{}}; e }} async fn visible() {{}}"
-            ));
-            assert_eq!(found(Rule::AsyncAwaitInEdition, text.as_str(), FILE.in_blaze_edition()), [
-                ("async-fn", "async fn"),
-            ], "{clause}");
-        }
-        let src = "trait T { #[allow(blaze::async_await_in_edition)] fn f<R>() -> { ..R }; async fn visible(); }";
-        assert_eq!(found(Rule::AsyncAwaitInEdition, src, FILE.in_blaze_edition()), [
-            ("async-fn", "async fn"),
-        ]);
-    }
-
-    #[test]
-    fn incomplete_generic_headers_cannot_suppress_siblings() {
-        for src in [
-            "#[allow(blaze::legacy_proof_syntax)] trait Broken<F: FnOnce() == fn()> { spec fn visible(); }",
-            "#[allow(blaze::legacy_proof_syntax)] trait Broken<F: FnOnce() => fn()> { spec fn visible(); }",
-            "#[allow(blaze::legacy_proof_syntax)] trait Broken<F: FnOnce() / {} == fn()> { spec fn visible(); }",
-            "#[allow(blaze::legacy_proof_syntax)] trait Broken<T { spec fn visible(); }",
-            "#[allow(blaze::legacy_proof_syntax)] fn broken<T() { spec fn visible() {} }",
-            "#[allow(blaze::legacy_proof_syntax)] trait Broken<T trait Next<U> { spec fn visible(); }",
-            "#[allow(blaze::legacy_proof_syntax)] struct Broken<T spec fn visible();",
-            "#[allow(blaze::legacy_proof_syntax)] type Broken<T spec fn visible();",
-            "#[allow(blaze::legacy_proof_syntax)] law broken<T spec fn visible();",
-            "#[allow(blaze::legacy_proof_syntax)] impl<T struct Next { } spec fn visible() {}",
-        ] {
-            assert_eq!(found(Rule::LegacyProofSyntax, src, FILE.in_blaze_edition()), [
-                ("spec-fn", "spec fn visible"),
-            ], "{src}");
-        }
-    }
-
-    #[test]
-    fn large_generic_headers_keep_suppression_through_the_body_only() {
-        use core::fmt::Write;
-
-        for (head, tail) in [
-            ("trait T", " { spec fn hidden(); }"),
-            ("fn outer", "() { spec fn hidden() {} }"),
-        ] {
-            let mut src = blaze_own::FixedString::<32768>::new();
-            assert!(src.write_fmt(format_args!("#[allow(blaze::legacy_proof_syntax)] {head}<")).is_ok());
-            for i in 0..2049 {
-                assert!(src.write_fmt(format_args!("T{i},")).is_ok());
-            }
-            assert!(src.write_str("F: Fn([u8; 1]) -> A<B>, X: C<{1}>>").is_ok());
-            assert!(src.write_str(tail).is_ok());
-            assert!(src.write_str(" spec fn visible() {}").is_ok());
-            assert_eq!(found(Rule::LegacyProofSyntax, src.as_str(), FILE.in_blaze_edition()), [
-                ("spec-fn", "spec fn visible"),
-            ], "{head}");
-        }
-    }
-
-    #[test]
-    fn generic_defaults_do_not_end_the_annotated_item() {
-        for src in [
-            "#[allow(blaze::legacy_proof_syntax)] trait T<F: FnOnce() = fn()> {
-                 law ok(): true;
-             } trait U { law visible(): true; }",
-            "#[allow(blaze::legacy_proof_syntax)] trait T<const N: usize = {1}> {
-                 law ok(): true;
-             } trait U { law visible(): true; }",
-            "#[allow(blaze::legacy_proof_syntax)] trait T<F: Fn() -> A<B>, const N: usize = {1}> {
-                 law ok(): true;
-             } trait U { law visible(): true; }",
-            "#[allow(blaze::legacy_proof_syntax)] struct S<const N: usize = {1}>;
-             trait U { law visible(): true; }",
-        ] {
-            assert_eq!(found(Rule::LegacyProofSyntax, src, FILE.in_blaze_edition()), [
-                ("legacy-law", "law visible"),
-            ], "{src}");
-        }
-    }
-
-    #[test]
-    fn async_suppression_includes_continuations_but_stops_at_siblings() {
-        let rule = Rule::AsyncAwaitInEdition;
-        let scope = FILE.in_blaze_edition();
-        for src in [
-            "fn f() { #[allow(blaze::async_await_in_edition)] async move |x, y| { x.await } }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async || { x.await } }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async {}.match { value => value }.await; }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async {}.match { value => 1 } + x.await; }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async {}.match { value => 1 } != x.await; }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async {}.match { value => 1 } & x.await; }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async { x.await }.await; }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async gen move {}?.await; }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async {} |> run(x.await); }",
-        ] {
-            assert!(found(rule, src, scope).is_empty(), "{src}");
-        }
-        for src in [
-            "fn f() { #[allow(blaze::async_await_in_edition)] async {}.match { value => () } y.await; }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async {} (x.await); }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async gen move {} [x.await]; }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async {} &x.await; }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async {} ..x.await; }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async {}.match { value => 1 } (x.await); }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async {}.match { value => 1 } [x.await]; }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async gen move {}.next().match { x => x }.await.match { x => () } y.await; }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async move {} y.await; }",
-            "fn f() { #[allow(blaze::async_await_in_edition)] async gen move {} y.await; }",
-        ] {
-            assert_eq!(found(rule, src, scope), [("postfix-await", ".await")], "{src}");
-        }
-    }
-
-    #[test]
-    fn postfix_match_preserves_the_enclosing_expectation() {
-        let rule = Rule::UnwrapExpectInProd;
-        for src in [
-            "#[expect(blaze::unwrap_expect_in_prod)] #[blaze::reflect] pub comptime fn t() -> type using { a: A } { r.unwrap() } fn g() { s.expect(msg) }",
-            "#[expect(blaze::unwrap_expect_in_prod)] machine M { state End; } fn g() { s.expect(msg) }",
-            "fn f() { #[expect(blaze::unwrap_expect_in_prod)] inline for x in xs { r.unwrap(); } s.expect(msg); }",
-            "fn f() { #[expect(blaze::unwrap_expect_in_prod)] let y = x.match { A => 0 } + r.unwrap(); s.expect(msg); }",
-            "fn f() { #[expect(blaze::unwrap_expect_in_prod)] if x.match { A => true } { r.unwrap(); } s.expect(msg); }",
-            "fn f() { #[expect(blaze::unwrap_expect_in_prod)] while x |> match { A => true } { r.unwrap(); } s.expect(msg); }",
-            "fn f() { #[expect(blaze::unwrap_expect_in_prod)] x.match { A => r.unwrap() } s.expect(msg); }",
-            "fn f() { #[expect(blaze::unwrap_expect_in_prod)] x == y |> match { true => r.unwrap() } s.expect(msg); }",
-        ] {
-            assert_eq!(found(rule, src, FILE.in_blaze_edition()), [(rule.name(), "expect")], "{src}");
-        }
-    }
 
     #[test]
     fn conditional_attributes_do_not_grant_unconditional_suppressions() {

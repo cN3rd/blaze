@@ -17,7 +17,6 @@
 use core::iter::Peekable;
 
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, Tokens, tokenize};
-use edition::BlazeEdition;
 
 use crate::{FileMarks, Level, Levels, Rule, RuleMask, RuleSet, Scope, TestBits};
 
@@ -203,8 +202,6 @@ pub struct RootMarks {
     pub uniq: bool,
     /// `#![blaze::constant_time]`: code under it is verified constant-time (enables `blaze::constant_time`).
     pub constant_time: bool,
-    /// The manifest or a recognized `#![blaze::edition = "..."]` opts into Blaze.
-    pub blaze_edition: bool,
     /// The module was declared in test code by its parent ([`CrateMarks::in_test`]): never read
     /// from a text, a fact of where the file is.
     pub declared_test: bool,
@@ -216,21 +213,6 @@ pub struct RootMarks {
 }
 
 impl RootMarks {
-    // Inherited allows have no tokens in the child file. Remove them before
-    // choosing between overlapping diagnostics or emitting automatic fixes.
-    const SUPPRESSIBLE: RuleMask = RuleSet::only(&[
-        Rule::LegacyVecInBlazeEdition,
-        Rule::GlobImport,
-        Rule::LegacyEffectAttr,
-        Rule::ReversedSyntaxSugar,
-        Rule::AmbiguousPositionalArgs,
-        Rule::UncheckedIntArith,
-        Rule::LegacyContainerWrapper,
-        Rule::AsyncAwaitInEdition,
-        Rule::LegacyProofSyntax,
-        Rule::AdHocConstOrSafePrefix,
-    ]).enabled;
-
     /// No mark: a file whose top says none of these.
     pub const NONE: RootMarks = RootMarks {
         no_std: false,
@@ -239,16 +221,10 @@ impl RootMarks {
         trust_unsafe: false,
         uniq: false,
         constant_time: false,
-        blaze_edition: false,
         declared_test: false,
         levels: LintLevels::NONE,
         file_marks: FileMarks::NONE,
     };
-
-    /// Sets the edition fact supplied by the package layout or source reader.
-    pub const fn with_blaze_edition(self, blaze_edition: bool) -> RootMarks {
-        RootMarks { blaze_edition, ..self }
-    }
 
     /// The marks `text`'s leading inner attributes give. Comments and doc comments between them
     /// are passed over; the first token that does not start an inner attribute ends the read.
@@ -293,7 +269,6 @@ impl RootMarks {
             trust_unsafe: self.trust_unsafe || file.trust_unsafe,
             uniq: self.uniq || file.uniq,
             constant_time: self.constant_time || file.constant_time,
-            blaze_edition: self.blaze_edition || file.blaze_edition,
             declared_test: self.declared_test,
             levels: self.levels.under(file.levels),
             // A file mark is the file's own: a crate root's escapes the root file alone, never
@@ -329,8 +304,7 @@ impl RootMarks {
             | flag(self.driver) << 3
             | flag(self.trust_unsafe) << 4
             | flag(self.declared_test) << 5
-            | flag(self.constant_time) << 6
-            | flag(self.blaze_edition) << 7;
+            | flag(self.constant_time) << 6;
         let [m0, m1, m2, m3] = self.file_marks.0.to_le_bytes();
         out[LintLevels::KEY_BYTES + 1] = m0;
         out[LintLevels::KEY_BYTES + 2] = m1;
@@ -353,14 +327,12 @@ impl RootMarks {
         let scope = if self.declared_test { Scope { test: scope.test.union(TestBits::CFG), ..scope } } else { scope };
         let scope = scope.with_marks(scope.marks.union(self.file_marks));
         let scope = if self.trust_unsafe { scope.with_trust_unsafe() } else { scope };
-        let scope = if self.blaze_edition { scope.in_blaze_edition() } else { scope };
         if self.constant_time { scope.in_constant_time() } else { scope }
     }
 
     /// `base` and the token rules the marks ask for: each untyped rule whose lint is warned, denied or
     /// forbidden, `sans-io-core` in a core, `mut-ref` when `uniq` is set, and `constant-time` in
-    /// a constant-time crate/mod. Allowed rules normally still run at [`Level::Off`]. When a
-    /// file lowers the macro policy, the mandatory edition gates own its definitions instead.
+    /// a constant-time crate/mod. Allowed rules still run at [`Level::Off`].
     pub const fn rules(&self, base: RuleSet) -> RuleSet {
         let mut rules = base;
         let mut at = 0;
@@ -381,13 +353,6 @@ impl RootMarks {
         if self.constant_time {
             rules = rules.with(Rule::ConstantTime);
         }
-        let mut rules = rules.with_edition(self.blaze_edition);
-        if rules.macro_policy(self.blaze_edition)
-            && matches!(self.levels.of(Rule::NoMacrosInBlazeEdition), Some(LevelSet::Allow | LevelSet::Warn))
-        {
-            rules.enabled = rules.enabled.without(Rule::NoMacrosInBlazeEdition.bit());
-        }
-        rules.enabled = rules.enabled.without(self.levels.allow.intersect(Self::SUPPRESSIBLE));
         rules
     }
 
@@ -399,20 +364,11 @@ impl RootMarks {
         // Bounded: one turn per rule.
         while at < Rule::ALL.len() {
             let rule = Rule::ALL[at];
-            if rule.is_blaze_edition_gate() {
-                levels[at] = if self.blaze_edition { Level::Error } else { Level::Off };
-            } else if RuleSet::SAFETY_MASK.contains(rule) && !self.blaze_edition {
-                levels[at] = Level::Off;
-            } else {
-                match self.levels.of(rule) {
-                    Some(LevelSet::Deny | LevelSet::Forbid) => levels[at] = Level::Error,
-                    Some(LevelSet::Warn) => levels[at] = Level::Advice,
-                    Some(LevelSet::Allow) => levels[at] = Level::Off,
-                    None if self.blaze_edition && (
-                        RuleSet::EDITION_DEFAULTS.contains(rule)
-                    ) => levels[at] = Level::Error,
-                    None => {}
-                }
+            match self.levels.of(rule) {
+                Some(LevelSet::Deny | LevelSet::Forbid) => levels[at] = Level::Error,
+                Some(LevelSet::Warn) => levels[at] = Level::Advice,
+                Some(LevelSet::Allow) => levels[at] = Level::Off,
+                None => {}
             }
             at += 1;
         }
@@ -431,16 +387,11 @@ impl RootMarks {
         };
         match head {
             "no_std" if peek_is(sig, TokenKind::CloseBracket) => self.no_std = true,
-            "allow_unsafe" if peek_is(sig, TokenKind::CloseBracket) => {
-                self.levels = self.levels.set(Rule::ForbidUnsafeByDefault.bit(), LevelSet::Allow);
-            }
             "blaze" => match blaze_path(sig) {
                 Some("sans_io") if peek_is(sig, TokenKind::CloseBracket) => self.sans_io = true,
                 Some("driver") if peek_is(sig, TokenKind::CloseBracket) => self.driver = true,
                 Some("uniq") if peek_is(sig, TokenKind::CloseBracket) => self.uniq = true,
                 Some("constant_time") if peek_is(sig, TokenKind::CloseBracket) => self.constant_time = true,
-                Some("edition") if edition_mark(sig) => self.blaze_edition = true,
-                Some("edition") => {}
                 Some("trust") if peek_is(sig, TokenKind::OpenParen) => {
                     if trust_unsafe(sig) && peek_is(sig, TokenKind::CloseBracket) {
                         self.trust_unsafe = true;
@@ -611,21 +562,6 @@ fn mark_reason(sig: &mut Peekable<Sig<'_>>) -> bool {
     crate::engine::says_something(value) && peek_is(sig, TokenKind::CloseBracket)
 }
 
-/// The quoted version in a Blaze edition attribute. Leave the closing bracket to the caller.
-fn edition_mark(sig: &mut Peekable<Sig<'_>>) -> bool {
-    if !peek_is(sig, TokenKind::Eq) {
-        return false;
-    }
-    sig.next();
-    let Some(&(TokenKind::Literal { .. }, value)) = sig.peek() else { return false };
-    let version = value.strip_prefix('"').and_then(|value| value.strip_suffix('"'));
-    if version.and_then(BlazeEdition::from_version).is_none() {
-        return false;
-    }
-    sig.next();
-    peek_is(sig, TokenKind::CloseBracket)
-}
-
 /// `(blaze::a, blaze::b, other, reason = "..")` after a lint level (`allow`, `expect`, `warn`,
 /// `deny`, `forbid`): the rules of the `blaze::` lints named, as bits; the list read up to and
 /// with its `)`.
@@ -652,10 +588,6 @@ fn lint_list(sig: &mut Peekable<Sig<'_>>, head: &str) -> RuleMask {
                     direct |= Rule::PreferExpectOverAllow.lint() == Some(name);
                 }
             }
-        } else if at_start && kind == TokenKind::Ident && word == "unsafe_code"
-            && matches!(sig.peek(), Some(&(TokenKind::Comma | TokenKind::CloseParen, _)))
-        {
-            bits = bits.union(Rule::ForbidUnsafeByDefault.bit());
         } else if at_start && kind == TokenKind::Ident && word == "reason" && peek_is(sig, TokenKind::Eq) {
             sig.next();
             if let Some(&(TokenKind::Literal { .. }, value)) = sig.peek() {
@@ -713,41 +645,7 @@ fn trust_unsafe(sig: &mut Peekable<Sig<'_>>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{LevelSet, OwnHeads, RootMarks, Rule};
-
-    #[test]
-    fn only_direct_unsafe_opt_ins_are_inherited_and_forbid_stands() {
-        let rule = Rule::ForbidUnsafeByDefault;
-        for attr in ["#![allow_unsafe(extra)]", "#![allow(other::unsafe_code)]", "#![cfg_attr(test, allow_unsafe)]"] {
-            assert_eq!(RootMarks::read(attr).levels.of(rule), None);
-        }
-        let root = RootMarks::read("#![forbid(unsafe_code)]").inherited();
-        for attr in ["#![allow_unsafe]", "#![allow(dead_code, unsafe_code)]"] {
-            let local = RootMarks::read(attr);
-            assert_eq!(local.inherited().under(RootMarks::NONE).levels.of(rule), Some(LevelSet::Allow));
-            let child = root.under(local);
-            assert_eq!(child.levels.of(rule), Some(LevelSet::Forbid));
-            assert!(child.levels.refused(rule));
-        }
-    }
-
-    #[test]
-    fn inherited_forbid_checks_even_superseded_directives() {
-        let rule = Rule::ForbidUnsafeByDefault;
-        let strict = RootMarks::read("#![forbid(unsafe_code)]");
-        for text in [
-            "#![allow(unsafe_code)] #![forbid(unsafe_code)]",
-            "#![warn(unsafe_code)] #![forbid(unsafe_code)]",
-            "#![deny(unsafe_code)] #![forbid(unsafe_code)]",
-        ] {
-            let local = RootMarks::read(text);
-            assert_eq!(local.levels.of(rule), Some(LevelSet::Forbid));
-            assert!(!local.levels.refused(rule));
-            assert_ne!(local.key(), strict.key());
-            assert!(strict.inherited().under(local).levels.refused(rule));
-            assert!(strict.inherited().under(RootMarks::NONE.join(local)).levels.refused(rule));
-        }
-    }
+    use super::{OwnHeads, RootMarks, Rule};
 
     #[test]
     fn malformed_trust_never_grants_crate_wide_exemption() {

@@ -281,7 +281,7 @@ mod tests {
             [("literal-wait", "Duration::from_secs(5)")],
         );
         assert_eq!(
-            found(R, "fn f() { Duration::from_secs(5) |> std::thread::sleep; }", FILE.in_blaze_edition()),
+            found(R, "fn f() { Duration::from_secs(5) |> std::thread::sleep; }", FILE),
             [("literal-wait", "Duration::from_secs(5)")],
         );
         none(R, &[

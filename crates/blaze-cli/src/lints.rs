@@ -42,9 +42,9 @@ pub(crate) fn of_root(cx: &bstd::Cx, root: &bstd::fs::Dir<bstd::fs::ReadWrite>, 
     Ok(lints_of(text)?)
 }
 
-/// Marks available to a file task, including its package's edition.
-pub(crate) fn marks_for_file(edition: crate::work::FileEdition, text: &str) -> RootMarks {
-    lints::marks_for_file(edition.blaze.is_some(), text)
+/// Marks available to a file task.
+pub(crate) fn marks_for_file(text: &str) -> RootMarks {
+    lints::marks_for_file(text)
 }
 
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named; its one caller is the outline job")]

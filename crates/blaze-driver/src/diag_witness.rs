@@ -25,12 +25,7 @@ pub struct Classification {
     pub message: &'static str,
 }
 
-const CLASSES: [Classification; 6] = [
-    Classification {
-        code: DiagCode::BlazeEditionForget,
-        kind: FindingKind::Lint(Rule::BlazeEditionForget),
-        message: "Blaze editions require explicit consumption instead of `mem::forget`",
-    },
+const CLASSES: [Classification; 5] = [
     Classification {
         code: DiagCode::BlazeEditionAsyncDenied,
         kind: FindingKind::EditionError,

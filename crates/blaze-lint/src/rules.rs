@@ -30,24 +30,17 @@
 
 use blaze_own::{Alloc, cap::Vec};
 use blaze_zir::{Edition, SyntaxKind};
-use edition::BlazeEdition;
 
 use crate::engine::{Cand, K, Plan, Tok};
 use crate::sequences::{
-    SAW_DIGEST, SAW_DURATION, SAW_QUERY, SAW_ROOT_CTOR, W_AS, W_ENUM, W_FN, W_FOR, W_IF,
-    W_LOOP, W_MATCH, W_STRUCT, W_UNSAFE, W_WHILE,
+    SAW_DIGEST, SAW_DURATION, SAW_QUERY, SAW_ROOT_CTOR, W_ENUM, W_FN, W_FOR, W_IF,
+    W_LOOP, W_MATCH, W_STRUCT, W_WHILE,
 };
 use crate::{Arg, LintError, Rule, RuleMask, RuleSet, Scope, Span, Template, TestBits};
 
 pub(crate) mod alloc_in_loop;
 pub(crate) mod aos_hot_traversal;
 pub(crate) mod assert_instead_of_refinement;
-mod blaze_edition_as_cast;
-mod blaze_edition_deref_impl;
-mod blaze_edition_forget;
-mod blaze_edition_macro_rules;
-mod blaze_edition_manual_future;
-mod blaze_edition_proc_macro;
 pub(crate) mod bool_state_across_try;
 pub(crate) mod duplicate_container;
 pub(crate) mod branch_divergent_inner_loop;
@@ -86,21 +79,8 @@ pub(crate) mod unchecked_nan_partial_cmp_sort;
 pub(crate) mod unbounded_with_capacity;
 pub(crate) mod stage0_unsupported_std;
 pub(crate) mod unordered_map_iter_in_codegen;
-mod unwrap_expect_in_prod;
-mod unchecked_index_in_prod;
-mod forbid_unsafe_by_default;
 mod ignored_fallible_result;
-mod unused_non_unit_return;
-mod legacy_vec_in_blaze_edition;
-mod glob_import;
-mod legacy_effect_attr;
-mod reversed_syntax_sugar;
-mod ambiguous_positional_args;
-mod unchecked_int_arith;
-mod legacy_container_wrapper;
-mod async_await_in_edition;
-mod legacy_proof_syntax;
-pub(crate) mod ad_hoc_const_or_safe_prefix;
+mod control_patterns;
 pub(crate) mod no_expect_many_args;
 pub(crate) mod non_linear_transfer;
 pub(crate) mod parallel_buckets;
@@ -171,18 +151,11 @@ pub(crate) const MODULES: &[&Module] = &[
     &manual_option_result_combinator::RULE,
     &prefer_expect_over_allow::RULE,
     &swallowed_error_cause::RULE,
-    &blaze_edition_forget::RULE,
-    &blaze_edition_proc_macro::RULE,
-    &blaze_edition_macro_rules::RULE,
-    &blaze_edition_deref_impl::RULE,
-    &blaze_edition_manual_future::RULE,
-    &blaze_edition_as_cast::RULE,
     &duplicate_container::RULE,
     &chained_str_match::RULE,
-    &crate::redundant_auto_derive::RULE,
     &silent_store_error_drop::RULE,
     &incomplete_key_hash_destructure::RULE,
-    &blaze_edition_proc_macro::FN_LIKE,
+    &PROC_MACRO_FN_LIKE,
     &fail_open_budget_break::RULE,
     &bool_state_across_try::RULE,
     &lossy_io_in_digest::RULE,
@@ -196,24 +169,22 @@ pub(crate) const MODULES: &[&Module] = &[
     &unbounded_with_capacity::RULE,
     &stage0_unsupported_std::RULE,
     &unordered_map_iter_in_codegen::RULE,
-    &unwrap_expect_in_prod::RULE,
-    &unchecked_index_in_prod::RULE,
-    &forbid_unsafe_by_default::RULE,
-    &blaze_edition_proc_macro::NO_MACROS,
     &lossy_map_err::RULE,
     &ignored_fallible_result::RULE,
-    &unused_non_unit_return::RULE,
-    &legacy_vec_in_blaze_edition::RULE,
-    &glob_import::RULE,
-    &legacy_effect_attr::RULE,
-    &reversed_syntax_sugar::RULE,
-    &ambiguous_positional_args::RULE,
-    &unchecked_int_arith::RULE,
-    &legacy_container_wrapper::RULE,
-    &async_await_in_edition::RULE,
-    &legacy_proof_syntax::RULE,
-    &ad_hoc_const_or_safe_prefix::RULE,
 ];
+
+const PROC_MACRO_FN_LIKE: Module = Module {
+    rule: Rule::ProcMacroFnLike,
+    template: Template::ProcMacroFnLike,
+    name: "proc-macro-fn-like",
+    lint: "proc_macro_fn_like",
+    version: 11,
+    exempt: TestBits::ANY,
+    kinds: &[Kind {
+        name: "proc-macro-fn-like",
+        message: "Use a comptime function for function-like procedural macros.",
+    }],
+};
 
 /// Precomputed bitmask of every module rule in [`RuleSet::enabled`].
 const MODULE_RULES_MASK: RuleMask = {
@@ -330,27 +301,11 @@ pub(crate) const INHERITED_LOCAL_TRUST: FileMarks = FileMarks(1u32 << TRUST_BIT)
 // Suppressions on a parent item must survive when a nested item becomes its own
 // unit. FileMarks already participates in the child's ScopeKey.
 // Prepend new rows to preserve existing bit positions below the trust bit.
-const SAFETY_SUPPRESSIONS: [Rule; 20] = [
-    Rule::AsyncAwaitInEdition,
-    Rule::LegacyProofSyntax,
-    Rule::AdHocConstOrSafePrefix,
-    Rule::GlobImport,
-    Rule::LegacyEffectAttr,
-    Rule::ReversedSyntaxSugar,
-    Rule::AmbiguousPositionalArgs,
-    Rule::UncheckedIntArith,
-    Rule::LegacyContainerWrapper,
-    Rule::LegacyVecInBlazeEdition,
-    Rule::BlazeEditionAsCast,
-    Rule::UnwrapExpectInProd,
-    Rule::UncheckedIndexInProd,
-    Rule::ForbidUnsafeByDefault,
+const SAFETY_SUPPRESSIONS: [Rule; 4] = [
     Rule::PreferExpectOverAllow,
     Rule::ProcMacroFnLike,
-    Rule::NoMacrosInBlazeEdition,
     Rule::LossyMapErr,
     Rule::IgnoredFallibleResult,
-    Rule::UnusedNonUnitReturn,
 ];
 const SAFETY_START: usize = TRUST_BIT - SAFETY_SUPPRESSIONS.len();
 const _: () = {
@@ -643,10 +598,6 @@ impl<'u, 't> View<'u, 't> {
             || self.local_allows.get(i).is_some_and(|mask| mask.contains(rule))
     }
 
-    /// A suppressed policy leaves the mandatory language gate responsible for this site.
-    fn macro_policy_at(&self, rules: &RuleSet, i: usize) -> bool {
-        rules.macro_policy(self.scope.blaze_edition) && !self.safety_allowed(i, Rule::NoMacrosInBlazeEdition)
-    }
 }
 
 /// Where a module rule's findings go: candidates of its one template, filtered by test code
@@ -688,11 +639,8 @@ impl Sink<'_, '_> {
 }
 
 /// Charge each enabled module rule once per unit, independently of token events.
-pub(crate) fn record_cost(rules: &RuleSet, scope: Scope, cost: &mut crate::Cost) {
+pub(crate) fn record_cost(rules: &RuleSet, _scope: Scope, cost: &mut crate::Cost) {
     let mut enabled = rules.enabled_bits().intersect(MODULE_RULES_MASK);
-    if !scope.blaze_edition {
-        enabled = enabled.without(RuleSet::BLAZE_EDITION_ONLY_MASK);
-    }
     while let Some(id) = enabled.pop_first() {
         let slot = &mut cost.0[usize::from(id) - 1];
         *slot = slot.saturating_add(1);
@@ -1140,51 +1088,6 @@ fn macro_masks(view: &View<'_, '_>, set: MacroSet, alloc: Alloc<'_>) -> Result<L
     Ok(local)
 }
 
-/// Walk unit-wide signatures and expressions without interpreting quoted tokens.
-fn code_tokens<'a>(view: &'a View<'_, '_>, local: &'a LocalMacros) -> impl Iterator<Item = usize> + 'a {
-    let mut next = 0;
-    core::iter::from_fn(move || {
-        while next < view.len() {
-            let i = next;
-            next += 1;
-            if view.tok(i)?.in_attr() {
-                continue;
-            }
-            if let Some(end) = quoted_input_end(view, i, local).or_else(|| macro_definition_end(view, i)) {
-                next = end + 1;
-            } else {
-                return Some(i);
-            }
-        }
-        None
-    })
-}
-
-/// Root is zero. Each inline module starts a fresh namespace at the token
-/// after its opening brace. The brace itself records the parent for the pop.
-fn module_scopes(v: &View<'_, '_>, scopes: &mut Vec<usize>, alloc: Alloc<'_>) -> Result<(), LintError> {
-    scopes.clear();
-    scopes.try_reserve(v.len(), alloc)?;
-    let mut module = 0;
-    for i in 0..v.len() {
-        if v.punct(i, b'}') {
-            if let Some(parent) = v.opening(i).filter(|&open| open + 1 == module).and_then(|open| scopes.get(open)) {
-                module = *parent;
-            }
-        }
-        scopes.try_push(module, alloc)?;
-        if module_open(v, i) {
-            module = i + 1;
-        }
-    }
-    Ok(())
-}
-
-/// Publish only complete edits that fit the fix column.
-fn replacement(buf: &mut Vec<u8>, range: Span, pieces: &[&str], alloc: Alloc<'_>) -> Result<Plan, LintError> {
-    Ok(buffered_text(buf, pieces, alloc)?.map_or(Plan::None, |text| Plan::ReplaceBuf { range, text }))
-}
-
 pub(crate) fn buffered_text(
     buf: &mut Vec<u8>, pieces: &[&str],
     alloc: Alloc<'_>,
@@ -1206,108 +1109,6 @@ pub(crate) fn buffered_text(
 pub(crate) fn primitive_integer(name: &str) -> bool {
     matches!(name, "usize" | "isize" | "u8" | "i8" | "u16" | "i16" | "u32" | "i32" |
         "u64" | "i64" | "u128" | "i128")
-}
-
-pub(crate) fn edition_unit(
-    rules: &RuleSet, view: &View<'_, '_>, cands: &mut Vec<Cand>, fix_buf: &mut Vec<u8>,
-    alloc: Alloc<'_>,
-) -> Result<(), LintError> {
-    if rules.runs(Rule::AmbiguousPositionalArgs) {
-        ambiguous_positional_args::check(view, cands, fix_buf, alloc)?;
-    }
-    if rules.runs(Rule::UncheckedIntArith) {
-        unchecked_int_arith::check(view, cands, alloc)?;
-    }
-    Ok(())
-}
-
-pub(crate) use legacy_container_wrapper::Locals as WrapperLocals;
-
-/// Dispatches the Blaze edition rules during the normal item walk.
-pub(crate) fn edition_token(
-    rules: &RuleSet,
-    view: &View<'_, '_>,
-    cands: &mut Vec<Cand>,
-    fix_buf: &mut Vec<u8>,
-    i: usize,
-    in_use: bool,
-    wrappers: &WrapperLocals,
-    alloc: Alloc<'_>,
-) -> Result<(), LintError> {
-    let Some(tok) = view.tok(i) else { return Ok(()) };
-    if tok.in_attr() {
-        return Ok(());
-    }
-    if rules.runs(Rule::LegacyEffectAttr) && (tok.k == K::P(b'#') || tok.word() == W_FN) {
-        legacy_effect_attr::check_at(view, cands, fix_buf, i, alloc)?;
-    }
-    if rules.runs(Rule::ReversedSyntaxSugar) {
-        reversed_syntax_sugar::check_at(view, cands, i, alloc)?;
-    }
-    if matches!(tok.k, K::Ident | K::Raw) {
-        if rules.runs(Rule::GlobImport) && view.is_ident(i, "use") {
-            glob_import::check_at(view, cands, i, alloc)?;
-        }
-        if rules.runs(Rule::LegacyContainerWrapper) {
-            legacy_container_wrapper::check_at(view, cands, i, in_use, wrappers, alloc)?;
-        }
-    }
-    let mut refused = None;
-    let mut sink = Sink { refused: &mut refused, cands, template: Template::BlazeEditionProcMacro, alloc };
-    if tok.k == K::P(b'#') && rules.runs(Rule::BlazeEditionProcMacro) && !view.macro_policy_at(rules, i) {
-        blaze_edition_proc_macro::check_at(view, &mut sink, i);
-    }
-    match view.path_ident(i) {
-        Some("mem") if rules.runs(Rule::BlazeEditionForget) => {
-            sink.template = Template::BlazeEditionForget;
-            blaze_edition_forget::check_at(view, &mut sink, i, in_use);
-        }
-        Some("proc_macro") if rules.runs(Rule::BlazeEditionProcMacro) => {
-            blaze_edition_proc_macro::check_at(view, &mut sink, i);
-        }
-        Some("macro_rules") if rules.runs(Rule::BlazeEditionMacroRules) && !view.macro_policy_at(rules, i) => {
-            sink.template = Template::BlazeEditionMacroRules;
-            blaze_edition_macro_rules::check_at(view, &mut sink, i);
-        }
-        Some("impl") if tok.k == K::Ident => {
-            if let Some(trait_name) = implemented_trait(view, i) {
-                if rules.runs(Rule::BlazeEditionDerefImpl) {
-                    sink.template = Template::BlazeEditionDerefImpl;
-                    blaze_edition_deref_impl::check_at(view, &mut sink, i, trait_name);
-                }
-                if rules.runs(Rule::BlazeEditionManualFuture) {
-                    sink.template = Template::BlazeEditionManualFuture;
-                    blaze_edition_manual_future::check_impl(view, &mut sink, i, trait_name);
-                }
-            }
-        }
-        Some("Pin" | "fn") if rules.runs(Rule::BlazeEditionManualFuture) => {
-            sink.template = Template::BlazeEditionManualFuture;
-            blaze_edition_manual_future::check_at(view, &mut sink, i);
-        }
-        Some("struct") if tok.k == K::Ident && rules.runs(Rule::RedundantAutoDerive) => {
-            crate::redundant_auto_derive::check_at(view, cands, fix_buf, i, alloc)?;
-        }
-        Some(_) | None => {}
-    }
-    refused.map_or(Ok(()), |why| Err(LintError::Refused(why)))
-}
-
-/// Returns the final trait segment in a trait impl header. An inherent impl, a bound in its
-/// generic parameters, or a return-position `impl Trait` has no trait segment followed by `for`.
-fn implemented_trait(view: &View<'_, '_>, start: usize) -> Option<usize> {
-    let mut at = start + 1;
-    if view.punct(at, b'<') {
-        at = scope_track::matching_angle_close(view, at)? + 1;
-    }
-    if view.is_ident(at, "const") {
-        at += 1;
-    }
-    if view.punct(at, b'!') {
-        at += 1;
-    }
-    let (name, end) = path_end(view, at)?;
-    view.is_ident(end, "for").then_some(name)
 }
 
 /// Returns the last segment and first token past an identifier path, including generic arguments.
@@ -1333,7 +1134,7 @@ pub(crate) fn path_end(view: &View<'_, '_>, mut at: usize) -> Option<(usize, usi
     }
 }
 
-const STREAM_TEMPLATES: [Template; 44] = [
+const STREAM_TEMPLATES: [Template; 38] = [
     Template::QueryOption,
     Template::RawKeyBytes,
     Template::FreestandingBound,
@@ -1370,14 +1171,8 @@ const STREAM_TEMPLATES: [Template; 44] = [
     Template::UnboundedWithCapacity,
     Template::Stage0UnsupportedStd,
     Template::UnorderedMapIterInCodegen,
-    Template::UnwrapExpectInProd,
-    Template::UncheckedIndexInProd,
-    Template::ForbidUnsafeByDefault,
     Template::ProcMacroFnLike,
-    Template::NoMacrosInBlazeEdition,
     Template::IgnoredFallibleResult,
-    Template::UnusedNonUnitReturn,
-    Template::LegacyVecInBlazeEdition,
 ];
 
 pub(crate) const STREAM_MASK: RuleMask = {
@@ -1457,8 +1252,7 @@ pub(crate) struct Stream<'u> {
 }
 
 // Keep quoting consistent when any of these checks runs alone.
-const QUOTE_READERS: RuleMask = RuleSet::BLAZE_EDITION_ONLY_MASK
-    .union(func_scan::RULES)
+const QUOTE_READERS: RuleMask = func_scan::RULES
     .union(Rule::Stops.bit())
     .union(Rule::ChainedStrMatch.bit())
     .union(Rule::ProcMacroDef.bit())
@@ -1523,18 +1317,6 @@ impl<'u> Stream<'u> {
                 self.macro_skip_until = end + 1;
             }
         }
-        // These migrations only inspect source outside all macro inputs.
-        if i >= self.macro_skip_until && !tok.in_attr() && tok.k == K::Ident {
-            if rules.runs(Rule::AsyncAwaitInEdition) {
-                async_await_in_edition::check_at(view, cands, i, alloc)?;
-            }
-            if rules.runs(Rule::LegacyProofSyntax) {
-                legacy_proof_syntax::check_at(view, cands, i, alloc)?;
-            }
-            if rules.runs(Rule::AdHocConstOrSafePrefix) {
-                ad_hoc_const_or_safe_prefix::check_at(view, cands, i, alloc)?;
-            }
-        }
         if i >= self.macro_skip_until && tok.k == K::Ident && word == W_FN
             && !tok.in_attr() && !tok.after_dot() && !tok.after_colons()
         {
@@ -1560,18 +1342,9 @@ impl<'u> Stream<'u> {
             }
         }
         let stage0 = rules.runs(Rule::Stage0UnsupportedStd) && view.scope.statics & crate::allowed::ALLOW_STAGE0 == 0;
-        let safety = view.scope.blaze_edition && rules.runs_any(RuleSet::SAFETY_MASK);
         let ignored = rules.runs(Rule::IgnoredFallibleResult);
         if i >= self.quoted_until && !tok.in_attr() {
-            if (tok.k == K::P(b'#') || view.is_ident(i, "macro_rules")) && view.macro_policy_at(rules, i) {
-                if tok.k == K::P(b'#') {
-                    blaze_edition_proc_macro::check_at(view, &mut self.findings.sink::<{ Template::NoMacrosInBlazeEdition.id() }>(alloc), i);
-                } else {
-                    blaze_edition_macro_rules::check_at(view, &mut self.findings.sink::<{ Template::NoMacrosInBlazeEdition.id() }>(alloc), i);
-                }
-            } else if tok.k == K::P(b'#') && rules.runs(Rule::ProcMacroFnLike)
-                && !rules.macro_policy(view.scope.blaze_edition)
-                && !(view.scope.blaze_edition && rules.runs(Rule::BlazeEditionProcMacro))
+            if tok.k == K::P(b'#') && rules.runs(Rule::ProcMacroFnLike)
                 && view.punct(i + 1, b'[') && view.is_ident(i + 2, "proc_macro") && view.punct(i + 3, b']')
                 && !view.safety_allowed(i, Rule::ProcMacroFnLike)
             {
@@ -1590,9 +1363,6 @@ impl<'u> Stream<'u> {
             if let Some(end) = quoted {
                 self.quoted_until = end + 1;
             } else if let Some(end) = macro_definition_end(view, i) {
-                if view.macro_policy_at(rules, i) {
-                    self.findings.sink::<{ Template::NoMacrosInBlazeEdition.id() }>(alloc).report(view.span(i, i + 1), 0);
-                }
                 self.quoted_until = end + 1;
             } else if stage0 && (tok.after_dot() || tok.after_colons() || view.after_pipe(i)) && stage0_unsupported_std::is_call(view, i) {
                 self.findings.sink::<{ Template::Stage0UnsupportedStd.id() }>(alloc).report(view.span(i, i), 0);
@@ -1601,8 +1371,6 @@ impl<'u> Stream<'u> {
                 && !view.safety_allowed(i, Rule::IgnoredFallibleResult) && ignored_fallible_result::check_at(view, i)
             {
                 self.findings.sink::<{ Template::IgnoredFallibleResult.id() }>(alloc).report(view.span(i, i + 1), 0);
-            }
-            if safety && i >= self.quoted_until {
             }
         }
         if i >= self.macro_skip_until && tok.k == K::P(b'&') && rules.runs(Rule::UncheckedAlignRound) {
@@ -2082,7 +1850,7 @@ pub(crate) fn macro_input_end(v: &View<'_, '_>, bang: usize) -> Option<usize> {
         return None;
     }
     // decl_ident uses Rust 2024 keywords, but Rust 2018 and 2021 allow gen! paths.
-    let rust_gen = !v.scope.blaze_edition && v.is_ident(bang - 1, "gen");
+    let rust_gen = v.is_ident(bang - 1, "gen");
     if !rust_gen && decl_ident(v, bang - 1).is_none() {
         return None;
     }
@@ -2409,106 +2177,11 @@ pub(crate) mod tests {
     pub(crate) const FILE: Scope = Scope::file(TestBits::NONE, false, false);
 
     #[test]
-    fn macro_mask_refusals_reach_the_unit_rule() {
-        use crate::engine::{K, NO_MATCH_POS, Tok};
-        use crate::sequences::NO_WORD;
-
-        let empty = blaze_own::Inline::<0>::new();
-        let storage = blaze_own::Erased::new(&empty);
-        let rules = RuleSet::only(&[Rule::AmbiguousPositionalArgs]);
-        // The import needs a mask without any blocks. The brace needs only the block stack.
-        let import = [
-            Tok::new(0, 3, K::Ident, NO_WORD, 0),
-            Tok::new(4, 10, K::Ident, NO_WORD, 0),
-            Tok::new(10, 11, K::P(b';'), NO_WORD, 0),
-        ];
-        let block = [Tok::new(0, 1, K::P(b'{'), NO_WORD, 0)];
-        for (text, toks) in [("use assert;", import.as_slice()), ("{", block.as_slice())] {
-            let view = super::View {
-                text, toks, match_pos: &[NO_MATCH_POS; 3], saw_allow_attr: false,
-                local_allows: &[], scope: FILE.in_blaze_edition(),
-            };
-            { let alloc = storage.handle();
-                let mut cands = blaze_own::cap::Vec::new();
-                let mut fixes = blaze_own::cap::Vec::new();
-                let result = super::edition_unit(&rules, &view, &mut cands, &mut fixes, alloc);
-                cands.free(alloc);
-                fixes.free(alloc);
-                assert!(matches!(result, Err(crate::LintError::Refused(blaze_own::AllocFailure::Refused { .. }))));
-            }
-        }
-    }
-
-    #[test]
-    fn nested_closure_bindings_expire_at_their_own_argument_boundaries() {
-        let text = "fn f(offset: u32, len: u32) {}
-            fn g() {
-                pass(|f| |a,b| f(a,b), f(1,2));
-                let xs = [|f| move |a,b| pair::<A,B>(f(a,b)), f(3,4)];
-                let h = |f| pass(|g| g(0), f(5,6));
-                f(7,8);
-            }";
-        let rule = Rule::AmbiguousPositionalArgs;
-        assert_eq!(found(rule, text, FILE.in_blaze_edition()), [
-            (rule.name(), "1"), (rule.name(), "2"), (rule.name(), "3"),
-            (rule.name(), "4"), (rule.name(), "7"), (rule.name(), "8"),
-        ]);
-    }
-
-    #[test]
-    fn unit_rules_visit_only_evaluated_macro_arguments() {
-        let text = "fn f(offset: u32, len: u32) {}
-            macro_rules ! named { () => { f(1, 2) } }
-            macro_rules ! { f(3, 4) }
-            fn g() { vec![quote! { f(5, 6) }, f(7, 8)] }";
-        let rule = Rule::AmbiguousPositionalArgs;
-        assert_eq!(found(rule, text, FILE.in_blaze_edition()), [(rule.name(), "7"), (rule.name(), "8")]);
-    }
-
-    #[test]
     fn rust_2021_gen_quotes_input_but_mut_does_not_hide_negation() {
         let rust = "gen! { fn f() { x.unwrap (); } } fn g() { y.expect (msg); }";
         let stops = found(Rule::Stops, rust, FILE);
         assert_eq!(stops.len(), 1);
         assert_eq!(stops.first().map(|row| row.1), Some("expect"));
-        let blaze = "fn f() { let _ = &mut !(future.await); }";
-        assert_eq!(found(Rule::AsyncAwaitInEdition, blaze, FILE.in_blaze_edition()), [("postfix-await", ".await")]);
-    }
-
-    #[test]
-    fn edition_migrations_ignore_macro_inputs_and_resume_at_siblings() {
-        let scope = FILE.in_blaze_edition();
-        let text = "external::assert! { async fn f() { x.await } spec fn g() {} law a(): true; struct SafeA; }
-            assert!(async { y.await }, law b(): true; struct SafeB;);
-            vec![custom! { async fn h() {} law c(): true; fn const_new() {} }];
-            async fn real() {} trait T { law real(): true; } struct SafeReal;";
-        assert_eq!(found(Rule::AsyncAwaitInEdition, text, scope), [("async-fn", "async fn")]);
-        assert_eq!(found(Rule::LegacyProofSyntax, text, scope), [("legacy-law", "law real")]);
-        assert_eq!(found(Rule::AdHocConstOrSafePrefix, text, scope), [("safe-type", "SafeReal")]);
-    }
-
-    #[test]
-    fn only_library_paths_evaluate_qualified_expression_macros() {
-        let rule = Rule::AmbiguousPositionalArgs;
-        let text = "fn f(offset: u32, len: u32) {}
-            fn g() { external::assert!(f(1, 2)); crate::std::vec![f(3, 4)];
-                     core::assert!(f(5, 6)); assert!(f(7, 8)); }";
-        assert_eq!(found(rule, text, FILE.in_blaze_edition()), [
-            (rule.name(), "5"), (rule.name(), "6"), (rule.name(), "7"), (rule.name(), "8"),
-        ]);
-    }
-
-    #[test]
-    fn local_macro_matchers_hide_calls_only_for_their_own_name() {
-        let rule = Rule::AmbiguousPositionalArgs;
-        let text = "macro_rules ! vec { ($($t:tt)*) => {}; }
-            fn f(offset: u8, len: u8) {}
-            fn g() { vec![f(1, 2)]; }";
-        assert!(found(rule, text, FILE.in_blaze_edition()).is_empty());
-        let text = "fn f(offset: u8, len: u8) {}
-            fn g() { vec![dbg!(f(1, 2)), f(3, 4)]; }
-            macro dbg { ($($t:tt)*) => {} }";
-        assert_eq!(found(rule, text, FILE.in_blaze_edition()), [(rule.name(), "3"), (rule.name(), "4")]);
     }
 
     #[test]
@@ -2632,23 +2305,6 @@ pub(crate) mod tests {
             })),
             Err(error) => panic!("lint refused {text:?}: {error:?}"),
         }
-    }
-
-    pub(crate) fn assert_fix(rule: Rule, text: &str, expected: &str) {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = Findings::new_in(alloc);
-        let unit = Unit { text, holes: &[], scope: FILE.in_blaze_edition() };
-        let rules = RuleSet::only(&[rule]);
-        let Ok(_) = lint(&rules, &unit, alloc, &mut out) else { panic!("lint refused {text:?}") };
-        assert!(!out.list.is_empty());
-        for finding in out.list.iter() {
-            let rendered = message(&rules, text, &out, finding);
-            assert!(rendered.as_str().contains(finding.range.of(text)));
-            assert!(!rendered.as_str().ends_with(": ?"));
-        }
-        let Ok(fixed) = crate::apply_all(text, &out, alloc) else { panic!("invalid fix for {text:?}") };
-        assert_eq!(fixed.as_str(), expected);
-        fixed.free(alloc);
     }
 
     /// The kind names `rule` finds in `text` (a file's root scope).

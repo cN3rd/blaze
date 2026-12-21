@@ -5,7 +5,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
-use blaze_lint::{Findings, RootMarks, Rule, RuleSet, Scope, Span, Step, TestBits, Unit, lint};
+use blaze_lint::{Findings, Rule, RuleSet, Scope, Span, TestBits, Unit, lint};
 
 const CAPACITY: Rule = Rule::UnboundedWithCapacity;
 const STAGE0: Rule = Rule::Stage0UnsupportedStd;
@@ -64,7 +64,7 @@ fn deep_and_incomplete_token_streams_reach_the_end_of_the_item_pass() {
             }
             source.push_str(suffix, alloc);
             let mut out = Findings::new_in(heap);
-            let unit = Unit { text: source.as_str(), holes: &[], scope: FILE.in_blaze_edition() };
+            let unit = Unit { text: source.as_str(), holes: &[], scope: FILE };
             let result = lint(&RuleSet::ALL, &unit, heap, &mut out);
             assert!(result.is_ok_and(|done| done.tokens >= depth), "deep {open}");
             assert!(out.list.iter().all(|f| {
@@ -102,7 +102,7 @@ fn expect(rule: Rule, text: &str, count: usize) {
 fn blaze_spans(rule: Rule, text: &str, expected: &[&str]) {
     let alloc = blaze_own::testing::heap().alloc();
     let mut out = Findings::new_in(alloc);
-    let unit = Unit { text, holes: &[], scope: FILE.in_blaze_edition() };
+    let unit = Unit { text, holes: &[], scope: FILE };
     linted(lint(&RuleSet::only(&[rule]), &unit, alloc, &mut out));
     assert_eq!(out.list.len(), expected.len(), "{rule:?} in {text}");
     for (hit, &span) in out.list.iter().zip(expected) {

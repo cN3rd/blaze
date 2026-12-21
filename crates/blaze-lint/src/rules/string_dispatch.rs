@@ -267,7 +267,7 @@ mod tests {
 
     #[test]
     fn postfix_dispatch_requires_an_immediate_arm_block() {
-        let scope = FILE.in_blaze_edition();
+        let scope = FILE;
         let src = r#"fn f(s: &str) { s.match { "a" => 1, "b" => 2, "c" => 3, "d" => 4, "e" => 5, _ => 0 } }"#;
         assert_eq!(found(R, src, scope), [("string-dispatch", "match")]);
         let piped = r#"fn f(s: &str) { s |> match { "a" => 1, "b" => 2, "c" => 3, "d" => 4, "e" => 5, _ => 0 } }"#;
