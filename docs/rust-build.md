@@ -48,6 +48,20 @@ the library tests report only until three stale tests are rewritten by their own
 - blaze-cli `engine_check/global`: an `ExtentLend` no longer lets a test replace its proved bytes;
 - blaze-world's `names` example shares a non-`Sync` tree across threads.
 
+The second workspace, `apps/Cargo.toml` (harness, shell, UI, CAD, site and other apps), builds
+with Cargo only in part. The crates once on the blaze edition (blaze-cad-poly, blaze-diag-parse,
+blaze-dust, blaze-html, blaze-preview, blaze-shell-config, blaze-site, blaze-sniff,
+blaze-sysmon, blaze-term-api, blaze-ui, blaze-vim) and the apps crates they depend on (gpu,
+gpu-macros, blaze-cad-mesh, blaze-cad-field) are Rust 2024; the rest is still Blaze syntax. The
+job checks and tests that set by name (`APPS_PORTED`):
+
+```sh
+cd apps && cargo +nightly-2026-12-18 check --lib $APPS_PORTED
+```
+
+gpu's `storm_vessel_120hz` example and bin exceed gpu-macros' IR nesting limit (20 frames), so
+build that crate's library, not every target.
+
 ## What the sources needed
 
 Blaze's edition is a superset of Rust. To build with rustc, the sources were lowered to
@@ -55,8 +69,9 @@ Rust 2024 by codemods (`tools/rustify/rustify.py`, run with `uv run`; `--help` l
 in the order they must run). Each run is its own commit, and each message says how to
 reproduce it:
 
-1. `edition = "blaze-2026.11"` → `"2024"` for Cargo workspace members only. Manifests that are
-   inputs to Blaze's own tests keep the edition they exercise.
+1. `edition = "blaze-2026.11"` → `"2024"` for Cargo workspace members, then for the twelve apps
+   crates (the same pipeline, scoped to their files and to the apps crates they depend on).
+   Manifests that are inputs to Blaze's own tests keep the edition they exercise.
 2. `using-params`: `fn f(..) using alloc: Alloc<'_>` → a trailing `alloc` parameter.
 3. `with-scopes`: `with alloc = X { .. }` → `{ let alloc = X; .. }`.
 4. `strip-pure`: `pure fn` → `fn`.
