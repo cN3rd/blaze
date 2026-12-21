@@ -54,14 +54,9 @@ pub const BSTD_DIGEST: Option<&str> = match option_env!("BLAZE_BSTD_DIGEST") {
     Some(_) | None => None,
 };
 
-/// The edition written when none is asked: the latest blaze edition where a package of it
-/// can be built (bstd ships, or `bstd` says where it is), else Rust's latest. `--rust` on the
-/// command line asks for Rust's by name, whatever this is.
-pub fn default_edition(bstd: bool) -> &'static str {
-    match BSTD_SHIPS || bstd {
-        true => edition::BlazeEdition::LATEST.manifest(),
-        false => LATEST_STABLE,
-    }
+/// The edition written when none is asked: Rust's latest.
+pub fn default_edition() -> &'static str {
+    LATEST_STABLE
 }
 
 /// The `main.rs` of a package of a blaze edition: each grant it uses named as a parameter
@@ -1035,7 +1030,7 @@ fn mk(settings: &Settings<'_>, shell: &mut impl Shell, opts: &MkOptions<'_>) -> 
     });
 
     // `Cargo.toml`, with the `[lib]` and `[[bin]]` sections needed.
-    let edition = opts.edition.map_or(default_edition(opts.bstd.is_some()), |(text, _)| text);
+    let edition = opts.edition.map_or(default_edition(), |(text, _)| text);
     // Inheritance must select both the source template and the bstd dependency.
     let mut inherited_edition = None;
     let mut manifest = NewManifest::new(name, edition, opts.registry);

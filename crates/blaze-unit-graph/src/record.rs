@@ -182,20 +182,9 @@ pub fn encode<'g, 'r>(graph: &UnitGraph<'g>, target: &TargetDesc<'g>, host: &Tar
             UnitKind::Bench(extra) => w.extra(8, extra)?,
         }
         w.u8(u8::from(unit.for_host) | (u8::from(unit.feature_side == HostFeatureSide::Host) << 1))?;
-        match unit.edition.blaze {
-            Some(blaze) => {
-                // The manifest spelling alone determines syntax on decode.
-                if unit.edition.syntax != blaze.rust() {
-                    return Err(refused);
-                }
-                w.u8(1)?;
-                w.text(blaze.manifest())?;
-            }
-            None => {
-                w.u8(0)?;
-                w.u16(u16::try_from(unit.edition.syntax.number())?)?;
-            }
-        }
+        // Tag 0, then the Rust edition's number (tag 1 was a blaze edition's manifest spelling).
+        w.u8(0)?;
+        w.u16(u16::try_from(unit.edition.syntax.number())?)?;
         w.text(&unit.crate_name)?;
         if !valid_root(&unit.root) {
             return Err(refused);
@@ -965,13 +954,7 @@ impl<'b, 'a> Reader<'b, 'a> {
                 };
                 Ok(PackageEdition { syntax })
             }
-            1 => {
-                let written = self.str_ref()?;
-                match PackageEdition::of_manifest(written) {
-                    Ok(edition) if false => Ok(edition),
-                    Ok(_) | Err(_) => Err(RecordRefused { at, why: "no such blaze edition" }),
-                }
-            }
+            1 => Err(RecordRefused { at, why: "a retired blaze edition" }),
             _ => Err(RecordRefused { at, why: "an edition's tag" }),
         }
     }

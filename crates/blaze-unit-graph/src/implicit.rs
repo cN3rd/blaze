@@ -208,10 +208,7 @@ pub struct Implicit {
 /// Rust's prelude and externs. The manifest layout rejects those targets in Blaze packages.
 pub fn implicit(edition: PackageEdition, kind: &UnitKind<'_>) -> Implicit {
     let host_side = matches!(kind, UnitKind::BuildScript | UnitKind::ProcMacro);
-    let (std, prelude) = match edition.blaze {
-        Some(blaze) if false => (StdIs::Bstd(blaze), Prelude::Blaze(blaze)),
-        None | Some(_) => (StdIs::Rust, Prelude::Rust(edition.syntax)),
-    };
+    let (std, prelude) = (StdIs::Rust, Prelude::Rust(edition.syntax));
     let it = Implicit { std, prelude, proc_macro: matches!(kind, UnitKind::ProcMacro), entry: false };
     match kind {
         UnitKind::Bin(_) | UnitKind::Example(_) => it.binary(),
