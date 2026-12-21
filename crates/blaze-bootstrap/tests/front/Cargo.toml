@@ -3,7 +3,7 @@ members = ["helper"]
 resolver = "3"
 
 [workspace.package]
-edition = "blaze-2026.11"
+edition = "2024"
 
 [package]
 name = "front-smoke"
