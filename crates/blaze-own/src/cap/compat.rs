@@ -140,7 +140,11 @@ impl<T> VecCompat<T> for Vec<T> {
 
     fn free<C>(self, _: C) {}
 
-    fn drop_in_bump(self) {}
+    fn drop_in_bump(self) {
+        // A bump arena's value was never freed: callers may still point into it. Leaking keeps
+        // those pointers valid, as the arena did until its reset.
+        core::mem::forget(self);
+    }
 
     fn drop_with_fn<C, F: FnMut(T)>(self, _: C, teardown: F) {
         tear_down(self, teardown);
@@ -247,7 +251,10 @@ impl StringCompat for String {
 
     fn free<C>(self, _: C) {}
 
-    fn drop_in_bump(self) {}
+    fn drop_in_bump(self) {
+        // As for `Vec`: never freed in a bump arena, so callers may still point into it.
+        core::mem::forget(self);
+    }
 
     fn clone_in<C>(&self, _: C) -> Self {
         self.clone()
