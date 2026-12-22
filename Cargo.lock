@@ -101,7 +101,6 @@ name = "blaze-ar"
 version = "0.0.0"
 dependencies = [
  "blaze-coff",
- "blaze-own",
 ]
 
 [[package]]

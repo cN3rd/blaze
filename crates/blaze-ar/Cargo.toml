@@ -15,10 +15,6 @@ doctest = false
 
 [dependencies]
 blaze-coff.workspace = true
-blaze-own.workspace = true
-
-[dev-dependencies]
-blaze-own = { workspace = true, features = ["std", "testing"] }
 
 [lints]
 workspace = true

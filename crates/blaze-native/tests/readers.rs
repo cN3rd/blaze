@@ -33,8 +33,7 @@ fn ar_bsd_and_gnu_members() {
     bsd.member(b"#1/20", b"__.SYMDEF SORTED\0\0\0\0\x08\0\0\0\0\0\0\0");
     bsd.member(b"#1/12", b"long_name.o\0ABCD");
     bsd.member(b"short.o", b"xyz");
-    let archive = { let alloc = Alloc::global(); ar::read(&bsd.bytes, alloc).expect("the BSD archive reads") };
-    let archive = LinearGuard::new(archive, |value| value.drop_with(Alloc::global()));
+    let archive = ar::read(&bsd.bytes).expect("the BSD archive reads");
     assert_eq!(archive.members.len(), 2);
     assert_eq!(archive.members[0].name, &b"long_name.o"[..]);
     assert_eq!(archive.members[0].bytes, &b"ABCD"[..]);
@@ -48,8 +47,7 @@ fn ar_bsd_and_gnu_members() {
     gnu.member(b"//", b"a_very_long_member_name.o/\n");
     gnu.member(b"/0", b"1234");
     gnu.member(b"b.o/", b"q");
-    let archive = { let alloc = Alloc::global(); ar::read(&gnu.bytes, alloc).expect("the GNU archive reads") };
-    let archive = LinearGuard::new(archive, |value| value.drop_with(Alloc::global()));
+    let archive = ar::read(&gnu.bytes).expect("the GNU archive reads");
     assert_eq!(archive.members.len(), 2);
     assert_eq!(archive.members[0].name, &b"a_very_long_member_name.o"[..]);
     assert_eq!(archive.members[0].bytes, &b"1234"[..]);
@@ -245,7 +243,7 @@ fn refuses_unknown_reloc() {
 /// bytes, so it is refused by name. Expected: `Thin`.
 #[test]
 fn refuses_thin() {
-    let refused = { let alloc = Alloc::global(); ar::read(b"!<thin>\n", alloc).err().expect("a thin archive is refused") };
+    let refused = ar::read(b"!<thin>\n").err().expect("a thin archive is refused");
     assert_eq!(refused, ArError::Thin);
 }
 

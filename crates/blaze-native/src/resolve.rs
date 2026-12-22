@@ -391,8 +391,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                     eager.try_push(slot, alloc).map_err(|e| ResolveError::Alloc(e.why))?;
                 }
                 InputKind::Archive { whole } => {
-                    let archive = ar::read(input.bytes, alloc).map_err(|why| ResolveError::Ar { from: input.from, why })?;
-                    let archive = LinearGuard::new(archive, |archive| archive.drop_with(alloc));
+                    let archive = ar::read(input.bytes).map_err(|why| ResolveError::Ar { from: input.from, why })?;
                     for (position, member) in archive.members.iter().enumerate() {
                         let member_index = u32::try_from(position).map_err(limit("archive member index"))?;
                         let object = object::read(self.platform, member.bytes, alloc).map_err(|why| ResolveError::Read {

@@ -232,7 +232,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
     if names_header.kind != SHT_STRTAB {
         return Err(ReadError::Malformed { what: "e_shstrndx's section is not SHT_STRTAB", at: at32(names_header.at) });
     }
-    let names = LinearGuard::new(Names::new(contents(bytes, &names_header)?, 0, alloc).map_err(ReadError::Alloc)?, |v| v.drop_with(alloc));
+    let names = Names::new(contents(bytes, &names_header)?, 0);
 
     let mut object = LinearGuard::new(Object {
         sections: Vec::try_with_capacity(shnum, alloc).map_err(ReadError::Alloc)?,
@@ -308,7 +308,7 @@ pub fn read_for<'a>(platform: Platform, bytes: &'a [u8], alloc: Alloc<'a>) -> Re
         if strings_header.kind != SHT_STRTAB {
             return Err(ReadError::Malformed { what: "SHT_SYMTAB's sh_link is not SHT_STRTAB", at: at32(h.at + 40) });
         }
-        let strings = LinearGuard::new(Names::new(contents(bytes, &strings_header)?, 0, alloc).map_err(ReadError::Alloc)?, |v| v.drop_with(alloc));
+        let strings = Names::new(contents(bytes, &strings_header)?, 0);
         let entries = contents(bytes, &h)?;
         if entries.is_empty() || entries.len() % SYM_LEN != 0 {
             return Err(ReadError::Malformed { what: "SHT_SYMTAB must contain a null symbol and whole entries", at: at32(h.at + 32) });

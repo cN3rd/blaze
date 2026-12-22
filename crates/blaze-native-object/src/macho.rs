@@ -278,7 +278,7 @@ pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadErr
     }
 
     if let Some((symoff, nsyms, stroff, strsize)) = symtab {
-        let strtab = LinearGuard::new(Names::new(slice(bytes, stroff, strsize)?, 0, alloc).map_err(ReadError::Alloc)?, |v| v.drop_with(alloc));
+        let strtab = Names::new(slice(bytes, stroff, strsize)?, 0);
         for n in 0..nsyms {
             let symbol = read_symbol(bytes, symoff + n * NLIST_LEN, &strtab, &addresses, sections)?;
             push(symbols, symbol, alloc)?;
