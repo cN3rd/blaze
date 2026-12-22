@@ -427,7 +427,7 @@ use std::panic;
                 let sum = v.iter().copied().sum::<u64>();
                 v.drop_with(arena);
                 let mut s = cap::String::from("region:");
-                let appended = s.try_push_str("arena", alloc);
+                let appended = Ok::<_, blaze_own::AllocFailure>(s.push_str("arena"));
                 let matches = s.as_str() == "region:arena";
                 s.drop_with(arena);
                 crate::ok(appended);

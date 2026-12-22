@@ -10,6 +10,7 @@
 //!   word boundaries, `and_with`, `blaze-sim` property tests)
 //! - Ordered removal and panic-safe teardown of nested capability vectors.
 
+use crate::cap::StringCompat;
 use crate::cap::VecCompat;
 use core::str::FromStr;
 use core::{
@@ -135,7 +136,7 @@ fn cap_soa_reuses_slab_after_draining_linear_rows() {
         let mut table = cap::Soa::new();
         for i in 0..6u32 {
             let mut s = cap::String::from("row-");
-            s.push(char::from(b'0' + u8::try_from(i).unwrap()), alloc);
+            s.push(char::from(b'0' + u8::try_from(i).unwrap()));
             table.push((i, s), alloc);
         }
         assert_eq!(table.len(), 6);
