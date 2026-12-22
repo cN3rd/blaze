@@ -506,7 +506,8 @@ mod tests {
 
     /// A row read before many more are filed (past the first commit, and past the index map's
     /// growth), replaced and removed, is still at its address with its value: the property the
-    /// on-the-spot head rests on. The control: the same through a `Vec` moves the row.
+    /// on-the-spot head rests on. The control: a `Vec` must grow its capacity, but may
+    /// or may not move its allocation.
     #[test]
     fn a_row_never_moves() {
         let g = blaze_own::testing::heap().alloc();
@@ -540,13 +541,13 @@ mod tests {
         { let alloc = g; keys.0.extend_from_iter(rows.keys().copied().take(3), alloc) };
         assert_eq!(&keys.0[..], &[2, 3, 4]);
         assert_eq!(rows.iter().count(), 99_998);
-        // Control: a `Vec`'s element moves when it grows.
+        // Control: a `Vec` grows, but the allocator may extend it in place.
         { let alloc = g;
             let mut v = guard(Vec::with_capacity(1, alloc), alloc);
             v.0.push(0u64, alloc);
-            let before = v.0.as_ptr();
+            let before = v.0.capacity();
             v.0.extend_from_iter(1..100_000u64, alloc);
-            assert_ne!(v.0.as_ptr(), before);
+            assert!(v.0.capacity() > before);
         }
     }
 }
