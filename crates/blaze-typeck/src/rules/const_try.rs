@@ -90,19 +90,6 @@ pub fn detect_desugared_try_match(body: &BodyView<'_>, match_expr: ExprId) -> Op
     })
 }
 
-/// Recover a verified const discharge from the settled writeback columns.
-pub fn is_const_try_discharged(body: &BodyView<'_>, checked: &crate::Checked<'_>, match_expr: ExprId) -> bool {
-    {
-        return false;
-    }
-    let Some(site) = detect_desugared_try_match(body, match_expr) else { return false };
-    let types = checked.types.view();
-    !checked.callees.column::<0>().contains(&site.residual_call)
-        && [site.break_body, site.residual_call].into_iter().all(|e| {
-            matches!(checked.expr_ty.get(e.ix()).and_then(|&ty| types.get(ty)), Some(crate::PNode::Never))
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::detect_desugared_try_match;
@@ -207,7 +194,6 @@ mod tests {
                 let body = checked(&fx, view, None)?;
                 assert!(body.callees.column::<0>().contains(&shape.residual_call));
                 assert!(body.diags.iter().any(|d| d.code == DiagCode::Unsatisfied), "{:?}", body.diags);
-                assert!(!super::is_const_try_discharged(&view, &body, q));
             }
         }
         Ok(())

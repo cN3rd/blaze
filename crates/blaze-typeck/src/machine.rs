@@ -481,7 +481,6 @@ pub(crate) struct MachineSnapshot<S> {
     bindings: usize,
     defs: usize,
     const_args: usize,
-    symbolic_lengths: usize,
     fields: usize,
     captures: usize,
     capture_place_rows: usize,
@@ -810,10 +809,6 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// expression or pattern: written back as `Checked::const_args` and `Checked::pat_const_args`
     /// (rules/lit_path.rs `record_const_args`).
     pub const_args: Vec<(At, TyList), Alloc<'a>>,
-    /// PNode represents values and parameters, but has no symbolic sum. Keep
-    /// each composite local to this body with its first use for diagnostics.
-    /// An open sum still needs substitution before portable writeback.
-    symbolic_lengths: crate::zir::Guarded<'a, blaze_hash::cap::OrderMap<blaze_ty::LinearConstExpr<'a>, (Ty, ExprId)>>,
     pub fields: Vec<(ExprId, u32, u32), Alloc<'a>>,
     pub captures: Vec<(ExprId, PatId, CaptureKind), Alloc<'a>>,
     /// Scratch shared by closure coercion probes and final capture analysis.
@@ -1119,7 +1114,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             callee_links: Vec::new_in(alloc),
             defs: Vec::new_in(alloc),
             const_args: Vec::new_in(alloc),
-            symbolic_lengths: crate::zir::Guarded::new(blaze_hash::cap::OrderMap::new(), alloc),
             fields: Vec::new_in(alloc),
             captures: Vec::new_in(alloc),
             capture_bound: None,
@@ -1314,25 +1308,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         // Past the walk no node is being checked: a relation made now (fallback) names its
         // own place through `unify_at`, or has none.
         self.place = Cause::Body;
-        // An inference binding does not prove an identity between distinct
-        // polynomials. Report the conflicting count at its source.
-        if !self.symbolic_lengths.is_empty() {
-            let mut seen = crate::zir::Guarded::new(blaze_hash::cap::Set::new(), self.alloc);
-            let mut conflict = None;
-            for &(length, count) in self.symbolic_lengths.values() {
-                let resolved = self.ty.shallow_resolve(length);
-                let fresh = matches!(self.ty.view(resolved), TyView::ConstInfer(_))
-                    && { let alloc = self.alloc; seen.value_mut().try_insert(resolved, alloc) }
-                        .map_err(|r| crate::error::table_alloc(r.why))?;
-                if !fresh {
-                    conflict = Some((count, resolved));
-                    break;
-                }
-            }
-            if let Some((count, resolved)) = conflict {
-                self.diag(DiagCode::Mismatch, At::Expr(count), About::found(resolved));
-            }
-        }
         if self.own_params != 0 && (!self.closures.is_empty() || !self.futures.is_empty()) {
             self.own_consts = self.reads.const_params(self.body.owner)?.params;
         }
@@ -1935,86 +1910,12 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         self.mk(TyView::ConstValue { ty, bits: u128::from(n) })
     }
 
-    /// Lower an evaluated length directly. For a hole, recover the checked
-    /// count expression if present, leaving an actual `_` fresh.
+    /// Lower an evaluated length directly; an unresolved `_` gets a fresh const variable.
     pub(crate) fn lower_len(&mut self, len: PTy, at: At) -> Result<Ty, Stop> {
-        if !matches!(self.body.types.node(len)?, PNode::Infer) {
-            return self.lower_body_ty(len, at);
-        }
-        let count = if let At::Expr(e) = at {
-            if let crate::Expr::Repeat { count, .. } = self.body.expr(e)? { count } else { None }
-        } else {
-            None
-        };
-        let Some(count) = count else { return self.ty.fresh(VarKind::Const).map_err(Stop::from) };
-        let normalize = |root| crate::comptime_types::normalize_array_len_expr(
-            &self.body, root,
-            |id| {
-                let Def::TyParam(index) = self.expr_def(id)? else { return None };
-                Some(index)
-            },
-            self.alloc,
-        );
-        const SMALL: blaze_ty::TargetLayout = blaze_ty::TargetLayout::new(blaze_ty::PtrBytes::B4);
-        const LARGE: blaze_ty::TargetLayout = blaze_ty::TargetLayout::new(blaze_ty::PtrBytes::B8);
-        let layouts: &[blaze_ty::TargetLayout] = match self.target_ptr_bits {
-            Some(blaze_air::checked_arith::TargetPtrBits::Bits32) => &[SMALL],
-            Some(blaze_air::checked_arith::TargetPtrBits::Bits64) => &[LARGE],
-            None => &[SMALL, LARGE],
-        };
-        let fits = |offset| layouts.iter().all(|layout| {
-            layout.domain_fits_uint(offset, offset, blaze_ty::UintTy::Usize)
-        });
-        let mut root = count;
-        let mut fuel = self.body.exprs.len();
-        while let crate::Expr::Paren(inner) = self.body.expr(root)? {
-            fuel = fuel.checked_sub(1).ok_or(CheckError::Limit(Limit::Table))?;
-            root = inner;
-        }
-        // Keep each operand's arithmetic checks. Only cancel at a subtraction
-        // whose result is nonnegative for every usize parameter assignment.
-        let sum = if let crate::Expr::Binary { op: crate::BinOp::Sub, lhs, rhs } = self.body.expr(root)? {
-            let (Some(left), Some(right)) = (normalize(lhs)?, normalize(rhs)?) else {
-                return self.ty.fresh(VarKind::Const).map_err(Stop::from);
-            };
-            if !fits(left.offset()) || !fits(right.offset()) {
-                self.diag(DiagCode::UnprovedIntArithOverflow, At::Expr(count), About::expected(self.common.usize_));
-                return self.ty.fresh(VarKind::Const).map_err(Stop::from);
-            }
-            left.sub(&right).map_err(|err| match err {
-                blaze_ty::LinearConstError::Alloc(why) => crate::error::table_alloc(why),
-                blaze_ty::LinearConstError::Overflow => CheckError::Limit(Limit::Table),
-            })?
-        } else if let Some(sum) = normalize(root)? {
-            sum
-        } else {
-            return self.ty.fresh(VarKind::Const).map_err(Stop::from);
-        };
-        if !sum.terms().is_empty() && (sum.offset() < 0 || sum.terms().iter().any(|term| term.coeff < 0)) {
-            // A bound on the parameters could make this subtraction valid.
-            // The positive-sum representation cannot establish that bound.
+        if matches!(self.body.types.node(len)?, PNode::Infer) {
             return self.ty.fresh(VarKind::Const).map_err(Stop::from);
         }
-        if !fits(sum.offset()) {
-            self.diag(DiagCode::UnprovedIntArithOverflow, At::Expr(count), About::expected(self.common.usize_));
-            return self.ty.fresh(VarKind::Const).map_err(Stop::from);
-        }
-        if sum.terms().is_empty() {
-            let n = u64::try_from(sum.offset()).map_err(|_| CheckError::Limit(Limit::Table))?;
-            return self.len_value(n);
-        }
-        if let [term] = sum.terms() {
-            if term.coeff == 1 && sum.offset() == 0 {
-                return self.mk(TyView::ConstParam(term.param));
-            }
-        }
-        if let Some(&(var, _)) = self.symbolic_lengths.get(&sum) {
-            return Ok(var);
-        }
-        let var = self.ty.fresh(VarKind::Const)?;
-        let _previous = { let alloc = self.alloc; self.symbolic_lengths.value_mut().try_insert(sum, (var, count), alloc) }
-            .map_err(|r| crate::error::table_alloc(r.why))?;
-        Ok(var)
+        self.lower_body_ty(len, at)
     }
 
     /// The value of const term `t` once resolved, when it is a value that fits a `u64`.
@@ -3184,7 +3085,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             bindings: self.bindings.0.len(),
             defs: self.defs.len(),
             const_args: self.const_args.len(),
-            symbolic_lengths: self.symbolic_lengths.len(),
             fields: self.fields.len(),
             captures: self.captures.len(),
             capture_place_rows: self.capture_place_rows.len(),
@@ -3234,9 +3134,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         }
         self.defs.truncate(s.defs);
         self.const_args.truncate(s.const_args);
-        while self.symbolic_lengths.len() > s.symbolic_lengths {
-            let _removed = self.symbolic_lengths.value_mut().pop();
-        }
         self.fields.truncate(s.fields);
         self.captures.truncate(s.captures);
         self.capture_place_rows.truncate(s.capture_place_rows);
