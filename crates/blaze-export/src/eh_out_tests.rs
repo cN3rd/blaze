@@ -23,6 +23,7 @@
 //!   FDE's offset in `__eh_frame` in the low 24 bits; regular second-level pages
 //!   (`UNWIND_SECOND_LEVEL_REGULAR`, 2) of (function offset, encoding).
 
+use blaze_own::cap::VecCompat;
 use blaze_code::record::{Space, Symbol, Target};
 use blaze_code::unwind::{Action, Frame, Row};
 use blaze_own::{Alloc, FixedString, LinearGuard, cap::Vec};
@@ -76,17 +77,17 @@ fn rec<'a>(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame
     }
     for &(at, target) in sites {
         let index = r.target(target);
-        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
-        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
+        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
+        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
     }
     for &(at, name) in outside {
         let index = r.outside(name);
-        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
-        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
+        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
+        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
     }
     if let Some(frame) = frame {
         r.unwind_frame = Some(frame);
-        r.unwind.extend_from_slice(rows, alloc);
+        r.unwind.extend_from_slice(rows);
     }
     declare(&mut r, &BasicDeclares)?;
     Ok(encoded(&seal(r)?, alloc))
@@ -224,7 +225,7 @@ fn read_eh_frame(b: &[u8], section_at: u64, alloc: Alloc<'_>) -> crate::TestResu
                     None
                 }
             };
-            fdes.push(FdeRead { offset: u32::try_from(at)?, pc_begin, pc_range, personality: cie.personality, lsda }, alloc);
+            fdes.push(FdeRead { offset: u32::try_from(at)?, pc_begin, pc_range, personality: cie.personality, lsda });
         }
         at += 4 + len;
     }
@@ -250,7 +251,7 @@ fn read_lsda(b: &[u8], at: usize, alloc: Alloc<'_>) -> crate::TestResult<Vec<(u3
         let (start, len, lpad) = (get32(b, p), get32(b, p + 4), get32(b, p + 8));
         p += 12;
         let action = blaze_leb128::read_u64(b, &mut p)?;
-        rows.push((start, len, lpad, action), alloc);
+        rows.push((start, len, lpad, action));
     }
     Ok(LinearGuard::dismiss(rows))
 }

@@ -553,9 +553,9 @@ impl Server {
         }
         let written = |stream: &TokenStream<'_>| {
             { let alloc = scratch;
-                let mut out = guard(CapVec::with_capacity(stream.tokens().len(), alloc), scratch);
+                let mut out = guard(CapVec::with_capacity(stream.tokens().len()), scratch);
                 for token in stream.tokens() {
-                    out.0.push(token.ctx.root_edition().is_some(), alloc);
+                    out.0.push(token.ctx.root_edition().is_some());
                 }
                 out
             }
@@ -743,7 +743,7 @@ impl Server {
                                     if ch.len_utf8() > self.limits.text - self.text.len() - escaped.0.len() {
                                         return Err(ServerError::Limit(ProcLimit::Output));
                                     }
-                                    escaped.0.push(ch, alloc);
+                                    escaped.0.push(ch);
                                 }
                             }
                             (LitKind::Str, self.sym(escaped.0.as_str())?)
@@ -1447,7 +1447,7 @@ impl Server {
                 Tok::Open { delim, open, close, .. } => {
                     tokens.open(delim, ctx).map_err(ProduceError::Stream)?;
                     origins.push(origin(open)?);
-                    closes.0.push((delim, close, at), alloc);
+                    closes.0.push((delim, close, at));
                 }
                 Tok::Close { delim } => {
                     let Some((expected, close, _)) = closes.0.pop() else {
@@ -1483,9 +1483,9 @@ impl Server {
                     }
                     let suffix = suffix.map_or("", |it| self.sym_text(it));
                     let text = {
-                        let mut text = guard(CapString::with_capacity(body.len() + suffix.len(), alloc), alloc);
-                        text.0.push_str(body, alloc);
-                        text.0.push_str(suffix, alloc);
+                        let mut text = guard(CapString::with_capacity(body.len() + suffix.len()), alloc);
+                        text.0.push_str(body);
+                        text.0.push_str(suffix);
                         text
                     };
                     tokens.literal(kind, text.0.as_str(), output_offset(suffix.len()).map_err(ProduceError::Server)?, ctx).map_err(ProduceError::Stream)?;

@@ -14,6 +14,7 @@
 #![feature(macro_attr, register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecCompat;
 use core::hint::black_box;
 
 use blaze_lint::{Findings, Rule, RuleSet, Scope, TestBits, Units, lex_floor, lint_file_imports};

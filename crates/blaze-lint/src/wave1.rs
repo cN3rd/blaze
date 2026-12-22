@@ -1,6 +1,7 @@
 //! Token-only lint recognizers. Each rule has a fixed trigger and uses bounded lookaround
 //! and delimiter links from the shared lex. Unresolved syntax is left to later lint passes.
 
+use blaze_own::cap::VecCompat;
 use blaze_lint_defs::{Level, LintId, LintSet};
 use blaze_own::{Alloc, cap::Vec};
 

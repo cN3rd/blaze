@@ -265,26 +265,24 @@ pub fn manual_spec_in<'a>(cmd: &str, subcmd: Option<&str>, alloc: Alloc<'a>) -> 
     let mut spec = CliSpec::empty_in(cmd, SpecSource::Manual, alloc);
     {
         if let Some(s) = subcmd {
-            spec.command.push(' ', alloc);
-            spec.command.push_str(s, alloc);
+            spec.command.push(' ');
+            spec.command.push_str(s);
         }
-        spec.flags.reserve(flag_rows.len(), alloc);
+        spec.flags.reserve(flag_rows.len());
         for &(l, s, h, d) in flag_rows {
             spec.flags.push(FlagSpec {
-                long: (!l.is_empty()).then(|| String::from_str(l, alloc)),
-                short: (!s.is_empty()).then(|| String::from_str(s, alloc)),
-                value_hint: (!h.is_empty()).then(|| String::from_str(h, alloc)),
-                description: String::from_str(d, alloc),
-            },
-            alloc);
+                long: (!l.is_empty()).then(|| String::from(l)),
+                short: (!s.is_empty()).then(|| String::from(s)),
+                value_hint: (!h.is_empty()).then(|| String::from(h)),
+                description: String::from(d),
+            });
         }
-        spec.subcommands.reserve(sub_rows.len(), alloc);
+        spec.subcommands.reserve(sub_rows.len());
         for &(n, d) in sub_rows {
             spec.subcommands.push(SubcommandSpec {
-                name: String::from_str(n, alloc),
-                description: String::from_str(d, alloc),
-            },
-            alloc);
+                name: String::from(n),
+                description: String::from(d),
+            });
         }
     }
     Some(spec)

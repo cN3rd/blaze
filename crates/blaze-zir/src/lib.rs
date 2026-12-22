@@ -16,6 +16,7 @@
 #![blaze::sans_io]
 #![deny(blaze::std_use)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(test)]
 extern crate std;
 

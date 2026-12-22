@@ -10,6 +10,7 @@
 //! the final excess and the minimum and maximum over all boundaries, relative to its start.
 //! The span length and final excess also give the open count used by rank and select.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 use blaze_surface::Item;
 use core::{fmt, ops::RangeInclusive};
@@ -219,7 +220,7 @@ pub struct BpTreeBuilder<'a> {
 impl<'a> BpTreeBuilder<'a> {
     /// Start an empty forest in the caller's allocator.
     pub fn new(alloc: Alloc<'a>) -> Self {
-        let bytes = guard(Vec::from_slice(EMPTY_FOREST, alloc), alloc);
+        let bytes = guard(<[_]>::to_vec(EMPTY_FOREST), alloc);
         Self { bytes, bits: 0, nodes: 0, depth: 0 }
     }
 
@@ -293,7 +294,7 @@ impl<'a> BpTree<'a> {
         match Self::try_from_items(items, alloc) {
             Ok(tree) => tree,
             Err(BpTreeError::Unbalanced | BpTreeError::TooManyNodes | BpTreeError::InvalidEncoding) => {
-                Self { bytes: guard(Vec::from_slice(EMPTY_FOREST, alloc), alloc), layout: Layout::EMPTY }
+                Self { bytes: guard(<[_]>::to_vec(EMPTY_FOREST), alloc), layout: Layout::EMPTY }
             }
         }
     }
@@ -303,11 +304,11 @@ impl<'a> BpTree<'a> {
             return Err(BpTreeError::TooManyNodes);
         };
         let layout = Layout::new(nodes)?;
-        let Ok(buffer) = Vec::<u8>::try_with_capacity(layout.len, alloc) else {
+        let Ok(buffer) = Ok::<_, blaze_own::AllocFailure>(Vec::<u8>::with_capacity(layout.len)) else {
             return Err(BpTreeError::TooManyNodes);
         };
         let mut bytes = guard(buffer, alloc);
-        bytes.extend_from_slice(EMPTY_FOREST, alloc);
+        bytes.extend_from_slice(EMPTY_FOREST);
         let mut builder = BpTreeBuilder { bytes, bits: 0, nodes: 0, depth: 0 };
         let mut current: Option<usize> = None;
         for at in 0..=items.len() {
@@ -332,7 +333,7 @@ impl<'a> BpTree<'a> {
 
     /// Copy the encoded forest into the caller's allocator.
     pub fn copy_in<'b>(&self, alloc: Alloc<'b>) -> BpTree<'b> {
-        let bytes = guard(Vec::from_slice(&self.bytes, alloc), alloc);
+        let bytes = guard(<[_]>::to_vec(&self.bytes), alloc);
         BpTree { bytes, layout: self.layout }
     }
 
@@ -734,9 +735,9 @@ mod tests {
     fn verify_tree<'a>(nodes: u32, shape: Shape, mut seed: u64, alloc: Alloc<'a>) -> Result<BpTree<'a>, BpTreeError> {
         // Generate a pointer-style tree in insertion order, then number it in DFS preorder.
         // The extra adjacency list is a virtual root for the forest.
-        let mut children = guard(Vec::<Guarded<'_, Vec<u32>>>::with_capacity(wide(nodes) + 1, alloc), alloc);
+        let mut children = guard(Vec::<Guarded<'_, Vec<u32>>>::with_capacity(wide(nodes) + 1), alloc);
         for _ in 0..=nodes {
-            children.push(vector::<u32>(alloc), alloc);
+            children.push(vector::<u32>(alloc));
         }
         for node in 0..nodes {
             let parent = match (shape, node) {
@@ -748,13 +749,13 @@ mod tests {
                 (Shape::Forest, _) if random(&mut seed, 7) == 0 => nodes,
                 (Shape::Forest, _) => random(&mut seed, node),
             };
-            children[wide(parent)].push(node, alloc);
+            children[wide(parent)].push(node);
         }
         let mut builder = BpTreeBuilder::new(alloc);
         let mut rows = vector::<Reference>(alloc);
-        let mut last_child = guard(Vec::<Option<u32>>::from_elem(None, wide(nodes) + 1, alloc), alloc);
+        let mut last_child = guard(Vec::<Option<u32>>::from_iter(core::iter::repeat_n(None, wide(nodes) + 1)), alloc);
         let mut stack = vector::<(u32, Option<u32>, core::slice::Iter<'_, u32>)>(alloc);
-        stack.push((nodes, None, children[wide(nodes)].iter()), alloc);
+        stack.push((nodes, None, children[wide(nodes)].iter()));
         while let Some((old_parent, parent, siblings)) = stack.last_mut() {
             if let Some(&child) = siblings.next() {
                 let id = u32::try_from(rows.len()).map_err(|_| BpTreeError::TooManyNodes)?;
@@ -765,9 +766,9 @@ mod tests {
                 } else if let Some(parent) = parent {
                     rows[wide(parent)].first = Some(id);
                 }
-                rows.push(Reference { parent, depth, ..Reference::default() }, alloc);
+                rows.push(Reference { parent, depth, ..Reference::default() });
                 assert_eq!(builder.open(), Ok(id));
-                stack.push((child, Some(id), children[wide(child)].iter()), alloc);
+                stack.push((child, Some(id), children[wide(child)].iter()));
             } else if let Some((_, Some(id), _)) = stack.pop() {
                 rows[wide(id)].size = u32::try_from(rows.len()).map_err(|_| BpTreeError::TooManyNodes)? - id;
                 builder.close()?;
@@ -863,14 +864,14 @@ mod tests {
         let copied = { tree.copy_in(alloc).into_bytes() };
         assert_eq!(copied.as_slice(), bytes);
         let mut unaligned = vector::<u8>(alloc);
-        unaligned.push(0, alloc);
-        unaligned.extend_from_slice(bytes, alloc);
+        unaligned.push(0);
+        unaligned.extend_from_slice(bytes);
         assert_eq!(BpTreeView::from_bytes(&unaligned[1..])?.len(), 1025);
         for end in 0..bytes.len() {
             assert!(BpTreeView::from_bytes(&bytes[..end]).is_err());
         }
-        let mut corrupt = { guard(Vec::from_slice(bytes, alloc), alloc) };
-        corrupt.push(0, alloc);
+        let mut corrupt = { guard(<[_]>::to_vec(bytes), alloc) };
+        corrupt.push(0);
         assert!(BpTreeView::from_bytes(&corrupt).is_err());
         for index in [
             0,
@@ -880,14 +881,14 @@ mod tests {
             tree.layout.internal,
             bytes.len() - 1,
         ] {
-            let mut corrupt = { guard(Vec::from_slice(bytes, alloc), alloc) };
+            let mut corrupt = { guard(<[_]>::to_vec(bytes), alloc) };
             corrupt[index] ^= 0x80;
             assert!(BpTreeView::from_bytes(&corrupt).is_err(), "corruption at {index}");
         }
 
         // Give the invalid parentheses their own correct summary so balance is checked too.
         let layout = Layout::new(1)?;
-        let mut unbalanced = { guard(Vec::from_elem(0, layout.len, alloc), alloc) };
+        let mut unbalanced = { guard(Vec::from_iter(core::iter::repeat_n(0, layout.len)), alloc) };
         unbalanced[..4].copy_from_slice(&MAGIC);
         unbalanced[4..HEADER].copy_from_slice(&1u32.to_le_bytes());
         for bits in [0b10, 0b11] {

@@ -2,6 +2,7 @@
 //! Edits that overlap are refused, never merged or dropped: two fixes that touch one byte are a
 //! choice for a person.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 use blaze_own::cap::{String, Vec};
 
@@ -38,7 +39,7 @@ fn apply_edits(text: &str, edits: &[(Span, &str)], alloc: Alloc<'_>) -> Result<S
             }
         }
     }
-    let mut order = Vec::with_capacity(edits.len(), alloc);
+    let mut order = Vec::with_capacity(edits.len());
     order.extend_from_iter(0..edits.len(), alloc);
     order.sort_unstable_by_key(|at| (edits[*at].0.start, edits[*at].0.end));
     for pair in order.windows(2) {
@@ -58,16 +59,16 @@ fn apply_edits(text: &str, edits: &[(Span, &str)], alloc: Alloc<'_>) -> Result<S
         order.free(alloc);
         return Err(FixError::OutputTooLarge);
     };
-    let mut out = String::with_capacity(size, alloc);
+    let mut out = String::with_capacity(size);
     let mut at = 0usize;
     for index in order.iter() {
         let (range, new) = edits[*index];
-        out.push_str(&text[at..crate::index(range.start)], alloc);
-        out.push_str(new, alloc);
+        out.push_str(&text[at..crate::index(range.start)]);
+        out.push_str(new);
         at = crate::index(range.end);
     }
     order.free(alloc);
-    out.push_str(&text[at..], alloc);
+    out.push_str(&text[at..]);
     Ok(out)
 }
 
@@ -80,7 +81,7 @@ pub fn apply_all(text: &str, findings: &Findings<'_>, alloc: Alloc<'_>) -> Resul
         for finding in findings.list.iter() {
             if let Some(fix) = findings.fixes_of(finding).first() {
                 for edit in findings.edits_of(fix) {
-                    edits.push((edit.range, findings.text_of(edit)), alloc);
+                    edits.push((edit.range, findings.text_of(edit)));
                 }
             }
         }

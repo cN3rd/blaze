@@ -40,6 +40,7 @@
 //!      (the parameters move into the future; their drop order is the `let`s')
 //! ```
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 use blaze_surface::Range;
 
@@ -104,8 +105,8 @@ impl Machine<'_, '_, '_, '_> {
         let start = idx(self.out.buffers.0.rows.len());
         for a in arms {
             { let alloc = self.allocator();
-                self.out.buffers.0.rows.push(a.encode(), alloc);
-                self.out.buffers.0.row_ranges.push(r, alloc);
+                self.out.buffers.0.rows.push(a.encode());
+                self.out.buffers.0.row_ranges.push(r);
             }
         }
         List { start, len: idx(arms.len()) }
@@ -373,10 +374,10 @@ impl Machine<'_, '_, '_, '_> {
             args
         } else {
             { let alloc = self.allocator();
-                self.out.buffers.0.ids.push(input.0, alloc);
+                self.out.buffers.0.ids.push(input.0);
                 for i in args.range() {
                     let id = *self.out.buffers.0.ids.get(i).ok_or(bad_ids)?;
-                    self.out.buffers.0.ids.push(id, alloc);
+                    self.out.buffers.0.ids.push(id);
                 }
             }
             // Prepending creates a fresh list after all existing argument lists.
@@ -392,7 +393,7 @@ impl Machine<'_, '_, '_, '_> {
                     self.put_row(label.encode(), range);
                 }
                 let shifted = List { start: first, len: labels.len };
-                { let alloc = self.allocator(); self.out.buffers.0.call_arg_labels.push((start, shifted), alloc) };
+                { let alloc = self.allocator(); self.out.buffers.0.call_arg_labels.push((start, shifted)) };
             }
             List { start, len: added }
         };
@@ -435,7 +436,7 @@ impl Machine<'_, '_, '_, '_> {
             Ok(matches!(expr, Expr::Underscore))
         };
         let mut work = crate::scratch::vector::<ExprId>(alloc);
-        work.push(rhs, alloc);
+        work.push(rhs);
         let mut next = 0usize;
         while let Some(&id) = work.get(next) {
             next = next.checked_add(1).ok_or(bad)?;
@@ -443,7 +444,7 @@ impl Machine<'_, '_, '_, '_> {
                 if work.len() >= limit {
                     return Err(bad);
                 }
-                { work.push(child, alloc) };
+                { work.push(child) };
                 Ok(())
             };
             let mut children = List::EMPTY;
@@ -475,7 +476,7 @@ impl Machine<'_, '_, '_, '_> {
                 }
                 Expr::Underscore => {
                     if Some(id) != allowed {
-                        invalid.push(id, alloc);
+                        invalid.push(id);
                     }
                 }
                 Expr::Paren(e) | Expr::Await(e) | Expr::Do(e) | Expr::Defer(e)
@@ -615,7 +616,7 @@ impl Machine<'_, '_, '_, '_> {
             let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
             let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
             let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-            out.push(stmt.0, alloc);
+            out.push(stmt.0);
         }
     }
 
@@ -637,7 +638,7 @@ impl Machine<'_, '_, '_, '_> {
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0, alloc) };
+                { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0) };
             }
             let ret = self.put_expr(Expr::Return { value: None }, r);
             return Expr::Block {
@@ -676,7 +677,7 @@ impl Machine<'_, '_, '_, '_> {
             let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
             let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
             let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-            { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0, alloc) };
+            { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0) };
         }
         let ok_ref = self.hygienic_local(ok_pat, r);
         let from_ok = self.lang_call(LangItem::TryTraitFromOutput, &[ok_ref], r);
@@ -706,8 +707,8 @@ impl Machine<'_, '_, '_, '_> {
         let matched = self.put_expr(Expr::Match { scrutinee: branch, arms, source: MatchSource::Try }, r);
         let outer_start = idx(self.out.buffers.0.ids.len());
         { let alloc = self.allocator();
-            self.out.buffers.0.ids.push(bind_stmt.0, alloc);
-            self.out.buffers.0.ids.push(constrain_stmt.0, alloc);
+            self.out.buffers.0.ids.push(bind_stmt.0);
+            self.out.buffers.0.ids.push(constrain_stmt.0);
         }
         Expr::Block {
             stmts: List { start: outer_start, len: 2 },
@@ -755,7 +756,7 @@ impl Machine<'_, '_, '_, '_> {
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0, alloc) };
+                { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0) };
             }
             let ok_ref = self.hygienic_local(ok_pat, r);
             let from_ok = self.lang_call(LangItem::TryTraitFromOutput, &[ok_ref], r);
@@ -790,13 +791,13 @@ impl Machine<'_, '_, '_, '_> {
                 else_: None,
             });
             let start = idx(self.out.buffers.0.ids.len());
-            { let alloc = self.allocator(); self.out.buffers.0.ids.push(bind_stmt.0, alloc) };
+            { let alloc = self.allocator(); self.out.buffers.0.ids.push(bind_stmt.0) };
             for &flag in flags {
                 let lhs = self.hygienic_local(flag, r);
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0, alloc) };
+                { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0) };
             }
             let val_ref = self.hygienic_local(val_pat, r);
             self.put_expr(
@@ -831,13 +832,13 @@ impl Machine<'_, '_, '_, '_> {
                 else_: None,
             });
             let start = idx(self.out.buffers.0.ids.len());
-            { let alloc = self.allocator(); self.out.buffers.0.ids.push(bind_stmt.0, alloc) };
+            { let alloc = self.allocator(); self.out.buffers.0.ids.push(bind_stmt.0) };
             for &flag in flags {
                 let lhs = self.hygienic_local(flag, r);
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0, alloc) };
+                { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0) };
             }
             let val_ref = self.hygienic_local(val_pat, r);
             let jump = self.put_expr(Expr::Break { value: Some(val_ref), target: None }, r);
@@ -858,7 +859,7 @@ impl Machine<'_, '_, '_, '_> {
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0, alloc) };
+                { let alloc = self.allocator(); self.out.buffers.0.ids.push(stmt.0) };
             }
             let jump = if want_loop {
                 self.put_expr(Expr::Continue { target: None }, r)
@@ -889,14 +890,14 @@ impl Machine<'_, '_, '_, '_> {
         let mut params = crate::scratch::vector::<u32>(alloc);
         for (n, &orig) in pats.iter().enumerate() {
             let Some(orig) = unopt(orig).map(PatId) else {
-                params.push(NONE, alloc);
+                params.push(NONE);
                 continue;
             };
             let (Some(&pr), Some(&row)) = (
                 self.out.buffers.0.pat_ranges.get(orig.ix()), self.out.buffers.0.pats.get(orig.ix()),
             ) else {
                 self.parse_error();
-                params.push(NONE, alloc);
+                params.push(NONE);
                 continue;
             };
             let pat = Pat::decode(row);
@@ -911,24 +912,24 @@ impl Machine<'_, '_, '_, '_> {
                     let ann = BindAnn { by_ref: None, mutable: false };
                     let param = self.put_pat(Pat::Bind { ann, name, sub: None, shadows: None, ty: None }, pr);
                     let init = self.hygienic_local(param, pr);
-                    stmts.push(self.put_stmt(Stmt::Let { pat: orig, ty: None, init: Some(init), else_: None }), alloc);
-                    params.push(param.0, alloc);
+                    stmts.push(self.put_stmt(Stmt::Let { pat: orig, ty: None, init: Some(init), else_: None }));
+                    params.push(param.0);
                 }
                 // `PAT: T` => `__argN: T`, then `let mut __argN = __argN; let PAT = __argN;`.
                 None => {
                     let mut text = crate::scratch::string(self.scratch_allocator());
                     if core::fmt::Write::write_fmt(&mut text, format_args!("__arg{n}")).is_err() {
                         self.parse_error();
-                        params.push(NONE, alloc);
+                        params.push(NONE);
                         continue;
                     }
                     let param = self.hygienic_bind(text.as_str(), false, pr);
                     let moved = self.hygienic_bind(text.as_str(), true, pr);
                     let init = self.hygienic_local(param, pr);
-                    stmts.push(self.put_stmt(Stmt::Let { pat: moved, ty: None, init: Some(init), else_: None }), alloc);
+                    stmts.push(self.put_stmt(Stmt::Let { pat: moved, ty: None, init: Some(init), else_: None }));
                     let init = self.hygienic_local(moved, pr);
-                    stmts.push(self.put_stmt(Stmt::Let { pat: orig, ty: None, init: Some(init), else_: None }), alloc);
-                    params.push(param.0, alloc);
+                    stmts.push(self.put_stmt(Stmt::Let { pat: orig, ty: None, init: Some(init), else_: None }));
+                    params.push(param.0);
                 }
             }
         }
@@ -975,7 +976,7 @@ impl Machine<'_, '_, '_, '_> {
 
     fn destructuring_assign_in(&mut self, lhs: ExprId, rhs: ExprId, alloc: Alloc<'_>) -> Option<Expr> {
         let mut nodes = crate::scratch::vector::<Assignee>(alloc);
-        nodes.push(self.assignee(lhs, Within::Other)?, alloc);
+        nodes.push(self.assignee(lhs, Within::Other)?);
         let mut i = 0;
         while i < nodes.len() {
             let n = *nodes.get(i)?;
@@ -999,7 +1000,7 @@ impl Machine<'_, '_, '_, '_> {
                 };
                 let mut a = self.assignee(kid, within)?;
                 a.index = k;
-                nodes.push(a, alloc);
+                nodes.push(a);
             }
             let node = nodes.get_mut(i)?;
             node.first = first;
@@ -1007,7 +1008,7 @@ impl Machine<'_, '_, '_, '_> {
             i += 1;
         }
         let mut pats = crate::scratch::vector::<PatId>(alloc);
-        pats.resize(nodes.len(), PatId(0), alloc);
+        pats.resize(nodes.len(), PatId(0));
         let mut kids = crate::scratch::vector::<u32>(alloc);
         for i in (0..nodes.len()).rev() {
             let n = *nodes.get(i)?;
@@ -1029,12 +1030,12 @@ impl Machine<'_, '_, '_, '_> {
                         } else {
                             rest = Some(idx(kids.len()));
                             if matches!(n.shape, Shape::Slice) {
-                                kids.push(p.0, alloc);
+                                kids.push(p.0);
                             }
                         }
                     }
                     Shape::Place | Shape::Wild | Shape::Struct { .. } | Shape::Tuple
-                    | Shape::TupleStruct(_) | Shape::Slice => kids.push(p.0, alloc),
+                    | Shape::TupleStruct(_) | Shape::Slice => kids.push(p.0),
                 }
             }
             let pat = match n.shape {
@@ -1060,8 +1061,8 @@ impl Machine<'_, '_, '_, '_> {
                         let init = FieldInit::decode(*self.out.buffers.0.rows.get(at)?).ok()?;
                         let kr = *self.out.buffers.0.expr_ranges.get(k.expr.ix())?;
                         { let alloc = self.allocator();
-                            self.out.buffers.0.rows.push(FieldPat { name: init.name, pat: *p, shorthand: false }.encode(), alloc);
-                            self.out.buffers.0.row_ranges.push(kr, alloc);
+                            self.out.buffers.0.rows.push(FieldPat { name: init.name, pat: *p, shorthand: false }.encode());
+                            self.out.buffers.0.row_ranges.push(kr);
                         }
                     }
                     let fields = List { start, len: u32::try_from(self.out.buffers.0.rows.len()).ok()?.checked_sub(start)? };
@@ -1072,9 +1073,9 @@ impl Machine<'_, '_, '_, '_> {
         }
         // The `let`, then each place's assignment, in the order written: a preorder walk.
         let mut stmts = crate::scratch::vector::<u32>(alloc);
-        stmts.push(self.put_stmt(Stmt::Let { pat: *pats.first()?, ty: None, init: Some(rhs), else_: None }).0, alloc);
+        stmts.push(self.put_stmt(Stmt::Let { pat: *pats.first()?, ty: None, init: Some(rhs), else_: None }).0);
         let mut stack = crate::scratch::vector::<u32>(alloc);
-        stack.push(0, alloc);
+        stack.push(0);
         while let Some(i) = stack.pop() {
             let i = usize::try_from(i).ok()?;
             let n = *nodes.get(i)?;
@@ -1082,7 +1083,7 @@ impl Machine<'_, '_, '_, '_> {
                 let er = *self.out.buffers.0.expr_ranges.get(n.expr.ix())?;
                 let value = self.hygienic_local(*pats.get(i)?, er);
                 let assign = self.put_expr(Expr::Assign { lhs: n.expr, rhs: value }, er);
-                stmts.push(self.put_stmt(Stmt::Expr { expr: assign, semi: true }).0, alloc);
+                stmts.push(self.put_stmt(Stmt::Expr { expr: assign, semi: true }).0);
             }
             stack.extend_from_iter((n.first..n.first.checked_add(n.kids)?).rev(), alloc);
         }

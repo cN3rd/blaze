@@ -18,6 +18,7 @@
 //!
 //! Fetching or building a module is not this: a module the store lacks stays missing.
 
+use blaze_own::cap::VecCompat;
 use std::{
     path::Path,
     ptr,
@@ -655,7 +656,7 @@ impl<'r> ProcMacros<'r> {
             loaded: PublishOnce::new(),
         };
         { let alloc = self.crates.1.local();
-            self.crates.0.push(krate, alloc);
+            self.crates.0.push(krate);
         }
     }
 
@@ -715,9 +716,9 @@ impl<'r> ProcMacros<'r> {
         let alloc = self.runtime.heap().alloc();
         let mut findings = { Scratch::new(alloc) };
         let keyed = |finding: Finding| (finding.to_string(), finding);
-        self.findings.drain_into(|finding| { findings.push(keyed(finding), alloc) });
+        self.findings.drain_into(|finding| { findings.push(keyed(finding)) });
         for finding in self.runtime.take_findings() {
-            findings.push(keyed(Finding::Compiled(finding)), alloc);
+            findings.push(keyed(Finding::Compiled(finding)));
         }
         // Consumers report the first finding per kind. Worker completion order
         // must not decide which diagnostic is shown.

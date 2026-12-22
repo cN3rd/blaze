@@ -16,6 +16,8 @@
 //!   `bstd::machine::Handler<GpuDispatchNeed>` implementation), and provides a bit-exact
 //!   deterministic CPU reference executor (`run_vocoder_cpu_reference`) for dispatch parity.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_gpu_emit::gpu::{
     AddrSpace, AirGpuModule, AirGpuTy, BinaryOp, EffectMask, NodeKind, NumericPolicy, RegionKind,
     ScalarTy, UnaryOp, Uniformity,
@@ -843,10 +845,10 @@ impl QuantizedWeightTable {
         let ksz = u32_to_usize(config.kernel_size).ok_or(TtsError::InvalidVocoderConfig)?;
         let conv_w_elems = config.conv_elements()?;
         // One byte per convolution weight and three f32 vectors of hidden width.
-        tensors.try_reserve_exact(4, alloc).map_err(TtsError::Allocation)?;
+        tensors.try_reserve_exact(4).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
         let payload_len = hid_c.checked_mul(12).and_then(|n| n.checked_add(conv_w_elems))
             .ok_or(TtsError::InvalidVocoderConfig)?;
-        payload.try_reserve_exact(payload_len, alloc).map_err(TtsError::Allocation)?;
+        payload.try_reserve_exact(payload_len).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
         let conv_w_off = usize_to_u32(payload.len()).ok_or(TtsError::InvalidVocoderConfig)?;
         let mut idx_seq: u32 = 0;
         for oc in 0..hid_c {
@@ -1028,7 +1030,7 @@ impl QuantizedWeightTable {
         {
             return Err(TtsError::InvalidVocoderConfig);
         }
-        let out = CompactVec::try_with_capacity(count, alloc).map_err(TtsError::Allocation)?;
+        let out = Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(count)).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
         let mut out = LinearGuard::new(out, |v| v.drop_with(alloc));
         match desc.quant {
             QuantFormat::Int8PerChannel => {
@@ -1856,8 +1858,8 @@ pub fn extract_acoustic_features(
         return Err(TtsError::OutputLimitExceeded { what: "acoustic feature elements", limit });
     }
     let mut feats = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
-    feats.try_reserve_exact(frames.len() * VOCODER_IN_CHANNELS, alloc).map_err(TtsError::Allocation)?;
-    let f0s = CompactVec::try_with_capacity(frames.len(), alloc).map_err(TtsError::Allocation)?;
+    feats.try_reserve_exact(frames.len() * VOCODER_IN_CHANNELS).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
+    let f0s = Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(frames.len())).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
     let mut f0s = LinearGuard::new(f0s, |v| v.drop_with(alloc));
     for frame in frames {
         let frame = frame.bounded();
@@ -1889,9 +1891,9 @@ fn project_vocoder_heads(
 
     let mut harm_amps = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
     let mut log_mag = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
-    harm_amps.try_reserve_exact(layout.harmonic_len, alloc).map_err(TtsError::Allocation)?;
-    log_mag.try_reserve_exact(layout.spectral_len, alloc).map_err(TtsError::Allocation)?;
-    let phase = CompactVec::try_with_capacity(layout.spectral_len, alloc).map_err(TtsError::Allocation)?;
+    harm_amps.try_reserve_exact(layout.harmonic_len).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
+    log_mag.try_reserve_exact(layout.spectral_len).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
+    let phase = Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(layout.spectral_len)).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
     let mut phase = LinearGuard::new(phase, |v| v.drop_with(alloc));
 
     for row in hidden.chunks_exact(hid_c) {
@@ -2364,5 +2366,5 @@ pub fn run_vocoder_cpu_reference(
 }
 
 fn alloc_zero_f32(len: usize, alloc: Alloc<'_>) -> Result<CompactVec<f32>, TtsError> {
-    CompactVec::try_from_elem(0.0_f32, len, alloc).map_err(TtsError::Allocation)
+    Ok::<_, blaze_own::AllocFailure>(CompactVec::from_iter(core::iter::repeat_n(0.0_f32, len))).map_err(TtsError::Allocation)
 }

@@ -31,6 +31,7 @@
 //!
 //! The clock is not git's to answer: a build timestamp is the sandbox's fixed instant.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 use blaze_own::cap::{String as CapString, Vec};
 
@@ -810,10 +811,10 @@ impl Answer<'_> {
     /// The answer's bytes as a read's digest hashes them: the exit code, then stdout and stderr,
     /// each length-first (D54: the record lists the question and this, not the files behind it).
     pub fn digest_bytes(&self, out: &mut Vec<u8>, alloc: Alloc<'_>) {
-        out.extend_from_slice(&self.code.to_le_bytes(), alloc);
+        out.extend_from_slice(&self.code.to_le_bytes());
         for part in [self.stdout.as_bytes(), self.stderr.as_bytes()] {
-            out.extend_from_slice(&crate::wire_len(part.len()).to_le_bytes(), alloc);
-            out.extend_from_slice(part, alloc);
+            out.extend_from_slice(&crate::wire_len(part.len()).to_le_bytes());
+            out.extend_from_slice(part);
         }
     }
 }
@@ -821,7 +822,7 @@ impl Answer<'_> {
 /// Both log and date formats split UTF-8 at ASCII `%`, so each literal run is whole text.
 pub(crate) fn flush_literal(out: &mut CapString, run: &mut Scratch<'_, u8>, alloc: Alloc<'_>) -> Result<(), Refused> {
     let text = core::str::from_utf8(run).map_err(Refused::FormatUtf8)?;
-    out.push_str(text, alloc);
+    out.push_str(text);
     run.clear();
     Ok(())
 }
@@ -918,7 +919,7 @@ pub fn answer<'a>(question: Question, folder: &str, vcs: Vcs, files: &mut impl G
                 let mut run = Scratch::new(alloc);
                 for piece in format.pieces() {
                     match *piece {
-                        Piece::Byte(byte) => run.push(byte, alloc),
+                        Piece::Byte(byte) => run.push(byte),
                         Piece::Placeholder(which) => {
                             flush_literal(&mut stdout.0, &mut run, alloc)?;
                             crate::git_objects::placeholder(&mut stdout.0, &mut run, which, format.date(), parsed, &commit, alloc)?;
@@ -929,7 +930,7 @@ pub fn answer<'a>(question: Question, folder: &str, vcs: Vcs, files: &mut impl G
                 // `format:` separates commits: no newline after the one commit; `tformat:`
                 // (`--format=`) ends it with one.
                 if format.terminated() {
-                    stdout.0.push('\n', alloc);
+                    stdout.0.push('\n');
                 }
                 let stdout = GuardedString::from_guarded(stdout);
                 Ok(Answer { code: 0, stdout, stderr: "" })
@@ -1163,7 +1164,7 @@ fn find<'a>(folder: &str, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result
             }
             let head = GuardedString::from_str(text, alloc);
             let common = common_dir(&gitdir.0, files, alloc)?;
-            return Ok(Repo { head, gitdir, common, work: guard(CapString::from_str(at, alloc), alloc) });
+            return Ok(Repo { head, gitdir, common, work: guard(CapString::from(at), alloc) });
         }
         if linked {
             return Err(Refused::Malformed(GitFile::Head));
@@ -1179,7 +1180,7 @@ fn find<'a>(folder: &str, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result
 fn common_dir<'a>(gitdir: &str, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, Refused> {
     let mut bytes = Scratch::new(alloc);
     if !files.read(&join(gitdir, "commondir", alloc).0, &mut bytes, alloc) {
-        return Ok(guard(CapString::from_str(gitdir, alloc), alloc));
+        return Ok(guard(CapString::from(gitdir), alloc));
     }
     let text = single_line(&bytes, GitFile::Commondir)?;
     locate(gitdir, text, GitFile::Commondir, files, alloc)
@@ -1217,7 +1218,7 @@ pub(crate) fn locate<'a>(base: &str, path: &str, file: GitFile, files: &impl Git
     } else {
         (base, path)
     };
-    let mut out = guard(CapString::from_str(root, alloc), alloc);
+    let mut out = guard(CapString::from(root), alloc);
     for part in relative.split('/').filter(|part| !matches!(*part, "" | ".")) {
         if part == ".." {
             if out.0.is_empty() {
@@ -1228,9 +1229,9 @@ pub(crate) fn locate<'a>(base: &str, path: &str, file: GitFile, files: &impl Git
             continue;
         }
         if !out.0.is_empty() {
-            out.0.push('/', alloc);
+            out.0.push('/');
         }
-        out.0.push_str(part, alloc);
+        out.0.push_str(part);
     }
     Ok(out)
 }
@@ -1344,10 +1345,10 @@ fn is_commit(text: &str) -> bool {
 
 /// `base/name`, or `name` when `base` is the root.
 pub(crate) fn join<'a>(base: &str, name: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
-    let mut out = guard(CapString::from_str(base, alloc), alloc);
+    let mut out = guard(CapString::from(base), alloc);
     if !base.is_empty() && !name.is_empty() {
-        out.0.push('/', alloc);
+        out.0.push('/');
     }
-    out.0.push_str(name, alloc);
+    out.0.push_str(name);
     out
 }

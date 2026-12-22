@@ -1,5 +1,6 @@
 //! Additional canonical syntax lints for the shared token walk.
 
+use blaze_own::cap::VecCompat;
 use blaze_lint_defs::{LintId, Level};
 use blaze_own::{Alloc, cap::Vec};
 

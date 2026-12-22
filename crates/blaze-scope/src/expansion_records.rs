@@ -38,6 +38,7 @@
 //! only. Sans-IO: the caller puts the records and reads them back.
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_id::{ContentId, ItemKey};
 use blaze_ids::{Domain, Hasher};
 use blaze_own::blaze_int::idx;
@@ -87,7 +88,7 @@ fn append_delta(out: &mut Vec<u8>, value: u32, alloc: Alloc<'_>) -> Result<(), b
     let (bytes, len) = blaze_leb128::encode_u64(u64::from(value));
     let start = out.len();
     if out.capacity() - start >= 8 {
-        out.extend_from_slice(&bytes[..8], alloc);
+        out.extend_from_slice(&bytes[..8]);
         out.truncate(start + len);
     } else {
         out.try_extend_from_slice(&bytes[..len], alloc)?;
@@ -476,11 +477,11 @@ impl<'s> ExpansionRecord<'s> {
         let padded = pad4(text.len());
         let additional = RECORD_HEAD.checked_add(padded).and_then(|n| n.checked_add(column.len()))
             .ok_or(ExpansionRecordsError::TooBig { what: "an expansion record", bytes: usize::MAX })?;
-        out.try_reserve(additional, alloc).map_err(|err| ExpansionRecordsError::Zstd(err.into()))?;
-        out.extend_from_slice(&head, alloc);
-        out.extend_from_slice(text.as_bytes(), alloc);
-        out.extend_from_slice(padding(text.len()), alloc);
-        out.extend_from_slice(column, alloc);
+        out.try_reserve(additional).map_err(|err| ExpansionRecordsError::Zstd(err.into()))?;
+        out.extend_from_slice(&head);
+        out.extend_from_slice(text.as_bytes());
+        out.extend_from_slice(padding(text.len()));
+        out.extend_from_slice(column);
         Ok(())
     }
 
@@ -502,13 +503,13 @@ impl<'s> ExpansionRecord<'s> {
             .ok_or(ExpansionRecordsError::TooBig { what: "an expansion payload", bytes: usize::MAX })?;
         if raw_len >= COMPRESS_MIN {
             raw_buf.clear();
-            raw_buf.try_reserve(raw_len, alloc).map_err(|err| ExpansionRecordsError::Zstd(err.into()))?;
-            raw_buf.extend_from_slice(text.as_bytes(), alloc);
-            raw_buf.extend_from_slice(padding(text.len()), alloc);
+            raw_buf.try_reserve(raw_len).map_err(|err| ExpansionRecordsError::Zstd(err.into()))?;
+            raw_buf.extend_from_slice(text.as_bytes());
+            raw_buf.extend_from_slice(padding(text.len()));
             let col_transformed = try_encode_col_delta(column, raw_buf, alloc)
                 .map_err(|err| ExpansionRecordsError::Zstd(err.into()))?;
             if !col_transformed {
-                raw_buf.extend_from_slice(column, alloc);
+                raw_buf.extend_from_slice(column);
             }
             comp_buf.clear();
             encoder
@@ -519,10 +520,10 @@ impl<'s> ExpansionRecord<'s> {
             if comp_buf.len() < raw_len {
                 let flag = if col_transformed { FLAG_ZSTD_COL } else { FLAG_ZSTD };
                 let head = head_with_flags(text, column, flag)?;
-                out.try_reserve(RECORD_HEAD + comp_buf.len(), alloc)
+                out.try_reserve(RECORD_HEAD + comp_buf.len())
                     .map_err(|err| ExpansionRecordsError::Zstd(err.into()))?;
-                out.extend_from_slice(&head, alloc);
-                out.extend_from_slice(comp_buf.as_slice(), alloc);
+                out.extend_from_slice(&head);
+                out.extend_from_slice(comp_buf.as_slice());
                 return Ok(());
             }
         }

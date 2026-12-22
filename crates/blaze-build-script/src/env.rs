@@ -220,7 +220,7 @@ pub fn job_vars<'a>(jobs: Jobs<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, (&'stati
 /// `-` as `_`, uppercased: how Cargo spells a feature or cfg name in a variable's name.
 fn shout(out: &mut CapString, name: &str, alloc: Alloc<'_>) {
     for ch in name.chars() {
-        out.push(if ch == '-' { '_' } else { ch.to_ascii_uppercase() }, alloc);
+        out.push(if ch == '-' { '_' } else { ch.to_ascii_uppercase() });
     }
 }
 
@@ -267,16 +267,16 @@ fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
         let order = entries.len();
         entries.push((GuardedString::from_str(name, alloc), order, GuardedString::from_str(value, alloc)));
     };
-    let mut text = guard(CapString::from_str(given.seen.mount(), alloc), alloc);
+    let mut text = guard(CapString::from(given.seen.mount()), alloc);
     let mut name = guard(CapString::new(), alloc);
 
     // D96: the mount and the folder in it come from `SeenRoot`, their one home.
     if !given.seen.folder().is_empty() {
-        text.0.push('/', alloc);
-        text.0.push_str(given.seen.folder(), alloc);
+        text.0.push('/');
+        text.0.push_str(given.seen.folder());
     }
     set("CARGO_MANIFEST_DIR", text.0.as_str());
-    text.0.push_str("/Cargo.toml", alloc);
+    text.0.push_str("/Cargo.toml");
     set("CARGO_MANIFEST_PATH", text.0.as_str());
     if let Some(links) = given.package.links {
         set("CARGO_MANIFEST_LINKS", links);
@@ -284,7 +284,7 @@ fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
 
     for feature in given.features {
         name.0.clear();
-        name.0.push_str("CARGO_FEATURE_", alloc);
+        name.0.push_str("CARGO_FEATURE_");
         shout(&mut name.0, feature, alloc);
         set(name.0.as_str(), "1");
     }
@@ -300,15 +300,15 @@ fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
         while let Some(atom) = cfg.get(end).filter(|atom| atom.name.as_str() == cfg_name) {
             if let Some(value) = &atom.value {
                 // An empty string is a value too, including in the first position.
-                text.0.push_str(separator, alloc);
-                text.0.push_str(value, alloc);
+                text.0.push_str(separator);
+                text.0.push_str(value);
                 separator = ",";
             }
             end += 1;
         }
         if cfg_name != "test" && cfg_name != "proc_macro" {
             name.0.clear();
-            name.0.push_str("CARGO_CFG_", alloc);
+            name.0.push_str("CARGO_CFG_");
             shout(&mut name.0, cfg_name, alloc);
             set(name.0.as_str(), text.0.as_str());
         }
@@ -316,11 +316,11 @@ fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
     }
 
     text.0.clear();
-    text.0.push_str("/target/debug/build/", alloc);
-    text.0.push_str(given.package.name, alloc);
-    text.0.push('-', alloc);
-    text.0.push_str(config(given, &mut [0; 16]), alloc);
-    text.0.push_str("/out", alloc);
+    text.0.push_str("/target/debug/build/");
+    text.0.push_str(given.package.name);
+    text.0.push('-');
+    text.0.push_str(config(given, &mut [0; 16]));
+    text.0.push_str("/out");
     set("OUT_DIR", text.0.as_str());
     set("TARGET", given.target);
     set("HOST", given.host);
@@ -356,9 +356,9 @@ fn build_env<'a>(given: &Given<'_, '_>, alloc: Alloc<'a>) -> Env<'a> {
 
     for dep in given.deps {
         name.0.clear();
-        name.0.push_str("DEP_", alloc);
+        name.0.push_str("DEP_");
         shout(&mut name.0, dep.links, alloc);
-        name.0.push('_', alloc);
+        name.0.push('_');
         shout(&mut name.0, dep.key, alloc);
         set(name.0.as_str(), dep.value);
     }

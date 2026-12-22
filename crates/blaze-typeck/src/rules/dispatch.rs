@@ -1,5 +1,6 @@
 //! Late lint routing over settled inference and the body's item-relative columns.
 
+use blaze_own::cap::VecCompat;
 use blaze_lint_defs::{Level, LintId};
 use blaze_own::AllocFailure;
 use blaze_own::blaze_int::{Cast, idx};

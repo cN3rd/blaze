@@ -10,6 +10,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_air::const_eval_seam::{RequiresConstEvaluator, RequiresConstVal};
 use blaze_formal::octagon::{
     BoundsCheckElidedProof, BoundsProofError, OctAssign, OctConstraint, Octagon, VarId,

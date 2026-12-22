@@ -16,6 +16,7 @@
 //! unresolved variables unify instead of registering a `Coerce` predicate. A closure that
 //! captures nothing coerces to a fn pointer (`ClosureFnPointer`).
 
+use blaze_own::cap::VecCompat;
 use crate::columns::AdjustKind;
 use crate::diag::{At, DiagCode, PendingDiag, PendingGoal};
 use crate::error::{CheckError, Limit, Malformed, Stop, table_alloc};

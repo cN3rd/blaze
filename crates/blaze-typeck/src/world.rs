@@ -9,6 +9,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_air::const_eval_seam::ConstUsingCaps;
 use blaze_hash::HashMap;
 use blaze_own::{Alloc, Soa, Vec, blaze_int::Cast};
@@ -2998,8 +2999,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
             questions.push(match bp.lang {
                 Some(l) => Question::LangPath(l),
                 None => Question::Path(bp.scope, PathIdx(i)),
-            },
-            alloc);
+            });
         }
         let mut scopes = blaze_hash::HashSet::new_in(alloc);
         for e in body.exprs {
@@ -3007,7 +3007,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 if !scopes.insert(scope) {
                     continue;
                 }
-                questions.push(Question::TraitsInScope(scope), alloc);
+                questions.push(Question::TraitsInScope(scope));
             }
         }
         self.world.prefetch(Self::seal(), &questions);
@@ -3027,18 +3027,18 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
             let Ok(Some(def)) = def else { continue };
             match def {
                 Def::Fn(k) => {
-                    questions.push(Question::FnSig(k), alloc);
-                    questions.push(Question::Predicates(k), alloc);
+                    questions.push(Question::FnSig(k));
+                    questions.push(Question::Predicates(k));
                 }
                 Def::Ctor { adt: k, .. } | Def::Adt(k) => {
-                    questions.push(Question::Adt(k), alloc);
-                    questions.push(Question::Predicates(k), alloc);
+                    questions.push(Question::Adt(k));
+                    questions.push(Question::Predicates(k));
                 }
-                Def::Trait(k) => questions.push(Question::TraitDef(k), alloc),
-                Def::Const(k) | Def::Static(k, _) => questions.push(Question::FnSig(k), alloc),
+                Def::Trait(k) => questions.push(Question::TraitDef(k)),
+                Def::Const(k) | Def::Static(k, _) => questions.push(Question::FnSig(k)),
                 Def::Alias(k) => {
-                    questions.push(Question::TypeAlias(k), alloc);
-                    questions.push(Question::ConstParams(k), alloc);
+                    questions.push(Question::TypeAlias(k));
+                    questions.push(Question::ConstParams(k));
                 }
                 Def::TyParam(_) | Def::Prim(_) | Def::SelfTy => {}
             }
@@ -3047,8 +3047,8 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
             let crate::body::Expr::MethodCall { scope, name, .. } = *e else { continue };
             let Ok(traits) = self.ask_ahead(Question::TraitsInScope(scope), |w| w.traits_in_scope(Self::seal(), scope)) else { continue };
             for &t in traits {
-                questions.push(Question::AssocItem(t, name), alloc);
-                questions.push(Question::TraitDef(t), alloc);
+                questions.push(Question::AssocItem(t, name));
+                questions.push(Question::TraitDef(t));
             }
         }
         questions.sort_unstable();

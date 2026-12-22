@@ -46,6 +46,7 @@
 //! guess: the owner's caller (rules/closure.rs `analyze_closures`) then keeps the whole-binding
 //! proof and its gaps.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use core::cmp::Ordering;
 use core::fmt;
@@ -537,7 +538,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             done: Map::new(),
         }, alloc);
         let cp = owner.value_mut();
-        cp.adjust_ix.try_reserve_exact(rows.len(), alloc).map_err(table_alloc)?;
+        cp.adjust_ix.try_reserve_exact(rows.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for (row, &e) in rows.iter().enumerate() {
             append(&mut cp.adjust_ix, (e, crate::table_index(row)?), alloc)?;
         }
@@ -644,7 +645,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     pub(crate) fn places_tuple(&mut self, cp: &CapturePlaces<'a>, first: usize, p: Precise) -> Result<Ty, Stop> {
         let places = cp.places(p);
         let mut tys = crate::scratch_vec::<Ty>(self.alloc);
-        ({ tys.try_reserve_exact(places.len(), self.alloc) }).map_err(table_alloc)?;
+        ({ tys.try_reserve_exact(places.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let alloc = self.alloc;
         let mut whole_moves = LinearGuard::new(Set::<PatId>::new(), |s| s.drop_with(alloc));
         for c in places {

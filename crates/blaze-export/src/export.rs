@@ -208,15 +208,13 @@ fn sealed_positions_reuse_storage_and_resolve_each_adjacent_site_once() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut record = Emitted::new_in(alloc);
     record.code.extend_from_slice(&[0x90, 0x90, 0x90, 0xb8, 0, 0, 0, 0, 0xc3]);
-    record.relro.resize(8, 0, alloc);
+    record.relro.resize(8, 0);
     record.position_slots.push(PositionRow {
         part: PositionPart::Code, at: 4, item: 17, site: 3, field: PositionField::Line,
-    },
-    alloc);
+    });
     record.position_slots.push(PositionRow {
         part: PositionPart::Relro, at: 0, item: 17, site: 3, field: PositionField::Col,
-    },
-    alloc);
+    });
     let Ok(sealed) = seal_x86_64(record) else {
         panic!("failed to seal x86-64 test record");
     };

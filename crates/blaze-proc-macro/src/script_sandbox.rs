@@ -22,6 +22,7 @@
 
 #![blaze::host_glue]
 
+use blaze_own::cap::VecCompat;
 #[cfg(not(unix))]
 use std::{
     io::{self, ErrorKind},
@@ -1135,7 +1136,7 @@ impl ScriptSandbox {
             Some(last) if *last == entries => self.c_states.0.len() - 1,
             Some(_) | None => {
                 let state = self.c_states.0.len();
-                { let alloc = self.c_states.1; self.c_states.0.push(entries, alloc); }
+                { let alloc = self.c_states.1; self.c_states.0.push(entries); }
                 state
             }
         };
@@ -1753,12 +1754,12 @@ pub fn status_scope<'f>(tree: &Tree, mut folder: &'f str, alloc: Alloc<'_>) -> &
     let mut marker = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
     while !folder.is_empty() {
         marker.0.clear();
-        marker.0.push_str(folder, alloc);
-        marker.0.push_str("/.git", alloc);
+        marker.0.push_str(folder);
+        marker.0.push_str("/.git");
         if !matches!(tree.file_bytes(&marker.0), Ok(None)) {
             break;
         }
-        marker.0.push_str("/HEAD", alloc);
+        marker.0.push_str("/HEAD");
         if !matches!(tree.file_bytes(&marker.0), Ok(None)) {
             break;
         }
@@ -1880,7 +1881,7 @@ impl<'s> GitView<'s> {
             }
             let alloc = self.real_folders.1;
             {
-                let known = crate::guarded::guard(blaze_own::cap::String::from_str(folder, alloc), alloc);
+                let known = crate::guarded::guard(blaze_own::cap::String::from(folder), alloc);
                 self.real_folders.0.insert_shift(at, known, alloc);
             }
         }
@@ -1954,11 +1955,11 @@ impl GitFiles for GitView<'_> {
                     if n == 0 {
                         return crate::include_reads::verify_unchanged(&file, &meta);
                     }
-                    if into.try_reserve(n, alloc).is_err() {
+                    if into.try_reserve(n).is_err() {
                         return Err(std::io::Error::from(std::io::ErrorKind::OutOfMemory));
                     }
                     let part = chunk.get(..n).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidData))?;
-                    into.extend_from_slice(part, alloc);
+                    into.extend_from_slice(part);
                 }
             });
             if read.is_err() {
@@ -1981,7 +1982,7 @@ impl GitFiles for GitView<'_> {
         };
         self.noted(rel, bytes.as_deref());
         let Some(bytes) = bytes else { return false };
-        into.extend_from_slice(&bytes, alloc);
+        into.extend_from_slice(&bytes);
         true
     }
 
@@ -2008,12 +2009,12 @@ impl GitFiles for GitView<'_> {
                 if at.checked_add(raw_len).map_or(true, |end| end > meta.len()) {
                     return false;
                 }
-                if into.try_reserve(len, alloc).is_err() {
+                if into.try_reserve(len).is_err() {
                     self.fault.get_or_insert(git::Refused::CannotAnswerYet);
                     return false;
                 }
                 let Some(end) = start.checked_add(len) else { return false };
-                into.resize(end, 0, alloc);
+                into.resize(end, 0);
                 #[cfg(unix)]
                 let read_ok = {
                     use std::os::unix::fs::FileExt;
@@ -2216,7 +2217,7 @@ impl GitFiles for GitView<'_> {
                     self.fault.get_or_insert(git::Refused::QuotedPath);
                     return;
                 };
-                into.push(blaze_build_script::guarded::GuardedString::from_str(&name, alloc), alloc);
+                into.push(blaze_build_script::guarded::GuardedString::from_str(&name, alloc));
             }
             let Some(names) = into.as_mut_slice().get_mut(start..) else {
                 self.fault.get_or_insert(git::Refused::CannotAnswerYet);
@@ -2235,7 +2236,7 @@ impl GitFiles for GitView<'_> {
         };
         for (name, _) in entries {
             if let Ok(name) = core::str::from_utf8(&name) {
-                into.push(blaze_build_script::guarded::GuardedString::from_str(name, alloc), alloc);
+                into.push(blaze_build_script::guarded::GuardedString::from_str(name, alloc));
             }
         }
     }
@@ -2258,7 +2259,7 @@ impl GitFiles for GitView<'_> {
             std::io::ErrorKind::InvalidInput | std::io::ErrorKind::NotFound => git::LinkUnread::NotALink,
             _ => git::LinkUnread::Unreadable,
         })?;
-        into.extend_from_slice(crate::sandbox::os_bytes(target.as_os_str()), alloc);
+        into.extend_from_slice(crate::sandbox::os_bytes(target.as_os_str()));
         Ok(())
     }
 }

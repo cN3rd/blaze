@@ -18,6 +18,7 @@
 //! whose implementation notes each read in the asker's read list (rule 21: a finished crate
 //! whose answer moves enters the asker again). [`Effects`] keeps the answers for one asker.
 
+use blaze_own::cap::VecCompat;
 use blaze_zir::nested::{MacroEffect, effect_through};
 use blaze_hash::HashMap;
 use blaze_id::ItemKey;
@@ -154,7 +155,7 @@ impl<'k> Effects<'k> {
         if open.len() >= MAX_EFFECT_DEPTH {
             return (MacroEffect::ANY, false);
         }
-        open.push(def, alloc);
+        open.push(def);
         let mut cut = false;
         let mut callee = |segments: &[&'a str]| -> MacroEffect {
             let Some((&last, through)) = segments.split_last() else { return MacroEffect::ANY };
@@ -271,7 +272,7 @@ pub fn compute_crate_effects<'a, 'b>(
     alloc: Alloc<'b>,
 ) -> GuardedVec<'b, (ItemKey, MacroEffect)> {
     {
-        let mut keys = guard(Vec::with_capacity(names.tables.macros.len(), alloc), alloc);
+        let mut keys = guard(Vec::with_capacity(names.tables.macros.len()), alloc);
         keys.0.extend_from_iter(names.tables.macros.keys().copied(), alloc);
         effects_for(names, built, &mut keys.0, alloc)
     }

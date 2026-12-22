@@ -1312,7 +1312,7 @@ fn token_record_of<'a>(
         .map_err(|err| format!("lexing fixture: {err:?}"))?;
     let made = blaze_expand::TokenOrigin::Made(blaze_expand::Transparency::Transparent);
     {
-        let origins = guarded(Vec::from_elem(made, stream.len(), alloc), alloc);
+        let origins = guarded(Vec::from_iter(core::iter::repeat_n(made, stream.len())), alloc);
         let record = blaze_expand::token_record(arena, &stream, &origins, &blaze_expand::OriginMaps::NONE)
             .map_err(|err| format!("writing token record: {err:?}"))?;
         blaze_tokens::Tokens::open(record).map_err(|err| format!("opening token record: {err:?}"))

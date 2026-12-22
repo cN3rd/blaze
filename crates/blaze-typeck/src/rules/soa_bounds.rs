@@ -16,6 +16,7 @@
 //!   [`BoundsCheckElided`] witnesses and [`AssumeBoundsHint`] payloads for LIR `Op::Assume`
 //!   lowering whenever statically in bounds.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -236,9 +237,9 @@ impl SoaLenEnv {
     pub(crate) fn fresh_sym_len(&mut self, alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
         let id = crate::table_index(self.parents.len())?;
         // Reserve the entire row before changing any column length.
-        self.parents.try_reserve(1, alloc).map_err(table_alloc)?;
-        self.min_lens.try_reserve(1, alloc).map_err(table_alloc)?;
-        self.exact_lens.try_reserve(1, alloc).map_err(table_alloc)?;
+        self.parents.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        self.min_lens.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        self.exact_lens.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         self.parents.try_push(id, alloc).map_err(|r| table_alloc(r.why))?;
         self.min_lens.try_push(0, alloc).map_err(|r| table_alloc(r.why))?;
         self.exact_lens.try_push(None, alloc).map_err(|r| table_alloc(r.why))?;
@@ -306,7 +307,7 @@ impl SoaLenEnv {
 
     /// Registers an independent container (`Vec`, slice, array) with a fresh [`SymLen`].
     pub(crate) fn register_container(&mut self, container: ContainerRef, alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
-        self.containers.try_reserve(1, alloc).map_err(table_alloc)?;
+        self.containers.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let sym = self.fresh_sym_len(alloc)?;
         self.bind_container_sym(container, sym, alloc)?;
         Ok(sym)
@@ -316,7 +317,7 @@ impl SoaLenEnv {
     /// (`col_a.len == col_b.len == soa.len`).
     pub(crate) fn register_soa(&mut self, soa: PatId, column_names: &[Name], alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
         let slots = column_names.len().checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
-        self.containers.try_reserve(slots, alloc).map_err(table_alloc)?;
+        self.containers.try_reserve(slots).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let sym = self.fresh_sym_len(alloc)?;
         self.bind_container_sym(ContainerRef::Local(soa), sym, alloc)?;
         for &field in column_names {
@@ -329,7 +330,7 @@ impl SoaLenEnv {
     /// `layout` to a single shared [`SymLen`].
     pub(crate) fn register_soa_layout(&mut self, soa: PatId, layout: &SoaColumnLayout<'_, '_>, alloc: Alloc<'_>) -> Result<SymLen, CheckError> {
         let slots = layout.columns().len().checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
-        self.containers.try_reserve(slots, alloc).map_err(table_alloc)?;
+        self.containers.try_reserve(slots).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let sym = self.fresh_sym_len(alloc)?;
         self.bind_container_sym(ContainerRef::Local(soa), sym, alloc)?;
         for col in layout.columns() {
@@ -646,8 +647,8 @@ impl SoaLenEnv {
             origin,
         };
         // Commit both facts together. Neither vector grows once both reserves succeed.
-        self.assume_hints.try_reserve(1, alloc)?;
-        self.witnesses.try_reserve(1, alloc)?;
+        self.assume_hints.try_reserve(1)?;
+        self.witnesses.try_reserve(1)?;
         self.assume_hints.try_push((expr, hint), alloc).map_err(|r| r.why)?;
         self.witnesses.try_push(witness, alloc).map_err(|r| r.why)?;
         Ok(witness)
@@ -1224,7 +1225,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let signed = base_int.is_signed();
         let pair_count = Cast::<u32, usize>::widen(n / 2);
         let mut ranges = crate::scratch_vec::<IntInterval>(self.alloc);
-        ({ let alloc = self.alloc; ranges.try_reserve(pair_count.min(super::MAX_INITIAL_CAPACITY), alloc) })
+        ({ let alloc = self.alloc; ranges.try_reserve(pair_count.min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from)
             .map_err(table_alloc)?;
         let mut i = 0u32;
         while i < n {

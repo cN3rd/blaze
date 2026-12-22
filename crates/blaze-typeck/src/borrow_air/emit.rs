@@ -1,5 +1,6 @@
 //! Structural Stage A ownership AIR for a checked body.
 
+use blaze_own::cap::VecCompat;
 use blaze_flow::flow::{
     Block, BorrowKind, Flow, FlowBuilder, FlowError, Local, Operand, Place, PlaceMark,
     Proj, Span, StmtKind,

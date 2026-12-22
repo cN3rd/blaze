@@ -1,6 +1,7 @@
 //! Bounded late checks: each witness uses only a fixed number of immediate children.
 //! Library methods are checked against resolved inherent/trait items, never ADT names.
 
+use blaze_own::cap::VecCompat;
 use crate::body::{BinOp, Expr, Lit, Pat, Stmt, StructBase, UnOp};
 use crate::error::{CheckError, Limit, Stop};
 use crate::ids::{Edition, ExprId, FloatTy, IntTy, ItemKey, LangItem, List, Mutbl, Name, PatId, Range, Safety, StmtId, UintTy};

@@ -35,6 +35,7 @@
 //! each such value as the solve expanded it at its item, header fields 27 and 28), by which a
 //! reader over the record names a foreign fn's symbol without expanding anything again.
 
+use blaze_own::cap::VecCompat;
 pub mod buckets;
 mod cols;
 pub mod grain;
@@ -1621,7 +1622,7 @@ impl ItemWork<'_> {
 }
 
 fn sorted_keys<'b>(keys: impl ExactSizeIterator<Item = ItemKey>, alloc: Alloc<'b>) -> Guarded<'b, Vec<ItemKey>> {
-    let mut sorted = guard(Vec::with_capacity(keys.len(), alloc), alloc);
+    let mut sorted = guard(Vec::with_capacity(keys.len()), alloc);
     sorted.0.extend_from_iter(keys, alloc);
     sorted.0.sort_unstable();
     sorted
@@ -1647,7 +1648,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
         return Err(ItemsRecordError::TooBig { what: "a crate's files" });
     }
     let made_calls = names.expansions.values().filter(|e| e.made.is_some()).count();
-    let mut calls = guard(Vec::with_capacity(made_calls, alloc), alloc);
+    let mut calls = guard(Vec::with_capacity(made_calls), alloc);
     calls.0.extend_from_iter(names.expansions.iter().filter_map(|(k, e)| e.made.map(|m| (*k, m))), alloc);
     calls.0.sort_unstable_by_key(|c| c.0);
     let calls = calls.0.as_slice();
@@ -1656,13 +1657,13 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     }
 
     // The impls, read from their headers and sorted by what the index files them by.
-    let mut impls = guard(Vec::<ImplOut<'n>>::with_capacity(tables.impls.len(), alloc), alloc);
+    let mut impls = guard(Vec::<ImplOut<'n>>::with_capacity(tables.impls.len()), alloc);
     for i in tables.impls.iter() {
-        impls.0.push(impl_out(heads, names.key, names.edition, i, alloc)?, alloc);
+        impls.0.push(impl_out(heads, names.key, names.edition, i, alloc)?);
     }
     // Each refused derive's gap (D193 point 5): a row, so the questions it would have answered
     // find it and answer "unknown", never "no impl".
-    each_refused_impl_row(names, &mut |row| impls.0.push(refused_impl_out(row), alloc));
+    each_refused_impl_row(names, &mut |row| impls.0.push(refused_impl_out(row)));
     // The impl or refused call key breaks ties, so sorting needs no heap scratch.
     impls.0.sort_unstable_by(|a, b| (a.trait_path.as_bytes(), a.module, a.key).cmp(&(b.trait_path.as_bytes(), b.module, b.key)));
     #[cfg(test)]
@@ -1682,16 +1683,16 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
         .saturating_add(tables.texts.len())
         .saturating_add(tables.macros.len())
         .saturating_add(impls.len());
-    let mut modules = guard(Vec::with_capacity(modules_cap, alloc), alloc);
+    let mut modules = guard(Vec::with_capacity(modules_cap), alloc);
     for m in names.tree.modules.iter() {
-        modules.0.push(m.key, alloc);
+        modules.0.push(m.key);
         if let Some(p) = m.parent {
             let parent = names.tree.modules.get(p).ok_or(ItemsRecordError::NotListed { module: m.key })?;
-            modules.0.push(parent.key, alloc);
+            modules.0.push(parent.key);
         }
     }
     for (k, m) in names.made.iter() {
-        modules.0.push(*k, alloc);
+        modules.0.push(*k);
         modules.0.extend_from_iter(m.info.parent, alloc);
     }
     modules.0.extend_from_iter(tables.texts.values().map(|t| t.0.module), alloc);
@@ -1716,7 +1717,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     let total_members = tables.members.values().try_fold(0usize, |n, list| n.checked_add(list.len()))
         .ok_or(ItemsRecordError::TooBig { what: "members" })?;
     u32_of(total_members, "members")?;
-    let mut langs = guard(Vec::with_capacity(tables.langs.len(), alloc), alloc);
+    let mut langs = guard(Vec::with_capacity(tables.langs.len()), alloc);
     langs.0.extend_from_iter(tables.langs.iter().map(|l| (l.name, l.key)), alloc);
     langs.0.sort_unstable_by(|a, b| (a.0.as_bytes(), a.1).cmp(&(b.0.as_bytes(), b.1)));
     dedup_sorted(&mut langs.0);
@@ -1750,7 +1751,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
             }
             if let Some(fact) = foreign {
                 strings.plan(fact.0)?;
-                foreign_items.0.push((row, fact), alloc);
+                foreign_items.0.push((row, fact));
             }
         }
     }
@@ -1905,7 +1906,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     }
     .max(cols::int_col_bound(tables.texts.len()))
     .max(cols::int_col_bound(total_members));
-    let mut col_scratch = guard(Vec::with_capacity(col_scratch_cap, alloc), alloc);
+    let mut col_scratch = guard(Vec::with_capacity(col_scratch_cap), alloc);
     let impl_rows_cap = if impls.is_empty() {
         0
     } else {
@@ -1979,10 +1980,10 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
             put32(&mut item_rows, 0);
         }
         let mut buf = guard(Soa::<cols::ItemCol>::with_capacity(items.len(), alloc), alloc);
-        let mut file_counts = guard(Vec::from_elem(0u32, names.files.len(), alloc), alloc);
+        let mut file_counts = guard(Vec::from_iter(core::iter::repeat_n(0u32, names.files.len())), alloc);
         const CHUNK: usize = 64;
         const WAVE: usize = CHUNK * 64;
-        let mut work = guard(Vec::with_capacity(WAVE.min(items.len()), alloc), alloc);
+        let mut work = guard(Vec::with_capacity(WAVE.min(items.len())), alloc);
         let mut foreign_items = foreign_items.0.as_slice().iter().peekable();
         let edition = names.edition;
         #[cfg(test)]
@@ -2025,15 +2026,14 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
                     foreign,
                     flags,
                     lifetimes: None,
-                },
-                alloc);
+                });
             }
             {
                 let rows = work.0.as_mut_slice();
-                let mut chunks = guard(Vec::with_capacity(rows.chunks(CHUNK).len(), alloc), alloc);
+                let mut chunks = guard(Vec::with_capacity(rows.chunks(CHUNK).len()), alloc);
                 for rows in rows.chunks_mut(CHUNK) {
                     let weight = rows.iter().map(|row| row.it.text.len()).fold(0usize, usize::saturating_add);
-                    chunks.0.push((core::cmp::Reverse(weight), rows), alloc);
+                    chunks.0.push((core::cmp::Reverse(weight), rows));
                 }
                 chunks.0.sort_unstable_by_key(|(weight, _)| *weight);
                 par.for_each(chunks.0.as_mut_slice(), |(_, rows)| {
@@ -2120,19 +2120,19 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
         let l10 = cols::encode_opt_u64(abi_ats, 0, "item ABI offsets", &mut col_scratch.0, &mut item_rows, alloc)?;
         let l11 = cols::encode_opt_u64(abi_lens, 0, "item ABI lengths", &mut col_scratch.0, &mut item_rows, alloc)?;
         let l12 = if !names.files.is_empty() {
-            let mut offsets = guard(Vec::with_capacity(names.files.len().saturating_add(1), alloc), alloc);
+            let mut offsets = guard(Vec::with_capacity(names.files.len().saturating_add(1)), alloc);
             let mut total = 0u32;
-            offsets.0.push(0, alloc);
+            offsets.0.push(0);
             for &count in file_counts.0.iter() {
                 total = total.checked_add(count).ok_or(ItemsRecordError::TooBig { what: "item file index" })?;
-                offsets.0.push(total, alloc);
+                offsets.0.push(total);
             }
             let total_usize = usize::try_from(total).map_err(|_| ItemsRecordError::TooBig { what: "item file index" })?;
-            let mut cursors = guard(Vec::with_capacity(names.files.len(), alloc), alloc);
+            let mut cursors = guard(Vec::with_capacity(names.files.len()), alloc);
             if let Some(prefix) = offsets.0.get(..names.files.len()) {
-                cursors.0.extend_from_slice(prefix, alloc);
+                cursors.0.extend_from_slice(prefix);
             }
-            let mut indices = guard(Vec::from_elem(0u32, total_usize, alloc), alloc);
+            let mut indices = guard(Vec::from_iter(core::iter::repeat_n(0u32, total_usize)), alloc);
             for (idx, &code_u64) in codes.iter().enumerate() {
                 let Ok(code) = u32::try_from(code_u64) else { continue };
                 if code >= EXPANSION {
@@ -2179,7 +2179,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     let mut members = 0usize;
     // Each named member's key, its owner's row and its own row: the member owners section
     // ([`owners`]), written after everything else.
-    let mut owned = guard(Vec::with_capacity(total_members, alloc), alloc);
+    let mut owned = guard(Vec::with_capacity(total_members), alloc);
     let mut member_buf = guard(Soa::<cols::MemberCol>::with_capacity(total_members, alloc), alloc);
     #[cfg(test)]
     let mut cut = plant::is(plant::Plant::ShortMembers);
@@ -2229,7 +2229,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
             ),
             alloc);
             if m.name.is_some() {
-                owned.0.push((m.key, owner_row, u32_of(members, "a crate's members")?), alloc);
+                owned.0.push((m.key, owner_row, u32_of(members, "a crate's members")?));
             }
             members += 1;
         }
@@ -2419,7 +2419,7 @@ fn encode_in<'n, 'b, H: buckets::HeadNames>(
     owners::append(&mut out, owned.0.as_mut_slice())?;
     variants::append(&mut out, &tables.enums, total_variants, alloc)?;
     // In the impl table's order: row `i`'s filing at index `i`.
-    let mut filings = guard(Vec::with_capacity(impls.len(), alloc), alloc);
+    let mut filings = guard(Vec::with_capacity(impls.len()), alloc);
     filings.0.extend_from_iter(impls.iter().map(|i| i.filing), alloc);
     buckets::append(&mut out, filings.0.as_slice(), alloc)?;
     // The value table last: a crate with no value written as a call writes nothing here.

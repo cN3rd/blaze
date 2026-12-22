@@ -28,6 +28,7 @@
 //! The message names each matching enum, never its line: a line is a position of the file, which
 //! no record holds (rule 71), and the record would move with every line added above the enum.
 
+use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 
@@ -653,7 +654,7 @@ impl<'a> VariantsView<'a> {
 
 /// The significant tokens of `text`: no whitespace, no comment.
 fn lex(text: &str, toks: &mut Vec<T>, alloc: Alloc<'_>) -> Result<(), LintError> {
-    toks.try_reserve((text.len() / 5 + 8).min(64 * 1024), alloc)?;
+    toks.try_reserve((text.len() / 5 + 8).min(64 * 1024)).map_err(blaze_own::AllocFailure::from)?;
     let mut pos = 0u32;
     for token in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
         let (start, end) = (pos, pos + token.len);

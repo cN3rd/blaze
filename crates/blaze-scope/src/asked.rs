@@ -16,6 +16,7 @@
 //! crate's `reaches` as a sorted set. Never the answer's `Debug` text (version 1): how a type
 //! prints is no stable form, and the text cost a buffer per question.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::HashMap;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::{Domain, Hasher};
@@ -347,7 +348,7 @@ pub(crate) fn facts_digest(facts: CrateFacts<'_>, alloc: Alloc<'_>) -> ContentId
         feed(&mut h, reaches);
     } else {
         {
-            let mut set = guard(Vec::with_capacity(reaches.len(), alloc), alloc);
+            let mut set = guard(Vec::with_capacity(reaches.len()), alloc);
             set.0.extend_from_iter(reaches.iter(), alloc);
             set.0.sort_unstable();
             dedup_sorted(&mut set.0);
@@ -383,11 +384,11 @@ pub(crate) fn encode<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)
 }
 
 fn encode_in<'b>(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>], alloc: Alloc<'b>) -> GuardedVec<'b, u8> {
-    let mut handed = guard(Vec::from_slice(handed, alloc), alloc);
+    let mut handed = guard(<[_]>::to_vec(handed), alloc);
     handed.0.sort_unstable();
     dedup_sorted(&mut handed.0);
     let handed = handed.0.as_slice();
-    let mut asked = guard(Vec::from_slice(asked, alloc), alloc);
+    let mut asked = guard(<[_]>::to_vec(asked), alloc);
     asked.0.sort_unstable();
     dedup_sorted(&mut asked.0);
     let asked = asked.0.as_slice();

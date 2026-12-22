@@ -23,6 +23,7 @@
 //! The decision is the solver's own (the same `register` and `select_all` a check makes), in the
 //! owner's where-clauses as the check assumes them (rules/control.rs `start_body`).
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_own::cap::Vec as CapVec;
 use crate::error::table_alloc;

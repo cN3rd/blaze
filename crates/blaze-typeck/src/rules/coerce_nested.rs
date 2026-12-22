@@ -21,6 +21,7 @@
 //! which is the step that refused `Pin<Box<{async block}>>` to
 //! `Pin<Box<dyn Future<Output = u8> + Send>>` (tempo's `BoxFuture` bodies).
 
+use blaze_own::cap::VecCompat;
 use crate::error::{Stop, table_alloc};
 use crate::machine::Machine;
 use crate::ty::{Ty, TyList, TyView, TypeCtx};

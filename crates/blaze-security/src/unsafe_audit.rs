@@ -8,6 +8,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::compat::VecCompat;
 use core::fmt;
 
 use bstd::brand::LinearGuard;
@@ -242,7 +243,7 @@ pub fn sign_unsafe_approval(
     ]);
     SignedUnsafeApproval {
         def_hash,
-        auditor_id: String::from_str(auditor_id, alloc),
+        auditor_id: String::from(auditor_id),
         auditor_pubkey: *signing_key.public_key(),
         signature,
     }
@@ -280,11 +281,10 @@ pub fn verify_unsafe_audit_trail(
         if block.reason.as_str().trim().is_empty() {
             failures.push(UnsafeAuditFailure {
                 def_hash: block.def_hash,
-                crate_name: String::from_str(block.crate_name.as_str(), alloc),
-                fn_path: String::from_str(block.fn_path.as_str(), alloc),
+                crate_name: String::from(block.crate_name.as_str()),
+                fn_path: String::from(block.fn_path.as_str()),
                 kind: UnsafeAuditFailureKind::MissingSafetyReason,
-            },
-            alloc);
+            });
             continue;
         }
 
@@ -331,16 +331,15 @@ pub fn verify_unsafe_audit_trail(
         }
 
         match verified_by {
-            Some(pk) => approved.push((block, pk), alloc),
+            Some(pk) => approved.push((block, pk)),
             None => {
                 let kind = best_failure.unwrap_or(UnsafeAuditFailureKind::MissingApproval);
                 failures.push(UnsafeAuditFailure {
                     def_hash: block.def_hash,
-                    crate_name: String::from_str(block.crate_name.as_str(), alloc),
-                    fn_path: String::from_str(block.fn_path.as_str(), alloc),
+                    crate_name: String::from(block.crate_name.as_str()),
+                    fn_path: String::from(block.fn_path.as_str()),
                     kind,
-                },
-                alloc);
+                });
             }
         }
     }

@@ -1,6 +1,7 @@
 //! Copy says nothing about which bit patterns are valid. Require evidence of
 //! reinterpretation as well as the bound: typed containers also build slices.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::cap::Map;
 use blaze_own::{Alloc, cap::Vec};
 
@@ -394,7 +395,7 @@ fn scan<'u>(
                 condition_end = open;
             }
         } else if v.punct(i, b'{') {
-            blocks.push((scope_end, tail, statement, condition_end), alloc);
+            blocks.push((scope_end, tail, statement, condition_end));
             condition_end = i;
             scope_end = v.closing(i).unwrap_or(end);
             tail = slice_tail(v, i, scope_end, destination);
@@ -408,7 +409,7 @@ fn scan<'u>(
                     Some(_) | None => None,
                 };
                 if let Some(inner) = payload {
-                    blocks.push((scope_end, tail, statement, condition_end), alloc);
+                    blocks.push((scope_end, tail, statement, condition_end));
                     scope_end = close;
                     statement = Some(inner);
                 }
@@ -429,7 +430,7 @@ fn scan<'u>(
             while arg < last && !v.punct(arg, b'|') {
                 arg += usize::from(v.is_ident(arg, "mut"));
                 if let Some(name) = v.path_ident(arg) {
-                    shadows.push((last + 1, name, locals.insert(name, Pointer::Other, alloc)), alloc);
+                    shadows.push((last + 1, name, locals.insert(name, Pointer::Other, alloc)));
                 }
                 while arg < last && !matches!(v.kind(arg), Some(K::P(b',' | b'|'))) {
                     let Some(next) = after_group(v, arg) else { break };
@@ -452,7 +453,7 @@ fn scan<'u>(
                 } else if let Some(site) = untyped_transmute(v, eq + 1, end) {
                     cast = Pointer::Transmute(site);
                 }
-                shadows.push((scope_end, name, locals.insert(name, cast, alloc)), alloc);
+                shadows.push((scope_end, name, locals.insert(name, cast, alloc)));
             }
         } else if v.punct(i + 1, b'=') && !v.punct(i + 2, b'=')
             && !v.punct(i + 2, b'>') && matches!(v.kind(i - 1), Some(K::P(b'{' | b';' | b'}')))

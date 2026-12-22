@@ -1,5 +1,6 @@
 //! Borrowed item outlines over BZZIR01's directory and token spans.
 
+use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, cap::Vec};
 use crate::scratch::{Guarded, vector};
@@ -138,8 +139,8 @@ impl<'a> Outline<'a> {
                 }
             }
             words.clear();
-            words.extend_from_slice(raw, alloc);
-            words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD], alloc);
+            words.extend_from_slice(raw);
+            words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]);
             let input = Tokens::new(&words, true).with_extensions(self.extensions())
                 .with_verification(self.verification());
             let output = TopEntryPoint::Expr.parse(input);
@@ -260,11 +261,11 @@ impl OutlineErrors<'_> {
         // Retain the diagnostic location even when its message cannot fit.
         let end = if let Ok(len) = u32::try_from(message.len()) {
             if let Some(end) = start.checked_add(len) {
-                self.messages.extend_from_slice(message.as_bytes(), alloc);
+                self.messages.extend_from_slice(message.as_bytes());
                 end
             } else { start }
         } else { start };
-        self.rows.push(SyntaxError { range, origin, message: Range::new(start, end) }, alloc);
+        self.rows.push(SyntaxError { range, origin, message: Range::new(start, end) });
     }
 
     pub fn errors(&self) -> &[SyntaxError] { &self.rows }

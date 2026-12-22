@@ -154,7 +154,8 @@ pub(crate) fn write_signature_into<R: ExportRunner>(
 
 #[cfg(test)]
 mod tests {
-    use super::{BLOB_HEADER, DIRECTORY_HEADER, HASH, PAGE, refresh_page, signature_header, write_signature_into};
+    use blaze_own::cap::VecCompat;
+use super::{BLOB_HEADER, DIRECTORY_HEADER, HASH, PAGE, refresh_page, signature_header, write_signature_into};
     use crate::par::SequentialExportRunner;
 
     #[test]

@@ -55,8 +55,8 @@ impl<'a> Ignores<'a> {
             for line in lines(&bytes) {
                 if let Some((negated, pattern, only_directory)) = rule(line) {
                     let mut owned = Scratch::with_capacity(pattern.len(), alloc);
-                    owned.extend_from_slice(pattern, alloc);
-                    rules.push(Rule { negated, only_directory, pattern: owned }, alloc);
+                    owned.extend_from_slice(pattern);
+                    rules.push(Rule { negated, only_directory, pattern: owned });
                 }
             }
         }

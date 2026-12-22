@@ -4,6 +4,7 @@
 //! It is owned by the FactCache row whose ordered columns it indexes. It
 //! never reads a header, changes a read witness or outlives those columns.
 
+use blaze_own::cap::VecCompat;
 use crate::error::{CheckError, table_alloc};
 use blaze_own::blaze_int::idx;
 use blaze_own::cap::CompactVec;
@@ -229,10 +230,10 @@ impl<'a> ImplTree<'a> {
             return Ok(tree);
         }
         {
-            tree.keys.try_reserve_exact(keys, alloc).map_err(table_alloc)?;
-            tree.entries.try_reserve_exact(keys, alloc).map_err(table_alloc)?;
-            tree.postings.try_reserve_exact(words, alloc).map_err(table_alloc)?;
-            tree.wildcards.try_reserve_exact(blankets.len(), alloc).map_err(table_alloc)?;
+            tree.keys.try_reserve_exact(keys).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+            tree.entries.try_reserve_exact(keys).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+            tree.postings.try_reserve_exact(words).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+            tree.wildcards.try_reserve_exact(blankets.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             for &(_, row) in blankets {
                 tree.wildcards.try_push(row, alloc).map_err(|r| table_alloc(r.why))?;
             }
@@ -307,7 +308,7 @@ impl<'a> ImplTree<'a> {
             return Self::from_sorted(&[], lane, alloc);
         }
         let mut rows = crate::scratch_vec(alloc);
-        ({ rows.try_reserve_exact(len, alloc) }).map_err(table_alloc)?;
+        ({ rows.try_reserve_exact(len) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for i in 0..cols.len {
             let at = lane * stride + idx(i);
             let Some(bytes @ [first, ..]) = cols.bytes.get(at..) else {

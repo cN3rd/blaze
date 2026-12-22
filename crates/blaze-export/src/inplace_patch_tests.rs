@@ -62,7 +62,7 @@ fn function(platform: Platform, nops: usize, callee: Option<Symbol>) -> TestResu
                 (RelocKind::Branch26, 0x1400_0000u32, 0)
             };
             body.code.extend_from_slice(&word.to_le_bytes());
-            body.relocs.push(Reloc { at, kind, target, in_relro: false, addend }, alloc);
+            body.relocs.push(Reloc { at, kind, target, in_relro: false, addend });
         } else if x86 {
             body.code.push(0xc3);
         } else {
@@ -208,7 +208,7 @@ fn strong_alignment_and_weak_import_contract_survive_export() -> TestResult {
         let target = if weak { body.weak_outside("optional_fn") } else { body.outside("optional_fn") };
         { let alloc = alloc();
             body.code.extend_from_slice(&0x1400_0000u32.to_le_bytes());
-            body.relocs.push(Reloc { at: 0, kind: RelocKind::Branch26, in_relro: false, target, addend: 0 }, alloc);
+            body.relocs.push(Reloc { at: 0, kind: RelocKind::Branch26, in_relro: false, target, addend: 0 });
         }
         finish(MAC, body)
     };
@@ -503,7 +503,7 @@ fn invalid_edits_and_missing_imports_are_refused_by_name() -> TestResult {
         let target = import.outside("new_external");
         { let alloc = alloc();
             import.code.extend_from_slice(&word.to_le_bytes());
-            import.relocs.push(Reloc { at: 0, in_relro: false, kind, target, addend: 0 }, alloc);
+            import.relocs.push(Reloc { at: 0, in_relro: false, kind, target, addend: 0 });
         }
         let bytes = finish(MAC, import)?;
         let reason = refuse(&[edit(middle, bytes.as_slice())?])?;
@@ -533,8 +533,7 @@ fn x86_pc32_overflow_requires_a_longer_reach() -> TestResult {
             in_relro: false,
             // The field starts at byte 1, so its displacement is exactly 2^31.
             addend: (1i64 << 31) + 1,
-        },
-        alloc);
+        });
     }
     let bytes = finish(platform, body)?;
     assert!(matches!(
@@ -561,7 +560,7 @@ fn edits_cannot_change_unwind_relro_data_tls_or_interior_references() -> TestRes
     let mut relro = Emitted::new_in(alloc());
     { let alloc = alloc();
         relro.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
-        relro.relro.extend_from_slice(&[0; 8], alloc);
+        relro.relro.extend_from_slice(&[0; 8]);
     }
     assert_eq!(refuse(relro)?, RelinkRequired::RelroNotSupported { symbol: middle });
     for (space, kind, addend, reason) in [
@@ -573,7 +572,7 @@ fn edits_cannot_change_unwind_relro_data_tls_or_interior_references() -> TestRes
         let target = body.target(Target { space, symbol: leaf });
         { let alloc = alloc();
             body.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
-            body.relocs.push(Reloc { at: 0, in_relro: false, kind, target, addend }, alloc);
+            body.relocs.push(Reloc { at: 0, in_relro: false, kind, target, addend });
         }
         assert_eq!(refuse(body)?, reason);
     }

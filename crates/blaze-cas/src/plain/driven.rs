@@ -2586,7 +2586,7 @@ mod par_commit_and_open_dst_tests {
         // intra-batch duplicates (exercising parallel TwoValues + SkipSame + seal_entries_par).
         let mut batch2a = Batch::new(Namespace::LOCAL);
         let mut batch2b = Batch::new(Namespace::LOCAL);
-        let mut root_keys = cap::Vec::with_capacity(64, alloc);
+        let mut root_keys = cap::Vec::with_capacity(64);
         for i in 0..40u32 {
             let key = k(10_000 + i);
             let buf = payload_bytes::<8192>(10_000 + i);
@@ -2594,31 +2594,31 @@ mod par_commit_and_open_dst_tests {
             if i < 8 {
                 must_ok(batch2b.put(key, TAG, buf.as_slice()), "batch2b intra-batch dup");
             }
-            root_keys.push(key, alloc);
+            root_keys.push(key);
         }
         for i in 0..24u32 {
             for (j, slot) in small.iter_mut().enumerate() {
                 *slot = i.to_le_bytes()[0].wrapping_mul(29).wrapping_add(j.to_le_bytes()[0]);
             }
             must_ok(batch2b.put(k(i), TAG, &small), "batch2b committed dup");
-            root_keys.push(k(i), alloc);
+            root_keys.push(k(i));
         }
         let c2 = must_ok(store.commit_with_par(&[&batch2a, &batch2b], par), "commit 2");
         assert_eq!(c2.segments.len(), 1);
 
         // Commit 3: pin an indexed root and a direct root referencing both segments.
-        let mut indexes = cap::Vec::with_capacity(16, alloc);
+        let mut indexes = cap::Vec::with_capacity(16);
         for keys in root_keys.chunks(4) {
-            indexes.push(must_ok(store.index(keys), "index"), alloc);
+            indexes.push(must_ok(store.index(keys), "index"));
         }
         must_ok(store.root_through("par.reach", &indexes, ROOT_LIFE_NS), "root_through");
         must_ok(store.root_for("par.answer", &[k(0), k(10_000)], ROOT_LIFE_NS), "root_for");
         let c3 = must_ok(store.commit_with_par(&[], par), "commit 3 roots");
 
-        let mut seg_ids = cap::Vec::with_capacity(3, alloc);
-        seg_ids.extend_from_slice(&c1.segments, alloc);
-        seg_ids.extend_from_slice(&c2.segments, alloc);
-        seg_ids.extend_from_slice(&c3.segments, alloc);
+        let mut seg_ids = cap::Vec::with_capacity(3);
+        seg_ids.extend_from_slice(&c1.segments);
+        seg_ids.extend_from_slice(&c2.segments);
+        seg_ids.extend_from_slice(&c3.segments);
 
         // Simulate crash / reboot (boot 1 -> boot 2, unsealed segments) and verify via check_segment_par.
         let mut sim = store.into_driver();

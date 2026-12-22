@@ -12,6 +12,7 @@
 //!    movable across worker threads. Violations emit `TypedFinding::LocalBorrowAcrossDo`
 //!    (lint `"local-borrow-across-do"`).
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 
 use crate::body::{Expr, Pat, RhsEvaluation, Stmt, UnOp, rhs_evaluation};

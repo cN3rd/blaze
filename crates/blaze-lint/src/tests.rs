@@ -1,6 +1,8 @@
 //! The rules on written cases and their look-alikes, the fix round trip, the item-alone
 //! property over generated files, and planted bugs those checks must catch.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt::{Arguments, Write};
 
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
@@ -2666,7 +2668,7 @@ fn matched<
         if dfa.has_match(state) {
             dfa.for_each_match(state, |seq| {
                 let len = usize::from(patterns[usize::from(seq)].len);
-                got.push((seq, crate::low_u32(at + 1 - len), crate::low_u32(at)), alloc);
+                got.push((seq, crate::low_u32(at + 1 - len), crate::low_u32(at)));
             });
         }
     }
@@ -2682,7 +2684,7 @@ fn scanned(patterns: &[TokenPattern], syms: &[u8], alloc: Alloc<'_>) -> Vec<(u16
         for start in 0..syms.len() {
             if syms[start..].starts_with(pattern) {
                 let Ok(id) = u16::try_from(row) else { panic!("sequence ID out of range") };
-                got.push((id, crate::low_u32(start), crate::low_u32(start + pattern.len() - 1)), alloc);
+                got.push((id, crate::low_u32(start), crate::low_u32(start + pattern.len() - 1)));
             }
         }
     }
@@ -2737,9 +2739,9 @@ fn rule_trie_equals_a_scan_per_sequence() {
         let mut syms = Vec::new();
         for (row, cut, other) in pieces {
             let pattern = PATTERNS[row].as_slice();
-            syms.extend_from_slice(&pattern[..cut.min(pattern.len())], alloc);
+            syms.extend_from_slice(&pattern[..cut.min(pattern.len())]);
             if other {
-                syms.push(OTHER, alloc);
+                syms.push(OTHER);
             }
         }
         let want = scanned(&PATTERNS, &syms, alloc);
@@ -2877,7 +2879,7 @@ fn whole(text: &str, scope: Scope, alloc: Alloc<'_>) -> Vec<Abs> {
     let unit = Unit { text, holes: &[], scope };
     match lint(&RuleSet::ALL, &unit, alloc, &mut out) {
         Ok(_) => {
-            let mut rows = Vec::with_capacity(out.list.len(), alloc);
+            let mut rows = Vec::with_capacity(out.list.len());
             rows.extend_from_iter(out.list.iter().map(|f| (f.template, f.range.start, f.range.end)), alloc);
             rows
         }
@@ -2983,10 +2985,10 @@ fn split(text: &str, scope: Scope, prelexed: bool, alloc: Alloc<'_>) -> Vec<Abs>
     let zir = parsed_zir(text, alloc);
     let Ok(units) = Units::plan_zir(zir.view(), alloc) else { panic!("plan ZIR fixture") };
     let mut scopes = Vec::new();
-    let mut runs = Vec::with_capacity(units.list.len(), alloc);
+    let mut runs = Vec::with_capacity(units.list.len());
     let mut out = Findings::new_in(alloc);
     let record = |done: crate::UnitLinted| {
-        runs.push((units.list[done.unit].base, done.findings), alloc);
+        runs.push((units.list[done.unit].base, done.findings));
     };
     let result = if prelexed {
         units.lint_all_zir(&RuleSet::ALL, zir.view(), scope, alloc, &mut out, &mut scopes, record)
@@ -3063,9 +3065,9 @@ const ATTRS: [&str; 5] = ["", "", "#[test]", "#[cfg(test)]", "#[inline]"];
 
 fn put_lines(out: &mut String, indent: &str, text: &str, alloc: Alloc<'_>) {
     for line in text.split('\n') {
-        out.push_str(indent, alloc);
-        out.push_str(line, alloc);
-        out.push('\n', alloc);
+        out.push_str(indent);
+        out.push_str(line);
+        out.push('\n');
     }
 }
 
@@ -3086,14 +3088,14 @@ fn gen_fn(tape: &Tape, indent: &str, names: &mut u32, out: &mut String, alloc: A
     let statements = tape.vec(0..=4, "statements", |t| *t.one_of(&STATEMENTS, "statement"));
     for statement in statements {
         for line in statement.split('\n') {
-            out.push_str(&body, alloc);
+            out.push_str(&body);
             for (at, piece) in line.split("NAME").enumerate() {
                 if at != 0 {
-                    out.push_str(&name, alloc);
+                    out.push_str(&name);
                 }
-                out.push_str(piece, alloc);
+                out.push_str(piece);
             }
-            out.push('\n', alloc);
+            out.push('\n');
         }
     }
     put_lines(out, indent, "}", alloc);
@@ -3195,11 +3197,11 @@ fn significant(text: &str, alloc: Alloc<'_>) -> (Vec<(u32, u32)>, bool) {
                     LiteralKind::RawStr { n_hashes } | LiteralKind::RawByteStr { n_hashes }
                     | LiteralKind::RawCStr { n_hashes } => n_hashes.is_none(),
                 };
-                out.push((start, end), alloc);
+                out.push((start, end));
             }
             TokenKind::Unknown | TokenKind::InvalidIdent | TokenKind::UnknownPrefix | TokenKind::UnknownPrefixLifetime => {
                 bad = true;
-                out.push((start, end), alloc);
+                out.push((start, end));
             }
             TokenKind::Frontmatter { .. } | TokenKind::Ident | TokenKind::RawIdent | TokenKind::ForcedKeywordIdent
             | TokenKind::RawLifetime | TokenKind::GuardedStrPrefix | TokenKind::Lifetime { .. }
@@ -3208,7 +3210,7 @@ fn significant(text: &str, alloc: Alloc<'_>) -> (Vec<(u32, u32)>, bool) {
             | TokenKind::At | TokenKind::Pound | TokenKind::Tilde | TokenKind::Question | TokenKind::Colon
             | TokenKind::Dollar | TokenKind::Eq | TokenKind::Bang | TokenKind::Lt | TokenKind::Gt | TokenKind::Minus
             | TokenKind::And | TokenKind::Or | TokenKind::Plus | TokenKind::Star | TokenKind::Slash | TokenKind::Caret
-            | TokenKind::Percent => out.push((start, end), alloc),
+            | TokenKind::Percent => out.push((start, end)),
         }
     }
     (out, bad)
@@ -3279,7 +3281,7 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
                 } else {
                     out.text_of(edit)
                 };
-                edits.push((range, put), alloc);
+                edits.push((range, put));
             }
         }
     }
@@ -3290,7 +3292,7 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
     let (old_tokens, _) = significant(text, alloc);
     let old_tokens = LinearGuard::new(old_tokens, move |tokens| tokens.drop_with(alloc));
     let mut expected = LinearGuard::new(Vec::new(), move |tokens: Vec<&str>| tokens.drop_with(alloc));
-    let mut used = LinearGuard::new(Vec::from_elem(false, edits.len(), alloc), move |used| used.drop_with(alloc));
+    let mut used = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(false, edits.len())), move |used| used.drop_with(alloc));
     // Every non-empty edit must cover one or more whole significant tokens without splitting
     // any neighbouring token (trailing/leading whitespace inside the edit is allowed so fixes
     // like removing `mut ` or a whole `use` line leave clean formatting).
@@ -3342,7 +3344,7 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
                     put.free(alloc);
                 }
             }
-            None => expected.push(&text[crate::index(start)..crate::index(end)], alloc),
+            None => expected.push(&text[crate::index(start)..crate::index(end)]),
         }
         for (at, (r, put)) in edits.iter().enumerate() {
             if r.is_empty() && r.start == end {
@@ -3446,7 +3448,7 @@ fn split_own(text: &str, scope: Scope, plant: OwnPlant, alloc: Alloc<'_>) -> Res
     let zir = parsed_zir(text, alloc);
     let units = Units::plan_zir(zir.view(), alloc).map_err(|e| blaze_sim::broke!(harness: format_args!("the units were refused: {e:?}")))?;
     let variants = Variants::gather(text, alloc).map_err(|e| blaze_sim::broke!(harness: format_args!("the file's variants were refused: {e:?}")))?;
-    let mut scopes = LinearGuard::new(Vec::from_elem(scope, units.list.len(), alloc), move |scopes| scopes.drop_with(alloc));
+    let mut scopes = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(scope, units.list.len())), move |scopes| scopes.drop_with(alloc));
     let mut got = LinearGuard::new(Vec::new(), move |rows: Vec<Abs>| rows.drop_with(alloc));
     let mut out = Findings::new_in(alloc);
     for at in 0..units.list.len() {
@@ -3481,7 +3483,7 @@ fn split_own(text: &str, scope: Scope, plant: OwnPlant, alloc: Alloc<'_>) -> Res
                     .ok_or_else(|| blaze_sim::broke!(oracle: format_args!("unit {at}: own range {:?} has no place in the unit\n{text}", finding.range)))?,
                 OwnPlant::Unshifted => finding.range,
             };
-            got.push((finding.template, plan.base + range.start, plan.base + range.end), alloc);
+            got.push((finding.template, plan.base + range.start, plan.base + range.end));
         }
     }
     got.sort_unstable();

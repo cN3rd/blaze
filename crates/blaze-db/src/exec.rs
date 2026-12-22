@@ -8,6 +8,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::fmt::Write as _;
@@ -229,7 +230,7 @@ impl<A: Allocator + Copy> RowScope<A> {
         };
         let owner = Erased::new(&self.alloc);
         { let alloc = owner.handle();
-            slot.col_names.try_reserve_exact(table.columns.len(), alloc)?;
+            slot.col_names.try_reserve_exact(table.columns.len()).map_err(blaze_own::AllocFailure::from)?;
             for c in table.columns.as_slice() {
                 slot.col_names.try_push(String::try_from_str_in(c.name.as_str(), self.alloc)?, alloc)?;
             }
@@ -736,7 +737,7 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
             let right_qual = right_alias.unwrap_or(right_table.name.as_str());
 
             let mut left_quals = CapVec::new();
-            left_quals.try_reserve_exact(scope.tables.len(), alloc)?;
+            left_quals.try_reserve_exact(scope.tables.len()).map_err(blaze_own::AllocFailure::from)?;
             for st in scope.tables.as_slice() {
                 left_quals.try_push(st.qualifier.as_str(), alloc)?;
             }
@@ -744,7 +745,7 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
             let right_col_count = right_table.columns.len();
             let right_entries = btree::scan_all(pager, right_table.root_pba)?;
             let mut right_rows = CapVec::new();
-            right_rows.try_reserve_exact(right_entries.len(), alloc)?;
+            right_rows.try_reserve_exact(right_entries.len()).map_err(blaze_own::AllocFailure::from)?;
             for (key, raw_row) in right_entries.as_slice() {
                 stats.rows_scanned = stats.rows_scanned.saturating_add(1);
                 let row = decode_table_row(right_table, key.as_slice(), raw_row.as_slice(), provider, alloc)?;
@@ -848,7 +849,7 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
     let mut result = result_set(desc, plan, stats, provider)?;
 
     let mut order_aliases = CapVec::new();
-    order_aliases.try_reserve_exact(select.order_by.len(), alloc)?;
+    order_aliases.try_reserve_exact(select.order_by.len()).map_err(blaze_own::AllocFailure::from)?;
     for term in select.order_by.iter() {
         let pos = order_alias_position(term, select.columns.as_slice(), result.columns());
         order_aliases.try_push(pos, alloc)?;
@@ -893,7 +894,7 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
                 provider,
             )?;
             let mut order_keys = nested_buffer(alloc);
-            order_keys.try_reserve_exact(select.order_by.len(), alloc)?;
+            order_keys.try_reserve_exact(select.order_by.len()).map_err(blaze_own::AllocFailure::from)?;
             for (term, alias) in select.order_by.iter().zip(order_aliases.iter()) {
                 let kv = match *alias {
                     Some(pos) => Value::from_value_ref(
@@ -914,7 +915,7 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
             let projected =
                 project_row(select.columns.as_slice(), &scope, row.as_slice(), params, provider)?;
             let mut order_keys = nested_buffer(alloc);
-            order_keys.try_reserve_exact(select.order_by.len(), alloc)?;
+            order_keys.try_reserve_exact(select.order_by.len()).map_err(blaze_own::AllocFailure::from)?;
             for (term, alias) in select.order_by.iter().zip(order_aliases.iter()) {
                 let kv = match *alias {
                     Some(pos) => Value::from_value_ref(
@@ -997,7 +998,7 @@ fn exec_insert<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
 
     // Resolve target column indices once.
     let mut target_col_indices = CapVec::new();
-    target_col_indices.try_reserve_exact(insert.columns.len(), alloc)?;
+    target_col_indices.try_reserve_exact(insert.columns.len()).map_err(blaze_own::AllocFailure::from)?;
     let (table_col_count, pk_idx, table_name_owned) = {
         let table = catalog.tables.get(table_idx).ok_or(DbError::TableNotFound)?;
         for col_name in insert.columns.iter() {
@@ -1030,7 +1031,7 @@ fn exec_insert<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
 
     for row_exprs in insert.rows.iter() {
         let mut row_vals = CapVec::new();
-        row_vals.try_reserve_exact(table_col_count, alloc)?;
+        row_vals.try_reserve_exact(table_col_count).map_err(blaze_own::AllocFailure::from)?;
         for _ in 0..table_col_count {
             row_vals.try_push(Value::Null, alloc)?;
         }
@@ -1134,7 +1135,7 @@ fn exec_update<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
 
     let mut scope = RowScope::empty(provider);
     let mut set_targets = CapVec::new();
-    set_targets.try_reserve_exact(update.sets.len(), alloc)?;
+    set_targets.try_reserve_exact(update.sets.len()).map_err(blaze_own::AllocFailure::from)?;
     let table_name_owned = {
         let table = catalog.tables.get(table_idx).ok_or(DbError::TableNotFound)?;
         scope.push_table(table, None)?;
@@ -1162,7 +1163,7 @@ fn exec_update<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
 
     for old in candidates.as_slice() {
         let mut new_vals = CapVec::new();
-        new_vals.try_reserve_exact(old.values.len(), alloc)?;
+        new_vals.try_reserve_exact(old.values.len()).map_err(blaze_own::AllocFailure::from)?;
         for v in old.values.as_slice() {
             let copy = Value::from_value_ref(v.as_value_ref(), provider)?;
             new_vals.try_push(copy, alloc)?;
@@ -1620,8 +1621,8 @@ fn build_groups<A: Allocator + Copy, B: Allocator>(
     alloc: Alloc<'_>,
 ) -> Result<(), DbError> {
     if group_by.is_empty() {
-        groups.try_reserve_exact(1, alloc)?;
-        groups.push(CapVec::new(), alloc);
+        groups.try_reserve_exact(1).map_err(blaze_own::AllocFailure::from)?;
+        groups.push(CapVec::new());
         let group = groups.first_mut().ok_or(DbError::CorruptRecord {
             reason: "missing implicit group",
         })?;
@@ -1640,7 +1641,7 @@ fn build_groups<A: Allocator + Copy, B: Allocator>(
     let mut probe = CapVec::new();
     for (ri, row) in rows.iter().enumerate() {
         probe.clear();
-        probe.try_reserve_exact(group_by.len(), alloc)?;
+        probe.try_reserve_exact(group_by.len()).map_err(blaze_own::AllocFailure::from)?;
         for expr in group_by {
             let v = eval_expr(expr, scope, row.as_slice(), params, provider)?;
             probe.try_push(v, alloc)?;
@@ -1650,8 +1651,8 @@ fn build_groups<A: Allocator + Copy, B: Allocator>(
         } else {
             let next = groups.len();
             positions.try_reserve(1)?;
-            groups.try_reserve(1, alloc)?;
-            groups.push(CapVec::new(), alloc);
+            groups.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+            groups.push(CapVec::new());
             let key = replace_linear(&mut probe, CapVec::new());
             if positions.insert(key, next).is_some() {
                 return Err(DbError::CorruptRecord { reason: "duplicate group key" });
@@ -2791,7 +2792,7 @@ fn decode_hex_blob<A: Allocator + Copy>(hex: &str, provider: A, alloc: Alloc<'_>
         return Err(DbError::CorruptRecord { reason: "odd-length hex blob literal" });
     }
     let mut out = CapVec::new();
-    out.try_reserve_exact(bytes.len() / 2, alloc)?;
+    out.try_reserve_exact(bytes.len() / 2).map_err(blaze_own::AllocFailure::from)?;
     while let [high, low, rest @ ..] = bytes {
         let hi = hex_nibble(*high)?;
         let lo = hex_nibble(*low)?;
@@ -2827,7 +2828,7 @@ fn result_set<A: Allocator + Copy, B: Allocator>(
     if let Returns::Rows(cols) = &desc.returns {
         let owner = Erased::new(alloc);
         { let alloc = owner.handle();
-            result.columns.try_reserve_exact(cols.len(), alloc)?;
+            result.columns.try_reserve_exact(cols.len()).map_err(blaze_own::AllocFailure::from)?;
             for c in cols.iter() {
                 result.columns.try_push(String::try_from_str_in(c.name, result.alloc)?, alloc)?;
             }
@@ -2900,7 +2901,7 @@ fn concat_rows<A: Allocator + Copy>(
     let width = left.len().checked_add(right.len()).ok_or(DbError::IntegerOverflow)?;
     let mut out = Row::new(alloc);
     let owner = Erased::new(alloc);
-    { let alloc = owner.handle(); out.values.try_reserve_exact(width, alloc)?; }
+    { let alloc = owner.handle(); out.values.try_reserve_exact(width).map_err(blaze_own::AllocFailure::from)?; }
     for v in left {
         out.try_push(Value::from_value_ref(v.as_value_ref(), alloc)?)?;
     }
@@ -2918,7 +2919,7 @@ fn pad_null_row<A: Allocator + Copy>(
     let width = left.len().checked_add(nulls).ok_or(DbError::IntegerOverflow)?;
     let mut out = Row::new(alloc);
     let owner = Erased::new(alloc);
-    { let alloc = owner.handle(); out.values.try_reserve_exact(width, alloc)?; }
+    { let alloc = owner.handle(); out.values.try_reserve_exact(width).map_err(blaze_own::AllocFailure::from)?; }
     for v in left {
         out.try_push(Value::from_value_ref(v.as_value_ref(), alloc)?)?;
     }

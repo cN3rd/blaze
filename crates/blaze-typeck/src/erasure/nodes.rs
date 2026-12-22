@@ -2,6 +2,7 @@
 //! edges only: a local use cannot resurrect its discarded declaration and a jump does
 //! not start a second walk of its enclosing loop.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec as Column;
 
@@ -230,7 +231,7 @@ impl CopyNodes<'_> {
     fn text(&mut self, first: u32, len: u32, alloc: Alloc<'_>) -> Result<u32, CheckError> {
         let start = index(self.out.asm_text.len())?;
         start.checked_add(len).ok_or(CheckError::Limit(Limit::Table))?;
-        self.out.asm_text.push_str(self.source.asm_text_at(first, len)?, alloc);
+        self.out.asm_text.push_str(self.source.asm_text_at(first, len)?);
         Ok(start)
     }
 
@@ -432,8 +433,8 @@ impl CopyNodes<'_> {
         }
         // Removing nodes in source order cannot introduce more edition runs.
         // Reserve before push_run, whose append is infallible at the call site.
-        self.out.expr_editions.try_reserve_exact(body.expr_editions.len(), alloc).map_err(table_alloc)?;
-        self.out.pat_editions.try_reserve_exact(body.pat_editions.len(), alloc).map_err(table_alloc)?;
+        self.out.expr_editions.try_reserve_exact(body.expr_editions.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        self.out.pat_editions.try_reserve_exact(body.pat_editions.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for (i, &new) in ids.exprs.iter().enumerate() {
             if let Some(id) = new {
                 let old = ExprId(index(i)?);

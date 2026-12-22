@@ -11,6 +11,7 @@
 #![deny(blaze::sans_io_core)]
 #![deny(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::Vec;
@@ -180,8 +181,8 @@ impl Par for ShuffledPar<'_> {
         let owner = Erased::new(alloc);
         let mut out = Vec::with_capacity_in(chunks, alloc);
         { let alloc = owner.handle();
-            let mut order = cap::Vec::with_capacity(chunks, alloc);
-            let mut slots = cap::Vec::<Option<R>>::with_capacity(chunks, alloc);
+            let mut order = cap::Vec::with_capacity(chunks);
+            let mut slots = cap::Vec::<Option<R>>::with_capacity(chunks);
             order.extend_from_iter(0..chunks, alloc);
             slots.extend_from_iter((0..chunks).map(|_| None), alloc);
             self.shuffle(order.as_mut_slice());
@@ -215,9 +216,9 @@ impl Par for ShuffledPar<'_> {
         let chunks = crate::ceil_ratio(items.len(), step);
         let owner = Erased::new(SHUFFLE_TEST_ALLOC);
         { let alloc = owner.handle();
-            let mut list = cap::Vec::with_capacity(chunks, alloc);
+            let mut list = cap::Vec::with_capacity(chunks);
             for (idx, chunk) in items.chunks_mut(step).enumerate() {
-                list.push((idx.saturating_mul(step), chunk), alloc);
+                list.push((idx.saturating_mul(step), chunk));
             }
             self.shuffle(list.as_mut_slice());
             for (start, chunk) in list.iter_mut() {

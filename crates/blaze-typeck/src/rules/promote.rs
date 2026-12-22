@@ -41,6 +41,7 @@
 //! temporary, as before this rule. A borrow inside an inline `const { .. }` is never listed:
 //! the block is consteval's and its borrows are part of its value.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_hash::cap::Map;
 use crate::zir::Guarded;

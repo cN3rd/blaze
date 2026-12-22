@@ -35,6 +35,7 @@
 //! `opaque_ambiguity_gap`; blaze-ladder's front2 (opaque_auto.rs) then has the opaque's defining
 //! body checked and checks the caller again with the hidden type given.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use crate::error::{CheckError, Limit, Stop};
 use crate::ids::{ExprId, ItemKey};

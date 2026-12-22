@@ -11,6 +11,7 @@
 //! `#[allow(blaze::dyn_dispatch_in_hot_loop)]` / `#[expect(blaze::dyn_dispatch_in_hot_loop)]` /
 //! `#![allow(blaze::dyn_dispatch_in_hot_loop)]`.
 
+use blaze_own::cap::VecCompat;
 use crate::engine::K;
 use blaze_hash::cap::Map;
 use blaze_own::{Alloc, DropWith, cap::Vec};

@@ -11,6 +11,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_air::consteval_host::{self, ConstEvalHost};
@@ -934,7 +935,7 @@ impl ComptimeTypeResolver {
             };
             let mut fields = crate::scratch_vec(alloc);
             let source = self.arena.synthesized_fields(entry);
-            fields.try_reserve(source.len(), alloc)?;
+            fields.try_reserve(source.len()).map_err(blaze_own::AllocFailure::from)?;
             for field in source {
                 let visibility = match field.vis {
                     blaze_comptime::FieldVis::Private => SynthVisibility::Private,
@@ -962,7 +963,7 @@ impl ComptimeTypeResolver {
         };
         let mut variants = crate::scratch_vec(alloc);
         let source = self.arena.synthesized_enum_variants(entry);
-        variants.try_reserve(source.len(), alloc)?;
+        variants.try_reserve(source.len()).map_err(blaze_own::AllocFailure::from)?;
         for variant in source {
             variants.try_push(SynthVariant {
                 name: self.arena.str_at(variant.name),

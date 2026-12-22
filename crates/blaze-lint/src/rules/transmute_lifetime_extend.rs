@@ -266,7 +266,7 @@ impl<'u> Stream<'u> {
 
     fn bind(&mut self, end: usize, name: &'u str, origin: Origin<'u>, alloc: Alloc<'_>) {
         let previous = self.active.insert(name, self.names.len(), alloc);
-        self.names.push(Binding { end, name, origin, previous }, alloc);
+        self.names.push(Binding { end, name, origin, previous });
     }
 
     /// Item names are visible before their declaration. Visit just direct
@@ -367,7 +367,7 @@ impl<'u> Stream<'u> {
         let Some(name) = v.path_ident(i) else { return false };
         if v.is_ident(i, "fn") {
             if let Some(f) = Function::parse(v, i) {
-                self.functions.push(f, alloc);
+                self.functions.push(f);
             }
             return false;
         }

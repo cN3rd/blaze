@@ -2,6 +2,7 @@
 //! The public owners bind growth and teardown to the original allocator.
 //! Nested owners must have ordinary drop glue, including other guarded owners.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::ops::{Deref, DerefMut};
 
@@ -127,7 +128,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
         let limit = INITIAL_BYTES / core::mem::size_of::<T>().max(1);
-        Self(guard(Vec::with_capacity(capacity.min(limit), alloc), alloc))
+        Self(guard(Vec::with_capacity(capacity.min(limit)), alloc))
     }
 
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
@@ -153,7 +154,7 @@ impl<'a, T> GuardedVec<'a, T> {
     // Leave element parameters unmarked so Blaze rejects raw linear values.
     // Teardown runs ordinary element drops and only frees the outer buffer.
     pub fn push(&mut self, value: T) {
-        { let alloc = self.0.1; self.0.0.push(value, alloc) }
+        { let alloc = self.0.1; self.0.0.push(value) }
     }
 
     pub fn pop(&mut self) -> Option<T> {
@@ -207,7 +208,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
 impl<'a, T: Clone> GuardedVec<'a, T> {
     pub fn from_slice(values: &[T], alloc: Alloc<'a>) -> Self {
-        Self(guard(Vec::from_slice(values, alloc), alloc))
+        Self(guard(<[_]>::to_vec(values), alloc))
     }
 
     pub fn from_slice_in(values: &[T], alloc: Alloc<'a>) -> Self {
@@ -215,11 +216,11 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
     }
 
     pub fn extend_from_slice(&mut self, values: &[T]) {
-        { let alloc = self.0.1; self.0.0.extend_from_slice(values, alloc) }
+        { let alloc = self.0.1; self.0.0.extend_from_slice(values) }
     }
 
     pub fn resize(&mut self, len: usize, value: T) {
-        { let alloc = self.0.1; self.0.0.resize(len, value, alloc) }
+        { let alloc = self.0.1; self.0.0.resize(len, value) }
     }
 }
 
@@ -302,7 +303,7 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Self {
-        Self(guard(String::with_capacity(capacity.min(INITIAL_BYTES), alloc), alloc))
+        Self(guard(String::with_capacity(capacity.min(INITIAL_BYTES)), alloc))
     }
 
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
@@ -328,7 +329,7 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
-        Self(guard(String::from_str(text, alloc), alloc))
+        Self(guard(String::from(text), alloc))
     }
 
     pub fn from_str_in(text: &str, alloc: Alloc<'a>) -> Self {
@@ -340,11 +341,11 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn push_str(&mut self, text: &str) {
-        { let alloc = self.0.1; self.0.0.push_str(text, alloc) }
+        { let alloc = self.0.1; self.0.0.push_str(text) }
     }
 
     pub fn push(&mut self, ch: char) {
-        { let alloc = self.0.1; self.0.0.push(ch, alloc) }
+        { let alloc = self.0.1; self.0.0.push(ch) }
     }
 }
 

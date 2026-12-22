@@ -1,6 +1,7 @@
 //! The driver's view of the type tables and solver. [`crate::InferCtx`] implements
 //! [`TypeCtx`] over the blaze-ty arena and blaze-solve.
 
+use blaze_own::cap::VecCompat;
 use crate::error::{CheckError, Stop};
 use crate::ids::{ExprId, FloatTy, FnPtrHeader, IntTy, ItemKey, Mutbl, Name, PatId, RecordSchema, UintTy};
 use crate::world::{Reads, World};

@@ -2,6 +2,7 @@
 //! Work from the discard back to its call, using the engine's delimiter table. A store
 //! call nested inside some other operation is no evidence about that operation's result.
 
+use blaze_own::cap::VecCompat;
 use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, path_end};
 use blaze_hash::cap::Map;
 use blaze_own::{Alloc, cap::Vec};
@@ -82,15 +83,15 @@ impl<'u> Bindings<'u> {
             }
             if v.punct(at, b'{') {
                 if let Some(end) = v.closing(at) {
-                    self.scopes.push((at, end), alloc);
+                    self.scopes.push((at, end));
                 }
             }
             let Some(name) = v.path_ident(at) else { continue };
             if v.is_ident(at, "fn") {
                 if let Some((_, close, body, end)) = find_fn_parts(v, at) {
-                    self.scopes.push((body, end), alloc);
+                    self.scopes.push((body, end));
                     let store_result = v.pair(close + 1, b'-', b'>') && typed_store(v, close + 3, true);
-                    self.functions.push((end, store_result), alloc);
+                    self.functions.push((end, store_result));
                 }
             }
             if at == 0 || name == "_" || v.punct(at - 1, b'.') {
@@ -121,7 +122,7 @@ impl<'u> Bindings<'u> {
             if typed || assigned || closure.is_some() {
                 let end = closure.map_or(scope_end, |last| last + 1);
                 let previous = self.active.insert(name, at, alloc);
-                self.restore.push((end, name, previous), alloc);
+                self.restore.push((end, name, previous));
             }
         }
     }

@@ -4,6 +4,7 @@
 //! the bound when the arguments are ground (crate::selected's module doc); then each selected
 //! impl's own where-clauses at its arguments, as further bound rows at the same call.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::{HashMap, HashSet, IndexSet};
 use blaze_own::{Alloc, Vec};
 

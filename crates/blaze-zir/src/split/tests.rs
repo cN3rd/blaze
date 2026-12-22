@@ -2,6 +2,7 @@
 //! in strings, comments, raw strings, nested groups), random edits, and random chunk starts.
 //! The oracle must also catch the planted resplit bug.
 
+use blaze_own::cap::VecCompat;
 use core::fmt::Write;
 
 use blaze_lex::{SkipOptions, Token, TokenKind};
@@ -274,7 +275,7 @@ fn file<'a>(tape: &Tape, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, Broke>
     for snippet in
         tape.vec(0..=12, "snippets", |tape| tape.pick(&SNIPPETS, "snippet").copied())
     {
-        text.push_str(snippet.ok_or_else(|| Broke::oracle("missing snippet"))?, alloc);
+        text.push_str(snippet.ok_or_else(|| Broke::oracle("missing snippet"))?);
     }
     Ok(text)
 }
@@ -297,7 +298,7 @@ fn place(tape: &Tape, text: &str, alloc: Alloc<'_>) -> usize {
     let mut choices = vector::<usize>(alloc);
     if kind == 0 {
         super::serial_ranges(text, SkipOptions::CURRENT, |range| {
-            choices.push(range.to_usize().start, alloc);
+            choices.push(range.to_usize().start);
         });
     } else {
         let needle = ["\"", "/*", "//"][kind - 1];
@@ -316,12 +317,12 @@ fn edit<'a>(tape: &Tape, text: &str, alloc: Alloc<'a>) -> Result<Guarded<'a, Str
     let cut_to = boundary(text, at + tape.index(8, "length"));
     let mut out = string(alloc);
     let kind = tape.below(3, "edit");
-    out.push_str(&text[..at], alloc);
+    out.push_str(&text[..at]);
     if kind != 1 {
-        out.push_str(fragment, alloc);
+        out.push_str(fragment);
     }
     let suffix = if kind == 0 { at } else { cut_to };
-    out.push_str(&text[suffix..], alloc);
+    out.push_str(&text[suffix..]);
     Ok(out)
 }
 
@@ -331,8 +332,7 @@ fn parts<'a>(text: &str, alloc: Alloc<'a>) -> Guarded<'a, Vec<Part>> {
         parts.push(Part {
             range,
             digest: part_digest(&text.as_bytes()[range.to_usize()]),
-        },
-        alloc);
+        });
     });
     parts
 }
@@ -388,9 +388,9 @@ fn the_oracle_catches_a_suffix_kept_unsynced() {
 fn joined_equals_split(text: &str, starts: &[u32], alloc: Alloc<'_>) -> Result<(), Broke> {
     let len = u32::try_from(text.len()).map_err(|_| Broke::oracle("source exceeds u32"))?;
     let mut chunks = vector::<super::Speculated<'_>>(alloc);
-    chunks.reserve(starts.len(), alloc);
+    chunks.reserve(starts.len());
     for (at, &start) in starts.iter().enumerate() {
-        chunks.push(speculate(text, start, starts.get(at + 1).copied().unwrap_or(len), alloc), alloc);
+        chunks.push(speculate(text, start, starts.get(at + 1).copied().unwrap_or(len), alloc));
     }
     let (joined, _) = join(text, &chunks, alloc);
     let want = split_top_level(text, alloc);
@@ -429,12 +429,11 @@ fn join_equals_split_from_any_starts() {
     blaze_sim::check(Config::cases(2000), |tape| {
         let text = file(tape, alloc)?;
         let mut starts = vector::<u32>(alloc);
-        starts.push(0u32, alloc);
+        starts.push(0u32);
         for _ in 0..tape.below(6, "chunks") {
             starts.push(
                 u32::try_from(boundary(&text, tape.index(text.len() + 1, "start")))
                     .map_err(|_| Broke::oracle("source exceeds u32"))?,
-                    alloc,
             );
         }
         starts.sort_unstable();

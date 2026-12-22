@@ -7,6 +7,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::str;
 
@@ -91,10 +92,10 @@ impl<A: Allocator + Copy> CatalogTable<A> {
             pk_col_index: self.pk_col_index,
         };
         let heap = Erased::new(alloc);
-        { let alloc = heap.handle(); table.columns.reserve_exact(self.columns.len(), alloc); }
+        { let alloc = heap.handle(); table.columns.reserve_exact(self.columns.len()); }
         for c in self.columns.as_slice() {
             let column = c.clone_in(alloc);
-            { let alloc = heap.handle(); table.columns.push(column, alloc); }
+            { let alloc = heap.handle(); table.columns.push(column); }
         }
         table
     }
@@ -163,8 +164,8 @@ impl<A: Allocator + Copy> Catalog<A> {
         let mut catalog = Self::empty(owner);
         let heap = Erased::new(owner);
         { let alloc = heap.handle();
-            catalog.tables.try_reserve_exact(self.tables.len(), alloc)?;
-            catalog.indexes.try_reserve_exact(self.indexes.len(), alloc)?;
+            catalog.tables.try_reserve_exact(self.tables.len()).map_err(blaze_own::AllocFailure::from)?;
+            catalog.indexes.try_reserve_exact(self.indexes.len()).map_err(blaze_own::AllocFailure::from)?;
             for source in self.tables.as_slice() {
                 let mut table = CatalogTable {
                     name: source.name.try_clone_in(owner)?,
@@ -173,7 +174,7 @@ impl<A: Allocator + Copy> Catalog<A> {
                     next_rowid: source.next_rowid,
                     pk_col_index: source.pk_col_index,
                 };
-                table.columns.try_reserve_exact(source.columns.len(), alloc)?;
+                table.columns.try_reserve_exact(source.columns.len()).map_err(blaze_own::AllocFailure::from)?;
                 for column in source.columns.as_slice() {
                     table.columns.try_push(CatalogColumn {
                         name: column.name.try_clone_in(owner)?,
@@ -205,13 +206,13 @@ impl<A: Allocator + Copy> Catalog<A> {
         let mut catalog = Catalog::empty(alloc);
         let heap = Erased::new(alloc);
         { let alloc = heap.handle();
-            catalog.tables.reserve_exact(self.tables.len(), alloc);
+            catalog.tables.reserve_exact(self.tables.len());
             for t in self.tables.as_slice() {
-                catalog.tables.push(t.clone_in(catalog.alloc), alloc);
+                catalog.tables.push(t.clone_in(catalog.alloc));
             }
-            catalog.indexes.reserve_exact(self.indexes.len(), alloc);
+            catalog.indexes.reserve_exact(self.indexes.len());
             for ix in self.indexes.as_slice() {
-                catalog.indexes.push(ix.clone_in(catalog.alloc), alloc);
+                catalog.indexes.push(ix.clone_in(catalog.alloc));
             }
         }
         catalog
@@ -249,7 +250,7 @@ impl<A: Allocator + Copy> Catalog<A> {
             pk_col_index: None,
         };
         let heap = Erased::new(alloc);
-        { let alloc = heap.handle(); entry.columns.try_reserve_exact(table.columns.len(), alloc)?; }
+        { let alloc = heap.handle(); entry.columns.try_reserve_exact(table.columns.len()).map_err(blaze_own::AllocFailure::from)?; }
         for (i, col) in table.columns.iter().enumerate() {
             if col.primary_key {
                 if entry.pk_col_index.is_some() {
@@ -555,7 +556,7 @@ fn unique_names<'a, T>(
     alloc: Alloc<'_>,
 ) -> Result<cap::Vec<&'a T>, DbError> {
     let mut sorted = cap::Vec::new();
-    sorted.try_reserve_exact(items.len(), alloc)?;
+    sorted.try_reserve_exact(items.len()).map_err(blaze_own::AllocFailure::from)?;
     for item in items {
         sorted.try_push(item, alloc)?;
     }
@@ -607,7 +608,7 @@ fn encode_catalog_stream<A: Allocator + Copy>(
     alloc: Alloc<'_>,
 ) -> Result<cap::Vec<u8>, DbError> {
     let mut out = cap::Vec::new();
-    out.try_reserve_exact(256, alloc)?;
+    out.try_reserve_exact(256).map_err(blaze_own::AllocFailure::from)?;
     out.try_extend_from_slice(&CAT_STREAM_MAGIC, alloc)?;
     let t_count = u32::try_from(catalog.tables.len())?;
     let i_count = u32::try_from(catalog.indexes.len())?;
@@ -678,7 +679,7 @@ fn decode_catalog_stream<A: Allocator + Copy>(
 
     let heap = Erased::new(alloc);
     let mut catalog = Catalog::empty(alloc);
-    { let alloc = heap.handle(); catalog.tables.try_reserve_exact(t_count, alloc)?; }
+    { let alloc = heap.handle(); catalog.tables.try_reserve_exact(t_count).map_err(blaze_own::AllocFailure::from)?; }
     for _ in 0..t_count {
         tail_min -= TABLE_MIN;
         // Leave enough room for later tables and indexes, including when
@@ -715,7 +716,7 @@ fn decode_catalog_stream<A: Allocator + Copy>(
             next_rowid,
             pk_col_index,
         };
-        { let alloc = heap.handle(); table.columns.try_reserve_exact(col_count, alloc)?; }
+        { let alloc = heap.handle(); table.columns.try_reserve_exact(col_count).map_err(blaze_own::AllocFailure::from)?; }
         for _ in 0..col_count {
             let col_name = read_str(bytes, &mut cursor, alloc)?;
             let storage_byte = *bytes
@@ -737,7 +738,7 @@ fn decode_catalog_stream<A: Allocator + Copy>(
         { let alloc = heap.handle(); catalog.tables.try_push(table, alloc)?; }
     }
 
-    { let alloc = heap.handle(); catalog.indexes.try_reserve_exact(i_count, alloc)?; }
+    { let alloc = heap.handle(); catalog.indexes.try_reserve_exact(i_count).map_err(blaze_own::AllocFailure::from)?; }
     for _ in 0..i_count {
         let name = read_str(bytes, &mut cursor, alloc)?;
         let table_name = read_str(bytes, &mut cursor, alloc)?;

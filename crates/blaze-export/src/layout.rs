@@ -6747,7 +6747,8 @@ impl PatchedSlot {
 
 #[cfg(test)]
 mod bolt_tests {
-    use blaze_code::record::{Space, Symbol, Target, Word};
+    use blaze_own::cap::VecCompat;
+use blaze_code::record::{Space, Symbol, Target, Word};
     use blaze_own::{Alloc, DropWith, LinearGuard};
     use blaze_tier::record::{
         BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded,
@@ -6833,16 +6834,16 @@ mod bolt_tests {
             push_inst(&mut r, LDR_X16);
             push_inst(&mut r, BLR_X16);
             let target = r.target(func(callee));
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
+            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
+            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
         }
         for &loaded in loads {
             let at = u32::try_from(r.code.len())?;
             push_inst(&mut r, ADRP_X0);
             push_inst(&mut r, LDR_X0);
             let target = r.target(func(loaded));
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
+            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
+            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
         }
         let epilogue_bytes = if trap_stub { 4 } else { 8 };
         while r.code.len() + epilogue_bytes < target_bytes {
@@ -6855,10 +6856,10 @@ mod bolt_tests {
             push_inst(&mut r, RET);
         }
         if !relro_refs.is_empty() {
-            r.relro.resize(relro_refs.len() * 8, 0, alloc);
+            r.relro.resize(relro_refs.len() * 8, 0);
             for (k, &name) in relro_refs.iter().enumerate() {
                 let target = r.target(func(name));
-                r.words.push(Word { at: u32::try_from(k * 8)?, target, addend: 0 }, alloc);
+                r.words.push(Word { at: u32::try_from(k * 8)?, target, addend: 0 });
             }
         }
         declare(&mut r, &BasicDeclares)?;
@@ -6935,20 +6936,20 @@ mod bolt_tests {
         let n = members.len();
         let find = |s: Symbol| members.iter().position(|m| m.symbol == s);
         let mut visited = LinearGuard::new(super::CapVec::from_elem(false, n, alloc), move |v| v.drop_with(alloc));
-        let mut order = LinearGuard::new(super::CapVec::with_capacity(n, alloc), move |v| v.drop_with(alloc));
+        let mut order = LinearGuard::new(super::CapVec::with_capacity(n), move |v| v.drop_with(alloc));
         let mut stack = LinearGuard::new(super::CapVec::new(), move |v| v.drop_with(alloc));
         let entry_idx = find(entry).ok_or("missing entry")?;
         for root in core::iter::once(entry_idx).chain(0..n) {
             if visited[root] {
                 continue;
             }
-            stack.push(root, alloc);
+            stack.push(root);
             while let Some(i) = stack.pop() {
                 if visited[i] {
                     continue;
                 }
                 visited[i] = true;
-                order.push(i, alloc);
+                order.push(i);
                 let r = members[i].record;
                 for w in (0..r.words()).rev() {
                     let word = r.word(w);
@@ -6956,7 +6957,7 @@ mod bolt_tests {
                         let t = r.target(usize::try_from(word.target)?);
                         if t.space == Space::Func {
                             if let Some(j) = find(t.symbol).filter(|&j| !visited[j]) {
-                                stack.push(j, alloc);
+                                stack.push(j);
                             }
                         }
                     }
@@ -6965,7 +6966,7 @@ mod bolt_tests {
                     let reloc = r.reloc(k);
                     if let Some(t) = super::named(&r, reloc.target).filter(|t| t.space == Space::Func) {
                         if let Some(j) = find(t.symbol).filter(|&j| !visited[j]) {
-                            stack.push(j, alloc);
+                            stack.push(j);
                         }
                     }
                 }
@@ -6981,7 +6982,7 @@ mod bolt_tests {
             if hot_syms.contains(&members[i].symbol) {
                 for pg in (start / APPLE_PAGE_BYTES)..=(end / APPLE_PAGE_BYTES) {
                     if !pages.contains(&pg) {
-                        pages.push(pg, alloc);
+                        pages.push(pg);
                     }
                 }
             }
@@ -6997,7 +6998,7 @@ mod bolt_tests {
                 let end = p.at + p.len.saturating_sub(1);
                 for pg in (p.at / APPLE_PAGE_BYTES)..=(end / APPLE_PAGE_BYTES) {
                     if !pages.contains(&pg) {
-                        pages.push(pg, alloc);
+                        pages.push(pg);
                     }
                 }
             }

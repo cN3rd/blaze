@@ -22,6 +22,7 @@
 //!      entries in debug/DST builds (`BuildProfile::DebugOrDst`) or refuses undischarged
 //!      obligations under `BuildProfile::ReleaseStrict`.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -508,7 +509,7 @@ pub(crate) fn discharge_safety_contract<'a, A: Allocator>(
 ) -> Result<ContractDischargeReport, UnsafeContractError> {
     let obligations = contract.obligations();
     let mut discharges = crate::scratch_vec::<ObligationDischarge>(alloc);
-    discharges.try_reserve(obligations.len().min(64), alloc)
+    discharges.try_reserve(obligations.len().min(64))
         .map_err(|cause| UnsafeContractError::Allocation(cause.into()))?;
     let mut tier1_caps = UnsafeCapSet::NONE;
     let mut non_tier1_caps = UnsafeCapSet::NONE;

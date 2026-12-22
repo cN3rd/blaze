@@ -2,6 +2,7 @@
 //! This syntax pass recognizes direct comparisons of the two closure arguments,
 //! including projected keys. Only explicit primitive types prove a direct comparison total.
 
+use blaze_own::cap::VecCompat;
 use core::ops::Range;
 
 use blaze_own::{Alloc, cap::Vec};
@@ -240,7 +241,7 @@ fn comparator(v: &View<'_, '_>, method: usize, alloc: Alloc<'_>) -> Option<()> {
         while let Some((recv, op, args)) = call(v, expr) {
             if op == "then" || op == "then_with" {
                 if let Some(tie) = tie_breaker(v, op, args) {
-                    pending.push(tie, alloc);
+                    pending.push(tie);
                 }
             } else if op != "reverse" {
                 if let Some(is_direct) = comparison(v, recv, op, args, a, b) {
@@ -293,7 +294,8 @@ fn comparison(
 
 #[cfg(test)]
 mod tests {
-    use super::RULE;
+    use blaze_own::cap::StringCompat;
+use super::RULE;
     use crate::rules::tests::{FILE, found, none};
 
     #[test]
@@ -301,11 +303,11 @@ mod tests {
         let heap = blaze_own::testing::heap().alloc();
         { let alloc = heap;
             let mut src = blaze_own::cap::String::new();
-            src.push_str("fn f(xs: &mut [i32]) {", alloc);
+            src.push_str("fn f(xs: &mut [i32]) {");
             for _ in 0..super::super::MAX_HEADER_STEPS {
-                src.push(';', alloc);
+                src.push(';');
             }
-            src.push_str("xs |> sort_by(|a,b| a |> partial_cmp(b) |> unwrap); }", alloc);
+            src.push_str("xs |> sort_by(|a,b| a |> partial_cmp(b) |> unwrap); }");
             assert_eq!(found(RULE.rule, src.as_str(), FILE).len(), 1);
             src.free(alloc);
         }

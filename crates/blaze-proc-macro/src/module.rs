@@ -20,6 +20,7 @@
 
 #![blaze::host_glue]
 
+use blaze_own::cap::VecCompat;
 use std::fs::{File, read_dir};
 use std::io::{Error as IoError, ErrorKind, Read};
 use std::path::{Path, PathBuf};
@@ -186,14 +187,14 @@ impl<'l, 'a, A: core::alloc::Allocator + Copy> LockedPackages<'l, 'a, A> {
             let mut seen = blaze_own::BTreeSet::new_in(self.alloc);
             seen.insert(root);
             let mut stack = crate::guarded::Scratch::new(alloc);
-            stack.push(root, alloc);
+            stack.push(root);
             while let Some(at) = stack.pop() {
                 let Some(package) = lock.packages.get(at.index()) else {
                     return Ok(Err(ClosureError::NotLocked { name: format!("lock index {}", at.index()), version: String::new() }));
                 };
                 for dep in package.deps.iter() {
                     if seen.insert(*dep) {
-                        stack.push(*dep, alloc);
+                        stack.push(*dep);
                     }
                 }
             }
@@ -258,15 +259,15 @@ impl<'l, 'a, A: core::alloc::Allocator + Copy> LockedPackages<'l, 'a, A> {
                     (Checksum::Absent, LockSource::Registry { .. } | LockSource::Git { .. }) => package.source_text.as_str(),
                 };
                 let pin = self.corrections.pin(package.name.as_str(), version.0.as_str(), pin);
-                lines.push(format_scratch(scratch_alloc, format_args!("{} {} {pin}", package.name, version.0.as_str())), alloc);
+                lines.push(format_scratch(scratch_alloc, format_args!("{} {} {pin}", package.name, version.0.as_str())));
             }
             lines.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
             let mut joined = guard(CapString::new(), scratch_alloc);
             for (i, line) in lines.iter().enumerate() {
                 if i > 0 {
-                    joined.0.push('\n', alloc);
+                    joined.0.push('\n');
                 }
-                joined.0.push_str(line.0.as_str(), alloc);
+                joined.0.push_str(line.0.as_str());
             }
             blaze_sha256::digest(joined.0.as_bytes())
         };
@@ -379,7 +380,7 @@ fn walk_package_entries<'a>(
 ) -> Result<Scratch<'a, (Scratch<'a, u8>, PathBuf)>, ModuleError> {
     let mut files = Scratch::new(alloc);
     let mut folders = Scratch::new(alloc);
-    folders.push((Scratch::new(alloc), PathBuf::from(dir)), alloc);
+    folders.push((Scratch::new(alloc), PathBuf::from(dir)));
     while let Some((relative, folder)) = folders.pop() {
         for entry in read_dir(&folder).map_err(|e| io_err(&folder, e))? {
             let entry = entry.map_err(|e| io_err(&folder, e))?;
@@ -393,14 +394,14 @@ fn walk_package_entries<'a>(
             }
             let mut at = Scratch::with_capacity(relative.len() + usize::from(!relative.is_empty()) + raw_name.len(), alloc);
             if !relative.is_empty() {
-                at.extend_from_slice(relative.as_slice(), alloc);
-                at.push(b'/', alloc);
+                at.extend_from_slice(relative.as_slice());
+                at.push(b'/');
             }
-            at.extend_from_slice(raw_name, alloc);
+            at.extend_from_slice(raw_name);
             if kind.is_dir() {
-                folders.push((at, path), alloc);
+                folders.push((at, path));
             } else if kind.is_file() {
-                files.push((at, path), alloc);
+                files.push((at, path));
             }
         }
     }
@@ -654,7 +655,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
             MatchedRoot::Exact(i) | MatchedRoot::Superset(i) => i,
         };
         let mut visited = Scratch::with_capacity(unit_graph.units.len(), alloc);
-        visited.resize(unit_graph.units.len(), false, alloc);
+        visited.resize(unit_graph.units.len(), false);
         let mut stack = Scratch::new(alloc);
         let push_deps = |u: &blaze_unit_graph::Unit<'_>,
                          visited: &mut [bool],
@@ -668,7 +669,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
                         && !*seen
                     {
                         *seen = true;
-                        stack.push(didx, alloc);
+                        stack.push(didx);
                     }
                 }
             }
@@ -704,7 +705,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
             if let Some(id) = u.build_script {
                 let script = unit_graph.units.get(id.index()).ok_or_else(missing_root)?;
                 { let alloc = scratch_alloc;
-                    row.push_str(" build-script-edition:", alloc);
+                    row.push_str(" build-script-edition:");
                 }
                 append_inputs(row, script);
                 { let alloc = scratch_alloc;
@@ -720,19 +721,19 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
             }
             Ok(())
         };
-        let mut edition = guard(CapString::from_str("root-unit-edition ", alloc), scratch_alloc);
+        let mut edition = guard(CapString::from("root-unit-edition "), scratch_alloc);
         visit_unit(&mut edition.0, root_u, &mut visited, &mut stack)?;
-        rows.push(edition, alloc);
+        rows.push(edition);
         if matches!(matched_root, MatchedRoot::Superset(_)) {
             let rfeats = sorted_unit_features(root_u, alloc);
-            let mut row = guard(CapString::from_str("root-unit-features ", alloc), scratch_alloc);
+            let mut row = guard(CapString::from("root-unit-features "), scratch_alloc);
             for (i, f) in rfeats.iter().enumerate() {
                 if i > 0 {
-                    row.0.push(',', alloc);
+                    row.0.push(',');
                 }
-                row.0.push_str(f, alloc);
+                row.0.push_str(f);
             }
-            rows.push(row, alloc);
+            rows.push(row);
         }
         while let Some(idx) = stack.pop() {
             let u = unit_graph.units.get(idx).ok_or_else(missing_root)?;
@@ -747,7 +748,7 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
             let pkg = lock.packages.get(u.package.index()).ok_or_else(missing_root)?;
             let mut row = format_scratch(scratch_alloc, format_args!("{} {} {} edition:", u.name.as_str(), u.version.as_str(), kind_word));
             visit_unit(&mut row.0, u, &mut visited, &mut stack)?;
-            row.0.push(' ', alloc);
+            row.0.push(' ');
             match (&pkg.checksum, &pkg.source) {
                 (Checksum::Sha256(sum), LockSource::Path | LockSource::Registry { .. } | LockSource::Git { .. }) => {
                     format_into(&mut row.0, format_args!("checksum:{} {}", sum.as_str(), pkg.source_text.as_str()), alloc);
@@ -774,19 +775,19 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
                     format_into(&mut row.0, format_args!("source:{}", pkg.source_text.as_str()), alloc);
                 }
             }
-            row.0.push(' ', alloc);
+            row.0.push(' ');
             for (i, f) in ufeats.iter().enumerate() {
                 if i > 0 {
-                row.0.push(',', alloc);
+                row.0.push(',');
                 }
-                row.0.push_str(f, alloc);
+                row.0.push_str(f);
             }
-            rows.push(row, alloc);
+            rows.push(row);
         }
         rows.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
         let mut joined = guard(CapString::new(), scratch_alloc);
-        joined.0.push_str(lock_deps, alloc);
-        joined.0.push_str("\nproc-macro-dep-features\n", alloc);
+        joined.0.push_str(lock_deps);
+        joined.0.push_str("\nproc-macro-dep-features\n");
         let mut previous = None;
         for row in rows.iter() {
             let row = row.0.as_str();
@@ -794,9 +795,9 @@ pub fn deps_with_unit_features<S: AsRef<str>, D: AsRef<str>, A: core::alloc::All
                 continue;
             }
             if previous.is_some() {
-                joined.0.push('\n', alloc);
+                joined.0.push('\n');
             }
-            joined.0.push_str(row, alloc);
+            joined.0.push_str(row);
             previous = Some(row);
         }
         blaze_sha256::digest(joined.0.as_bytes())

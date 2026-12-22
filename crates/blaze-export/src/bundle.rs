@@ -500,9 +500,9 @@ mod tests {
     fn eof_discovery_rejects_bad_bounds_and_digest() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut launcher = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-        launcher.reserve_exact(64, alloc);
-        launcher.extend_from_slice(b"\x7fELF native launcher", alloc);
-        launcher.extend_from_slice(&BUNDLE_LAUNCHER_MARKER, alloc);
+        launcher.reserve_exact(64);
+        launcher.extend_from_slice(b"\x7fELF native launcher");
+        launcher.extend_from_slice(&BUNDLE_LAUNCHER_MARKER);
         let payload = b"BZEX01 payload";
         let bytes = { must_ok(assemble(&launcher, payload, alloc), "assemble EOF trailer") };
         let mut file = LinearGuard::new(bytes, move |v| v.drop_with(alloc));
@@ -607,7 +607,7 @@ mod tests {
             assert_eq!(&directory[at..at + sign::HASH], &sign::page_digest(page));
         }
 
-        { file.push(0, alloc); }
+        { file.push(0); }
         assert!(matches!(locate_bytes(&file, true), Err(LocateError::Format(BundleError::MachoSignature))));
         assert_eq!(file.pop(), Some(0));
         bytes::set64(&mut file, trailer_at + 8, 1);

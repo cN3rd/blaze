@@ -26,6 +26,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, Vec};
 
 use crate::body::{Expr, Pat, Stmt, UnOp};

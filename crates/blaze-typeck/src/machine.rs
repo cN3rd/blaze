@@ -8,6 +8,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx as row_index;
 use blaze_hash::{FixedState, HashMap, HashSet, Map, MapOpts, Set, SetOpts};
 use blaze_own::{Alloc, Soa, Vec};
@@ -1932,9 +1933,9 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     ) -> Result<TyList, Stop> {
         let mut types = crate::scratch_vec(self.alloc);
         { let alloc = self.alloc;
-            types.try_reserve_exact(items.len(), alloc).map_err(crate::error::table_alloc)?;
+            types.try_reserve_exact(items.len()).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
             for item in items {
-                types.push(lower(self, item)?, alloc);
+                types.push(lower(self, item)?);
             }
         }
         self.mk_list(&types)
@@ -1970,7 +1971,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let n = self.ty.list_len(l);
         let mut v = crate::scratch_vec(self.alloc);
         { let alloc = self.alloc;
-            v.try_reserve_exact(crate::u32_to_usize(n), alloc).map_err(crate::error::table_alloc)?;
+            v.try_reserve_exact(crate::u32_to_usize(n)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
             for i in 0..n {
                 v.try_push(self.ty.list_get(l, i), alloc).map_err(|r| crate::error::table_alloc(r.why))?;
             }

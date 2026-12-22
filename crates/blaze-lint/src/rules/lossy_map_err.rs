@@ -1,6 +1,8 @@
 //! Both cause-loss rules share one token walk. Prefer lossy_map_err where
 //! it applies and honor explicit suppressions before reporting.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_hash::cap::{Map, Set};
 use blaze_own::{Alloc, cap::Vec};
 
@@ -855,18 +857,18 @@ impl<'u> Bindings<'u> {
             return Ok(rest);
         }
         while let Some((prefix, tail)) = rest.split_once('\\') {
-            joined.try_push_str(prefix, alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(joined.push_str(prefix))?;
             if let Some(after) = tail.strip_prefix('\n').or_else(|| tail.strip_prefix("\r\n")) {
                 rest = after.trim_start_matches([' ', '\t', '\r', '\n']);
             } else if let Some(after) = tail.strip_prefix('\\') {
-                joined.try_push_str("\\\\", alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(joined.push_str("\\\\"))?;
                 rest = after;
             } else {
                 joined.try_push('\\', alloc)?;
                 rest = tail;
             }
         }
-        joined.try_push_str(rest, alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(joined.push_str(rest))?;
         Ok(joined.as_str())
     }
 
@@ -1271,7 +1273,8 @@ pub(crate) fn captures_without_space(literal: &str) -> Result<bool, LintError> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{FILE, found, none};
+    use blaze_own::cap::VecCompat;
+use super::super::tests::{FILE, found, none};
     use crate::{Level, Rule, Step};
 
     #[test]

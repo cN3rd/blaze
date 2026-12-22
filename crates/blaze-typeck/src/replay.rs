@@ -15,6 +15,7 @@
 //! `Path` question whose path the body no longer writes at that scope names no segments to ask
 //! with. Both are [`Replay::Unaskable`]: the body is checked again.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_own::Alloc;
 

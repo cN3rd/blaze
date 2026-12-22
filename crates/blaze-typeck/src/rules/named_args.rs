@@ -1,5 +1,6 @@
 //! Permute expected types, never the argument expressions or their evaluation order.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::Vec};
 use crate::diag::{About, At, DiagCode};
 use crate::error::Stop;

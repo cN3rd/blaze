@@ -286,8 +286,8 @@ pub fn pinned_rows<'a>(target: &str, known: &[Known], alloc: Alloc<'a>) -> Guard
 
 fn pinned_row(target: &str, known: &Known, alloc: Alloc<'_>) -> Option<Row> {
     let mut args = Scratch::with_capacity(known.args.len().saturating_add(1), alloc);
-    args.extend_from_slice(known.args, alloc);
-    args.push("-", alloc);
+    args.extend_from_slice(known.args);
+    args.push("-");
     let Ok(Ask::Compile(compile)) = classify(args.as_slice(), alloc) else { return None };
     let key = compile.key(target, known.snippet.as_bytes());
     Some(Row { key, accepted: known.accepted })

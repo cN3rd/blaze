@@ -28,6 +28,7 @@
 //! `RootMarks::inherited` drops it, while the root's lint levels reach every file), carried in
 //! [`Scope::marks`] and so in every unit's key.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 use blaze_zir::{Edition, SyntaxKind};
 
@@ -1099,7 +1100,7 @@ pub(crate) fn buffered_text(
         let Some(end) = to.checked_add(len) else { return Ok(None) };
         to = end;
     }
-    buf.try_reserve(crate::index(to - from), alloc)?;
+    buf.try_reserve(crate::index(to - from))?;
     for piece in pieces {
         buf.try_extend_from_slice(piece.as_bytes(), alloc)?;
     }

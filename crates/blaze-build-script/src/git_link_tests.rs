@@ -62,9 +62,9 @@ impl<'a> Served<'a> {
     /// is `\0<entries> 0\n` and the root id; then the SHA-1 of all before it.
     fn new(nodes: [(&'static str, Node); 3], ino_shift: u64, alloc: Alloc<'a>) -> Self {
         let mut index = Scratch::new(alloc);
-        index.extend_from_slice(b"DIRC", alloc);
-        index.extend_from_slice(&2u32.to_be_bytes(), alloc);
-        index.extend_from_slice(&u32::try_from(nodes.len()).required("Git fixture u32").to_be_bytes(), alloc);
+        index.extend_from_slice(b"DIRC");
+        index.extend_from_slice(&2u32.to_be_bytes());
+        index.extend_from_slice(&u32::try_from(nodes.len()).required("Git fixture u32").to_be_bytes());
         for (at, (path, node)) in nodes.iter().enumerate() {
             let start = index.len();
             let mode = match node {
@@ -75,23 +75,23 @@ impl<'a> Served<'a> {
             let time = u32::try_from(NODE_TIME).required("index timestamp");
             let ino = u32::try_from(at + 1).required("index inode");
             for field in [time, 0, time, 0, 0, ino, mode, 0, 0, size] {
-                index.extend_from_slice(&field.to_be_bytes(), alloc);
+                index.extend_from_slice(&field.to_be_bytes());
             }
-            index.extend_from_slice(&oid_of(Kind::Blob, node.blob()).0, alloc);
-            index.extend_from_slice(&u16::try_from(path.len()).required("Git fixture u16").to_be_bytes(), alloc);
-            index.extend_from_slice(path.as_bytes(), alloc);
+            index.extend_from_slice(&oid_of(Kind::Blob, node.blob()).0);
+            index.extend_from_slice(&u16::try_from(path.len()).required("Git fixture u16").to_be_bytes());
+            index.extend_from_slice(path.as_bytes());
             let length = index.len() - start;
             for _ in 0..(length + 8) / 8 * 8 - length {
-                index.push(0, alloc);
+                index.push(0);
             }
         }
         let root_line: &[u8] = b"\x003 0\n";
-        index.extend_from_slice(b"TREE", alloc);
-        index.extend_from_slice(&u32::try_from(root_line.len() + TREE.0.len()).required("Git fixture u32").to_be_bytes(), alloc);
-        index.extend_from_slice(root_line, alloc);
-        index.extend_from_slice(&TREE.0, alloc);
+        index.extend_from_slice(b"TREE");
+        index.extend_from_slice(&u32::try_from(root_line.len() + TREE.0.len()).required("Git fixture u32").to_be_bytes());
+        index.extend_from_slice(root_line);
+        index.extend_from_slice(&TREE.0);
         let sum = blaze_sha1::digest(&index);
-        index.extend_from_slice(&sum, alloc);
+        index.extend_from_slice(&sum);
         Served { index, nodes, ino_shift }
     }
 
@@ -103,12 +103,12 @@ impl<'a> Served<'a> {
 impl GitFiles for Served<'_> {
     fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         if rel == ".git/index" {
-            into.extend_from_slice(&self.index, alloc);
+            into.extend_from_slice(&self.index);
             return true;
         }
         // A link is not a file to `read`: its text comes only through `read_link`.
         let Some((_, Node::File(bytes))) = self.node(rel) else { return false };
-        into.extend_from_slice(bytes, alloc);
+        into.extend_from_slice(bytes);
         true
     }
 
@@ -137,7 +137,7 @@ impl GitFiles for Served<'_> {
 
     fn read_link(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), LinkUnread> {
         let Some((_, Node::Link(target))) = self.node(rel) else { return Err(LinkUnread::NotALink) };
-        into.extend_from_slice(target, alloc);
+        into.extend_from_slice(target);
         Ok(())
     }
 }

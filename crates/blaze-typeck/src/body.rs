@@ -8,6 +8,7 @@
 
 #![deny(blaze::std_use)]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_own::Alloc;
 use crate::error::table_alloc;

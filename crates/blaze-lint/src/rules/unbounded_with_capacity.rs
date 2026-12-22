@@ -2,6 +2,7 @@
 //! preserve the value propagate provenance. In particular, a call containing
 //! a read in its arguments is not itself evidence of an unchecked count.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::cap::Map;
 use blaze_own::{Alloc, cap::Vec};
 
@@ -363,7 +364,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
             let Some((_, until, key, raw)) = pending.pop() else { break };
             if let Some(limit) = until {
                 if i < limit {
-                    shadows.push((limit, key, counts.insert(key, raw, alloc)), alloc);
+                    shadows.push((limit, key, counts.insert(key, raw, alloc)));
                 }
             } else {
                 counts.insert(key, raw, alloc);
@@ -376,7 +377,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
             continue;
         }
         if v.punct(i, b'{') {
-            blocks.push(scope, alloc);
+            blocks.push(scope);
             scope = v.closing(i).unwrap_or(scope);
         } else if i == scope {
             scope = blocks.pop().unwrap_or(end);
@@ -386,12 +387,12 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
                 let key = ("", name);
                 if let Some(semi) = find_stmt_semi(v, eq + 1, scope) {
                     let raw = decoded(v, eq + 1, semi, &counts);
-                    pending.push((semi, Some(scope), key, raw), alloc);
+                    pending.push((semi, Some(scope), key, raw));
                 }
             }
         } else if v.path_ident(i).is_some() && !v.tok(i).is_some_and(|t| t.in_attr()) {
             if let Some((from, until, key)) = guard(v, i, scope, &counts) {
-                pending.push((from, Some(until), key, false), alloc);
+                pending.push((from, Some(until), key, false));
             } else if let Some(site) = allocation(v, i) {
                 if count_arg(v, i, site).is_some_and(|(a, b)| decoded(v, a, b, &counts))
                     && !is_locally_allowed(v, site, RULE.lint)
@@ -403,7 +404,7 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_, '_>, body: usize, end: usize, 
             {
                 if let (Some(name), Some(semi)) = (v.path_ident(i), find_stmt_semi(v, i + 2, scope)) {
                     let raw = decoded(v, i + 2, semi, &counts);
-                    pending.push((semi, None, ("", name), raw), alloc);
+                    pending.push((semi, None, ("", name), raw));
                 }
             }
         }

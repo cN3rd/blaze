@@ -2489,7 +2489,8 @@ fn patch_macho_in_place(
 
 #[cfg(test)]
 mod par_tests {
-    use core::fmt::Write as _;
+    use blaze_own::cap::VecCompat;
+use core::fmt::Write as _;
 
     use super::{
         Alloc, CapVec, Chain, ChainError, ChainSeg, DYLD_CHAINED_PTR_START_NONE, DeltaPlan,
@@ -2577,8 +2578,8 @@ mod par_tests {
         {
             let mut r = Emitted::new_in(alloc);
             r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
-            records.push((pers_sym, encode_test_record(r, alloc)?), alloc);
-            owned_names.push((pers_sym, test_name(format_args!("rust_eh_personality"))?), alloc);
+            records.push((pers_sym, encode_test_record(r, alloc)?));
+            owned_names.push((pers_sym, test_name(format_args!("rust_eh_personality"))?));
         }
 
         // 700 functions (> STRTAB_CHUNK_SYMS = 512) with C imports, landing pads, NUL-containing
@@ -2597,8 +2598,8 @@ mod par_tests {
             r.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
             r.code.extend_from_slice(&0xF940_0210u32.to_le_bytes());
             r.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes());
-            r.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::GotPage21, target: ext, addend: 0 }, alloc);
-            r.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::GotPageOff12, target: ext, addend: 0 }, alloc);
+            r.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::GotPage21, target: ext, addend: 0 });
+            r.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::GotPageOff12, target: ext, addend: 0 });
             let imm = u32::try_from(idx & 0xFFFF)?;
             r.code.extend_from_slice(&(0x5280_0000u32 | (imm << 5)).to_le_bytes());
             for _ in 0..6 {
@@ -2608,21 +2609,21 @@ mod par_tests {
             r.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
             if idx % 3 == 0 {
                 r.unwind_frame = Some(Frame { x_pairs: 0b00101, d_pairs: 0b0001 });
-                r.unwind.push(UnwindRow { start: 24, len: 12, landing: 52, action: Action::Cleanup }, alloc);
+                r.unwind.push(UnwindRow { start: 24, len: 12, landing: 52, action: Action::Cleanup });
             } else {
                 r.unwind_frame = Some(Frame::PLAIN);
             }
             declare(&mut r, &BasicDeclares)?;
-            records.push((sym, encode_test_record(r, alloc)?), alloc);
+            records.push((sym, encode_test_record(r, alloc)?));
             let owned = if idx % 17 == 0 {
                 test_name(format_args!("crate::mod\0_fn_{idx}"))?
             } else {
                 test_name(format_args!("crate::mod_fn_{idx}"))?
             };
-            owned_names.push((sym, owned), alloc);
+            owned_names.push((sym, owned));
             if idx == 5 {
                 // Duplicate symbol with lexicographically smaller name to verify deterministic dedup.
-                owned_names.push((sym, test_name(format_args!("aaa_canonical_name"))?), alloc);
+                owned_names.push((sym, test_name(format_args!("aaa_canonical_name"))?));
             }
         }
 
@@ -2659,13 +2660,13 @@ mod par_tests {
             },
         ];
 
-        let mut funcs = LinearGuard::new(CapVec::with_capacity(records.len(), alloc), |v| v.free(alloc));
+        let mut funcs = LinearGuard::new(CapVec::with_capacity(records.len()), |v| v.free(alloc));
         for (s, b) in records.iter() {
-            funcs.push(RecordFunction { symbol: *s, record: read_v2(b.as_slice())?, tier: Tier::Fast }, alloc);
+            funcs.push(RecordFunction { symbol: *s, record: read_v2(b.as_slice())?, tier: Tier::Fast });
         }
-        let mut sym_names = LinearGuard::new(CapVec::with_capacity(owned_names.len(), alloc), |v| v.free(alloc));
+        let mut sym_names = LinearGuard::new(CapVec::with_capacity(owned_names.len()), |v| v.free(alloc));
         for (s, n) in owned_names.iter() {
-            sym_names.push((*s, n.as_str()), alloc);
+            sym_names.push((*s, n.as_str()));
         }
 
         let prog = RecordsProgramIn {
@@ -2731,9 +2732,9 @@ mod par_tests {
                 r.code.extend_from_slice(&0xF940_0210u32.to_le_bytes()); // ldr x16
                 r.code.extend_from_slice(&0xD63F_0200u32.to_le_bytes()); // blr x16
                 let t = u32::try_from(r.targets.len())?;
-                r.targets.push(Target { space: Space::Func, symbol: target_sym }, alloc);
-                r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 }, alloc);
-                r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 }, alloc);
+                r.targets.push(Target { space: Space::Func, symbol: target_sym });
+                r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 });
+                r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 });
             }
             for _ in 0..extra_nops {
                 r.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes()); // nop
@@ -2754,14 +2755,13 @@ mod par_tests {
             seed: &[u8; 32],
             alloc: Alloc<'a>,
         ) -> crate::TestResult<(Laid<'a, 'r>, [u8; 32], CapVec<u8>)> {
-            let mut members = LinearGuard::new(CapVec::with_capacity(recs.len(), alloc), |v| v.free(alloc));
+            let mut members = LinearGuard::new(CapVec::with_capacity(recs.len()), |v| v.free(alloc));
             for (s, b) in syms.iter().zip(recs.iter()) {
                 members.push(Member {
                     symbol: *s,
                     record: read_v2(b.as_slice())?,
                     tier: Some(Tier::Fast),
-                },
-                alloc);
+                });
             }
             let tail = eh_room(&members, None, Platform::MacosArm64, alloc)?;
             let laid = LinearGuard::new(lay_out(&members, data_items, main_sym, None, plan(), tail, alloc)?, |v| v.free(alloc));
@@ -2779,9 +2779,9 @@ mod par_tests {
         // 200 distinct functions (~200+ KiB binary -> > 50 4 KiB CodeDirectory pages).
         let num_fns = 200usize;
         let target_idx = 100usize;
-        let mut syms = LinearGuard::new(CapVec::with_capacity(num_fns, alloc), |v| v.free(alloc));
-        let mut records = LinearGuard::new(CapVec::with_capacity(num_fns, alloc), |v| v.free(alloc));
-        let mut owned_names = LinearGuard::new(CapVec::with_capacity(num_fns, alloc), |v| v.free(alloc));
+        let mut syms = LinearGuard::new(CapVec::with_capacity(num_fns), |v| v.free(alloc));
+        let mut records = LinearGuard::new(CapVec::with_capacity(num_fns), |v| v.free(alloc));
+        let mut owned_names = LinearGuard::new(CapVec::with_capacity(num_fns), |v| v.free(alloc));
 
         for idx in 0..num_fns {
             let sym = if idx == 0 {
@@ -2791,11 +2791,11 @@ mod par_tests {
             } else {
                 Symbol::of_name(test_name(format_args!("delta_fn_{idx}"))?.as_str())
             };
-            syms.push(sym, alloc);
+            syms.push(sym);
             // Each function ~160 bytes (32 NOPs + prologue/call/epilogue) so image spans 50+ 4 KiB pages.
             let call = if idx == 0 || idx == target_idx { Some(callee_sym) } else { None };
-            records.push(make_fn_record(u16::try_from(idx + 1)?, 32, call, alloc)?, alloc);
-            owned_names.push((sym, test_name(format_args!("pkg::delta_fn_{idx}"))?), alloc);
+            records.push(make_fn_record(u16::try_from(idx + 1)?, 32, call, alloc)?);
+            owned_names.push((sym, test_name(format_args!("pkg::delta_fn_{idx}"))?));
         }
 
         let ro_bytes = [0u8; 64];
@@ -2812,9 +2812,9 @@ mod par_tests {
             outside: &[],
             place: DataPlace::ReadOnly,
         }];
-        let mut sym_names = LinearGuard::new(CapVec::with_capacity(owned_names.len(), alloc), |v| v.free(alloc));
+        let mut sym_names = LinearGuard::new(CapVec::with_capacity(owned_names.len()), |v| v.free(alloc));
         for (s, n) in owned_names.iter() {
-            sym_names.push((*s, n.as_str()), alloc);
+            sym_names.push((*s, n.as_str()));
         }
 
         let seed = [0x3Cu8; 32];

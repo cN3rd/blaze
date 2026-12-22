@@ -26,6 +26,7 @@
 //!
 //! [`error_record`]: crate::crate_scope::error_record
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::HashMap;
 use blaze_id::{CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx;
@@ -256,7 +257,7 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
     fn module_waits(&self, module: ItemKey, name: &'a str, alloc: Alloc<'_>) -> Option<&'c str> {
         let mut stack = guard(Vec::new(), alloc);
         let mut seen = guard(Vec::new(), alloc);
-        stack.0.push(module, alloc);
+        stack.0.push(module);
         let mut found: Option<&'c str> = None;
         while let Some(m) = stack.0.pop() {
             if seen.0.contains(&m) {
@@ -265,7 +266,7 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
             if seen.0.len() == MOST_GLOB_STEPS {
                 return None;
             }
-            seen.0.push(m, alloc);
+            seen.0.push(m);
             let here = self.failed_of(m).map(|dep| dep.name).or_else(|| self.whole.get(&m).copied()).or_else(|| self.named.get(&(m, name)).copied());
             if let Some(krate) = here {
                 found = Some(found.map_or(krate, |least| least.min(krate)));

@@ -2,6 +2,7 @@
 //! exposes precisely the cycles that can run forever without visiting it.
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_air::{AirBodyView, Span, StmtKind, air_stmt_succs};
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith};
@@ -34,12 +35,12 @@ impl Graph {
     fn populate<F: EffectFacts>(&mut self, body: AirBodyView<'_>, cfg: &Reachable, alloc: Alloc<'_>) -> Step<(), F>
 {
         let n = body.blocks.len();
-        if self.succs.try_reserve(n, alloc).is_err() || self.preds.try_reserve(n, alloc).is_err() {
+        if self.succs.try_reserve(n).is_err() || self.preds.try_reserve(n).is_err() {
             return Err(Exit::LIMIT);
         }
         for _ in 0..n {
-            self.succs.push(Vec::new(), alloc);
-            self.preds.push(Vec::new(), alloc);
+            self.succs.push(Vec::new());
+            self.preds.push(Vec::new());
         }
         for (b, block) in body.blocks.iter().enumerate() {
             if !*cfg.reachable.get(b).ok_or(Exit::LIMIT)? {
@@ -111,9 +112,9 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
     }
     let mut graph = guard(Graph { succs: Vec::new(), preds: Vec::new() }, alloc);
     graph.populate::<F>(body, cfg, alloc)?;
-    let Ok(visits) = Vec::try_from_elem(Visit::Fresh, n, alloc) else { return Err(Exit::LIMIT) };
+    let Ok(visits) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(Visit::Fresh, n))) else { return Err(Exit::LIMIT) };
     let mut visits = guard(visits, alloc);
-    let Ok(inside) = Vec::try_from_elem(false, n, alloc) else { return Err(Exit::LIMIT) };
+    let Ok(inside) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(false, n))) else { return Err(Exit::LIMIT) };
     let mut inside = guard(inside, alloc);
     let mut incoming = guard(Vec::new(), alloc);
     let mut active = guard(Vec::<usize>::new(), alloc);
@@ -177,11 +178,11 @@ pub(super) fn unproved_cycle<F: EffectFacts>(
                     let header = graph.header(body, members, &inside);
                     let h = header.unwrap_or(b);
                     if incoming.is_empty() {
-                        if incoming.try_reserve(n, alloc).is_err() {
+                        if incoming.try_reserve(n).is_err() {
                             return Err(Exit::LIMIT);
                         }
                         for _ in 0..n {
-                            incoming.push([false; 2], alloc);
+                            incoming.push([false; 2]);
                         }
                     }
                     if depth == MAX_LOOP_DEPTH || header.is_none()

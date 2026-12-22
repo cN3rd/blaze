@@ -14,6 +14,7 @@
 //! through [`Arity`]. Where a fact is not known, the count is a typed [`NotKnown`] naming the
 //! node, never a guessed number (rule 3).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::Vec;

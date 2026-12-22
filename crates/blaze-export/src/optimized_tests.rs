@@ -3,6 +3,7 @@
 //! record whose calls are `Branch26` placed with direct `bl`s and one stub for a C name; a poll
 //! removed with its page left unbound.
 
+use blaze_own::cap::VecCompat;
 use blaze_code::a64::{adrp_ldr_target, bl_target, branch_target, read32};
 use blaze_code::record::{Space, Symbol, Target};
 #[cfg(feature = "native")]
@@ -76,13 +77,13 @@ fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)]) -> Result
     code_of(&mut e, code);
     for &(at, target) in sites {
         let index = e.target(target);
-        e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
-        e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
+        e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
+        e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
     }
     for &(at, name) in outside {
         let index = e.outside(name);
-        e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 }, alloc);
-        e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 }, alloc);
+        e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
+        e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
     }
     sealed(e)
 }
@@ -134,7 +135,7 @@ fn export_seq_and_par(named: &[(&str, &[u8])], data: &[Data<'_>], platform: Plat
     let alloc = blaze_own::testing::heap().alloc();
     let mut v2s = LinearGuard::new(CapVec::new(), move |v: CapVec<RecordFunction<'_>>| { v.free(alloc) });
     for &(name, bytes) in named {
-        v2s.push(RecordFunction { symbol: sym(name), record: read(bytes)?, tier: Tier::Fast }, alloc);
+        v2s.push(RecordFunction { symbol: sym(name), record: read(bytes)?, tier: Tier::Fast });
     }
     let program = records_prog("tiny", &v2s, data, Entry::CMain { main: sym("main") }, Panic::Unwind, None, None);
     let mut seq = guard_bytes(CapVec::new());
@@ -188,12 +189,12 @@ fn branch_calls_are_direct_and_c_names_get_one_stub() -> crate::TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     let mut m = Emitted::new_in(alloc);
     code_of(&mut m, &[STP, MOV_FP, BL_0, BL_0, LDP, RET]);
-    m.targets.push(func("second"), alloc);
-    m.targets.push(Target { space: Space::Outside, symbol: sym("exit") }, alloc);
-    m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::Branch26, target: 0, addend: 0 }, alloc);
-    m.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::Branch26, target: 1, addend: 0 }, alloc);
-    m.text.extend_from_slice(b"exit", alloc);
-    m.names.push((sym("exit"), 0, 4), alloc);
+    m.targets.push(func("second"));
+    m.targets.push(Target { space: Space::Outside, symbol: sym("exit") });
+    m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::Branch26, target: 0, addend: 0 });
+    m.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::Branch26, target: 1, addend: 0 });
+    m.text.extend_from_slice(b"exit");
+    m.names.push((sym("exit"), 0, 4));
     let main = sealed(m)?;
     let mut s = Emitted::new_in(alloc);
     code_of(&mut s, &[MOV_W0_42, RET]);
@@ -242,13 +243,13 @@ fn polls_are_removed_and_their_page_is_not_bound() -> crate::TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     let mut m = Emitted::new_in(alloc);
     code_of(&mut m, &[MOV_W0_42, ADRP_X16, LDR_XZR_X16, RET]);
-    m.targets.push(Target { space: Space::Outside, symbol: sym("blaze_poll_page") }, alloc);
-    m.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::Page21, target: 0, addend: 0 }, alloc);
-    m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::PageOff12 { scale: 3 }, target: 0, addend: 0 }, alloc);
-    m.loops.push(LoopHeader { at: 0, first: 0, count: 0 }, alloc);
-    m.polls.push(Poll { at: 4, header: 0 }, alloc);
-    m.text.extend_from_slice(b"blaze_poll_page", alloc);
-    m.names.push((sym("blaze_poll_page"), 0, 15), alloc);
+    m.targets.push(Target { space: Space::Outside, symbol: sym("blaze_poll_page") });
+    m.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::Page21, target: 0, addend: 0 });
+    m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::PageOff12 { scale: 3 }, target: 0, addend: 0 });
+    m.loops.push(LoopHeader { at: 0, first: 0, count: 0 });
+    m.polls.push(Poll { at: 4, header: 0 });
+    m.text.extend_from_slice(b"blaze_poll_page");
+    m.names.push((sym("blaze_poll_page"), 0, 15));
     let main = sealed(m)?;
     let members = [Member { symbol: sym("main"), record: read(main.as_slice())?, tier: Some(Tier::Optimized) }];
     let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0, alloc)?, move |v| { v.free(alloc) });
@@ -271,15 +272,15 @@ fn optimized_equals_export_with_rust_tls() -> crate::TestResult {
     let main_v2 = {
         let mut e = Emitted::new_in(alloc);
         code_of(&mut e, &[ADRP_X0, LDR_X0, ADRP_X0, LDR_X0, ADRP_X0, LDR_X0, MOV_W0_42, RET]);
-        e.relro.resize(8, 0, alloc);
+        e.relro.resize(8, 0);
         let i_desc = e.target(desc_target);
         let i_init = e.target(tls_init);
         let i_zero = e.target(tls_zero);
         for (at, target) in [(0u32, i_desc), (8, i_init), (16, i_zero)] {
-            e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 }, alloc);
-            e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 }, alloc);
+            e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
+            e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
         }
-        e.words.push(blaze_code::record::Word { at: 0, target: i_init, addend: 3 }, alloc);
+        e.words.push(blaze_code::record::Word { at: 0, target: i_init, addend: 3 });
         sealed(e)?
     };
     let ender_v2 = rec(&[RET], &[], &[])?;
@@ -428,16 +429,16 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
         0x5D, // 27: pop rbp
         0xC3, // 28: ret
     ]);
-    m.targets.push(func("helper"), alloc);
-    m.targets.push(func("tail_fn"), alloc);
-    m.targets.push(st, alloc);
-    m.targets.push(ext_exit, alloc);
-    m.relocs.push(Reloc { at: 5, in_relro: false, kind: RelocKind::Pc32, target: 0, addend: -4 }, alloc);
-    m.relocs.push(Reloc { at: 11, in_relro: false, kind: RelocKind::GotPc32, target: 1, addend: -4 }, alloc);
-    m.relocs.push(Reloc { at: 18, in_relro: false, kind: RelocKind::GotPc32, target: 2, addend: -4 }, alloc);
-    m.relocs.push(Reloc { at: 23, in_relro: false, kind: RelocKind::Pc32, target: 3, addend: -4 }, alloc);
-    m.text.extend_from_slice(b"exit", alloc);
-    m.names.push((sym("exit"), 0, 4), alloc);
+    m.targets.push(func("helper"));
+    m.targets.push(func("tail_fn"));
+    m.targets.push(st);
+    m.targets.push(ext_exit);
+    m.relocs.push(Reloc { at: 5, in_relro: false, kind: RelocKind::Pc32, target: 0, addend: -4 });
+    m.relocs.push(Reloc { at: 11, in_relro: false, kind: RelocKind::GotPc32, target: 1, addend: -4 });
+    m.relocs.push(Reloc { at: 18, in_relro: false, kind: RelocKind::GotPc32, target: 2, addend: -4 });
+    m.relocs.push(Reloc { at: 23, in_relro: false, kind: RelocKind::Pc32, target: 3, addend: -4 });
+    m.text.extend_from_slice(b"exit");
+    m.names.push((sym("exit"), 0, 4));
     let main_rec = sealed(m)?;
 
     let mut h = Emitted::new_in(alloc);
@@ -447,8 +448,8 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
 
     let mut tf = Emitted::new_in(alloc);
     tf.code.extend_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]); // jmp [rip + helper@GOTPCREL] -> relax 90 E9
-    tf.targets.push(func("helper"), alloc);
-    tf.relocs.push(Reloc { at: 2, in_relro: false, kind: RelocKind::GotPc32, target: 0, addend: -4 }, alloc);
+    tf.targets.push(func("helper"));
+    tf.relocs.push(Reloc { at: 2, in_relro: false, kind: RelocKind::GotPc32, target: 0, addend: -4 });
     let tail_rec = sealed(tf)?;
 
     let answer_bytes = 42u64.to_le_bytes();
@@ -647,7 +648,7 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
     let d_off = usize::try_from(data_at - page)?;
     let img = {
         let mut bytes = CapVec::new();
-        bytes.resize(bytes_len, 0u8, alloc);
+        bytes.resize(bytes_len, 0u8);
         bytes[d_off..d_off + 48].copy_from_slice(&desc.to_bytes());
 
         let mut regions = CapVec::new();
@@ -665,18 +666,18 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
             Placed { region: Region::ThreadZero, at: tdata_at + 8, len: 0, align_log2: 3 },
             Placed { region: Region::Zero, at: init_end, len: 0, align_log2: 0 },
         ] {
-            regions.push(r, alloc);
+            regions.push(r);
         }
         let mut imports = CapVec::new();
-        imports.push(NativeImport { name: b"puts", weak: false }, alloc);
+        imports.push(NativeImport { name: b"puts", weak: false });
         let mut exports = CapVec::new();
-        exports.push((b"__blaze_native_v1".as_slice(), data_at), alloc);
+        exports.push((b"__blaze_native_v1".as_slice(), data_at));
         let mut fixups = CapVec::new();
-        fixups.push(NativeFixup { at: got_at, to: NativeFixTo::Rebase { address, high8: 0 } }, alloc);
-        fixups.push(NativeFixup { at: got_at + 8, to: NativeFixTo::Import { index: 0, addend: 0 } }, alloc);
-        fixups.push(NativeFixup { at: data_at + 0x30, to: NativeFixTo::Import { index: 0, addend: 4 } }, alloc);
+        fixups.push(NativeFixup { at: got_at, to: NativeFixTo::Rebase { address, high8: 0 } });
+        fixups.push(NativeFixup { at: got_at + 8, to: NativeFixTo::Import { index: 0, addend: 0 } });
+        fixups.push(NativeFixup { at: data_at + 0x30, to: NativeFixTo::Import { index: 0, addend: 4 } });
         let mut tls = CapVec::new();
-        tls.push(TlsReloc::TpRel { got_at: got_at + 16, offset: 0 }, alloc);
+        tls.push(TlsReloc::TpRel { got_at: got_at + 16, offset: 0 });
 
         Image {
             platform: NativePlatform::LinuxX86_64,
@@ -726,7 +727,7 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
             let mut cur = off;
             while cur < off + sz {
                 let info = u64::from_le_bytes(so[cur + 8..cur + 16].try_into()?);
-                rel_types.push(info & 0xFFFF_FFFF, alloc);
+                rel_types.push(info & 0xFFFF_FFFF);
                 cur += 24;
             }
         }
@@ -746,8 +747,7 @@ fn icf_branches(code: &[u32], sites: &[(u32, Target)]) -> Result<RecordBytes<'st
             let target = emitted.target(target);
             emitted.relocs.push(Reloc {
                 at, in_relro: false, kind: RelocKind::Branch26, target, addend: 0,
-            },
-            alloc);
+            });
         }
     }
     sealed(emitted)
@@ -760,8 +760,7 @@ fn icf_thunk(code: &[u32], target: Target) -> Result<RecordBytes<'static>, FormE
     { let alloc = emitted.allocator();
         emitted.relocs.push(Reloc {
             at: 0, in_relro: false, kind: RelocKind::Page21, target, addend: 0,
-        },
-        alloc);
+        });
     }
     sealed(emitted)
 }

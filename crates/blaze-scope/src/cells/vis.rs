@@ -167,12 +167,12 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         let found = &mut storage.0;
         for &i in bad_vis {
             let b = &self.bad_vis[i];
-            found.push((call_of[idx(b.at.frag)], b.at.ord, b.kind, &b.segments[..]), alloc);
+            found.push((call_of[idx(b.at.frag)], b.at.ord, b.kind, &b.segments[..]));
         }
         // (call, place) is one declaration's own: no two rows share it.
         found.as_mut_slice().sort_unstable_by(|x, y| (x.0, x.1).cmp(&(y.0, y.1)));
         for &(_, _, kind, segments) in found.as_slice() {
-            out.errors.push(ScopeError::RestrictedNotAncestor { path: Path::from_segments(kind, segments.iter().copied(), alloc) }, alloc);
+            out.errors.push(ScopeError::RestrictedNotAncestor { path: Path::from_segments(kind, segments.iter().copied(), alloc) });
         }
     }
 }

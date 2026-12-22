@@ -23,6 +23,7 @@
 //! reads), `box` and deref patterns, and the 2024 rule's exact diagnostic split (one code
 //! here).
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_own::Alloc;
 

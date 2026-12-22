@@ -707,7 +707,8 @@ fn zstr(bytes: &[u8]) -> Result<&str, DiffError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, usize_to_u64};
+    use blaze_own::cap::VecCompat;
+use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, usize_to_u64};
     use crate::plant::{NoPlant, Plant, Planted};
     use crate::tests::{functions, program, tiny};
     use crate::{Data, DataPlace, DataWord, Platform, TestResult};

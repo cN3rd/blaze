@@ -1,4 +1,5 @@
 //! Scanner results keep their teardown allocator across return boundaries.
+use blaze_own::cap::VecCompat;
 use core::{fmt, ops::Deref};
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith, replace_linear};
@@ -8,7 +9,7 @@ pub struct FeatureNames<'t, 'a>(Vec<&'t str>, Alloc<'a>);
 
 impl<'t, 'a> FeatureNames<'t, 'a> {
     pub(crate) fn sorted(names: &[&'t str], alloc: Alloc<'a>) -> Self {
-        let values = { Vec::from_slice(names, alloc) };
+        let values = { <[_]>::to_vec(names) };
         let mut out = Self(values, alloc);
         out.0.sort_unstable();
         out.0.dedup();
@@ -61,7 +62,7 @@ impl Drop for GuardedString<'_> {
 impl<'a> GuardedString<'a> {
     #[inline]
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        let text = { String::with_capacity(capacity, alloc) };
+        let text = { String::with_capacity(capacity) };
         Self(text, alloc)
     }
 
@@ -72,7 +73,7 @@ impl<'a> GuardedString<'a> {
 
     #[inline]
     pub fn from_str_in(s: &str, alloc: Alloc<'a>) -> Self {
-        let text = { String::from_str(s, alloc) };
+        let text = { String::from(s) };
         Self(text, alloc)
     }
 
@@ -100,12 +101,12 @@ impl<'a> GuardedString<'a> {
 
     #[inline]
     pub fn push(&mut self, ch: char) {
-        { let alloc = self.1; self.0.push(ch, alloc) }
+        { let alloc = self.1; self.0.push(ch) }
     }
 
     #[inline]
     pub fn push_str(&mut self, s: &str) {
-        { let alloc = self.1; self.0.push_str(s, alloc) }
+        { let alloc = self.1; self.0.push_str(s) }
     }
 }
 

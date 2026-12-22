@@ -464,7 +464,8 @@ impl<'n> Commands<'n> {
 /// one byte short of the need, in every build.
 #[cfg(test)]
 mod tests {
-    use blaze_own::{Alloc, cap::Vec};
+    use blaze_own::cap::VecCompat;
+use blaze_own::{Alloc, cap::Vec};
 
     use super::{Command, Commands, CommandsError, HEADER, Header, Section, Segment, segment_size, usize_to_u64};
     use crate::bytes;

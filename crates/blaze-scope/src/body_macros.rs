@@ -23,6 +23,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use blaze_expand::{DefAt, DefSite, Export, LocalInner, MacroDefinition, ProcKind};
 use blaze_own::{Alloc, LinearGuard, cap::Vec};
 use crate::names::{PathError as NameError, Unheld, Why, World, Written};

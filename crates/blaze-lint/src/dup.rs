@@ -14,6 +14,8 @@
 //!
 //! Pure, deterministic, `#![no_std]`, `#![forbid(unsafe_code)]`, explicit allocator only.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
 use blaze_own::{Alloc, cap::{BTreeMap, Vec}};
 use bstd::int::Int as _;
@@ -145,13 +147,13 @@ fn source_prefix(text: &str, limit: u32) -> &str {
 fn lex(text: &str, alloc: Alloc<'_>) -> Vec<Tok> {
     let text = source_prefix(text, u32::MAX);
     // A large comment may produce no tokens at all.
-    let mut toks = Vec::with_capacity((text.len() / 5 + 8).min(64 * 1024), alloc);
+    let mut toks = Vec::with_capacity((text.len() / 5 + 8).min(64 * 1024));
     let mut pos = 0;
     for t in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
         let start = pos;
         pos += t.len;
         if !matches!(t.kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {
-            toks.push(Tok { kind: t.kind, start, end: pos }, alloc);
+            toks.push(Tok { kind: t.kind, start, end: pos });
         }
     }
     toks
@@ -248,7 +250,7 @@ fn seed_params<'a>(params: &[Tok], text: &'a str, locals: &mut Vec<Binding<'a>>,
             let name = params[i - 1];
             let word = name.spelling(text);
             if name.ident() && value_name(word) {
-                locals.push(Binding { word, depth: 0, pending: None }, alloc);
+                locals.push(Binding { word, depth: 0, pending: None });
             }
             in_type = true;
         } else if tok.opens_group() || tok.kind == TokenKind::Lt {
@@ -293,7 +295,7 @@ fn local_id<'a>(
         let block = keyword == "for" || matches!(toks[before - 1].spelling(text), "if" | "while");
         let pending = Some(if block { TokenKind::OpenBrace } else { TokenKind::Semi });
         let id = locals.len();
-        locals.push(Binding { word, depth, pending }, alloc);
+        locals.push(Binding { word, depth, pending });
         return Some(id);
     }
     // Both field labels and path qualifiers keep their spelling.
@@ -405,7 +407,7 @@ fn fingerprint_file_into(
                     if let Some(id) = local_id(&toks, text, j, depth, &mut locals, &active, alloc) {
                         let id = crate::low_u32(id);
                         hasher.update(&[0]).update(&id.to_le_bytes());
-                        norm_ids.push(mix64(0xCAFE_BABE ^ u64::from(id)), alloc);
+                        norm_ids.push(mix64(0xCAFE_BABE ^ u64::from(id)));
                         continue;
                     }
                 }
@@ -417,7 +419,7 @@ fn fingerprint_file_into(
                 for &byte in bytes {
                     code = code.wrapping_mul(0x0100_0000_01B3) ^ u64::from(byte);
                 }
-                norm_ids.push(mix64(code), alloc);
+                norm_ids.push(mix64(code));
             }
             let full = hasher.finalize();
             let mut exact_hash = [0u8; 16];
@@ -459,8 +461,7 @@ fn fingerprint_file_into(
                 exact_hash,
                 minhash,
                 shingle_count,
-            },
-            alloc);
+            });
         }
         i = close + 1;
     }
@@ -477,7 +478,7 @@ pub fn find_duplicates<'a>(fingerprints: &[FnFingerprint], alloc: Alloc<'a>) -> 
     {
         // scripts/dups returns this buffer directly to its caller.
         let mut out = LintOutput::keep(Vec::new(), alloc);
-        find_duplicates_into(fingerprints, |finding| out.columns_mut().push(finding, alloc), alloc);
+        find_duplicates_into(fingerprints, |finding| out.columns_mut().push(finding), alloc);
         out.columns_mut().sort_unstable_by(|a, b| {
             b.wasted_tokens
                 .cmp(&a.wasted_tokens)
@@ -499,9 +500,9 @@ fn find_duplicates_into(fingerprints: &[FnFingerprint], mut emit: impl FnMut(Dup
 
     let site = |fp: &FnFingerprint| (fp.file_id, fp.range);
     // 1. The earliest site represents each exact group in the near-clone index.
-    let mut by_hash = Vec::<usize>::with_capacity(fingerprints.len(), alloc);
+    let mut by_hash = Vec::<usize>::with_capacity(fingerprints.len());
     for idx in 0..fingerprints.len() {
-        by_hash.push(idx, alloc);
+        by_hash.push(idx);
     }
     by_hash.sort_unstable_by(|&a, &b| {
         fingerprints[a]
@@ -518,7 +519,7 @@ fn find_duplicates_into(fingerprints: &[FnFingerprint], mut emit: impl FnMut(Dup
         let fp = &fingerprints[head];
         if fp.shingle_count == 8 && fp.minhash.windows(2).all(|w| w.first() < w.last()) {
             for hash in fp.minhash {
-                by_sig.push((hash, head), alloc);
+                by_sig.push((hash, head));
             }
         }
         let mut j = i + 1;
@@ -620,7 +621,7 @@ pub fn analyze_health(text: &str, limits: HealthLimits, alloc: Alloc<'_>) -> Vec
         }
         let follows_if = in_if;
         if tok.opens_group() {
-            conditions.push(in_if, alloc);
+            conditions.push(in_if);
             in_if = false;
         } else if tok.closes_group() {
             in_if = conditions.pop().unwrap_or(false);
@@ -635,7 +636,7 @@ pub fn analyze_health(text: &str, limits: HealthLimits, alloc: Alloc<'_>) -> Vec
             } else {
                 None
             };
-            blocks.push(HealthBlock { function, open: i, nesting: 0, branches_before: branches }, alloc);
+            blocks.push(HealthBlock { function, open: i, nesting: 0, branches_before: branches });
         } else if tok.kind == TokenKind::CloseBrace {
             let Some(block) = blocks.pop() else { continue };
             let nesting = block.nesting;
@@ -651,8 +652,7 @@ pub fn analyze_health(text: &str, limits: HealthLimits, alloc: Alloc<'_>) -> Vec
                         range: fn_span,
                         metric: nesting,
                         limit: limits.max_nesting,
-                    },
-                    alloc);
+                    });
                 }
                 if branches >= limits.max_branches || body_tokens >= limits.max_fn_tokens {
                     let metric = if branches >= limits.max_branches { branches } else { body_tokens };
@@ -662,8 +662,7 @@ pub fn analyze_health(text: &str, limits: HealthLimits, alloc: Alloc<'_>) -> Vec
                         range: fn_span,
                         metric,
                         limit,
-                    },
-                    alloc);
+                    });
                 }
             }
         }
@@ -685,8 +684,7 @@ pub fn analyze_health(text: &str, limits: HealthLimits, alloc: Alloc<'_>) -> Vec
                         range: Span::new(tok.start, end.end),
                         metric: 1,
                         limit: 0,
-                    },
-                    alloc);
+                    });
                 }
             }
         }
@@ -762,11 +760,11 @@ fn deep_functions_and_truncated_headers_have_bounded_walks() {
     {
         let mut src = blaze_own::cap::String::new();
         for _ in 0..2048 {
-            src.push_str("fn f() {", alloc);
+            src.push_str("fn f() {");
         }
-        src.push_str("if x { true } else { false }", alloc);
+        src.push_str("if x { true } else { false }");
         for _ in 0..2048 {
-            src.push_str("}", alloc);
+            src.push_str("}");
         }
         let health = analyze_health(src.as_str(), HealthLimits {
             max_nesting: 1, max_fn_tokens: u32::MAX, ..HealthLimits::DEFAULT
@@ -776,15 +774,15 @@ fn deep_functions_and_truncated_headers_have_bounded_walks() {
         assert_eq!(health.iter().filter(|h| h.kind == HealthKind::RedundantBoolIf).count(), 1);
         health.free(alloc);
         src.truncate(0);
-        src.push_str("fn f() { let ", alloc);
+        src.push_str("fn f() { let ");
         for _ in 0..2048 {
-            src.push_str("ref mut ", alloc);
+            src.push_str("ref mut ");
         }
-        src.push_str("x = value; use_it(x); }", alloc);
+        src.push_str("x = value; use_it(x); }");
         assert_eq!(fingerprint_file(0, src.as_str(), 1, alloc).len(), 1);
         src.truncate(0);
         for _ in 0..2048 {
-            src.push_str("fn f<", alloc);
+            src.push_str("fn f<");
         }
         assert!(fingerprint_file(0, src.as_str(), 1, alloc).is_empty());
         let health = analyze_health(src.as_str(), HealthLimits::DEFAULT, alloc);
@@ -805,8 +803,7 @@ fn shared_minima_alone_do_not_make_near_clones() {
                 file_id: id, range: Span::new(0, 80), name_span: Span::new(3, 4),
                 token_count: 40, exact_hash: u128::from(id).to_le_bytes(),
                 minhash: [1, 2, h, h + 1, h + 2, h + 3, h + 4, h + 5], shingle_count: 8,
-            },
-            alloc);
+            });
         }
         assert!(find_duplicates(&fps, alloc).is_empty());
         fps.free(alloc);

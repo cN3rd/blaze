@@ -119,9 +119,9 @@ fn render(stream: &TokenStream<'_>, out: &mut CapString, alloc: Alloc<'_>) {
             continue;
         }
         if prev.is_some_and(|prev| !glued_in_text(prev, token.kind)) {
-            out.push(' ', alloc);
+            out.push(' ');
         }
-        spell_token(stream, token, &mut |part| out.push_str(part, alloc));
+        spell_token(stream, token, &mut |part| out.push_str(part));
         prev = Some(token.kind);
     }
 }

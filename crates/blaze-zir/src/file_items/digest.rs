@@ -186,10 +186,10 @@ pub(crate) fn digest<C: Compress, F: Feed>(
         // Rows reserve each parent before its children, so one forward pass
         // propagates layout sensitivity even through deeply nested entries.
         by_bytes.clear();
-        by_bytes.reserve(out.items.len(), alloc);
+        by_bytes.reserve(out.items.len());
         for item in out.items.iter() {
             let raw = F::by_bytes(item) || item.parent.is_some_and(|p| by_bytes.get(p.at()).copied().unwrap_or(true));
-            by_bytes.push(raw, alloc);
+            by_bytes.push(raw);
         }
         entry_digests::<C>(own, syntax, &mut out.items, bytes, held, by_bytes, alloc);
         // Last: an entry's names digest may take its `signature_hash`.
@@ -309,21 +309,21 @@ fn key_batch<C: Compress>(
     let mut head = heads.iter();
     for (at, (keyed, item)) in keyed.iter().zip(rows).enumerate() {
         let parent = item.parent.map_or(0u64, |parent| u64::from(parent.0) + 1);
-        scratch.extend_from_slice(&parent.to_le_bytes(), alloc);
-        scratch.push(keyed.tag, alloc);
+        scratch.extend_from_slice(&parent.to_le_bytes());
+        scratch.push(keyed.tag);
         match keyed.by {
             By::Position => {}
-            By::Name(None) => scratch.push(0, alloc),
+            By::Name(None) => scratch.push(0),
             By::Name(Some(name)) => {
-                scratch.push(1, alloc);
+                scratch.push(1);
                 let source = bytes.get(item.range.to_usize()).unwrap_or_default();
                 let name = source.get(name.to_usize()).unwrap_or(source);
-                scratch.extend_from_slice(&u64::try_from(name.len()).unwrap_or(u64::MAX).to_le_bytes(), alloc);
-                scratch.extend_from_slice(name, alloc);
+                scratch.extend_from_slice(&u64::try_from(name.len()).unwrap_or(u64::MAX).to_le_bytes());
+                scratch.extend_from_slice(name);
             }
             By::Head(_) => {
                 let Some(digest) = head.next() else { return };
-                scratch.extend_from_slice(digest, alloc);
+                scratch.extend_from_slice(digest);
             }
         }
         let Some(end) = cuts.get_mut(at + 1) else { return };
@@ -337,7 +337,7 @@ fn key_batch<C: Compress>(
         if item.parent.is_none() {
             { let alloc = out.keys.alloc();
                 let Ok(index) = u32::try_from(at) else { return };
-                out.keys.push((ItemIndex(index), key), alloc);
+                out.keys.push((ItemIndex(index), key));
             }
         }
         let count = siblings.entry(key, alloc).or_insert(0);
@@ -379,7 +379,7 @@ fn entry_digests<C: Compress>(
         }
         if long {
             if held.len() < HELD {
-                held.resize(HELD, 0, alloc);
+                held.resize(HELD, 0);
             }
             let mut signature = Buffered::of(&SIGNATURE, held);
             let cut = feed_signature(&mut signature, own, syntax, items, at, raw);
@@ -463,7 +463,7 @@ pub(crate) trait Sink {
 
 impl Sink for Guarded<'_, Vec<u8>> {
     fn put(&mut self, bytes: &[u8]) {
-        { let alloc = self.alloc(); self.extend_from_slice(bytes, alloc) }
+        { let alloc = self.alloc(); self.extend_from_slice(bytes) }
     }
 }
 
@@ -675,7 +675,8 @@ fn leb128(sink: &mut impl Sink, value: u64) {
 
 #[cfg(test)]
 mod tests {
-    use blaze_sim::{Broke, Config};
+    use blaze_own::cap::VecCompat;
+use blaze_sim::{Broke, Config};
 
     use super::{Buffered, ContentId, HELD, Hasher, ITEM, Sink, vector};
 

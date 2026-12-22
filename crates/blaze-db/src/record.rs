@@ -11,6 +11,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::hash::{Hash, Hasher};
@@ -321,7 +322,7 @@ pub fn encode_row<A: Allocator>(values: &[Value<A>], alloc: Alloc<'_>) -> Result
     }
 
     let mut out = Vec::new();
-    out.try_reserve_exact(total_len, alloc)?;
+    out.try_reserve_exact(total_len).map_err(blaze_own::AllocFailure::from)?;
     out.try_extend_from_slice(&ROW_MAGIC, alloc)?;
     out.try_extend_from_slice(&col_count.to_le_bytes(), alloc)?;
 
@@ -416,7 +417,7 @@ impl<A: Allocator + Copy> VerifiedRecord<A> {
         let mut cursor = 8usize;
         let mut row = Row::new(alloc);
         let heap = Erased::new(alloc);
-        { let alloc = heap.handle(); row.values.try_reserve_exact(col_count, alloc)?; }
+        { let alloc = heap.handle(); row.values.try_reserve_exact(col_count).map_err(blaze_own::AllocFailure::from)?; }
 
         for index in 0..col_count {
             let Some(&tag) = bytes.get(cursor) else {
@@ -563,7 +564,7 @@ pub fn append_sort_key(val: ValueRef<'_>, out: &mut Vec<u8>, alloc: Alloc<'_>) -
     if final_len > MAX_KEY_BYTES {
         return Err(DbError::KeyTooLarge { len: final_len, max: MAX_KEY_BYTES });
     }
-    out.try_reserve(needed, alloc)?;
+    out.try_reserve(needed).map_err(blaze_own::AllocFailure::from)?;
 
     match val {
         ValueRef::Null => {
@@ -612,7 +613,7 @@ pub fn encode_composite_index_key(
     alloc: Alloc<'_>,
 ) -> Result<Vec<u8>, DbError> {
     let mut out = Vec::new();
-    out.try_reserve_exact(32, alloc)?;
+    out.try_reserve_exact(32).map_err(blaze_own::AllocFailure::from)?;
     append_sort_key(indexed_val, &mut out, alloc)?;
     append_sort_key(pk_val, &mut out, alloc)?;
     Ok(out)
@@ -719,7 +720,7 @@ pub fn next_prefix_upper_bound(prefix: &[u8], alloc: Alloc<'_>) -> Result<Option
         return Ok(None);
     };
     let bytes = prefix.get(..=index).ok_or(DbError::IntegerOverflow)?;
-    let mut out = Vec::try_from_slice(bytes, alloc)?;
+    let mut out = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(bytes))?;
     let last = out.last_mut().ok_or(DbError::IntegerOverflow)?;
     *last = last.checked_add(1).ok_or(DbError::IntegerOverflow)?;
     Ok(Some(out))

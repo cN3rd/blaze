@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};

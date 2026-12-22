@@ -860,9 +860,9 @@ impl DirStore {
         let len = name.sealed_len(bytes.len(), MAX_RECORD)?;
         let alloc = Alloc::global();
         let mut whole = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        whole.0.try_reserve_exact(len, alloc).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Alloc(cause) })?;
-        whole.0.extend_from_slice(bytes, alloc);
-        whole.0.extend_from_slice(&ContentId::of(SEAL, bytes).0, alloc);
+        whole.0.try_reserve_exact(len).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Alloc(cause.into()) })?;
+        whole.0.extend_from_slice(bytes);
+        whole.0.extend_from_slice(&ContentId::of(SEAL, bytes).0);
         if self.files.publish_if_absent(&name, &whole.0)? {
             return Ok(());
         }

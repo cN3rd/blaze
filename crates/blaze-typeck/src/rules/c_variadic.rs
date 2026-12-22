@@ -24,6 +24,7 @@
 //! is zero-sized and has no C form). Everything else passes here, an integer or float literal's
 //! variable included (it falls back to `i32` or `f64`, both promoted types already).
 
+use blaze_own::cap::VecCompat;
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Limit, Malformed, Stop, table_alloc};
 use crate::ids::{ExprId, FloatTy, IntTy, ItemKey, UintTy};
@@ -92,7 +93,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         crate::table_index(n)?;
         let mut all = crate::scratch_vec::<Ty>(self.alloc);
-        ({ let alloc = self.alloc; all.try_reserve(n.min(super::MAX_INITIAL_CAPACITY), alloc) }).map_err(table_alloc)?;
+        ({ let alloc = self.alloc; all.try_reserve(n.min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for i in 0..self.ty.list_len(inputs) {
             ({ let alloc = self.alloc; all.try_push(self.ty.list_get(inputs, i), alloc) }).map_err(|r| table_alloc(r.why))?;
         }

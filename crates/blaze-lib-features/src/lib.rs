@@ -32,6 +32,7 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::{fmt, marker::PhantomData};
 
 use blaze_own::cap::Vec;
@@ -584,7 +585,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                     self.check_close(d, open, close, at)?;
                 }
                 Tok::Str(name) if mention && last == (Tok::Ident("feature"), Tok::Punct(b'=')) => {
-                    { let alloc = self.alloc; self.out.mentioned.push(name, alloc) }
+                    { let alloc = self.alloc; self.out.mentioned.push(name) }
                 }
                 Tok::Punct(b';') if mention && matches!(last, (Tok::Ident("mod"), Tok::Ident(_))) => {
                     return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at });
@@ -600,7 +601,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
         if on && mark < self.out.pending.len() {
             if let Some(names) = self.out.pending.as_slice().get(mark..) {
                 { let alloc = self.alloc;
-                    self.out.declared.extend_from_slice(names, alloc);
+                    self.out.declared.extend_from_slice(names);
                 }
             }
         }
@@ -711,7 +712,7 @@ impl<'w, 't, 'a, T: FeatureSources<'t> + ?Sized, C: FeatureCfg + ?Sized, J: Jump
                                         return Err(ScanError::Unfollowed { file: d.file_in(self.alloc), at: start });
                                     }
                                     found = true;
-                                    { let alloc = self.alloc; self.out.pending.push(feature, alloc) }
+                                    { let alloc = self.alloc; self.out.pending.push(feature) }
                                 }
                                 Tok::Ident(_) | Tok::Str(_) | Tok::Lit | Tok::Punct(_) => {}
                             }

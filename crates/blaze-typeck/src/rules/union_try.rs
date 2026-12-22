@@ -17,6 +17,7 @@
 //!    members covered by unguarded arms, preserving the scrutinee's original tags for
 //!    [`UnionPat::Variant`] and [`UnionPat::Residual`]. The pattern matrix checks exhaustiveness.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 use blaze_ty::union_ty::{TryWidenPlan, UnionError, UnionTy, plan_try_widen};
 #[cfg(test)]

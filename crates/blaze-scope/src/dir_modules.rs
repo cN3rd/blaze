@@ -129,8 +129,7 @@ impl<'t> Lowered<'t, '_, '_> {
                 vis: WrittenVis::Private,
                 macro_use,
                 pos,
-            },
-            alloc);
+            });
         }
         Ok(())
     }

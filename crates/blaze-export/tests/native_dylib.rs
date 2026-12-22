@@ -18,6 +18,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecCompat;
 mod common;
 #[path = "common/native.rs"]
 pub mod native;
@@ -83,10 +84,10 @@ fn image<'a>(word_pointer: bool) -> common::TestGuard<Image<'a>> {
             (Region::Zero, 0xC040, 16, 3),
         ];
         for (region, at, len, align_log2) in rows {
-            regions.push(Placed { region, at, len, align_log2 }, alloc);
+            regions.push(Placed { region, at, len, align_log2 });
         }
         let mut bytes = cap::Vec::new();
-        bytes.resize(offset(0xC040 - START), 0, alloc);
+        bytes.resize(offset(0xC040 - START), 0);
         put32(&mut bytes, 0x4000, RET);
         put32(&mut bytes, 0x4004, RET);
         // The descriptor (NATIVE.md 3.4): "BNL1", one word, one init, pad, word_at, init_at.
@@ -96,24 +97,24 @@ fn image<'a>(word_pointer: bool) -> common::TestGuard<Image<'a>> {
         put64(&mut bytes, 0xC010, 0xC030);
         put64(&mut bytes, 0xC018, 0xC038);
         let mut fixups = cap::Vec::new();
-        fixups.push(Fixup { at: 0x8000, to: FixTo::Import { index: 0, addend: 0 } }, alloc);
+        fixups.push(Fixup { at: 0x8000, to: FixTo::Import { index: 0, addend: 0 } });
         let first = if word_pointer { FixTo::Word { index: 0 } } else { FixTo::rebase(0x4000) };
-        fixups.push(Fixup { at: 0xC020, to: first }, alloc);
-        fixups.push(Fixup { at: 0xC028, to: FixTo::Import { index: 1, addend: 8 } }, alloc);
-        fixups.push(Fixup { at: 0xC038, to: FixTo::rebase(0x4004) }, alloc);
+        fixups.push(Fixup { at: 0xC020, to: first });
+        fixups.push(Fixup { at: 0xC028, to: FixTo::Import { index: 1, addend: 8 } });
+        fixups.push(Fixup { at: 0xC038, to: FixTo::rebase(0x4004) });
         let mut imports = cap::Vec::new();
-        imports.push(Import { name: b"_puts", weak: false }, alloc);
-        imports.push(Import { name: b"_weak_hook", weak: true }, alloc);
+        imports.push(Import { name: b"_puts", weak: false });
+        imports.push(Import { name: b"_weak_hook", weak: true });
         let mut exports = cap::Vec::new();
-        exports.push((b"___blaze_native_v1".as_slice(), 0xC000), alloc);
-        exports.push((b"_c_entry".as_slice(), 0x4000), alloc);
-        exports.push((b"_c_entry2".as_slice(), 0x4004), alloc);
+        exports.push((b"___blaze_native_v1".as_slice(), 0xC000));
+        exports.push((b"_c_entry".as_slice(), 0x4000));
+        exports.push((b"_c_entry2".as_slice(), 0x4004));
         let mut words = cap::Vec::new();
-        words.push(b"_rust_six".as_slice(), alloc);
+        words.push(b"_rust_six".as_slice());
         let mut libraries = cap::Vec::new();
-        libraries.push(mac_dylib("c", SYSTEM_STUB), alloc);
-        libraries.push(mac_dylib("z", Z_STUB), alloc);
-        libraries.push(mac_dylib("m", SYSTEM_STUB), alloc);
+        libraries.push(mac_dylib("c", SYSTEM_STUB));
+        libraries.push(mac_dylib("z", Z_STUB));
+        libraries.push(mac_dylib("m", SYSTEM_STUB));
         guard(Image {
             platform: Platform::MacosArm64,
             regions,
@@ -193,7 +194,7 @@ fn writes_loadable_shape() -> TestResult<()> {
         let (cmd, size) = (u32_at(&file, at), offset(u32_at(&file, at + 4)));
         match cmd {
             0xd => id = Some(cstr(&file, at + offset(u32_at(&file, at + 8)))),
-            0xc => { loads.push(cstr(&file, at + offset(u32_at(&file, at + 8))), alloc) },
+            0xc => { loads.push(cstr(&file, at + offset(u32_at(&file, at + 8)))) },
             0x8000_0034 => fixups = Some((offset(u32_at(&file, at + 8)), offset(u32_at(&file, at + 12)))),
             0x8000_0033 => trie = Some((offset(u32_at(&file, at + 8)), offset(u32_at(&file, at + 12)))),
             _ => {}
@@ -294,7 +295,7 @@ fn long_install_names_read_back_by_walking_and_past_the_room_is_refused_by_type(
     let with = |count: usize| {
         let mut img = image(false);
         for stub in &stubs[..count] {
-            { let alloc = alloc(); img.libraries.push(mac_dylib("z", stub.as_str()), alloc) };
+            { let alloc = alloc(); img.libraries.push(mac_dylib("z", stub.as_str())) };
         }
         img
     };
@@ -308,7 +309,7 @@ fn long_install_names_read_back_by_walking_and_past_the_room_is_refused_by_type(
         let (cmd, size) = (u32_at(&file, at), offset(u32_at(&file, at + 4)));
         assert!(size > 0 && size % 8 == 0, "cmdsize {size} at {at:#x}");
         if cmd == 0xc {
-            loads.push(cstr(&file, at + offset(u32_at(&file, at + 8))), alloc);
+            loads.push(cstr(&file, at + offset(u32_at(&file, at + 8))));
         }
         if cmd == 0x1d {
             signature = Some(offset(u32_at(&file, at + 8)));

@@ -17,6 +17,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_int::Int;
@@ -426,8 +427,8 @@ impl ClockCache {
         // The cache cannot contain more distinct pages than the volume bitmap.
         let max_pages = usize::try_from(MAX_BITMAP_BLOCKS)?;
         let cap = capacity.clamp(1, max_pages);
-        let mut slots = SmallVec::try_from_elem(CacheSlot::EMPTY, cap, alloc)?;
-        let blocks = match SmallVec::try_from_elem(Block4K::ZERO, cap, alloc) {
+        let mut slots = Ok::<_, blaze_own::AllocFailure>(SmallVec::from_iter(core::iter::repeat_n(CacheSlot::EMPTY, cap)))?;
+        let blocks = match Ok::<_, blaze_own::AllocFailure>(SmallVec::from_iter(core::iter::repeat_n(Block4K::ZERO, cap))) {
             Ok(blocks) => blocks,
             Err(err) => {
                 slots.clear_and_free(alloc);
@@ -1466,7 +1467,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
             let retired = &mut plan.retired_to_trim;
             let old_bm_pba = self.committed_sb.free_bitmap_pba.pba;
             // retire_page excludes the current bitmap from tx_retired.
-            retired.try_reserve_exact(self.buffers.tx_retired.len() + 1, alloc)?;
+            retired.try_reserve_exact(self.buffers.tx_retired.len() + 1).map_err(blaze_own::AllocFailure::from)?;
             retired.try_extend_from_slice(self.buffers.tx_retired.as_slice(), alloc)?;
             retired.try_push(old_bm_pba, alloc)?;
             for &pba in retired.as_slice() {
@@ -1495,7 +1496,7 @@ impl<D: BlockDriver, A: Allocator + Copy> Pager<D, A> {
                 encode_bitmap_page(new_bm_pba, new_txg, next_bitmap.as_slice());
 
             let pages_to_write = &mut plan.pages_to_write;
-            pages_to_write.try_reserve_exact(self.buffers.dirty_pages.len() + 1, alloc)?;
+            pages_to_write.try_reserve_exact(self.buffers.dirty_pages.len() + 1).map_err(blaze_own::AllocFailure::from)?;
             pages_to_write.try_extend_from_slice(self.buffers.dirty_pages.as_slice(), alloc)?;
             pages_to_write.try_push((new_bm_pba, bm_block), alloc)?;
 

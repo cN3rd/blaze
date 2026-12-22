@@ -36,6 +36,7 @@
 //! `unstable_name_collisions` lint), and `self: Box<Self>`-style receivers beyond what
 //! autoderef reaches.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::HashSet;
 use blaze_own::Alloc;
 #[cfg(test)]

@@ -95,7 +95,7 @@ impl Stream {
         let Some((params_open, params_close, open, close)) = find_fn_parts(view, i) else { return };
         if fn_has_gpu_attr(view, i, &["kernel"]) || params_take_thread(view, params_open + 1, params_close) {
             { let alloc = sink.alloc;
-                self.frames.push(Frame { open, close, skip_to: 0 }, alloc);
+                self.frames.push(Frame { open, close, skip_to: 0 });
             }
         }
     }

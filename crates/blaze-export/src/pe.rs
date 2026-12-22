@@ -3726,7 +3726,7 @@ mod tests {
 
             // Control 1: Bad DOS magic
             let mut bad_magic = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-            bad_magic.extend_from_slice(&good, alloc);
+            bad_magic.extend_from_slice(&good);
             bad_magic[0] = b'X';
             assert!(matches!(
                 verify_pe32plus(&bad_magic),
@@ -3735,7 +3735,7 @@ mod tests {
 
             // Control 2: Unaligned section VirtualAddress
             let mut bad_align = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-            bad_align.extend_from_slice(&good, alloc);
+            bad_align.extend_from_slice(&good);
             let sec0_va_off = DOS_HEADER_AND_STUB_LEN + PE_SIG_LEN + COFF_HEADER_LEN + OPTIONAL_HEADER_LEN + 12;
             bytes::set32(&mut bad_align, sec0_va_off, 0x1004);
             assert!(matches!(
@@ -3745,7 +3745,7 @@ mod tests {
 
             // Control 3: Corrupted base relocation entry type (unsupported type 0xF) with recomputed checksum
             let mut bad_reloc = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-            bad_reloc.extend_from_slice(&good, alloc);
+            bad_reloc.extend_from_slice(&good);
             // Locate .reloc raw offset from last section header
             let last_sec_off = DOS_HEADER_AND_STUB_LEN
                 + PE_SIG_LEN
@@ -3770,7 +3770,7 @@ mod tests {
 
             // Control 4: Corrupted checksum caught by verify_pe32plus
             let mut bad_csum = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-            bad_csum.extend_from_slice(&good, alloc);
+            bad_csum.extend_from_slice(&good);
             bytes::set32(&mut bad_csum, csum_off, summary.checksum ^ 1);
             assert!(matches!(
                 verify_pe32plus(&bad_csum),
@@ -3779,7 +3779,7 @@ mod tests {
 
             // Control 5: Mutated IAT without matching ILT caught by verify_pe32plus
             let mut bad_iat = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-            bad_iat.extend_from_slice(&good, alloc);
+            bad_iat.extend_from_slice(&good);
             // .idata is section index 2 (.text=0, .rdata=1, .idata=2)
             let idata_sec_off = DOS_HEADER_AND_STUB_LEN
                 + PE_SIG_LEN

@@ -22,6 +22,7 @@
 //! listing a scope's value names), paths of more than one segment, type names, methods, fields.
 //! No recursion: every walk is an explicit stack.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::{idx, len32};
 use blaze_own::{Alloc, Vec};
 

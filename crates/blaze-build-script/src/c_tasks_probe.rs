@@ -604,15 +604,15 @@ impl fmt::Display for ProbeDecodeError {
 
 /// Encodes a canonical [`ProbeAnswer`] into binary `bzcp` v1 format for CAS storage.
 pub fn encode_answer(ans: &ProbeAnswer<'_>, out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) {
-    out.extend_from_slice(&ANSWER_MAGIC, alloc);
-    out.extend_from_slice(&ANSWER_VERSION.to_le_bytes(), alloc);
-    out.extend_from_slice(&ans.code.to_le_bytes(), alloc);
+    out.extend_from_slice(&ANSWER_MAGIC);
+    out.extend_from_slice(&ANSWER_VERSION.to_le_bytes());
+    out.extend_from_slice(&ans.code.to_le_bytes());
     let stdout = ans.stdout.as_bytes();
     let stderr = ans.stderr.as_bytes();
-    out.extend_from_slice(&u32::try_from(stdout.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc);
-    out.extend_from_slice(stdout, alloc);
-    out.extend_from_slice(&u32::try_from(stderr.len()).unwrap_or(u32::MAX).to_le_bytes(), alloc);
-    out.extend_from_slice(stderr, alloc);
+    out.extend_from_slice(&u32::try_from(stdout.len()).unwrap_or(u32::MAX).to_le_bytes());
+    out.extend_from_slice(stdout);
+    out.extend_from_slice(&u32::try_from(stderr.len()).unwrap_or(u32::MAX).to_le_bytes());
+    out.extend_from_slice(stderr);
 }
 
 /// Decodes a binary `bzcp` v1 probe record into a canonical [`ProbeAnswer`].
@@ -921,29 +921,29 @@ fn macro_tokens(text: &str, alloc: Alloc<'_>) -> (bool, bool) {
         if let Some(q) = quote {
             j += 1;
             if b == b'\\' {
-                out.push(b' ', alloc);
+                out.push(b' ');
                 if src.get(j).is_some() {
-                    out.push(b' ', alloc);
+                    out.push(b' ');
                     j += 1;
                 }
             } else if b == q {
-                out.push(b, alloc);
+                out.push(b);
                 quote = None;
             } else if b == b'\n' {
-                out.push(b'\n', alloc);
+                out.push(b'\n');
                 quote = None;
             } else {
-                out.push(b' ', alloc);
+                out.push(b' ');
             }
             continue;
         }
         if b == b'"' || b == b'\'' {
             quote = Some(b);
-            out.push(b, alloc);
+            out.push(b);
             j += 1;
             continue;
         }
-        out.push(b, alloc);
+        out.push(b);
         j += 1;
     }
     // Bytes outside a literal are copied whole and every byte inside one becomes an ASCII space,
@@ -985,11 +985,11 @@ fn disallowed_probe_source(bytes: &[u8], alloc: Alloc<'_>) -> Option<ProbeWhy> {
                 i += 1;
             }
             if b != b'\\' {
-                spliced.push(b'\n', alloc);
+                spliced.push(b'\n');
             }
             continue;
         }
-        spliced.push(b, alloc);
+        spliced.push(b);
         i += 1;
     }
     // Phase 3: strip `/* ... */` (replaced by a single space) and `// ...` comments, and mask
@@ -1005,25 +1005,25 @@ fn disallowed_probe_source(bytes: &[u8], alloc: Alloc<'_>) -> Option<ProbeWhy> {
         if let Some(q) = quote {
             j += 1;
             if b == b'\\' {
-                norm.push(b' ', alloc);
+                norm.push(b' ');
                 if src.get(j).is_some() {
-                    norm.push(b' ', alloc);
+                    norm.push(b' ');
                     j += 1;
                 }
             } else if b == q {
-                norm.push(b, alloc);
+                norm.push(b);
                 quote = None;
             } else if b == b'\n' {
-                norm.push(b'\n', alloc);
+                norm.push(b'\n');
                 quote = None;
             } else {
-                norm.push(b' ', alloc);
+                norm.push(b' ');
             }
             continue;
         }
         if b == b'"' || b == b'\'' {
             quote = Some(b);
-            norm.push(b, alloc);
+            norm.push(b);
             j += 1;
             continue;
         }
@@ -1041,7 +1041,7 @@ fn disallowed_probe_source(bytes: &[u8], alloc: Alloc<'_>) -> Option<ProbeWhy> {
             if !closed {
                 return Some(ProbeWhy::PackageInput);
             }
-            norm.push(b' ', alloc);
+            norm.push(b' ');
             continue;
         }
         if b == b'/' && src.get(j + 1) == Some(&b'/') {
@@ -1054,7 +1054,7 @@ fn disallowed_probe_source(bytes: &[u8], alloc: Alloc<'_>) -> Option<ProbeWhy> {
             }
             continue;
         }
-        norm.push(b, alloc);
+        norm.push(b);
         j += 1;
     }
     let Ok(text) = core::str::from_utf8(norm.as_slice()) else {
@@ -1478,7 +1478,7 @@ impl<'a> Table<'a> {
                 4 => {
                     parse.want(Event::StartList, "a list of rows")?;
                     while let Some(row) = ({ parse.row(alloc) })? {
-                        rows.push(row, alloc);
+                        rows.push(row);
                     }
                     // Sort references so rows() retains source order and diagnostics
                     // still identify the first repeated row in the input.
@@ -1584,15 +1584,15 @@ fn spellings<'a, 'p>(paths: &'p [(GuardedString<'_>, &'p str)], spawn: &Spawn<'p
 {
     let mut pairs = Scratch::with_capacity(paths.len().saturating_add(3), alloc);
     for (spelled, actual) in paths {
-        pairs.push((spelled.as_str(), *actual), alloc);
+        pairs.push((spelled.as_str(), *actual));
     }
     pairs.sort_unstable_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(b.0)));
-    pairs.push((OUT_DIR, spawn.out_dir), alloc);
+    pairs.push((OUT_DIR, spawn.out_dir));
     if !spawn.sdk.is_empty() {
-        pairs.push((SDKROOT, spawn.sdk), alloc);
+        pairs.push((SDKROOT, spawn.sdk));
     }
     if !spawn.mount.is_empty() {
-        pairs.push((MOUNT, spawn.mount), alloc);
+        pairs.push((MOUNT, spawn.mount));
     }
     pairs
 }

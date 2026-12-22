@@ -43,6 +43,7 @@
 //! raw pointer, a union) is unknown at an error type, and the errors are the program's to fix
 //! first.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 use blaze_ty::unsafe_cap::UnsafeCapSet;
 use blaze_zir::UnsafeHazards;

@@ -32,6 +32,7 @@
 //! (effect-check.md, "Not seen").
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 mod air;
 mod iterator;
 mod loops;
@@ -426,7 +427,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
 
     fn slot(&mut self, alloc: Alloc<'_>) -> Step<usize, F> {
         let id = self.slots.len();
-        if self.slots.try_reserve(1, alloc).is_err() {
+        if self.slots.try_reserve(1).is_err() {
             return Err(Exit::LIMIT);
         }
         self.slots.push(Slot {
@@ -435,8 +436,7 @@ impl<'b, 'f, F: EffectFacts> Walker<'b, 'f, F> {
             exposure: Exposure::Private,
             values: Vec::new(),
             readers: Vec::new(),
-        },
-        alloc);
+        });
         Ok(id)
     }
 
@@ -979,11 +979,11 @@ fn scan_inner<F: EffectFacts>(
         .saturating_add(body.asm_outputs.len())
         .saturating_mul(128);
     let slot_count = locals.checked_add(1).ok_or(Exit::LIMIT)?;
-    let Ok(places) = Vec::try_from_elem(None, body.places.len(), alloc) else {
+    let Ok(places) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None, body.places.len()))) else {
         return Err(Exit::LIMIT);
     };
     let places = guard(places, alloc);
-    let Ok(slots) = Vec::try_with_capacity(slot_count, alloc) else {
+    let Ok(slots) = Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(slot_count)) else {
         return Err(Exit::LIMIT);
     };
     let mut w = guard(Walker {
@@ -1043,19 +1043,19 @@ fn scan_inner<F: EffectFacts>(
     w.settle(&cfg.reachable, alloc)?;
     let summary = guard(air::summarize::<F>(body, alloc)?, alloc);
     let recursion = guard(recursion::RecursionCtx::new::<F>(body, &ssa, &cfg, &summary, alloc)?, alloc);
-    let Ok(safe) = Vec::try_from_elem(false, body.blocks.len(), alloc) else {
+    let Ok(safe) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(false, body.blocks.len()))) else {
         return Err(Exit::LIMIT);
     };
     let mut safe = guard(safe, alloc);
     let cycle = loops::unproved_cycle(body, facts, &cfg, &mut safe, &summary, alloc)?;
 
     let mut drops = w.drops.iter().copied();
-    let Ok(via_slots) = Vec::try_from_elem(None, hops.len(), alloc) else {
+    let Ok(via_slots) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None, hops.len()))) else {
         return Err(Exit::LIMIT);
     };
     let mut via_slots = guard(via_slots, alloc);
     let roots = hops.len().checked_add(1).ok_or(Exit::LIMIT)?;
-    let Ok(latest) = Vec::try_from_elem(0usize, roots, alloc) else {
+    let Ok(latest) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(0usize, roots))) else {
         return Err(Exit::LIMIT);
     };
     let mut subs = guard(SubBuf {
@@ -1323,11 +1323,11 @@ fn record_target<I: Copy, E>(
                 return Err(ScanError::TooManySubs);
             };
             let subs_end = subs_start.checked_add(count).ok_or(ScanError::TooManySubs)?;
-            if out.calls.try_reserve(1, alloc).is_err() || out.subs.try_extend_from_slice(arg_subs, alloc).is_err() {
+            if out.calls.try_reserve(1).is_err() || out.subs.try_extend_from_slice(arg_subs, alloc).is_err() {
                 return Err(ScanError::TooManySubs);
             }
             let allocator = matches!(target, Target::Allocator(_));
-            out.calls.push(Call { at, target: i, allocator, measure, subs_start, subs_end }, alloc);
+            out.calls.push(Call { at, target: i, allocator, measure, subs_start, subs_end });
         }
         Target::Row { row, from } => out.word(row, Witness { at, cause: Cause::Row(from) }),
         Target::Unseen(why) => {
@@ -1590,11 +1590,11 @@ fn compute_reachable<F: EffectFacts>(
     alloc: Alloc<'_>,
 ) -> Step<Reachable, F> {
     let blocks = body.blocks.len();
-    let Ok(reachable) = Vec::try_from_elem(false, blocks, alloc) else {
+    let Ok(reachable) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(false, blocks))) else {
         return Err(Exit::LIMIT);
     };
     let reachable = guard(reachable, alloc);
-    let Ok(selected) = Vec::try_from_elem(None, blocks, alloc) else {
+    let Ok(selected) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None, blocks))) else {
         return Err(Exit::LIMIT);
     };
     let mut cfg = guard(Reachable {
@@ -1705,7 +1705,7 @@ fn build_ssa_consts<F: EffectFacts>(
     alloc: Alloc<'_>,
 ) -> Step<Vec<Option<Option<Value>>>, F> {
     let locals = body.locals.len();
-    let Ok(defs) = Vec::try_from_elem(None, locals, alloc) else {
+    let Ok(defs) = Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(None, locals))) else {
         return Err(Exit::LIMIT);
     };
     let mut defs = guard(defs, alloc);

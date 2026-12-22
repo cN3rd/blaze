@@ -12,6 +12,7 @@
 //!   `#[expect(blaze::branch_divergent_inner_loop)]` /
 //!   `#![allow(blaze::branch_divergent_inner_loop)]`.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, cap::Vec};
 
 use crate::rules::scope_track::is_locally_allowed;

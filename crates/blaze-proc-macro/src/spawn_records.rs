@@ -56,8 +56,8 @@ impl<E: Executor> Executor for Recorded<'_, E> {
         let program = request.program.name.as_str();
         let refused = |what: String| {
             SpawnRefused::Refused {
-                program: cap::String::from_str(program, alloc),
-                what: cap::String::from_str(&what, alloc),
+                program: cap::String::from(program),
+                what: cap::String::from(&what),
             }
         };
         let lookup = || {

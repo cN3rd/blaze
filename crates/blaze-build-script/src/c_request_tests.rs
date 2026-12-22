@@ -14,7 +14,7 @@ use blaze_spawn::{Input, SpawnRequest, Tool, fixed_env};
 use crate::c_request::{CContext, CRequestError, to_spawn};
 
 fn tool(name: &str, byte: u8, guest_path: &str, alloc: Alloc<'_>) -> Tool {
-    Tool { name: String::from_str(name, alloc), digest: [byte; 32], guest_path: String::from_str(guest_path, alloc) }
+    Tool { name: String::from(name), digest: [byte; 32], guest_path: String::from(guest_path) }
 }
 
 /// The pinned tools besides `clang`, sorted by name.
@@ -39,7 +39,7 @@ fn context<'c>(tools: &'c [Tool], present: &'c [(&'c str, ContentId)]) -> impl D
             seen: SeenRoot::Package,
             package_tree: ContentId::of("c_request test tree", b"zstd-sys 2.0.16"),
             sysroot: Input::Tree {
-                path: String::from_str("/sdk", alloc),
+                path: String::from("/sdk"),
                 digest: ContentId::of("c_request test sdk", b"MacOSX26.1.sdk"),
             },
             out_present: present,

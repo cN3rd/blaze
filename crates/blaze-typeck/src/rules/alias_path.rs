@@ -17,6 +17,7 @@
 //! Error>` written `R::<u8>::f()`): each default over the arguments before it (the Reference,
 //! "Generic parameters": "a default ... may refer to earlier parameters").
 
+use blaze_own::cap::VecCompat;
 use crate::body::Segment;
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Limit, Stop};

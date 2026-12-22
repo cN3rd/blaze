@@ -9,6 +9,7 @@
 
 #![blaze::host_glue]
 
+use blaze_own::cap::VecCompat;
 use std::{env::var_os, fs::{DirBuilder, symlink_metadata}, io::ErrorKind, path::Path, time::Duration};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, symlink as unix_symlink};
@@ -641,21 +642,21 @@ impl<'w, 'a> RunWorkGuard<'w, 'a> {
 
     pub(crate) fn push_dir(&mut self, rel: &str) {
         { let alloc = self.alloc;
-            self.dirs.push(guard(CapString::from_str(rel, alloc), self.alloc), alloc);
+            self.dirs.push(guard(CapString::from(rel), self.alloc));
         }
     }
 
     pub(crate) fn push_external_dir(&mut self, base: &str, rel: &str) {
         { let alloc = self.alloc;
-            let base = guard(CapString::from_str(base, alloc), self.alloc);
-            let rel = guard(CapString::from_str(rel, alloc), self.alloc);
-            self.external_dirs.push((base, rel), alloc);
+            let base = guard(CapString::from(base), self.alloc);
+            let rel = guard(CapString::from(rel), self.alloc);
+            self.external_dirs.push((base, rel));
         }
     }
 
     pub(crate) fn push_file(&mut self, rel: &str) {
         { let alloc = self.alloc;
-            self.files.push(guard(CapString::from_str(rel, alloc), self.alloc), alloc);
+            self.files.push(guard(CapString::from(rel), self.alloc));
         }
     }
 }
@@ -756,18 +757,18 @@ fn create_private_cfg_dir_in<'a>(
         }
         for attempt in 0u64..64 {
             let seq = NEXT_PRIVATE_CFG_SEQ.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-            let mut rel = guard(CapString::from_str(tag, alloc), alloc);
-            rel.0.push('-', alloc);
-            rel.0.push_str(blaze_core::decimal::decimal(seq, &mut [0; 20]), alloc);
-            rel.0.push('-', alloc);
-            rel.0.push_str(blaze_core::decimal::decimal(attempt, &mut [0; 20]), alloc);
+            let mut rel = guard(CapString::from(tag), alloc);
+            rel.0.push('-');
+            rel.0.push_str(blaze_core::decimal::decimal(seq, &mut [0; 20]));
+            rel.0.push('-');
+            rel.0.push_str(blaze_core::decimal::decimal(attempt, &mut [0; 20]));
             let full = join_parts(&[base, "/", rel.0.as_str()], alloc);
             let mut builder = DirBuilder::new();
             builder.recursive(false);
             #[cfg(unix)]
             builder.mode(0o700);
             match builder.create(full.0.as_str()) {
-                Ok(()) => return Ok((guard(CapString::from_str(base, alloc), alloc), rel)),
+                Ok(()) => return Ok((guard(CapString::from(base), alloc), rel)),
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
                 Err(error) => {
                     last_error = Some((base, error));
@@ -779,7 +780,7 @@ fn create_private_cfg_dir_in<'a>(
     let reason = "no whitespace-free private user-owned directory ($XDG_RUNTIME_DIR or $HOME/.blaze/cfg-tmp) is available for Linux clang.cfg staging";
     Err(match last_error {
         Some((base, error)) => format_scratch(alloc, format_args!("{reason}. Last I/O failure under {base}: {error}")),
-        None => guard(CapString::from_str(reason, alloc), alloc),
+        None => guard(CapString::from(reason), alloc),
     })
 }
 
@@ -804,10 +805,10 @@ pub(crate) fn create_private_cfg_dir<'a>(
     {
         let mut candidates = Scratch::with_capacity(2, alloc);
         if let Some(dir) = xdg {
-            candidates.push((dir, false), alloc);
+            candidates.push((dir, false));
         }
         if let Some(dir) = &home_cfg {
-            candidates.push((dir.0.as_str(), true), alloc);
+            candidates.push((dir.0.as_str(), true));
         }
         create_private_cfg_dir_in(candidates.as_slice(), tag, expected_uid, alloc)
     }
@@ -854,7 +855,7 @@ fn stage_linux_clang_cfg<'a>(
         work_guard.push_dir(default_rel.0.as_str());
         let (io, work_root) = work_guard.world();
         let created = fresh_folder_on(io, work_root, native.work, default_rel.0.as_str(), &[], pkg_label, alloc)?;
-        (guard(CapString::from_str(native.work, alloc), alloc), default_rel, guard(CapString::from_str(&created, alloc), alloc))
+        (guard(CapString::from(native.work), alloc), default_rel, guard(CapString::from(&created), alloc))
     };
     let failed = |why: &str| NativeUnitError::Files {
         package: pkg_label.to_owned(),
@@ -879,7 +880,7 @@ fn stage_linux_clang_cfg<'a>(
             };
             let mut rpath_strs = Scratch::new(alloc);
             for rpath in native.sdk_rpaths.iter() {
-                rpath_strs.push(rpath, alloc);
+                rpath_strs.push(rpath);
             }
             let link = toolchain::LinuxClangLink {
                 lib_dir: native.sdk_lib,
@@ -1236,7 +1237,7 @@ pub(crate) fn native_outputs_in<'a>(
     let viewed = dep_mount::view_with_stored(&tree, producers, deps, alloc).map_err(|e| dep_error(LayError::View(e)))?;
     let mut keyed = Scratch::new(alloc);
     for (dep, value) in deps.iter().zip(viewed.values.iter()) {
-        keyed.push(DepMetadata { links: dep.links, key: dep.key, value: value.as_str() }, alloc);
+        keyed.push(DepMetadata { links: dep.links, key: dep.key, value: value.as_str() });
     }
     let given = Given { package: facts, seen: root.seen(), features: unit.features.as_slice(), target_cfg, target: setting.target, host: setting.host, deps: &keyed };
     let env = blaze_build_script::env(&given, alloc);
@@ -1274,12 +1275,12 @@ pub(crate) fn native_outputs_in<'a>(
     let mut programs = Scratch::new(alloc);
     for tool in tools.iter() {
         for (at, program) in tool.programs_in(native.shelf, alloc).into_iter().enumerate() {
-            let mut name = guard(CapString::from_str(tool.name, alloc), alloc);
+            let mut name = guard(CapString::from(tool.name), alloc);
             if at > 0 {
-                name.0.push('+', alloc);
-                name.0.push_str(program.as_str(), alloc);
+                name.0.push('+');
+                name.0.push_str(program.as_str());
             }
-            programs.push((name, program, *tool), alloc);
+            programs.push((name, program, *tool));
         }
     }
     let mut tool_keys = Scratch::new(alloc);
@@ -1291,7 +1292,7 @@ pub(crate) fn native_outputs_in<'a>(
         }
         let (dir, file) = program.rsplit_once('/').unwrap_or(("/", program));
         let digest = read_file(native.fs_root, if dir.is_empty() { "/" } else { dir }, file, blaze_sha256::digest)?;
-        tool_keys.push(HostToolKey::of(tool, name.0.as_str(), digest), alloc);
+        tool_keys.push(HostToolKey::of(tool, name.0.as_str(), digest));
     }
 
     // The key: the compiler by its shelf digest, the SDK by its version (D69), the tools.
@@ -1527,24 +1528,24 @@ pub(crate) fn native_outputs_in<'a>(
     }
     let mut run_deps = Scratch::new(alloc);
     for (dep, value) in deps.iter().zip(laid.values.iter()) {
-        run_deps.push(DepMetadata { links: dep.links, key: dep.key, value: value.as_str() }, alloc);
+        run_deps.push(DepMetadata { links: dep.links, key: dep.key, value: value.as_str() });
     }
     let run_env = blaze_build_script::env(&Given { deps: &run_deps, ..given }, alloc);
     let mut laid_folders = Scratch::new(alloc);
     for folder in laid.folders.iter() {
-        laid_folders.push(folder.as_str(), alloc);
+        laid_folders.push(folder.as_str());
     }
     let mut dep_reads = Scratch::new(alloc);
     if let Some(ws) = ws_root_dir.as_deref().filter(|&ws| ws != package_dir.as_str()) {
-        dep_reads.push(ws, alloc);
+        dep_reads.push(ws);
     }
     if let Some(written) = written_root.as_deref() {
-        dep_reads.push(written, alloc);
+        dep_reads.push(written);
     }
-    dep_reads.extend_from_slice(&laid_folders, alloc);
+    dep_reads.extend_from_slice(&laid_folders);
     let mut dep_shown = Scratch::new(alloc);
     for (real, shown) in laid.shown.iter() {
-        dep_shown.push((real.as_str(), shown.as_str()), alloc);
+        dep_shown.push((real.as_str(), shown.as_str()));
     }
     // Linux Landlock extra sysroot roots — exact 1:1 parity with `resolve_linux_sysroot`'s
     // `sdk_version` (`<sdk_extra>/include`, NixOS `sdk_lib`/`sdk_rpaths`, keyed FHS libc/CRT
@@ -1552,31 +1553,31 @@ pub(crate) fn native_outputs_in<'a>(
     let mut sysroot_extra_reads = Scratch::new(alloc);
     if native.sysroot == Sysroot::LinuxHost {
         for path in native.sdk_extra_reads.iter() {
-            sysroot_extra_reads.push(path, alloc);
+            sysroot_extra_reads.push(path);
         }
     }
     let shelf = Shelf { dir: native.shelf, clang_major };
     let linux_clang_cfg = if !native.shelf.is_empty() && matches!(native.sysroot, Sysroot::LinuxHost | Sysroot::Pinned { .. }) {
         let mut shown_maps = Scratch::new(alloc);
-        shown_maps.push(("/out", out_dir.as_str()), alloc);
-        shown_maps.push((root.seen().mount(), package_dir.as_str()), alloc);
+        shown_maps.push(("/out", out_dir.as_str()));
+        shown_maps.push((root.seen().mount(), package_dir.as_str()));
         for (real, shown) in dep_shown.iter() {
-            shown_maps.push((*shown, *real), alloc);
+            shown_maps.push((*shown, *real));
         }
-        shown_maps.push(("/sdk", native.sdk), alloc);
+        shown_maps.push(("/sdk", native.sdk));
         if let Some(extra) = native.sdk_extra {
-            shown_maps.push(("/sdk-headers", extra), alloc);
+            shown_maps.push(("/sdk-headers", extra));
         }
         if let Some(lib) = native.sdk_lib {
-            shown_maps.push(("/sdk-lib", lib), alloc);
+            shown_maps.push(("/sdk-lib", lib));
         }
         if let Some(gcc_lib) = native.sdk_gcc_lib {
-            shown_maps.push(("/sdk-gcc", gcc_lib), alloc);
+            shown_maps.push(("/sdk-gcc", gcc_lib));
         }
         for rpath in native.sdk_rpaths.iter() {
-            shown_maps.push(("/sdk-rpath", rpath), alloc);
+            shown_maps.push(("/sdk-rpath", rpath));
         }
-        shown_maps.push(("/toolchain/clang", native.shelf), alloc);
+        shown_maps.push(("/toolchain/clang", native.shelf));
         Some(stage_linux_clang_cfg(
             &native,
             setting.target,
@@ -1719,7 +1720,7 @@ fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str, alloc: Alloc<'a>
     if !base_rel.is_empty() {
         for seg in base_rel.split('/') {
             if !seg.is_empty() {
-                segs.push(seg, alloc);
+                segs.push(seg);
             }
         }
     }
@@ -1731,7 +1732,7 @@ fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str, alloc: Alloc<'a>
                     return RerunTarget::Escape;
                 }
             }
-            part => segs.push(part, alloc),
+            part => segs.push(part),
         }
     }
     if segs.is_empty() {
@@ -1740,9 +1741,9 @@ fn normalize_under_workspace<'a>(base_rel: &str, raw_rel: &str, alloc: Alloc<'a>
     let mut out = guard(CapString::new(), alloc);
     for (idx, seg) in segs.iter().enumerate() {
         if idx > 0 {
-            out.0.push('/', alloc);
+            out.0.push('/');
         }
-        out.0.push_str(seg, alloc);
+        out.0.push_str(seg);
     }
     RerunTarget::WorkspaceRel(out)
 }
@@ -1950,7 +1951,7 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) ->
                     cleanup_cert_dir(fs_root, &cert_out_dir, alloc);
                     return None;
                 }
-                RerunTarget::WorkspaceRel(rel) => candidates.push(rel, alloc),
+                RerunTarget::WorkspaceRel(rel) => candidates.push(rel),
             }
         }
         candidates.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
@@ -2009,15 +2010,15 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) ->
                         let file_digest = certification_observation(TreeRead::File.answer(input.tree, file_rel.as_str()))?;
                         specs.push(("file:", file_rel, file_digest));
                     }
-                    granted_dirs.push(full_dir, alloc);
-                    granted_dir_rels.push(guard(CapString::from_str(rel_str, alloc), alloc), alloc);
+                    granted_dirs.push(full_dir);
+                    granted_dir_rels.push(guard(CapString::from(rel_str), alloc));
                 }
                 Ok(Some(digest)) => {
                     if !input.tree.is_direct(rel_str) {
                         cleanup_cert_dir(fs_root, &cert_out_dir, alloc);
                         return None;
                     }
-                    confined_files.push(guard(CapString::from_str(rel_str, alloc), alloc), alloc);
+                    confined_files.push(guard(CapString::from(rel_str), alloc));
                     specs.push(("file:", GuardedString::from_str(rel_str, alloc), Some(digest)));
                 }
             }
@@ -2034,7 +2035,7 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) ->
                 if input.tree.is_direct(anchor.as_str()) {
                     if let Ok(Some(digest)) = TreeRead::File.answer(input.tree, anchor.as_str()) {
                         if digest != NOT_A_FILE {
-                            confined_files.push(guard(CapString::from_str(anchor.as_str(), alloc), alloc), alloc);
+                            confined_files.push(guard(CapString::from(anchor.as_str()), alloc));
                             specs.push(("file:", anchor, Some(digest)));
                             anchored = true;
                             break;
@@ -2053,9 +2054,9 @@ fn certify_member_reads_in<'a>(input: CertifyInput<'a, '_>, alloc: Alloc<'a>) ->
         confined_refs.sort_unstable();
         confined_refs.dedup();
         let mut cert_reads = Scratch::new(alloc);
-        cert_reads.extend_from_slice(input.laid_folders, alloc);
+        cert_reads.extend_from_slice(input.laid_folders);
         for dir in granted_dirs.iter() {
-            cert_reads.push(dir.0.as_str(), alloc);
+            cert_reads.push(dir.0.as_str());
         }
 
         let cert_run = NativeScript {

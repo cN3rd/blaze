@@ -14,6 +14,7 @@
 //! type (rustc resolves instances in its post-analysis typing mode). A body's own selection at
 //! ground arguments (writeback's `select_owning`) brings its analysis context instead.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_hash::{FixedState, Map, MapOpts, Set, SetOpts};
 use blaze_own::Alloc;
@@ -140,7 +141,7 @@ fn copy_substitution(
     alloc: Alloc<'_>,
 ) -> Result<(), CheckError> {
     let n = cx.list_len(args);
-    subst.try_reserve_exact(idx(n).min(INITIAL_CAPACITY_LIMIT), alloc).map_err(crate::error::table_alloc)?;
+    subst.try_reserve_exact(idx(n).min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
     for i in 0..n {
         subst.try_push(cx.list_get(args, i), alloc).map_err(|r| crate::error::table_alloc(r.why))?;
     }
@@ -744,7 +745,7 @@ fn import_arguments<S: ClosureSource>(
 ) -> Result<crate::ty::TyList, S::Error> {
     let mut v = crate::scratch_vec(cx.alloc());
     { let alloc = cx.alloc();
-        v.try_reserve_exact(items.len().min(INITIAL_CAPACITY_LIMIT), alloc).map_err(crate::error::table_alloc)?;
+        v.try_reserve_exact(items.len().min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
         for &p in items {
             v.try_push(import(cx, src, types, p, subst, depth)?, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
         }
@@ -1044,7 +1045,7 @@ pub(crate) fn export_list_as(
     let n = cx.list_len(l);
     let mut v = crate::scratch_vec(cx.alloc());
     { let alloc = cx.alloc();
-        v.try_reserve_exact(idx(n).min(INITIAL_CAPACITY_LIMIT), alloc).map_err(crate::error::table_alloc)?;
+        v.try_reserve_exact(idx(n).min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
         for i in 0..n {
             let t = cx.list_get(l, i);
             let Some(p) = export_as(cx, t, ground, keep, depth)? else { return Ok(None) };
@@ -1089,7 +1090,7 @@ pub(crate) fn header_args<'a>(
     let rest = h.types.list(h.trait_args.list())?;
     let mut args = Guarded::new(Column::<Ty>::new(), cx.alloc());
     { let alloc = cx.alloc();
-        args.value_mut().try_reserve_exact(rest.len().min(INITIAL_CAPACITY_LIMIT) + 1, alloc).map_err(table_alloc)?;
+        args.value_mut().try_reserve_exact(rest.len().min(INITIAL_CAPACITY_LIMIT) + 1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
     }
     let mut path = BinderPath::new(0, cx.alloc());
     let columns = crate::regions::HeaderRegions::read(h)?;
@@ -1126,7 +1127,7 @@ pub(crate) fn unify_header<'a>(
     // generic gets a variable of the kind its header uses it as (walk AJ P1).
     let kinds = crate::impl_kinds::impl_var_kinds(h, alloc)?;
     let mut fresh = Guarded::new(Column::<Ty>::new(), alloc);
-    fresh.value_mut().try_reserve_exact(kinds.len().min(INITIAL_CAPACITY_LIMIT), alloc).map_err(table_alloc)?;
+    fresh.value_mut().try_reserve_exact(kinds.len().min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
     for &k in kinds.iter() {
         fresh.value_mut().try_push(cx.fresh(k)?, alloc).map_err(|r| table_alloc(r.why))?;
     }
@@ -1197,7 +1198,7 @@ pub(crate) fn register_impl_clauses<'a>(
             let items = wc.types.list(args)?;
             let mut tys = crate::scratch_vec(cx.alloc());
             { let alloc = cx.alloc();
-                tys.try_reserve_exact(items.len().min(INITIAL_CAPACITY_LIMIT), alloc).map_err(crate::error::table_alloc)?;
+                tys.try_reserve_exact(items.len().min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
                 for (k, &p) in items.iter().enumerate() {
                     let ty = child(cx, crate::table_index(k)?, p)?;
                     tys.try_push(ty, alloc).map_err(|r| crate::error::table_alloc(r.why))?;

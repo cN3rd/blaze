@@ -8,6 +8,7 @@
 //! each word and each parameter mode propagates only to calls that depend on it.
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeMap, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
 use blaze_ty::effect_ty::{EFFECT_BITS, EffectSet};
@@ -211,7 +212,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         }, alloc);
         // Reserve both columns before publishing the instance ID. No growth
         // can fail between transferring ownership and committing the node.
-        if self.nodes.try_reserve(1, alloc).is_err() || self.settled.try_reserve(1, alloc).is_err() {
+        if self.nodes.try_reserve(1).is_err() || self.settled.try_reserve(1).is_err() {
             return Err(SolveError::TooManyInstances);
         }
         if self.by_inst.try_insert(inst, n, alloc).is_err() {
@@ -246,8 +247,8 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
             Known::Scan(s) => (Some(s), None),
             Known::Summary(s) => (None, Some(s)),
         };
-        self.nodes.push(Node { inst, mark: None, scan }, alloc);
-        self.settled.push(settled, alloc);
+        self.nodes.push(Node { inst, mark: None, scan });
+        self.settled.push(settled);
         Ok(Answer::Have(n))
     }
 
@@ -302,7 +303,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                     let start = self.stack.iter().rposition(|&id| id == n)
                         .ok_or(SolveError::TooManyInstances)?;
                     let component = self.stack.get(start..).ok_or(SolveError::TooManyInstances)?;
-                    let Ok(members) = Vec::try_from_slice(component, alloc) else {
+                    let Ok(members) = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(component)) else {
                         return Err(SolveError::TooManyInstances);
                     };
                     let mut members = guard(members, alloc);
@@ -337,14 +338,14 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
     }
 
     fn enter(&mut self, n: u32, alloc: Alloc<'_>) -> Option<()> {
-        if self.stack.try_reserve(1, alloc).is_err() || self.walk.try_reserve(1, alloc).is_err() {
+        if self.stack.try_reserve(1).is_err() || self.walk.try_reserve(1).is_err() {
             return None;
         }
         let index = self.counter;
         self.counter = index.checked_add(1)?;
         self.nodes.get_mut_at(usize_of(n))?.mark = Some(Mark { index, low: index });
-        self.stack.push(n, alloc);
-        self.walk.push((n, 0), alloc);
+        self.stack.push(n);
+        self.walk.push((n, 0));
         Some(())
     }
 
@@ -414,7 +415,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                     *slot = None;
                 }
             }
-            let Ok(hops) = Vec::try_from_slice(&scan.hops, alloc) else { return None };
+            let Ok(hops) = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&scan.hops)) else { return None };
             let mut summary = guard(Summary {
                 row: scan.row.difference(mask),
                 witness,
@@ -440,11 +441,11 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                 }
                 if !call.allocator && !mask.contains(EffectSet::STATE) {
                     let subs = scan.subs_of(call)?;
-                    if edges.try_reserve(subs.len(), alloc).is_err() {
+                    if edges.try_reserve(subs.len()).is_err() {
                         return None;
                     }
                     for &sub in subs {
-                        edges.push(Dependency { callee, caller: n, site, sub: Some(sub) }, alloc);
+                        edges.push(Dependency { callee, caller: n, site, sub: Some(sub) });
                     }
                 }
             }
@@ -613,10 +614,10 @@ fn add_via<I: Copy>(
             *current = v;
         }
         None => {
-            if summary.via.try_reserve(1, alloc).is_err() || slots.try_insert(key, summary.via.len(), alloc).is_err() {
+            if summary.via.try_reserve(1).is_err() || slots.try_insert(key, summary.via.len(), alloc).is_err() {
                 return None;
             }
-            summary.via.push(v, alloc);
+            summary.via.push(v);
         }
     }
     Some(true)

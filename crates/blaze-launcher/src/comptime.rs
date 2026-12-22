@@ -15,6 +15,7 @@
 //! `posix::io::real()` on macOS. LEFT, named where it stops: on Linux it is refused, as
 //! blaze-sys has no `dlsym` there and blaze-comptime-sys's `Real::dlsym` is required.
 
+use blaze_own::cap::VecCompat;
 use core::ffi::{c_char, c_int};
 use core::time::Duration;
 

@@ -5,6 +5,7 @@
 
 #![expect(blaze::std_use, reason = "RelPath is a pure validator from Blaze's std::safety")]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_own::text::format_into;
 use blaze_own::{Alloc, AllocFailure, DropWith, replace_linear};

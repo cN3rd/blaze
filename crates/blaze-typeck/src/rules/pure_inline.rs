@@ -25,6 +25,7 @@
 //!    - computes a direct-branch [`NonLocalLoweringPlan`] with zero `ControlFlow` boxing and zero
 //!      indirect calls.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};

@@ -16,6 +16,7 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(any(test, feature = "testing"))]
 extern crate std;
 
@@ -597,7 +598,7 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
             // The caller guards the buffers across writeback, which may still
             // suspend the check or reject a malformed type handle.
             if let Some(report) = report {
-                ({ report.bindings.try_reserve_exact(m.bindings.0.len(), alloc) })
+                ({ report.bindings.try_reserve_exact(m.bindings.0.len()) }).map_err(blaze_own::AllocFailure::from)
                     .map_err(error::table_alloc)?;
                 while let Some((call, plan)) = m.bindings.value_mut().0.pop() {
                     push_linear(&mut report.bindings, CallArgBinding { call, plan }, alloc)?;

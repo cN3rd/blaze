@@ -80,7 +80,7 @@ fn call(platform: Platform, target: Symbol, value: Option<u8>, nops: usize) -> T
             (at, RelocKind::Branch26, 0)
         };
         let target = record.target(Target { space: Space::Func, symbol: target });
-        record.relocs.push(Reloc { at, in_relro: false, kind, target, addend }, alloc);
+        record.relocs.push(Reloc { at, in_relro: false, kind, target, addend });
         encode_record(platform, record)
     }
 }

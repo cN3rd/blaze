@@ -251,9 +251,9 @@ fn signal_name(_signal: i32) -> &'static str {
 /// is narrowed to `<sysroot>/include` (never blanket `/usr` or unhashed sibling directories) so
 /// Landlock read grants match `resolve_linux_sysroot`'s `sdk_digest` 1:1 (Rule 21).
 fn sysroot_primary_read<'a>(c: &CInputs<'_>, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
-    let mut out = guard(CapString::from_str(c.sysroot, alloc), alloc);
+    let mut out = guard(CapString::from(c.sysroot), alloc);
     if c.sysroot_kind == Sysroot::LinuxHost {
-        out.0.push_str("/include", alloc);
+        out.0.push_str("/include");
     }
     out
 }
@@ -453,10 +453,10 @@ pub(crate) fn walk_tree<'a>(
             let kind = entries.kind(i);
             let path = entries.path(i)?;
             if kind == bstd::fs::EntryKind::Dir {
-                dirs.push(guard(CapString::from_str(path.as_str(), alloc), alloc), alloc);
+                dirs.push(guard(CapString::from(path.as_str()), alloc));
                 enter.enter(i);
             } else {
-                files.push(guard(CapString::from_str(path.as_str(), alloc), alloc), alloc);
+                files.push(guard(CapString::from(path.as_str()), alloc));
             }
         }
         Ok::<(), bstd::path::PathError>(())
@@ -516,10 +516,10 @@ fn scan_stream_chunk<'n>(
     let keep = max_needle.saturating_sub(1);
     if keep > 0 && !tail.is_empty() {
         bridge.clear();
-        bridge.extend_from_slice(tail.as_slice(), alloc);
+        bridge.extend_from_slice(tail.as_slice());
         let take = data.len().min(keep);
         if let Some(prefix) = data.get(..take) {
-            bridge.extend_from_slice(prefix, alloc);
+            bridge.extend_from_slice(prefix);
         }
         for &host in forbidden_hosts {
             if slice_contains(bridge.as_slice(), host.as_bytes()) {
@@ -531,10 +531,10 @@ fn scan_stream_chunk<'n>(
         if data.len() >= keep {
             tail.clear();
             if let Some(suffix) = data.get(data.len() - keep..) {
-                tail.extend_from_slice(suffix, alloc);
+                tail.extend_from_slice(suffix);
             }
         } else {
-            tail.extend_from_slice(data, alloc);
+            tail.extend_from_slice(data);
             if tail.len() > keep {
                 let drop = tail.len() - keep;
                 tail.as_mut_slice().copy_within(drop.., 0);
@@ -572,38 +572,38 @@ fn build_stdout_pairs<'a, 's>(
     alloc: Alloc<'a>,
 ) -> Scratch<'a, (&'s str, &'s str)> {
     let mut pairs = Scratch::new(alloc);
-    pairs.extend_from_slice(shown, alloc);
-    pairs.push((c.out_dir, shown_out), alloc);
-    pairs.push((c.package, shown_package), alloc);
+    pairs.extend_from_slice(shown);
+    pairs.push((c.out_dir, shown_out));
+    pairs.push((c.package, shown_package));
     // Rewrite specific shim executables (`<facts>/bin/rustc`, `<facts>/bin/cargo`, or staged
     // pinned-rustc) BEFORE the shorter `facts_folder` prefix so `RUSTC`/`CARGO` echo back to
     // their canonical keyed spellings (`blaze_build_script::env`: `"rustc"` / `"cargo"`).
     if let Some(rustc) = fact_paths.rustc.filter(|path| !path.is_empty()) {
-        pairs.push((rustc, "rustc"), alloc);
+        pairs.push((rustc, "rustc"));
     }
     if let Some(cargo) = fact_paths.cargo.filter(|path| !path.is_empty()) {
-        pairs.push((cargo, "cargo"), alloc);
+        pairs.push((cargo, "cargo"));
     }
     if let Some(folder) = fact_paths.facts_folder.filter(|path| !path.is_empty()) {
-        pairs.push((folder, "/blaze/facts"), alloc);
+        pairs.push((folder, "/blaze/facts"));
     }
     if matches!(c.sysroot_kind, Sysroot::LinuxHost | Sysroot::Pinned { .. }) {
         let mut host_pairs: Scratch<'_, (&str, &str)> = Scratch::new(alloc);
         if let Some(cfg_dir) = linux_cfg_dir.filter(|path| !path.is_empty()) {
-            host_pairs.push((cfg_dir, "/cfg"), alloc);
+            host_pairs.push((cfg_dir, "/cfg"));
         }
         if !c.shelf.dir.is_empty() {
-            host_pairs.push((c.shelf.dir, "/toolchain/clang"), alloc);
+            host_pairs.push((c.shelf.dir, "/toolchain/clang"));
         }
         if c.sysroot != "/usr" && !c.sysroot.is_empty() {
-            host_pairs.push((c.sysroot, "/sdk"), alloc);
+            host_pairs.push((c.sysroot, "/sdk"));
         }
         for extra in c.sysroot_extra_reads {
             if *extra != "/usr" && !extra.is_empty() && !host_pairs.iter().any(|(h, _)| h == extra) {
-                host_pairs.push((*extra, "/sdk-extra"), alloc);
+                host_pairs.push((*extra, "/sdk-extra"));
             }
         }
-        pairs.extend_from_slice(host_pairs.as_slice(), alloc);
+        pairs.extend_from_slice(host_pairs.as_slice());
     }
     // map_paths takes the first match. A workspace can contain the run's work
     // directory, including the fact shim, compiler configuration and OUT_DIR.
@@ -618,17 +618,17 @@ fn build_forbidden_hosts<'a, 's>(c: &CInputs<'s>, linux_cfg_dir: Option<&'s str>
     let mut forbidden_hosts = Scratch::new(alloc);
     if matches!(c.sysroot_kind, Sysroot::LinuxHost | Sysroot::Pinned { .. }) {
         if !c.shelf.dir.is_empty() {
-            forbidden_hosts.push(c.shelf.dir, alloc);
+            forbidden_hosts.push(c.shelf.dir);
         }
         if let Some(cfg_dir) = linux_cfg_dir.filter(|dir| !dir.is_empty() && !forbidden_hosts.contains(dir)) {
-            forbidden_hosts.push(cfg_dir, alloc);
+            forbidden_hosts.push(cfg_dir);
         }
         if c.sysroot != "/usr" && !c.sysroot.is_empty() && !forbidden_hosts.contains(&c.sysroot) {
-            forbidden_hosts.push(c.sysroot, alloc);
+            forbidden_hosts.push(c.sysroot);
         }
         for extra in c.sysroot_extra_reads {
             if *extra != "/usr" && !extra.is_empty() && !forbidden_hosts.contains(extra) {
-                forbidden_hosts.push(*extra, alloc);
+                forbidden_hosts.push(*extra);
             }
         }
     }
@@ -1601,8 +1601,8 @@ fn build_script_roots_and_mounts<'a, 's>(
         // The fact shim's folder is a channel, not a root (below).
         if Some(folder) != facts_folder && mounted.insert(folder) {
             RootId::from_index(roots.len()).map_err(ScriptRootsError::Roots)?;
-            roots.push(Root { name: "a folder a native build script reads", kind: tree }, alloc);
-            spellings.push(folder, alloc);
+            roots.push(Root { name: "a folder a native build script reads", kind: tree });
+            spellings.push(folder);
         }
     }
     let mut package_root: Option<(RootId, &'s [&'s str])> = None;
@@ -1616,17 +1616,17 @@ fn build_script_roots_and_mounts<'a, 's>(
             return Err(ScriptRootsError::ConfinedOverlap);
         }
         let id = RootId::from_index(roots.len()).map_err(ScriptRootsError::Roots)?;
-        roots.push(Root { name: "confined workspace files", kind: RootKind::Package { globs: all_glob } }, alloc);
-        spellings.push(confined.workspace, alloc);
+        roots.push(Root { name: "confined workspace files", kind: RootKind::Package { globs: all_glob } });
+        spellings.push(confined.workspace);
         package_root = Some((id, confined.files));
     }
     let output = RootId::from_index(roots.len()).map_err(ScriptRootsError::Roots)?;
-    roots.push(Root { name: "OUT_DIR", kind: RootKind::Output }, alloc);
-    spellings.push(out_dir, alloc);
+    roots.push(Root { name: "OUT_DIR", kind: RootKind::Output });
+    spellings.push(out_dir);
     let mut mounts = Scratch::with_capacity(spellings.len(), alloc);
     for (at, &spelling) in spellings.iter().enumerate() {
         let id = RootId::from_index(at).map_err(ScriptRootsError::Roots)?;
-        mounts.push(Mount { spelling: spelling.as_bytes(), root: id }, alloc);
+        mounts.push(Mount { spelling: spelling.as_bytes(), root: id });
     }
     Ok(ScriptRootsMounts { roots, mounts, output, package_root })
 }
@@ -1941,7 +1941,7 @@ pub fn run_script<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nat
 
 fn push_exec<'s>(out: &mut CapVec<&'s str>, path: &'s str, alloc: Alloc<'_>) {
     if !out.iter().any(|existing| *existing == path) {
-        out.push(path, alloc);
+        out.push(path);
     }
 }
 
@@ -1949,8 +1949,8 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     let c = &script.c;
     let program = || script.program.to_owned();
     let (shown_out, shown_package) = shown_folders(script.env, script.program)?;
-    let mut manifest = guard(CapString::from_str(c.package, alloc), alloc);
-    manifest.0.push_str("/Cargo.toml", alloc);
+    let mut manifest = guard(CapString::from(c.package), alloc);
+    manifest.0.push_str("/Cargo.toml");
 
     // cargo's variables, the folders made real, and the job variables (`NUM_JOBS`, and
     // `CARGO_MAKEFLAGS` naming the command's jobserver: never keyed, `Env::for_run`); then the C
@@ -1971,15 +1971,15 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     let run_env = script.env.for_run(jobs, alloc);
     let shim_rustc = script.facts.map(|facts| {
         {
-            let mut path = guard(CapString::from_str(&facts.bin, alloc), alloc);
-            path.0.push_str("/rustc", alloc);
+            let mut path = guard(CapString::from(&facts.bin), alloc);
+            path.0.push_str("/rustc");
             path
         }
     });
     let shim_cargo = script.facts.map(|facts| {
         {
-            let mut path = guard(CapString::from_str(&facts.bin, alloc), alloc);
-            path.0.push_str("/cargo", alloc);
+            let mut path = guard(CapString::from(&facts.bin), alloc);
+            path.0.push_str("/cargo");
             path
         }
     });
@@ -2028,7 +2028,7 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
                 why: "staged pinned-rustc shim path is not UTF-8".to_owned(),
             })?;
         crate::script::append_posix_sh_confinement(&mut sh_helpers, &mut sh_reads);
-        fallback_pinned_rustc = Some(guard(CapString::from_str(pinned_rustc_str, alloc), alloc));
+        fallback_pinned_rustc = Some(guard(CapString::from(pinned_rustc_str), alloc));
     }
 
     let toolchain = c_env(c, alloc);
@@ -2039,10 +2039,10 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
                 // c_env appends the dependency flag after the path maps.
                 // Preserve path components containing a similar substring.
                 if let Some((before, after)) = value.as_str().rsplit_once(" -MD ") {
-                    let mut s = guard(CapString::from_str(before, alloc), alloc);
-                    s.0.push(' ', alloc);
-                    s.0.push_str(after, alloc);
-                    cleaned_flags.push((name.as_str(), s), alloc);
+                    let mut s = guard(CapString::from(before), alloc);
+                    s.0.push(' ');
+                    s.0.push_str(after);
+                    cleaned_flags.push((name.as_str(), s));
                 }
             }
         }
@@ -2059,26 +2059,26 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     // D112 (N7): the fact shim's links come first: a probe is answered from the pins, never
     // by a granted folder's program of the same name.
     if let Some(facts) = script.facts {
-        path.0.push_str(&facts.bin, alloc);
+        path.0.push_str(&facts.bin);
     }
     let dsymutil = if runs_out_dir && c.sysroot_kind == Sysroot::MacosSdk { pinned_dsymutil_paths() } else { None };
     if let Some((dsym_dir, _)) = dsymutil {
         if !path.0.is_empty() {
-            path.0.push(':', alloc);
+            path.0.push(':');
         }
-        path.0.push_str(dsym_dir.as_str(), alloc);
+        path.0.push_str(dsym_dir.as_str());
     }
     for folder in folders.iter() {
         if !path.0.is_empty() {
-            path.0.push(':', alloc);
+            path.0.push(':');
         }
-        path.0.push_str(folder, alloc);
+        path.0.push_str(folder);
     }
-    let mut tmp_dir = guard(CapString::from_str(c.out_dir, alloc), alloc);
-    tmp_dir.0.push('/', alloc);
-    tmp_dir.0.push_str(BLAZE_TMP_DIR, alloc);
-    let mut zsh_tmp_prefix = guard(CapString::from_str(tmp_dir.0.as_str(), alloc), alloc);
-    zsh_tmp_prefix.0.push_str("/zsh", alloc);
+    let mut tmp_dir = guard(CapString::from(c.out_dir), alloc);
+    tmp_dir.0.push('/');
+    tmp_dir.0.push_str(BLAZE_TMP_DIR);
+    let mut zsh_tmp_prefix = guard(CapString::from(tmp_dir.0.as_str()), alloc);
+    zsh_tmp_prefix.0.push_str("/zsh");
 
     let mut vars = Scratch::new(alloc);
     let mut saw_rustc = false;
@@ -2101,16 +2101,16 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
             }
             _ => value.as_str(),
         };
-        vars.push((name.as_str(), value), alloc);
+        vars.push((name.as_str(), value));
     }
     if !saw_rustc {
         if let Some(rustc_path) = shim_rustc.as_ref().or(fallback_pinned_rustc.as_ref()) {
-            vars.push(("RUSTC", rustc_path.0.as_str()), alloc);
+            vars.push(("RUSTC", rustc_path.0.as_str()));
         }
     }
     if !saw_cargo {
         if let Some(cargo_path) = shim_cargo.as_ref() {
-            vars.push(("CARGO", cargo_path.0.as_str()), alloc);
+            vars.push(("CARGO", cargo_path.0.as_str()));
         }
     }
     let mut injected_md = false;
@@ -2119,21 +2119,21 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
             .map_or(value.as_str(), |(_, flags)| flags.0.as_str());
         injected_md |= !runs_out_dir && !c.shelf.dir.is_empty() && matches!(name.as_str(), "CFLAGS" | "CXXFLAGS")
             && val.split_ascii_whitespace().any(|flag| flag == "-MD");
-        vars.push((name.as_str(), val), alloc);
+        vars.push((name.as_str(), val));
     }
     for (name, value) in tool_env.iter() {
-        vars.push((name.as_str(), value.as_str()), alloc);
+        vars.push((name.as_str(), value.as_str()));
     }
-    vars.push(("PATH", path.0.as_str()), alloc);
-    vars.push(("TMPDIR", tmp_dir.0.as_str()), alloc);
-    vars.push(("TMPPREFIX", zsh_tmp_prefix.0.as_str()), alloc);
+    vars.push(("PATH", path.0.as_str()));
+    vars.push(("TMPDIR", tmp_dir.0.as_str()));
+    vars.push(("TMPPREFIX", zsh_tmp_prefix.0.as_str()));
     // Hermetic deterministic output for `vergen` / `smolgen` build scripts (zero ambient `git`).
-    vars.push(("VERGEN_IDEMPOTENT", "true"), alloc);
+    vars.push(("VERGEN_IDEMPOTENT", "true"));
     if xcode_dev_dir.is_some() {
-        vars.push(("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer"), alloc);
+        vars.push(("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer"));
     }
     if let Some(facts) = script.facts {
-        vars.push((fact_shim::FOLDER_VAR, facts.folder.as_str()), alloc);
+        vars.push((fact_shim::FOLDER_VAR, facts.folder.as_str()));
     }
 
     // D112: a script granted a tool that runs what the script built under OUT_DIR (sh running
@@ -2143,8 +2143,8 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     let staged_ld_lld = linux_cfg_dir
         .map(|dir| {
             {
-                let mut path = guard(CapString::from_str(dir, alloc), alloc);
-                path.0.push_str("/ld.lld", alloc);
+                let mut path = guard(CapString::from(dir), alloc);
+                path.0.push_str("/ld.lld");
                 path
             }
         })
@@ -2154,14 +2154,14 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     let mut exec = Scratch::new(alloc);
     if !c.shelf.dir.is_empty() {
         for name in ["bin/clang-23", "bin/clang", "bin/clang++", "bin/llvm-ar"].iter().chain(linker) {
-            let mut path = guard(CapString::from_str(c.shelf.dir, alloc), alloc);
-            path.0.push('/', alloc);
-            path.0.push_str(name, alloc);
+            let mut path = guard(CapString::from(c.shelf.dir), alloc);
+            path.0.push('/');
+            path.0.push_str(name);
             // Linux Landlock opens every plan path (`O_PATH`) when building the ruleset; skip shelf
             // binaries absent on disk (e.g. empty test shelves or platform-specific linkers) without
             // weakening confinement.
             if Path::new(path.0.as_str()).exists() {
-                exec.push(path, alloc);
+                exec.push(path);
             }
         }
     }
@@ -2170,7 +2170,7 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     for tool in script.host_tools {
         for program in tool.programs_in(c.shelf.dir, alloc) {
             if Path::new(program.as_str()).exists() {
-                exec.push(guard(CapString::from_str(program.as_str(), alloc), alloc), alloc);
+                exec.push(guard(CapString::from(program.as_str()), alloc));
             }
         }
     }
@@ -2210,33 +2210,33 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     let primary_sysroot_read = sysroot_primary_read(c, alloc);
     let mut reads = Scratch::new(alloc);
     if script.confined.is_none() {
-        reads.push(c.package, alloc);
+        reads.push(c.package);
     }
     if !c.shelf.dir.is_empty() {
-        reads.push(c.shelf.dir, alloc);
+        reads.push(c.shelf.dir);
     }
-    reads.push(primary_sysroot_read.0.as_str(), alloc);
+    reads.push(primary_sysroot_read.0.as_str());
     // Linux Landlock split sysroot roots (`<sdk_extra>/include`, `sdk_lib`, `sdk_rpaths`,
     // external `sdk_dynamic_linker`, keyed FHS/GCC files) and staged `clang.cfg` folder
     // (deduplicated in `spellings`).
-    reads.extend_from_slice(c.sysroot_extra_reads, alloc);
+    reads.extend_from_slice(c.sysroot_extra_reads);
     if let Some(cfg_dir) = linux_cfg_dir {
-        reads.push(cfg_dir, alloc);
+        reads.push(cfg_dir);
     }
     if let Some((dsym_dir, _)) = dsymutil {
-        reads.push(dsym_dir.as_str(), alloc);
+        reads.push(dsym_dir.as_str());
     }
     if let Some(dev_bin) = xcode_dev_dir {
-        reads.push(dev_bin, alloc);
+        reads.push(dev_bin);
     }
-    reads.extend_from_slice(script.reads, alloc);
+    reads.extend_from_slice(script.reads);
     for tool in script.host_tools {
         for folder in tool.read_folders() {
-            reads.push(folder, alloc);
+            reads.push(folder);
         }
     }
     for folder in sh_reads.iter() {
-        reads.push(folder.as_str(), alloc);
+        reads.push(folder.as_str());
     }
     let out_only = [c.out_dir];
     let exec_under: &[&str] = if runs_out_dir { &out_only } else { &[] };
@@ -2271,10 +2271,10 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     let roots = Roots::new(&built.roots).map_err(roots_err)?;
     let mut channels = Scratch::new(alloc);
     if let Some(facts) = script.facts {
-        channels.push(facts.folder.as_str(), alloc);
+        channels.push(facts.folder.as_str());
     }
     if let Some(server) = script.jobs {
-        channels.push(server.fifo(), alloc);
+        channels.push(server.fifo());
     }
     // The environment in one spelling: sorted by name, a later pair of one name replacing an
     // earlier (the toolchain's and the run's own variables are pushed after cargo's, and were
@@ -2297,7 +2297,7 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
     for &pair in vars.iter() {
         match env.last_mut() {
             Some(last) if last.0 == pair.0 => *last = pair,
-            Some(_) | None => env.push(pair, alloc),
+            Some(_) | None => env.push(pair),
         }
     }
     let clock = match env.iter().find(|(name, _)| *name == "SOURCE_DATE_EPOCH") {

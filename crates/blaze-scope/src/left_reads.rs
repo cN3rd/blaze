@@ -71,10 +71,10 @@ pub fn file_left_reads<'a, S: SourceTexts<'a> + ?Sized>(sources: &S, krate: usiz
         let mut path = guard(String::new(), alloc);
         {
             if let Some(tree) = tree {
-                path.0.push_str(tree, alloc);
-                path.0.push('/', alloc);
+                path.0.push_str(tree);
+                path.0.push('/');
             }
-            path.0.push_str(in_tree, alloc);
+            path.0.push_str(in_tree);
         }
         sources.left_package(krate, LeftPackage { from: call.from, at: call.at, call: call.call, shape: call.shape, path: &path.0 });
         filed = filed.saturating_add(1);

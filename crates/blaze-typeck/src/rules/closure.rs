@@ -25,6 +25,7 @@
 //! An `async` closure returns a future of its body per call (`open_async_closure`; the future
 //! itself is rules/coroutine.rs's).
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 
 use crate::body::{BinOp, Capture, Expr, Pat, Stmt, UnOp};

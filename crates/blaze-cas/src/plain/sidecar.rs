@@ -1321,7 +1321,8 @@ impl SidecarIndex {
 
 #[cfg(test)]
 mod tests {
-    use super::super::par::{Serial, ShuffledPar};
+    use blaze_own::cap::VecCompat;
+use super::super::par::{Serial, ShuffledPar};
     use super::{
         CRC_AT, CapVec, ContentId, ENTRY, IndexProbe, Int, Key, Mapping, PendingRoots, RECORD_HEADER, RePgm,
         Root, SIDECAR_ALLOC, SIDECAR_OWNER, Segment, SidecarBuilder, SidecarDelta, SidecarIndex,
@@ -1598,8 +1599,8 @@ mod tests {
     fn sparse_live_root_offsets_borrow_their_exact_frames() {
         let mut bytes = SidecarRecord::new();
         { let alloc = SIDECAR_OWNER.handle();
-            let mut roots = CapVec::with_capacity(256, alloc);
-            let mut records = CapVec::with_capacity(256, alloc);
+            let mut roots = CapVec::with_capacity(256);
+            let mut records = CapVec::with_capacity(256);
             for i in 0..512u32 {
                 let key = ContentId::of("sidecar offset test", &i.to_le_bytes());
                 let digest = root_filter_digest(&key);
@@ -1615,9 +1616,8 @@ mod tests {
                         generation: 1,
                         expires_ns: u64::MAX,
                         fifo: Default::default(),
-                    },
-                    alloc);
-                    records.push((digest, at..bytes.as_slice().len()), alloc);
+                    });
+                    records.push((digest, at..bytes.as_slice().len()));
                 }
             }
             let mut index = SidecarIndex::new();
@@ -1653,7 +1653,7 @@ mod tests {
     #[test]
     fn shuffled_collection_preserves_ribbon_image() {
         { let alloc = SIDECAR_OWNER.handle();
-            let mut keys = CapVec::with_capacity(8192, alloc);
+            let mut keys = CapVec::with_capacity(8192);
             keys.extend_from_iter((0..8192u32).map(|i| ContentId::of("sidecar ribbon keys", &i.to_le_bytes()).0), alloc);
             let keys = keys.as_slice();
             let digest = ContentId::of("sidecar ribbon segment", b"test");

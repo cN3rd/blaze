@@ -14,6 +14,7 @@
 
 #![blaze::host_glue]
 
+use blaze_own::cap::VecCompat;
 use std::sync::Arc;
 
 use blaze_build_script::c_tasks_probe;
@@ -567,9 +568,9 @@ pub(crate) fn guest_dir_under_rel<'a>(
             return None;
         }
         if !rel.0.is_empty() {
-            rel.0.push('/', alloc);
+            rel.0.push('/');
         }
-        rel.0.push_str(cwd_seg, alloc);
+        rel.0.push_str(cwd_seg);
     }
     if rel.0.is_empty() {
         return None;
@@ -845,34 +846,34 @@ impl ScriptSandbox {
         let out_dir = script.out_dir();
         let digest = tree_digest(tree).map_err(|why| self.refuse(why))?;
         let built = {
-            let text = |value: &str| { cap::String::from_str(value, alloc) };
+            let text = |value: &str| { cap::String::from(value) };
 
             let program_tool = Tool { name: text(&tool.name), digest: tool.digest, guest_path: text(&tool.guest_path) };
             let mut tools = cap::Vec::new();
             for other in setting.tools.iter().filter(|other| other.name != tool.name) {
-                tools.push(Tool { name: text(&other.name), digest: other.digest, guest_path: text(&other.guest_path) }, alloc);
+                tools.push(Tool { name: text(&other.name), digest: other.digest, guest_path: text(&other.guest_path) });
             }
             let mut arg_list = cap::Vec::new();
             for arg in args {
-                arg_list.push(text(arg), alloc);
+                arg_list.push(text(arg));
             }
             let mut env = cap::Vec::new();
             for (key, value) in child_env(&script.env, spawned, alloc) {
-                env.push((text(key), text(value)), alloc);
+                env.push((text(key), text(value)));
             }
             let cwd = match spawned.cwd {
                 None => script.cwd(),
                 Some(path) if path.is_empty() || path.starts_with('/') => path.to_owned(),
                 Some(path) => format!("{}/{path}", script.cwd()),
             };
-            let stdin = cap::Vec::from_slice(spawned.stdin, alloc);
+            let stdin = <[_]>::to_vec(spawned.stdin);
             let mut reads = cap::Vec::new();
-            reads.push(Input::Tree { path: text(script.root.seen().mount()), digest }, alloc);
+            reads.push(Input::Tree { path: text(script.root.seen().mount()), digest });
             let mut writes = cap::Vec::new();
-            writes.push(text(out_dir), alloc);
+            writes.push(text(out_dir));
             let mut present = cap::Vec::new();
             for (rel, bytes) in self.out_files() {
-                present.push((text(&format!("{out_dir}/{rel}")), file_digest(bytes)), alloc);
+                present.push((text(&format!("{out_dir}/{rel}")), file_digest(bytes)));
             }
             SpawnRequest::new(
                 script.step,

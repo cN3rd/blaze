@@ -20,6 +20,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecCompat;
 mod common;
 #[path = "common/native.rs"]
 pub mod native;
@@ -96,10 +97,10 @@ fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
             (Region::Zero, 0x3_0090, 16, 3),
         ];
         for (region, at, len, align_log2) in rows {
-            regions.push(Placed { region, at, len, align_log2 }, alloc);
+            regions.push(Placed { region, at, len, align_log2 });
         }
         let mut bytes = cap::Vec::new();
-        bytes.resize(offset(0x3_0088 - START), 0, alloc);
+        bytes.resize(offset(0x3_0088 - START), 0);
         put32(&mut bytes, 0x1_0000, RET);
         put32(&mut bytes, 0x1_0004, RET);
         // The descriptor (BNL2, blaze-native descriptor.rs): tag, words, inits, pointers, word_at,
@@ -122,30 +123,30 @@ fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
         put64(&mut bytes, 0x3_0050, 0xDEAD);
         put64(&mut bytes, 0x3_0060, 0xBEEF);
         let mut fixups = cap::Vec::new();
-        fixups.push(Fixup { at: 0x2_0000, to: FixTo::Import { index: 0, addend: 0 } }, alloc);
-        fixups.push(Fixup { at: 0x3_0050, to: FixTo::rebase(0x1_0000) }, alloc);
-        fixups.push(Fixup { at: 0x3_0058, to: FixTo::Import { index: 1, addend: 8 } }, alloc);
-        fixups.push(Fixup { at: 0x3_0060, to: FixTo::Word { index: 0 } }, alloc);
-        fixups.push(Fixup { at: 0x3_0070, to: FixTo::rebase(0x1_0004) }, alloc);
+        fixups.push(Fixup { at: 0x2_0000, to: FixTo::Import { index: 0, addend: 0 } });
+        fixups.push(Fixup { at: 0x3_0050, to: FixTo::rebase(0x1_0000) });
+        fixups.push(Fixup { at: 0x3_0058, to: FixTo::Import { index: 1, addend: 8 } });
+        fixups.push(Fixup { at: 0x3_0060, to: FixTo::Word { index: 0 } });
+        fixups.push(Fixup { at: 0x3_0070, to: FixTo::rebase(0x1_0004) });
         let mut tls = cap::Vec::new();
         if tp_rel {
-            tls.push(TlsReloc::TpRel { got_at: 0x2_0008, offset: 0 }, alloc);
+            tls.push(TlsReloc::TpRel { got_at: 0x2_0008, offset: 0 });
         }
-        tls.push(TlsReloc::Desc { got_at: 0x2_0010, offset: 8 }, alloc);
+        tls.push(TlsReloc::Desc { got_at: 0x2_0010, offset: 8 });
         let mut imports = cap::Vec::new();
-        imports.push(Import { name: b"puts", weak: false }, alloc);
-        imports.push(Import { name: b"weak_hook", weak: true }, alloc);
+        imports.push(Import { name: b"puts", weak: false });
+        imports.push(Import { name: b"weak_hook", weak: true });
         let mut exports = cap::Vec::new();
-        exports.push((b"__blaze_native_v1".as_slice(), 0x3_0000), alloc);
-        exports.push((b"c_entry".as_slice(), 0x1_0000), alloc);
-        exports.push((b"c_entry2".as_slice(), 0x1_0004), alloc);
-        exports.push((b"c_tls".as_slice(), 0x3_0080), alloc);
+        exports.push((b"__blaze_native_v1".as_slice(), 0x3_0000));
+        exports.push((b"c_entry".as_slice(), 0x1_0000));
+        exports.push((b"c_entry2".as_slice(), 0x1_0004));
+        exports.push((b"c_tls".as_slice(), 0x3_0080));
         let mut words = cap::Vec::new();
-        words.push(b"rust_six".as_slice(), alloc);
+        words.push(b"rust_six".as_slice());
         let mut libraries = cap::Vec::new();
         for name in ["c", "m", "pthread"] {
             match source(Platform::LinuxArm64, Library { kind: LibraryKind::Dylib, name }) {
-                Ok(Source::Linked(linked)) => libraries.push(linked, alloc),
+                Ok(Source::Linked(linked)) => libraries.push(linked),
                 Ok(Source::Stub(_)) => panic!("unexpected SDK stub for Linux library `{name}`"),
                 Err(error) => panic!("resolve Linux library `{name}`: {error:?}"),
             }
@@ -181,10 +182,10 @@ type Phdr = (u32, u32, u64, u64, u64, u64);
 fn phdrs(file: &[u8], alloc: Alloc<'_>) -> cap::Vec<Phdr> {
     let phoff = offset(u64_at(file, 32));
     let phnum = usize::from(u16_at(file, 56));
-    let mut out = cap::Vec::with_capacity(phnum, alloc);
+    let mut out = cap::Vec::with_capacity(phnum);
     for k in 0..phnum {
         let p = phoff + 56 * k;
-        out.push((u32_at(file, p), u32_at(file, p + 4), u64_at(file, p + 8), u64_at(file, p + 16), u64_at(file, p + 32), u64_at(file, p + 40)), alloc);
+        out.push((u32_at(file, p), u32_at(file, p + 4), u64_at(file, p + 8), u64_at(file, p + 16), u64_at(file, p + 32), u64_at(file, p + 40)));
     }
     out
 }
@@ -207,7 +208,7 @@ fn dynamic(file: &[u8], ph: &[Phdr], alloc: Alloc<'_>) -> cap::Vec<(u64, u64)> {
         if tag == 0 {
             return out;
         }
-        out.push((tag, val), alloc);
+        out.push((tag, val));
         at += 16;
     }
 }

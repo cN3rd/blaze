@@ -310,7 +310,7 @@ fn resolved_sdk<'a>(path: &str, alloc: Alloc<'a>) -> Result<GuardedString<'a>, N
 
 fn resolved_probe<'a>(path: &str, alloc: Alloc<'a>) -> Result<Guarded<'a, CapString>, NativeSettingError<'a>> {
     resolved_as(path, |path, error| NativeSettingError::NoSdk { path: GuardedString::from_str_in(path, alloc), error }, |real, alloc| {
-        guard(CapString::from_str(real, alloc), alloc)
+        guard(CapString::from(real), alloc)
     },
     alloc)
 }
@@ -423,7 +423,7 @@ fn read_bounded<'a>(path: &str, alloc: Alloc<'a>) -> io::Result<Scratch<'a, u8>>
     }
     let cap = usize::try_from(expected_len).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let mut out = Scratch::with_capacity(cap, alloc);
-    stream_file(file, &meta, |chunk| out.extend_from_slice(chunk, alloc))?;
+    stream_file(file, &meta, |chunk| out.extend_from_slice(chunk))?;
     Ok(out)
 }
 
@@ -562,7 +562,7 @@ fn list_sysroot_dir_unfiltered<'a>(dir: &str, remaining: &mut usize, alloc: Allo
         } else {
             SysrootEntryKind::Other
         };
-        out.push((guard(CapString::from_str(name, alloc), alloc), kind), alloc);
+        out.push((guard(CapString::from(name), alloc), kind));
     }
     out.sort_unstable_by(|a, b| a.0.0.as_str().cmp(b.0.0.as_str()));
     Ok(out)
@@ -666,7 +666,7 @@ fn find_fhs_gcc_dir<'a>(bases: &[&str], triples: &[&str], alloc: Alloc<'a>) -> R
                         .as_ref()
                         .map_or(true, |cur| compare_gcc_version(ver, cur.0.as_str()) == core::cmp::Ordering::Greater);
                     if is_newer {
-                        best_ver = Some(guard(CapString::from_str(ver, alloc), alloc));
+                        best_ver = Some(guard(CapString::from(ver), alloc));
                         best_dir = Some(real_dir);
                     }
                 }
@@ -682,7 +682,7 @@ fn is_under_dir(path: &str, dir: &str) -> bool {
 
 fn push_unique_str<'a>(out: &mut Scratch<'a, Guarded<'a, CapString>>, value: &str, alloc: Alloc<'a>) {
     if !value.is_empty() && !out.iter().any(|seen| seen.0.as_str() == value) {
-        out.push(guard(CapString::from_str(value, alloc), alloc), alloc);
+        out.push(guard(CapString::from(value), alloc));
     }
 }
 
@@ -812,18 +812,18 @@ fn resolve_linux_sysroot_inner<'a>(
         {
             let root_real = resolved_probe(root_dir, alloc)?;
             let mut known_roots = Scratch::<(&'static [u8], &str)>::with_capacity(4, alloc);
-            known_roots.push((b"root\0", root_real.0.as_str()), alloc);
-            known_roots.push((b"sdk\0", sdk_s), alloc);
+            known_roots.push((b"root\0", root_real.0.as_str()));
+            known_roots.push((b"sdk\0", sdk_s));
             if let Some(extra) = extra_s {
-                known_roots.push((b"extra\0", extra), alloc);
+                known_roots.push((b"extra\0", extra));
             }
             if let Some(lib) = known_lib {
-                known_roots.push((b"lib\0", lib), alloc);
+                known_roots.push((b"lib\0", lib));
             }
             let mut init_anc = Scratch::new(alloc);
-            init_anc.push(guard(CapString::from_str(root_real.0.as_str(), alloc), alloc), alloc);
+            init_anc.push(guard(CapString::from(root_real.0.as_str()), alloc));
             let mut stack = Scratch::new(alloc);
-            stack.push((guard(CapString::new(), alloc), guard(CapString::from_str(root_real.0.as_str(), alloc), alloc), init_anc, 0, 0), alloc);
+            stack.push((guard(CapString::new(), alloc), guard(CapString::from(root_real.0.as_str()), alloc), init_anc, 0, 0));
             sha.update(tag);
             while let Some((prefix, cur_dir, ancestors, link_depth, dir_depth)) = stack.pop() {
                 let listed = list_sysroot_dir_unfiltered(cur_dir.0.as_str(), &mut remaining, alloc).map_err(|error| NativeSettingError::NoSdk {
@@ -843,7 +843,7 @@ fn resolve_linux_sysroot_inner<'a>(
                         && arch.loaders.contains(&name)
                         && matches!(kind, SysrootEntryKind::File | SysrootEntryKind::Link)
                     {
-                        *discover_loader = Some(guard(CapString::from_str(full.0.as_str(), alloc), alloc));
+                        *discover_loader = Some(guard(CapString::from(full.0.as_str()), alloc));
                     }
                     match kind {
                         SysrootEntryKind::File => {
@@ -867,15 +867,15 @@ fn resolve_linux_sysroot_inner<'a>(
                             sha.update(name.as_bytes());
                             let mut next_anc = Scratch::with_capacity(ancestors.len() + 1, alloc);
                             for a in ancestors.iter() {
-                                next_anc.push(guard(CapString::from_str(a.0.as_str(), alloc), alloc), alloc);
+                                next_anc.push(guard(CapString::from(a.0.as_str()), alloc));
                             }
-                            next_anc.push(guard(CapString::from_str(full.0.as_str(), alloc), alloc), alloc);
+                            next_anc.push(guard(CapString::from(full.0.as_str()), alloc));
                             let next_prefix = if prefix.0.is_empty() {
-                                guard(CapString::from_str(name, alloc), alloc)
+                                guard(CapString::from(name), alloc)
                             } else {
                                 text(&[prefix.0.as_str(), "/", name], alloc)
                             };
-                            sub_dirs.push((next_prefix, full, next_anc, link_depth, dir_depth + 1), alloc);
+                            sub_dirs.push((next_prefix, full, next_anc, link_depth, dir_depth + 1));
                         }
                         SysrootEntryKind::Link => {
                             sha.update(b"L");
@@ -927,15 +927,15 @@ fn resolve_linux_sysroot_inner<'a>(
                                 sha.update(b"d");
                                 let mut next_anc = Scratch::with_capacity(ancestors.len() + 1, alloc);
                                 for a in ancestors.iter() {
-                                    next_anc.push(guard(CapString::from_str(a.0.as_str(), alloc), alloc), alloc);
+                                    next_anc.push(guard(CapString::from(a.0.as_str()), alloc));
                                 }
-                                next_anc.push(guard(CapString::from_str(real_target.0.as_str(), alloc), alloc), alloc);
+                                next_anc.push(guard(CapString::from(real_target.0.as_str()), alloc));
                                 let next_prefix = if prefix.0.is_empty() {
-                                    guard(CapString::from_str(name, alloc), alloc)
+                                    guard(CapString::from(name), alloc)
                                 } else {
                                     text(&[prefix.0.as_str(), "/", name], alloc)
                                 };
-                                sub_dirs.push((next_prefix, real_target, next_anc, link_depth + 1, dir_depth + 1), alloc);
+                                sub_dirs.push((next_prefix, real_target, next_anc, link_depth + 1, dir_depth + 1));
                             } else {
                                 return Err(NativeSettingError::NoSdk {
                                     path: GuardedString::from_str_in(full.0.as_str(), alloc),
@@ -951,7 +951,7 @@ fn resolve_linux_sysroot_inner<'a>(
                     }
                 }
                 while let Some(sub) = sub_dirs.pop() {
-                    stack.push(sub, alloc);
+                    stack.push(sub);
                 }
             }
             Ok(())
@@ -1481,9 +1481,9 @@ fn join_nul<'a>(items: &[GuardedString<'_>], alloc: Alloc<'a>) -> Guarded<'a, Ca
     let mut out = guard(CapString::new(), alloc);
     for (idx, item) in items.iter().enumerate() {
         if idx > 0 {
-            out.0.push('\0', alloc);
+            out.0.push('\0');
         }
-        out.0.push_str(item.as_str(), alloc);
+        out.0.push_str(item.as_str());
     }
     out
 }

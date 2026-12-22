@@ -8,6 +8,7 @@
 //! recomputing `log -1` costs one read of HEAD and its ref, plus the object only when HEAD moved
 //! or the record is new.
 
+use blaze_own::cap::VecCompat;
 use blaze_git_fetch::{
     Kind, Oid, oid_of,
     store::{self, Base, Commit, Idx},
@@ -80,11 +81,11 @@ impl<'a> Store<'a> {
     /// `common/objects` and its `info/alternates` (one level; an alternate with its own
     /// alternates is refused rather than followed).
     pub(crate) fn open(common: &str, files: &mut impl GitFiles, alloc: Alloc<'a>) -> Result<Self, Refused> {
-        let mut objects = guard(CapString::from_str(common, alloc), alloc);
+        let mut objects = guard(CapString::from(common), alloc);
         if !common.is_empty() {
-            objects.0.push('/', alloc);
+            objects.0.push('/');
         }
-        objects.0.push_str("objects", alloc);
+        objects.0.push_str("objects");
         let mut dirs = Scratch::new(alloc);
         let mut bytes = Scratch::new(alloc);
         if files.read(&crate::git::join(&objects.0, "info/alternates", alloc).0, &mut bytes, alloc) {
@@ -102,7 +103,7 @@ impl<'a> Store<'a> {
                 if files.read(&crate::git::join(&dir.0, "info/alternates", alloc).0, &mut nested, alloc) {
                     return Err(Refused::NestedAlternates);
                 }
-                dirs.push(dir, alloc);
+                dirs.push(dir);
             }
         }
         dirs.insert_shift(0, objects, alloc);
@@ -135,8 +136,7 @@ impl<'a> Store<'a> {
                     path: Self::pack_path(&dir.0, &id, ".pack", alloc),
                     index: None,
                     offsets: None,
-                },
-                alloc);
+                });
             }
         }
         Ok(self.packs.insert(out).as_mut_slice())
@@ -144,8 +144,8 @@ impl<'a> Store<'a> {
 
     fn pack_path(dir: &str, id: &Oid, ext: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
         let mut out = crate::git::join(dir, "pack/pack-", alloc);
-        out.0.push_str(blaze_hex::encode_array_str(&id.0, &mut [0; 40]), alloc);
-        out.0.push_str(ext, alloc);
+        out.0.push_str(blaze_hex::encode_array_str(&id.0, &mut [0; 40]));
+        out.0.push_str(ext);
         out
     }
 
@@ -163,8 +163,8 @@ impl<'a> Store<'a> {
         for dir in self.dirs.iter() {
             file.clear();
             let mut path = crate::git::join(&dir.0, prefix, alloc);
-            path.0.push('/', alloc);
-            path.0.push_str(suffix, alloc);
+            path.0.push('/');
+            path.0.push_str(suffix);
             if files.read(&path.0, &mut file, alloc) {
                 let mut whole = blaze_own::Vec::new_in(alloc);
                 let (kind, body) = store::loose(&file, oid, MOST_OBJECT, alloc, &mut whole)
@@ -275,10 +275,10 @@ fn read_packed<'a, R>(
                 // Grow geometrically with verified offsets, never from the header count.
                 if entry == 0 || entry.is_power_of_two() {
                     let additional = offsets.len().max(1);
-                    offsets.try_reserve_exact(additional, alloc)
-                        .map_err(|why| refuse(0, store::StoreWhy::Entry(PackWhy::Alloc(why))))?;
+                    offsets.try_reserve_exact(additional)
+                        .map_err(|why| refuse(0, store::StoreWhy::Entry(PackWhy::Alloc(why.into()))))?;
                 }
-                offsets.push(offset, alloc);
+                offsets.push(offset);
             }
             offsets.sort_unstable();
             if offsets.first() != Some(&12) || offsets.windows(2).any(|pair| pair.first() == pair.last()) {
@@ -319,14 +319,14 @@ fn read_packed<'a, R>(
                 break kind;
             }
             Base::Ofs { back } => {
-                chain.push(at, alloc);
+                chain.push(at);
                 at = match at.checked_sub(back) {
                     Some(base) if back != 0 && offsets.binary_search(&base).is_ok() => base,
                     Some(_) | None => return Err(refuse(at, store::StoreWhy::Entry(blaze_git_fetch::PackWhy::BaseOffset { back }))),
                 };
             }
             Base::Ref { base } => {
-                chain.push(at, alloc);
+                chain.push(at);
                 let Ok(base_at) = idx.search(&base) else { return Err(refuse(at, store::StoreWhy::Entry(blaze_git_fetch::PackWhy::MissingBase { base }))) };
                 at = idx.offset(base_at, pack_end).map_err(idx_refuse)?;
             }
@@ -389,10 +389,10 @@ fn digits(out: &mut CapString, value: u64, width: usize, alloc: Alloc<'_>) {
         }
     }
     for _ in (buf.len() - at)..width {
-        out.push('0', alloc);
+        out.push('0');
     }
     for &digit in buf.iter().skip(at) {
-        out.push(char::from(digit), alloc);
+        out.push(char::from(digit));
     }
 }
 
@@ -443,36 +443,36 @@ impl BrokenDate {
 
     fn write_ymd(&self, out: &mut CapString, alloc: Alloc<'_>) {
         digits(out, self.year, 4, alloc);
-        out.push('-', alloc);
+        out.push('-');
         digits(out, u64::from(self.month), 2, alloc);
-        out.push('-', alloc);
+        out.push('-');
         digits(out, u64::from(self.day), 2, alloc);
     }
 
     fn write_hms(&self, out: &mut CapString, alloc: Alloc<'_>) {
         digits(out, self.hour, 2, alloc);
-        out.push(':', alloc);
+        out.push(':');
         digits(out, self.minute, 2, alloc);
-        out.push(':', alloc);
+        out.push(':');
         digits(out, self.second, 2, alloc);
     }
 
     fn write_zone(&self, out: &mut CapString, colon: bool, alloc: Alloc<'_>) {
-        out.push(if self.zone < 0 { '-' } else { '+' }, alloc);
+        out.push(if self.zone < 0 { '-' } else { '+' });
         let zone = self.zone.unsigned_abs();
         digits(out, u64::from(zone / 100), 2, alloc);
         if colon {
-            out.push(':', alloc);
+            out.push(':');
         }
         digits(out, u64::from(zone % 100), 2, alloc);
     }
 
     fn write_iso_strict(&self, out: &mut CapString, alloc: Alloc<'_>) {
         self.write_ymd(out, alloc);
-        out.push('T', alloc);
+        out.push('T');
         self.write_hms(out, alloc);
         if self.zone == 0 {
-            out.push('Z', alloc);
+            out.push('Z');
         } else {
             self.write_zone(out, true, alloc);
         }
@@ -480,23 +480,23 @@ impl BrokenDate {
 
     fn write_iso(&self, out: &mut CapString, alloc: Alloc<'_>) {
         self.write_ymd(out, alloc);
-        out.push(' ', alloc);
+        out.push(' ');
         self.write_hms(out, alloc);
-        out.push(' ', alloc);
+        out.push(' ');
         self.write_zone(out, false, alloc);
     }
 
     fn write_default(&self, out: &mut CapString, alloc: Alloc<'_>) {
-        out.push_str(self.weekday, alloc);
-        out.push(' ', alloc);
-        out.push_str(self.month_name, alloc);
-        out.push(' ', alloc);
+        out.push_str(self.weekday);
+        out.push(' ');
+        out.push_str(self.month_name);
+        out.push(' ');
         digits(out, u64::from(self.day), 1, alloc);
-        out.push(' ', alloc);
+        out.push(' ');
         self.write_hms(out, alloc);
-        out.push(' ', alloc);
+        out.push(' ');
         digits(out, self.year, 4, alloc);
-        out.push(' ', alloc);
+        out.push(' ');
         self.write_zone(out, false, alloc);
     }
 
@@ -510,7 +510,7 @@ impl BrokenDate {
             DateFormat::Unix => digits(out, self.timestamp, 1, alloc),
             DateFormat::Raw => {
                 digits(out, self.timestamp, 1, alloc);
-                out.push(' ', alloc);
+                out.push(' ');
                 self.write_zone(out, false, alloc);
             }
             DateFormat::Strftime(strftime) => {
@@ -519,13 +519,13 @@ impl BrokenDate {
                         flush_literal(out, run, alloc)?;
                     }
                     match *piece {
-                        StrftimePiece::Byte(b) => run.push(b, alloc),
+                        StrftimePiece::Byte(b) => run.push(b),
                         StrftimePiece::Year => digits(out, self.year, 4, alloc),
                         StrftimePiece::Month => digits(out, u64::from(self.month), 2, alloc),
                         StrftimePiece::Day => digits(out, u64::from(self.day), 2, alloc),
                         StrftimePiece::DaySpace => {
                             if self.day < 10 {
-                                out.push(' ', alloc);
+                                out.push(' ');
                                 digits(out, u64::from(self.day), 1, alloc);
                             } else {
                                 digits(out, u64::from(self.day), 2, alloc);
@@ -539,9 +539,9 @@ impl BrokenDate {
                         StrftimePiece::IsoDate => self.write_ymd(out, alloc),
                         StrftimePiece::IsoTime => self.write_hms(out, alloc),
                         StrftimePiece::UnixSeconds => digits(out, self.timestamp, 1, alloc),
-                        StrftimePiece::WeekdayShort => out.push_str(self.weekday, alloc),
-                        StrftimePiece::MonthShort => out.push_str(self.month_name, alloc),
-                        StrftimePiece::Percent => out.push('%', alloc),
+                        StrftimePiece::WeekdayShort => out.push_str(self.weekday),
+                        StrftimePiece::MonthShort => out.push_str(self.month_name),
+                        StrftimePiece::Percent => out.push('%'),
                     }
                 }
                 flush_literal(out, run, alloc)?;
@@ -578,8 +578,8 @@ pub(crate) fn placeholder(
             digits(out, BrokenDate::of(commit.authored, commit.author_zone)?.timestamp, 1, alloc);
         }
         Placeholder::AuthorDate => BrokenDate::of(commit.authored, commit.author_zone)?.write_date_format(out, run, date_format, alloc)?,
-        Placeholder::Hash => out.push_str(blaze_hex::encode_array_str(&oid.0, &mut [0; 40]), alloc),
-        Placeholder::Percent => out.push('%', alloc),
+        Placeholder::Hash => out.push_str(blaze_hex::encode_array_str(&oid.0, &mut [0; 40])),
+        Placeholder::Percent => out.push('%'),
     }
     Ok(())
 }
@@ -717,7 +717,7 @@ pub(crate) fn parse_index<'i>(bytes: &[u8], alloc: Alloc<'i>) -> Result<Index<'i
             if nul > MOST_INDEX_PATH - kept {
                 return Err(bad(start));
             }
-            previous.extend_from_slice(bytes.get(pos..pos + nul).ok_or(bad(pos))?, alloc);
+            previous.extend_from_slice(bytes.get(pos..pos + nul).ok_or(bad(pos))?);
             at = pos + nul + 1;
         } else {
             let nul = bytes.get(at..end).ok_or(bad(at))?.iter().position(|b| *b == 0).ok_or(bad(at))?;
@@ -725,7 +725,7 @@ pub(crate) fn parse_index<'i>(bytes: &[u8], alloc: Alloc<'i>) -> Result<Index<'i
                 return Err(bad(start));
             }
             previous.clear();
-            previous.extend_from_slice(bytes.get(at..at + nul).ok_or(bad(at))?, alloc);
+            previous.extend_from_slice(bytes.get(at..at + nul).ok_or(bad(at))?);
             let length = at + nul - start;
             at = start + (length + 8) / 8 * 8;
             if at > end || bytes.get(start + length..at).ok_or(bad(start))?.iter().any(|&b| b != 0) {
@@ -760,8 +760,7 @@ pub(crate) fn parse_index<'i>(bytes: &[u8], alloc: Alloc<'i>) -> Result<Index<'i
             size: field(9)?,
             id,
             assume_valid: flags & 0x8000 != 0,
-        },
-        alloc);
+        });
     }
     let mut root_tree = None;
     let mut saw_tree = false;
@@ -921,9 +920,9 @@ struct Prepared<'a> {
 
 /// `prefix path\n` appended to `out` (the path plain, else refused by name).
 fn push_line(out: &mut CapString, prefix: &str, path: &str, alloc: Alloc<'_>) -> Result<(), Refused> {
-    out.push_str(prefix, alloc);
-    out.push_str(plain(path)?, alloc);
-    out.push('\n', alloc);
+    out.push_str(prefix);
+    out.push_str(plain(path)?);
+    out.push('\n');
     Ok(())
 }
 
@@ -1134,9 +1133,9 @@ impl<'a> Walk<'_, 'a> {
                 if !self.all && !self.tracked_below(child) {
                     let holds = self.untracked(child, true, files, ignores, found, seen, alloc)?;
                     if holds {
-                        let mut dir = guard(CapString::from_str(child, alloc), alloc);
-                        dir.0.push('/', alloc);
-                        found.push(dir, alloc);
+                        let mut dir = guard(CapString::from(child), alloc);
+                        dir.0.push('/');
+                        found.push(dir);
                     }
                     return Ok(holds);
                 }
@@ -1148,7 +1147,7 @@ impl<'a> Walk<'_, 'a> {
                     return Ok(false);
                 }
                 if !first {
-                    found.push(guard(CapString::from_str(child, alloc), alloc), alloc);
+                    found.push(guard(CapString::from(child), alloc));
                 }
                 Ok(true)
             }
@@ -1163,7 +1162,8 @@ pub(crate) use after::status_after;
 /// The status after a change (E3, 2026-11-20): from the previous answer and the journal's
 /// changed paths, byte-equal to [`whole`]. Its entry is git.rs `status_after`.
 mod after {
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         Alloc, CapString, GitFile, GitFiles, Guarded, GuardedString, MOST_WORKTREE_DEPTH, Oid, Prepared, Refused, Scratch,
         Store, Walk, dedup_sorted, guard, index_path_ok, parse_index, push_line, tracked_line, tracked_parent, whole, within,
     };
@@ -1375,7 +1375,7 @@ fn decide<'a>(
         if name == ".gitignore" || name == ".gitattributes" {
             return Err(WholeWhy::RulesChanged);
         }
-        regions.push(guard(CapString::from_str(rel, alloc), alloc), alloc);
+        regions.push(guard(CapString::from(rel), alloc));
     }
     Ok(outermost(regions, alloc))
 }
@@ -1387,7 +1387,7 @@ fn outermost<'a>(mut paths: Scratch<'a, Guarded<'a, CapString>>, alloc: Alloc<'a
     let mut kept: Scratch<'a, Guarded<'a, CapString>> = Scratch::new(alloc);
     while let Some(path) = paths.pop() {
         if !covered_path(&kept, &path.0) {
-            kept.push(path, alloc);
+            kept.push(path);
         }
     }
     kept
@@ -1479,9 +1479,9 @@ pub(crate) fn status_after<'a, F: GitFiles>(
                 return recompute(WholeWhy::PathAlias, files);
             }
             for (end, _) in path.match_indices('/') {
-                prefixes.push(path.get(..end).ok_or(Refused::QuotedPath)?, alloc);
+                prefixes.push(path.get(..end).ok_or(Refused::QuotedPath)?);
             }
-            prefixes.push(path, alloc);
+            prefixes.push(path);
         }
         let folded_cmp = |a: &str, b: &str| {
             a.bytes().map(|c| c.to_ascii_lowercase()).cmp(b.bytes().map(|c| c.to_ascii_lowercase()))
@@ -1532,7 +1532,7 @@ pub(crate) fn status_after<'a, F: GitFiles>(
                 }
             }
         }
-        units.push(guard(CapString::from_str(unit, alloc), alloc), alloc);
+        units.push(guard(CapString::from(unit), alloc));
     }
     let units = outermost(units, alloc);
     let keep_stale = plant.has(StatusPlant::KeepRevertedLine);
@@ -1543,13 +1543,13 @@ pub(crate) fn status_after<'a, F: GitFiles>(
         let bare = path.strip_suffix('/').unwrap_or(path);
         if line.starts_with("?? ") {
             if !covered_path(&units, bare) {
-                kept_untracked.push(line, alloc);
+                kept_untracked.push(line);
             }
         } else if !covered_path(&regions, path) || keep_stale {
-            let mut kept = guard(CapString::from_str(line, alloc), alloc);
-            kept.0.push('\n', alloc);
+            let mut kept = guard(CapString::from(line), alloc);
+            kept.0.push('\n');
             let at = tracked.len();
-            tracked.push((at, kept), alloc);
+            tracked.push((at, kept));
         }
     }
     // Each region's tracked entries, as the whole computes them.
@@ -1566,7 +1566,7 @@ pub(crate) fn status_after<'a, F: GitFiles>(
             let twice = keep_stale && tracked.iter().any(|(_, it)| it.0.as_str() == line.0.as_str());
             if !line.0.is_empty() && !twice {
                 let at = tracked.len();
-                tracked.push((at, line), alloc);
+                tracked.push((at, line));
             }
         }
     }
@@ -1608,7 +1608,7 @@ pub(crate) fn status_after<'a, F: GitFiles>(
     }
     let mut out = guard(CapString::new(), alloc);
     for (_, line) in tracked.iter() {
-        out.0.push_str(&line.0, alloc);
+        out.0.push_str(&line.0);
     }
     let mut lines = Scratch::new(alloc);
     lines.extend_from_iter(kept_untracked.iter().copied().map(line_path), alloc);

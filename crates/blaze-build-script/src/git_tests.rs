@@ -41,14 +41,14 @@ impl Mem {
 impl GitFiles for Mem {
     fn read(&mut self, rel: &str, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         let Some((bytes, _)) = self.files.get(rel) else { return false };
-        into.extend_from_slice(bytes, alloc);
+        into.extend_from_slice(bytes);
         true
     }
     fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>, alloc: Alloc<'_>) -> bool {
         let Some((bytes, _)) = self.files.get(rel) else { return false };
         let (Ok(at), Ok(len)) = (usize::try_from(at), usize::try_from(len)) else { return false };
         let Some(range) = bytes.get(at..).and_then(|rest| rest.get(..len)) else { return false };
-        into.extend_from_slice(range, alloc);
+        into.extend_from_slice(range);
         true
     }
     fn stat(&mut self, rel: &str) -> Option<FileStat> {
@@ -66,7 +66,7 @@ impl GitFiles for Mem {
             let Some(rest) = key.strip_prefix(&prefix) else { continue };
             let name = rest.split('/').next().unwrap_or(rest);
             if last != Some(name) {
-                into.push(GuardedString::from_str(name, alloc), alloc);
+                into.push(GuardedString::from_str(name, alloc));
                 last = Some(name);
             }
         }

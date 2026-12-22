@@ -396,14 +396,14 @@ impl Outline<'_> {
 
     fn copy_rows<'b>(&self, alloc: Alloc<'b>) -> Outline<'b> {
         Outline {
-            items: guard(Vec::from_slice(&self.items, alloc), alloc),
+            items: guard(<[_]>::to_vec(&self.items), alloc),
             topology: None,
-            attrs: guard(Vec::from_slice(&self.attrs, alloc), alloc),
+            attrs: guard(<[_]>::to_vec(&self.attrs), alloc),
             file_attrs: self.file_attrs,
-            errors: guard(Vec::from_slice(&self.errors, alloc), alloc),
-            messages: guard(Vec::from_slice(&self.messages, alloc), alloc),
-            keys: guard(Vec::from_slice(&self.keys, alloc), alloc),
-            names: guard(Vec::from_slice(&self.names, alloc), alloc),
+            errors: guard(<[_]>::to_vec(&self.errors), alloc),
+            messages: guard(<[_]>::to_vec(&self.messages), alloc),
+            keys: guard(<[_]>::to_vec(&self.keys), alloc),
+            names: guard(<[_]>::to_vec(&self.names), alloc),
             file_names: self.file_names,
             own_flags: self.own_flags,
             flags: self.flags,

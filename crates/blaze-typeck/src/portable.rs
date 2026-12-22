@@ -3,6 +3,7 @@
 //! before parents in one node column, lists of children in one side column. Becomes blaze-ty's
 //! portable type table; what this crate needs of it is exactly this shape.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, CloneIn, DropWith, LinearGuard, Vec, blaze_int::Cast};
 use blaze_own::cap::Vec as CapVec;
 use crate::{scratch_vec, table_index, u32_to_usize};
@@ -1363,7 +1364,7 @@ impl<'a> OwnIndex<'a> {
 
     fn reserve_list(&mut self) -> Result<(), CheckError> {
         self.list_index.reserve_one()?;
-        ({ let alloc = self.list_index.alloc(); self.list_rows.try_reserve(1, alloc) }).map_err(table_alloc)
+        ({ let alloc = self.list_index.alloc(); self.list_rows.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)
     }
 
     fn records_mut(&mut self) -> Result<&mut RecordIndex<'a>, CheckError> {
@@ -2073,11 +2074,11 @@ impl<'a> PortableTys<'a> {
             list_index: ListIndex::new_in(alloc),
             list_rows: CapVec::new(),
         };
-        ({ index.list_rows.try_reserve_exact(list_rows, alloc) }).map_err(table_alloc)?;
+        ({ index.list_rows.try_reserve_exact(list_rows) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let mut node_column = scratch_vec(alloc);
         let mut list_column = scratch_vec(alloc);
-        node_column.try_reserve_exact(nodes, alloc).map_err(table_alloc)?;
-        list_column.try_reserve_exact(lists, alloc).map_err(table_alloc)?;
+        node_column.try_reserve_exact(nodes).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        list_column.try_reserve_exact(lists).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         Ok(PortableTys {
             base: None,
             lease: None,
@@ -2301,7 +2302,7 @@ impl<'a> PortableTys<'a> {
         match &mut self.own {
             Own::Owned { record_schemas, record_names, index, .. } => {
                 let schemas = index.reserve_schema()?;
-                ({ let alloc = self.alloc; record_schemas.try_reserve(1, alloc) }).map_err(table_alloc)?;
+                ({ let alloc = self.alloc; record_schemas.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                 let base_n = self.base.map_or(0, |b| b.own.record_names().len());
                 let list = if sorted_names.is_empty() {
                     List::EMPTY
@@ -2408,7 +2409,7 @@ impl<'a> PortableTys<'a> {
                 defaults_tag,
                 |n, row| {
                     { let alloc = self.alloc;
-                        record_defaults.try_reserve(1, alloc).map_err(table_alloc)?;
+                        record_defaults.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                         nodes.try_push(n, alloc).map_err(|refused| table_alloc(refused.why))?;
                         record_defaults.try_push(row, alloc).map_err(|refused| table_alloc(refused.why))?;
                     }

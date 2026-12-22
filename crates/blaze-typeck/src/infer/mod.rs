@@ -23,6 +23,7 @@
 //! but under the test strategy that fills nothing (`stop_for_facts`). A question the world
 //! lacks stops the body with typeck's `Need`, as every read does.
 
+use blaze_own::cap::VecCompat;
 mod facts;
 mod scratch;
 mod terms;
@@ -550,9 +551,9 @@ fn fill_const_holds<'a, 'f, W: World>(
         return Err(CheckError::Limit(crate::error::Limit::Solver).into());
     }
     let mut args = crate::scratch_vec(alloc);
-    args.reserve_exact(crate::u32_to_usize(list.len).min(INITIAL_ARGS), alloc);
+    args.reserve_exact(crate::u32_to_usize(list.len).min(INITIAL_ARGS));
     for i in 0..list.len {
-        args.push(terms.list_get(list, i), alloc);
+        args.push(terms.list_get(list, i));
     }
     if facts.const_holds_known(cond, &args) {
         return Ok(());
@@ -568,11 +569,11 @@ fn fill_const_holds<'a, 'f, W: World>(
     let mut ground = crate::portable::PortableTys::new_in(alloc);
     let mut out = crate::scratch_vec(alloc);
     {
-        out.reserve_exact(args.len().min(INITIAL_ARGS), alloc);
+        out.reserve_exact(args.len().min(INITIAL_ARGS));
         let mut ex = Exporter { terms, facts: &*facts, rows, alloc };
         for &s in args.iter() {
             match crate::instance::export(&mut ex, Ty(s.0), &mut ground, 0)? {
-                Some(p) => out.push(p, alloc),
+                Some(p) => out.push(p),
                 None => return Err(CheckError::Malformed(crate::error::Malformed::NotGround { cond: ItemKey(cond.0) }).into()),
             }
         }
@@ -710,9 +711,9 @@ impl<W: World> crate::instance::Asked<'_, '_, '_, W> {
             .ok_or(CheckError::Malformed(crate::error::Malformed::NoRecord(q)))?;
         let mut subst = crate::scratch_vec(cx.alloc());
         { let alloc = cx.alloc();
-            subst.reserve_exact(crate::u32_to_usize(cx.list_len(args)).min(INITIAL_ARGS), alloc);
+            subst.reserve_exact(crate::u32_to_usize(cx.list_len(args)).min(INITIAL_ARGS));
             for i in 0..cx.list_len(args) {
-                subst.push(cx.list_get(args, i), alloc);
+                subst.push(cx.list_get(args, i));
             }
         }
         let mut import_field = |p| {
@@ -756,10 +757,10 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         }
         let mut args = crate::scratch_vec(self.alloc);
         { let alloc = self.alloc;
-            args.reserve_exact(crate::u32_to_usize(count).min(INITIAL_ARGS), alloc);
+            args.reserve_exact(crate::u32_to_usize(count).min(INITIAL_ARGS));
             for i in 0..count {
                 let is_const = consts.binary_search_by_key(&i, |&(index, _)| index).is_ok();
-                args.push(self.mk(if is_const { TyView::ConstParam(i) } else { TyView::Param(i) })?, alloc);
+                args.push(self.mk(if is_const { TyView::ConstParam(i) } else { TyView::Param(i) })?);
             }
         }
         self.mk_list(&args)
@@ -775,14 +776,14 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         let n = self.terms.cx.tys.list_len(list);
         let mut all = crate::scratch_vec(self.alloc);
         { let alloc = self.alloc;
-            all.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS) + 2, alloc);
-            all.push(self.bty(output).arg(), alloc);
-            all.push(self.bty(interior).arg(), alloc);
+            all.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS) + 2);
+            all.push(self.bty(output).arg());
+            all.push(self.bty(interior).arg());
             for i in 0..n {
                 let arg = self.terms.cx.tys.list_get(list, i).ok_or(CheckError::Malformed(
                     crate::error::Malformed::Unreadable { node: args.0, what: crate::error::Unreadable::PastEnd { index: i } },
                 ))?;
-                all.push(arg, alloc);
+                all.push(arg);
             }
         }
         let all = self.terms.cx.tys.mk_list(&all);
@@ -1070,12 +1071,12 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         let n = self.terms.cx.tys.list_len(bl);
         let mut all = crate::scratch_vec(self.alloc);
         { let alloc = self.alloc;
-            all.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS) + 3, alloc);
+            all.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS) + 3);
             for i in 0..n {
                 let a = self.terms.cx.tys.list_get(bl, i).ok_or(CheckError::Malformed(crate::error::Malformed::Unreadable {
                     node: args.0, what: crate::error::Unreadable::PastEnd { index: i },
                 }))?;
-                all.push(a, alloc);
+                all.push(a);
             }
             all.extend_from_iter([k.arg(), solver_sig.arg(), env.arg()], alloc);
         }
@@ -1478,9 +1479,9 @@ impl<'x, 'a, 'f> Exporter<'x, 'a, 'f> {
                 }
                 let mut owner_args = crate::scratch_vec(self.alloc);
                 { let alloc = self.alloc;
-                    owner_args.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS), alloc);
+                    owner_args.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS));
                     for i in 0..n {
-                        owner_args.push(tys.list_get(l, i).ok_or_else(unseen)?, alloc);
+                        owner_args.push(tys.list_get(l, i).ok_or_else(unseen)?);
                     }
                 }
                 let args = TyList(tys.mk_list(&owner_args).node().bits());
@@ -1505,11 +1506,11 @@ impl<'x, 'a, 'f> Exporter<'x, 'a, 'f> {
                 let m = tys.list_len(ins);
                 let mut flat = crate::scratch_vec(self.alloc);
                 { let alloc = self.alloc;
-                    flat.reserve_exact(crate::u32_to_usize(m).min(INITIAL_ARGS) + 1, alloc);
+                    flat.reserve_exact(crate::u32_to_usize(m).min(INITIAL_ARGS) + 1);
                     for i in 0..m {
-                        flat.push(tys.list_get(ins, i).and_then(blaze_ty::Arg::ty).ok_or_else(unseen)?.arg(), alloc);
+                        flat.push(tys.list_get(ins, i).and_then(blaze_ty::Arg::ty).ok_or_else(unseen)?.arg());
                     }
-                    flat.push(out.arg(), alloc);
+                    flat.push(out.arg());
                 }
                 let io = tys.mk_list(&flat);
                 let sig = Ty(tys.fn_ptr(io, h).node().bits());
@@ -1539,9 +1540,9 @@ impl<'x, 'a, 'f> Exporter<'x, 'a, 'f> {
                 };
                 let mut owner_args = crate::scratch_vec(self.alloc);
                 { let alloc = self.alloc;
-                    owner_args.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS), alloc);
+                    owner_args.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS));
                     for index in 2..tys.list_len(l) {
-                        owner_args.push(tys.list_get(l, index).ok_or_else(unseen)?, alloc);
+                        owner_args.push(tys.list_get(l, index).ok_or_else(unseen)?);
                     }
                 }
                 let args = TyList(tys.mk_list(&owner_args).node().bits());
@@ -1574,10 +1575,10 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         };
         let mut ins = crate::scratch_vec(self.alloc);
         { let alloc = self.alloc;
-            ins.reserve_exact(crate::u32_to_usize(output).min(INITIAL_ARGS), alloc);
+            ins.reserve_exact(crate::u32_to_usize(output).min(INITIAL_ARGS));
             for i in 0..output {
                 let t = self.list_get(io, i);
-                ins.push(self.bty(t), alloc);
+                ins.push(self.bty(t));
             }
         }
         let tupled = self.terms.cx.tys.tuple_of(&ins);
@@ -1603,9 +1604,9 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         }
         let mut all = crate::scratch_vec(self.alloc);
         { let alloc = self.alloc;
-            all.reserve_exact(regions.len().saturating_add(rest.len()).min(INITIAL_ARGS), alloc);
-            all.extend_from_slice(regions, alloc);
-            all.extend_from_slice(rest, alloc);
+            all.reserve_exact(regions.len().saturating_add(rest.len()).min(INITIAL_ARGS));
+            all.extend_from_slice(regions);
+            all.extend_from_slice(rest);
         }
         TyList(self.terms.cx.tys.mk_list(&all).node().bits())
     }
@@ -1857,7 +1858,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             let r = self.pulled(reads, |solver, terms, src, sr| {
                 let why = solver.why_no(&mut *terms, src, mode, g, sr)?;
                 let mut rows = crate::scratch_vec(alloc);
-                rows.reserve_exact(why.steps.len().min(INITIAL_ARGS), alloc);
+                rows.reserve_exact(why.steps.len().min(INITIAL_ARGS));
                 for st in why.steps.iter() {
                     let goal = if let Some((_, SGoal { pred: Pred::Trait { trait_, args, polarity: Polarity::Positive }, .. }))
                         = solver.why_goal(&mut *terms, st.input)?
@@ -1866,7 +1867,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
                     } else {
                         None
                     };
-                    rows.push((st.reached, goal), alloc);
+                    rows.push((st.reached, goal));
                 }
                 Ok((why.leaf, rows))
             });
@@ -1963,7 +1964,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             let t = self.terms.list_get(l, i);
             let walked = blaze_solve::fold::visit(&self.terms, &mut self.buffers.visit_work, t, |t, k| {
                 if matches!(k, blaze_solve::term::TyKind::Closure(..) | blaze_solve::term::TyKind::Coroutine(..)) {
-                    { let alloc = self.alloc; made.push(t, alloc); }
+                    { let alloc = self.alloc; made.push(t); }
                 }
                 true
             });
@@ -2061,7 +2062,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             let r = self.pulled(reads, |solver, terms, src, sr| {
                 let why = solver.why_maybe(&mut *terms, src, mode, g, sr)?;
                 let mut rows = crate::scratch_vec(alloc);
-                rows.reserve_exact(why.steps.len().min(INITIAL_ARGS), alloc);
+                rows.reserve_exact(why.steps.len().min(INITIAL_ARGS));
                 for st in why.steps.iter() {
                     let goal = if let Some((_, SGoal { pred: Pred::Trait { trait_, args, polarity: Polarity::Positive }, .. }))
                         = solver.why_goal(&mut *terms, st.input)?
@@ -2070,7 +2071,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
                     } else {
                         None
                     };
-                    rows.push((st.reached, goal), alloc);
+                    rows.push((st.reached, goal));
                 }
                 Ok((why.leaf, rows))
             });

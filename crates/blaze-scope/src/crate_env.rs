@@ -318,7 +318,7 @@ impl<'a> CrateEnv<'a> {
         let mut given = guard(Vec::new(), alloc);
         let put_owned = |given: &mut Vec<Given<'a>>, name: GuardedString<'a>, value: GuardedString<'a>| {
             let order = given.len();
-            given.push((name, value, order), alloc);
+            given.push((name, value, order));
         };
         let text = |s: &str| GuardedString::from_str_in(s, alloc);
         let put = |given: &mut Vec<Given<'a>>, name: &str, value: &str| put_owned(given, text(name), text(value));

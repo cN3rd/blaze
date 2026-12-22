@@ -758,7 +758,7 @@ fn visit_cfg_gates(
                         part = Part::Predicate(at);
                         continue;
                     }
-                    preds.push(Range { start: offset(base + inner), end: offset(base + start) }, alloc);
+                    preds.push(Range { start: offset(base + inner), end: offset(base + start) });
                 } else if preds.is_empty() {
                     return;
                 }
@@ -1503,7 +1503,7 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8]), alloc: Alloc
 
     let blocks_len = nested.blocks.len();
     let mut written = vector::<bool>(alloc);
-    written.resize(blocks_len, false, alloc);
+    written.resize(blocks_len, false);
     let mut mark_block = |start: u32| {
         let mut at = Some(start);
         for _ in 0..blocks_len {
@@ -1542,15 +1542,15 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8]), alloc: Alloc
     for (b, block) in nested.blocks.iter().enumerate() {
         let Ok(b_u32) = u32::try_from(b) else { return true };
         if is_written(b_u32) {
-            events.push((block.open, DigestEvent::Open(b_u32)), alloc);
-            events.push((block.close, DigestEvent::Close), alloc);
+            events.push((block.open, DigestEvent::Open(b_u32)));
+            events.push((block.close, DigestEvent::Close));
         }
     }
     let mut unwritten_count = 0usize;
     for (i, item) in nested.items.iter().enumerate() {
         let Ok(i_u32) = u32::try_from(i) else { return true };
         if is_written(item.block) {
-            events.push((item.range.start, DigestEvent::Item(i_u32)), alloc);
+            events.push((item.range.start, DigestEvent::Item(i_u32)));
         } else {
             unwritten_count += 1;
         }
@@ -1558,7 +1558,7 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8]), alloc: Alloc
     for (i, call) in nested.calls.iter().enumerate() {
         let Ok(i_u32) = u32::try_from(i) else { return true };
         if is_written(call.block) {
-            events.push((call.range.start, DigestEvent::Call(i_u32)), alloc);
+            events.push((call.range.start, DigestEvent::Call(i_u32)));
         }
     }
     events.sort_unstable();
@@ -1648,7 +1648,7 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8]), alloc: Alloc
     // The scanner appends parents before their children. An ungated block passes
     // through its parent's key so inserting an inert scope cannot move the digest.
     let mut inherited = vector::<[u8; 32]>(alloc);
-    inherited.reserve_exact(blocks_len, alloc);
+    inherited.reserve_exact(blocks_len);
     for block in nested.blocks.iter() {
         let parent = match block.parent {
             Some(p) => {
@@ -1659,7 +1659,7 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8]), alloc: Alloc
             None => [0; 32],
         };
         if block.attrs.start == block.attrs.end && block.elem_attrs.start == block.elem_attrs.end {
-            inherited.push(parent, alloc);
+            inherited.push(parent);
             continue;
         }
         let mut hash = blaze_blake3::Hasher::new();
@@ -1672,7 +1672,7 @@ pub fn digest_body_blocks(text: &str, feed: &mut impl FnMut(&[u8]), alloc: Alloc
         append(&[0]);
         let elem = feed_cfg_attrs(text, block.elem_attrs, &mut append, alloc);
         append(&[0]);
-        inherited.push(if stmt || elem { hash.finalize() } else { parent }, alloc);
+        inherited.push(if stmt || elem { hash.finalize() } else { parent });
     }
     for item in nested.items.iter().filter(|i| !is_written(i.block)) {
         feed(&[item.kind.digest_tag(), u8::from(item.body_writes), u8::from(item.surface)]);
@@ -2142,8 +2142,8 @@ fn scan_at<'a>(text: &str, depth: u16, alloc: Alloc<'a>) -> Nested<'a> {
             }
         }
         if let Some((own, inner, next_depth)) = descend {
-            stack.reserve(1, alloc);
-            stack.push(current, alloc);
+            stack.reserve(1);
+            stack.push(current);
             current = Frame {
                 text: own,
                 out: inner,
@@ -2604,8 +2604,7 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
                     range: Range { start: done.start, end },
                     body_writes: false,
                     surface: false,
-                },
-                alloc);
+                });
                 fresh = true;
                 // This token starts the next statement (or closes the block): read below.
             } else if is_open {
@@ -2649,8 +2648,7 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
                         range: Range { start: done.start, end: offset(at) },
                         body_writes: false,
                         surface: false,
-                    },
-                    alloc);
+                    });
                     fresh = true;
                 }
                 continue;
@@ -2659,8 +2657,8 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
         // Inside a macro call's arguments: only brackets are counted.
         if in_call > 0 {
             if is_open {
-                stack.push(Open::Call, alloc);
-                heads.push(GroupHead::default(), alloc);
+                stack.push(Open::Call);
+                heads.push(GroupHead::default());
                 in_call += 1;
             } else if is_close {
                 if stack.pop().is_none() {
@@ -2789,8 +2787,7 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
                                 expr: !bang_stmt,
                                 attrs,
                                 elem_attrs: head_attrs.unwrap_or(none),
-                            },
-                            alloc);
+                            });
                         } else {
                             open_call = Some((true, out.head_calls.len()));
                             let none = Range { start: head.path.start, end: head.path.start };
@@ -2801,8 +2798,7 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
                                 expr: true,
                                 attrs: head_attrs.unwrap_or(none),
                                 elem_attrs: none,
-                            },
-                            alloc);
+                            });
                         }
                     }
                     in_call += 1;
@@ -2924,16 +2920,14 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
                         in_closure_params: false,
                         angle_depth: 0,
                         seen_fat_arrow: false,
-                    },
-                    alloc);
+                    });
                     out.blocks.value_mut().push(Block {
                         parent,
                         attrs,
                         elem_attrs,
                         open: offset(start),
                         close: 0,
-                    },
-                    alloc);
+                    });
                     Open::Brace(id)
                 }
                 // `#[..]`, `#![..]` (inside a block at statement start, or outside blocks in a
@@ -2960,14 +2954,14 @@ fn scan_one<'a>(text: &str, scratch: &mut ScanScratch<'a>, alloc: Alloc<'a>) -> 
                     top_elem_fresh = false;
                 }
             }
-            stack.push(open, alloc);
+            stack.push(open);
             let mut next_head = GroupHead::default();
             if !matches!(open, Open::Brace(_)) {
                 next_head.inherited_block = enclosing;
                 next_head.inherited_attrs = head_attrs;
                 next_head.elem_fresh = matches!(open, Open::Other { stmt: false });
             }
-            heads.push(next_head, alloc);
+            heads.push(next_head);
             if !keeps {
                 lead = Lead::None;
                 fresh = matches!(open, Open::Brace(_));
@@ -5539,8 +5533,8 @@ mod tests {
         let mut emitted = crate::scratch::string(alloc);
         super::for_each_cfg_attr(text, range, alloc, |piece| {
             match piece {
-                super::CfgEmit::Lit(s) => emitted.push_str(s, alloc),
-                super::CfgEmit::Src(r) => emitted.push_str(r.of(text), alloc),
+                super::CfgEmit::Lit(s) => emitted.push_str(s),
+                super::CfgEmit::Src(r) => emitted.push_str(r.of(text)),
             }
         });
         assert_eq!(emitted.as_str(), "#[cfg_attr(all() // explanation\n    , cfg(any()))]\n");
@@ -5579,7 +5573,7 @@ mod tests {
             let mut bytes = crate::scratch::vector::<u8>(alloc);
             let whole = {
                 super::digest_body_blocks(text, &mut |part| {
-                    bytes.extend_from_slice(part, alloc)
+                    bytes.extend_from_slice(part)
                 },
                 alloc)
             };

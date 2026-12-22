@@ -1,6 +1,7 @@
 //! Borrowed comptime bodies, canonical invocation identities and bounded evaluation.
 //! Cache records bind the invocation, transitive bodies, reflected schemas, arena result and measured costs.
 
+use blaze_own::cap::VecCompat;
 use blaze_comptime::{
     ComptimeType, ComptimeTypeArena, EnumDesc, EnumRepr, EnumVariantDesc, FieldDesc, FieldVis,
     MAX_CYCLE_DEPTH, MAX_CYCLE_VISITS, MAX_SYNTHESIZED_FIELDS, StructDesc, StructRepr, TypeKey,

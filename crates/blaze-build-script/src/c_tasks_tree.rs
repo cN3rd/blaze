@@ -316,15 +316,15 @@ pub fn tree_key(job: &TreeJob<'_, '_>, outputs: &OutputsRef<'_>, inputs: &TreeIn
 /// `files` (sorted, checked) as a tree record into `out`.
 fn encode_tree(files: &[StoredFile<'_>], left_out: u32, out: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), core::num::TryFromIntError> {
     out.clear();
-    out.extend_from_slice(TREE_MAGIC, alloc);
-    out.extend_from_slice(&left_out.to_le_bytes(), alloc);
-    out.extend_from_slice(&u32::try_from(files.len())?.to_le_bytes(), alloc);
+    out.extend_from_slice(TREE_MAGIC);
+    out.extend_from_slice(&left_out.to_le_bytes());
+    out.extend_from_slice(&u32::try_from(files.len())?.to_le_bytes());
     for file in files {
-        out.extend_from_slice(&u32::try_from(file.name.len())?.to_le_bytes(), alloc);
-        out.extend_from_slice(file.name.as_bytes(), alloc);
-        out.extend_from_slice(&file.len.to_le_bytes(), alloc);
-        out.extend_from_slice(&file.mode.word().to_le_bytes(), alloc);
-        out.extend_from_slice(&file.sha256, alloc);
+        out.extend_from_slice(&u32::try_from(file.name.len())?.to_le_bytes());
+        out.extend_from_slice(file.name.as_bytes());
+        out.extend_from_slice(&file.len.to_le_bytes());
+        out.extend_from_slice(&file.mode.word().to_le_bytes());
+        out.extend_from_slice(&file.sha256);
     }
     Ok(())
 }

@@ -272,7 +272,7 @@ fn scope_export_bloom(module: ItemKey, scope: &[u8], scratch: &mut Vec<u128>, al
     } else {
         let words = scope.chunks(16).len();
         scratch.clear();
-        scratch.resize(words, 0u128, alloc);
+        scratch.resize(words, 0u128);
         let buf = blaze_own::pod::as_bytes_slice_mut(scratch.as_mut_slice());
         buf[..scope.len()].copy_from_slice(scope);
         ScopeView::read(&buf[..scope.len()])
@@ -315,7 +315,7 @@ pub(crate) fn write_with_blooms<'b>(parts: &Parts<'_>, blooms: &[u128], declarat
 fn assemble<'b>(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declarations: Option<&[u8]>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, BuildError> {
     let inner = declarations.is_none();
     let declarations = declarations.unwrap_or(&[]);
-    let mut reaches = guard(Vec::from_slice(parts.reaches, alloc), alloc);
+    let mut reaches = guard(<[_]>::to_vec(parts.reaches), alloc);
     reaches.0.sort_unstable();
     dedup_sorted(&mut reaches.0);
     let reaches = reaches.0.as_slice();

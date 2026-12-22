@@ -155,7 +155,8 @@ fn first_comma(view: &View<'_, '_>, from: usize, to: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use crate::rules::tests::{FILE, found, kinds, none};
+    use blaze_own::cap::StringCompat;
+use crate::rules::tests::{FILE, found, kinds, none};
     use crate::{Rule, Scope, Template, TestBits};
 
     const R: Rule = Rule::NoExpectTooManyArgs;
@@ -208,15 +209,15 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut src = blaze_own::cap::String::new();
-            src.push_str("#[", alloc);
+            src.push_str("#[");
             for _ in 0..depth {
-                src.push_str("cfg_attr(a, ", alloc);
+                src.push_str("cfg_attr(a, ");
             }
-            src.push_str("expect(too_many_arguments)", alloc);
+            src.push_str("expect(too_many_arguments)");
             for _ in 0..depth {
-                src.push(')', alloc);
+                src.push(')');
             }
-            src.push_str("] fn f() {}", alloc);
+            src.push_str("] fn f() {}");
             assert_eq!(kinds(R, src.as_str()), ["expect-too-many-args"]);
             src.free(alloc);
         }

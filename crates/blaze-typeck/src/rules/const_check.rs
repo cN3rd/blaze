@@ -17,6 +17,7 @@
 //! - Bodies marked `#[rustc_do_not_const_check]` (`core::panicking::panic_fmt`, intrinsic
 //!   fallbacks) skip const-checking, matching rustc.
 
+use blaze_own::cap::VecCompat;
 use blaze_air::const_eval_seam::{ConstUsingCaps, evaluate_const_call_purity};
 use blaze_ty::effect_ty::EffectRow;
 
@@ -107,7 +108,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // Call checking pauses in closures, but a capture must still be local to the
         // surrounding inline constant. Keep those two contexts independent.
         let mut stack = crate::scratch_vec::<(ExprId, bool, Option<ExprId>, bool)>(alloc);
-        ({ stack.try_reserve(64, alloc) }).map_err(table_alloc)?;
+        ({ stack.try_reserve(64) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let mut kids = crate::scratch_vec::<ExprId>(alloc);
         let mut pats = crate::scratch_vec::<PatId>(alloc);
         let mut bound_in = crate::scratch_vec::<Option<ExprId>>(alloc);

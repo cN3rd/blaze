@@ -19,6 +19,7 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 pub mod blaze_app;
 pub mod codec;
 pub mod explain;
@@ -101,10 +102,10 @@ impl FlagSpec {
 
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
-            long: self.long.as_deref().map(|s| String::from_str(s, alloc)),
-            short: self.short.as_deref().map(|s| String::from_str(s, alloc)),
-            value_hint: self.value_hint.as_deref().map(|s| String::from_str(s, alloc)),
-            description: String::from_str(&self.description, alloc),
+            long: self.long.as_deref().map(|s| String::from(s)),
+            short: self.short.as_deref().map(|s| String::from(s)),
+            value_hint: self.value_hint.as_deref().map(|s| String::from(s)),
+            description: String::from(&self.description),
         }
     }
 }
@@ -142,8 +143,8 @@ const _: () = assert!(core::mem::size_of::<SubcommandSpec>() == 48);
 impl SubcommandSpec {
     pub fn clone_in(&self, alloc: Alloc<'_>) -> Self {
         Self {
-            name: String::from_str(&self.name, alloc),
-            description: String::from_str(&self.description, alloc),
+            name: String::from(&self.name),
+            description: String::from(&self.description),
         }
     }
 }
@@ -208,7 +209,7 @@ impl Drop for CliSpec<'_> {
 impl<'a> CliSpec<'a> {
     pub fn empty_in(command: &str, source: SpecSource, alloc: Alloc<'a>) -> Self {
         Self {
-            command: { String::from_str(command, alloc) },
+            command: { String::from(command) },
             flags: Vec::new(),
             subcommands: Vec::new(),
             source,
@@ -258,20 +259,20 @@ impl<'a> CliSpec<'a> {
                 {
                     { let alloc = self.alloc;
                         if existing.description.is_empty() {
-                            existing.description.push_str(&flag.description, alloc);
+                            existing.description.push_str(&flag.description);
                         }
                         if let Some(h) = flag.value_hint.as_deref() {
-                            fill_missing(&mut existing.value_hint, || String::from_str(h, alloc));
+                            fill_missing(&mut existing.value_hint, || String::from(h));
                         }
                         if let Some(s) = flag.short.as_deref() {
-                            fill_missing(&mut existing.short, || String::from_str(s, alloc));
+                            fill_missing(&mut existing.short, || String::from(s));
                         }
                     }
                     i
                 } else {
                     let i = self.flags.len();
                     { let alloc = self.alloc;
-                        self.flags.push(flag.clone_in(alloc), alloc);
+                        self.flags.push(flag.clone_in(alloc));
                     }
                     if let Some(slot) = slot {
                         *slot = Some(i);
@@ -304,13 +305,13 @@ impl<'a> CliSpec<'a> {
                 {
                     if existing.description.is_empty() {
                         { let alloc = self.alloc;
-                            existing.description.push_str(&sub.description, alloc);
+                            existing.description.push_str(&sub.description);
                         }
                     }
                 } else {
                     let _previous = names.insert(key, Some(self.subcommands.len()), alloc);
                     { let alloc = self.alloc;
-                        self.subcommands.push(sub.clone_in(alloc), alloc);
+                        self.subcommands.push(sub.clone_in(alloc));
                     }
                 }
             }

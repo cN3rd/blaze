@@ -284,7 +284,7 @@ fn members<'a>(
             continue;
         }
         let provided = context == Owner::Trait && matches!(kind, ItemKind::Function | ItemKind::Const) && item.body.is_some();
-        out.push(MemberView { name, kind, signature: item.text(whole, item.signature).trim(), provided }, alloc);
+        out.push(MemberView { name, kind, signature: item.text(whole, item.signature).trim(), provided });
     }
     out.sort_unstable();
     Ok(())
@@ -309,7 +309,7 @@ pub(crate) fn project<'a, 'b>(
             header: blaze_zir::nested::trait_head(item.text).trim(),
             flags: ImplFlags::NONE, blanket: false, members: &[],
         };
-        rows.0.push(encode(row, &associated.0, alloc)?, alloc);
+        rows.0.push(encode(row, &associated.0, alloc)?);
     }
 
     let reachable = |key: ItemKey| key.crate_prefix() != names.key.prefix() || public.contains(&key);
@@ -352,7 +352,7 @@ pub(crate) fn project<'a, 'b>(
             kind: ItemKind::Impl, self_key, trait_key, header: source.header.trim(),
             flags, blanket, members: &[],
         };
-        rows.0.push(encode(row, &associated.0, alloc)?, alloc);
+        rows.0.push(encode(row, &associated.0, alloc)?);
     }
     rows.0.sort_unstable_by(|a, b| a.as_slice().cmp(b.as_slice()));
     let mut bytes = GuardedVec::new_in(alloc);

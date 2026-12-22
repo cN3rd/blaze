@@ -111,7 +111,7 @@ impl Stream {
         if view.is_ident(i, "struct") {
             if let Some((open, close)) = checked_fields(view, sink, i) {
                 { let alloc = sink.alloc;
-                    self.fields.push(Frame { open, close, skip_to: 0 }, alloc);
+                    self.fields.push(Frame { open, close, skip_to: 0 });
                 }
             }
         } else if view.is_ident(i, "fn")
@@ -120,7 +120,7 @@ impl Stream {
         {
             if let Some((_, _, open, close)) = find_fn_parts(view, i) {
                 { let alloc = sink.alloc;
-                    self.ctors.push(Frame { open, close, skip_to: 0 }, alloc);
+                    self.ctors.push(Frame { open, close, skip_to: 0 });
                 }
             }
         }

@@ -51,6 +51,7 @@
 
 #![blaze::spelling_table = "builtin attribute names classified before computing the names digest"]
 
+use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Domain};
 use blaze_own::{Alloc, cap::Vec};
 
@@ -100,7 +101,7 @@ pub(crate) fn names_digests<C: Compress>(
     // The outline can outlive the scratch that batches its messages.
     let output = out.alloc();
     let additional = items.len().saturating_sub(out.len());
-    { let alloc = output; out.reserve(additional, alloc) }
+    { let alloc = output; out.reserve(additional) }
     out.clear();
     scratch.clear();
     let mut ends = [0usize; BATCH + 1];
@@ -108,7 +109,7 @@ pub(crate) fn names_digests<C: Compress>(
     for (at, item) in items.iter().enumerate() {
         let calls_macros =
             item.parent.map_or(true, |parent| items.get(parent.at()).map_or(true, |owner| lowered_one_by_one(owner.detail)));
-        let mut sink = Message(|bytes: &[u8]| { scratch.extend_from_slice(bytes, alloc) });
+        let mut sink = Message(|bytes: &[u8]| { scratch.extend_from_slice(bytes) });
         if let Some(attrs) = attrs.get(item.attrs.to_usize()) {
             message(&mut sink, text, edition, item, attrs, calls_macros, alloc);
         } else {

@@ -1,6 +1,7 @@
 //! Directory reads that silently omit entries can give distinct trees the same digest.
 //! Imports come from the enclosing scope. Other evidence belongs to just one function.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::cap::Map;
 use blaze_own::{Alloc, cap::Vec};
 use super::func_scan::{find_stmt_semi, skip_let_type_to_eq};

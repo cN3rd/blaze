@@ -12,6 +12,7 @@
 //!   lowered directly to trailing ABI arguments in MIR/LIR/flow) and records local region
 //!   ownership into `Machine::local_region_owners` (read by `front2/drop_with.rs`).
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_hash::cap::Map as HashMap;
 use blaze_own::{DropWith, LinearGuard};
@@ -356,7 +357,7 @@ impl ActiveRegions {
             names: HashMap::new(),
             patterns: HashMap::new(),
         }, |r| r.drop_with(alloc));
-        regions.stack.try_reserve(capacity, alloc).map_err(table_alloc)?;
+        regions.stack.try_reserve(capacity).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         regions.names.try_reserve(capacity, alloc).map_err(table_alloc)?;
         regions.patterns.try_reserve(capacity, alloc).map_err(table_alloc)?;
         Ok(LinearGuard::dismiss(regions))
@@ -364,7 +365,7 @@ impl ActiveRegions {
 
     fn push(&mut self, region: ActiveRegion, alloc: Alloc<'_>) -> Result<(), CheckError> {
         let i = self.stack.len();
-        self.stack.try_reserve(1, alloc).map_err(table_alloc)?;
+        self.stack.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         self.names.try_reserve(1, alloc).map_err(table_alloc)?;
         self.patterns.try_reserve(1, alloc).map_err(table_alloc)?;
         let previous_name = self.names.try_insert(region.name, i, alloc).map_err(|r| table_alloc(r.why))?;
@@ -1381,7 +1382,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         );
                         if !caps.is_empty() {
                             let mut kids = crate::scratch_vec::<RegionTyId>(alloc);
-                            ({ kids.try_reserve_exact(caps.len(), alloc) }).map_err(table_alloc)?;
+                            ({ kids.try_reserve_exact(caps.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                             let mut first_owner: Option<PatId> = None;
                             for &(crty, cown) in caps.iter() {
                                 ({ kids.try_push(crty, alloc) }).map_err(|r| table_alloc(r.why))?;
@@ -1505,7 +1506,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         Expr::Tuple { elems } | Expr::Array { elems } => {
                             let list = self.body.expr_list(elems)?;
                             let mut kids = crate::scratch_vec::<RegionTyId>(alloc);
-                            ({ kids.try_reserve_exact(list.len(), alloc) }).map_err(table_alloc)?;
+                            ({ kids.try_reserve_exact(list.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                             let mut first_owner = None;
                             let mut combined_rcaps = RcapSet::EMPTY;
                             let mut combined_tier = TierProvenance::Unconstrained;
@@ -1545,7 +1546,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         Expr::Struct { fields, base, .. } | Expr::Record { fields, base } => {
                             let finits = self.body.field_init_list(fields)?;
                             let mut kids = crate::scratch_vec::<RegionTyId>(alloc);
-                            ({ kids.try_reserve_exact(finits.len() + 1, alloc) }).map_err(table_alloc)?;
+                            ({ kids.try_reserve_exact(finits.len() + 1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                             let mut first_owner = None;
                             let mut combined_rcaps = RcapSet::EMPTY;
                             let mut combined_tier = TierProvenance::Unconstrained;
@@ -1598,7 +1599,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         Expr::Match { arms, .. } => {
                             let arm_list = self.body.arm_list(arms)?;
                             let mut kids = crate::scratch_vec::<RegionTyId>(alloc);
-                            ({ kids.try_reserve_exact(arm_list.len(), alloc) }).map_err(table_alloc)?;
+                            ({ kids.try_reserve_exact(arm_list.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                             let mut first_owner = None;
                             let mut combined_rcaps = RcapSet::EMPTY;
                             let mut combined_tier = TierProvenance::Unconstrained;
@@ -1660,7 +1661,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             }
                             if constructors.contains(&self.unparen(callee)?) {
                                 let mut kids = crate::scratch_vec::<RegionTyId>(alloc);
-                                ({ kids.try_reserve_exact(arg_list.len(), alloc) }).map_err(table_alloc)?;
+                                ({ kids.try_reserve_exact(arg_list.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
                                 let mut first_owner = None;
                                 let mut combined_rcaps = RcapSet::EMPTY;
                                 let mut combined_tier = TierProvenance::Unconstrained;
@@ -2627,7 +2628,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let full_len = self.ty.list_len(full);
             let mut tail = crate::scratch_vec::<Ty>(alloc);
             let capacity = region_capacity(idx(full_len.saturating_sub(1)))?;
-            ({ tail.try_reserve_exact(capacity, alloc) }).map_err(table_alloc)?;
+            ({ tail.try_reserve_exact(capacity) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             for i in 1..full_len {
                 ({ tail.try_push(self.ty.shallow_resolve(self.ty.list_get(full, i)), alloc) }).map_err(|r| table_alloc(r.why))?;
             }
@@ -2655,7 +2656,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let tail_len = self.ty.list_len(tail);
             let mut full = crate::scratch_vec::<Ty>(alloc);
             let capacity = 1 + region_capacity(idx(tail_len))?;
-            ({ full.try_reserve_exact(capacity, alloc) }).map_err(table_alloc)?;
+            ({ full.try_reserve_exact(capacity) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             ({ full.try_push(cand_self, alloc) }).map_err(|r| table_alloc(r.why))?;
             for i in 0..tail_len {
                 ({ full.try_push(self.ty.shallow_resolve(self.ty.list_get(tail, i)), alloc) }).map_err(|r| table_alloc(r.why))?;
@@ -2719,7 +2720,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let tail_len = self.ty.list_len(primary_tail);
         let mut lower_buf = crate::scratch_vec::<Ty>(alloc);
         let capacity = 1 + region_capacity(idx(tail_len))?;
-        ({ lower_buf.try_reserve_exact(capacity, alloc) }).map_err(table_alloc)?;
+        ({ lower_buf.try_reserve_exact(capacity) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         ({ lower_buf.try_push(self.common.unit, alloc) }).map_err(|r| table_alloc(r.why))?;
         for i in 0..tail_len {
             ({ lower_buf.try_push(self.ty.shallow_resolve(self.ty.list_get(primary_tail, i)), alloc) }).map_err(|r| table_alloc(r.why))?;

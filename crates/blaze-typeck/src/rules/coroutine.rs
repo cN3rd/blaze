@@ -26,6 +26,7 @@
 //! A failed auto-trait obligation on that superset can be decided only on the saved locals
 //! and captures, including the pending `IntoFuture` at the suspend point.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use core::ops::Range;
 

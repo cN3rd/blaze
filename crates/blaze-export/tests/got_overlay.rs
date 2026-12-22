@@ -83,7 +83,7 @@ fn make_tail_call(platform: Platform, target: Symbol, value: u8, nops: usize) ->
             (at, RelocKind::Branch26, 0)
         };
         let target_idx = rec.target(Target { space: Space::Func, symbol: target });
-        rec.relocs.push(Reloc { at, in_relro: false, kind, target: target_idx, addend }, alloc);
+        rec.relocs.push(Reloc { at, in_relro: false, kind, target: target_idx, addend });
         encode_rec(platform, rec)
     }
 }

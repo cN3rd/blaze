@@ -58,7 +58,7 @@ fn marked_lets(view: &ZirBodyView<'_>, flag: u16, alloc: Alloc<'_>) -> Vec<StmtI
     let mut out: Vec<StmtId> = Vec::new();
     for (i, n) in (0..u32::MAX).zip(view.stmts.iter()) {
         if n.tag == LET_TAG && n.flags & flag != 0 {
-            out.push(StmtId(i), alloc);
+            out.push(StmtId(i));
         }
     }
     out
@@ -74,7 +74,7 @@ pub fn with_blocks(view: &ZirBodyView<'_>, alloc: Alloc<'_>) -> Vec<ExprId> {
     let mut out = Vec::new();
     for (i, n) in (0..u32::MAX).zip(view.exprs.iter()) {
         if n.tag == BLOCK_TAG && n.flags & BLOCK_WITH != 0 {
-            out.push(ExprId(i), alloc);
+            out.push(ExprId(i));
         }
     }
     out

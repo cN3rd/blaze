@@ -161,7 +161,8 @@ pub fn get_be64(bytes: &[u8], at: usize) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Vec, pad, rd_u16, rd_u32, rd_u64};
+    use blaze_own::cap::VecCompat;
+use super::{Vec, pad, rd_u16, rd_u32, rd_u64};
 
     #[test]
     fn rejects_truncated_and_overflowing_fields() {
@@ -179,7 +180,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             let mut bytes = Vec::new();
-            bytes.push(1, alloc);
+            bytes.push(1);
             for align in [0, 3] {
                 assert_eq!(pad(&mut bytes, align, None, Some, alloc), Err(None));
                 assert_eq!(bytes.as_slice(), &[1]);

@@ -11,6 +11,7 @@
 //! ([`blaze_comptime::Facts`]) without staging temporary package copies, without double-running
 //! `certify_member_reads`, and without ever falling back to hashing the whole workspace.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 #[cfg(unix)]
 use std::{
@@ -352,8 +353,8 @@ impl<'a> TracedGrantBacking<'a> {
         let run_env = env.for_run(blaze_build_script::Jobs::One, alloc);
         let det = blaze_build_script::toolchain::DETERMINISTIC_SCRIPT_ENV;
         {
-            let tree_mount = guard(OwnString::from_str(seen.mount(), alloc), alloc);
-            let out_mount = guard(OwnString::from_str(out_dir, alloc), alloc);
+            let tree_mount = guard(OwnString::from(seen.mount()), alloc);
+            let out_mount = guard(OwnString::from(out_dir), alloc);
             let cwd = format_scratch(alloc, format_args!("{seen}"));
             let mut mounted_deps = Scratch::with_capacity(mount_count, alloc);
             for i in 0..mount_count {
@@ -363,22 +364,22 @@ impl<'a> TracedGrantBacking<'a> {
                         why: format!("missing dependency mount {i}"),
                     });
                 };
-                mounted_deps.push((guard(OwnString::from_str(&at, alloc), alloc), guard(OwnString::from_str(label, alloc), alloc)), alloc);
+                mounted_deps.push((guard(OwnString::from(&at), alloc), guard(OwnString::from(label), alloc)));
             }
             let env_count = run_env.vars.len().checked_add(det.len()).ok_or_else(|| ComptimeScriptError::Grants {
                 package: package.to_owned(),
                 why: "environment entry count overflow".to_owned(),
             })?;
             let mut env_pairs = Scratch::new(alloc);
-            env_pairs.try_reserve_exact(env_count, alloc).map_err(|error| ComptimeScriptError::Grants {
+            env_pairs.try_reserve_exact(env_count).map_err(|error| ComptimeScriptError::Grants {
                 package: package.to_owned(),
                 why: format!("environment entries: {error}"),
             })?;
             for (k, v) in det {
-                env_pairs.push((guard(OwnString::from_str(k, alloc), alloc), guard(OwnString::from_str(v, alloc), alloc)), alloc);
+                env_pairs.push((guard(OwnString::from(k), alloc), guard(OwnString::from(v), alloc)));
             }
             for (k, v) in run_env.vars.iter() {
-                env_pairs.push((guard(OwnString::from_str(k.as_str(), alloc), alloc), guard(OwnString::from_str(v.as_str(), alloc), alloc)), alloc);
+                env_pairs.push((guard(OwnString::from(k.as_str()), alloc), guard(OwnString::from(v.as_str()), alloc)));
             }
             env_pairs.sort_by(|(left, _), (right, _)| left.0.as_str().cmp(right.0.as_str()));
             let mut kept = 0;
@@ -417,28 +418,28 @@ impl<'g, 'a> TracedGrantSlices<'g, 'a> {
             let mut roots = Scratch::with_capacity(2 + backing.deps.len(), alloc);
             let mut mounts = Scratch::with_capacity(2 + backing.deps.len(), alloc);
 
-            roots.push(Root { name: "tree", kind: RootKind::Tree { tree: Digest([0; 32]) } }, alloc);
-            mounts.push(Mount { spelling: backing.tree_mount.0.as_bytes(), root: TREE_ROOT }, alloc);
+            roots.push(Root { name: "tree", kind: RootKind::Tree { tree: Digest([0; 32]) } });
+            mounts.push(Mount { spelling: backing.tree_mount.0.as_bytes(), root: TREE_ROOT });
 
-            roots.push(Root { name: "out", kind: RootKind::Output }, alloc);
-            mounts.push(Mount { spelling: backing.out_mount.0.as_bytes(), root: OUT_ROOT }, alloc);
+            roots.push(Root { name: "out", kind: RootKind::Output });
+            mounts.push(Mount { spelling: backing.out_mount.0.as_bytes(), root: OUT_ROOT });
 
             for (idx, (mount, label)) in backing.deps.iter().enumerate() {
                 let root_id = RootId::from_index(usize::from(FIRST_DEP_ROOT) + idx).map_err(|error| ComptimeScriptError::Grants {
                     package: String::new(),
                     why: format!("too many dependency mounts ({}): {error:?}", backing.deps.len()),
                 })?;
-                roots.push(Root { name: label.0.as_str(), kind: RootKind::Tree { tree: Digest([0; 32]) } }, alloc);
-                mounts.push(Mount { spelling: mount.0.as_bytes(), root: root_id }, alloc);
+                roots.push(Root { name: label.0.as_str(), kind: RootKind::Tree { tree: Digest([0; 32]) } });
+                mounts.push(Mount { spelling: mount.0.as_bytes(), root: root_id });
             }
 
             let mut env = Scratch::new(alloc);
-            env.try_reserve_exact(backing.env_pairs.len(), alloc).map_err(|error| ComptimeScriptError::Grants {
+            env.try_reserve_exact(backing.env_pairs.len()).map_err(|error| ComptimeScriptError::Grants {
                 package: String::new(),
                 why: format!("environment grants: {error}"),
             })?;
             for (k, v) in backing.env_pairs.iter() {
-                env.push(EnvGrant { name: k.0.as_bytes(), value: EnvValue::Set(v.0.as_bytes()) }, alloc);
+                env.push(EnvGrant { name: k.0.as_bytes(), value: EnvValue::Set(v.0.as_bytes()) });
             }
 
             Ok(Self { roots, mounts, env, cwd: backing.cwd.0.as_bytes() })

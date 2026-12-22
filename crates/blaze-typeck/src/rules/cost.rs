@@ -18,6 +18,7 @@
 //! blocks are skipped (O(1) at runtime).
 
 
+use blaze_own::cap::VecCompat;
 use crate::body::{Expr, LoopCost};
 use crate::diag::At;
 use crate::error::{CheckError, Limit, Stop, table_alloc};
@@ -206,7 +207,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         let alloc = self.alloc;
         let mut callees = crate::scratch_vec::<(ExprId, ItemKey)>(alloc);
-        ({ callees.try_reserve(self.callees.len().min(super::MAX_INITIAL_CAPACITY), alloc) }).map_err(table_alloc)?;
+        ({ callees.try_reserve(self.callees.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for &(e, k, _) in &self.callees {
             ({ callees.try_push((e, k), alloc) }).map_err(|r| table_alloc(r.why))?;
         }
@@ -357,7 +358,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if kids.len() > remaining.saturating_sub(stack.len()) {
                 return Err(CheckError::Limit(Limit::Steps).into());
             }
-            ({ stack.try_reserve(kids.len(), alloc) }).map_err(table_alloc)?;
+            ({ stack.try_reserve(kids.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             for &k in kids.iter().rev() {
                 let value = Visit { e: k, time_depth: next_time, space_depth: next_space };
                 ({ stack.try_push(value, alloc) }).map_err(|r| table_alloc(r.why))?;

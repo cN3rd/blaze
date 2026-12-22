@@ -21,6 +21,7 @@
 //!
 //! Pure, deterministic, `#![no_std]`, `#![forbid(unsafe_code)]`, explicit allocator only.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::cap::Map;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use blaze_own::{Alloc, cap::{BTreeMap, BTreeSet, Vec}, replace_linear, swap_linear};
@@ -299,14 +300,14 @@ pub(crate) fn run_for_pass(
         cost.add(Rule::MaxComplexityAttr);
     }
 
-    let mut hole_spans = Vec::<Span>::with_capacity(hole_count, alloc);
+    let mut hole_spans = Vec::<Span>::with_capacity(hole_count);
     if hole_count > 0 {
         let mut h = 0usize;
         // Bounded: collects `K::Hole` spans once in sorted order.
         while h < engine_toks.len() {
             let tok = engine_toks[h];
             if tok.k == K::Hole {
-                hole_spans.push(Span::new(tok.start, tok.end), alloc);
+                hole_spans.push(Span::new(tok.start, tok.end));
             }
             h += 1;
         }
@@ -328,8 +329,7 @@ pub(crate) fn run_for_pass(
                 range: f.range,
                 arg: Some(Arg::Int(f.observed)),
                 plan: Plan::None,
-            },
-            alloc);
+            });
         }
         fi += 1;
     }
@@ -528,7 +528,7 @@ impl Locals<'_> {
 
     fn push(&mut self, mut var: LocalVar, alloc: Alloc<'_>) {
         var.previous = self.active.insert(text_slice(self.text, var.name_span), self.stack.len(), alloc);
-        self.stack.push(var, alloc);
+        self.stack.push(var);
     }
 
     fn leave(&mut self, depth: u32, alloc: Alloc<'_>) {
@@ -642,11 +642,11 @@ fn child_declarations(text: &str, hole: Span, line: u32, toks: &mut Vec<Tok>, al
             continue;
         }
         let tok = Tok { kind, start, end: pos, line, proof_before: false, angle: NO_MATCH_POS };
-        toks.push(tok, alloc);
+        toks.push(tok);
         if after_fn && matches!(kind, TokenKind::Ident | TokenKind::RawIdent) {
             // Both function discovery and nested-item skipping expect a body.
             for brace in [TokenKind::OpenBrace, TokenKind::CloseBrace] {
-                toks.push(Tok { kind: brace, start: pos, end: pos, ..tok }, alloc);
+                toks.push(Tok { kind: brace, start: pos, end: pos, ..tok });
             }
             return;
         }
@@ -674,8 +674,8 @@ fn analyze_unit(
 
     // The engine validated every hole's order and UTF-8 boundaries.
     let own_bytes = holes.iter().fold(text.len(), |n, hole| n - hole.len().widen_to::<usize>());
-    let mut toks = Vec::<Tok>::with_capacity((own_bytes / 4 + holes.len()).max(32), alloc);
-    let mut proof_lines = Vec::<u32>::with_capacity(16, alloc);
+    let mut toks = Vec::<Tok>::with_capacity((own_bytes / 4 + holes.len()).max(32));
+    let mut proof_lines = Vec::<u32>::with_capacity(16);
     let mut line = 1u32;
     let mut from = 0u32;
     for hole in holes.iter().copied().chain(core::iter::once(Span::new(end, end))) {
@@ -696,15 +696,14 @@ fn analyze_unit(
                 if comment_has_complexity_proof(slice) {
                     pending_proof = true;
                     if proof_lines.last().copied() != Some(tok_line) {
-                        proof_lines.push(tok_line, alloc);
+                        proof_lines.push(tok_line);
                     }
                 }
             } else if raw.kind != TokenKind::Whitespace {
                 toks.push(Tok {
                     kind: raw.kind, start, end: pos, line: tok_line, proof_before: pending_proof,
                     angle: NO_MATCH_POS,
-                },
-                alloc);
+                });
                 pending_proof = false;
             }
         }
@@ -717,8 +716,7 @@ fn analyze_unit(
             toks.push(Tok {
                 kind: TokenKind::Semi, start: hole.end, end: hole.end, line, proof_before: false,
                 angle: NO_MATCH_POS,
-            },
-            alloc);
+            });
             line = line.saturating_add(1);
         }
         from = hole.end;
@@ -726,16 +724,16 @@ fn analyze_unit(
 
     // Build O(1) matching delimiter table for `()`, `[]`, `{}`.
     let n = toks.len();
-    let mut match_pos = Vec::<u32>::with_capacity(n, alloc);
+    let mut match_pos = Vec::<u32>::with_capacity(n);
     let mut continues = Vec::new();
-    let mut delim_stack = Vec::<(u32, TokenKind)>::with_capacity(64, alloc);
+    let mut delim_stack = Vec::<(u32, TokenKind)>::with_capacity(64);
     let mut pending = NO_MATCH_POS;
     for ti in 0..n {
         let Some(tok) = toks.get(ti).copied() else { break };
         if is_ident(text, tok, "continue") {
-            continues.push(ti, alloc);
+            continues.push(ti);
         }
-        match_pos.push(NO_MATCH_POS, alloc);
+        match_pos.push(NO_MATCH_POS);
         let kind = tok.kind;
         // Generic calls can nest arbitrarily. Index them once, isolating comparisons
         // in const expressions and ignoring the punctuation in ->, => and |>.
@@ -756,7 +754,7 @@ fn analyze_unit(
             pending = NO_MATCH_POS;
         } else if matches!(kind, TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace) {
             if let Ok(open) = u32::try_from(ti) {
-                delim_stack.push((open, kind), alloc);
+                delim_stack.push((open, kind));
                 if let Some(t) = toks.get_mut(ti) {
                     t.angle = pending;
                 }
@@ -781,8 +779,8 @@ fn analyze_unit(
 
     // Pass 1: discover all `fn` items, parse their `#[blaze::max_complexity(...)]` and
     // `#[expect(blaze::..., ...)]` attributes, and build the sorted callee complexity table.
-    let mut fns = Vec::<FnItem<'_>>::with_capacity(32, alloc);
-    let mut callees = Vec::<CalleeEntry<'_>>::with_capacity(16, alloc);
+    let mut fns = Vec::<FnItem<'_>>::with_capacity(32);
+    let mut callees = Vec::<CalleeEntry<'_>>::with_capacity(16);
     discover_functions(
         text,
         toks.as_slice(),
@@ -946,13 +944,13 @@ fn discover_functions<'t>(
 ) {
     let n = toks.len();
     let mut i = 0usize;
-    let mut owners = Vec::<Owner<'_>>::with_capacity(8, alloc);
+    let mut owners = Vec::<Owner<'_>>::with_capacity(8);
     let mut header = 0usize;
     // Bounded: advances `i` strictly over `toks`.
     while i < n {
         match toks[i].kind() {
             K::P(b'{') => {
-                owners.push(block_owner(text, toks, match_pos, header, i), alloc);
+                owners.push(block_owner(text, toks, match_pos, header, i));
                 header = i + 1;
             }
             K::P(b'}') => {
@@ -1026,14 +1024,13 @@ fn discover_functions<'t>(
                         body_close: bc,
                         max_complexity,
                         suppress_mask,
-                    },
-                    alloc);
+                    });
                 }
                 if let Some(class) = max_complexity {
                     let name = text_slice(text, name_span);
-                    callees.push(CalleeEntry { name, owner, class }, alloc);
+                    callees.push(CalleeEntry { name, owner, class });
                     if block != owner {
-                        callees.push(CalleeEntry { name, owner: block, class }, alloc);
+                        callees.push(CalleeEntry { name, owner: block, class });
                     }
                     // Index module imports and unknown receivers separately. Sorting
                     // puts the most expensive method first for each dot-call name.
@@ -1047,7 +1044,7 @@ fn discover_functions<'t>(
                         Owner::Free | Owner::Method(_) | Owner::TraitImpl { .. } | Owner::AnyMethod => None,
                     };
                     if let Some(owner) = alias {
-                        callees.push(CalleeEntry { name, owner, class }, alloc);
+                        callees.push(CalleeEntry { name, owner, class });
                     }
                 }
             }
@@ -1140,8 +1137,7 @@ fn scan_fn_outer_attrs(
                             fn_name,
                             observed: 0,
                             limit: 0,
-                        },
-                        alloc);
+                        });
                     }
                 }
             } else {
@@ -1151,8 +1147,7 @@ fn scan_fn_outer_attrs(
                     fn_name,
                     observed: 0,
                     limit: 0,
-                },
-                alloc);
+                });
             }
         }
 
@@ -1217,9 +1212,9 @@ fn analyze_function(
     let body_open = item.body_open.widen_to::<usize>();
     let body_close = item.body_close.widen_to::<usize>();
 
-    let mut locals = Locals { text, stack: Vec::with_capacity(32, alloc), active: Map::new() };
-    let mut using_stack = Vec::<UsingAllocFrame>::with_capacity(4, alloc);
-    let mut loops = Vec::<LoopFrame>::with_capacity(8, alloc);
+    let mut locals = Locals { text, stack: Vec::with_capacity(32), active: Map::new() };
+    let mut using_stack = Vec::<UsingAllocFrame>::with_capacity(4);
+    let mut loops = Vec::<LoopFrame>::with_capacity(8);
     let mut pushes = PushWalk::new();
     let check_pushes = item.suppress_mask & SUPPRESS_INTERLEAVED == 0;
     let mut reservations = Vec::<(u32, usize)>::new();
@@ -1235,7 +1230,7 @@ fn analyze_function(
     let mut pending_binding = None;
     let mut conditional_binding = None;
     let mut pending_with_alloc = None;
-    let mut exits = Vec::<u32>::with_capacity(4, alloc);
+    let mut exits = Vec::<u32>::with_capacity(4);
 
     let mut i = body_open + 1;
     // Bounded: advances `i` strictly across the function body tokens.
@@ -1306,8 +1301,7 @@ fn analyze_function(
                                 fn_name: item.name_span,
                                 observed: effective_loop_depth,
                                 limit: declared.max_loop_depth(),
-                            },
-                            alloc);
+                            });
                         }
                     }
                     let repeating = if is_small_const {
@@ -1322,17 +1316,16 @@ fn analyze_function(
                         body_brace_depth: brace_depth,
                         is_small_const,
                         has_proof,
-                    },
-                    alloc);
+                    });
                 }
                 // A break in a bounded inner loop still repeats with the outer loop.
                 if loops.last().is_some_and(|frame| !frame.is_small_const)
                     && exits_iteration(text, toks, match_pos, continues, i)
                 {
-                    exits.push(brace_depth, alloc);
+                    exits.push(brace_depth);
                 }
                 if let Some(group_id) = pending_with_alloc.take() {
-                    using_stack.push(UsingAllocFrame { brace_depth, group_id }, alloc);
+                    using_stack.push(UsingAllocFrame { brace_depth, group_id });
                 }
             }
             K::P(b'}') => {
@@ -1651,7 +1644,7 @@ fn parse_fn_signature(
                         | LocalKind::Bounded | LocalKind::SmallCount | LocalKind::CheckedCount
                         | LocalKind::Array(_) | LocalKind::Other => None,
                     };
-                    using_stack.push(UsingAllocFrame { brace_depth: 0, group_id }, alloc);
+                    using_stack.push(UsingAllocFrame { brace_depth: 0, group_id });
                 }
                 if kind != LocalKind::Other {
                     locals.push(LocalVar::new(toks[at], at, 0, kind), alloc);
@@ -2430,7 +2423,7 @@ fn handle_method_call(
             };
             if let Some(local) = locals.stack.get_mut(idx).filter(|v| v.reserved_at.is_none() && !zero) {
                 local.reserved_at = Some(brace_depth);
-                reservations.push((brace_depth, idx), alloc);
+                reservations.push((brace_depth, idx));
             }
         }
         return;
@@ -2473,8 +2466,7 @@ fn handle_method_call(
             fn_name: item.name_span,
             observed: non_const_loop_depth,
             limit: 0,
-        },
-        alloc);
+        });
         return;
     }
     let root = if search {
@@ -2566,8 +2558,7 @@ fn handle_method_call(
         fn_name: item.name_span,
         observed: non_const_loop_depth,
         limit: 0,
-    },
-    alloc);
+    });
 }
 
 // Index the same pair in both directions. Reporting drains one allocator,
@@ -2657,7 +2648,7 @@ fn index_branch_ends(
     alloc: Alloc<'_>,
 ) {
     let end = toks.len();
-    ends.resize(end + 1, (0, 0), alloc);
+    ends.resize(end + 1, (0, 0));
     for i in (0..end).rev() {
         let following = ends[i + 1];
         let pair = if toks[i].kind == TokenKind::OpenBrace {
@@ -2701,7 +2692,7 @@ impl PushWalk {
 
     fn enter(&mut self, alloc: Alloc<'_>) {
         let before = replace_linear(&mut self.seen, PushPaths::new());
-        self.outer.push((before, self.forks.len()), alloc);
+        self.outer.push((before, self.forks.len()));
     }
 
     fn token(
@@ -2731,7 +2722,7 @@ impl PushWalk {
             };
             if let Some((split, end)) = split {
                 let before = replace_linear(&mut self.seen, PushPaths::new());
-                self.forks.push(Fork { before, arms: PushPaths::new(), split, end }, alloc);
+                self.forks.push(Fork { before, arms: PushPaths::new(), split, end });
             }
         }
         let floor = self.outer.last().map_or(0, |entry| entry.1);
@@ -2788,8 +2779,7 @@ impl PushWalk {
                     fn_name: item.name_span,
                     observed,
                     limit: 1,
-                },
-                alloc);
+                });
             }
         }
         if let Some(open) = parent {
@@ -3009,8 +2999,7 @@ fn check_callee_complexity(
             fn_name,
             observed: callee_class.rank(),
             limit: declared.rank(),
-        },
-        alloc);
+        });
         return;
     }
 
@@ -3027,8 +3016,7 @@ fn check_callee_complexity(
             fn_name,
             observed: callee_class.rank().saturating_add(effective_loop_depth),
             limit: declared.rank(),
-        },
-        alloc);
+        });
     }
 }
 
@@ -3038,7 +3026,8 @@ fn check_callee_complexity(
 
 #[cfg(test)]
 mod tests {
-    use bstd::int::Int as _;
+    use blaze_own::cap::VecCompat;
+use bstd::int::Int as _;
 
     use super::{
         ComplexityClass, ComplexityConfig, ComplexityFinding, ComplexityLintKind,

@@ -3054,7 +3054,7 @@ fn doc_comment_desugars_to_str_raw_with_minimal_hashes() {
         blaze_expand::write_token(&relexed, token, &mut decoded.0, alloc);
         let mut value = ScratchText::new(alloc);
         let valid = {
-            blaze_expand::decode_str_literal(decoded.0.as_str(), |ch| value.0.push(ch, alloc))
+            blaze_expand::decode_str_literal(decoded.0.as_str(), |ch| value.0.push(ch))
         };
         assert!(valid, "rendered literal decodes");
         assert_eq!(value.0.as_str(), want, "rendered literal preserves the {n}-hash body");

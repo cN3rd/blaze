@@ -2123,7 +2123,7 @@ mod retire_publish_tests {
                 // the canonical orphan and unlinks it after a full grace period.
                 let mut stats = Sliced::default();
                 let (copy, candidates) = { let alloc = blaze_own::Alloc::of(&root);
-                    let inputs = blaze_own::cap::Vec::from_slice(&writer.manifest.segments, alloc);
+                    let inputs = <[_]>::to_vec(&writer.manifest.segments);
                     must_ok(writer.copy_live(&inputs, false, false, sim.wall_ns(), &mut stats), "merge")
                 };
                 let why = Why::Compact { candidates, mode: SliceMode::Lossless, stats };

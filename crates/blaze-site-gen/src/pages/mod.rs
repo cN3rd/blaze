@@ -2,6 +2,7 @@
 
 #![expect(blaze::std_use, reason = "truncate_utf8 is a pure string operation from Blaze's std::safety")]
 
+use blaze_own::cap::VecCompat;
 mod docs;
 mod home;
 
@@ -79,7 +80,7 @@ pub fn render_all<'a>(
     served.base = crate::html::mount_path(served.base)
         .ok_or(SiteGenError::InvalidData { what: "site base" })?;
 
-    let storage = { Vec::try_with_capacity(24, alloc) }?;
+    let storage = { Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(24)) }.map_err(blaze_own::AllocFailure::from)?;
     let mut files = LinearGuard::new(storage, move |v: Vec<GeneratedFile>| {
         v.drop_with_alloc_elems(alloc)
     });

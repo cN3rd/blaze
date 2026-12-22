@@ -23,6 +23,7 @@
 //! a visible one of the name at a later step. If none is found, report E0616 and use the
 //! first private field's type for recovery. `offset_of!` reports E0616 immediately.
 
+use blaze_own::cap::VecCompat;
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Malformed, ParamSite, Stop};
 use crate::ids::{ExprId, ItemKey, LangItem, Name};

@@ -11,6 +11,7 @@
 //! The control (rule 23): the root names only an index of the owner, not the one beside it, and
 //! the records beside the owner are swept while the root lives.
 
+use blaze_own::cap::VecCompat;
 use std::time::Duration;
 
 use blaze_core::sim::{Faults, Sim};
@@ -39,7 +40,7 @@ fn history(beside: bool, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
     let mut puts = cap::Vec::new();
     puts.extend_from_iter(core::iter::once(OWNER).chain(BESIDE).chain(DEAD), alloc);
     puts.sort_unstable();
-    let mut extras = cap::Vec::with_capacity(BESIDE.len(), alloc);
+    let mut extras = cap::Vec::with_capacity(BESIDE.len());
     extras.extend_from_iter(BESIDE.map(key), alloc);
     let mut filed = None;
     w.command(
@@ -56,17 +57,17 @@ fn history(beside: bool, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
         false,
     )?;
     if filed != Some(beside_key(key(OWNER))) {
-        problems.push(format!("the index beside was filed under {filed:?}, not the owner's beside key"), alloc);
+        problems.push(format!("the index beside was filed under {filed:?}, not the owner's beside key"));
     }
     {
         let r = w.open(Plant::None)?;
         match r.get(&beside_key(key(OWNER))) {
             Some(got) if ReservedTag::Index.is(got.tag) &&got.bytes.len() == BESIDE.len() * 32 => {}
-            other => problems.push(format!("the index beside does not read as an index of {} keys: {:?}", BESIDE.len(), other.map(|it| (it.tag, it.bytes.len()))), alloc),
+            other => problems.push(format!("the index beside does not read as an index of {} keys: {:?}", BESIDE.len(), other.map(|it| (it.tag, it.bytes.len())))),
         }
     }
     for g in 0..6u32 {
-        let mut garbage = cap::Vec::with_capacity(32, alloc);
+        let mut garbage = cap::Vec::with_capacity(32);
         garbage.extend_from_iter(30_000 + g * 32..30_000 + (g + 1) * 32, alloc);
         w.command(&garbage, |_| Ok(()), true)?;
         w.sim.advance(MINUTE);
@@ -78,11 +79,11 @@ fn history(beside: bool, root: &Frame, alloc: Alloc<'_>) -> Result<cap::Vec<Stri
     }
     let left = readable(&mut w, core::iter::once(OWNER).chain(BESIDE), alloc)?;
     if left.len() != 1 + BESIDE.len() {
-        problems.push(format!("{} of the owner and its {} records beside it read back after the sweep", left.len(), BESIDE.len()), alloc);
+        problems.push(format!("{} of the owner and its {} records beside it read back after the sweep", left.len(), BESIDE.len()));
     }
     let dead = readable(&mut w, DEAD, alloc)?;
     if !dead.is_empty() {
-        problems.push(format!("{} dead records were not swept: no slice ran", dead.len()), alloc);
+        problems.push(format!("{} dead records were not swept: no slice ran", dead.len()));
     }
     Ok(problems)
 }

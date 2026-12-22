@@ -3,6 +3,7 @@
 //! Queries `SiteWorld` (`blaze-ecs` `Parent` hierarchy, `DependsOn`, `Cites`, `Status`, `NavGroup`)
 //! directly — zero external Flecs WASM runtime!
 
+use blaze_own::cap::VecCompat;
 use blaze_ecs::Entity;
 use blaze_own::cap::Vec;
 use blaze_own::text::format_into;

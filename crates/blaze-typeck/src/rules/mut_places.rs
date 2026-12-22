@@ -48,6 +48,7 @@
 //! Linear in the body: each expression joins a mutable chain at most once, and the
 //! adjustments are scanned once. No recursion: work lists.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 
 use crate::body::{Expr, Pat, Stmt, UnOp};

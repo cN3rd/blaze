@@ -1,6 +1,7 @@
 //! Lower an expander's parser words directly. Spellings go into ZIR's byte pool
 //! for presentation and lexeme access. The parser never lexes that pool.
 
+use blaze_own::cap::VecCompat;
 use blaze_expand::{Delim, Expansion, Fragment, HoleOf, TokenKind, parser_words, spell_token};
 use blaze_own::Alloc;
 use parser::SyntaxKind as K;
@@ -561,11 +562,11 @@ mod tests {
                     TokenKind::Punct { .. } | TokenKind::Open(_) | TokenKind::Close(_) => "",
                 };
                 if piece != "a" && piece != ">" && !text.is_empty() {
-                    text.push(' ', alloc);
+                    text.push(' ');
                 }
                 let start = u32::try_from(text.len()).map_err(|_| "text too long")?;
-                text.push_str(piece, alloc);
-                places.push((start, u32::try_from(text.len()).map_err(|_| "text too long")?, at), alloc);
+                text.push_str(piece);
+                places.push((start, u32::try_from(text.len()).map_err(|_| "text too long")?, at));
                 tokens.push(kind, spelling, if piece == "$crate" { marked } else { root }).map_err(|_| "invalid token")?;
                 if piece == "0u32" {
                     line = Some(at);

@@ -194,8 +194,8 @@ impl<'a> TokenColumns<'a> {
         {
             let mut columns = Self::new(alloc);
             let cap = cap.min(65_536);
-            if columns.ranges.try_reserve_exact(cap, alloc).is_err()
-                || columns.words.try_reserve_exact(cap, alloc).is_err()
+            if columns.ranges.try_reserve_exact(cap).is_err()
+                || columns.words.try_reserve_exact(cap).is_err()
             {
                 // Release any partial reservation and grow on actual token demand.
                 Self::new(alloc)
@@ -246,10 +246,10 @@ impl<'a> TokenColumns<'a> {
             return Err(TokensRefused::NotAToken { token, syntax: u16::from(kind) });
         }
         { let alloc = self.words.alloc();
-            self.words.try_reserve(1, alloc).map_err(TokensRefused::Allocation)?;
-            self.ranges.try_reserve(1, alloc).map_err(TokensRefused::Allocation)?;
-            self.words.push(word, alloc);
-            self.ranges.push(RangeU32 { start, end }, alloc);
+            self.words.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(TokensRefused::Allocation)?;
+            self.ranges.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(TokensRefused::Allocation)?;
+            self.words.push(word);
+            self.ranges.push(RangeU32 { start, end });
         }
         Ok(())
     }
@@ -375,8 +375,8 @@ impl<'a> TokenColumns<'a> {
             }
             // Commit the expansion as one unit even if growing either column fails.
             { let alloc = self.words.alloc();
-                self.words.try_reserve(2, alloc).map_err(TokensRefused::Allocation)?;
-                self.ranges.try_reserve(2, alloc).map_err(TokensRefused::Allocation)?;
+                self.words.try_reserve(2).map_err(blaze_own::AllocFailure::from).map_err(TokensRefused::Allocation)?;
+                self.ranges.try_reserve(2).map_err(blaze_own::AllocFailure::from).map_err(TokensRefused::Allocation)?;
             }
             self.push(parser::word(DOLLAR, EOF, ed), start, dollar_end)?;
             self.push(parser::word(CRATE_KW, EOF, ed), dollar_end, end)
@@ -408,7 +408,7 @@ fn put(words: &mut Vec<u32>, word: u32, joins: bool, alloc: Alloc<'_>) {
             *last |= JOINT;
         }
     }
-    words.push(word, alloc);
+    words.push(word);
 }
 
 impl<'a> Columns<'a> {
@@ -437,11 +437,11 @@ impl<'a> Columns<'a> {
         lexed.each_input_token(edition, &mut joiner, |word, bytes, joins| {
             // A text's offsets fit `u32`: `outline` refuses a longer one before it lexes.
             { let alloc = words.alloc();
-                ranges.push(RangeU32 { start: narrow(bytes.start), end: narrow(bytes.end) }, alloc);
+                ranges.push(RangeU32 { start: narrow(bytes.start), end: narrow(bytes.end) });
                 put(words, word, joins, alloc);
             }
         });
-        { let alloc = words.alloc(); words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD], alloc); }
+        { let alloc = words.alloc(); words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]); }
     }
 
     /// Fills the words from `tokens`, the tokens of `text` its writer handed
@@ -455,7 +455,7 @@ impl<'a> Columns<'a> {
             return Err(TokensRefused::TextTooLong { len: text.len() });
         };
         { let alloc = words.alloc();
-            words.try_reserve(tokens.len().saturating_add(Tokens::PAD), alloc).map_err(TokensRefused::Allocation)?;
+            words.try_reserve(tokens.len().saturating_add(Tokens::PAD)).map_err(blaze_own::AllocFailure::from).map_err(TokensRefused::Allocation)?;
         }
         let mut joiner = Joiner::new();
         let mut before = 0;
@@ -478,7 +478,7 @@ impl<'a> Columns<'a> {
             let joins = joiner.token(parser::word_kind(word), || bytes.and_then(|span| span.last()) == Some(&b'.'));
             { let alloc = words.alloc(); put(words, joins.marked(word), joins.before, alloc); }
         }
-        { let alloc = words.alloc(); words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD], alloc); }
+        { let alloc = words.alloc(); words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]); }
         Ok(())
     }
 }
@@ -489,14 +489,14 @@ pub(crate) fn copy_rendered_tokens(
 ) -> Result<(), TokensRefused> {
     let columns = &mut scratch.working.columns;
     columns.mark(text, tokens)?;
-    file.raw_tokens.try_reserve(tokens.len(), alloc).map_err(TokensRefused::Allocation)?;
-    file.token_ranges.try_reserve(tokens.len(), alloc).map_err(TokensRefused::Allocation)?;
+    file.raw_tokens.try_reserve(tokens.len()).map_err(blaze_own::AllocFailure::from).map_err(TokensRefused::Allocation)?;
+    file.token_ranges.try_reserve(tokens.len()).map_err(blaze_own::AllocFailure::from).map_err(TokensRefused::Allocation)?;
     if let Some(words) = columns.words.get(..tokens.len()) {
-        file.raw_tokens.extend_from_slice(words, alloc);
+        file.raw_tokens.extend_from_slice(words);
     } else {
         return Err(TokensRefused::OutsideText { token: narrow(columns.words.len()), end: narrow(tokens.len()), len: narrow(text.len()) });
     }
-    file.token_ranges.extend_from_slice(&tokens.ranges, alloc);
+    file.token_ranges.extend_from_slice(&tokens.ranges);
     Ok(())
 }
 
@@ -928,7 +928,7 @@ impl Rows<'_, '_, '_> {
             let Some(range) = self.ranges.get(at) else { break };
             let set = self.scan.token(parser::word_kind(word), || self.text.get(range.as_range()).unwrap_or_default());
             if !set.is_empty() {
-                { let alloc = self.s.flagged.alloc(); self.s.flagged.push((token, set), alloc); }
+                { let alloc = self.s.flagged.alloc(); self.s.flagged.push((token, set)); }
             }
         }
         self.scanned = self.scanned.max(upto);
@@ -971,7 +971,7 @@ impl Rows<'_, '_, '_> {
             let Some(range) = self.ranges.get(at) else { break };
             let range = Range::new(range.start, range.end);
             { let alloc = self.s.tokens.alloc();
-                self.s.tokens.push(Tok { kind: self.tokens.kind(at), range }, alloc);
+                self.s.tokens.push(Tok { kind: self.tokens.kind(at), range });
             }
         }
     }
@@ -987,7 +987,7 @@ impl Rows<'_, '_, '_> {
         };
         let range = self.range(start, end);
         { let alloc = self.out.attrs.alloc();
-            self.out.attrs.push(Attr { range: relative(range, base), inner, kind: attr }, alloc);
+            self.out.attrs.push(Attr { range: relative(range, base), inner, kind: attr });
         }
         narrow(self.out.attrs.len())
     }
@@ -999,7 +999,7 @@ impl Rows<'_, '_, '_> {
         let mut at = hi;
         while at > lo {
             let node = at - 1;
-            { let alloc = self.s.order.alloc(); self.s.order.push(node, alloc); }
+            { let alloc = self.s.order.alloc(); self.s.order.push(node); }
             let Some(next) = self.s.nodes.get(wide(node)).and_then(|n| node.checked_sub(n.kept)) else {
                 self.failed = true;
                 break;
@@ -1228,7 +1228,7 @@ impl Rows<'_, '_, '_> {
             let Some(&index) = self.s.order.get(child) else { self.failed = true; break };
             let Some(&c) = self.s.nodes.get(wide(index)) else { self.failed = true; break };
             let row = narrow(self.out.items.len());
-            { let alloc = self.out.items.alloc(); self.out.items.push(PLACEHOLDER, alloc); }
+            { let alloc = self.out.items.alloc(); self.out.items.push(PLACEHOLDER); }
             let Some(list) = self.s.frames.last_mut() else { self.failed = true; break };
             list.count = list.count.saturating_add(1);
             let attrs = narrow(self.out.attrs.len());
@@ -1270,10 +1270,10 @@ impl Sink for Rows<'_, '_, '_> {
                 frame.row = narrow(self.out.items.len());
                 let attrs = narrow(self.out.attrs.len());
                 frame.attrs = AttrSpan { start: attrs, end: attrs };
-                { let alloc = self.out.items.alloc(); self.out.items.push(PLACEHOLDER, alloc); }
+                { let alloc = self.out.items.alloc(); self.out.items.push(PLACEHOLDER); }
             }
         }
-        { let alloc = self.s.frames.alloc(); self.s.frames.push(frame, alloc); }
+        { let alloc = self.s.frames.alloc(); self.s.frames.push(frame); }
         narrow(self.s.frames.len() - 1)
     }
 
@@ -1374,7 +1374,7 @@ impl Sink for Rows<'_, '_, '_> {
                 return Done { start: NONE, end: at };
             }
         }
-        { let alloc = self.s.nodes.alloc(); self.s.nodes.push(node, alloc); }
+        { let alloc = self.s.nodes.alloc(); self.s.nodes.push(node); }
         Done { start: narrow(self.s.nodes.len() - 1), end: at }
     }
 
@@ -1445,7 +1445,7 @@ impl Sink for Rows<'_, '_, '_> {
             list: ERROR,
             list_at: NONE,
         };
-        { let alloc = self.s.frames.alloc(); self.s.frames.push(frame, alloc); }
+        { let alloc = self.s.frames.alloc(); self.s.frames.push(frame); }
         narrow(self.s.frames.len() - 1)
     }
 
@@ -1504,8 +1504,8 @@ impl Sink for Rows<'_, '_, '_> {
             let body = &mut self.s.body;
             body.clear();
             { let alloc = body.alloc();
-                body.extend_from_slice(span, alloc);
-                body.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD], alloc);
+                body.extend_from_slice(span);
+                body.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]);
             }
             // The isolated block no longer has its enclosing comptime signature.
             // Replay the file parser's exact kind changes, preserving word marks.
@@ -1525,7 +1525,7 @@ impl Sink for Rows<'_, '_, '_> {
             above.holds |= holds;
         }
         { let alloc = self.s.nodes.alloc();
-            self.s.nodes.push(Node { kind, holds, start: at, end, kept: 0 }, alloc);
+            self.s.nodes.push(Node { kind, holds, start: at, end, kept: 0 });
         }
     }
 
@@ -1541,7 +1541,8 @@ mod tests {
     //! attributes, a visibility or a restriction, each directly in it), and the sink reads all of
     //! it: nothing the trait allows is refused.
 
-    use parser::SyntaxKind::{ATTR, NAME, SOURCE_FILE, STRUCT};
+    use blaze_own::cap::VecCompat;
+use parser::SyntaxKind::{ATTR, NAME, SOURCE_FILE, STRUCT};
     use super::{
         Columns, Edition, Guarded, ItemDetail, Lexed, LexedStr, OutlineScratch, Rows, Sink, Vec,
         sink_rows, vector,

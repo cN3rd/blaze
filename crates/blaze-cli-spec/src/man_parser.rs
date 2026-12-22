@@ -1,5 +1,7 @@
 //! Sans-IO parsers for Fish completion files (`complete -c <cmd> ...`) and BSD/GNU `man` pages.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, replace_linear};
 
@@ -85,27 +87,25 @@ fn parse_fish<'a>(cmd: &str, src: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
         if short.is_some() || long.is_some() {
             spec.flags.push(FlagSpec {
                 long: long.map(|(prefix, name)| {
-                    let mut text = String::from_str(prefix, alloc);
-                    text.push_str(name, alloc);
+                    let mut text = String::from(prefix);
+                    text.push_str(name);
                     text
                 }),
                 short: short.map(|name| {
-                    let mut text = String::from_str("-", alloc);
-                    text.push_str(name, alloc);
+                    let mut text = String::from("-");
+                    text.push_str(name);
                     text
                 }),
                 value_hint: None,
-                description: String::from_str(desc, alloc),
-            },
-            alloc);
+                description: String::from(desc),
+            });
         } else if let Some(arg) = sub_arg.filter(|arg| {
             is_top_subcmd_cond && !arg.starts_with('-') && literal_name(arg)
         }) {
             spec.subcommands.push(SubcommandSpec {
-                name: String::from_str(arg, alloc),
-                description: String::from_str(desc, alloc),
-            },
-            alloc);
+                name: String::from(arg),
+                description: String::from(desc),
+            });
         }
         tokens.drop_with_alloc_elems(alloc);
     }
@@ -123,7 +123,7 @@ fn parse_man<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
     let mut spec = CliSpec::empty_in(cmd, SpecSource::Man, alloc);
     let mut lines: Vec<&str> = Vec::new();
     for l in clean.as_str().lines() {
-        lines.push(l, alloc);
+        lines.push(l);
     }
     let mut in_options = false;
 
@@ -190,12 +190,11 @@ fn parse_man<'a>(cmd: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
 
             if short.is_some() || long.is_some() {
                 spec.flags.push(FlagSpec {
-                    long: long.map(|l| String::from_str(l, alloc)),
-                    short: short.map(|s| String::from_str(s, alloc)),
-                    value_hint: value_hint.map(|h| String::from_str(h, alloc)),
-                    description: String::from_str(desc_str, alloc),
-                },
-                alloc);
+                    long: long.map(|l| String::from(l)),
+                    short: short.map(|s| String::from(s)),
+                    value_hint: value_hint.map(|h| String::from(h)),
+                    description: String::from(desc_str),
+                });
             }
         }
     }
@@ -216,7 +215,7 @@ pub fn parse_man_summary_in(src: &str, alloc: Alloc<'_>) -> Option<String> {
         let clean = strip_ansi_and_overstrike_in(src, alloc);
         let mut joined = String::new();
         let summary = summary_text(clean.as_str(), &mut joined, alloc)
-            .map(|text| String::from_str(text, alloc));
+            .map(|text| String::from(text));
         joined.free(alloc);
         clean.free(alloc);
         summary
@@ -250,7 +249,7 @@ fn summary_text<'s>(clean: &str, joined: &'s mut String, alloc: Alloc<'_>) -> Op
             break;
         }
         if !joined.as_str().is_empty() {
-            joined.push(' ', alloc);
+            joined.push(' ');
         }
         push_collapsed_ws(joined, trimmed, alloc);
     }
@@ -292,11 +291,11 @@ fn push_collapsed_ws(out: &mut String, s: &str, alloc: Alloc<'_>) {
     for ch in s.chars() {
         if ch.is_whitespace() {
             if !prev_ws {
-                out.push(' ', alloc);
+                out.push(' ');
                 prev_ws = true;
             }
         } else {
-            out.push(ch, alloc);
+            out.push(ch);
             prev_ws = false;
         }
     }
@@ -344,10 +343,10 @@ fn split_shell_words(line: &str, alloc: Alloc<'_>) -> Vec<String> {
             // another backslash, or a dollar sign inside double quotes.
             if let Some(q) = quote {
                 if next != q && next != '\\' && !(q == '"' && next == '$') {
-                    cur.push('\\', alloc);
+                    cur.push('\\');
                 }
             }
-            cur.push(next, alloc);
+            cur.push(next);
             started = true;
             continue;
         }
@@ -355,20 +354,20 @@ fn split_shell_words(line: &str, alloc: Alloc<'_>) -> Vec<String> {
             if ch == q {
                 quote = None;
             } else {
-                cur.push(ch, alloc);
+                cur.push(ch);
             }
         } else if ch == '\'' || ch == '"' {
             quote = Some(ch);
             started = true;
         } else if ch.is_whitespace() {
             if started {
-                out.push(replace_linear(&mut cur, String::new()), alloc);
+                out.push(replace_linear(&mut cur, String::new()));
                 started = false;
             }
         } else if (ch == '#' && !started) || matches!(ch, ';' | '|' | '&') {
             break;
         } else {
-            cur.push(ch, alloc);
+            cur.push(ch);
             started = true;
         }
     }
@@ -378,7 +377,7 @@ fn split_shell_words(line: &str, alloc: Alloc<'_>) -> Vec<String> {
         return Vec::new();
     }
     if started {
-        out.push(cur, alloc);
+        out.push(cur);
     } else {
         cur.free(alloc);
     }
@@ -387,7 +386,8 @@ fn split_shell_words(line: &str, alloc: Alloc<'_>) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::String;
+    use blaze_own::cap::StringCompat;
+use blaze_own::cap::String;
     use blaze_own::{DropWith, Erased, Inline};
 
     use super::{parse_fish_completions_in, parse_man_output_in, parse_man_summary_in};
@@ -504,11 +504,11 @@ complete -c fd -n __fish_use_subcommand -a 'show|more'
 
         // Long UTF-8 summary truncates cleanly to <= 220 bytes on a char boundary
         let s4 = {
-            let mut long_page = String::from_str("NAME\n     tool - ", alloc);
+            let mut long_page = String::from("NAME\n     tool - ");
             for _ in 0..80 {
-                long_page.push_str("\u{00e9}abc", alloc); // 5 bytes each -> 400 bytes
+                long_page.push_str("\u{00e9}abc"); // 5 bytes each -> 400 bytes
             }
-            long_page.push_str("\n\nDESCRIPTION\n", alloc);
+            long_page.push_str("\n\nDESCRIPTION\n");
             let summary = parse_man_summary_in(long_page.as_str(), alloc);
             long_page.free(alloc);
             must_some(summary)

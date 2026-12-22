@@ -28,6 +28,7 @@
 //!
 //! [`tail_call_signatures`]: Machine::tail_call_signatures
 
+use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 
 use crate::body::Expr;

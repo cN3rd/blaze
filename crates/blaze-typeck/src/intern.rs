@@ -3,6 +3,7 @@
 //! the previous one with the same hash. One `blaze_hash` table (rule 30); a lookup compares
 //! content only among lists of equal hash.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_hash::ByHash;
 use blaze_own::Alloc;
@@ -56,7 +57,7 @@ impl<'a> ListIndex<'a> {
             return Err(CheckError::Limit(Limit::Table));
         }
         self.newest.try_reserve(1).map_err(table_alloc)?;
-        ({ let alloc = self.alloc(); self.prev.try_reserve(1, alloc) }).map_err(table_alloc)
+        ({ let alloc = self.alloc(); self.prev.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)
     }
 
     /// Adds the next list, numbered in insertion order, under `hash`.

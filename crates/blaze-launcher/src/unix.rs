@@ -7,6 +7,7 @@
 //! `--bundle=all` and `--bundle=hot` binaries boot here via `read_bundle` -> `start_bundle`.
 
 // The launcher's own messages go to its stderr, as a loader's do: it has no other channel.
+use blaze_own::cap::VecCompat;
 use crate::comptime;
 
 use std::ffi::{CStr, CString, OsStr, OsString, c_char};
@@ -520,20 +521,20 @@ fn exec_jit_built(blaze: &Path, exe: &Path, raw_manifest: &str) -> ! {
     let alloc = SharedAlloc::global().local();
     let mut args = LinearGuard::new(CapVec::new(), |args| args.drop_with(alloc));
     let mut argv = LinearGuard::new(CapVec::new(), |argv| argv.drop_with(alloc));
-    args.push(blaze_c.clone(), alloc);
-    args.push(to_cstr("subcommand", b"jit-exec".to_vec()), alloc);
-    args.push(to_cstr("executable flag", b"--exe".to_vec()), alloc);
-    args.push(exe_c, alloc);
-    args.push(to_cstr("argv[0] flag", b"--arg0".to_vec()), alloc);
-    args.push(arg0_c, alloc);
-    args.push(to_cstr("manifest flag", b"--manifest".to_vec()), alloc);
-    args.push(manifest_c, alloc);
-    args.push(to_cstr("argument separator", b"--".to_vec()), alloc);
+    args.push(blaze_c.clone());
+    args.push(to_cstr("subcommand", b"jit-exec".to_vec()));
+    args.push(to_cstr("executable flag", b"--exe".to_vec()));
+    args.push(exe_c);
+    args.push(to_cstr("argv[0] flag", b"--arg0".to_vec()));
+    args.push(arg0_c);
+    args.push(to_cstr("manifest flag", b"--manifest".to_vec()));
+    args.push(manifest_c);
+    args.push(to_cstr("argument separator", b"--".to_vec()));
     for (idx, arg) in raw_args.enumerate() {
-        args.push(to_cstr(&format!("argument {}", idx.saturating_add(1)), arg.into_vec()), alloc);
+        args.push(to_cstr(&format!("argument {}", idx.saturating_add(1)), arg.into_vec()));
     }
     argv.extend_from_iter(args.iter().map(|s| s.as_ptr()), alloc);
-    argv.push(core::ptr::null(), alloc);
+    argv.push(core::ptr::null());
     // SAFETY: `blaze_c` and every element of `argv` are valid NUL-terminated C strings alive across
     // the call, `argv` is NULL-terminated, and the process is still single-threaded with no
     // concurrent mutation of the process environment.

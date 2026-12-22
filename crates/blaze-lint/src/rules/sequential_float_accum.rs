@@ -12,6 +12,7 @@
 //! - test code (`TestBits::ANY`) and `#[allow(blaze::sequential_float_accum)]` /
 //!   `#[expect(blaze::sequential_float_accum)]` / `#![allow(blaze::sequential_float_accum)]`.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, cap::Vec};
 
 use crate::engine::K;

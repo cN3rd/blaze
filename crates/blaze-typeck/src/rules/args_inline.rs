@@ -29,6 +29,7 @@
 //! error: it is kept apart from the diagnostics ([`crate::Checked::findings`]), the body still
 //! lowers and builds, and its level is the configuration's, decided when printed (rule 81).
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 
 use crate::body::{Expr, Pat};

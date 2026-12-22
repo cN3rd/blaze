@@ -199,7 +199,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             0x60 | INTRINSIC_SELF => ref_kind::INTRINSIC,
             _ => ref_kind::FN,
         };
-        f.body.refs.push(RefEntry::new(Fingerprint(key), Range::EMPTY, 0, kind, 0), alloc);
+        f.body.refs.push(RefEntry::new(Fingerprint(key), Range::EMPTY, 0, kind, 0));
     }
     let ret_ty = if matches!(inst, 0x14 | 0x15 | 0x16 | 0x31) { WORD } else { UNIT };
     let ret = f.local(ret_ty, LocalKind::Return, alloc);
@@ -304,12 +304,12 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
                 let value = f.constant(MEMO_FN, ConstKind::FnItem { item: item(0x40), args: Range::EMPTY }, alloc);
                 f.assign(local, Value::Use(value), (4, 5), alloc);
                 let id = CalleeId(fixture_index(f.body.callees.len()));
-                f.body.callees.push(Callee::Value(Operand::Copy(local)), alloc);
+                f.body.callees.push(Callee::Value(Operand::Copy(local)));
                 let args = f.operands(&[Operand::Move(dest)], alloc);
                 f.stmt(StmtKind::TailCall { callee: id, args }, (5, 25), alloc);
             } else if inst == 0x82 {
                 let id = CalleeId(fixture_index(f.body.callees.len()));
-                f.body.callees.push(Callee::Value(Operand::Move(dest)), alloc);
+                f.body.callees.push(Callee::Value(Operand::Move(dest)));
                 f.stmt(StmtKind::TailCall { callee: id, args: Range::EMPTY }, (5, 25), alloc);
             } else {
                 f.call(0x40, &[Operand::Move(dest)], (5, 25), alloc);
@@ -356,7 +356,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
         }
         0x74 => {
             let zero = f.constant(WORD, ConstKind::Scalar { bits: 0 }, alloc);
-            f.body.cases.push(SwitchCase { value: 0, target: Block(1) }, alloc);
+            f.body.cases.push(SwitchCase { value: 0, target: Block(1) });
             let cases = Range { start: 0, end: 1 };
             f.stmt(StmtKind::SwitchInt { on: zero, cases, otherwise: Block(0) }, (0, 10), alloc);
         }
@@ -404,7 +404,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             let rhs = f.constant(FLOAT, ConstKind::Scalar { bits: b }, alloc);
             let cond = f.local(BOOL, LocalKind::Temp(0), alloc);
             f.assign(cond, Value::Binary { op, lhs, rhs }, (0, 1), alloc);
-            f.body.cases.push(SwitchCase { value: 1, target: Block(1) }, alloc);
+            f.body.cases.push(SwitchCase { value: 1, target: Block(1) });
             let cases = Range { start: 0, end: 1 };
             f.stmt(
                 StmtKind::SwitchInt { on: Operand::Copy(cond), cases, otherwise: Block(2) },
@@ -416,7 +416,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
         0x7a => {
             let mut params = guard(blaze_own::cap::Vec::new(), alloc);
             for j in 0..SUB_ROOTS {
-                params.push(f.local(SHARED_WORD, LocalKind::Param(j), alloc), alloc);
+                params.push(f.local(SHARED_WORD, LocalKind::Param(j), alloc));
             }
             // Whole facts in reverse parameter order, then an Exact reborrow of the same roots.
             let input = f.local(SHARED_WORD, LocalKind::Temp(0), alloc);
@@ -518,7 +518,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
         0x81 => {
             let mut inputs = guard(blaze_own::cap::Vec::new(), alloc);
             for i in 0..SUB_ROOTS {
-                inputs.push(f.local(CONST_CELL_PTR, LocalKind::Param(i), alloc), alloc);
+                inputs.push(f.local(CONST_CELL_PTR, LocalKind::Param(i), alloc));
             }
             let dest = f.local(MUT_WORD_PTR, LocalKind::Temp(0), alloc);
             for &place in inputs.iter().rev().chain(inputs.iter()) {
@@ -533,7 +533,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
         0x86 => {
             let mut inputs = guard(blaze_own::cap::Vec::new(), alloc);
             for i in 0..SUB_ROOTS {
-                inputs.push(f.local(SHARED_CELL, LocalKind::Param(i), alloc), alloc);
+                inputs.push(f.local(SHARED_CELL, LocalKind::Param(i), alloc));
             }
             let merged = f.local(SHARED_CELL, LocalKind::Temp(0), alloc);
             for &input in inputs.iter() {
@@ -547,7 +547,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             let zero = f.constant(WORD, ConstKind::Scalar { bits: 0 }, alloc);
             let cond = f.local(BOOL, LocalKind::Temp(0), alloc);
             f.assign(cond, Value::Binary { op: BinOp::Lt, lhs: zero, rhs: zero }, (0, 1), alloc);
-            f.body.cases.push(SwitchCase { value: 1, target: Block(1) }, alloc);
+            f.body.cases.push(SwitchCase { value: 1, target: Block(1) });
             let cases = Range { start: 0, end: 1 };
             f.stmt(
                 StmtKind::SwitchInt { on: Operand::Copy(cond), cases, otherwise: Block(2) },
@@ -596,7 +596,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             f.assign(result, Value::Binary { op, lhs, rhs }, (0, 1), alloc);
             // Neither overflowing operation can prove that the default edge is dead.
             let value = if inst == 0x8e { 0x8000_0000 } else { 0 };
-            f.body.cases.push(SwitchCase { value, target: Block(2) }, alloc);
+            f.body.cases.push(SwitchCase { value, target: Block(2) });
             let cases = Range { start: 0, end: 1 };
             f.stmt(
                 StmtKind::SwitchInt { on: Operand::Copy(result), cases, otherwise: Block(1) },
@@ -816,7 +816,7 @@ fn fixture(inst: u128, alloc: Alloc<'_>) -> AirBody {
             let ty = f.body.tys.push(PortableTy::FnDef { item: item(inst), args }, alloc);
             let function = f.constant(ty, ConstKind::FnItem { item: item(inst), args }, alloc);
             let callee = CalleeId(fixture_index(f.body.callees.len()));
-            f.body.callees.push(Callee::Value(function), alloc);
+            f.body.callees.push(Callee::Value(function));
             f.stmt(StmtKind::TailCall { callee, args }, (0, 1), alloc);
         }
         SHARED_NEXT | OWNED_NEXT => {
@@ -975,9 +975,8 @@ impl Fixture {
             mutable: true,
             drop_context: None,
             region_alloc: false,
-        },
-        alloc);
-        self.body.places.push(Place { local, ty, parent: None, projection: None }, alloc);
+        });
+        self.body.places.push(Place { local, ty, parent: None, projection: None });
         place
     }
 
@@ -990,20 +989,19 @@ impl Fixture {
             ty,
             parent: Some(base),
             projection: Some(projection),
-        },
-        alloc);
+        });
         place
     }
 
     fn constant(&mut self, ty: AirTy, kind: ConstKind, alloc: Alloc<'_>) -> Operand {
         let id = ConstId(fixture_index(self.body.consts.len()));
-        self.body.consts.push(ConstDecl { ty, kind }, alloc);
+        self.body.consts.push(ConstDecl { ty, kind });
         Operand::Const(id)
     }
 
     fn operands(&mut self, ops: &[Operand], alloc: Alloc<'_>) -> Range {
         let start = fixture_index(self.body.operands.len());
-        self.body.operands.extend_from_slice(ops, alloc);
+        self.body.operands.extend_from_slice(ops);
         Range { start, end: fixture_index(self.body.operands.len()) }
     }
 
@@ -1016,7 +1014,7 @@ impl Fixture {
         } else {
             Callee::FnItem { item, args }
         };
-        self.body.callees.push(callee, alloc);
+        self.body.callees.push(callee);
         id
     }
 
@@ -1054,7 +1052,7 @@ impl Fixture {
         let loan = fixture_index(self.body.loans.len());
         let origin = self.body.origins;
         self.body.origins += 1;
-        self.body.loans.push(LoanDecl { place, kind, origin, statement }, alloc);
+        self.body.loans.push(LoanDecl { place, kind, origin, statement });
         self.stmt(StmtKind::BorrowPlace { dest, place, kind, loan }, (0, 3), alloc);
     }
 
@@ -1064,7 +1062,7 @@ impl Fixture {
 
     fn switch(&mut self, on: Operand, zero: Block, otherwise: Block, alloc: Alloc<'_>) {
         let start = fixture_index(self.body.cases.len());
-        self.body.cases.push(SwitchCase { value: 0, target: zero }, alloc);
+        self.body.cases.push(SwitchCase { value: 0, target: zero });
         let cases = Range { start, end: start + 1 };
         self.stmt(StmtKind::SwitchInt { on, cases, otherwise }, (1, 2), alloc);
     }
@@ -1104,14 +1102,13 @@ impl Fixture {
 
     fn stmt(&mut self, kind: StmtKind, (lo, hi): (u32, u32), alloc: Alloc<'_>)
     {
-        self.body.statements.push(Statement { kind, span: Span { lo, hi } }, alloc);
+        self.body.statements.push(Statement { kind, span: Span { lo, hi } });
         if kind.is_terminator() {
             let end = fixture_index(self.body.statements.len());
             self.body.blocks.push(BlockDecl {
                 stmts: Range { start: self.block_start, end },
                 kind: BlockKind::Normal,
-            },
-            alloc);
+            });
             self.block_start = end;
         }
     }
@@ -2070,14 +2067,13 @@ fn recorded_summary_keeps_the_first_strongest_witness_per_parameter() {
             Ok(Answer::Have(Known::Summary(Summary {
                 row: EffectSet::PURE,
                 witness: [None; crate::EFFECT_BITS],
-                via: Vec::from_slice(&[
+                via: <[_]>::to_vec(&[
                     via(1, Mode::Excl, 2),
                     via(0, Mode::Shared, 7),
                     via(0, Mode::Excl, 1),
                     via(0, Mode::Shared, 4),
-                ],
-                alloc),
-                hops: Vec::from_slice(&[None, None], alloc),
+                ]),
+                hops: <[_]>::to_vec(&[None, None]),
             })))
         }
     }
@@ -2120,14 +2116,14 @@ impl Source for Ring {
         let mut via = Vec::new();
         if inst == 0 {
             let witness = Witness { at, cause: Cause::Op(Op::SharedToMut) };
-            via.push(Via { param: 0, mode: Mode::Shared, witness }, alloc);
+            via.push(Via { param: 0, mode: Mode::Shared, witness });
         }
         let mut subs = Vec::new();
         let mut hops = Vec::new();
         for arg in (0..self.width).rev() {
-            hops.push(Some(Mode::Shared), alloc);
+            hops.push(Some(Mode::Shared));
             let root = Root::Param((arg + 1) % self.width);
-            subs.push(Sub { arg, root, floor: Mode::Excl }, alloc);
+            subs.push(Sub { arg, root, floor: Mode::Excl });
         }
         assert!(inst < self.bodies);
         let target = if inst == 0 { self.bodies - 1 } else { inst - 1 };
@@ -2144,7 +2140,7 @@ impl Source for Ring {
             witness: [None; crate::EFFECT_BITS],
             via,
             hops,
-            calls: Vec::from_slice(&[call], alloc),
+            calls: <[_]>::to_vec(&[call]),
             subs,
             bound_args: Vec::new(),
             trusted: EffectSet::PURE,
@@ -2190,7 +2186,7 @@ fn overlapping_substitutions_cannot_hide_a_missing_root() {
         let call = *first;
         // A full range and an empty range inside it form a valid partition.
         first.subs_end = 2;
-        scan.calls.push(crate::Call { subs_start: 1, ..call }, alloc);
+        scan.calls.push(crate::Call { subs_start: 1, ..call });
         scan.normalize_calls();
         assert_eq!(scan.row, EffectSet::PURE);
         assert_eq!(scan.subs.len(), 2);
@@ -2280,8 +2276,7 @@ fn repeated_bound_arguments_share_one_judgment_and_keep_each_violation() {
                 arg,
                 bound: EffectSet::PURE_BOUND,
                 value: Target::Body(0x11),
-            },
-            alloc);
+            });
         }
         let Ok(failures) = check_bound_args(&args, |inst| {
             lookups.set(lookups.get() + 1);

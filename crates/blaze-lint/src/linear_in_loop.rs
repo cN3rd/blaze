@@ -16,6 +16,7 @@
 //! Respects `#[allow(blaze::linear_in_loop)]`, `#[expect(blaze::linear_in_loop)]`, and inner
 //! `#![allow(blaze::linear_in_loop)]` / `#![expect(blaze::linear_in_loop)]` attributes.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 use blaze_own::cap::{BTreeMap, Vec};
 

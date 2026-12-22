@@ -9,6 +9,7 @@
 //! `FnOnce`): what it captures by shared reference and mutates is `state` the same way.
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 #[cfg(feature = "cap")]
 use blaze_cap::CapSet;
 use blaze_own::cap::{BTreeMap, BTreeSet, Vec};
@@ -755,7 +756,7 @@ pub fn try_check_bound_args<'s, I: Copy + Ord + 's>(
     let mut out = guard(Vec::new(), alloc);
     let mut judged = guard(BTreeMap::<I, Judged<I>>::new(), alloc);
     // Canonicalize before lookup so even the first missing summary is deterministic.
-    let mut ordered = guard(Vec::try_from_slice(args, alloc).map_err(BoundArgError::Allocation)?, alloc);
+    let mut ordered = guard(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(args)).map_err(BoundArgError::Allocation)?, alloc);
     ordered.sort_unstable_by_key(|a| (a.at.lo, a.at.hi, a.arg, a.bound, a.value));
     for a in ordered.iter() {
         let (row, witness) = match a.value {

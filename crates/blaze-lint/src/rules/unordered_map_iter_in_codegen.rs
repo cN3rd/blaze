@@ -1,6 +1,7 @@
 //! Generated output must not depend on the order of a hash table. Require
 //! both an emission context and a concrete collection binding in that function.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::cap::Set;
 use blaze_own::{Alloc, cap::Vec};
 
@@ -189,7 +190,7 @@ fn scan<'u>(
             let Some((_, id, is_map)) = pending.pop() else { break };
             let changed = if is_map { maps.insert(id, alloc) } else { maps.remove(id) };
             if changed {
-                undo.push((depth, id, !is_map), alloc);
+                undo.push((depth, id, !is_map));
             }
         }
         let conditional = v.is_ident(at, "let") && matches!(v.ident(at - 1), Some("if" | "while"));
@@ -203,7 +204,7 @@ fn scan<'u>(
                     } else {
                         constructor(v, eq + 1, semi)
                     };
-                    pending.push((semi, name, is_map), alloc);
+                    pending.push((semi, name, is_map));
                 }
             } else if matches!(v.kind(id), Some(K::P(b'(' | b'['))) && !maps.is_empty() {
                 // A destructuring let shadows its bindings only after the initializer.
@@ -211,14 +212,14 @@ fn scan<'u>(
                     if let Some(semi) = find_stmt_semi(v, close + 1, end) {
                         for name in (id + 1..close).filter_map(|j| v.path_ident(j)) {
                             if maps.contains(name) {
-                                pending.push((semi, name, false), alloc);
+                                pending.push((semi, name, false));
                             }
                         }
                     }
                 }
             } else if v.punct(id + 1, b';') || (v.punct(id + 1, b':') && !v.colons(id + 1)) {
                 if let (Some(name), Some(semi)) = (v.path_ident(id), find_stmt_semi(v, id + 1, end)) {
-                    pending.push((semi, name, typed(v, id + 2, semi)), alloc);
+                    pending.push((semi, name, typed(v, id + 2, semi)));
                 }
             }
         } else if !maps.is_empty() && (conditional || v.is_ident(at, "for") && !v.punct(at + 1, b'<')) {
@@ -238,7 +239,7 @@ fn scan<'u>(
                 }
                 for name in (at + 1..pattern_end).filter_map(|j| v.path_ident(j)) {
                     if maps.contains(name) {
-                        pending.push((open, name, false), alloc);
+                        pending.push((open, name, false));
                     }
                 }
             }

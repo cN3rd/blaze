@@ -2703,10 +2703,10 @@ fn mod_impl_rows_all_in<'b>(items: &ItemsRecord<'_>, alloc: Alloc<'b>) -> Result
     if n == 0 {
         return Ok(GuardedVec::new_in(alloc));
     }
-    let mut order = guard(Vec::with_capacity(n, alloc), alloc);
+    let mut order = guard(Vec::with_capacity(n), alloc);
     for i in 0..n {
         let row = items.impl_at(i)?.ok_or(ItemsRecordError::Short { what: "the impl rows", at: i })?;
-        order.0.push((row.module, i), alloc);
+        order.0.push((row.module, i));
     }
     order.0.sort_unstable();
     let order = order.0.as_slice();

@@ -2,6 +2,7 @@
 //! A proof concerns one operation on the supplied ranges, including every pair
 //! of operands, even when the two operands are correlated at run time.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use blaze_own::blaze_int::Cast;
 use blaze_own::cap::Vec;

@@ -12,6 +12,8 @@
 //!    generates natural `F0` intonation contours (declination, stress peaks, statement fall,
 //!    question rise, exclamation peak).
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::{CompactString, CompactVec}};
 
 use crate::{
@@ -419,7 +421,7 @@ fn push_bounded_str(
             limit: MAX_NORMALIZED_BYTES,
         });
     }
-    out.try_push_str(s, alloc).map_err(TtsError::Allocation)
+    Ok::<_, blaze_own::AllocFailure>(out.push_str(s)).map_err(TtsError::Allocation)
 }
 
 fn push_word_sep(out: &mut CompactString, alloc: Alloc<'_>) -> Result<(), TtsError> {

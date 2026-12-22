@@ -24,17 +24,17 @@ fn cook(text: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         if c != '\\' {
-            out.push(c, alloc);
+            out.push(c);
             continue;
         }
         match chars.next()? {
-            'n' => out.push('\n', alloc),
-            'r' => out.push('\r', alloc),
-            't' => out.push('\t', alloc),
-            '\\' => out.push('\\', alloc),
-            '0' => out.push('\0', alloc),
-            '\'' => out.push('\'', alloc),
-            '"' => out.push('"', alloc),
+            'n' => out.push('\n'),
+            'r' => out.push('\r'),
+            't' => out.push('\t'),
+            '\\' => out.push('\\'),
+            '0' => out.push('\0'),
+            '\'' => out.push('\''),
+            '"' => out.push('"'),
             'x' => {
                 let hi = chars.next()?.to_digit(16)?;
                 let lo = chars.next()?.to_digit(16)?;
@@ -42,13 +42,13 @@ fn cook(text: &str, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
                 if v > 0x7f {
                     return None;
                 }
-                out.push(char::from_u32(v)?, alloc);
+                out.push(char::from_u32(v)?);
             }
             'u' => {
                 if chars.next()? != '{' {
                     return None;
                 }
-                out.push(super::unicode_escape(&mut chars)?, alloc);
+                out.push(super::unicode_escape(&mut chars)?);
             }
             '\n' => while chars.next_if(|c| matches!(c, ' ' | '\t' | '\n' | '\r')).is_some() {},
             '\r' if chars.next_if_eq(&'\n').is_some() => {
@@ -64,7 +64,7 @@ impl Conv<'_, '_, '_, '_, '_> {
     /// `text` appended to the body's `asm_text`: its range there.
     pub(super) fn asm_text_push(&mut self, text: &str, alloc: Alloc<'_>) -> Result<(u32, u32), Refused> {
         let first = len(self.out.asm_text.len())?;
-        self.out.asm_text.push_str(text, alloc);
+        self.out.asm_text.push_str(text);
         Ok((first, len(self.out.asm_text.len())? - first))
     }
 
@@ -97,7 +97,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                             );
                         }
                     } else {
-                        self.out.asm_text.push_str(raw, alloc);
+                        self.out.asm_text.push_str(raw);
                     }
                     tc::AsmPiece::Text { first, len: len(self.out.asm_text.len())? - first }
                 }
@@ -109,7 +109,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                 }
                 AsmPiece::Line => tc::AsmPiece::Line,
             };
-            self.out.asm_pieces.push(piece, alloc);
+            self.out.asm_pieces.push(piece);
         }
         let operands = list_span(self.out.asm_operands.len(), form.operands.len)?;
         for &n in self.v.rows(form.operands)? {
@@ -140,13 +140,12 @@ impl Conv<'_, '_, '_, '_, '_> {
                 reg,
                 expr: o.expr,
                 out_expr: o.out_expr,
-            },
-            alloc);
+            });
         }
         let clobber_abis = list_span(self.out.asm_clobbers.len(), form.clobber_abis.len)?;
         for &id in self.v.ids(form.clobber_abis)? {
             let range = self.asm_name(NameIdx(id), alloc)?;
-            self.out.asm_clobbers.push(range, alloc);
+            self.out.asm_clobbers.push(range);
         }
         Ok(tc::Expr::Asm {
             pieces,

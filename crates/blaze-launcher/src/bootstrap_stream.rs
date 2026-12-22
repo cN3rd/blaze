@@ -10,6 +10,7 @@
 #![deny(blaze::sans_io_core)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
@@ -87,7 +88,7 @@ impl<A: Allocator> PageAlignedSegment<A> {
         let mut segment = Self { storage: CapVec::new(), alloc, prefix: 0 };
         let erased = Erased::new(&segment.alloc);
         { let alloc = erased.handle();
-            segment.storage.try_reserve_exact(capacity, alloc)?;
+            segment.storage.try_reserve_exact(capacity)?;
             segment.prefix = segment.storage.as_ptr().addr().wrapping_neg() & (PAGE_SIZE - 1);
             segment.storage.try_resize(segment.prefix, 0, alloc)?;
             segment.storage.try_extend_from_slice(bytes, alloc)?;
@@ -372,9 +373,9 @@ impl<A: Allocator> RelPathBuf<A> {
         let mut path = Self { text: CapString::new(), alloc };
         let erased = Erased::new(&path.alloc);
         { let alloc = erased.handle();
-            path.text.try_reserve(parts.iter().fold(0usize, |n, s| n.saturating_add(s.len())), alloc)?;
+            path.text.try_reserve(parts.iter().fold(0usize, |n, s| n.saturating_add(s.len()))).map_err(blaze_own::AllocFailure::from)?;
             for part in parts {
-                path.text.try_push_str(part, alloc)?;
+                Ok::<_, blaze_own::AllocFailure>(path.text.push_str(part))?;
             }
         }
         validate_relative_path(path.as_str())?;
@@ -1035,7 +1036,7 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
         let total_wire_bytes = self.decoder.bytes_fed();
         let erased = Erased::new(alloc);
         let dir_entries = { let alloc = erased.handle();
-            CapVec::try_from_slice(self.decoder.directory().unwrap_or_default(), alloc)?
+            Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(self.decoder.directory().unwrap_or_default()))?
         };
         let dir_entries = LinearGuard::new(dir_entries, |entries| entries.drop_with(erased.handle()));
         // Replace decoder with a fresh sentinel before consuming it by value so `&mut self` can
@@ -1165,8 +1166,8 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
         self.seen_segment_ids.clear();
         let erased = Erased::new(alloc);
         { let alloc = erased.handle();
-            self.cached_flags.try_reserve(dir.len(), alloc)?;
-            self.seen_segment_ids.try_reserve(dir.len(), alloc)?;
+            self.cached_flags.try_reserve(dir.len()).map_err(blaze_own::AllocFailure::from)?;
+            self.seen_segment_ids.try_reserve(dir.len()).map_err(blaze_own::AllocFailure::from)?;
         }
 
         let mut cached_segments: u32 = 0;
@@ -1300,7 +1301,7 @@ fn encode_release_manifest<A: Allocator>(
     let erased = Erased::new(&manifest.alloc);
     let out = &mut manifest.bytes;
     { let alloc = erased.handle();
-        out.try_reserve_exact(est.min(512 * 1024), alloc)?;
+        out.try_reserve_exact(est.min(512 * 1024)).map_err(blaze_own::AllocFailure::from)?;
         out.try_extend_from_slice(b"format=BZEX01\n", alloc)?;
         out.try_extend_from_slice(b"digest=", alloc)?;
         out.try_extend_from_slice(&digest_hex, alloc)?;

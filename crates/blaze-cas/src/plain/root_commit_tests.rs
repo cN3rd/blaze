@@ -79,7 +79,7 @@ fn command(lent: &Store<'_>, range: core::ops::Range<u32>) -> Result<(), super::
         let mut keys = cap::Vec::new();
         for n in range {
             lent.put(&key(n), Namespace::LOCAL, TAG, &value(n))?;
-            keys.push(key(n), alloc);
+            keys.push(key(n));
         }
         lent.root(ROOT, &keys)?;
         lent.commit().map(|_| ())
@@ -156,10 +156,10 @@ fn one_edit_commits_only_the_new_leaf_index_and_root() {
             let start = must_ok(u32::try_from(slot), "slot") * width;
             let count = if slot == 0 { 1 } else { width };
             { let alloc = Alloc::of(&root);
-                let mut keys = cap::Vec::with_capacity(blaze_int::idx(count), alloc);
+                let mut keys = cap::Vec::with_capacity(blaze_int::idx(count));
                 for n in start..start + count {
                     must_ok(store.put(key(n), Namespace::LOCAL, TAG, &value(n)), "put leaf");
-                    keys.push(key(n), alloc);
+                    keys.push(key(n));
                 }
                 *index = must_ok(store.index(&keys), "index");
             }

@@ -419,7 +419,7 @@ pub fn verify_closure_safety(input: &ClosureSafetyInput<'_>) -> ScriptSafety {
 /// with exact 1-based `(line, col)` coordinates in `alloc`.
 pub fn scan_source_for_unsafe(src: &str, alloc: Alloc<'_>) -> Vec<SourceFinding> {
     let mut out = guard(Vec::new(), alloc);
-    scan_source_for_unsafe_into(src, |hit| { out.0.push(hit, alloc) });
+    scan_source_for_unsafe_into(src, |hit| { out.0.push(hit) });
     out.dismiss().0
 }
 
@@ -1424,7 +1424,7 @@ mod tests {
                     "non-UTF8 boundary span {:?} for source {src:?}",
                     h
                 );
-                got.push((h.line, h.col, h.kind), alloc);
+                got.push((h.line, h.col, h.kind));
             }
             assert_eq!(got.as_slice(), expected, "source: {src:?}");
         }
@@ -1678,22 +1678,22 @@ mod tests {
                         let n_frags = 1 + tape.index(3, "safe_frags");
                         for _ in 0..n_frags {
                             let frag = *tape.pick(SAFE_FRAGMENTS, "safe_frag").unwrap_or(&SAFE_FRAGMENTS[0]);
-                            src.0.push_str(frag, alloc);
+                            src.0.push_str(frag);
                         }
                         let must_plant = plant_any && krate_idx + 1 == untrusted_count && file_idx + 1 == n_files && planted_total == 0;
                         if must_plant || (plant_any && tape.coin("plant_here")) {
                             let (kind, snippet) = *tape
                                 .pick(FORBIDDEN_SNIPPETS, "forbidden_snippet")
                                 .unwrap_or(&FORBIDDEN_SNIPPETS[0]);
-                            src.0.push_str(snippet, alloc);
+                            src.0.push_str(snippet);
                             planted_total += 1;
                             if kind.is_native_ffi() {
                                 planted_ffi += 1;
                             }
                         }
-                        texts.push(src, alloc);
+                        texts.push(src);
                     }
-                    file_texts.push(texts, alloc);
+                    file_texts.push(texts);
                 }
 
                 // Blessed crates (indices >= untrusted_count) contain unsafe/FFI constructs that MUST be ignored.
@@ -1701,10 +1701,10 @@ mod tests {
                     let mut texts = Scratch::with_capacity(1, alloc);
                     let mut src = guard(String::new(), alloc);
                     for &(_, snippet) in FORBIDDEN_SNIPPETS {
-                        src.0.push_str(snippet, alloc);
+                        src.0.push_str(snippet);
                     }
-                    texts.push(src, alloc);
-                    file_texts.push(texts, alloc);
+                    texts.push(src);
+                    file_texts.push(texts);
                 }
 
                 let mut file_vecs = Scratch::with_capacity(file_texts.len(), alloc);
@@ -1712,9 +1712,9 @@ mod tests {
                     let mut files = Scratch::with_capacity(texts.len(), alloc);
                     for (i, text) in texts.iter().enumerate() {
                         let path = if i == 0 { "src/lib.rs" } else { "src/extra.rs" };
-                        files.push(ClosureFile { path, source: text.0.as_str() }, alloc);
+                        files.push(ClosureFile { path, source: text.0.as_str() });
                     }
-                    file_vecs.push(files, alloc);
+                    file_vecs.push(files);
                 }
 
                 let mut crates = Scratch::with_capacity(file_vecs.len(), alloc);
@@ -1729,8 +1729,7 @@ mod tests {
                         version: "0.1.0",
                         crate_name,
                         files: files.as_slice(),
-                    },
-                    alloc);
+                    });
                 }
 
                 let input = ClosureSafetyInput {

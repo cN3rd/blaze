@@ -1,3 +1,4 @@
+use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, SharedAlloc, cap::Vec};
 use blaze_surface::{Attr, AttrSpan, Edition, Item, ItemFlags, ItemIndex, Range, SyntaxError};
@@ -122,7 +123,7 @@ fn batches<'r, 'a>(
     let cap = (len / count + usize::from(len % count != 0)).max(1);
     let weight = |range: Range| range.to_usize().len().clamp(1, cap);
     let mut remaining = ranges.iter().copied().map(weight).try_fold(0usize, usize::checked_add)?;
-    let mut jobs = guard(Vec::<Job<'r, 'a>>::with_capacity(count.min(super::INITIAL_ROWS), alloc), alloc);
+    let mut jobs = guard(Vec::<Job<'r, 'a>>::with_capacity(count.min(super::INITIAL_ROWS)), alloc);
     for jobs_left in (1..=count).rev() {
         let target = remaining / jobs_left + usize::from(remaining % jobs_left != 0);
         let mut end = 1;
@@ -141,7 +142,7 @@ fn batches<'r, 'a>(
         }
         let (batch, rest) = ranges.split_at(end);
         let (slots, tail) = rows.split_at_mut(end);
-        jobs.push(Job { ranges: batch, rows: slots }, alloc);
+        jobs.push(Job { ranges: batch, rows: slots });
         rows = tail;
         ranges = rest;
         remaining = remaining.checked_sub(bytes)?;
@@ -227,10 +228,10 @@ fn try_outline_parts<'a>(
     drop(jobs);
     let mut outlines = vector::<Outline<'_>>(shared.local());
     { let alloc = shared.local();
-        outlines.reserve_exact(rows.len().min(super::INITIAL_ROWS), alloc);
+        outlines.reserve_exact(rows.len().min(super::INITIAL_ROWS));
         for slot in rows.iter_mut() {
             let part = blaze_own::take_option(slot)?;
-            outlines.push(part.into_outline(), alloc);
+            outlines.push(part.into_outline());
         }
     }
     drop(rows);

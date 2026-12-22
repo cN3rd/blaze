@@ -1,5 +1,6 @@
 //! Putting retained top-level part outlines together.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::{BuildKeyHasher, cap::Map};
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, cap::Vec};
@@ -110,11 +111,11 @@ impl<'o, 'a> Assembled<'o, 'a> {
                 occupied_end = occupied_end.max(item.range.checked_shifted(base)?.end);
                 let own = item.disambiguator;
                 if *seen != own {
-                    disambiguators.push((ItemIndex(at.0.checked_add(items)?), *seen), alloc);
+                    disambiguators.push((ItemIndex(at.0.checked_add(items)?), *seen));
                 }
                 *seen = seen.checked_add(1)?;
             }
-            placed.push(Placed { base, items, attrs, outline }, alloc);
+            placed.push(Placed { base, items, attrs, outline });
             items = next_items;
             attrs = next_attrs;
             flags |= outline.flags;
@@ -236,9 +237,9 @@ impl<'o, 'a> Assembled<'o, 'a> {
         let items = self.len().min(super::INITIAL_ROWS);
         let attrs = wide(self.attrs).min(super::INITIAL_ROWS);
         let mut out = Outline {
-            items: guard(Vec::with_capacity(items, alloc), alloc),
+            items: guard(Vec::with_capacity(items), alloc),
             topology: None,
-            attrs: guard(Vec::with_capacity(attrs, alloc), alloc),
+            attrs: guard(Vec::with_capacity(attrs), alloc),
             file_attrs: self
                 .parts
                 .first()
@@ -246,7 +247,7 @@ impl<'o, 'a> Assembled<'o, 'a> {
             errors: vector(alloc),
             messages: vector(alloc),
             keys: vector(alloc),
-            names: guard(Vec::with_capacity(items, alloc), alloc),
+            names: guard(Vec::with_capacity(items), alloc),
             file_names: self.parts.first().map_or_else(
                 || crate::names_digest::file_names_digest("", &[]),
                 |part| part.outline.file_names,
@@ -263,9 +264,9 @@ impl<'o, 'a> Assembled<'o, 'a> {
         out.items.extend_from_iter(self.items(), alloc);
         out.topology = Some(BpTree::from_items(&out.items, alloc));
         for part in self.parts.iter() {
-            out.attrs.extend_from_slice(&part.outline.attrs, alloc);
+            out.attrs.extend_from_slice(&part.outline.attrs);
             // A names digest holds no position and no parent's place: a part's are the file's.
-            out.names.extend_from_slice(&part.outline.names, alloc);
+            out.names.extend_from_slice(&part.outline.names);
             out.keys.extend_from_iter(
                 part.outline.keys.iter().map(|&(at, key)| (ItemIndex(at.0.saturating_add(part.items)), key)),
                 alloc,

@@ -2589,7 +2589,8 @@ pub(crate) fn sorted_run(entries: &mut [Entry]) -> Result<Vec<u8>, StoreError> {
 
 #[cfg(test)]
 mod par_tests {
-    use super::{
+    use blaze_own::cap::VecCompat;
+use super::{
         ALIGN, APPEND, COMPRESSED_MANIFEST_MAGIC, CapVec, Chain, ContentId, DELTA_CHAIN_MAX,
         DELTA_HEADER, ENTRY, Entry, Erased, FOOTER, FORMAT, Global, HEADER, HEAD_LEN, Int, Lease,
         LostKind, LostMark, MANIFEST_COMPRESSED_HEADER, MANIFEST_COMPRESS_MIN, MANIFEST_HEADER,
@@ -2640,9 +2641,9 @@ mod par_tests {
     fn segment_cap_includes_index_and_footer_before_writing() {
         let owner = Erased::new(Global);
         { let alloc = owner.handle();
-            let mut payload = CapVec::with_capacity(1 << 20, alloc);
-            payload.resize(1 << 20, 0u8, alloc);
-            let mut records = CapVec::with_capacity(4096, alloc);
+            let mut payload = CapVec::with_capacity(1 << 20);
+            payload.resize(1 << 20, 0u8);
+            let mut records = CapVec::with_capacity(4096);
             records.extend_from_iter((0u32..4096).map(|i| {
                 // Distinct keys survive deduplication while sharing one payload.
                 let mut key = [0; 32];
@@ -2730,7 +2731,7 @@ mod par_tests {
                     payloads.iter().copied().zip(pads.iter().copied()),
                 );
                 {
-                    let mut bytes = CapVec::with_capacity(must_ok(usize::try_from(sealed.len), "test value fits"), alloc);
+                    let mut bytes = CapVec::with_capacity(must_ok(usize::try_from(sealed.len), "test value fits"));
                     materialize_segment(&sealed, rows, &payloads, pads, &mut bytes, alloc);
                     check_segment(bytes.as_slice())
                 }
@@ -3113,8 +3114,8 @@ mod par_tests {
         inspect: impl FnOnce(&[Entry], &[&[u8]], &[u8], u64),
     ) {
         {
-            let mut items = CapVec::with_capacity(record_lens.len(), alloc);
-            let mut bytes = CapVec::with_capacity(record_lens.iter().sum(), alloc);
+            let mut items = CapVec::with_capacity(record_lens.len());
+            let mut bytes = CapVec::with_capacity(record_lens.iter().sum());
             for (i, &len) in record_lens.iter().enumerate() {
                 let mut key_in = [0u8; 16];
                 key_in[..8].copy_from_slice(&seed.to_le_bytes());
@@ -3124,14 +3125,14 @@ mod par_tests {
                 let mut state = seed.wrapping_add(i.widen_to::<u64>().wrapping_mul(0x9e37_79b9_7f4a_7c15));
                 for j in 0..len {
                     state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-                    bytes.push(state.to_be_bytes()[0] ^ j.to_le_bytes()[0], alloc);
+                    bytes.push(state.to_be_bytes()[0] ^ j.to_le_bytes()[0]);
                 }
-                items.push((key, Tag(must_ok(u16::try_from(i % 7 + 1), "test value fits")), start..bytes.len()), alloc);
+                items.push((key, Tag(must_ok(u16::try_from(i % 7 + 1), "test value fits")), start..bytes.len()));
             }
             items.sort_unstable_by_key(|row| row.0);
-            let mut entries = CapVec::with_capacity(items.len(), alloc);
-            let mut payloads = CapVec::with_capacity(items.len(), alloc);
-            let mut pads = CapVec::with_capacity(items.len(), alloc);
+            let mut entries = CapVec::with_capacity(items.len());
+            let mut payloads = CapVec::with_capacity(items.len());
+            let mut pads = CapVec::with_capacity(items.len());
             let mut at = HEADER.widen_to::<u64>();
             for (key, tag, range) in items.iter() {
                 let payload = &bytes[range.clone()];
@@ -3139,9 +3140,9 @@ mod par_tests {
                 let end = at + u64::from(len);
                 let padded = aligned(end);
                 let crc = record_crc(key, *tag, payload);
-                entries.push(Entry { key: *key, tag: *tag, at, len, crc }, alloc);
-                payloads.push(payload, alloc);
-                pads.push(must_ok(u8::try_from(padded - end), "pad fits"), alloc);
+                entries.push(Entry { key: *key, tag: *tag, at, len, crc });
+                payloads.push(payload);
+                pads.push(must_ok(u8::try_from(padded - end), "pad fits"));
                 at = padded;
             }
             inspect(&entries, &payloads, &pads, at);
@@ -3156,15 +3157,15 @@ mod par_tests {
         bytes: &mut CapVec<u8>,
         alloc: blaze_own::Alloc<'_>,
     ) {
-        bytes.extend_from_slice(&sealed.header, alloc);
+        bytes.extend_from_slice(&sealed.header);
         for (payload, &pad) in payloads.iter().zip(pads.iter()) {
-            bytes.extend_from_slice(payload, alloc);
-            bytes.extend_from_slice(&ZEROS[..usize::from(pad)], alloc);
+            bytes.extend_from_slice(payload);
+            bytes.extend_from_slice(&ZEROS[..usize::from(pad)]);
         }
         for entry in entries {
-            bytes.extend_from_slice(&entry.encode_array(), alloc);
+            bytes.extend_from_slice(&entry.encode_array());
         }
-        bytes.extend_from_slice(&sealed.footer, alloc);
+        bytes.extend_from_slice(&sealed.footer);
         assert_eq!(bytes.len().widen_to::<u64>(), sealed.len);
     }
 
@@ -3188,15 +3189,15 @@ mod par_tests {
             let alloc = owner.handle();
             with_test_segment(lens, case.widen_to::<u64>(), alloc, |entries, payloads, pads, index_at| {
                 {
-                    let mut pieces = CapVec::with_capacity(entries.len(), alloc);
-                    let mut run = CapVec::with_capacity(entries.len() * ENTRY, alloc);
+                    let mut pieces = CapVec::with_capacity(entries.len());
+                    let mut run = CapVec::with_capacity(entries.len() * ENTRY);
                     for ((entry, payload), &pad) in entries.iter().zip(payloads.iter()).zip(pads.iter()) {
                         let len = payload.len() + usize::from(pad);
                         let mut piece = Vec::with_capacity_in(len, Global);
                         piece.extend_from_slice(payload);
                         piece.resize(len, 0);
-                        pieces.push((entry.at, piece), alloc);
-                        run.extend_from_slice(&entry.encode_array(), alloc);
+                        pieces.push((entry.at, piece));
+                        run.extend_from_slice(&entry.encode_array());
                     }
                     let digest_len = index_at + run.len().widen_to::<u64>() + 16;
                     assert_eq!(digest_len >= PAR_HASH_THRESHOLD, case >= 2);
@@ -3272,7 +3273,7 @@ mod par_tests {
 
                 let total = must_ok(usize::try_from(got_par.len), "segment len fits");
                 {
-                    let mut seg_bytes = CapVec::with_capacity(total, alloc);
+                    let mut seg_bytes = CapVec::with_capacity(total);
                     materialize_segment(&got_par, entries, slice_refs, pad_refs, &mut seg_bytes, alloc);
                     let mut contiguous = Vec::new_in(&root);
                     let whole = seal_into(

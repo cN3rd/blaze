@@ -4,6 +4,8 @@
 //! `npm/bun/pnpm/yarn`, `brew`), builds percent-encoded API endpoints, and parses JSON responses
 //! with a zero-dependency streaming recursive-descent scanner over explicit `blaze_own::Alloc<'a>`.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 
 use blaze_own::cap::{String, Vec};
@@ -81,7 +83,7 @@ impl<'a> RemoteContext<'a> {
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> RemoteContext<'b> {
         RemoteContext {
             provider: self.provider,
-            query: String::from_str(&self.query, alloc),
+            query: String::from(&self.query),
             replace_start: self.replace_start,
             hint: self.hint,
             alloc,
@@ -129,9 +131,9 @@ impl Drop for RemoteEndpoint<'_> {
 impl<'a> RemoteEndpoint<'a> {
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> RemoteEndpoint<'b> {
         RemoteEndpoint {
-            url: String::from_str(&self.url, alloc),
-            gh_api_path: self.gh_api_path.as_deref().map(|s| String::from_str(s, alloc)),
-            cache_key: String::from_str(&self.cache_key, alloc),
+            url: String::from(&self.url),
+            gh_api_path: self.gh_api_path.as_deref().map(|s| String::from(s)),
+            cache_key: String::from(&self.cache_key),
             alloc,
         }
     }
@@ -207,12 +209,12 @@ impl<'a> RemoteCandidate<'a> {
 
     pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> RemoteCandidate<'b> {
         RemoteCandidate {
-            label: String::from_str(&self.label, alloc),
-            insert: String::from_str(&self.insert, alloc),
-            detail: String::from_str(&self.detail, alloc),
-            doc: String::from_str(&self.doc, alloc),
-            owner_login: self.owner_login.as_deref().map(|s| String::from_str(s, alloc)),
-            avatar_url: self.avatar_url.as_deref().map(|s| String::from_str(s, alloc)),
+            label: String::from(&self.label),
+            insert: String::from(&self.insert),
+            detail: String::from(&self.detail),
+            doc: String::from(&self.doc),
+            owner_login: self.owner_login.as_deref().map(|s| String::from(s)),
+            avatar_url: self.avatar_url.as_deref().map(|s| String::from(s)),
             popularity: self.popularity,
             alloc,
         }
@@ -236,7 +238,7 @@ pub fn detect_remote_context<'a>(
 ) -> Option<RemoteContext<'a>> {
     let mut tokens = LinearGuard::new(Vec::<Token<'_>>::new(), |tokens| tokens.drop_with(alloc));
     let trailing_ws = scan_command_words(line_before_cursor, |start, raw| {
-        tokens.push(Token { raw, start }, alloc)
+        tokens.push(Token { raw, start })
     })?;
 
     let (active_text, replace_start) = if trailing_ws {
@@ -274,7 +276,7 @@ pub fn detect_remote_context<'a>(
 
     Some(RemoteContext {
         provider,
-        query: { String::from_str(query_text, alloc) },
+        query: { String::from(query_text) },
         alloc,
         replace_start: final_replace_start,
         hint: provider.hint(),
@@ -734,9 +736,9 @@ fn detect_blaze<'s>(
     }
     let mut words = Vec::new();
     for token in completed {
-        words.push(crate::explain::strip_outer_quotes(token.raw), alloc);
+        words.push(crate::explain::strip_outer_quotes(token.raw));
     }
-    words.push(active_text, alloc);
+    words.push(active_text);
     let target = resolve_blaze_target(words.as_mut_slice());
     words.free(alloc);
     let Some(CompleteTarget::Positional { positional: Some(pos), .. }) = target else {
@@ -774,46 +776,46 @@ fn endpoint<'a>(provider: RemoteProvider, q: &str, alloc: Alloc<'a>) -> Option<R
             if split.is_some_and(|(owner, _)| owner.is_empty()) {
                 return None;
             }
-            let mut path = String::from_str("search/repositories?q=", alloc);
+            let mut path = String::from("search/repositories?q=");
             if let Some((owner, rest)) = split {
                 if !rest.is_empty() {
                     push_percent_encoded(&mut path, rest, alloc);
-                    path.push('+', alloc);
+                    path.push('+');
                 }
-                path.push_str("user:", alloc);
+                path.push_str("user:");
                 push_percent_encoded(&mut path, owner, alloc);
             } else {
                 push_percent_encoded(&mut path, q, alloc);
             }
-            path.push_str("&sort=stars&per_page=10", alloc);
+            path.push_str("&sort=stars&per_page=10");
 
-            let mut url = String::from_str("https://api.github.com/", alloc);
-            url.push_str(&path, alloc);
-            let mut cache_key = String::from_str(if insert_git_url { "github-git:" } else { "github:" }, alloc);
-            cache_key.push_str(q, alloc);
+            let mut url = String::from("https://api.github.com/");
+            url.push_str(&path);
+            let mut cache_key = String::from(if insert_git_url { "github-git:" } else { "github:" });
+            cache_key.push_str(q);
             return Some(RemoteEndpoint { url, gh_api_path: Some(path), cache_key, alloc });
         }
         RemoteProvider::CratesIo => ("https://crates.io/api/v1/crates?q=", "&per_page=10", "crates:"),
         RemoteProvider::NpmRegistry => ("https://registry.npmjs.org/-/v1/search?text=", "&size=10", "npm:"),
         RemoteProvider::Homebrew => ("https://formulae.brew.sh/api/formula/", ".json", "brew:"),
     };
-    let mut url = String::from_str(prefix, alloc);
+    let mut url = String::from(prefix);
     push_percent_encoded(&mut url, q, alloc);
-    url.push_str(suffix, alloc);
-    let mut cache_key = String::from_str(namespace, alloc);
-    cache_key.push_str(q, alloc);
+    url.push_str(suffix);
+    let mut cache_key = String::from(namespace);
+    cache_key.push_str(q);
     Some(RemoteEndpoint { url, gh_api_path: None, cache_key, alloc })
 }
 
 fn push_percent_encoded(out: &mut String, s: &str, alloc: Alloc<'_>) {
     for &b in s.as_bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(b), alloc);
+            out.push(char::from(b));
         } else {
-            out.push('%', alloc);
+            out.push('%');
             for digit in [b >> 4, b & 0x0F] {
                 let ascii = if digit < 10 { b'0' + digit } else { b'A' + (digit - 10) };
-                out.push(char::from(ascii), alloc);
+                out.push(char::from(ascii));
             }
         }
     }
@@ -875,7 +877,7 @@ pub fn parse_response<'a>(
     let mut out = Vec::new();
     let mut scanner = JsonScanner::new(body);
     let parsed = {
-        let mut emit = |row| out.push(row, alloc);
+        let mut emit = |row| out.push(row);
         match provider {
             RemoteProvider::GitHubRepo { insert_git_url } => {
                 scanner.visit_items("items", |sc| parse_github_item(sc, insert_git_url, &mut emit, alloc), alloc)
@@ -933,21 +935,21 @@ fn parse_github_item<'a>(
     alloc);
     if ok && !row.label.is_empty() {
         if insert_git_url {
-            row.insert.push_str("https://github.com/", alloc);
-            row.insert.push_str(&row.label, alloc);
-            row.insert.push_str(".git", alloc);
+            row.insert.push_str("https://github.com/");
+            row.insert.push_str(&row.label);
+            row.insert.push_str(".git");
         } else {
-            row.insert.push_str(&row.label, alloc);
+            row.insert.push_str(&row.label);
         }
-        row.detail.push_str("★ ", alloc);
-        row.detail.push_str(format_compact_count(row.popularity).as_str(), alloc);
+        row.detail.push_str("★ ");
+        row.detail.push_str(format_compact_count(row.popularity).as_str());
         if !language.is_empty() {
-            row.detail.push_str(" · ", alloc);
-            row.detail.push_str(&language, alloc);
+            row.detail.push_str(" · ");
+            row.detail.push_str(&language);
         }
         if let Some(url) = &mut row.avatar_url {
             let suffix = if url.contains('?') { "&s=64" } else { "?s=64" };
-            url.push_str(suffix, alloc);
+            url.push_str(suffix);
         }
         emit(row);
     }
@@ -977,12 +979,12 @@ fn parse_crate<'a>(
     alloc);
     if ok && !row.label.is_empty() {
         if let Some(ver) = [&stable, &max_ver, &newest].into_iter().find(|s| !s.is_empty()) {
-            row.detail.push('v', alloc);
-            row.detail.push_str(ver, alloc);
-            row.detail.push_str(" · ", alloc);
+            row.detail.push('v');
+            row.detail.push_str(ver);
+            row.detail.push_str(" · ");
         }
-        row.detail.push_str(format_compact_count(row.popularity).as_str(), alloc);
-        row.insert.push_str(&row.label, alloc);
+        row.detail.push_str(format_compact_count(row.popularity).as_str());
+        row.insert.push_str(&row.label);
         emit(row);
     }
     stable.free(alloc);
@@ -1025,10 +1027,10 @@ fn parse_npm_item<'a>(
     alloc);
     if ok && !row.label.is_empty() {
         if !version.is_empty() {
-            row.detail.push('v', alloc);
-            row.detail.push_str(&version, alloc);
+            row.detail.push('v');
+            row.detail.push_str(&version);
         }
-        row.insert.push_str(&row.label, alloc);
+        row.insert.push_str(&row.label);
         emit(row);
     }
     version.free(alloc);
@@ -1059,12 +1061,12 @@ fn parse_formula<'a>(
     alloc);
     if ok && !row.label.is_empty() {
         if !stable.is_empty() {
-            row.detail.push('v', alloc);
-            row.detail.push_str(&stable, alloc);
-            row.detail.push_str(" · ", alloc);
+            row.detail.push('v');
+            row.detail.push_str(&stable);
+            row.detail.push_str(" · ");
         }
-        row.detail.push_str("brew", alloc);
-        row.insert.push_str(&row.label, alloc);
+        row.detail.push_str("brew");
+        row.insert.push_str(&row.label);
         emit(row);
     }
     stable.free(alloc);
@@ -1285,7 +1287,7 @@ impl<'b> JsonScanner<'b> {
         if self.peek_non_ws() == Some(b'"') {
             self.scan_string(|chunk| {
                 for ch in chunk.chars() {
-                    text.push(if ch.is_control() { ' ' } else { ch }, alloc);
+                    text.push(if ch.is_control() { ' ' } else { ch });
                 }
             }).is_some()
         } else {
@@ -1311,7 +1313,7 @@ impl<'b> JsonScanner<'b> {
     }
 
     fn decode_string(&mut self, out: &mut String, alloc: Alloc<'_>) -> Option<()> {
-        self.scan_string(|chunk| out.push_str(chunk, alloc))
+        self.scan_string(|chunk| out.push_str(chunk))
     }
 
     fn scan_string(&mut self, mut emit: impl FnMut(&str)) -> Option<()> {

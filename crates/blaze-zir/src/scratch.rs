@@ -58,7 +58,7 @@ pub(crate) fn string(alloc: Alloc<'_>) -> Guarded<'_, String> {
 impl<'a> Guarded<'a, String, false> {
     /// Copy text and release its buffer through the same capability on drop.
     pub fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
-        guard(String::from_str(text, alloc), alloc).freeze()
+        guard(String::from(text), alloc).freeze()
     }
 }
 
@@ -121,7 +121,7 @@ impl<const MUT: bool> fmt::Debug for Guarded<'_, String, MUT> {
 impl fmt::Write for Guarded<'_, String, true> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         { let alloc = self.alloc();
-            self.push_str(text, alloc);
+            self.push_str(text);
         }
         Ok(())
     }
@@ -137,13 +137,13 @@ pub(crate) struct SharedVec<'a, T> {
 impl<'a, T: Copy> SharedVec<'a, T> {
     pub(crate) fn copy_from(slice: &[T], shared: SharedAlloc<'a>) -> Self {
         { let alloc = shared.local();
-            Self { value: Vec::from_slice(slice, alloc), alloc: shared }
+            Self { value: <[_]>::to_vec(slice), alloc: shared }
         }
     }
 
     pub(crate) fn push(&mut self, value: T) {
         { let alloc = self.alloc.local();
-            self.value.push(value, alloc);
+            self.value.push(value);
         }
     }
 

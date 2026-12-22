@@ -1,3 +1,4 @@
+use blaze_own::cap::VecCompat;
 pub use blaze_lib_features::GuardedString;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, DropWith, replace_linear};
@@ -154,7 +155,7 @@ impl<'a, T> GuardedVec<'a, T> {
     where
         T: Clone,
     {
-        let value = { Vec::<T>::from_slice(items, alloc) };
+        let value = { <[_]>::to_vec(items) };
         Self(value, alloc)
     }
 
@@ -167,7 +168,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub fn reserve(&mut self, additional: usize) {
-        { let alloc = self.1; self.0.reserve(additional, alloc) }
+        { let alloc = self.1; self.0.reserve(additional) }
     }
 
     #[inline]
@@ -211,7 +212,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub(crate) fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Self {
-        let vec = { Vec::<T>::with_capacity(capacity, alloc) };
+        let vec = { Vec::<T>::with_capacity(capacity) };
         Self(vec, alloc)
     }
 
@@ -242,7 +243,7 @@ impl<'a, T> GuardedVec<'a, T> {
 
     #[inline]
     pub fn push(&mut self, value: T) {
-        { let alloc = self.1; self.0.push(value, alloc) }
+        { let alloc = self.1; self.0.push(value) }
     }
 
     #[inline]
@@ -250,7 +251,7 @@ impl<'a, T> GuardedVec<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.extend_from_slice(values, alloc) }
+        { let alloc = self.1; self.0.extend_from_slice(values) }
     }
 
     #[inline]
@@ -258,7 +259,7 @@ impl<'a, T> GuardedVec<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.1; self.0.resize(len, value, alloc) }
+        { let alloc = self.1; self.0.resize(len, value) }
     }
 
     #[inline]

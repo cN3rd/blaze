@@ -6,6 +6,7 @@
 //! answered `None` (or `false`), never guessed (rule 3): the surface pass then takes the call to
 //! be able to do anything.
 
+use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
 use blaze_own::{Alloc, cap::Vec};
 use blaze_surface::{PathKind, Range};

@@ -21,6 +21,7 @@
 //! - **Fail-closed:** If OS confinement cannot be established, fails loudly with [`SandboxError`]
 //!   and NEVER silently falls back to unconfined in-process execution (Rule 3 & Rule 9).
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 #[cfg(unix)]
 use std::{

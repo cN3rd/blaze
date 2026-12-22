@@ -469,8 +469,8 @@ fn unwinding_fill_releases_partial_file() {
         {
             let file = ZirFile::empty(Edition::Edition2024, Extensions::NONE, VerificationEnabled::Disabled);
             let result = lower::fill_file(file, |file| {
-                file.strings.push(b'x', alloc);
-                file.line_starts.push(0, alloc);
+                file.strings.push(b'x');
+                file.line_starts.push(0);
                 resume_unwind(std::boxed::Box::new("fill interrupted"))
             },
             alloc);
@@ -1807,7 +1807,7 @@ fn corpus_records_and_digests(name: &str, min_files: usize) -> Result<(), std::s
             .find(|path| path.join("crates/blaze-zir/Cargo.toml").is_file())
             .ok_or("locate corpus workspace")?;
         let mut pending = crate::scratch::vector(alloc);
-        pending.push(root.join("crates").join(name), alloc);
+        pending.push(root.join("crates").join(name));
         let mut paths = crate::scratch::vector(alloc);
         while let Some(directory) = pending.pop() {
             let entries = std::fs::read_dir(&directory)
@@ -1816,9 +1816,9 @@ fn corpus_records_and_digests(name: &str, min_files: usize) -> Result<(), std::s
                 let entry = entry.map_err(test_error)?;
                 let kind = entry.file_type().map_err(test_error)?;
                 if kind.is_dir() {
-                    pending.push(entry.path(), alloc);
+                    pending.push(entry.path());
                 } else if kind.is_file() && entry.path().extension().is_some_and(|ext| ext == "rs") {
-                    paths.push(entry.path(), alloc);
+                    paths.push(entry.path());
                 }
             }
         }

@@ -1,6 +1,7 @@
 //! Comprehensive unit, integration, causal index, time-travel, differential-oracle, and
 //! crash/torn-write DST tests (with `blaze-sim` planted-bug controls) for `blaze-db`.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::planted::NoPlant;
@@ -166,7 +167,7 @@ fn sort_key_roundtrip_and_total_order() {
         let mut encoded = LinearGuard::new(cap::Vec::new(), |keys: cap::Vec<cap::Vec<u8>>| {
             keys.drop_with_alloc_elems(heap().alloc());
         });
-        encoded.reserve_exact(samples.len(), alloc);
+        encoded.reserve_exact(samples.len());
         for &s in samples {
             let key = must_ok(encode_sort_key(s, alloc), "encode_sort_key");
             let back = must_ok(decode_sort_key(key.as_slice(), TestHeap), "decode_sort_key");
@@ -175,7 +176,7 @@ fn sort_key_roundtrip_and_total_order() {
                 core::cmp::Ordering::Equal,
                 "roundtrip mismatch for {s:?}"
             );
-            encoded.push(key, alloc);
+            encoded.push(key);
         }
 
         // Verify byte-lexicographic order equals SQL total order for every pair!
@@ -930,7 +931,7 @@ impl RefUsers {
         if self.rows.iter().any(|r| r.id == row.id) {
             return false;
         }
-        self.rows.push(row, alloc);
+        self.rows.push(row);
         true
     }
 
@@ -960,7 +961,7 @@ impl RefUsers {
         let mut out = cap::Vec::new();
         for r in self.rows.as_slice() {
             if r.score >= lo && r.score <= hi {
-                out.push((r.id, r.name, r.dept, r.score), alloc);
+                out.push((r.id, r.name, r.dept, r.score));
             }
         }
         out.as_mut_slice().sort_unstable_by(|a, b| a.3.cmp(&b.3).then_with(|| a.0.cmp(&b.0)));
@@ -1213,7 +1214,7 @@ fn read_all_scores<D: BlockDriver>(
 ) -> Result<cap::Vec<(i64, i64)>, DbError> {
     let res = db.query_sql(schema, "select id, score from users order by id asc", &[])?;
     let mut out = cap::Vec::new();
-    out.try_reserve_exact(res.rows().len(), alloc)?;
+    out.try_reserve_exact(res.rows().len()).map_err(blaze_own::AllocFailure::from)?;
     for row in res.rows() {
         let Some(Value::Int(id)) = row.get(0) else {
             return Err(DbError::CorruptRecord { reason: "expected int id" });
@@ -2068,7 +2069,7 @@ fn crash_and_torn_write_recovery_dst_with_planted_control() {
                 let crash_seed = tape.below(u64::MAX, "crash_seed");
 
                 next_oracle.clear();
-                next_oracle.extend_from_slice(oracle_rows.as_slice(), alloc);
+                next_oracle.extend_from_slice(oracle_rows.as_slice());
                 let exists = next_oracle.iter().any(|(k, _)| *k == id);
                 if exists {
                     for (k, s) in next_oracle.as_mut_slice() {
@@ -2077,7 +2078,7 @@ fn crash_and_torn_write_recovery_dst_with_planted_control() {
                         }
                     }
                 } else {
-                    next_oracle.push((id, score), alloc);
+                    next_oracle.push((id, score));
                     next_oracle.as_mut_slice().sort_unstable_by_key(|(k, _)| *k);
                 }
 

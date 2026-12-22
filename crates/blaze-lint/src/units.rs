@@ -11,6 +11,7 @@
 //! places of the unit's text today by giving each child before them its length again
 //! ([`real_place`], from today's outline), so a child that grows moves no stored place (rule 71).
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, cap::{String, Vec}};
 use blaze_surface::Item;
 use blaze_zir::{ItemKind, ZirView};
@@ -191,9 +192,9 @@ impl<'a> Units<'a> {
     fn try_with_capacity(items: usize, alloc: Alloc<'a>) -> Result<Self, LintError> {
         let units = items.checked_add(1).ok_or(LintError::TooMany)?;
         Ok(Self {
-            list: LintOutput::keep(Vec::try_with_capacity(units, alloc)?, alloc),
-            holes: LintOutput::keep(Vec::try_with_capacity(items, alloc)?, alloc),
-            children: LintOutput::keep(Vec::try_with_capacity(items, alloc)?, alloc),
+            list: LintOutput::keep(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(units)).map_err(blaze_own::AllocFailure::from)?, alloc),
+            holes: LintOutput::keep(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(items)).map_err(blaze_own::AllocFailure::from)?, alloc),
+            children: LintOutput::keep(Ok::<_, blaze_own::AllocFailure>(Vec::with_capacity(items)).map_err(blaze_own::AllocFailure::from)?, alloc),
         })
     }
 
@@ -352,19 +353,19 @@ pub fn own_text<'b>(plan: UnitPlan, holes: &[Span], text: &str, alloc: Alloc<'b>
     {
         let mut result = LintOutput::keep(UnitText { text: String::new(), holes: Vec::new() }, alloc);
         let UnitText { text: own, holes: marks } = result.columns_mut();
-        own.try_reserve(size, alloc)?;
-        marks.try_reserve(holes.len(), alloc)?;
+        own.try_reserve(size).map_err(blaze_own::AllocFailure::from)?;
+        marks.try_reserve(holes.len()).map_err(blaze_own::AllocFailure::from)?;
         let mut from = 0usize;
         for (index, hole) in holes.iter().enumerate() {
             let piece = whole.get(from..crate::index(hole.start)).ok_or(LintError::BadHole { index, hole: *hole })?;
-            own.try_push_str(piece, alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(own.push_str(piece))?;
             let start = count(own.len())?;
-            own.try_push_str(HOLE_MARK, alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(own.push_str(HOLE_MARK))?;
             marks.try_push(Span::new(start, count(own.len())?), alloc)?;
             from = crate::index(hole.end);
         }
         let rest = whole.get(from..).ok_or(LintError::BadHole { index: holes.len(), hole: Span::new(count(from)?, count(whole.len())?) })?;
-        own.try_push_str(rest, alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(own.push_str(rest))?;
         count(own.len())?;
         Ok(result)
     }
@@ -488,7 +489,8 @@ impl<'a> Units<'a> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::Vec;
+    use blaze_own::cap::VecCompat;
+use blaze_own::cap::Vec;
 
     use super::{UnitPlan, Units, own_text, real_place};
     use crate::{Findings, LintError, RuleSet, Run, Scope, Span, TestBits};

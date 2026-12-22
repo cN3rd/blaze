@@ -14,6 +14,7 @@
 //!   arguments), and lowers every resolved argument to its deterministic hidden ABI parameter
 //!   slot from [`ContextLoweringPlan`].
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
@@ -446,7 +447,7 @@ impl<'a> ContextEnv<'a> {
             kind: ContextDiagKind::Allocation(cause.into()),
         };
         // Reserve before bind publishes the next monotonically increasing ID.
-        ({ self.origins.try_reserve(1, alloc) }).map_err(allocation)?;
+        ({ self.origins.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
         let id = self.scope.bind(binding.to_context_param()).map_err(|err| ContextDiagnostic {
             at: with_expr,
             callee: None,

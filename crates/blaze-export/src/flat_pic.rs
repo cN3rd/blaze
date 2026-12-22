@@ -473,23 +473,23 @@ mod tests {
             r.code.extend_from_slice(&LDR_X16.to_le_bytes());
             r.code.extend_from_slice(&BLR_X16.to_le_bytes());
             let t = r.target(Target { space: Space::Func, symbol: target_sym });
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 }, alloc);
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 }, alloc);
+            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 });
+            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 });
         } else if let Some(cname) = outside {
             let at = u32::try_from(r.code.len())?;
             r.code.extend_from_slice(&ADRP_X16.to_le_bytes());
             r.code.extend_from_slice(&LDR_X16.to_le_bytes());
             r.code.extend_from_slice(&BLR_X16.to_le_bytes());
             let t = r.outside(cname);
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 }, alloc);
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 }, alloc);
+            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: t, addend: 0 });
+            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t, addend: 0 });
         } else if let Some(ro_sym) = rodata {
             let at = u32::try_from(r.code.len())?;
             r.code.extend_from_slice(&ADRP_X0.to_le_bytes());
             r.code.extend_from_slice(&ADD_X0_X0.to_le_bytes());
             let t = r.target(Target { space: Space::Static, symbol: ro_sym });
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::Page21, target: t, addend: 0 }, alloc);
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::PageOff12 { scale: 0 }, target: t, addend: 0 }, alloc);
+            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::Page21, target: t, addend: 0 });
+            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::PageOff12 { scale: 0 }, target: t, addend: 0 });
         } else {
             let mov_imm = 0x5280_0000u32 | (u32::from(imm) << 5);
             r.code.extend_from_slice(&mov_imm.to_le_bytes());
@@ -513,13 +513,13 @@ mod tests {
             let call_at = u32::try_from(r.code.len())?;
             r.code.extend_from_slice(&[0xE8, 0, 0, 0, 0]); // call rel32
             let t = r.target(Target { space: Space::Func, symbol: target_sym });
-            r.relocs.push(Reloc { at: call_at + 1, in_relro: false, kind: RelocKind::Pc32, target: t, addend: -4 }, alloc);
+            r.relocs.push(Reloc { at: call_at + 1, in_relro: false, kind: RelocKind::Pc32, target: t, addend: -4 });
         }
         if let Some(ro_sym) = rodata {
             let lea_at = u32::try_from(r.code.len())?;
             r.code.extend_from_slice(&[0x48, 0x8D, 0x05, 0, 0, 0, 0]); // lea rax, [rip + disp32]
             let t = r.target(Target { space: Space::Static, symbol: ro_sym });
-            r.relocs.push(Reloc { at: lea_at + 3, in_relro: false, kind: RelocKind::Pc32, target: t, addend: -4 }, alloc);
+            r.relocs.push(Reloc { at: lea_at + 3, in_relro: false, kind: RelocKind::Pc32, target: t, addend: -4 });
         } else {
             r.code.push(0xB8); // mov eax, imm32
             r.code.extend_from_slice(&imm.to_le_bytes());
@@ -744,7 +744,7 @@ mod tests {
             let b_ext = seal_a64_fn(0, None, Some("puts"), None, alloc)?;
             let fns_ext = [RecordFunction { symbol: s_ext, record: read_record(b_ext.as_slice())?, tier: crate::input::Tier::Optimized }];
             let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            out.extend_from_slice(b"sentinel", alloc);
+            out.extend_from_slice(b"sentinel");
 
             assert!(matches!(
                 export_flat_pic(&fns_ext, &[], test_sym(0x99), FlatPicArch::LinuxAarch64, None, &mut out, alloc),

@@ -8,6 +8,7 @@
 //! scope gains them only after its own modules are resolved: other crates read them there, and
 //! `#[macro_use] extern crate` reads the crate root's `macro_exports`.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::HashMap;
 use blaze_id::ItemKey;
 use blaze_own::cap::Vec;
@@ -49,8 +50,8 @@ pub fn publish_expanded_exports<'a>(
     let scope = &mut resolved.scope.0;
     // Merge both sorted lists in one pass. An existing binding wins over every expansion,
     // otherwise only the first expansion for the name wins.
-    let mut bindings = { let alloc = scope_alloc; Vec::with_capacity(scope.bindings.len() + written.len(), alloc) };
-    let mut exports = Vec::with_capacity(crate_root.macro_exports.len() + written.len(), alloc);
+    let mut bindings = { let alloc = scope_alloc; Vec::with_capacity(scope.bindings.len() + written.len()) };
+    let mut exports = Vec::with_capacity(crate_root.macro_exports.len() + written.len());
     let mut pending = scope.bindings.as_slice();
     let mut pending_exports = crate_root.macro_exports.as_slice();
     let mut last: Option<&'a str> = None;
@@ -60,7 +61,7 @@ pub fn publish_expanded_exports<'a>(
             if (entry.ns, entry.name) >= key {
                 break;
             }
-            { let alloc = scope_alloc; bindings.push(*entry, alloc); }
+            { let alloc = scope_alloc; bindings.push(*entry); }
             pending = rest;
         }
         let again = last == Some(name) || pending.first().map_or(false, |entry| (entry.ns, entry.name) == key);
@@ -76,19 +77,19 @@ pub fn publish_expanded_exports<'a>(
             expansion,
             state: BindingState::Determined,
         };
-        { let alloc = scope_alloc; bindings.push(ScopeEntry { ns: Namespace::Macros, name, binding }, alloc); }
+        { let alloc = scope_alloc; bindings.push(ScopeEntry { ns: Namespace::Macros, name, binding }); }
         // Preserve lower-bound insertion even if an export has no matching root binding.
         while let Some((entry, rest)) = pending_exports.split_first() {
             if entry.0 >= name {
                 break;
             }
-            exports.push(*entry, alloc);
+            exports.push(*entry);
             pending_exports = rest;
         }
-        exports.push((name, def, shapes), alloc);
+        exports.push((name, def, shapes));
     }
-    { let alloc = scope_alloc; bindings.extend_from_slice(pending, alloc); }
-    exports.extend_from_slice(pending_exports, alloc);
+    { let alloc = scope_alloc; bindings.extend_from_slice(pending); }
+    exports.extend_from_slice(pending_exports);
     replace_linear(&mut scope.bindings, bindings).drop_with(scope_alloc);
     replace_linear(&mut crate_root.macro_exports, exports).drop_with(alloc);
     twice

@@ -20,6 +20,7 @@
 //! 5. Double-run determinism check (bit-for-bit identical `.wav` BLAKE3 digest) and zero leaked
 //!    allocations under `blaze_own::testing::Counting::assert_empty()` on every test.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{
     DropWith, Erased, LinearGuard,
     testing::{Counting, TestHeap},

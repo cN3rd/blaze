@@ -15,6 +15,7 @@
 //! that is not an index), followed (the targets survive the sweep: the look-alike kept them),
 //! not followed (the targets are swept, nothing said).
 
+use blaze_own::cap::VecCompat;
 use std::time::Duration;
 
 use blaze_core::sim::{Faults, Sim};
@@ -56,12 +57,12 @@ fn look_alike() -> Key {
 
 /// The targets' keys, sorted by their bytes, concatenated: an index's payload in form.
 fn targets_as_keys(alloc: Alloc<'_>) -> Vec<u8> {
-    let mut named = Vec::with_capacity(TARGETS.len(), alloc);
+    let mut named = Vec::with_capacity(TARGETS.len());
     named.extend_from_iter(TARGETS.map(key), alloc);
     named.sort_unstable_by(|a, b| a.0.0.cmp(&b.0.0));
-    let mut bytes = Vec::with_capacity(named.len() * 32, alloc);
+    let mut bytes = Vec::with_capacity(named.len() * 32);
     for k in named.iter() {
-        bytes.extend_from_slice(&k.0.0, alloc);
+        bytes.extend_from_slice(&k.0.0);
     }
     bytes
 }
@@ -106,7 +107,7 @@ fn history(tag: Tag, root: &Frame) -> Result<Walk, String> {
             Err(why) => return Err(why),
         }
         for g in 0..6u32 {
-            let mut garbage = Vec::with_capacity(32, alloc);
+            let mut garbage = Vec::with_capacity(32);
             garbage.extend_from_iter(30_000 + g * 32..30_000 + (g + 1) * 32, alloc);
             if fold(&mut w, &garbage)? {
                 return Ok(Walk::Refused);
@@ -169,7 +170,7 @@ fn the_walk_follows_exactly_what_the_registry_calls_an_index() {
             let walk = history(tag, &root).unwrap_or_else(|why| panic!("the history of tag {}: {why}", tag.0));
             let want = if reach_of(tag) == TagReach::IndexKeys { Walk::Followed } else { Walk::Refused };
             if walk != want {
-                wrong.push((tag.0, walk, want), alloc);
+                wrong.push((tag.0, walk, want));
             }
         }
         assert!(wrong.is_empty(), "(tag, walked, registry): {:?}", wrong.as_slice());
@@ -185,9 +186,9 @@ fn every_reserved_tag_round_trips_through_the_store() {
     let root = test_root();
     let mut w = World { sim: Sim::new(71, Faults::default()), next: 0, plant: Plant::None, root: &root };
     { let alloc = Alloc::of(&root);
-        let mut tagged = Vec::with_capacity(ReservedTag::ALL.len(), alloc);
+        let mut tagged = Vec::with_capacity(ReservedTag::ALL.len());
         for (at, it) in ReservedTag::ALL.iter().enumerate() {
-            tagged.push((40_000 + must_ok(u32::try_from(at), "reserved tag index fits u32"), *it), alloc);
+            tagged.push((40_000 + must_ok(u32::try_from(at), "reserved tag index fits u32"), *it));
         }
         must_ok(w.command(
             &[],

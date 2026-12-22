@@ -320,11 +320,11 @@ fn tier_merge_keeps_extents_separate_and_sweep_restores_the_original_singleton()
     // of padding when coalesced. The writer's lease keeps both streams live.
     let sizes = [1, 127, 128, 129, PAGE + 1];
     { let alloc = Alloc::of(&root);
-        let mut keys = cap::Vec::with_capacity(sizes.len(), alloc);
+        let mut keys = cap::Vec::with_capacity(sizes.len());
         for (n, size) in (1u8..).zip(sizes) {
             must_ok(writer.put(Key(ContentId([n; 32])), NS, Tag(1), &[n]), "write ordinary record");
             must_ok(writer.commit_with(&[]), "commit ordinary record");
-            keys.push(put(&mut writer, &vec![n; size]), alloc);
+            keys.push(put(&mut writer, &vec![n; size]));
         }
         must_ok(writer.map_all_for_maintenance(), "map segments for maintenance");
         let original = must_some(must_ok(writer.get_extent(keys[0]), "look up first extent"), "first extent").proof.segment();

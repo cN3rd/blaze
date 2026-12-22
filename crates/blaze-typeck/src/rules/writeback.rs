@@ -13,6 +13,7 @@
 //! which says where). Sparse tables are sorted by expression, stably, so each expression's
 //! adjustments stay in order.
 
+use blaze_own::cap::VecCompat;
 use super::MAX_INITIAL_CAPACITY;
 use super::async_fn::bounded_portable_children;
 use blaze_own::blaze_int::idx;
@@ -148,7 +149,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn export_top_args(&mut self, ex: &mut Export<'a>, args: TyList, at: At) -> Result<List, CheckError> {
         let n = self.writeback_list_len(args)?;
         let mut v = crate::scratch_vec::<PTy>(self.alloc);
-        ({ let alloc = self.alloc; v.try_reserve_exact(idx(n).min(MAX_INITIAL_CAPACITY), alloc) }).map_err(crate::error::table_alloc)?;
+        ({ let alloc = self.alloc; v.try_reserve_exact(idx(n).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
         for i in 0..n {
             let t = self.ty.list_get(args, i);
             let arg = self.export(ex, t, at)?;
@@ -312,7 +313,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn export_list(&mut self, ex: &mut Export<'a>, parent: Ty, l: TyList) -> Result<List, CheckError> {
         let n = self.writeback_list_len(l)?;
         let mut v = crate::scratch_vec::<PTy>(self.alloc);
-        ({ let alloc = self.alloc; v.try_reserve_exact(idx(n).min(MAX_INITIAL_CAPACITY), alloc) }).map_err(crate::error::table_alloc)?;
+        ({ let alloc = self.alloc; v.try_reserve_exact(idx(n).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
         for i in 0..n {
             let t = self.ty.list_get(l, i);
             let t = self.ty.shallow_resolve(t);
@@ -327,7 +328,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Err(CheckError::Limit(Limit::Table));
         }
         let mut ps = crate::scratch_vec::<PTy>(self.alloc);
-        ({ let alloc = self.alloc; ps.try_reserve_exact(idx(self.own_params).min(MAX_INITIAL_CAPACITY), alloc) }).map_err(crate::error::table_alloc)?;
+        ({ let alloc = self.alloc; ps.try_reserve_exact(idx(self.own_params).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
         for i in 0..self.own_params {
             let is_const = self.own_consts.binary_search_by_key(&i, |&(index, _)| index).is_ok();
             let arg = out.intern(if is_const { PNode::ConstParam(i) } else { PNode::Param(i) })?;
@@ -383,7 +384,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             TyView::ExProj { trait_, name, args_term } => {
                 let n = self.writeback_list_len(args_term)?;
                 let mut v = crate::scratch_vec::<PTy>(self.alloc);
-                ({ let alloc = self.alloc; v.try_reserve_exact(idx(n).min(MAX_INITIAL_CAPACITY), alloc) }).map_err(crate::error::table_alloc)?;
+                ({ let alloc = self.alloc; v.try_reserve_exact(idx(n).min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
                 for i in 0..n {
                     let c = self.ty.list_get(args_term, i);
                     let arg = one(ex, c, self.ty)?;
@@ -1424,7 +1425,7 @@ fn first_unknown(r: Recs<'_, '_>, alloc: Alloc<'_>) -> Result<Option<crate::erro
     use crate::error::Recorded;
     let v = r.types.view();
     let mut bad = crate::scratch_vec::<bool>(alloc);
-    ({ bad.try_reserve_exact(v.len().min(MAX_INITIAL_CAPACITY), alloc) }).map_err(crate::error::table_alloc)?;
+    ({ bad.try_reserve_exact(v.len().min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
     for &n in v.nodes() {
         let any = |l: List| -> Result<bool, CheckError> { Ok(v.list(l)?.iter().any(|c| bad.get(idx(c.0)).copied().unwrap_or(true))) };
         let one = |c: PTy| bad.get(idx(c.0)).copied().unwrap_or(true);

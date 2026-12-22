@@ -19,6 +19,7 @@
 //! different `ItemKey`s and field layouts) would type-check internally against its own signature
 //! while callers type-check against the trait signature, silently generating mismatched-layout code.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 
 use crate::diag::{About, At, DiagCode, PendingDiag, PendingGoal};
@@ -190,7 +191,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             let trait_cap = crate::u32_to_usize(trait_total);
             let mut trait_args = crate::scratch_vec::<Ty>(m.alloc);
-            ({ let alloc = m.alloc; trait_args.try_reserve(trait_cap, alloc) }).map_err(table_alloc)?;
+            ({ let alloc = m.alloc; trait_args.try_reserve(trait_cap) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             let value = m.lower(header.types, header.self_ty, Lower::Assumed, Cause::Body)?;
             ({ let alloc = m.alloc; trait_args.try_push(value, alloc) }).map_err(|r| table_alloc(r.why))?;
             for &t in header_trait_args {
@@ -210,7 +211,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
             let impl_cap = crate::u32_to_usize(impl_total);
             let mut impl_ident_vec = crate::scratch_vec::<Ty>(m.alloc);
-            ({ let alloc = m.alloc; impl_ident_vec.try_reserve(impl_cap, alloc) }).map_err(table_alloc)?;
+            ({ let alloc = m.alloc; impl_ident_vec.try_reserve(impl_cap) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             for idx in 0..impl_total {
                 let view = if impl_consts.type_of(idx).is_some() {
                     TyView::ConstParam(idx)
@@ -442,7 +443,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let lower_list = |m: &mut Self, l: crate::ids::List| -> Result<TyList, Stop> {
             let src = types.list(l)?;
             let mut out = crate::scratch_vec::<Ty>(m.alloc);
-            ({ let alloc = m.alloc; out.try_reserve(src.len().min(super::MAX_INITIAL_CAPACITY), alloc) }).map_err(table_alloc)?;
+            ({ let alloc = m.alloc; out.try_reserve(src.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
             for &t in src {
                 ({ let alloc = m.alloc; out.try_push(m.lower_fully_normalized(types, t, subst)?, alloc) }).map_err(|r| table_alloc(r.why))?;
             }
@@ -469,7 +470,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn lower_list_with(&mut self, types: PTys<'_>, l: crate::ids::List, mode: Lower) -> Result<TyList, Stop> {
         let src = types.list(l)?;
         let mut out = crate::scratch_vec::<Ty>(self.alloc);
-        ({ let alloc = self.alloc; out.try_reserve(src.len().min(super::MAX_INITIAL_CAPACITY), alloc) }).map_err(table_alloc)?;
+        ({ let alloc = self.alloc; out.try_reserve(src.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for &t in src {
             ({ let alloc = self.alloc; out.try_push(self.lower(types, t, mode, Cause::Body)?, alloc) }).map_err(|r| table_alloc(r.why))?;
         }

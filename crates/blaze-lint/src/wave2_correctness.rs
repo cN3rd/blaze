@@ -1,5 +1,6 @@
 //! Correctness checks whose evidence is available in the shared token walk.
 
+use blaze_own::cap::VecCompat;
 use super::Anchor;
 use crate::engine::{K, NO_MATCH_POS};
 use crate::wave1::{CheckSpec, Tokens, check_spec};

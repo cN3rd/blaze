@@ -150,9 +150,9 @@ pub(crate) fn metatype_tokens<'t>(
                 if scratch.is_empty() {
                     // Token records omit the parser padding from their public word slice.
                     { let alloc = scratch.alloc();
-                        scratch.reserve(words.len() + parser::Tokens::PAD, alloc);
-                        scratch.extend_from_slice(words, alloc);
-                        scratch.extend_from_slice(&[parser::Tokens::EOF_WORD; parser::Tokens::PAD], alloc);
+                        scratch.reserve(words.len() + parser::Tokens::PAD);
+                        scratch.extend_from_slice(words);
+                        scratch.extend_from_slice(&[parser::Tokens::EOF_WORD; parser::Tokens::PAD]);
                     }
                 }
                 let (_, contextual, edition, _, _) = tokens.token(i);

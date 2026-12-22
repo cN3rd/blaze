@@ -1,6 +1,7 @@
 //! Nominal types produced by comptime functions. Descriptors borrow evaluator
 //! storage. The table retains only stable identities, never evaluator handles.
 
+use blaze_own::cap::VecCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::blaze_int::{idx, len32};
 use blaze_own::cap::{BTreeMap, Vec};

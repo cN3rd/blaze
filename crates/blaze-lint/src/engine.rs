@@ -6,6 +6,7 @@
 //! exemptions, read over tokens instead of bytes; where the two read differently, the comment at
 //! the rule says how (docs/plan/design/lints-stage.md lists them all).
 
+use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use memchr::{memchr, memrchr};
 use blaze_own::cap::Vec;
@@ -605,13 +606,13 @@ fn run<'a>(
     count(bytes.checked_add(unit.holes.len()).ok_or(LintError::TooMany)?)?;
     let need_toks = bytes / 5 + 8;
     if scratch.toks.capacity() < need_toks {
-        scratch.toks.try_reserve(need_toks, alloc)?;
+        scratch.toks.try_reserve(need_toks).map_err(blaze_own::AllocFailure::from)?;
     }
     if scratch.match_pos.capacity() < need_toks {
-        scratch.match_pos.try_reserve(need_toks, alloc)?;
+        scratch.match_pos.try_reserve(need_toks).map_err(blaze_own::AllocFailure::from)?;
     }
     if scratch.children.capacity() < unit.holes.len() {
-        scratch.children.try_reserve(unit.holes.len(), alloc)?;
+        scratch.children.try_reserve(unit.holes.len()).map_err(blaze_own::AllocFailure::from)?;
     }
     let mut pass = Pass {
         refused: None,

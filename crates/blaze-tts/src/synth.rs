@@ -12,6 +12,7 @@
 //!   followed by a deterministic smooth `tanh` soft limiter guaranteeing `|sample| <= 1.0` and
 //!   zero NaN/Inf.
 
+use blaze_own::cap::VecCompat;
 use bstd::math::{cosf, expf, sinf, sqrtf};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::CompactVec};
 
@@ -893,7 +894,7 @@ pub fn synthesize_frames(
         });
     }
 
-    let samples = CompactVec::try_with_capacity(total_samples, alloc).map_err(TtsError::Allocation)?;
+    let samples = Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(total_samples)).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
     let mut samples = LinearGuard::new(samples, |v| v.drop_with(alloc));
 
     let fs = u32_to_f32(SAMPLE_RATE_HZ);
@@ -1037,7 +1038,7 @@ pub fn synthesize_sustained_phoneme(
             limit: MAX_SYNTH_SAMPLES,
         });
     }
-    let frames = CompactVec::try_with_capacity(n, alloc).map_err(TtsError::Allocation)?;
+    let frames = Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(n)).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
     let mut frames = LinearGuard::new(frames, |v| v.drop_with(alloc));
     let denom = usize_to_f32(n);
     for i in 0..n {

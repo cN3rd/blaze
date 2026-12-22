@@ -1,6 +1,7 @@
 //! Item-relative semantic fingerprints and the separate byte coordinates for diagnostics.
 //! The crate's no_std and sans-IO attributes apply to this module.
 
+use blaze_own::cap::VecCompat;
 use blaze_blake3::Hasher;
 use blaze_expand::HoleOf;
 use blaze_ids::Domain;
@@ -776,12 +777,12 @@ fn context_digests<'a>(view: ZirView<'_>, alloc: Alloc<'a>) -> Guarded<'a, Vec<[
     }
     let roots = blaze_surface::Edition::ALL;
     let capacity = roots.len().saturating_add(view.hygiene.len()).min(INITIAL_ROWS);
-    let mut digests = guard(Vec::<[u8; 32]>::with_capacity(capacity, alloc), alloc);
+    let mut digests = guard(Vec::<[u8; 32]>::with_capacity(capacity), alloc);
     let key = blaze_blake3::context_key("blaze ZIR expansion context 1");
     for edition in roots {
         let mut hash = Hasher::new_from_context_key(&key);
         hash.update(&[0, edition.byte()]);
-        digests.push(hash.finalize(), alloc);
+        digests.push(hash.finalize());
     }
     for row in view.hygiene {
         let crate::CtxNode { parent, mark } = row.node();
@@ -798,7 +799,7 @@ fn context_digests<'a>(view: ZirView<'_>, alloc: Alloc<'a>) -> Guarded<'a, Vec<[
             None => hash.update(&[0]),
             Some(module) => hash.update(&[1]).update(&module.0.0),
         };
-        digests.push(hash.finalize(), alloc);
+        digests.push(hash.finalize());
     }
     digests
 }
@@ -812,11 +813,11 @@ struct HashKeys<'a> {
 
 impl<'a> HashKeys<'a> {
     fn new(view: ZirView<'_>, alloc: Alloc<'a>) -> Self {
-        let mut owner_generic = guard(Vec::<u8>::with_capacity(view.item_kind.len(), alloc), alloc);
+        let mut owner_generic = guard(Vec::<u8>::with_capacity(view.item_kind.len()), alloc);
         for item in 0..view.item_kind.len() {
             let generic = matches!(kind(view, item), ItemKind::Impl | ItemKind::Trait)
                 && declares_generics(view, item);
-            owner_generic.push(u8::from(generic), alloc);
+            owner_generic.push(u8::from(generic));
         }
         let (signature, body) = if view.token_contexts.is_empty() {
             (FINGERPRINT_SIG_DOMAIN, FINGERPRINT_BODY_DOMAIN)
@@ -884,19 +885,19 @@ pub(crate) fn item_fingerprint(view: ZirView<'_>, item: usize) -> ItemFingerprin
 pub fn compute_file_fingerprints_with<P: FingerprintPolicy>(file: &mut ZirFile, alloc: Alloc<'_>) {
     let item_count = file.item_count();
     // Keep the previous columns intact until all fallible growth has finished.
-    file.item_sig_hash.reserve(item_count.saturating_sub(file.item_sig_hash.len()), alloc);
-    file.item_body_hash.reserve(item_count.saturating_sub(file.item_body_hash.len()), alloc);
-    let mut order = guard(Vec::<usize>::with_capacity(item_count, alloc), alloc);
+    file.item_sig_hash.reserve(item_count.saturating_sub(file.item_sig_hash.len()));
+    file.item_body_hash.reserve(item_count.saturating_sub(file.item_body_hash.len()));
+    let mut order = guard(Vec::<usize>::with_capacity(item_count), alloc);
     for item in 0..item_count {
-        order.push(item, alloc);
+        order.push(item);
     }
     let keys = HashKeys::new(file.view(), alloc);
     file.item_sig_hash.clear();
     file.item_body_hash.clear();
     for item in 0..item_count {
         let (sig, body) = hash_item::<P>(file.view(), item, &keys);
-        file.item_sig_hash.push(sig.0, alloc);
-        file.item_body_hash.push(body.0, alloc);
+        file.item_sig_hash.push(sig.0);
+        file.item_body_hash.push(body.0);
     }
     drop(keys);
     // Reopen the surface and topology once for the entire sort.
@@ -1041,15 +1042,15 @@ impl SpanMap {
             source_len: spans.source_len,
         }, alloc);
         let count = spans.item_file_starts.len();
-        map.item_file_starts.reserve_exact(count, alloc);
-        map.item_file_starts.extend_from_slice(spans.item_file_starts, alloc);
-        map.item_byte_ranges.reserve_exact(count, alloc);
+        map.item_file_starts.reserve_exact(count);
+        map.item_file_starts.extend_from_slice(spans.item_file_starts);
+        map.item_byte_ranges.reserve_exact(count);
         map.item_byte_ranges.extend_from_iter((0..count).map(|index| {
             u32::try_from(index).ok().and_then(|i| spans.item_byte_range(ItemIdx(i))).unwrap_or_default()
         }),
         alloc);
-        map.line_starts.reserve_exact(spans.line_starts.len(), alloc);
-        map.line_starts.extend_from_slice(spans.line_starts, alloc);
+        map.line_starts.reserve_exact(spans.line_starts.len());
+        map.line_starts.extend_from_slice(spans.line_starts);
         map.into_inner()
     }
 
@@ -1233,7 +1234,7 @@ pub fn verify_early_cutoff_with<P: FingerprintPolicy>(
     let mut after = cutoff_rows::<P>(new, alloc);
     let mut stats = EarlyCutoffStats::default();
     let capacity = before.len().max(after.len()).min(INITIAL_ROWS);
-    let mut decisions = guard(Vec::<ItemDecision>::with_capacity(capacity, alloc), alloc);
+    let mut decisions = guard(Vec::<ItemDecision>::with_capacity(capacity), alloc);
     join_cutoff(&mut before, &mut after, |mut decision| {
         // Plant the position-sensitive verdict only in the oracle. Even callers
         // selecting the planted policy cannot persist a file offset in a hash.
@@ -1248,7 +1249,7 @@ pub fn verify_early_cutoff_with<P: FingerprintPolicy>(
             }
         }
         stats.record(decision.verdict);
-        decisions.push(decision, alloc)
+        decisions.push(decision)
     });
     CutoffPlan { stats, decisions: decisions.into_inner() }
 }
@@ -1261,7 +1262,7 @@ fn cutoff_rows<'a, P: FingerprintPolicy>(view: ZirView<'_>, alloc: Alloc<'a>) ->
     } else {
         None
     };
-    let mut rows = guard(Vec::<CutoffRow>::with_capacity(view.item_kind.len(), alloc), alloc);
+    let mut rows = guard(Vec::<CutoffRow>::with_capacity(view.item_kind.len()), alloc);
     for item in 0..view.item_kind.len() {
         let (sig, body) = match &keys {
             Some(keys) => {
@@ -1270,7 +1271,7 @@ fn cutoff_rows<'a, P: FingerprintPolicy>(view: ZirView<'_>, alloc: Alloc<'a>) ->
             }
             None => (view.item_sig_hash_typed(item).0, view.item_body_hash_typed(item).0),
         };
-        rows.push(CutoffRow { identity: item_identity_key(view, item), idx: ItemIdx(u32::try_from(item).unwrap_or(NONE)), sig, body }, alloc);
+        rows.push(CutoffRow { identity: item_identity_key(view, item), idx: ItemIdx(u32::try_from(item).unwrap_or(NONE)), sig, body });
     }
     rows
 }

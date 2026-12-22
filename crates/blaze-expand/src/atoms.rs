@@ -744,7 +744,7 @@ mod tests {
         assert!(matches!(Atoms::of(&built.atoms, cut), Err(AtomsError::TextNotUtf8(error)) if error.error_len().is_none()));
         let copy = |bytes: &[u8]| { guard(<[_]>::to_vec(bytes), alloc) };
         let mut longer = copy(&built.text);
-        longer.0.push(b'x', alloc);
+        longer.0.push(b'x');
         assert_eq!(Atoms::of(&built.atoms, &longer.0).err(), Some(AtomsError::TextLeft { end: 5, len: 6 }));
         let ident = crate::ok(usize::try_from(built.ids[0])) * super::ATOM;
         let mut word = copy(&built.atoms);

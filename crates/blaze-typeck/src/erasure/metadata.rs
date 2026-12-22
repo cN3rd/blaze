@@ -1,6 +1,7 @@
 //! Rebuild sparse rows from their runtime owners. A placeholder has a type, but none
 //! of the operations, adjustments or place information of the erased block.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_hash::HashMap;
 use blaze_own::{Alloc, Soa, Vec};

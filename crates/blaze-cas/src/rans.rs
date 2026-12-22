@@ -197,7 +197,8 @@ pub fn decode(input: &[u8], output: &mut [u8]) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Error, TOTAL, decode, encode, frequencies};
+    use blaze_own::cap::VecCompat;
+use super::{Error, TOTAL, decode, encode, frequencies};
     use crate::must_ok;
     use blaze_own::{Erased, cap::Vec, testing::FailAt};
     use blaze_sim::Config;
@@ -210,7 +211,7 @@ mod tests {
             for &symbol in input {
                 assert_ne!(model[usize::from(symbol)], 0);
             }
-            let mut decoded = Vec::from_elem(0, input.len(), alloc);
+            let mut decoded = Vec::from_iter(core::iter::repeat_n(0, input.len()));
             must_ok(decode(&encoded, &mut decoded), "decode rANS input");
             assert_eq!(decoded.as_slice(), input);
             encoded.len()
@@ -221,11 +222,11 @@ mod tests {
     fn rans_round_trips_short_constant_and_seeded_inputs() {
         { let alloc = blaze_own::testing::heap().alloc();
             for len in [0, 1, 2, 3, 4, 5, 15, 16, 17, 255, 256, 257, 4095, 4096, 4097] {
-                let constant = Vec::from_elem(255, len, alloc);
+                let constant = Vec::from_iter(core::iter::repeat_n(255, len));
                 assert_eq!(round_trip(&constant), if len == 0 { 0 } else { 3 });
                 for seed in 1..=16u32 {
                     let mut state = seed;
-                    let mut input = Vec::with_capacity(len, alloc);
+                    let mut input = Vec::with_capacity(len);
                     input.extend_from_iter((0..len).map(|_| {
                         state ^= state << 13;
                         state ^= state >> 17;
@@ -240,7 +241,7 @@ mod tests {
                     round_trip(&input);
                 }
             }
-            let mut alphabet = Vec::with_capacity(256, alloc);
+            let mut alphabet = Vec::with_capacity(256);
             alphabet.extend_from_iter(0..=u8::MAX, alloc);
             round_trip(&alphabet);
         }
@@ -252,7 +253,7 @@ mod tests {
             let len = must_ok(usize::try_from(tape.below(1025, "rANS input length")), "input length");
             let alphabet = 1 + tape.below(256, "rANS alphabet size");
             { let alloc = blaze_own::testing::heap().alloc();
-                let mut input = Vec::with_capacity(len, alloc);
+                let mut input = Vec::with_capacity(len);
                 input.extend_from_iter((0..len)
                     .map(|_| must_ok(u8::try_from(tape.below(alphabet, "rANS symbol")), "input symbol")),
                     alloc);
@@ -282,7 +283,7 @@ mod tests {
             let mut input = Vec::new();
             for row in 0..4096u32 {
                 for field in [row % 13, row, row / 4, 0, 0, 0, 0, 0] {
-                    input.extend_from_slice(&field.to_le_bytes(), alloc);
+                    input.extend_from_slice(&field.to_le_bytes());
                 }
             }
             let encoded_bytes = round_trip(&input);
@@ -294,10 +295,10 @@ mod tests {
     #[test]
     fn rans_rejects_bad_models_states_and_stream_lengths() {
         { let alloc = blaze_own::testing::heap().alloc();
-            let mut input = Vec::with_capacity(1025, alloc);
+            let mut input = Vec::with_capacity(1025);
             input.extend_from_iter((0..7u8).cycle().take(1025), alloc);
             let encoded = must_ok(encode(&input, alloc), "encode rANS input");
-            let mut output = Vec::from_elem(0, input.len(), alloc);
+            let mut output = Vec::from_iter(core::iter::repeat_n(0, input.len()));
             for len in 0..encoded.len() {
                 assert!(matches!(decode(&encoded[..len], &mut output), Err(Error::Length | Error::Model | Error::State)));
             }
@@ -308,7 +309,7 @@ mod tests {
             bad[23..27].fill(0);
             assert_eq!(decode(&bad, &mut output), Err(Error::State));
             let mut bad = encoded;
-            bad.push(0, alloc);
+            bad.push(0);
             assert_eq!(decode(&bad, &mut output), Err(Error::Length));
         }
     }

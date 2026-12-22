@@ -13,6 +13,7 @@
 //! build could not answer names the variable; any other refusal names the macro, the crate's
 //! notes (`NamesNote::Expand`) holding the whole reason.
 
+use blaze_own::cap::VecCompat;
 use core::cell::Cell;
 
 use blaze_expand::{ExpandCx, HostAsk, HostError, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
@@ -152,7 +153,7 @@ pub(crate) fn write_refused<'a>(
         let Some(module) = r.module else { continue };
         if let Some(scope) = done.get_mut(&module) {
             { let alloc = scope.scope.1;
-                scope.scope.0.errors.push(ScopeError::Refused { call: *call, name: r.name, why: r.why }, alloc);
+                scope.scope.0.errors.push(ScopeError::Refused { call: *call, name: r.name, why: r.why });
             }
         }
     }

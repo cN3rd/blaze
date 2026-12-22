@@ -4,6 +4,7 @@
 //! the principal and its supertraits sets the solver's `DYN_COMPATIBLE`, and a `dyn` written in
 //! a body reports [`DynRule`] once per trait per body.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_own::planted::{NoPlant, Planted, Plants};
 use blaze_own::Alloc;

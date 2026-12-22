@@ -53,9 +53,9 @@ const FLAG_CHECK_C: &str = "int main(void) { return 0; }\n";
 fn script_record(alloc: Alloc<'_>) -> GuardedVec<'_, u8> {
     let mut outputs = Outputs::new_in(OUT, alloc);
     let o = |name: &str| {
-        let mut path = guard(blaze_own::cap::String::from_str(OUT, alloc), alloc);
-        path.0.push('/', alloc);
-        path.0.push_str(name, alloc);
+        let mut path = guard(blaze_own::cap::String::from(OUT), alloc);
+        path.0.push('/');
+        path.0.push_str(name);
         path
     };
     let (detect, check, check_c) = (o("detect_compiler_family.c"), o("flag_check"), o("flag_check.c"));
@@ -221,7 +221,7 @@ impl Area for AreaOf<'_> {
 
     fn read(&self, file: FileRef, into: &mut blaze_own::cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), StoreFailed> {
         into.clear();
-        into.extend_from_slice(self.0.borrow().bytes(file).ok_or(StoreFailed)?, alloc);
+        into.extend_from_slice(self.0.borrow().bytes(file).ok_or(StoreFailed)?);
         Ok(())
     }
 
@@ -243,7 +243,7 @@ impl CStore for Store {
         into.clear();
         match self.held.iter().find(|(k, _)| *k == key) {
             Some((_, bytes)) => {
-                into.extend_from_slice(bytes, alloc);
+                into.extend_from_slice(bytes);
                 Ok(true)
             }
             None => Ok(false),
@@ -718,8 +718,8 @@ fn the_built_key_moves_with_each_input() {
     let record = script_record(alloc);
     let payload = {
         let mut payload = Scratch::with_capacity(record.len() + 1, alloc);
-        payload.push(1, alloc);
-        payload.extend_from_slice(&record, alloc);
+        payload.push(1);
+        payload.extend_from_slice(&record);
         payload
     };
     let built = {

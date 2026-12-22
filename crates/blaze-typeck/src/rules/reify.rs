@@ -22,6 +22,7 @@
 //! the gate): [`Reify::Ptr`]'s `gated` says the first, for the callers that refuse a SAFE
 //! pointer by name (rules/coerce.rs, rules/coerce_lub.rs).
 
+use blaze_own::cap::VecCompat;
 use crate::diag::{About, At, DiagCode};
 use crate::error::Stop;
 use crate::ids::{FnPtrHeader, ItemKey, Safety};

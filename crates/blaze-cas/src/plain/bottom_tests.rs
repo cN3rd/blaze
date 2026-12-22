@@ -16,6 +16,7 @@
 //! - an open or a commit that breaks on its own is [`Bottomed::Broke`], naming why; a refused put
 //!   is [`Bottomed::Put`], its typed error.
 
+use blaze_own::cap::VecCompat;
 use std::{alloc::System, collections::BTreeMap, fmt, path::Path, time::Duration};
 
 use blaze_core::{
@@ -116,7 +117,7 @@ fn key(n: u32) -> Key {
 
 fn value(n: u32, alloc: Alloc<'_>) -> cap::Vec<u8> {
     let len = 1 + (blaze_int::idx(n) * 37) % 700;
-    let mut bytes = cap::Vec::with_capacity(len, alloc);
+    let mut bytes = cap::Vec::with_capacity(len);
     bytes.extend_from_iter((0..len).map(|i| blaze_int::idx(n).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]), alloc);
     bytes
 }
@@ -168,15 +169,14 @@ impl<'a> DropWith<Alloc<'a>> for Plan {
 
 fn plan(tape: &Tape, cuts: bool, alloc: Alloc<'_>) -> Plan {
     let seed = tape.next_u64("sim seed");
-    let mut rounds = cap::Vec::with_capacity(6, alloc);
+    let mut rounds = cap::Vec::with_capacity(6);
     for _ in 0..1 + tape.below(6, "rounds") {
         rounds.push(Round {
             puts: 1 + must_ok(u32::try_from(tape.below(5, "puts")), "put count fits in u32"),
             compact: tape.below(4, "compact") == 0,
             cut: (cuts && tape.below(3, "cut") == 0).then(|| tape.int_in(0..=200u32, "cut after")),
             crash: cuts && tape.coin("crash"),
-        },
-        alloc);
+        });
     }
     Plan { seed, rounds }
 }
@@ -284,14 +284,14 @@ fn run<R: Rig>(plan: &Plan, plant: BottomPlant, alloc: Alloc<'_>) -> Result<Read
         }
         judge(&mut store, &ledger, alloc)?;
     }
-    let mut seen = Readback(cap::Vec::with_capacity(blaze_int::idx(ledger.next) + 1, alloc));
+    let mut seen = Readback(cap::Vec::with_capacity(blaze_int::idx(ledger.next) + 1));
     for n in 0..=ledger.next {
         let found = store.get(&key(n)).map_err(|e| broke("a read", e))?;
         let bytes = match found {
-            Some(found) => Some(cap::Vec::from_slice(store.got(found).bytes, alloc)),
+            Some(found) => Some(<[_]>::to_vec(store.got(found).bytes)),
             None => None,
         };
-        seen.0.push(bytes, alloc);
+        seen.0.push(bytes);
     }
     Ok(seen)
 }

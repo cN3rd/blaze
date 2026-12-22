@@ -16,6 +16,7 @@
 //! terms; the checker's instance path (`instance::unify_header`) needs the same over its
 //! portable table.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;

@@ -9,6 +9,7 @@
 //!   requests. A failed run gives a [`ScriptError`] naming the package.
 //! - Nothing is kept here: the only cache of a run is the command's `Script` task record (D115).
 
+use blaze_own::cap::VecCompat;
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::{
@@ -681,7 +682,7 @@ impl ScriptRuntime {
 
         let mut saw_rustc = false;
         let mut env_pairs = guard(CapVec::new(), alloc);
-        ({ env_pairs.0.try_reserve_exact(script.env.len().saturating_add(3), alloc) })
+        ({ env_pairs.0.try_reserve_exact(script.env.len().saturating_add(3)) })
             .map_err(|e| named(ScriptWhy::Limit(ScriptLimit::Memory, format!("script environment: {e}"))))?;
         for (k, v) in &script.env {
             let mapped = if k == "CARGO_MANIFEST_DIR" {
@@ -696,14 +697,14 @@ impl ScriptRuntime {
             } else {
                 v.as_str()
             };
-            env_pairs.0.push((k.as_str(), mapped), alloc);
+            env_pairs.0.push((k.as_str(), mapped));
         }
         if !saw_rustc {
-            { env_pairs.0.push(("RUSTC", pinned_rustc_str.as_str()), alloc); }
+            { env_pairs.0.push(("RUSTC", pinned_rustc_str.as_str())); }
         }
         for (name, value) in [("HOST", &script.host), ("TARGET", &script.target)] {
             if !script.env.iter().any(|(key, _)| key == name) {
-                env_pairs.0.push((name, value.as_str()), alloc);
+                env_pairs.0.push((name, value.as_str()));
             }
         }
 
@@ -1003,21 +1004,21 @@ fn run_native_build_script_in<'a>(
 
     let det = blaze_build_script::toolchain::DETERMINISTIC_SCRIPT_ENV;
     let mut env = Scratch::new(alloc);
-    env.try_reserve_exact(env_vars.len().saturating_add(det.len()).saturating_add(4), alloc)
+    env.try_reserve_exact(env_vars.len().saturating_add(det.len()).saturating_add(4))
         .map_err(|e| format!("native script environment: {e}"))?;
-    env.push(("CARGO_MANIFEST_DIR", manifest_str), alloc);
-    env.push(("OUT_DIR", out_str), alloc);
+    env.push(("CARGO_MANIFEST_DIR", manifest_str));
+    env.push(("OUT_DIR", out_str));
     for (k, v) in det {
-        env.push((k, v), alloc);
+        env.push((k, v));
     }
-    env.push(("TMPDIR", blaze_tmp_str), alloc);
-    env.push(("TMPPREFIX", zsh_tmp_prefix.as_str()), alloc);
+    env.push(("TMPDIR", blaze_tmp_str));
+    env.push(("TMPPREFIX", zsh_tmp_prefix.as_str()));
     for &(k, v) in env_vars {
-        env.push((k, v), alloc);
+        env.push((k, v));
     }
     env.sort_by(|a, b| a.0.cmp(b.0));
     let mut dedup_env = Scratch::<(&str, &str)>::new(alloc);
-    dedup_env.try_reserve_exact(env.len(), alloc).map_err(|e| format!("deduplicated script environment: {e}"))?;
+    dedup_env.try_reserve_exact(env.len()).map_err(|e| format!("deduplicated script environment: {e}"))?;
     for &pair in env.iter() {
         match dedup_env.last_mut() {
             Some(last) if last.0 == pair.0 => {
@@ -1025,7 +1026,7 @@ fn run_native_build_script_in<'a>(
                     return Err(format!("conflicting direct build-script environment values for {:?}", pair.0));
                 }
             }
-            Some(_) | None => dedup_env.push(pair, alloc),
+            Some(_) | None => dedup_env.push(pair),
         }
     }
 
@@ -1065,23 +1066,23 @@ fn run_native_build_script_in<'a>(
     let tree = RootKind::Tree { tree: bin_digest };
     let mut roots = guard(CapVec::new(), alloc);
     let mut spellings = guard(CapVec::new(), alloc);
-    roots.0.push(Root { name: "manifest_dir", kind: tree }, alloc);
-    spellings.0.push(manifest_str, alloc);
+    roots.0.push(Root { name: "manifest_dir", kind: tree });
+    spellings.0.push(manifest_str);
     for extra in canon_extra.iter() {
         if !spellings.0.contains(&extra.as_str()) && extra.as_str() != out_str {
-            roots.0.push(Root { name: "extra_read", kind: tree }, alloc);
-            spellings.0.push(extra.as_str(), alloc);
+            roots.0.push(Root { name: "extra_read", kind: tree });
+            spellings.0.push(extra.as_str());
         }
     }
     let roots_err = |e: blaze_roots::RootsError| format!("hermetic roots error: {e:?}");
     let output_id = RootId::from_index(roots.0.len()).map_err(roots_err)?;
     let mut mounts = guard(CapVec::new(), alloc);
-    roots.0.push(Root { name: "OUT_DIR", kind: RootKind::Output }, alloc);
-    spellings.0.push(out_str, alloc);
+    roots.0.push(Root { name: "OUT_DIR", kind: RootKind::Output });
+    spellings.0.push(out_str);
 
     for (idx, spelling) in spellings.0.iter().enumerate() {
         let id = RootId::from_index(idx).map_err(roots_err)?;
-        mounts.0.push(Mount { spelling: spelling.as_bytes(), root: id }, alloc);
+        mounts.0.push(Mount { spelling: spelling.as_bytes(), root: id });
     }
     let roots = Roots::new(&roots.0).map_err(roots_err)?;
 

@@ -1,6 +1,7 @@
 //! Pair literal writes to the same field in the same block. A nested block can
 //! propagate an error out of the method, but cannot supply its parent's reset.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::cap::Map;
 use blaze_own::{Alloc, AllocFailure, cap::Vec};
 

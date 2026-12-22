@@ -92,7 +92,7 @@ impl<'u> Context<'u> {
         let block_end = self.blocks.last().copied().unwrap_or(v.len());
         if v.punct(i, b'{') {
             if let Some(end) = v.closing(i) {
-                self.blocks.push(end, alloc);
+                self.blocks.push(end);
             }
         } else if v.punct(i, b'(') && i > 0 && v.is_ident(i - 1, "dlsym") {
             if let Some(close) = v.closing(i) {
@@ -124,18 +124,18 @@ impl<'u> Context<'u> {
             let Some(body) = find_loop_body_open(v, i + 1) else { return };
             let Some(end) = v.closing(body) else { return };
             match guard(v, i + 1, body) {
-                Some(true) => self.pending.push((body, end), alloc),
+                Some(true) => self.pending.push((body, end)),
                 Some(false) => {
                     if v.is_ident(end + 1, "else") {
                         if v.punct(end + 2, b'{') {
                             if let Some(stop) = v.closing(end + 2) {
-                                self.pending.push((end + 2, stop), alloc);
+                                self.pending.push((end + 2, stop));
                             }
                         }
                     } else if i > 0 && matches!(v.kind(i - 1), Some(K::P(b'{' | b';' | b'}') | K::Hole))
                         && exits_block(v, body, end)
                     {
-                        self.pending.push((end + 1, block_end), alloc);
+                        self.pending.push((end + 1, block_end));
                     }
                 }
                 None => {}
@@ -147,7 +147,7 @@ impl<'u> Context<'u> {
                 // The first live binding already covers nested occurrences.
                 if !self.verbatim.contains_key(binding.name) {
                     let _previous = self.verbatim.insert(binding.name, binding.start, alloc);
-                    self.bindings.push(binding, alloc);
+                    self.bindings.push(binding);
                 }
             }
         }

@@ -29,6 +29,7 @@
 //! trait's own table; it is converted here with each parameter replaced by the bound's
 //! argument at that index, which is already a solver term.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_solve::term::{AliasKind as SAlias, Def as SDef, List as SList, Polarity, Pred, Rigid, Ty as STy, TyKind as K};
 
@@ -287,7 +288,7 @@ impl<'a> FactCache<'a> {
         let items = c.t.list(l)?;
         let mut terms = crate::scratch_vec(self.alloc);
         { let alloc = self.alloc;
-            terms.try_reserve_exact(items.len().min(INITIAL_ARGS), alloc).map_err(crate::error::table_alloc)?;
+            terms.try_reserve_exact(items.len().min(INITIAL_ARGS)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
             for &p in items {
                 terms.try_push(self.instance_ty(c, p, subst, put, site)?, alloc).map_err(|r| crate::error::table_alloc(r.why))?;
             }

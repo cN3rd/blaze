@@ -5,6 +5,7 @@
 #![feature(register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::StringCompat;
 use blaze_lint::{Findings, Rule, RuleSet, Scope, Span, TestBits, Unit, lint};
 
 const CAPACITY: Rule = Rule::UnboundedWithCapacity;
@@ -54,15 +55,15 @@ fn deep_and_incomplete_token_streams_reach_the_end_of_the_item_pass() {
             ("fn f() { use a; ", "{ ( [", "x |", "", ""),
         ] {
             let mut source = blaze_own::cap::String::new();
-            source.push_str(prefix, alloc);
+            source.push_str(prefix);
             for _ in 0..depth {
-                source.push_str(open, alloc);
+                source.push_str(open);
             }
-            source.push_str(middle, alloc);
+            source.push_str(middle);
             for _ in 0..depth {
-                source.push_str(close, alloc);
+                source.push_str(close);
             }
-            source.push_str(suffix, alloc);
+            source.push_str(suffix);
             let mut out = Findings::new_in(heap);
             let unit = Unit { text: source.as_str(), holes: &[], scope: FILE };
             let result = lint(&RuleSet::ALL, &unit, heap, &mut out);
@@ -73,7 +74,7 @@ fn deep_and_incomplete_token_streams_reach_the_end_of_the_item_pass() {
             }));
             if open == "{" {
                 // The file-wide enum pass has its own explicit nesting limit.
-                source.push_str(" enum E { A, B, C }", alloc);
+                source.push_str(" enum E { A, B, C }");
                 assert!(matches!(blaze_lint::Variants::gather(source.as_str(), heap),
                     Err(blaze_lint::LintError::Capped { what: "bracket nesting in one file", .. })));
             }

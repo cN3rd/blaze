@@ -22,7 +22,7 @@ impl Machine<'_, '_, '_, '_> {
             let answer = self.cfg.as_deref_mut().map_or(CfgAnswer::Need, |cfg| cfg.atom("target_arch", Some(value)));
             match answer {
                 CfgAnswer::Need => {
-                    { let alloc = self.alloc; self.needs.atoms.value_mut().push(r, alloc) };
+                    { let alloc = self.alloc; self.needs.atoms.value_mut().push(r) };
                     return None;
                 }
                 CfgAnswer::Yes | CfgAnswer::No => {
@@ -31,7 +31,7 @@ impl Machine<'_, '_, '_, '_> {
                         value: Name::of(value).0,
                         answer: answer == CfgAnswer::Yes,
                     };
-                    { let alloc = self.alloc; self.out.buffers.0.cfg.push(read.encode(), alloc) };
+                    { let alloc = self.alloc; self.out.buffers.0.cfg.push(read.encode()) };
                     if answer == CfgAnswer::Yes {
                         return Some(arch);
                     }

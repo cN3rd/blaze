@@ -8,6 +8,7 @@
 #![feature(macro_attr, register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::fmt::Write as _;
 

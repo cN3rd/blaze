@@ -24,6 +24,7 @@
 //! not run (the host answers `Refused`); a derive is not expanded (it writes impls, no names);
 //! an eager builtin whose arguments need expanding first is noted, not driven.
 
+use blaze_own::cap::VecCompat;
 use core::convert::Infallible;
 use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -1994,10 +1995,10 @@ impl<'a> AlignedBuf<'a> {
 
     fn copy_in(bytes: &[u8], alloc: Alloc<'a>) -> Self {
         const ALIGN: usize = blaze_format::ALIGN;
-        let mut buf = guard(Vec::<u8>::with_capacity(bytes.len() + ALIGN, alloc), alloc);
+        let mut buf = guard(Vec::<u8>::with_capacity(bytes.len() + ALIGN), alloc);
         let pad = buf.0.as_ptr().align_offset(ALIGN).min(ALIGN);
-        buf.0.resize(pad, 0, alloc);
-        buf.0.extend_from_slice(bytes, alloc);
+        buf.0.resize(pad, 0);
+        buf.0.extend_from_slice(bytes);
         AlignedBuf { bytes: buf, pad }
     }
 
@@ -2306,7 +2307,7 @@ pub(crate) fn resolve_one_with<'a, 'r, 'p: 'a, S: SourceTexts<'a>, P: Par>(
     let mut root_changed = false;
     if !added_externs.is_empty() {
         let prelude = &mut crate_root_record.0.extern_prelude;
-        prelude.extend_from_slice(&added_externs, alloc);
+        prelude.extend_from_slice(&added_externs);
         stable_order(prelude.as_mut_slice(), |a, b| a.0.cmp(b.0), alloc);
         crate::guarded::dedup_sorted_by_key(prelude, |it| it.0);
         root_changed = true;
@@ -3569,7 +3570,7 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
                     }
                     let text = sources.source(index, path).known().map_err(unread)?
                         .ok_or_else(|| unread(Unread { path, why: &"inventory file missing" }))?;
-                    read.0.push((path, text), alloc);
+                    read.0.push((path, text));
                 }
             }
             for path in tree.missing.iter() {
@@ -3579,7 +3580,7 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
                 let path = keep(path, bump);
                 tried.0.insert(path, alloc);
                 if let Some(text) = sources.source(index, path).known().map_err(unread)? {
-                    read.0.push((path, text), alloc);
+                    read.0.push((path, text));
                 }
             }
             read
@@ -3688,8 +3689,7 @@ fn root_record_of<'a>(
             vis: WrittenVis::Private,
             macro_use: blaze_surface::MacroUse::None,
             pos: 0,
-        },
-        alloc);
+        });
     }
     let root_input = RootInput {
         krate: input.key,
@@ -4573,7 +4573,7 @@ fn stable_order<T>(values: &mut [T], compare: impl Fn(&T, &T) -> core::cmp::Orde
     if values.iter().zip(values.iter().skip(1)).all(|(a, b)| !compare(a, b).is_gt()) {
         return;
     }
-    let mut positions = guard(Vec::with_capacity(values.len(), alloc), alloc);
+    let mut positions = guard(Vec::with_capacity(values.len()), alloc);
     positions.0.extend_from_iter(0..values.len(), alloc);
     let order = positions.0.as_mut_slice();
     // Sorting permutes exactly 0..values.len(). Each replacement writes the
@@ -8535,7 +8535,7 @@ fn prepare_block<'a, 'o>(
         }
         let column = crate::crate_roots::remap(of.column, &shifted, scratch).map_err(column_error)?;
         { let alloc = scratch;
-            let mut bytes = guard(Vec::from_slice(call_part, alloc), scratch);
+            let mut bytes = guard(<[_]>::to_vec(call_part), scratch);
             column.write(&mut bytes.0, alloc).map_err(column_error)?;
             Ok(&*bump.alloc_slice_copy(&bytes.0))
         }

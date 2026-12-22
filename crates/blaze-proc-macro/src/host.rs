@@ -23,6 +23,7 @@
 //! module's slot with a deadline ([`LOAD_DEADLINE`]) and a tracing span naming the module; past
 //! it the wait is [`RuntimeError::Wait`].
 
+use blaze_own::cap::VecCompat;
 #[cfg(unix)]
 use std::os::unix::{ffi::OsStrExt as _, fs::MetadataExt as _};
 #[cfg(windows)]
@@ -724,7 +725,7 @@ impl Runtime {
                 let at = next.fetch_add(1, Ordering::Relaxed);
                 let Some(module) = modules.get(at) else { return done };
                 { let alloc = shared.local();
-                    done.0.push((at, self.load(module)), alloc);
+                    done.0.push((at, self.load(module)));
                 }
             }
         };
@@ -1334,14 +1335,14 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
                             return -1;
                         };
                         {
-                            if let Err(error) = words.try_reserve(additional, alloc) {
+                            if let Err(error) = words.try_reserve(additional) {
                                 ctx.stop = Some(Stop(format!("allocating the environment list: {error:?}")));
                                 return -1;
                             }
-                            words.extend_from_slice(name.as_bytes(), alloc);
-                            words.push(b'=', alloc);
-                            words.extend_from_slice(val.as_bytes(), alloc);
-                            words.push(0, alloc);
+                            words.extend_from_slice(name.as_bytes());
+                            words.push(b'=');
+                            words.extend_from_slice(val.as_bytes());
+                            words.push(0);
                         }
                     }
                     Ok(None) => {}

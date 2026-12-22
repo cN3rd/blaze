@@ -130,7 +130,7 @@ impl<'t, 's> Machine<'t, '_, '_, 's> {
                 let Some(text) = l.name.get(self.text()) else { return invalid() };
                 let Some(mut appender) = generated.appender() else { return invalid() };
                 let slot = { let alloc = self.scratch;
-                    let name = guard(cap::String::from_str(text, alloc), self.scratch);
+                    let name = guard(cap::String::from(text), self.scratch);
                     appender.push(name, alloc)
                 };
                 let Some(name) = generated.get(slot) else { return invalid() };

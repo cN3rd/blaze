@@ -1,6 +1,8 @@
 //! Sans-IO parser for `--help` / `-h` output across clap, commander (`claude`), cobra (`gh`,
 //! `docker`, `kubectl`), GNU (`git`, `tar`, `curl`), argparse (`python3`), and POSIX CLI tools.
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeSet, String, Vec};
 use blaze_own::{Alloc, DropWith};
 
@@ -23,7 +25,7 @@ pub fn strip_ansi_and_overstrike_in(raw: &str, alloc: Alloc<'_>) -> String {
                 for c in chars.by_ref() {
                     if ('@'..='~').contains(&c) || c == '\n' {
                         if c == '\n' {
-                            out.push(c, alloc);
+                            out.push(c);
                         }
                         break;
                     }
@@ -31,7 +33,7 @@ pub fn strip_ansi_and_overstrike_in(raw: &str, alloc: Alloc<'_>) -> String {
             } else if ch == '\u{9d}' || chars.next_if_eq(&']').is_some() {
                 while let Some(c) = chars.next() {
                     if c == '\n' {
-                        out.push(c, alloc);
+                        out.push(c);
                         break;
                     }
                     if matches!(c, '\x07' | '\u{9c}') || (c == '\x1b' && chars.next_if_eq(&'\\').is_some()) {
@@ -52,7 +54,7 @@ pub fn strip_ansi_and_overstrike_in(raw: &str, alloc: Alloc<'_>) -> String {
         if ch == '\r' && chars.peek() == Some(&'\n') {
             continue;
         }
-        out.push(if ch.is_control() && !matches!(ch, '\t' | '\n') { ' ' } else { ch }, alloc);
+        out.push(if ch.is_control() && !matches!(ch, '\t' | '\n') { ' ' } else { ch });
     }
     out
 }
@@ -68,7 +70,7 @@ fn parse_help<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
     let mut section = Section::Unknown;
     let mut lines: Vec<&str> = Vec::new();
     for l in clean.as_str().lines() {
-        lines.push(l, alloc);
+        lines.push(l);
     }
     let mut i = 0usize;
 
@@ -107,7 +109,7 @@ fn parse_help<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
             && !trimmed.starts_with('-')
         {
             if let Some(sub) = parse_subcommand_line(trimmed, alloc) {
-                spec.subcommands.push(sub, alloc);
+                spec.subcommands.push(sub);
             }
         }
 
@@ -124,7 +126,7 @@ fn parse_help<'a>(command: &str, raw: &str, alloc: Alloc<'a>) -> CliSpec<'a> {
 // before compacting so that discarded owners can be consumed in a single pass.
 pub(crate) fn deduplicate(spec: &mut CliSpec<'_>, alloc: Alloc<'_>) {
     let mut seen = BTreeSet::new();
-    let mut keep = Vec::with_capacity(spec.flags.len().max(spec.subcommands.len()).min(4096), alloc);
+    let mut keep = Vec::with_capacity(spec.flags.len().max(spec.subcommands.len()).min(4096));
     for flag in spec.flags.iter() {
         let fresh = seen.insert((flag.long.is_some(), flag.primary()), alloc);
         if fresh && flag.long.is_some() {
@@ -132,7 +134,7 @@ pub(crate) fn deduplicate(spec: &mut CliSpec<'_>, alloc: Alloc<'_>) {
                 seen.insert((false, short.as_str()), alloc);
             }
         }
-        keep.push(fresh, alloc);
+        keep.push(fresh);
     }
     seen.free(alloc);
     compact(&mut spec.flags, |i, _| keep.as_slice().get(i) == Some(&true), alloc);
@@ -140,7 +142,7 @@ pub(crate) fn deduplicate(spec: &mut CliSpec<'_>, alloc: Alloc<'_>) {
 
     let mut names = BTreeSet::new();
     for sub in spec.subcommands.iter() {
-        keep.push(names.insert(sub.name.as_str(), alloc), alloc);
+        keep.push(names.insert(sub.name.as_str(), alloc));
     }
     names.free(alloc);
     compact(&mut spec.subcommands, |i, _| keep.as_slice().get(i) == Some(&true), alloc);
@@ -283,7 +285,7 @@ fn parse_flag_spec_chunk(
             }
             b' ' | b'\t' | b',' | b'/' | b'|' if depth == 0 => {
                 if let Some(token) = start.take().and_then(|s| spec_part.get(s..i)) {
-                    raw_tokens.push(token, alloc);
+                    raw_tokens.push(token);
                 }
             }
             _ => {
@@ -294,7 +296,7 @@ fn parse_flag_spec_chunk(
         }
     }
     if let Some(token) = start.and_then(|s| spec_part.get(s..)) {
-        raw_tokens.push(token, alloc);
+        raw_tokens.push(token);
     }
 
     for &tok in raw_tokens.iter() {
@@ -305,7 +307,7 @@ fn parse_flag_spec_chunk(
         if tok.starts_with("--") {
             let (flag_name, inline_val) = split_inline_value(tok);
             if is_valid_long_flag(flag_name) {
-                longs.push(flag_name, alloc);
+                longs.push(flag_name);
                 if value_hint.is_none() && inline_val.is_some() {
                     value_hint = inline_val;
                 }
@@ -313,7 +315,7 @@ fn parse_flag_spec_chunk(
         } else if tok.starts_with('-') && tok.len() >= 2 {
             let (flag_name, inline_val) = split_inline_value(tok);
             if is_valid_short_flag(flag_name) {
-                shorts.push(flag_name, alloc);
+                shorts.push(flag_name);
                 if value_hint.is_none() && inline_val.is_some() {
                     value_hint = inline_val;
                 }
@@ -333,26 +335,24 @@ fn parse_flag_spec_chunk(
         for &s in shorts.iter() {
             out.push(FlagSpec {
                 long: None,
-                short: Some(String::from_str(s, alloc)),
-                value_hint: value_hint.map(|h| String::from_str(h, alloc)),
+                short: Some(String::from(s)),
+                value_hint: value_hint.map(|h| String::from(h)),
                 description: collapse_spaces(desc, alloc),
-            },
-            alloc);
+            });
         }
     } else {
         for (idx, &l) in longs.iter().enumerate() {
             let short = if idx == 0 {
-                shorts.first().map(|s| String::from_str(s, alloc))
+                shorts.first().map(|s| String::from(s))
             } else {
                 None
             };
             out.push(FlagSpec {
-                long: Some(String::from_str(l, alloc)),
+                long: Some(String::from(l)),
                 short,
-                value_hint: value_hint.map(|h| String::from_str(h, alloc)),
+                value_hint: value_hint.map(|h| String::from(h)),
                 description: collapse_spaces(desc, alloc),
-            },
-            alloc);
+            });
         }
     }
     shorts.free(alloc);
@@ -406,7 +406,7 @@ fn parse_subcommand_line(trimmed: &str, alloc: Alloc<'_>) -> Option<SubcommandSp
         return None;
     }
     Some(SubcommandSpec {
-        name: String::from_str(name, alloc),
+        name: String::from(name),
         description: collapse_spaces(desc, alloc),
     })
 }
@@ -417,11 +417,11 @@ fn collapse_spaces(s: &str, alloc: Alloc<'_>) -> String {
     for ch in s.trim().chars() {
         if ch.is_whitespace() {
             if !prev_ws {
-                out.push(' ', alloc);
+                out.push(' ');
                 prev_ws = true;
             }
         } else {
-            out.push(ch, alloc);
+            out.push(ch);
             prev_ws = false;
         }
     }
@@ -430,7 +430,8 @@ fn collapse_spaces(s: &str, alloc: Alloc<'_>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_help_output_in, strip_ansi_and_overstrike_in};
+    use blaze_own::cap::StringCompat;
+use super::{parse_help_output_in, strip_ansi_and_overstrike_in};
 
     #[test]
     fn controls_do_not_escape_help_or_erase_a_line_boundary() {

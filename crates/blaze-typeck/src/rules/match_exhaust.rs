@@ -10,6 +10,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::{FixedState, HashMap, Set, SetOpts};
 use blaze_own::blaze_int::idx;
 use blaze_own::{Alloc, Vec};
@@ -761,7 +762,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn arms_contain_regex(&self, arms: &[Arm]) -> Result<bool, Stop> {
         let limit = self.body.pats.len().saturating_add(1);
         let mut stack = crate::scratch_vec::<PatId>(self.alloc);
-        ({ let alloc = self.alloc; stack.try_reserve(16, alloc) }).map_err(table_alloc)?;
+        ({ let alloc = self.alloc; stack.try_reserve(16) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         for arm in arms {
             stack.clear();
             ({ let alloc = self.alloc; stack.try_push(arm.pat, alloc) }).map_err(|r| table_alloc(r.why))?;
@@ -815,12 +816,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     ) -> Result<(), Stop> {
         let limit = self.body.pats.len().saturating_add(1);
         let mut regex_arms = crate::scratch_vec::<RegexArm<'_>>(self.alloc);
-        ({ let alloc = self.alloc; regex_arms.try_reserve(arms.len(), alloc) }).map_err(table_alloc)?;
+        ({ let alloc = self.alloc; regex_arms.try_reserve(arms.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let mut regex_pats = crate::scratch_vec::<PatId>(self.alloc);
-        ({ let alloc = self.alloc; regex_pats.try_reserve(arms.len(), alloc) }).map_err(table_alloc)?;
+        ({ let alloc = self.alloc; regex_pats.try_reserve(arms.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let mut has_wildcard = false;
         let mut work = crate::scratch_vec::<PatId>(self.alloc);
-        ({ let alloc = self.alloc; work.try_reserve(16, alloc) }).map_err(table_alloc)?;
+        ({ let alloc = self.alloc; work.try_reserve(16) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
 
         for arm in arms {
             if has_wildcard {

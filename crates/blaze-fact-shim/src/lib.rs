@@ -14,6 +14,7 @@
 #![blaze::host_glue]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 mod print_cfg;
 
 #[cfg(unix)]

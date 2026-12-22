@@ -49,6 +49,7 @@
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
 
+use blaze_own::cap::VecCompat;
 mod allowed;
 mod autofix;
 pub mod complexity_lint;
@@ -2655,7 +2656,7 @@ fn finish_scratch(
 
 fn copy_children<'a>(scratch: &Scratch<'a>) -> Result<LintOutput<'a, Vec<Scope>>, LintError> {
     { let alloc = scratch.alloc;
-        Ok(LintOutput::keep(Vec::try_from_slice(scratch.children(), alloc)?, scratch.alloc))
+        Ok(LintOutput::keep(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(scratch.children()))?, scratch.alloc))
     }
 }
 

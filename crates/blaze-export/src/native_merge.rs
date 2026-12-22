@@ -933,7 +933,8 @@ pub fn merge_elf<'i>(
 /// (`<mach-o/compact_unwind_encoding.h>`: "UNWIND_ARM64_DWARF_SECTION_OFFSET").
 #[cfg(test)]
 mod tests {
-    use blaze_code::record::Symbol;
+    use blaze_own::cap::VecCompat;
+use blaze_code::record::Symbol;
     use blaze_native::Platform as NativePlatform;
     use blaze_native::image::{EhPointer, FixTo, Fixup, Frame, Image, Import, Placed, Region};
     use blaze_native::libraries::{Library, LibraryKind, Linked, Source, source};
@@ -1000,9 +1001,9 @@ mod tests {
             (Region::ThreadZero, 0xC040, 0, 0),
             (Region::Zero, 0xC040, 16, 3),
         ];
-        let mut regions = Vec::with_capacity(rows.len(), alloc);
+        let mut regions = Vec::with_capacity(rows.len());
         for (region, at, len, align_log2) in rows {
-            regions.push(Placed { region, at, len, align_log2 }, alloc);
+            regions.push(Placed { region, at, len, align_log2 });
         }
         let mut bytes = Vec::from_elem(0, 0xC040 - 0x4000, alloc);
         put32(&mut bytes, 0x00, RET);
@@ -1012,9 +1013,9 @@ mod tests {
         put32(&mut bytes, 0x14, 12); // distance back to the CIE
         put32(&mut bytes, 0x18, u32::from_le_bytes((0x4004i32 - 0x4018).to_le_bytes())); // pc_begin, as lay wrote it
         let first = if word_pointer { FixTo::Word { index: 0 } } else { FixTo::rebase(0x4000) };
-        let mut libraries = Vec::with_capacity(2, alloc);
-        libraries.push(mac_dylib("c", b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n...\n"), alloc);
-        libraries.push(mac_dylib("c++", b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libc++.1.dylib'\n...\n"), alloc);
+        let mut libraries = Vec::with_capacity(2);
+        libraries.push(mac_dylib("c", b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n...\n"));
+        libraries.push(mac_dylib("c++", b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libc++.1.dylib'\n...\n"));
         Image {
             platform: NativePlatform::MacosArm64,
             regions,
@@ -1056,12 +1057,12 @@ mod tests {
     /// A program of one placed function per `placed` (symbol, offset), ending at
     /// [`PROGRAM_END`], with one C import of its own (`_exit`).
     fn laid(placed: &[(Symbol, u64)], alloc: Alloc<'_>) -> Laid<'static, 'static> {
-        let mut homes = Vec::with_capacity(placed.len(), alloc);
+        let mut homes = Vec::with_capacity(placed.len());
         for &(symbol, at) in placed {
-            homes.push(Home { symbol, at, len: 4, tier: None, folded: false }, alloc);
+            homes.push(Home { symbol, at, len: 4, tier: None, folded: false });
         }
         let mut imports = Vec::new();
-        imports.push(crate::layout::Import { symbol: Symbol::of_name("exit"), name: "exit", weak: false }, alloc);
+        imports.push(crate::layout::Import { symbol: Symbol::of_name("exit"), name: "exit", weak: false });
         Laid {
             _alloc: core::marker::PhantomData,
             page: PAGE,
@@ -1155,7 +1156,7 @@ mod tests {
             img.regions[10].len = 8; // .tbss occupies half of the old .bss.
             img.regions[11].at = 0xC048;
             img.regions[11].len = 8;
-            img.tls.push(TlsReloc::TpRel { got_at: 0x8008, offset: 8 }, alloc);
+            img.tls.push(TlsReloc::TpRel { got_at: 0x8008, offset: 8 });
             let program = LinearGuard::new(laid(&[(Symbol::of_name("rust_six"), 0x5000)], alloc), |v| v.free(alloc));
             super::merge_elf(&program, &img, &exports(), Vec::new(), alloc)?.free(alloc);
             img.tls[0] = TlsReloc::TpRel { got_at: 0x8008, offset: 9 };
@@ -1170,7 +1171,7 @@ mod tests {
         let alloc = alloc();
         {
             let mut img = LinearGuard::new(image(false, alloc), |i| i.drop_with(alloc));
-            img.words.push(b"_rust_two", alloc);
+            img.words.push(b"_rust_two");
             let six = Symbol::of_name("rust_six");
             let two = Symbol::of_name("rust_two");
             let names = [CExport { name: b"rust_six", symbol: six }, CExport { name: b"rust_two", symbol: two }];
@@ -1254,7 +1255,7 @@ mod tests {
             let img = LinearGuard::new(image(false, alloc), |i| i.drop_with(alloc));
             let with = |name: &'static str| {
                 let mut program = LinearGuard::new(laid(&[(Symbol::of_name("rust_six"), 0x5000)], alloc), |v| v.free(alloc));
-                program.imports.push(crate::layout::Import { symbol: Symbol::of_name(name), name, weak: false }, alloc);
+                program.imports.push(crate::layout::Import { symbol: Symbol::of_name(name), name, weak: false });
                 let libs = super::libraries(&img, alloc)?;
                 let m = LinearGuard::new(merge(&program, &img, &exports(), libs, alloc)?, |v| v.free(alloc));
                 let first = m.fixups.iter().find(|f| f.0 == 0x8000 + SHIFT).map(|f| f.1);
