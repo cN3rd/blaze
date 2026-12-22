@@ -51,7 +51,7 @@ elaboration, linear checks, `using` inference). Under rustc it is manual memory 
 | 0 | Outside checker: stock-rustc CI job; stale tests caught up with their APIs | done; three stale tests need their owners ([rust-build.md](../rust-build.md#check)) |
 | 0.5 | Subsystem audit: what the CLI does not need, proposed for deletion | proposal: [standard-rust-audit.md](standard-rust-audit.md) |
 | 1 | Cargo/rustc build path: syntax lowered by codemods; documented; rules updated | done |
-| 1.5 | Retire the blaze edition (agreed order): port the twelve edition apps; turn the 87 edition fixtures into deletions or flagged regression tests; drop the implicit bstd and the edition's front-end paths; then phase 5 without the shelf constraint | apps ported (Cargo checks and tests them; [rust-build.md](../rust-build.md#check)) |
+| 1.5 | Retire the blaze edition: port the twelve edition apps; convert the edition fixtures; refuse `blaze-*` manifests; delete `BlazeEdition`, its policies, checks and lints (22 rules) and the tests of them; drop the implicit bstd and bstd from the toolchain shelf (96 packs, 23 MiB → 30 packs, 8.8 MiB) | done, except the parser's blaze syntax extensions (`Extensions`, `using`/`with`, effects, …), which go next |
 | 2 | Allocator model: measure allocations per warm edit and peak memory per request; pilot; write an ADR | decided: [allocator-model.md](design/allocator-model.md); pilot on `blaze-enc-x64` landed |
 | 3 | Replace in-house crates with ecosystem crates, leaf-first (table below) | in progress: memchr, bitflags |
 | 4 | `#[blaze::..]` attributes, case by case (table below); then drop `register_tool` | |
@@ -82,10 +82,9 @@ differ.
 
 Two rules decide a swap:
 
-- **Blaze must compile the replacement.** Most of these crates sit beneath bstd, so the toolchain
-  shelf carries the replacement and Blaze's own front end builds it for every bstd user. The
-  shelf takes registry crates (`toolchain_cut` with `"fetch": true`); Blaze's front end does not
-  yet take every crate.
+- **Blaze must compile the replacement** only for Blaze to build itself, which is now a test,
+  not a constraint: the shelf no longer carries bstd, so no user program builds the crates
+  beneath it.
 - **The replacement must cover what Blaze uses.** Where the in-house crate adds a panic-free or
   const-evaluable form that its callers rely on, the swap waits for a reason to change them.
 
