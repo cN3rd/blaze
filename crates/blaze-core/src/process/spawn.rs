@@ -14,6 +14,7 @@
 //! ([`while_busy`], waiting as [`crate::busy`] says). Past its bound the spawn fails, naming the
 //! error; never another path, never a copy of the file.
 
+use blaze_own::cap::VecCompat;
 use std::{
     ffi::{CStr, OsStr, OsString},
     io,

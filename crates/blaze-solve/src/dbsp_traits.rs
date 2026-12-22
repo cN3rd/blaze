@@ -23,6 +23,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
 
@@ -103,8 +104,8 @@ impl<K: Copy + Ord> ZSet<K> {
         if weight == 0 {
             return Self::new();
         }
-        let mut entries = Vec::with_capacity(1, alloc);
-        entries.push((key, weight), alloc);
+        let mut entries = Vec::with_capacity(1);
+        entries.push((key, weight));
         Self { entries }
     }
 
@@ -119,7 +120,7 @@ impl<K: Copy + Ord> ZSet<K> {
         Self::from_wide_unsorted(|wide| {
             for (k, w) in entries {
                 if w != 0 {
-                    wide.push((k, i128::from(w)), alloc);
+                    wide.push((k, i128::from(w)));
                 }
             }
         },
@@ -166,10 +167,10 @@ impl<K: Copy + Ord> ZSet<K> {
 
     /// Exact Z-set negation `-self` in `O(|self|)` time.
     pub fn negate(&self, alloc: Alloc<'_>) -> Result<Self, TraitDbspError> {
-        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(self.len().min(4096), alloc), alloc);
+        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(self.len().min(4096)), alloc);
         for &(key, weight) in self.as_slice() {
             let neg = weight.checked_neg().ok_or(TraitDbspError::WeightOverflow)?;
-            out.0.push((key, neg), alloc);
+            out.0.push((key, neg));
         }
         Ok(Self { entries: LinearGuard::dismiss(out).0 })
     }
@@ -196,10 +197,10 @@ impl<K: Copy + Ord> ZSet<K> {
     /// DBSP `distinct` support projection: maps every entry with `weight > 0` to `weight = 1`
     /// and drops entries with `weight <= 0`.
     pub fn distinct(&self, alloc: Alloc<'_>) -> Self {
-        let mut out = Vec::with_capacity(self.len().min(4096), alloc);
+        let mut out = Vec::with_capacity(self.len().min(4096));
         for &(key, weight) in self.as_slice() {
             if weight > 0 {
-                out.push((key, 1), alloc);
+                out.push((key, 1));
             }
         }
         Self { entries: out }
@@ -211,19 +212,19 @@ impl<K: Copy + Ord> ZSet<K> {
         rhs_sign: i64,
         alloc: Alloc<'_>,
     ) -> Result<Self, TraitDbspError> {
-        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(lhs.len().saturating_add(rhs.len()).min(4096), alloc), alloc);
+        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(lhs.len().saturating_add(rhs.len()).min(4096)), alloc);
         let (mut left, mut right) = (lhs, rhs);
         while let (Some((&(lk, lw), ls)), Some((&(rk, rw), rs))) = (left.split_first(), right.split_first()) {
             match lk.cmp(&rk) {
                 Ordering::Less => {
-                    out.0.push((lk, lw), alloc);
+                    out.0.push((lk, lw));
                     left = ls;
                 }
                 Ordering::Greater => {
                     let sum = rhs_sign * i64::from(rw);
                     let w = narrow_weight(i128::from(sum))?;
                     if w != 0 {
-                        out.0.push((rk, w), alloc);
+                        out.0.push((rk, w));
                     }
                     right = rs;
                 }
@@ -231,7 +232,7 @@ impl<K: Copy + Ord> ZSet<K> {
                     let sum = i64::from(lw) + rhs_sign * i64::from(rw);
                     let w = narrow_weight(i128::from(sum))?;
                     if w != 0 {
-                        out.0.push((lk, w), alloc);
+                        out.0.push((lk, w));
                     }
                     left = ls;
                     right = rs;
@@ -239,13 +240,13 @@ impl<K: Copy + Ord> ZSet<K> {
             }
         }
         for &entry in left {
-            out.0.push(entry, alloc);
+            out.0.push(entry);
         }
         for &(rk, rw) in right {
             let sum = rhs_sign * i64::from(rw);
             let w = narrow_weight(i128::from(sum))?;
             if w != 0 {
-                out.0.push((rk, w), alloc);
+                out.0.push((rk, w));
             }
         }
         Ok(Self { entries: LinearGuard::dismiss(out).0 })
@@ -261,14 +262,14 @@ impl<K: Copy + Ord> ZSet<K> {
         let Some((&(mut cur_key, mut acc), rest)) = wide.0.as_slice().split_first() else {
             return Ok(Self::new());
         };
-        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(wide.0.len().min(4096), alloc), alloc);
+        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(wide.0.len().min(4096)), alloc);
         for &(key, weight) in rest {
             if key == cur_key {
                 acc = acc.checked_add(weight).ok_or(TraitDbspError::WeightOverflow)?;
             } else {
                 if acc != 0 {
                     let w = narrow_weight(acc)?;
-                    out.0.push((cur_key, w), alloc);
+                    out.0.push((cur_key, w));
                 }
                 cur_key = key;
                 acc = weight;
@@ -276,7 +277,7 @@ impl<K: Copy + Ord> ZSet<K> {
         }
         if acc != 0 {
             let w = narrow_weight(acc)?;
-            out.0.push((cur_key, w), alloc);
+            out.0.push((cur_key, w));
         }
         Ok(Self { entries: LinearGuard::dismiss(out).0 })
     }
@@ -375,7 +376,7 @@ where
     for &(lk, lw) in lhs.as_slice() {
         for &(rk, rw) in rhs.as_slice() {
             if matches(&lk, &rk) {
-                out.push((project(lk, rk), i128::from(lw) * i128::from(rw)), alloc);
+                out.push((project(lk, rk), i128::from(lw) * i128::from(rw)));
             }
         }
     }
@@ -1490,15 +1491,14 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             out.push(CoherenceConflict::ScopedCoherentTrait {
                 trait_id: entry.trait_id,
                 impl_id: entry.impl_id,
-            },
-            alloc);
+            });
         }
         for (&other_class, rows) in classes.iter() {
             if permit_classes(class, other_class, flags, coherent).is_none() {
                 rows.0.visit_overlapping(entry.self_head, |other| {
                     if other.impl_id != entry.impl_id && (!rebuilding || entry.impl_id < other.impl_id) {
                         if let Some(conflict) = classify_overlap_conflict(entry, other, flags, coherent) {
-                            out.push(conflict, alloc);
+                            out.push(conflict);
                         }
                     }
                 });
@@ -1640,7 +1640,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
                 let before = *cached;
                 if before != after {
                     *cached = after;
-                    report.0.dirty_answers.push(DirtyAnswer { goal, before, after }, alloc);
+                    report.0.dirty_answers.push(DirtyAnswer { goal, before, after });
                 }
             }
         }
@@ -1678,9 +1678,9 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             }
         }
 
-        report.0.coherence_conflicts.reserve(conflict_set.0.len().min(4096), alloc);
+        report.0.coherence_conflicts.reserve(conflict_set.0.len().min(4096));
         for &conflict in conflict_set.0.iter() {
-            report.0.coherence_conflicts.push(conflict, alloc);
+            report.0.coherence_conflicts.push(conflict);
         }
         report.0.coherence_conflicts.as_mut_slice().sort_unstable();
         LinearGuard::dismiss(report).0

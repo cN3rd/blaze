@@ -18,6 +18,7 @@
 //! Every table is bounded (rule 18): past [`MAX_WHY_ROWS`] rows nothing more is kept and a walk
 //! that needs a row not kept ends at [`Leaf::NotKept`], named, never a guess.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::{FixedState, Map, MapOpts};
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, Vec};
@@ -257,7 +258,7 @@ impl<'a> NoLog<'a> {
             return None;
         }
         let Ok(idx) = u32::try_from(self.rows.0.len()) else { return None };
-        { let alloc = self.rows.1; self.rows.0.push(Row { input, failed: None, refused: 0, first_refused: None, negative: None }, alloc) };
+        { let alloc = self.rows.1; self.rows.0.push(Row { input, failed: None, refused: 0, first_refused: None, negative: None }) };
         self.index.insert(input, idx);
         self.rows.0.last_mut()
     }

@@ -21,6 +21,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::cap::{Map, Set};
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::CompactVec};
 use blaze_qtt::Qty;

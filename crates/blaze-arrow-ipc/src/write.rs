@@ -1,5 +1,6 @@
 //! Batches as Arrow IPC messages: a stream ([`StreamWriter`], [`stream`]) or a file ([`file`]).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_columns::{Batch, Column, Field, Scalar, Texts, Type, Values};
@@ -124,7 +125,7 @@ fn schema_table<A: Allocator + Clone>(
     let erased = Erased::new(storage);
     let mut ids = dictionary_fields(fields).peekable();
     let mut tables = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with_fn(storage, drop));
-    { let alloc = erased.handle(); tables.reserve(fields.len().min(256), alloc); }
+    { let alloc = erased.handle(); tables.reserve(fields.len().min(256)); }
     for (at, field) in fields.iter().enumerate() {
         let id = ids.next_if(|it| it.0 == at).map(|it| it.1);
         let table = match field.ty {
@@ -134,7 +135,7 @@ fn schema_table<A: Allocator + Clone>(
                 field_table(b, field.name(), field.nullable, None, Some(item))
             }
         };
-        { let alloc = erased.handle(); tables.push(table, alloc); }
+        { let alloc = erased.handle(); tables.push(table); }
     }
     let fields = b.offsets(&tables);
     tables.clear();
@@ -143,7 +144,7 @@ fn schema_table<A: Allocator + Clone>(
         let mut t = b.start();
         b.offset(&mut t, 0, key);
         b.offset(&mut t, 1, value);
-        { let alloc = erased.handle(); tables.push(b.end(t), alloc); }
+        { let alloc = erased.handle(); tables.push(b.end(t)); }
     }
     let metadata = b.offsets(&tables);
     let mut t = b.start();
@@ -189,8 +190,8 @@ impl<A: Allocator + Clone> Body<A> {
     fn node(&mut self, rows: usize, nulls: usize) {
         let erased = Erased::new(&self.storage);
         { let alloc = erased.handle();
-            self.nodes.extend_from_slice(&rows.widen_to::<u64>().to_le_bytes(), alloc);
-            self.nodes.extend_from_slice(&nulls.widen_to::<u64>().to_le_bytes(), alloc);
+            self.nodes.extend_from_slice(&rows.widen_to::<u64>().to_le_bytes());
+            self.nodes.extend_from_slice(&nulls.widen_to::<u64>().to_le_bytes());
         }
         self.node_count += 1;
     }
@@ -202,11 +203,11 @@ impl<A: Allocator + Clone> Body<A> {
         fill(&mut self.bytes, erased.handle());
         { let alloc = erased.handle();
             let len = self.bytes.len() - start;
-            self.buffers.extend_from_slice(&start.widen_to::<u64>().to_le_bytes(), alloc);
-            self.buffers.extend_from_slice(&len.widen_to::<u64>().to_le_bytes(), alloc);
+            self.buffers.extend_from_slice(&start.widen_to::<u64>().to_le_bytes());
+            self.buffers.extend_from_slice(&len.widen_to::<u64>().to_le_bytes());
             self.buffer_count += 1;
             while self.bytes.len() % 8 != 0 {
-                self.bytes.push(0, alloc);
+                self.bytes.push(0);
             }
         }
     }
@@ -414,7 +415,7 @@ impl<A: Allocator + Clone> Dict<A> {
             field, id, values: Texts::new_in(alloc.clone()), slots: cap::Vec::new(), storage: alloc.clone(), sent: None,
         };
         let erased = Erased::new(&dict.storage);
-        { let alloc = erased.handle(); dict.slots.resize(16, EMPTY, alloc); }
+        { let alloc = erased.handle(); dict.slots.resize(16, EMPTY); }
         dict
     }
 
@@ -476,7 +477,7 @@ impl<A: Allocator + Clone> Dict<A> {
         let mut ours = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with_fn(storage, drop));
         { let alloc = erased.handle();
             ours.try_resize(values.len(), EMPTY, alloc)?;
-            out.try_reserve(keys.len().min(4096), alloc)?;
+            out.try_reserve(keys.len().min(4096)).map_err(blaze_own::AllocFailure::from)?;
         }
         for (row, key) in keys.iter().enumerate() {
             if let Some(bits) = valid {

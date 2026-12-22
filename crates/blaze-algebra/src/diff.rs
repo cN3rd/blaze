@@ -2,6 +2,7 @@
 //! and an independent forward-mode Dual-Number oracle (`Dual`, `eval_dual`) with planted-bug
 //! controls (`AlgebraPlant`, rule 43).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_hash::{FixedState, Map, MapOpts};
@@ -181,7 +182,7 @@ pub fn eval_dual<A: Allocator + Copy>(
         };
         // State: 0 = visit, 1 = evaluate op (or select condition), 2 = finalize select branch.
         let mut stack = cap::Vec::<(ExprId, u8)>::new();
-        stack.push((root, 0), alloc);
+        stack.push((root, 0));
         while let Some((id, state)) = stack.pop() {
             let idx = u32_to_usize(id.0);
             if cache.get(idx).copied().flatten().is_some() {
@@ -212,27 +213,27 @@ pub fn eval_dual<A: Allocator + Copy>(
                     | Op::Sqrt(a)
                     | Op::Tanh(a)
                     | Op::Abs(a) => {
-                        stack.push((id, 1), alloc);
-                        stack.push((a, 0), alloc);
+                        stack.push((id, 1));
+                        stack.push((a, 0));
                     },
                     Op::Add(a, b)
                     | Op::Sub(a, b)
                     | Op::Mul(a, b)
                     | Op::Div(a, b)
                     | Op::Pow(a, b) => {
-                        stack.push((id, 1), alloc);
-                        stack.push((b, 0), alloc);
-                        stack.push((a, 0), alloc);
+                        stack.push((id, 1));
+                        stack.push((b, 0));
+                        stack.push((a, 0));
                     },
                     Op::Select(c, _, _) => {
-                        stack.push((id, 1), alloc);
-                        stack.push((c, 0), alloc);
+                        stack.push((id, 1));
+                        stack.push((c, 0));
                     },
                     Op::Fma(a, b, c) => {
-                        stack.push((id, 1), alloc);
-                        stack.push((c, 0), alloc);
-                        stack.push((b, 0), alloc);
-                        stack.push((a, 0), alloc);
+                        stack.push((id, 1));
+                        stack.push((c, 0));
+                        stack.push((b, 0));
+                        stack.push((a, 0));
                     },
                 }
                 continue;
@@ -246,8 +247,8 @@ pub fn eval_dual<A: Allocator + Copy>(
                             *slot = Some(hit);
                         }
                     } else {
-                        stack.push((id, 2), alloc);
-                        stack.push((branch, 0), alloc);
+                        stack.push((id, 2));
+                        stack.push((branch, 0));
                     }
                     continue;
                 }
@@ -350,7 +351,7 @@ fn forward<A: Allocator + Copy>(
         if a == zero { b } else if b == zero { a } else { g.add(a, b) }
     };
     let mut stack = cap::Vec::<(ExprId, bool)>::new();
-    stack.push((root, false), alloc);
+    stack.push((root, false));
     while let Some((id, ready)) = stack.pop() {
         let idx = u32_to_usize(id.0);
         if cache.get(idx).copied().flatten().is_some() {
@@ -369,8 +370,8 @@ fn forward<A: Allocator + Copy>(
                 | Op::Sqrt(u)
                 | Op::Tanh(u)
                 | Op::Abs(u) => {
-                    stack.push((id, true), alloc);
-                    stack.push((u, false), alloc);
+                    stack.push((id, true));
+                    stack.push((u, false));
                     continue;
                 },
                 Op::Add(u, v)
@@ -379,16 +380,16 @@ fn forward<A: Allocator + Copy>(
                 | Op::Div(u, v)
                 | Op::Select(_, u, v)
                 | Op::Pow(u, v) => {
-                    stack.push((id, true), alloc);
-                    stack.push((v, false), alloc);
-                    stack.push((u, false), alloc);
+                    stack.push((id, true));
+                    stack.push((v, false));
+                    stack.push((u, false));
                     continue;
                 },
                 Op::Fma(a, b, c) => {
-                    stack.push((id, true), alloc);
-                    stack.push((c, false), alloc);
-                    stack.push((b, false), alloc);
-                    stack.push((a, false), alloc);
+                    stack.push((id, true));
+                    stack.push((c, false));
+                    stack.push((b, false));
+                    stack.push((a, false));
                     continue;
                 },
             }
@@ -570,7 +571,7 @@ pub fn grad<A: Allocator + Copy>(
 ) -> Result<cap::Vec<ExprId>, AlgebraError> {
     g.node(root)?;
     let limit = crate::table_limit::<ExprId>(vars.len())?;
-    let mut out = cap::Vec::try_with_capacity(vars.len().min(crate::INITIAL_CAPACITY), alloc)
+    let mut out = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(vars.len().min(crate::INITIAL_CAPACITY)))
         .map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     for &v in vars {
         out.try_push(diff(g, root, v)?, alloc).map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
@@ -769,7 +770,7 @@ fn reverse_into<A: Allocator + Copy>(
     // 4. Read off each requested variable's accumulated symbolic adjoint.
     let limit = crate::table_limit::<ExprId>(vars.len())?;
     if out.capacity() == 0 {
-        out.try_reserve_exact(vars.len().min(crate::INITIAL_CAPACITY), alloc)
+        out.try_reserve_exact(vars.len().min(crate::INITIAL_CAPACITY))
             .map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     }
     for &v in vars {
@@ -788,11 +789,11 @@ pub(super) fn collect_reachable_postorder<A: Allocator + Copy>(
     alloc: Alloc<'_>,
 ) -> Result<(), AlgebraError> {
     let mut stack = cap::Vec::<(ExprId, bool)>::new();
-    stack.push((root, false), alloc);
+    stack.push((root, false));
     while let Some((id, expanded)) = stack.pop() {
         let idx = u32_to_usize(id.0);
         if expanded {
-            order.push(id, alloc);
+            order.push(id);
             continue;
         }
         if visited.get(idx).copied().unwrap_or(true) {
@@ -801,7 +802,7 @@ pub(super) fn collect_reachable_postorder<A: Allocator + Copy>(
         if let Some(slot) = visited.get_mut(idx) {
             *slot = true;
         }
-        stack.push((id, true), alloc);
+        stack.push((id, true));
         match g.node(id)? {
             Op::Const(_) | Op::Var(_) => {}
             Op::Neg(a)
@@ -812,19 +813,19 @@ pub(super) fn collect_reachable_postorder<A: Allocator + Copy>(
             | Op::Ln(a)
             | Op::Sqrt(a)
             | Op::Tanh(a)
-            | Op::Abs(a) => stack.push((a, false), alloc),
+            | Op::Abs(a) => stack.push((a, false)),
             Op::Add(a, b)
             | Op::Sub(a, b)
             | Op::Mul(a, b)
             | Op::Div(a, b)
             | Op::Pow(a, b) => {
-                stack.push((b, false), alloc);
-                stack.push((a, false), alloc);
+                stack.push((b, false));
+                stack.push((a, false));
             },
             Op::Select(c, t, e) | Op::Fma(c, t, e) => {
-                stack.push((e, false), alloc);
-                stack.push((t, false), alloc);
-                stack.push((c, false), alloc);
+                stack.push((e, false));
+                stack.push((t, false));
+                stack.push((c, false));
             },
         }
     }
@@ -847,7 +848,7 @@ pub fn jacobian<A: Allocator + Copy>(
     let cells = outputs.len().checked_mul(vars.len())
         .filter(|&count| count <= limit)
         .ok_or(AlgebraError::SaturationBoundHit { limit })?;
-    let mut out = cap::Vec::try_with_capacity(cells.min(crate::INITIAL_CAPACITY), alloc)
+    let mut out = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(cells.min(crate::INITIAL_CAPACITY)))
         .map_err(|_| AlgebraError::SaturationBoundHit { limit })?;
     if cells != 0 {
         for &f in outputs {
@@ -960,7 +961,7 @@ pub fn taylor<A: Allocator + Copy>(
                 break;
             }
             charge(g.root_len(deriv)?)?;
-            lower.push((k, sum), alloc);
+            lower.push((k, sum));
             sum = g.substitute(deriv, wrt, center)?;
         }
         while let Some((k, at_c)) = lower.pop() {

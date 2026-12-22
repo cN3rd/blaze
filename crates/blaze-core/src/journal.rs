@@ -4,6 +4,7 @@
 //! [`Journaled`] batches an [`crate::Effect::Journal`] completes with, and the [`Stamp`]s of a
 //! sweep ([`crate::Effect::Stamp`]) that compares what a file is now with what it was.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::{Alloc, AllocFailure, LenIdx as _, cap};
@@ -268,7 +269,7 @@ impl Stamp {
     /// Little-endian, `BYTES` long, as an image keeps it.
     pub fn encode(&self, out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> Result<(), AllocFailure>
     {
-        out.try_reserve(Self::BYTES, alloc)?;
+        out.try_reserve(Self::BYTES)?;
         out.try_extend_from_slice(&self.ino.to_le_bytes(), alloc)?;
         out.try_extend_from_slice(&self.size.to_le_bytes(), alloc)?;
         out.try_extend_from_slice(&self.mtime_ns.to_le_bytes(), alloc)?;

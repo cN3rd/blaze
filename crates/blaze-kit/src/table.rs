@@ -35,6 +35,7 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::{
     any::type_name,
@@ -371,7 +372,7 @@ impl<I: Id, A: Allocator> TableSet<I, A> {
         }
         let words = ids / 64 + usize::from(ids % 64 != 0);
         let erased = Erased::new(&alloc);
-        let words = { let alloc = erased.handle(); cap::Vec::try_with_capacity(words, alloc) }?;
+        let words = { let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(words)) }?;
         Ok(TableSet { storage: TableWords { words, alloc }, _id: PhantomData })
     }
 

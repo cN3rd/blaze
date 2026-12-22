@@ -6,6 +6,8 @@
 //! - oversized frame refusal (`> MAX_MESSAGE_BYTES`),
 //! - deterministic `encode_tool_result_in` and `encode_error_in`.
 
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 use blaze_own::cap::StringCompat;
 use core::mem::size_of;
 
@@ -446,7 +448,7 @@ fn invalid_envelopes_unknown_methods_and_oversized_frames() {
             alloc,
         );
 
-        let huge = CompactVec::from_elem(b' ', MAX_MESSAGE_BYTES + 1, alloc);
+        let huge = CompactVec::from_iter(core::iter::repeat_n(b' ', MAX_MESSAGE_BYTES + 1));
         let step = core.step(huge.as_slice(), alloc);
         huge.free(alloc);
         assert_error_code(step, ERR_INVALID_REQUEST, Some("MAX_MESSAGE_BYTES"), alloc);
@@ -463,7 +465,7 @@ fn encode_tool_result_and_error_are_deterministic_compact_json() {
         let eval_resp = LinearGuard::new(
             EvalResponse::ok(
                 1,
-                Some(CompactString::from_str("42", alloc)),
+                Some(CompactString::from("42")),
                 CompactString::new(),
                 CompactString::new(),
                 2,
@@ -566,9 +568,9 @@ fn driver_helpers_resolve_home_parse_diagnostics_and_format_summaries() {
         let err_eval = EvalResponse {
             ok: false,
             turn: 2,
-            value: Some(CompactString::from_str("partial", alloc)),
+            value: Some(CompactString::from("partial")),
             stdout: CompactString::new(),
-            stderr: CompactString::from_str(stderr, alloc),
+            stderr: CompactString::from(stderr),
             diagnostics: diags,
             wall_ms: 9,
         };
@@ -587,8 +589,8 @@ fn driver_helpers_resolve_home_parse_diagnostics_and_format_summaries() {
 
         let ok_eval = EvalResponse::ok(
             3,
-            Some(CompactString::from_str("84", alloc)),
-            CompactString::from_str("hi\n", alloc),
+            Some(CompactString::from("84")),
+            CompactString::from("hi\n"),
             CompactString::new(),
             5,
         );
@@ -635,8 +637,8 @@ fn warning_only_eval_failure_keeps_the_driver_error() {
                 ok: false,
                 turn: 1,
                 value: None,
-                stdout: CompactString::from_str("partial", alloc),
-                stderr: CompactString::from_str(stderr, alloc),
+                stdout: CompactString::from("partial"),
+                stderr: CompactString::from(stderr),
                 diagnostics: parse_blaze_diagnostics("warning: unused variable", alloc),
                 wall_ms: 1,
             };
@@ -820,12 +822,12 @@ fn frame_limit_requires_a_complete_terminator() {
             None,
             alloc,
         );
-        let mut frame = CompactVec::from_elem(b' ', MAX_MESSAGE_BYTES, alloc);
+        let mut frame = CompactVec::from_iter(core::iter::repeat_n(b' ', MAX_MESSAGE_BYTES));
         let ping = br#"{"jsonrpc":"2.0","method":"ping","id":1}"#;
         frame.as_mut_slice()[..ping.len()].copy_from_slice(ping);
-        frame.push(b'\r', alloc);
+        frame.push(b'\r');
         assert_error_code(core.step(frame.as_slice(), alloc), ERR_INVALID_REQUEST, Some("MAX_MESSAGE_BYTES"), alloc);
-        frame.push(b'\n', alloc);
+        frame.push(b'\n');
         let step = core.step(frame.as_slice(), alloc);
         let Step::Reply(reply) = step else { panic!("expected a ping reply") };
         assert_eq!(reply.as_str(), r#"{"id":1,"jsonrpc":"2.0","result":{}}"#);
@@ -840,7 +842,7 @@ fn unwritable_result_leaves_return_an_error_with_the_original_id() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
-        let id = RequestId::Text(CompactString::from_str("a\nb", alloc));
+        let id = RequestId::Text(CompactString::from("a\nb"));
         let bytes = Value::Bytes(DataVec::new_in(&counting));
         let reply = encode_result_in(&id, &bytes, alloc);
         assert!(reply.as_str().contains(r#""id":"a\nb""#));

@@ -11,6 +11,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::cap::Map;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::CompactVec};
 
@@ -274,13 +275,13 @@ impl EGraph {
         if node_id == SENTINEL || u32::try_from(edge_end).is_err() {
             return Err(EgglogError::AllocFailed);
         }
-        self.nodes.try_reserve(1, alloc)?;
-        self.uf_parent.try_reserve(1, alloc)?;
-        self.class_size.try_reserve(1, alloc)?;
-        self.proof_parent.try_reserve(1, alloc)?;
-        self.use_head.try_reserve(1, alloc)?;
-        self.use_node.try_reserve(args.len(), alloc)?;
-        self.use_next.try_reserve(args.len(), alloc)?;
+        self.nodes.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        self.uf_parent.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        self.class_size.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        self.proof_parent.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        self.use_head.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        self.use_node.try_reserve(args.len()).map_err(blaze_own::AllocFailure::from)?;
+        self.use_next.try_reserve(args.len()).map_err(blaze_own::AllocFailure::from)?;
         self.hashcons.try_reserve(1, alloc)?;
         self.concrete.try_reserve(1, alloc)?;
         self.concrete.try_insert(key, node_id, alloc).map_err(EgglogError::refused)?;
@@ -383,7 +384,7 @@ impl EGraph {
             edge = *self.use_next.as_slice().get(idx).ok_or(EgglogError::NotProvable)?;
             count = count.checked_add(1).ok_or(EgglogError::AllocFailed)?;
         }
-        self.rebuild_worklist.try_reserve(count, alloc)?;
+        self.rebuild_worklist.try_reserve(count).map_err(blaze_own::AllocFailure::from)?;
 
         // Attach `b`'s proof spanning tree onto `a` by reversing `b`'s path to its proof root.
         self.reroot_proof_tree(b)?;
@@ -499,7 +500,7 @@ impl EGraph {
         // Export the term DAG prefix in topological order (since concrete node children always
         // have smaller IDs than their parents, `0..total` is already topologically sorted!).
         let mut terms = LinearGuard::new(
-            CompactVec::<EqTermNode>::try_with_capacity(total, alloc)?,
+            Ok::<_, blaze_own::AllocFailure>(CompactVec::<EqTermNode>::with_capacity(total)).map_err(blaze_own::AllocFailure::from)?,
             |v| v.drop_with(alloc),
         );
         for node in self.nodes.as_slice() {
@@ -904,7 +905,7 @@ impl EgglogEngine {
         if instantiate_atom(&rule.head, &bound).is_none() || self.rule_ids.contains_key(&rule.id) {
             return Err(EgglogError::NotProvable);
         }
-        self.rules.try_reserve(1, alloc)?;
+        self.rules.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         self.rule_ids.try_insert(rule.id, (), alloc).map_err(EgglogError::refused)?;
         self.rules.try_push(rule, alloc).map_err(EgglogError::refused)?;
         self.delta_start = 0;
@@ -936,7 +937,7 @@ impl EgglogEngine {
         rule_id: RuleId,
         alloc: Alloc<'_>,
     ) -> Result<DeclaredEqAxiom, EgglogError> {
-        self.axioms.try_reserve(1, alloc)?;
+        self.axioms.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         let ax = self.egraph.union_axiom(lhs, rhs, rule_id, alloc)?;
         self.axioms
             .try_push(ax, alloc)
@@ -972,16 +973,16 @@ impl EgglogEngine {
             return Err(EgglogError::AllocFailed);
         }
         // No partial relation, provenance or column links on allocation failure.
-        self.facts.try_reserve(1, alloc)?;
-        self.derivs.try_reserve(1, alloc)?;
+        self.facts.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        self.derivs.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         self.fact_map.try_reserve(1, alloc)?;
-        self.rel_next.try_reserve(1, alloc)?;
+        self.rel_next.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         self.rel_head.try_reserve(1, alloc)?;
         self.col_head.try_reserve(usize::from(fact.arity), alloc)?;
-        self.col_next_0.try_reserve(1, alloc)?;
-        self.col_next_1.try_reserve(1, alloc)?;
-        self.col_next_2.try_reserve(1, alloc)?;
-        self.col_next_3.try_reserve(1, alloc)?;
+        self.col_next_0.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        self.col_next_1.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        self.col_next_2.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        self.col_next_3.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         self.facts
             .try_push(fact, alloc)
             .map_err(EgglogError::refused)?;
@@ -1081,7 +1082,7 @@ impl EgglogEngine {
             let mut delta_rel_head =
                 LinearGuard::new(Map::<RelationId, u32>::new(), |m| m.drop_with(alloc));
             let mut delta_rel_next = LinearGuard::new(
-                CompactVec::<u32>::try_with_capacity(delta.len(), alloc)?,
+                Ok::<_, blaze_own::AllocFailure>(CompactVec::<u32>::with_capacity(delta.len())).map_err(blaze_own::AllocFailure::from)?,
                 |v| v.drop_with(alloc),
             );
             for (pos, fact) in delta.iter().enumerate() {

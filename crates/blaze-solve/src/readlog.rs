@@ -16,6 +16,7 @@
 //! sort this replaces). The order of a segment is the order of first reads, a function of the
 //! evaluation alone (rule 25); a writer that wants another order sorts once where it writes.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::{FixedState, Map, MapOpts};
 use blaze_own::cap::{CompactVec, Vec as CapVec};
 use blaze_own::{Alloc, DropWith};
@@ -88,9 +89,9 @@ impl<'a> SegLog<'a> {
             return Ok(());
         }
         let at = crate::error::row(columns.log.len())?;
-        columns.prev.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+        columns.prev.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
         columns.log.try_push(id, alloc).map_err(|e| SolveError::Allocation(e.why))?;
-        columns.prev.push(p, alloc);
+        columns.prev.push(p);
         *last = at;
         Ok(())
     }

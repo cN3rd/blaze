@@ -98,13 +98,13 @@ fn ends<'a>(strs: &[&[u8]], alloc: Alloc<'a>) -> Result<(LinearGuard<Vec<u64>, i
 {
     let mut ends = super::scratch(offset_count(strs.len())?, alloc)?;
     let mut at = 0u64;
-    ends.push(0, alloc);
+    ends.push(0);
     for s in strs {
         at = at.checked_add(s.len().widen_to::<u64>()).ok_or(EncError::TooLong {
             what: "a string column's bytes",
             len: usize::MAX,
         })?;
-        ends.push(at, alloc);
+        ends.push(at);
     }
     Ok((ends, usize::try_from(at).unwrap_or(usize::MAX)))
 }
@@ -131,8 +131,8 @@ fn fsst_estimate(strs: &[&[u8]], alloc: Alloc<'_>) -> Result<(Table, usize), Enc
         if s.is_empty() {
             continue;
         }
-        sample.try_reserve(1, alloc)?;
-        sample.push(s, alloc);
+        sample.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+        sample.push(s);
         raw += s.len();
     }
     let table = Table::build(&sample, alloc)?;
@@ -180,10 +180,10 @@ fn write_fsst(
 ) -> Result<(), EncError> {
     let mut ends = super::scratch(offset_count(strs.len())?, alloc)?;
     let mut codes = super::scratch(0, alloc)?;
-    ends.push(0u64, alloc);
+    ends.push(0u64);
     for s in strs {
         table.encode(s, &mut codes, alloc)?;
-        ends.push(codes.len().widen_to::<u64>(), alloc);
+        ends.push(codes.len().widen_to::<u64>());
     }
     out.put(&[KIND_FSST], alloc)?;
     out.put(&len32(strs.len(), "a string column")?.to_le_bytes(), alloc)?;
@@ -222,7 +222,7 @@ pub fn encode_strs(
         None => {
             let mut codes = super::scratch(strs.len(), alloc)?;
             for &c in dict.codes() {
-                codes.push(u64::from(c), alloc);
+                codes.push(u64::from(c));
             }
             let codes_size = ints_size(&codes, codes_policy, alloc)?.saturating_add(9);
             let (table, fsst_size) = fsst_estimate(strs, alloc)?;
@@ -272,7 +272,7 @@ pub fn encode_strs(
             patch32(out, size_at, size)?;
             let mut codes = super::scratch(strs.len(), alloc)?;
             for &c in dict.codes() {
-                codes.push(u64::from(c), alloc);
+                codes.push(u64::from(c));
             }
             let _ = encode_ints(&codes, codes_policy, out, alloc)?;
         }

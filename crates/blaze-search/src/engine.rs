@@ -1,6 +1,8 @@
 //! Generic multi-signal [`SearchEngine`], multi-branch cross-language RRF, and LLM-first
 //! structured output (`blaze-data::Value`, `blaze-tab`, `blaze-json`, and `--explain`).
 
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::fmt;
@@ -704,7 +706,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
             if existing.is_some() {
                 { let alloc = owner.handle();
                     rec.namespace.clear();
-                    rec.namespace.push_str(input.namespace, alloc);
+                    rec.namespace.push_str(input.namespace);
                 }
             }
             for (&term_id, &field_tf) in doc_terms.iter() {
@@ -719,8 +721,8 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                 let slot = u32::try_from(list.len())
                     .map_err(IndexError::DocumentIndex)?;
                 { let alloc = owner.handle();
-                    rec.indexed_terms.push((term_id, slot), alloc);
-                    list.push(Posting { doc_id, field_tf, doc_slot }, alloc);
+                    rec.indexed_terms.push((term_id, slot));
+                    list.push(Posting { doc_id, field_tf, doc_slot });
                 }
             }
 
@@ -750,24 +752,24 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                 let Some(list) = index.postings.get_mut_at(at) else {
                     return Err(IndexError::TermIdsExhausted);
                 };
-                list.try_reserve(1, alloc).map_err(IndexError::Allocation)?;
+                list.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(IndexError::Allocation)?;
             }
             if replacing {
                 let Some(rec) = index.docs.get_mut_at(id.index()) else {
                     return Err(IndexError::DocumentIdsExhausted);
                 };
                 let extra = terms.len().saturating_sub(rec.indexed_terms.len());
-                rec.indexed_terms.try_reserve(extra, alloc).map_err(IndexError::Allocation)?;
+                rec.indexed_terms.try_reserve(extra).map_err(blaze_own::AllocFailure::from).map_err(IndexError::Allocation)?;
                 let bytes = input.namespace.len().saturating_sub(rec.namespace.len());
-                rec.namespace.try_reserve(bytes, alloc).map_err(IndexError::Allocation)?;
+                rec.namespace.try_reserve(bytes).map_err(blaze_own::AllocFailure::from).map_err(IndexError::Allocation)?;
             } else {
                 index.doc_ids.try_reserve(1, alloc).map_err(IndexError::Allocation)?;
-                index.docs.try_reserve(1, alloc).map_err(IndexError::Allocation)?;
-                let namespace = cap::String::try_from_str(input.namespace, alloc)
+                index.docs.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(IndexError::Allocation)?;
+                let namespace = Ok::<_, blaze_own::AllocFailure>(cap::String::from(input.namespace))
                     .map_err(IndexError::Allocation)?;
-                let indexed_terms = cap::Vec::<(u32, u32)>::try_with_capacity(terms.len(), alloc)
+                let indexed_terms = Ok::<_, blaze_own::AllocFailure>(cap::Vec::<(u32, u32)>::with_capacity(terms.len())).map_err(blaze_own::AllocFailure::from)
                     .map_err(IndexError::Allocation)?;
-                let uri = cap::String::try_from_str(input.uri, alloc).map_err(IndexError::Allocation)?;
+                let uri = Ok::<_, blaze_own::AllocFailure>(cap::String::from(input.uri)).map_err(IndexError::Allocation)?;
                 index.doc_ids.insert(uri, id, alloc);
                 index.docs.push(DocRecord {
                     namespace,
@@ -776,8 +778,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                     updated_ms: input.updated_ms,
                     field_lengths: [0; FieldKind::COUNT],
                     indexed_terms,
-                },
-                alloc);
+                });
             }
             Ok(())
         }
@@ -830,10 +831,10 @@ impl<A: Allocator + Clone> SearchEngine<A> {
         let owner = Erased::new(&index.alloc);
         { let alloc = owner.handle();
             index.terms.try_reserve(1, alloc).map_err(IndexError::Allocation)?;
-            index.postings.try_reserve(1, alloc).map_err(IndexError::Allocation)?;
-            let key = cap::String::try_from_str(term, alloc).map_err(IndexError::Allocation)?;
+            index.postings.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(IndexError::Allocation)?;
+            let key = Ok::<_, blaze_own::AllocFailure>(cap::String::from(term)).map_err(IndexError::Allocation)?;
             index.terms.insert(key, id, alloc);
-            index.postings.push(cap::Vec::new(), alloc);
+            index.postings.push(cap::Vec::new());
         }
         Ok(id)
     }
@@ -1159,7 +1160,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
 
         { let alloc = output;
             let w = query.weights;
-            let mut scored = cap::Vec::with_capacity(total_matched.min(MAX_INITIAL_ROWS), alloc);
+            let mut scored = cap::Vec::with_capacity(total_matched.min(MAX_INITIAL_ROWS));
 
             for (&doc_id, cand) in candidates.iter() {
                 let Some((uri, _)) = self.index.doc_ids.get_index(doc_id.index()) else {
@@ -1214,18 +1215,18 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                 // Signed zero and underflow must tie by document ID.
                 let total = if total.is_normal() { total } else { 0.0 };
 
-                let mut matched_terms = cap::Vec::with_capacity(cand.matched_term_ids.len().min(MAX_INITIAL_ROWS), alloc);
+                let mut matched_terms = cap::Vec::with_capacity(cand.matched_term_ids.len().min(MAX_INITIAL_ROWS));
                 for &tid in cand.matched_term_ids.iter() {
                     if let Some((t, _)) = self.index.terms.get_index(usize::try_from(tid).unwrap_or(usize::MAX)) {
-                        matched_terms.push(cap::String::from_str(t.as_str(), alloc), alloc);
+                        matched_terms.push(cap::String::from(t.as_str()));
                     }
                 }
                 matched_terms.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
 
                 scored.push(SearchHit {
                     doc_id,
-                    uri: cap::String::from_str(uri.as_str(), alloc),
-                    namespace: cap::String::from_str(rec.namespace.as_str(), alloc),
+                    uri: cap::String::from(uri.as_str()),
+                    namespace: cap::String::from(rec.namespace.as_str()),
                     kind: rec.kind,
                     script: rec.script,
                     score: total,
@@ -1240,8 +1241,7 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                         total,
                     },
                     matched_terms,
-                },
-                alloc);
+                });
             }
 
             scored.sort_unstable_by(|a, b| {
@@ -1263,13 +1263,12 @@ impl<A: Allocator + Clone> SearchEngine<A> {
                     alloc,
             );
             let mut top_namespaces =
-                cap::Vec::with_capacity(ns_counts.len().min(MAX_INITIAL_ROWS), alloc);
+                cap::Vec::with_capacity(ns_counts.len().min(MAX_INITIAL_ROWS));
             for (&ns, &count) in ns_counts.iter() {
                 top_namespaces.push(FacetCount {
-                    label: cap::String::from_str(ns, alloc),
+                    label: cap::String::from(ns),
                     count,
-                },
-                alloc);
+                });
             }
             top_namespaces.sort_unstable_by(|a, b| {
                 b.count.cmp(&a.count).then_with(|| a.label.as_str().cmp(b.label.as_str()))
@@ -1293,10 +1292,9 @@ fn build_enum_facets<'a>(
     for (label, count) in items {
         if count > 0 {
             out.push(FacetCount {
-                label: cap::String::from_str(label, alloc),
+                label: cap::String::from(label),
                 count,
-            },
-            alloc);
+            });
         }
     }
     out.sort_unstable_by(|a, b| {

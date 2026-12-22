@@ -79,6 +79,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{cap::Vec, replace_linear};
 
 use super::threads::{Woke, WORLD_ALLOC};
@@ -96,7 +97,7 @@ pub struct View {
 
 impl View {
     fn from_entries(entries: &[(usize, u64)]) -> Self {
-        let entries = { let alloc = WORLD_ALLOC.handle(); Vec::from_slice(entries, alloc) };
+        let entries = { let alloc = WORLD_ALLOC.handle(); <[_]>::to_vec(entries) };
         Self { entries }
     }
 
@@ -170,7 +171,7 @@ pub fn get_at<'a, K: PartialEq, V>(list: &'a [(K, V)], key: &K) -> Option<&'a V>
 fn put_at<K: PartialEq, V>(list: &mut Vec<(K, V)>, key: K, value: V) {
     match list.iter_mut().find(|(k, _)| *k == key) {
         Some(entry) => entry.1 = value,
-        None => { let alloc = WORLD_ALLOC.handle(); list.push((key, value), alloc) },
+        None => { let alloc = WORLD_ALLOC.handle(); list.push((key, value)) },
     }
 }
 
@@ -321,7 +322,7 @@ impl World {
             join_view(&self.cells, &mut all, &view.entries);
         }
         self.views.clear();
-        { let alloc = WORLD_ALLOC.handle(); self.views.push((0, all), alloc) };
+        { let alloc = WORLD_ALLOC.handle(); self.views.push((0, all)) };
         self.loaded.clear();
     }
 
@@ -448,7 +449,7 @@ impl World {
         let id = self.next;
         self.push_first(cell, id, value);
         if get_at(&self.views, &0).is_none() {
-            { let alloc = WORLD_ALLOC.handle(); self.views.push((0, View::from_entries(&[])), alloc) };
+            { let alloc = WORLD_ALLOC.handle(); self.views.push((0, View::from_entries(&[]))) };
         }
         for (_, view) in self.views.iter_mut() {
             view.put(cell, id);
@@ -461,10 +462,10 @@ impl World {
     fn push_first(&mut self, cell: usize, id: u64, value: u64) {
         let view = View::from_entries(&[(cell, id)]);
         { let alloc = WORLD_ALLOC.handle();
-            self.cells.reserve(1, alloc);
-            let mut msgs = Vec::with_capacity(1, alloc);
-            msgs.push(Msg { id, value, view, glued: false }, alloc);
-            self.cells.push(msgs, alloc);
+            self.cells.reserve(1);
+            let mut msgs = Vec::with_capacity(1);
+            msgs.push(Msg { id, value, view, glued: false });
+            self.cells.push(msgs);
         }
     }
 
@@ -610,7 +611,7 @@ impl World {
 
     pub(super) fn install_readings(&mut self, readings: &[u128]) {
         self.readings.clear();
-        { let alloc = WORLD_ALLOC.handle(); self.readings.extend_from_slice(readings, alloc) };
+        { let alloc = WORLD_ALLOC.handle(); self.readings.extend_from_slice(readings) };
     }
 
     /// Reads the clock. `moves`: it first becomes the later of itself and the script's next

@@ -5,6 +5,7 @@
 //! offset and length the file gives is held to the bytes it points into, and every count to
 //! what those bytes can hold, so a hostile file is a typed refusal, never a large allocation.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_columns::{Batch, Column, Field, Name, Scalar, Texts, Type, Values};
@@ -194,8 +195,8 @@ fn leaves<A: Allocator + Copy>(
         return Err(corrupt("", "a root of negative children"));
     };
     let capacity = children.min(schema.len()).min(INITIAL_CAPACITY);
-    out.try_reserve_exact(capacity, alloc).map_err(|why| allocation("", why))?;
-    fields.try_reserve_exact(capacity, alloc).map_err(|why| allocation("", why))?;
+    out.try_reserve_exact(capacity).map_err(|why| allocation("", why))?;
+    fields.try_reserve_exact(capacity).map_err(|why| allocation("", why))?;
     let mut at = 1;
     for _ in 0..children {
         let element = schema.get(at).ok_or_else(|| corrupt("", "a schema of fewer elements than its root's children"))?;
@@ -401,7 +402,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
     /// the same allocation capability. Each batch owns its column buffers.
     pub fn read(&self, columns: &[usize], alloc: Alloc<'_>) -> Result<cap::Vec<Batch<A>>, ParquetError> {
         let mut out = scratch::<Batch<A>>(alloc);
-        out.try_reserve_exact(self.row_groups().min(INITIAL_CAPACITY), alloc)
+        out.try_reserve_exact(self.row_groups().min(INITIAL_CAPACITY))
             .map_err(|why| allocation("", why))?;
         for group in 0..self.row_groups() {
             out.try_push(self.read_group(group, columns)?, alloc).map_err(|r| allocation("", r.why))?;
@@ -446,7 +447,7 @@ impl<'a, A: Allocator + Copy> File<'a, A> {
             }
         }
         let mut columns = scratch(alloc);
-        columns.try_reserve_exact(names.len().min(INITIAL_CAPACITY), alloc).map_err(|why| allocation("", why))?;
+        columns.try_reserve_exact(names.len().min(INITIAL_CAPACITY)).map_err(|why| allocation("", why))?;
         for (&name, &code) in names.iter().zip(requested.codes()) {
             let index = first.get(code.widen_to::<usize>()).copied().flatten()
                 .ok_or_else(|| ParquetError::Field { column: column_name(name), why: "a column the file does not have" })?;
@@ -838,7 +839,7 @@ fn decode<A: Allocator + Copy>(
         delta::DeltaError::Corrupt(what) => corrupt(name, what),
     };
     let decode_lengths = |input: &[u8], out: &mut cap::Vec<i64>| -> Result<(usize, usize), ParquetError> {
-        out.try_reserve_exact(present.min(INITIAL_CAPACITY), alloc).map_err(|why| allocation(name, why))?;
+        out.try_reserve_exact(present.min(INITIAL_CAPACITY)).map_err(|why| allocation(name, why))?;
         let mut result = Ok(());
         let decoded = delta::decode_i32(input, present, |it| {
             if result.is_ok() {

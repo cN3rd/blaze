@@ -10,6 +10,7 @@
 //! - Small `#[inline(never)]` `exec_*` methods so monomorphization across caller closures never
 //!   inflates generated code (rule 16).
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::net::{IpAddr, SocketAddr};
 
@@ -240,8 +241,7 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
                 token,
                 addr: share_address(&bound),
                 pending: Vec::new(),
-            },
-            alloc);
+            });
         }
         Ok((token, bound))
     }
@@ -284,18 +284,16 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
                 peer: Some(server_tok),
                 inbox: Vec::new(),
                 read_pos: 0,
-            },
-            alloc);
+            });
             self.conns.push(MemConn {
                 token: server_tok,
                 peer: Some(client_tok),
                 inbox: Vec::new(),
                 read_pos: 0,
-            },
-            alloc);
+            });
         }
         if let Some(listener) = self.listeners.get_mut_at(listener_idx) {
-            { let alloc = self.alloc; listener.pending.push((server_tok, peer_addr), alloc); }
+            { let alloc = self.alloc; listener.pending.push((server_tok, peer_addr)); }
         }
         Ok(client_tok)
     }
@@ -819,7 +817,7 @@ impl<'io, 'b, B: DirectNetBackend> DirectNetHandler<'io, 'b, B> {
                 return Err(DirectNetHandlerError::TableFull(e));
             }
         };
-        { let alloc = self.alloc; self.listener_addrs.push((token, bound_addr), alloc); }
+        { let alloc = self.alloc; self.listener_addrs.push((token, bound_addr)); }
         Ok(Ok(Listener::from_id(id)))
     }
 

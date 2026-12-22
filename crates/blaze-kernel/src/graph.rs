@@ -14,6 +14,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::hash::{Hash, Hasher as CoreHasher};
 

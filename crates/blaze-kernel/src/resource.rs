@@ -11,6 +11,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure, DropWith, FixedVec, cap::CompactVec};
 use blaze_qtt::Qty;
 
@@ -548,7 +549,7 @@ impl ResourceSolver {
             }
         }
 
-        let ops = CompactVec::try_from_slice(self.trace.as_slice(), alloc)?;
+        let ops = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(self.trace.as_slice()))?;
         let digest = compute_resource_proof_digest(ops.as_slice());
         Ok(ResourceProof { ops, digest })
     }

@@ -279,9 +279,9 @@ impl Taken {
         self.clear();
         if let Some(a) = g.ans {
             self.ans = Some((a.certainty, a.via));
-            self.words.extend_from_slice(a.words, alloc);
+            self.words.extend_from_slice(a.words);
         }
-        self.reads.extend_from_slice(g.reads, alloc);
+        self.reads.extend_from_slice(g.reads);
         self.required_depth = g.required_depth;
         self.overflow = g.overflow;
         self.reads_digest = g.reads_digest;
@@ -437,11 +437,11 @@ impl OwnedGoal {
 
     fn copy<'a>(key: GoalKey<'_>, goal: SharedGoal<'_>, alloc: Alloc<'a>) -> Guarded<'a, Self> {
         let mut entry = guard(Self::empty(), alloc);
-        entry.0.words.extend_from_slice(key.words, alloc);
+        entry.0.words.extend_from_slice(key.words);
         if let Some(ans) = goal.ans {
-            entry.0.words.extend_from_slice(ans.words, alloc);
+            entry.0.words.extend_from_slice(ans.words);
         }
-        entry.0.reads.extend_from_slice(goal.reads, alloc);
+        entry.0.reads.extend_from_slice(goal.reads);
         entry.0.key_len = key.words.len();
         entry.0.ans = goal.ans.map(|ans| (ans.certainty, ans.via));
         entry.0.required_depth = goal.required_depth;

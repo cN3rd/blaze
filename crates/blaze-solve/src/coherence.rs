@@ -29,6 +29,7 @@
 //! - The leak check and `involves_placeholder` of `overlap`, and its intercrate ambiguity causes.
 //! - `impls_are_allowed_to_overlap`'s rule that impls referencing an error may overlap.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::cap::Set;
 use blaze_own::{Alloc, Vec, cap};
 use crate::guarded::{Guarded, guard};
@@ -263,11 +264,11 @@ fn orphan_walk_inner<T: Tys, F: Facts, L: Log + ?Sized>(
     let mut fuel = fold::WalkFuel(fold::MAX_WALK);
     let initial = crate::index(args.len.max(1));
     fuel.charge(initial)?;
-    stack.try_reserve(initial, alloc).map_err(SolveError::Allocation)?;
+    stack.try_reserve(initial).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
     for i in (1..args.len).rev() {
-        stack.push(tys.list_get(args, i), alloc);
+        stack.push(tys.list_get(args, i));
     }
-    stack.push(self_ty, alloc);
+    stack.push(self_ty);
     while stack.len() > base {
         let Some(t) = stack.pop() else { break };
         let t = tys.shallow_resolve(t);
@@ -344,9 +345,9 @@ fn orphan_walk_inner<T: Tys, F: Facts, L: Log + ?Sized>(
                         }
                     } else {
                         fuel.charge(crate::index(l.len))?;
-                        stack.try_reserve(crate::index(l.len), alloc).map_err(SolveError::Allocation)?;
+                        stack.try_reserve(crate::index(l.len)).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
                         for i in (0..l.len).rev() {
-                            stack.push(tys.list_get(l, i), alloc);
+                            stack.push(tys.list_get(l, i));
                         }
                     }
                 }
@@ -642,7 +643,7 @@ fn impl_params<'a>(s: &mut Scratch<'_>, h: &ImplHeader<'_>, alloc: Alloc<'a>) ->
         }
     }
     let mut is_const = {
-        guard(cap::Vec::try_from_elem(false, crate::index(h.generics), alloc).map_err(SolveError::Allocation)?, alloc)
+        guard(Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(false, crate::index(h.generics)))).map_err(SolveError::Allocation)?, alloc)
     };
     // A GAT can extend either namespace. Each value must fit its combined
     // arity, and only the excess over its own slots constrains the impl.
@@ -954,7 +955,7 @@ mod tests {
         let world = crate::testing::world::World::build(&[])?;
         let mut reads = crate::readlog::ReadLog::new_in(alloc);
         let mut buffers = guard((cap::Vec::new(), cap::Vec::new()), alloc);
-        buffers.0.0.push(Ty::NONE, alloc);
+        buffers.0.0.push(Ty::NONE);
         let args = List { start: 0, len: u32::MAX };
         let result = orphan_walk(&tys, &Ask::new(&world), &mut reads, &mut buffers, Ty::NONE, args, InCrate::Local);
         assert_eq!(result, Err(Stop::Error(SolveError::Limit(Limit::Walk))));

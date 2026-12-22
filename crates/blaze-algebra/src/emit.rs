@@ -2,6 +2,7 @@
 //! ([`emit_rust_fn`]), turning any differentiated/simplified/solved DAG into readable formulas
 //! or zero-overhead Rust code using `blaze_math`.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Alloc, Erased, String as OwnString, cap, text::format_into};
@@ -30,7 +31,7 @@ pub fn format_expr<A: Allocator + Copy>(
         let mut charge = crate::expansion_budget(n);
         let mut out = OwnString::new_in(g.alloc());
         let mut stack = cap::Vec::<FmtTask>::new();
-        stack.push(FmtTask::Node(root, 0), alloc);
+        stack.push(FmtTask::Node(root, 0));
         while let Some(task) = stack.pop() {
             match task {
                 FmtTask::Str(s) => out.push_str(s),
@@ -50,7 +51,7 @@ pub fn format_expr<A: Allocator + Copy>(
                     let need_parens = prec < parent_prec;
                     if need_parens {
                         out.push('(');
-                        stack.push(FmtTask::Str(")"), alloc);
+                        stack.push(FmtTask::Str(")"));
                     }
                     match op {
                         Op::Const(bits) => {
@@ -66,34 +67,34 @@ pub fn format_expr<A: Allocator + Copy>(
                         }
                         Op::Neg(a) => {
                             out.push('-');
-                            stack.push(FmtTask::Node(a, 3), alloc);
+                            stack.push(FmtTask::Node(a, 3));
                         }
                         Op::Add(a, b) => {
-                            stack.push(FmtTask::Node(b, 1), alloc);
-                            stack.push(FmtTask::Str(" + "), alloc);
-                            stack.push(FmtTask::Node(a, 1), alloc);
+                            stack.push(FmtTask::Node(b, 1));
+                            stack.push(FmtTask::Str(" + "));
+                            stack.push(FmtTask::Node(a, 1));
                         }
                         Op::Sub(a, b) => {
-                            stack.push(FmtTask::Node(b, 2), alloc);
-                            stack.push(FmtTask::Str(" - "), alloc);
-                            stack.push(FmtTask::Node(a, 1), alloc);
+                            stack.push(FmtTask::Node(b, 2));
+                            stack.push(FmtTask::Str(" - "));
+                            stack.push(FmtTask::Node(a, 1));
                         }
                         Op::Mul(a, b) => {
-                            stack.push(FmtTask::Node(b, 2), alloc);
-                            stack.push(FmtTask::Str(" * "), alloc);
-                            stack.push(FmtTask::Node(a, 2), alloc);
+                            stack.push(FmtTask::Node(b, 2));
+                            stack.push(FmtTask::Str(" * "));
+                            stack.push(FmtTask::Node(a, 2));
                         }
                         Op::Div(a, b) => {
-                            stack.push(FmtTask::Node(b, 3), alloc);
-                            stack.push(FmtTask::Str(" / "), alloc);
-                            stack.push(FmtTask::Node(a, 2), alloc);
+                            stack.push(FmtTask::Node(b, 3));
+                            stack.push(FmtTask::Str(" / "));
+                            stack.push(FmtTask::Node(a, 2));
                         }
                         Op::Pow(a, b) => {
-                            stack.push(FmtTask::Node(b, 4), alloc);
-                            stack.push(FmtTask::Str("^"), alloc);
+                            stack.push(FmtTask::Node(b, 4));
+                            stack.push(FmtTask::Str("^"));
                             // Powers associate to the right, so a power used
                             // as the base must keep its parentheses.
-                            stack.push(FmtTask::Node(a, 5), alloc);
+                            stack.push(FmtTask::Node(a, 5));
                         }
                         Op::Sin(a) => push_call(&mut out, &mut stack, "sin", a, alloc),
                         Op::Cos(a) => push_call(&mut out, &mut stack, "cos", a, alloc),
@@ -105,21 +106,21 @@ pub fn format_expr<A: Allocator + Copy>(
                         Op::Abs(a) => push_call(&mut out, &mut stack, "abs", a, alloc),
                         Op::Select(c, t, e) => {
                             out.push_str("select(");
-                            stack.push(FmtTask::Str(")"), alloc);
-                            stack.push(FmtTask::Node(e, 0), alloc);
-                            stack.push(FmtTask::Str(", "), alloc);
-                            stack.push(FmtTask::Node(t, 0), alloc);
-                            stack.push(FmtTask::Str(", "), alloc);
-                            stack.push(FmtTask::Node(c, 0), alloc);
+                            stack.push(FmtTask::Str(")"));
+                            stack.push(FmtTask::Node(e, 0));
+                            stack.push(FmtTask::Str(", "));
+                            stack.push(FmtTask::Node(t, 0));
+                            stack.push(FmtTask::Str(", "));
+                            stack.push(FmtTask::Node(c, 0));
                         }
                         Op::Fma(a, b, c) => {
                             out.push_str("fma(");
-                            stack.push(FmtTask::Str(")"), alloc);
-                            stack.push(FmtTask::Node(c, 0), alloc);
-                            stack.push(FmtTask::Str(", "), alloc);
-                            stack.push(FmtTask::Node(b, 0), alloc);
-                            stack.push(FmtTask::Str(", "), alloc);
-                            stack.push(FmtTask::Node(a, 0), alloc);
+                            stack.push(FmtTask::Str(")"));
+                            stack.push(FmtTask::Node(c, 0));
+                            stack.push(FmtTask::Str(", "));
+                            stack.push(FmtTask::Node(b, 0));
+                            stack.push(FmtTask::Str(", "));
+                            stack.push(FmtTask::Node(a, 0));
                         }
                     }
                 }
@@ -138,8 +139,8 @@ fn push_call<A: Allocator + Copy>(
 ) {
     out.push_str(name);
     out.push('(');
-    stack.push(FmtTask::Str(")"), alloc);
-    stack.push(FmtTask::Node(arg, 0), alloc);
+    stack.push(FmtTask::Str(")"));
+    stack.push(FmtTask::Node(arg, 0));
 }
 
 fn op_prec(op: Op) -> u8 {

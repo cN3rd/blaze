@@ -22,6 +22,7 @@
 //! Every table is bounded (rule 18): past [`MAX_WHY_ROWS`] rows nothing more is kept and a walk
 //! that needs a row not kept ends at [`Leaf::NotKept`], named, never a guess.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::{FixedState, Map, MapOpts};
 use blaze_own::cap::SmallVec;
 use blaze_own::{Alloc, DropWith, LenIdx, Vec};
@@ -233,7 +234,7 @@ impl<'a> MaybeLog<'a> {
             return None;
         }
         while self.columns.0.notes.len() <= top {
-            { let alloc = self.columns.1; self.columns.0.notes.push(Note { shallow: Shallow::Rule, rounds: false, limit: None }, alloc) };
+            { let alloc = self.columns.1; self.columns.0.notes.push(Note { shallow: Shallow::Rule, rounds: false, limit: None }) };
         }
         self.columns.0.notes.get_mut(top)
     }
@@ -248,7 +249,7 @@ impl<'a> MaybeLog<'a> {
         if self.columns.0.cands.len() >= MAX_WHY_ROWS {
             return;
         }
-        { let alloc = self.columns.1; self.columns.0.cands.push((done, cand, cause), alloc) };
+        { let alloc = self.columns.1; self.columns.0.cands.push((done, cand, cause)) };
     }
 
     /// The cause kept for the response at `dones` index `done` (the latest: an older entry at
@@ -288,7 +289,7 @@ impl<'a> MaybeLog<'a> {
         }
         if self.columns.0.rows.len() < MAX_WHY_ROWS {
             let Ok(idx) = u32::try_from(self.columns.0.rows.len()) else { return };
-            { let alloc = self.columns.1; self.columns.0.rows.push(Row { input, verdict }, alloc) };
+            { let alloc = self.columns.1; self.columns.0.rows.push(Row { input, verdict }) };
             self.index.insert(input, idx);
         }
     }

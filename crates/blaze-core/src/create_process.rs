@@ -6,6 +6,7 @@
 //!
 //! The work is on UTF-16 code units, so the rules are tested on every platform.
 
+use blaze_own::cap::VecCompat;
 use std::io;
 
 use blaze_own::{Alloc, DropWith, LinearGuard, cap};
@@ -66,7 +67,7 @@ pub fn wide_command_line(
             String::from_utf16_lossy(program)
         )));
     }
-    let units = cap::Vec::try_with_capacity(program.len().saturating_add(3).min(4096), alloc)
+    let units = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(program.len().saturating_add(3).min(4096))).map_err(blaze_own::AllocFailure::from)
         .map_err(allocation)?;
     let mut line = LinearGuard::new(units, move |v| v.drop_with(alloc));
     line.try_push(QUOTE, alloc).map_err(|r| allocation(r.why))?;

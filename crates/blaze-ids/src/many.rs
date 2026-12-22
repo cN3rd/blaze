@@ -6,6 +6,7 @@
 //! length and grouping, and the tests here hold one lane from the key to `blaze-blake3`,
 //! so a change in any fails there and not in an ID.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 #[cfg(all(target_arch = "x86_64", not(mblaze)))]
@@ -107,7 +108,7 @@ pub(super) fn of_many_into<L: Leading, A: Allocator + Clone>(
     let largest = (1..groups.rows()).map(|group| groups.row(group).len()).max().unwrap_or(0);
     if cvs.len() < largest {
         let erased = Erased::new(cursors.allocator());
-        { let alloc = erased.handle(); cvs.resize(largest, [0; 8], alloc) }
+        { let alloc = erased.handle(); cvs.resize(largest, [0; 8]) }
     }
     for (slot, input) in out.iter_mut().zip(inputs) {
         if leading(input.len()).is_none() {

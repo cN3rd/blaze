@@ -20,6 +20,7 @@
 //!     self type and argument: the impl candidates assembled (each one header imported and
 //!     fresh arguments made, `Stats::impl_candidates`) are the matching impl and the ANY one.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::Int as _;
 use std::collections::HashMap;
 use alloc::format;

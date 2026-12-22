@@ -133,9 +133,9 @@ impl Table {
         let mut candidates = super::scratch::<(u64, u8, u64)>(0, alloc)?;
         for _ in 0..ROUNDS {
             single.clear();
-            single.resize(CODES, 0, alloc);
+            single.resize(CODES, 0);
             pairs.clear();
-            pairs.resize(CODES * CODES, 0, alloc);
+            pairs.resize(CODES * CODES, 0);
             let mut read = 0usize;
             for s in sample {
                 if read >= SAMPLE {
@@ -173,8 +173,8 @@ impl Table {
             for (code, &count) in single.iter().enumerate() {
                 if count > 0 {
                     let (bytes, len) = symbol(code)?;
-                    candidates.try_reserve(1, alloc)?;
-                    candidates.push((bytes, len, u64::from(count) * u64::from(len)), alloc);
+                    candidates.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+                    candidates.push((bytes, len, u64::from(count) * u64::from(len)));
                 }
             }
             for (a, (&frequency, row)) in single.iter().zip(pairs.chunks_exact(CODES)).enumerate() {
@@ -192,8 +192,8 @@ impl Table {
                     let (bb, bl) = symbol(b)?;
                     let len = (al + bl).min(8);
                     let bytes = (ab | (bb << (8 * u32::from(al)))) & bits::mask(8 * len);
-                    candidates.try_reserve(1, alloc)?;
-                    candidates.push((bytes, len, u64::from(count) * u64::from(len)), alloc);
+                    candidates.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+                    candidates.push((bytes, len, u64::from(count) * u64::from(len)));
                 }
             }
             // One candidate a symbol, its gains summed.
@@ -226,18 +226,18 @@ impl Table {
             what: "an escaped FSST string",
             len: s.len(),
         })?;
-        out.try_reserve(worst, alloc)?;
+        out.try_reserve(worst).map_err(blaze_own::AllocFailure::from)?;
         let mut at = 0;
         while let Some(&byte) = s.get(at) {
             match self.longest(s, at) {
                 Some((code, len)) => {
-                    out.push(code, alloc);
+                    out.push(code);
                     at += len;
                 }
                 None => {
-                    out.push(ESCAPE, alloc);
+                    out.push(ESCAPE);
                     if !plant::on(Plant::EscapeDropsByte) {
-                        out.push(byte, alloc);
+                        out.push(byte);
                     }
                     at += 1;
                 }

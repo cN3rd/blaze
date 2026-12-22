@@ -22,6 +22,7 @@
 
 #![blaze::host_glue]
 
+use blaze_own::cap::VecCompat;
 use core::simd::cmp::SimdPartialEq;
 use core::simd::Simd;
 
@@ -95,7 +96,7 @@ pub fn columns_of(fps: &[Fingerprint], out: &mut Vec<u8, Alloc<'_>>) -> u32 {
 pub(crate) fn columns_into(fps: &[Fingerprint], out: &mut cap::Vec<u8>, alloc: Alloc<'_>) -> u32 {
     build_columns(fps, move |size| {
         out.clear();
-        out.resize(size, 0, alloc);
+        out.resize(size, 0);
         out.as_mut_slice()
     })
 }
@@ -596,7 +597,8 @@ pub fn filter(g: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32, Alloc<'_>>)
 
 #[cfg(test)]
 mod head_byte_tests {
-    use super::{Portable, fingerprint_impl, impl_head_byte};
+    use blaze_own::cap::VecCompat;
+use super::{Portable, fingerprint_impl, impl_head_byte};
     use crate::term::{AliasKind, Def, FnPtrHeader, IntTy, List, Mutbl, Rigid, Ty, TyKind, UintTy, ValTy};
 
     #[test]

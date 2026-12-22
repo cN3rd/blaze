@@ -11,6 +11,7 @@
 //! are PLAIN or a dictionary. Levels are the hybrid. Every encoding is one DuckDB reads, and
 //! [`crate::File`] reads every one written here.
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, ops::Range};
 
 use blaze_columns::{Batch, Column, Field, Scalar, Type, Values};
@@ -188,7 +189,7 @@ fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec
     let storage = Erased::new(&alloc);
     let element = |name: &str| -> Result<SchemaElement<A>, ParquetError> {
         let name = { let alloc = storage.handle();
-            match cap::String::try_from_str(name, alloc) {
+            match Ok::<_, blaze_own::AllocFailure>(cap::String::from(name)) {
                 Ok(name) => name,
                 Err(error) => return Err(refused_alloc(error)),
             }
@@ -290,11 +291,11 @@ impl Stats {
                 }
             }
             None => {
-                let low = match cap::Vec::try_from_slice(value, alloc) {
+                let low = match Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(value)) {
                     Ok(low) => low,
                     Err(error) => return Err(refused_alloc(error)),
                 };
-                let high = match cap::Vec::try_from_slice(value, alloc) {
+                let high = match Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(value)) {
                     Ok(high) => high,
                     Err(error) => {
                         low.drop_with(alloc);
@@ -1005,7 +1006,7 @@ impl<A: Allocator + Copy> Writer<A> {
         let state = WriteState::new(fields, options, alloc)?;
         let storage = Erased::new(&alloc);
         { let alloc = storage.handle();
-            match cap::Vec::try_from_slice(&MAGIC, alloc) {
+            match Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&MAGIC)) {
                 Ok(out) => Ok(Self { state, out, failure: None }),
                 Err(error) => Err(refused_alloc(error)),
             }
@@ -1072,8 +1073,8 @@ impl<A: Allocator + Copy> WriteState<A> {
         };
         let storage = Erased::new(&writer.alloc);
         { let alloc = storage.handle();
-            writer.chunks.try_reserve(fields.len().min(1024), alloc).map_err(refused_alloc)?;
-            writer.fields.try_reserve(fields.len().min(1024), alloc).map_err(refused_alloc)?;
+            writer.chunks.try_reserve(fields.len().min(1024)).map_err(blaze_own::AllocFailure::from).map_err(refused_alloc)?;
+            writer.fields.try_reserve(fields.len().min(1024)).map_err(blaze_own::AllocFailure::from).map_err(refused_alloc)?;
             for field in fields {
                 writer.fields.try_push(crate::read::copy_field(field, writer.alloc)?, alloc)
                     .map_err(|r| refused_alloc(r.why))?;
@@ -1150,19 +1151,19 @@ impl<A: Allocator + Copy> WriteState<A> {
             }
             let storage = Erased::new(&self.alloc);
             let encodings = { let alloc = storage.handle();
-                let mut encodings = match cap::Vec::try_with_capacity(chunk.encodings.len().saturating_add(2), alloc) {
+                let mut encodings = match Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(chunk.encodings.len().saturating_add(2))) {
                     Ok(encodings) => encodings,
                     Err(error) => return Err(refused_alloc(error)),
                 };
-                encodings.push(encoding::RLE, alloc);
+                encodings.push(encoding::RLE);
                 if chunk.dict_used {
-                    encodings.push(encoding::PLAIN, alloc);
+                    encodings.push(encoding::PLAIN);
                 }
                 // end_page already deduplicated the data encodings. Only the
                 // level and dictionary encodings above can overlap them.
                 for &code in chunk.encodings.iter() {
                     if code != encoding::RLE && !(chunk.dict_used && code == encoding::PLAIN) {
-                        encodings.push(code, alloc);
+                        encodings.push(code);
                     }
                 }
                 encodings
@@ -1228,7 +1229,7 @@ impl<A: Allocator + Copy> WriteState<A> {
             column_orders: self.fields.len(),
         };
         { let alloc = storage.handle();
-            let creator = match cap::String::try_from_str(self.options.created_by, alloc) {
+            let creator = match Ok::<_, blaze_own::AllocFailure>(cap::String::from(self.options.created_by)) {
                 Ok(creator) => creator,
                 Err(error) => return Err(refused_alloc(error)),
             };

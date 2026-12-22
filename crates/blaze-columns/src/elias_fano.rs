@@ -369,9 +369,9 @@ pub fn decode(
     alloc: Alloc<'_>,
 ) -> Result<usize, EliasFanoError> {
     let view = EliasFanoView::from_bytes(bytes)?;
-    out.try_reserve(view.len(), alloc).map_err(EncError::Alloc)?;
+    out.try_reserve(view.len()).map_err(blaze_own::AllocFailure::from).map_err(EncError::Alloc)?;
     for value in view.values() {
-        out.push(value, alloc);
+        out.push(value);
     }
     Ok(view.len())
 }
@@ -470,7 +470,7 @@ mod tests {
             assert!(EliasFanoView::from_bytes(&out).is_err(), "byte {at}");
             out[at] ^= mask;
         }
-        { out.push(0, alloc); }
+        { out.push(0); }
         assert!(EliasFanoView::from_bytes(&out).is_err());
         assert!(patch32(&mut out, 8, u32::MAX).is_ok());
         assert!(EliasFanoView::from_bytes(&out).is_err());

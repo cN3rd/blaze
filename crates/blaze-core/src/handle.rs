@@ -533,8 +533,7 @@ impl<'io, K, V> HandleTable<'io, K, V, NoPlant> {
             table.slots.push(Slot {
                 generation: NonZeroU32::MIN,
                 state: SlotState::Live { owner, value },
-            },
-            alloc);
+            });
         }
         table.live_count = 1;
         (table, Handle::new(0, NonZeroU32::MIN, brand))
@@ -614,7 +613,7 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
             entry.state = SlotState::Live { owner, value };
             self.live_count += 1;
             if self.plant.has(HandleTablePlant::ReclaimStaleSlotWithoutOwnerCheck) {
-                { let alloc = self.alloc; self.planted_task_slots.push((owner, slot_idx), alloc); }
+                { let alloc = self.alloc; self.planted_task_slots.push((owner, slot_idx)); }
             }
             return Ok(Handle::new(slot_idx, entry.generation, self.brand));
         }
@@ -625,12 +624,11 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
             self.slots.push(Slot {
                 generation: initial_gen,
                 state: SlotState::Live { owner, value },
-            },
-            alloc);
+            });
         }
         self.live_count += 1;
         if self.plant.has(HandleTablePlant::ReclaimStaleSlotWithoutOwnerCheck) {
-            { let alloc = self.alloc; self.planted_task_slots.push((owner, slot_idx), alloc); }
+            { let alloc = self.alloc; self.planted_task_slots.push((owner, slot_idx)); }
         }
         Ok(Handle::new(slot_idx, initial_gen, self.brand))
     }
@@ -724,7 +722,7 @@ impl<'io, K, V, P: Planted<HandleTablePlant>> HandleTable<'io, K, V, P> {
         let prev = core::mem::replace(&mut entry.state, next_state);
         self.live_count -= 1;
         if push_free {
-            { let alloc = self.alloc; self.free_list.push(slot_idx, alloc); }
+            { let alloc = self.alloc; self.free_list.push(slot_idx); }
         }
         match prev {
             SlotState::Live { value, .. } => Some(value),

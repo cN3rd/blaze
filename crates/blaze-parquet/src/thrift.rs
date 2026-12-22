@@ -8,6 +8,7 @@
 //! to the bytes left, a varint to ten bytes, a nesting to [`DEPTH`], so a hostile footer is a
 //! typed refusal, never a large allocation or a deep recursion.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_int::Int;

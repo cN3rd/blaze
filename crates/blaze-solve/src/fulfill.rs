@@ -8,6 +8,7 @@
 //! and reads the arena's binding log from a cursor, so a pass costs what changed; [`Rescan`]
 //! evaluates every pending obligation on every pass, the reference's loop.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::{FixedState, Map, MapOpts};
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, DropWith, Vec, replace_linear};
@@ -152,14 +153,14 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
         let id = crate::error::row(self.stamp.len())?;
         self.state.try_reserve(1).map_err(SolveError::Allocation)?;
         { let alloc = self.alloc;
-            self.stamp.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
-            self.queued.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
-            self.ready.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            self.stamp.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+            self.queued.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+            self.ready.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.goal.try_push(g, alloc).map_err(|e| SolveError::Allocation(e.why))?;
             self.state.push(State::Pending);
-            self.stamp.push(0, alloc);
-            self.queued.push(true, alloc);
-            self.ready.push(id, alloc);
+            self.stamp.push(0);
+            self.queued.push(true);
+            self.ready.push(id);
         }
         Ok(id)
     }
@@ -222,12 +223,12 @@ impl<'a, S: Strategy> Fulfill<'a, S> {
         crate::error::row(self.wait_entries.len().saturating_add(self.vars.len()))?;
         self.wait_head.try_reserve(self.vars.len()).map_err(SolveError::Allocation)?;
         { let alloc = self.alloc;
-            self.wait_entries.try_reserve(self.vars.len(), alloc).map_err(SolveError::Allocation)?;
+            self.wait_entries.try_reserve(self.vars.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
         }
         for &v in self.vars.iter() {
             let e = crate::error::row(self.wait_entries.len())?;
             let prev = self.wait_head.insert(v, e).unwrap_or(NONE);
-            { let alloc = self.alloc; self.wait_entries.push((ob, stamp, prev), alloc); }
+            { let alloc = self.alloc; self.wait_entries.push((ob, stamp, prev)); }
         }
         Ok(())
     }

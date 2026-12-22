@@ -3,6 +3,7 @@
 //! footer, or, where a chunk is of another codec than the merge's, its pages recompressed.
 //! Page indexes and bloom filters are not carried (this crate writes neither).
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt::Write};
 
 use blaze_int::Int;
@@ -193,7 +194,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
             return Err(Failed { input: None, doing: "starting a merge of no input", error: ParquetError::SchemaDiffers });
         }
         let storage = Erased::new(&alloc);
-        let out = { let alloc = storage.handle(); cap::Vec::try_from_slice(&MAGIC, alloc) };
+        let out = { let alloc = storage.handle(); Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&MAGIC)) };
         let Ok(out) = out else {
             return Err(Failed { input: None, doing: "starting a merge", error: ParquetError::TooLarge {
                 column: crate::column_name(""), what: "merge output allocation refused",
@@ -387,7 +388,7 @@ impl<'i, B: AsRef<[u8]>, A: Allocator + Copy> Concat<'i, B, A> {
         let storage = Erased::new(&alloc);
         let created_by = match &first.created_by {
             Some(creator) => {
-                let copy = { let alloc = storage.handle(); cap::String::try_from_str(creator.as_str(), alloc) };
+                let copy = { let alloc = storage.handle(); Ok::<_, blaze_own::AllocFailure>(cap::String::from(creator.as_str())) };
                 match copy {
                     Ok(name) => Some(name),
                     Err(why) => return Err(refused(why.what())),

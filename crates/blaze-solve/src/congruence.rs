@@ -393,7 +393,7 @@ impl CongruenceTable {
         let proof = self.proofs.get_mut(index(stamp)).ok_or(CongruenceError::Malformed { at: index(stamp) })?;
         if !proof.seen {
             proof.seen = true;
-            self.explain_pending.push(stamp, alloc);
+            self.explain_pending.push(stamp);
         }
         Ok(())
     }
@@ -447,7 +447,7 @@ impl CongruenceTable {
         self.note_previous_root(right, stamp, alloc)?;
         match reason {
             EqualityReason::Assumed => {}
-            EqualityReason::Proven(label) => labels.push(label, alloc),
+            EqualityReason::Proven(label) => labels.push(label),
             EqualityReason::Congruent => {
                 let a = self.nodes.get(index(left.0)).ok_or(CongruenceError::InvalidId(left))?.children.range();
                 let b = self.nodes.get(index(right.0)).ok_or(CongruenceError::InvalidId(right))?.children.range();
@@ -648,7 +648,7 @@ impl CongruenceTable {
                 return Ok(Form { root, hit, projection });
             }
             parser.truncate(start);
-            parser.push(root, alloc);
+            parser.push(root);
             last_hit = hit;
         }
         let [root] = parser.as_slice() else { return Err(CongruenceError::Malformed { at: *at }) };
@@ -732,28 +732,27 @@ impl CongruenceTable {
             tag,
             indexed: false,
             queued: false,
-        },
-        alloc);
-        self.parent.push(at, alloc);
-        self.parent_proof.push(NO_LINK, alloc);
-        self.size.push(1, alloc);
-        self.uses.push(UseList::EMPTY, alloc);
-        self.payload.extend_from_slice(payload, alloc);
+        });
+        self.parent.push(at);
+        self.parent_proof.push(NO_LINK);
+        self.size.push(1);
+        self.uses.push(UseList::EMPTY);
+        self.payload.extend_from_slice(payload);
         for (child, link) in children.zip(links.start..links.end) {
             let class = index(self.class_id(child).0);
             let Some(list) = self.uses.get_mut(class) else {
                 self.undo_insert();
                 return Err(CongruenceError::InvalidId(child));
             };
-            self.children.push(child, alloc);
-            self.edges.push(UseEdge { parent: id, next: list.first }, alloc);
+            self.children.push(child);
+            self.edges.push(UseEdge { parent: id, next: list.first });
             list.first = link;
             if list.last == NO_LINK {
                 list.last = link;
             }
         }
         self.insert_signature(id, hash, alloc);
-        self.trail.push(Undo::Insert, alloc);
+        self.trail.push(Undo::Insert);
         Ok((id, false))
     }
 
@@ -856,7 +855,7 @@ impl CongruenceTable {
             }
         }
         let start = self.trail.len();
-        self.pending.push(equality, alloc);
+        self.pending.push(equality);
         if let Err(error) = self.propagate(plant, alloc) {
             self.pending.clear();
             self.dirty.clear();
@@ -901,9 +900,9 @@ impl CongruenceTable {
             if !node.queued {
                 node.queued = true;
                 let old = node.indexed.then_some(node.hash);
-                self.trail.push(Undo::Signature { node: parent, old }, alloc);
+                self.trail.push(Undo::Signature { node: parent, old });
                 self.remove_signature(parent);
-                self.dirty.push(parent, alloc);
+                self.dirty.push(parent);
             }
         }
         Ok(())
@@ -937,10 +936,10 @@ impl CongruenceTable {
                 merged.last = losing_uses.last;
             }
         }
-        self.trail.push(Undo::Union { winner, loser, uses: *uses, size: *size }, alloc);
+        self.trail.push(Undo::Union { winner, loser, uses: *uses, size: *size });
         *parent = winner.0;
         *stamp = proof;
-        self.proofs.push(ParentProof { equality, seen: false }, alloc);
+        self.proofs.push(ParentProof { equality, seen: false });
         *size = combined;
         *uses = merged;
         Ok(())
@@ -955,7 +954,7 @@ impl CongruenceTable {
         let hash = self.signature(node.tag, payload, kids.clone());
         match self.lookup(hash, node.tag, payload, kids) {
             Some(other) if !self.equiv(id, other) => {
-                self.pending.push(Equality { left: id, right: other, reason: EqualityReason::Congruent }, alloc);
+                self.pending.push(Equality { left: id, right: other, reason: EqualityReason::Congruent });
             }
             Some(_) => {}
             None => self.insert_signature(id, hash, alloc),

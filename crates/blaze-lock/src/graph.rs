@@ -294,10 +294,10 @@ mod tests {
             rows.capacity(),
             rows,
             |out, count| {
-                out.try_reserve(count, alloc)?;
+                out.try_reserve(count)?;
                 Ok(out.capacity())
             },
-            |out, row| { out.push(row, alloc) },
+            |out, row| { out.push(row) },
         )
     }
 

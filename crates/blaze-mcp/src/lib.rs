@@ -275,7 +275,7 @@ impl McpCore {
                         alloc,
                     ));
                 }
-                Some(RequestId::Text(CompactString::from_str(s.as_str(), alloc)))
+                Some(RequestId::Text(CompactString::from(s.as_str())))
             }
             Some(Value::Null) => Some(RequestId::Null),
             Some(Value::Bool(_) | Value::Float(_) | Value::Bytes(_) | Value::List(_) | Value::Map(_)) => {
@@ -569,7 +569,7 @@ fn decode_eval_tool_call<'a>(
             let first = *flags & EVAL_STARTED == 0;
             *flags |= EVAL_STARTED;
             let edition = edition.or(first.then_some(ReplEdition::Rust2024));
-            Step::CallEval { id, code: CompactString::from_str(code, alloc), reset, edition }
+            Step::CallEval { id, code: CompactString::from(code), reset, edition }
         }
         Err(err) => {
             let msg = blaze_own::text::format(alloc, core::format_args!("invalid `blaze_eval` arguments: {err}"));
@@ -933,7 +933,7 @@ pub fn parse_blaze_diagnostics(text: &str, alloc: Alloc<'_>) -> CompactVec<EvalD
                 truncated = true;
                 break;
             }
-            out.push(diag, alloc);
+            out.push(diag);
         }
     }
     if truncated {
@@ -943,12 +943,11 @@ pub fn parse_blaze_diagnostics(text: &str, alloc: Alloc<'_>) -> CompactVec<EvalD
         out.push(EvalDiagnostic {
             severity: DiagnosticSeverity::Warning,
             code: None,
-            message: CompactString::from_str("diagnostic output truncated at byte or record limit", alloc),
+            message: CompactString::from("diagnostic output truncated at byte or record limit"),
             file: None,
             line: None,
             column: None,
-        },
-        alloc);
+        });
     }
     out
 }
@@ -971,9 +970,9 @@ fn parse_single_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiagnostic
                 if let Some((severity, code, msg)) = parse_severity_prefix(rest) {
                     return Some(EvalDiagnostic {
                         severity,
-                        code: code.map(|c| CompactString::from_str(c, alloc)),
-                        message: CompactString::from_str(msg, alloc),
-                        file: Some(CompactString::from_str(file, alloc)),
+                        code: code.map(|c| CompactString::from(c)),
+                        message: CompactString::from(msg),
+                        file: Some(CompactString::from(file)),
                         line: Some(row),
                         column: Some(column),
                     });
@@ -984,8 +983,8 @@ fn parse_single_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiagnostic
     if let Some((severity, code, msg)) = bare {
         return Some(EvalDiagnostic {
             severity,
-            code: code.map(|c| CompactString::from_str(c, alloc)),
-            message: CompactString::from_str(msg, alloc),
+            code: code.map(|c| CompactString::from(c)),
+            message: CompactString::from(msg),
             file: None,
             line: None,
             column: None,
@@ -1017,9 +1016,9 @@ fn parse_blaze_native_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiag
             let msg = rest.get(start..)?;
             return Some(EvalDiagnostic {
                 severity,
-                code: code.map(|c| CompactString::from_str(c, alloc)),
-                message: CompactString::from_str(msg.trim(), alloc),
-                file: Some(CompactString::from_str(file, alloc)),
+                code: code.map(|c| CompactString::from(c)),
+                message: CompactString::from(msg.trim()),
+                file: Some(CompactString::from(file)),
                 line: Some(line_no),
                 column: Some(col_no),
             });
@@ -1030,8 +1029,8 @@ fn parse_blaze_native_diag_line(line: &str, alloc: Alloc<'_>) -> Option<EvalDiag
     }
     Some(EvalDiagnostic {
         severity,
-        code: code.map(|c| CompactString::from_str(c, alloc)),
-        message: CompactString::from_str(rest, alloc),
+        code: code.map(|c| CompactString::from(c)),
+        message: CompactString::from(rest),
         file: None,
         line: None,
         column: None,

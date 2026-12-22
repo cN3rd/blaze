@@ -145,11 +145,11 @@ fn dictionary<'a>(values: &[u64], alloc: Alloc<'a>) -> Result<(
         let _ = dict.try_push(v).map_err(|refused| EncError::Alloc(refused.why))?;
     }
     let mut distinct = super::scratch(dict.distinct(), alloc)?;
-    distinct.extend_from_slice(dict.values(), alloc);
+    distinct.extend_from_slice(dict.values());
     let mut codes = super::scratch(values.len(), alloc)?;
     for (row, &code) in dict.codes().iter().enumerate() {
         let code = u64::from(code);
-        codes.push(if plant::on(Plant::DictCodePlusOne) && row > 0 { code + 1 } else { code }, alloc);
+        codes.push(if plant::on(Plant::DictCodePlusOne) && row > 0 { code + 1 } else { code });
     }
     Ok((distinct, codes))
 }

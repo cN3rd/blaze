@@ -6,6 +6,7 @@
 //! and [`Builder::try_finish`] turns it around once. [`Tab`] reads a table in place, every offset
 //! and length held to the buffer.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_int::Int;
@@ -44,7 +45,7 @@ impl<A: Allocator> Builder<A> {
         let erased = Erased::new(&self.storage);
         { let alloc = erased.handle();
             while (self.rev.len() + extra) % align != 0 {
-                self.rev.push(0, alloc);
+                self.rev.push(0);
             }
         }
     }

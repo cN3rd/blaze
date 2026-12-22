@@ -321,24 +321,24 @@ fn step_auto_in<T: Tys, F: Facts>(
         // `str` is `[u8]`.
         TyKind::Str => {
             let u8_ = cx.mk(TyKind::Uint(UintTy::U8))?;
-            tys.push(cx.mk(TyKind::Slice(u8_))?, alloc);
-            reach.push(Reach::Pointee, alloc);
+            tys.push(cx.mk(TyKind::Slice(u8_))?);
+            reach.push(Reach::Pointee);
         }
         // A pattern type holds its base's bits (typeck.md "Pattern types").
         TyKind::RawPtr(e, _) | TyKind::Ref(_, e, _) | TyKind::OutRef(_, e) | TyKind::Array(e, _) | TyKind::Slice(e) | TyKind::Pat(e, _) => {
-            tys.push(e, alloc);
-            reach.push(Reach::Pointee, alloc);
+            tys.push(e);
+            reach.push(Reach::Pointee);
         }
         TyKind::Tuple(l) | TyKind::Record(_, _, l) | TyKind::Union(l) => {
             for i in 0..l.len {
-                tys.push(cx.arg(l, i), alloc);
-                reach.push(Reach::Element(i), alloc);
+                tys.push(cx.arg(l, i));
+                reach.push(Reach::Element(i));
             }
         }
         // The closure's tupled upvars.
         TyKind::Closure(def, args) => {
-            tys.push(crate::builtin::closure_upvars(cx, def, args)?, alloc);
-            reach.push(Reach::Captures, alloc);
+            tys.push(crate::builtin::closure_upvars(cx, def, args)?);
+            reach.push(Reach::Captures);
         }
         // An async block's future: its interior, the tuple of its captures and the values it
         // holds across an `.await` (rustc's upvars and witness in one).
@@ -346,8 +346,8 @@ fn step_auto_in<T: Tys, F: Facts>(
             if args.len < 2 {
                 return Err(malformed());
             }
-            tys.push(cx.arg(args, 1), alloc);
-            reach.push(Reach::Interior, alloc);
+            tys.push(cx.arg(args, 1));
+            reach.push(Reach::Interior);
         }
         TyKind::Adt(d, args) => {
             let adt = cx.adt(d)?;
@@ -356,15 +356,15 @@ fn step_auto_in<T: Tys, F: Facts>(
                     return Err(malformed());
                 }
                 // PhantomData models ownership of T for auto traits, including Unpin.
-                tys.push(cx.arg(args, 0), alloc);
-                reach.push(Reach::Phantom, alloc);
+                tys.push(cx.arg(args, 0));
+                reach.push(Reach::Phantom);
             } else if let Some(row) = adt_summary(cx, d, cand.d)? {
                 // The fields by the ADT's summary (auto_summary.rs): its parameters' goals,
                 // and the goals of the fields it does not see through.
                 {
                     let s = cx.scratch.auto.get(row).ok_or_else(malformed)?;
-                    params.extend_from_slice(s.params, alloc);
-                    opaque.extend_from_slice(s.opaque, alloc);
+                    params.extend_from_slice(s.params);
+                    opaque.extend_from_slice(s.opaque);
                 }
                 // Summary parameters are type/const ordinals, not physical argument slots.
                 let start = crate::fold::region_prefix(args.len, |i| Some(cx.kind(cx.arg(args, i))))?;
@@ -373,14 +373,14 @@ fn step_auto_in<T: Tys, F: Facts>(
                     if i >= args.len {
                         return Err(malformed());
                     }
-                    tys.push(cx.arg(args, i), alloc);
-                    reach.push(Reach::AdtArg(i), alloc);
+                    tys.push(cx.arg(args, i));
+                    reach.push(Reach::AdtArg(i));
                 }
                 cx.scratch.stats.adt_fields += crate::len64(opaque.len());
                 for &j in opaque.iter() {
                     let Some(&f) = adt.fields.get(crate::index(j)) else { return Err(malformed()) };
-                    tys.push(cx.import_head(ParamHead::Field { adt: d, field: j }, adt.portable, f, args)?, alloc);
-                    reach.push(Reach::Field(j), alloc);
+                    tys.push(cx.import_head(ParamHead::Field { adt: d, field: j }, adt.portable, f, args)?);
+                    reach.push(Reach::Field(j));
                 }
             } else {
                 // Every field, in the ADT's order (`adt_fields`).
@@ -388,7 +388,7 @@ fn step_auto_in<T: Tys, F: Facts>(
                 adt_fields(cx, d, args, tys, alloc)?;
                 let added = tys.len().checked_sub(lo).ok_or_else(malformed)?;
                 for j in 0..crate::error::row(added)? {
-                    reach.push(Reach::Field(j), alloc);
+                    reach.push(Reach::Field(j));
                 }
             }
         }
@@ -397,8 +397,8 @@ fn step_auto_in<T: Tys, F: Facts>(
         TyKind::Alias(_, AliasKind::Opaque, d, args) => {
             let op = cx.opaque_hidden(d)?;
             let Some(h) = op.hidden else { return Ok(Step::Done(Certainty::Ambiguous)) };
-            tys.push(cx.import(op.portable, h, args)?, alloc);
-            reach.push(Reach::Hidden, alloc);
+            tys.push(cx.import(op.portable, h, args)?);
+            reach.push(Reach::Hidden);
         }
         // Disqualified in assembly ("panic!(unexpected type)").
         TyKind::Alias(_, AliasKind::Const | AliasKind::Free | AliasKind::Inherent | AliasKind::Projection, ..)
@@ -494,24 +494,24 @@ fn step_wf_in<T: Tys, F: Facts>(
         | TyKind::ExAuto(_) => {}
         TyKind::Pat(base, ranges) => {
             // LenRefinedIdx uses symbolic u32 endpoints even when the base is usize.
-            kids.push(base, alloc);
-            kids.extend_from_slice(cx.list_small(ranges)?.as_slice(), alloc);
+            kids.push(base);
+            kids.extend_from_slice(cx.list_small(ranges)?.as_slice());
         }
         // wf.rs: "ty::Slice(subty) => self.require_sized(subty, SliceOrArrayElem)".
         TyKind::Slice(e) => {
             let sized = require_lang(cx, Lang::Sized)?;
-            preds.push(trait_pred(cx, sized, &[e])?, alloc);
-            kids.push(e, alloc);
+            preds.push(trait_pred(cx, sized, &[e])?);
+            kids.push(e);
         }
         // wf.rs: "ty::Array(subty, len) => { self.require_sized(subty, ..); ..
         // ClauseKind::ConstArgHasType(len, usize) }".
         TyKind::Array(e, len) => {
             let sized = require_lang(cx, Lang::Sized)?;
-            preds.push(trait_pred(cx, sized, &[e])?, alloc);
+            preds.push(trait_pred(cx, sized, &[e])?);
             let usize_ = usize_ty(cx)?;
-            preds.push(Pred::ConstArgHasType { ct: len, ty: usize_ }, alloc);
-            kids.push(e, alloc);
-            kids.push(len, alloc);
+            preds.push(Pred::ConstArgHasType { ct: len, ty: usize_ });
+            kids.push(e);
+            kids.push(len);
         }
         // wf.rs: "ty::Tuple(tys) => if let Some((_last, rest)) = tys.split_last() { for elem
         // in rest { self.require_sized(elem, TupleElem) } }".
@@ -520,43 +520,43 @@ fn step_wf_in<T: Tys, F: Facts>(
                 let e = cx.arg(l, i);
                 if i + 1 < l.len {
                     let sized = require_lang(cx, Lang::Sized)?;
-                    preds.push(trait_pred(cx, sized, &[e])?, alloc);
+                    preds.push(trait_pred(cx, sized, &[e])?);
                 }
-                kids.push(e, alloc);
+                kids.push(e);
             }
         }
         TyKind::Record(_, _, l) | TyKind::Union(l) => {
             for i in 0..l.len {
                 let e = cx.arg(l, i);
                 let sized = require_lang(cx, Lang::Sized)?;
-                preds.push(trait_pred(cx, sized, &[e])?, alloc);
-                kids.push(e, alloc);
+                preds.push(trait_pred(cx, sized, &[e])?);
+                kids.push(e);
             }
         }
         // wf.rs: "ty::Ref(r, rty, _) => .. ClauseKind::TypeOutlives(OutlivesPredicate(rty, r))".
         TyKind::Ref(r, e, _) | TyKind::OutRef(r, e) => {
             if !cx.tys.flags(e).has(Flags::HAS_BOUND) {
-                preds.push(Pred::TypeOutlives { ty: e, region: r }, alloc);
+                preds.push(Pred::TypeOutlives { ty: e, region: r });
             }
-            kids.push(e, alloc);
+            kids.push(e);
         }
-        TyKind::RawPtr(e, _) => kids.push(e, alloc),
+        TyKind::RawPtr(e, _) => kids.push(e),
         // wf.rs: "ty::Adt(def, args) => { let obligations = self.nominal_obligations(def.did(),
         // args); .. }": the ADT's where-clauses (with the implicit `Sized` of its parameters).
         TyKind::Adt(d, args) => {
             let adt = cx.adt(d)?;
             for &p in adt.where_clauses {
-                preds.push(cx.import_pred(adt.portable, p, args)?, alloc);
+                preds.push(cx.import_pred(adt.portable, p, args)?);
             }
-            kids.extend_from_slice(cx.list_small(args)?.as_slice(), alloc);
+            kids.extend_from_slice(cx.list_small(args)?.as_slice());
         }
         // wf.rs: "ty::FnDef(did, args) => { .. nominal_obligations(did, args) .. }": the fn's
         // where-clauses are not in `FnSigDef` (module doc); its arguments are checked.
-        TyKind::FnDef(_, args) => kids.extend_from_slice(cx.list_small(args)?.as_slice(), alloc),
+        TyKind::FnDef(_, args) => kids.extend_from_slice(cx.list_small(args)?.as_slice()),
         // wf.rs: "ty::FnPtr(..) => {}", then its inputs and output are visited.
         TyKind::FnPtr(l, _) => {
             signature_width = crate::builtin::signature_width(cx, t, l)?;
-            kids.extend_from_slice(cx.list_small(l)?.as_slice(), alloc);
+            kids.extend_from_slice(cx.list_small(l)?.as_slice());
         }
         // wf.rs: "ty::Closure(did, args) => { .. Only check the upvar types for WF, not the
         // rest of the types (#93611) .. }".
@@ -564,7 +564,7 @@ fn step_wf_in<T: Tys, F: Facts>(
             if args.len < 3 {
                 return Err(malformed());
             }
-            kids.push(cx.arg(args, args.len - 1), alloc);
+            kids.push(cx.arg(args, args.len - 1));
         }
         // wf.rs: "ty::Coroutine(did, args) => { .. Only check the upvar types for WF .. }": the
         // interior here.
@@ -572,7 +572,7 @@ fn step_wf_in<T: Tys, F: Facts>(
             if args.len < 2 {
                 return Err(malformed());
             }
-            kids.push(cx.arg(args, 1), alloc);
+            kids.push(cx.arg(args, 1));
         }
         // wf.rs: "ty::Dynamic(data, r) => { .. if let Some(principal) = data.principal_def_id()
         // { ClauseKind::DynCompatible(principal) } .. }", then the predicates' terms.
@@ -580,11 +580,11 @@ fn step_wf_in<T: Tys, F: Facts>(
             for i in 0..l.len {
                 let existential = cx.tys.kind(cx.arg(l, i));
                 if let TyKind::ExTrait(d, a) = existential {
-                    preds.push(Pred::DynCompatible(d), alloc);
-                    kids.extend_from_slice(cx.list_small(a)?.as_slice(), alloc);
+                    preds.push(Pred::DynCompatible(d));
+                    kids.extend_from_slice(cx.list_small(a)?.as_slice());
                 } else if let TyKind::ExProj(_, a, term) = existential {
-                    kids.extend_from_slice(cx.list_small(a)?.as_slice(), alloc);
-                    kids.push(term, alloc);
+                    kids.extend_from_slice(cx.list_small(a)?.as_slice());
+                    kids.push(term);
                 } else if !matches!(existential, TyKind::ExAuto(_)) {
                     return Err(malformed());
                 }
@@ -599,28 +599,28 @@ fn step_wf_in<T: Tys, F: Facts>(
             let (tr, parent, assoc) = crate::alias::checked_projection(cx, d, AliasKind::Projection, args)?;
             let all = cx.list_small(args)?;
             let trait_args = cx.mk_list(all.as_slice().get(..crate::index(parent)).ok_or_else(malformed)?)?;
-            preds.push(Pred::Trait { trait_: tr, args: trait_args, polarity: Polarity::Positive }, alloc);
+            preds.push(Pred::Trait { trait_: tr, args: trait_args, polarity: Polarity::Positive });
             let td = cx.trait_def(tr)?;
             let at = crate::alias::checked_member(tr, d, assoc, td)?;
             for &p in td.where_clauses {
-                preds.push(cx.import_pred(td.portable, p, trait_args)?, alloc);
+                preds.push(cx.import_pred(td.portable, p, trait_args)?);
             }
             for &p in assoc_bounds(td.item_bounds, at)? {
                 let p = cx.import_pred(td.portable, p, args)?;
                 if !is_item_bound(cx, p, t)? {
-                    preds.push(p, alloc);
+                    preds.push(p);
                 }
             }
-            kids.extend_from_slice(all.as_slice(), alloc);
+            kids.extend_from_slice(all.as_slice());
         }
         // wf.rs: an unevaluated const is `ConstEvaluatable`, then its arguments.
         TyKind::Alias(_, AliasKind::Const, _, args) => {
-            preds.push(Pred::ConstEvaluatable(t), alloc);
-            kids.extend_from_slice(cx.list_small(args)?.as_slice(), alloc);
+            preds.push(Pred::ConstEvaluatable(t));
+            kids.extend_from_slice(cx.list_small(args)?.as_slice());
         }
         // Inherent, free and opaque aliases: their arguments (module doc).
         TyKind::Alias(_, AliasKind::Inherent | AliasKind::Free | AliasKind::Opaque, _, args) => {
-            kids.extend_from_slice(cx.list_small(args)?.as_slice(), alloc);
+            kids.extend_from_slice(cx.list_small(args)?.as_slice());
         }
         TyKind::Bound(..) | TyKind::Canonical(_) | TyKind::ExTrait(..) | TyKind::ExProj(..) => return Err(malformed()),
     }

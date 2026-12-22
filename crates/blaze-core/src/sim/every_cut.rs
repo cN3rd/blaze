@@ -96,6 +96,7 @@
 //! code (it is a test driver; its row in the ratchet does not rise: this file names no `std`
 //! or `alloc` path, it takes `Global` from `super`).
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::{AllocFailure, Share, cap};
@@ -227,7 +228,7 @@ impl Left {
     }
 
     fn new(name: &FileName, link: bool, bytes: &[u8]) -> Result<Self, AllocFailure> {
-        let bytes = { let alloc = SIM_ALLOC.handle(); cap::Vec::try_from_slice(bytes, alloc) }?;
+        let bytes = { let alloc = SIM_ALLOC.handle(); Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(bytes)) }?;
         Ok(Self { name: name.share(), link, bytes })
     }
 
@@ -282,7 +283,7 @@ impl AfterCrash {
     pub fn of(sim: &Sim) -> Result<AfterCrash, AllocFailure> {
         let mut disk = Self::empty();
         { let alloc = SIM_ALLOC.handle();
-            disk.files.try_reserve_exact(sim.files.len(), alloc)?;
+            disk.files.try_reserve_exact(sim.files.len())?;
             for (name, file) in sim.files.iter() {
                 let left = Left::prefix(name, file, file.ops.len())?;
                 disk.files.try_push(left, alloc).map_err(|e| e.why)?;
@@ -955,7 +956,7 @@ fn left_by(disk: &DiskCopy, files: &[FileCut], undone: &[bool]) -> Result<AfterC
     let AfterCrash { files: left, dirs } = &mut snapshot;
     { let alloc = SIM_ALLOC.handle();
         dirs.try_extend_from_slice(&disk.dirs, alloc)?;
-        left.try_reserve_exact(disk.files.len(), alloc)?;
+        left.try_reserve_exact(disk.files.len())?;
     }
     for ((name, file), cut) in disk.files.iter().zip(files) {
         let entry = match &cut.tear {
@@ -1033,7 +1034,7 @@ fn enumerate(moment: &Moment) -> Result<Vec<(CrashPoint, AfterCrash)>, Refused> 
                     };
                     { let alloc = SIM_ALLOC.handle();
                         point.undone.try_extend_from_slice(set, alloc)?;
-                        point.files.try_reserve_exact(lists.len(), alloc)?;
+                        point.files.try_reserve_exact(lists.len()).map_err(blaze_own::AllocFailure::from)?;
                         let rows = disk.files.iter().zip(&cut).zip(&lists).zip(&index);
                         for ((((name, file), (kept, _)), list), at) in rows {
                             let mask = list.get(*at).ok_or(Refused::NotEnumerated {

@@ -3,6 +3,7 @@
 //! ids, the global cache per input, the provisional cache, and the path kinds and cycle heads
 //! the stack entries carry. The stack itself is the engine's frames (eval.rs).
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::{FixedState, Map, MapOpts};
 use blaze_own::cap::{CompactVec, Vec as CapVec};
 use blaze_own::{Alloc, DropWith, replace_linear};
@@ -295,24 +296,24 @@ impl<'a> Inputs<'a> {
         // No column may acquire a new row until all of them can grow.
         self.map.try_reserve(1).map_err(SolveError::Allocation)?;
         { let alloc = *self.map.allocator();
-            self.rows.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
-            self.next.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
-            self.success.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
-            self.answer_epoch.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
-            self.on_stack.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
-            self.prov_ends.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
-            self.seed_val.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
-            self.seed_scope.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            self.rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+            self.next.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+            self.success.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+            self.answer_epoch.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+            self.on_stack.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+            self.prov_ends.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+            self.seed_val.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+            self.seed_scope.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.words.try_extend_from_slice(w, alloc).map_err(SolveError::Allocation)?;
-            self.rows.push(end, alloc);
+            self.rows.push(end);
             let head = self.map.insert(h, id).unwrap_or(NONE);
-            self.next.push(head, alloc);
-            self.success.push(None, alloc);
-            self.answer_epoch.push(0, alloc);
-            self.on_stack.push(NONE, alloc);
-            self.prov_ends.push((NONE, NONE), alloc);
-            self.seed_val.push(None, alloc);
-            self.seed_scope.push(NONE, alloc);
+            self.next.push(head);
+            self.success.push(None);
+            self.answer_epoch.push(0);
+            self.on_stack.push(NONE);
+            self.prov_ends.push((NONE, NONE));
+            self.seed_val.push(None);
+            self.seed_scope.push(NONE);
         }
         Ok(id)
     }
@@ -380,7 +381,7 @@ impl<'a> Inputs<'a> {
                 let at = crate::error::row(self.overflow.len())?;
                 self.overflow_index.try_reserve(1).map_err(SolveError::Allocation)?;
                 { let alloc = *self.map.allocator();
-                    self.overflow.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+                    self.overflow.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
                 }
                 Target::Append(at)
             }
@@ -399,11 +400,11 @@ impl<'a> Inputs<'a> {
             (s, end - s)
         };
         { let alloc = *self.map.allocator();
-            self.reads_pool.try_reserve(reads.len(), alloc).map_err(SolveError::Allocation)?;
+            self.reads_pool.try_reserve(reads.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             if nested_range.1 != u32::MAX {
                 self.nested_pool.try_extend_from_slice(nested, alloc).map_err(SolveError::Allocation)?;
             }
-            self.reads_pool.extend_from_slice(reads, alloc);
+            self.reads_pool.extend_from_slice(reads);
         }
         let entry = Entry { ans, required_depth, nested: nested_range, reads: (rs, reads_end - rs), overflow };
         match target {
@@ -413,7 +414,7 @@ impl<'a> Inputs<'a> {
             }
             Target::Replace(slot) => slot.entry = entry,
             Target::Append(at) => {
-                { let alloc = *self.map.allocator(); self.overflow.push(OverflowEntry { input, depth, entry }, alloc); }
+                { let alloc = *self.map.allocator(); self.overflow.push(OverflowEntry { input, depth, entry }); }
                 self.overflow_index.insert((input, depth), at);
             }
         }
@@ -488,9 +489,9 @@ impl<'a> Inputs<'a> {
             self.prov_max_highest = p.highest;
         }
         { let alloc = *self.map.allocator();
-            self.prov.push(p, alloc);
-            self.prov_depth.push((depth, required), alloc);
-            self.prov_next.push(NONE, alloc);
+            self.prov.push(p);
+            self.prov_depth.push((depth, required));
+            self.prov_next.push(NONE);
         }
     }
 
@@ -614,7 +615,7 @@ impl<'a> Inputs<'a> {
         }
         let (Some(value), Some(owner)) = (self.seed_val.get_mut(idx), self.seed_scope.get_mut(idx)) else { return };
         if value.is_none() {
-            { let alloc = *self.map.allocator(); self.seeded.push(input, alloc); }
+            { let alloc = *self.map.allocator(); self.seeded.push(input); }
             *owner = scope;
         } else if scope < *owner {
             *owner = scope;

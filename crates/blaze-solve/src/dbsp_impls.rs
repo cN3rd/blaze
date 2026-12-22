@@ -6,6 +6,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::hash::Hash;
 
 use blaze_hash::cap::{Map, OrderMap, OrderSet, Set};
@@ -280,7 +281,7 @@ pub fn bilinear_join(
         for a in left.entries() {
             for head in a.key.head.query_heads() {
                 let prev = first.0.insert((a.key.trait_id, head), links.0.len(), alloc);
-                links.0.push((a, prev), alloc);
+                links.0.push((a, prev));
             }
         }
         for b in right.entries() {
@@ -327,7 +328,7 @@ impl Bucket {
         // for oversized views before filtering, so never truncate their length.
         self.stride = u32::try_from(rows.len()).map_or(0, prefilter::stride_for);
         self.columns.clear();
-        self.columns.resize(WIDTH * crate::index(self.stride), 0, alloc);
+        self.columns.resize(WIDTH * crate::index(self.stride), 0);
         prefilter::write_columns(rows.iter().map(|row| &row.fingerprint), self.stride, self.columns.as_mut_slice());
         self.digest =
             prefilter::bucket_digest(rows.iter().map(|row| (row.impl_def, row.header_digest, &row.fingerprint)));
@@ -450,7 +451,7 @@ impl<'storage> TraitImpls<'storage> {
             return;
         }
         rows.sort_unstable_by_key(|row| row.impl_def);
-        rows.extend_from_slice(self.blankets.as_slice(), alloc);
+        rows.extend_from_slice(self.blankets.as_slice());
         update_bucket(&mut self.buckets, head, Bucket::new, |bucket| bucket.write(rows.as_slice(), alloc), alloc);
     }
 }

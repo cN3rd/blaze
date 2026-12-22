@@ -2,6 +2,8 @@
 //! writes and reads: each struct encoded and decoded by hand in the compact protocol. A field
 //! a reader has no use for is skipped; a field of a known id and another type is refused.
 
+use blaze_own::CloneIn;
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, mem::size_of};
 
 use blaze_int::Int;
@@ -328,7 +330,7 @@ impl<A: Allocator + Copy> KeyValue<A> {
 impl<A: Allocator + Copy> SchemaElement<A> {
     pub(crate) fn try_clone_in(&self, alloc: A) -> Result<Self, ParquetError> {
         let storage = Erased::new(&alloc);
-        let name = { let alloc = storage.handle(); cap::String::try_from_str(self.name.as_str(), alloc) };
+        let name = { let alloc = storage.handle(); Ok::<_, blaze_own::AllocFailure>(cap::String::from(self.name.as_str())) };
         let Ok(name) = name else {
             return Err(ParquetError::TooLarge {
                 column: crate::column_name(""), what: "schema name copy allocation refused",
@@ -693,7 +695,7 @@ fn read_schema_element<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Res
             4 => {
                 input.require_type(ty, BINARY, "a schema element's name is not a string")?;
                 let text = input.string()?;
-                let name = { let alloc = storage.handle(); cap::String::try_from_str(text, alloc) };
+                let name = { let alloc = storage.handle(); Ok::<_, blaze_own::AllocFailure>(cap::String::from(text)) };
                 let Ok(name) = name else {
                     return Err(ParquetError::TooLarge {
                         column: crate::column_name(""), what: "schema name allocation refused",
@@ -735,7 +737,7 @@ pub(crate) fn copy_statistic<A: Allocator>(
     bytes: &[u8], slot: &mut Option<cap::Vec<u8>>, alloc: A,
 ) -> Result<(), ParquetError> {
     let storage = Erased::new(&alloc);
-    let value = { let alloc = storage.handle(); cap::Vec::try_from_slice(bytes, alloc) };
+    let value = { let alloc = storage.handle(); Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(bytes)) };
     let Ok(value) = value else {
         return Err(ParquetError::TooLarge {
             column: crate::column_name(""), what: "statistic allocation refused",
@@ -1000,7 +1002,7 @@ pub(crate) fn read_file_meta<A: Allocator + Copy>(bytes: &[u8], alloc: A) -> Res
             6 => {
                 input.require_type(ty, BINARY, "the footer's writer is not a string")?;
                 let text = input.string()?;
-                let writer = { let alloc = storage.handle(); cap::String::try_from_str(text, alloc) };
+                let writer = { let alloc = storage.handle(); Ok::<_, blaze_own::AllocFailure>(cap::String::from(text)) };
                 let Ok(writer) = writer else {
                     return Err(ParquetError::TooLarge {
                         column: crate::column_name(""), what: "writer name allocation refused",

@@ -10,6 +10,7 @@
 #![feature(min_specialization, register_tool)]
 #![register_tool(blaze)]
 
+use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt::Debug;
 use core::hint::black_box;

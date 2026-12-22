@@ -95,7 +95,7 @@ impl<A: Allocator + Clone> EntityGraph<A> {
         }
         self.authority_doc_count = None;
         let storage = Erased::new(&self.alloc);
-        { let alloc = storage.handle(); self.edges.push(edge, alloc); }
+        { let alloc = storage.handle(); self.edges.push(edge); }
     }
 
     /// Links every distinct pair in `docs` with bidirectional [`EdgeKind::CoChange`] edges.
@@ -109,7 +109,7 @@ impl<A: Allocator + Clone> EntityGraph<A> {
         let capped = docs.get(..docs.len().min(self.max_cochange_group)).unwrap_or(&[]);
         let storage = Erased::new(&self.alloc);
         { let alloc = storage.handle();
-            let mut peers_in_group = cap::Vec::from_slice(capped, alloc);
+            let mut peers_in_group = <[_]>::to_vec(capped);
             peers_in_group.as_mut_slice().sort_unstable();
             peers_in_group.dedup();
             let n = peers_in_group.len();
@@ -126,7 +126,7 @@ impl<A: Allocator + Clone> EntityGraph<A> {
             for (i, &src) in peers_in_group.iter().enumerate() {
                 for &dst in peers_in_group.iter().skip(i + 1) {
                     let edge = Edge { src, dst, kind: EdgeKind::CoChange, weight: pair_weight };
-                    self.edges.extend_from_slice(&[edge, Edge { src: dst, dst: src, ..edge }], alloc);
+                    self.edges.extend_from_slice(&[edge, Edge { src: dst, dst: src, ..edge }]);
                 }
             }
         }
@@ -173,7 +173,7 @@ impl<A: Allocator + Clone> EntityGraph<A> {
         if doc_count == 0 || doc_count > MAX_RANK_DOCS {
             return cap::Vec::new();
         }
-        let mut result = cap::Vec::from_elem(0.0, doc_count, alloc);
+        let mut result = cap::Vec::from_iter(core::iter::repeat_n(0.0, doc_count));
         BrandedAlloc::scope(&self.alloc, |cx| {
             self.rank(result.as_mut_slice(), seeds, damping, max_iters, eps, cx);
         });

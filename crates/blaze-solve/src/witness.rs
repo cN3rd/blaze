@@ -117,7 +117,7 @@ impl Emit for Derivations<'_> {
             return Err(SolveError::Limit(Limit::Table));
         }
         if self.rows.0.len() <= i {
-            { let alloc = self.rows.1; self.rows.0.resize(i + 1, None, alloc) };
+            { let alloc = self.rows.1; self.rows.0.resize(i + 1, None) };
         }
         *self.rows.0.get_mut(i).ok_or(SolveError::Limit(Limit::Table))? = Some(c);
         self.recorded = self.recorded.saturating_add(1);
@@ -357,7 +357,7 @@ impl<'a> Trace<'a> {
             self.dropped = self.dropped.saturating_add(1);
             return;
         }
-        { let alloc = self.columns.1; self.columns.0.goals.push(TracedGoal { input, trait_, args, frames: 1, cands: 0, cands_dropped: 0 }, alloc) };
+        { let alloc = self.columns.1; self.columns.0.goals.push(TracedGoal { input, trait_, args, frames: 1, cands: 0, cands_dropped: 0 }) };
     }
 
     /// Candidate `choice` of a frame for `input` met `fate` (nothing when `input` is not followed).
@@ -369,7 +369,7 @@ impl<'a> Trace<'a> {
             return;
         }
         g.cands += 1;
-        { let alloc = self.columns.1; self.columns.0.cands.push(TracedCand { input, choice, fate }, alloc) };
+        { let alloc = self.columns.1; self.columns.0.cands.push(TracedCand { input, choice, fate }) };
     }
 
     /// A frame for `input` merged (nothing when `input` is not followed).
@@ -381,7 +381,7 @@ impl<'a> Trace<'a> {
             self.dropped = self.dropped.saturating_add(1);
             return;
         }
-        { let alloc = self.columns.1; self.columns.0.merges.push(TracedMerge { input, kept, verdict }, alloc) };
+        { let alloc = self.columns.1; self.columns.0.merges.push(TracedMerge { input, kept, verdict }) };
     }
 
     pub(crate) fn root(&mut self, row: TracedRoot) {
@@ -389,6 +389,6 @@ impl<'a> Trace<'a> {
             self.dropped = self.dropped.saturating_add(1);
             return;
         }
-        { let alloc = self.columns.1; self.columns.0.roots.push(row, alloc) };
+        { let alloc = self.columns.1; self.columns.0.roots.push(row) };
     }
 }

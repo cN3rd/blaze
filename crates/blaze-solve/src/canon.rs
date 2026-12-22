@@ -8,6 +8,7 @@
 //! its children, then a header word (`tag | arity << 8`), then the kind's payload words. A
 //! region slot has its own canonical variable whenever the arena can bind regions.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::{FixedState, Map, MapOpts};
 use blaze_own::{Alloc, DropWith, Vec, cap, replace_linear};
 use crate::fold::WorkBuffer;
@@ -374,14 +375,14 @@ impl<'a> Canon<'a> {
                     return Err(SolveError::Limit(Limit::CanonicalSize));
                 }
                 { let alloc = self.work.1;
-                    if let Err(err) = self.work.0.try_reserve(batch, alloc) {
+                    if let Err(err) = self.work.0.try_reserve(batch) {
                         self.work.0.clear();
                         return Err(SolveError::Allocation(err));
                     }
-                    self.work.0.push((t, true), alloc);
+                    self.work.0.push((t, true));
                     for i in (0..width).rev() {
                         let child = crate::fold::child(c, i, |l, j| tys.list_get(l, j));
-                        self.work.0.push((child, false), alloc);
+                        self.work.0.push((child, false));
                     }
                 }
             }
@@ -678,10 +679,10 @@ pub(crate) fn goal_input<T: Tys>(
 ) -> Result<(), SolveError> {
     c.clear();
     out.clear();
-    out.try_reserve(3, alloc).map_err(SolveError::Allocation)?;
-    out.push(mode_word(mode), alloc);
-    out.push(goal.env.0, alloc);
-    out.push(goal.bound, alloc);
+    out.try_reserve(3).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+    out.push(mode_word(mode));
+    out.push(goal.env.0);
+    out.push(goal.bound);
     c.pred_into(tys, out, goal.pred, alloc)
 }
 
@@ -1246,9 +1247,9 @@ impl<'a> Responses<'a> {
         let len = crate::error::row(words.len())?;
         crate::error::row(pool.words.len().saturating_add(words.len()))?;
         { let alloc = pool.alloc;
-            pool.rows.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            pool.rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             pool.words.try_extend_from_slice(words, alloc).map_err(SolveError::Allocation)?;
-            pool.rows.push(Row { start, len, certainty, via, identity, vars_identity: identity }, alloc);
+            pool.rows.push(Row { start, len, certainty, via, identity, vars_identity: identity });
         }
         Ok(RespId(if cached { id | RespId::CACHED } else { id }))
     }
@@ -1269,18 +1270,18 @@ impl<'a> Responses<'a> {
         let (s, e) = (crate::index(row.start), crate::index(row.start + row.len));
         crate::error::row(self.scratch.words.len().saturating_add(crate::index(row.len)))?;
         { let alloc = self.scratch.alloc;
-            self.scratch.rows.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
-            self.scratch.words.try_reserve(crate::index(row.len), alloc).map_err(SolveError::Allocation)?;
+            self.scratch.rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+            self.scratch.words.try_reserve(crate::index(row.len)).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
         }
         if r.is_cached() {
-            { let alloc = self.scratch.alloc; self.scratch.words.extend_from_slice(self.cached.words.get(s..e).ok_or_else(|| bad_word(s))?, alloc); }
+            { let alloc = self.scratch.alloc; self.scratch.words.extend_from_slice(self.cached.words.get(s..e).ok_or_else(|| bad_word(s))?); }
         } else {
             for k in s..e {
                 let w = *self.scratch.words.get(k).ok_or_else(|| bad_word(k))?;
-                { let alloc = self.scratch.alloc; self.scratch.words.push(w, alloc); }
+                { let alloc = self.scratch.alloc; self.scratch.words.push(w); }
             }
         }
-        { let alloc = self.scratch.alloc; self.scratch.rows.push(Row { start, via, ..row }, alloc); }
+        { let alloc = self.scratch.alloc; self.scratch.rows.push(Row { start, via, ..row }); }
         Ok(RespId(id))
     }
 
@@ -1295,10 +1296,10 @@ impl<'a> Responses<'a> {
         let (s, e) = (crate::index(row.start), crate::index(row.start + row.len));
         crate::error::row(self.cached.words.len().saturating_add(crate::index(row.len)))?;
         { let alloc = self.cached.alloc;
-            self.cached.rows.try_reserve(1, alloc).map_err(SolveError::Allocation)?;
+            self.cached.rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
             self.cached.words.try_extend_from_slice(self.scratch.words.get(s..e).ok_or_else(|| bad_word(s))?, alloc)
                 .map_err(SolveError::Allocation)?;
-            self.cached.rows.push(Row { start, ..row }, alloc);
+            self.cached.rows.push(Row { start, ..row });
         }
         Ok(RespId(id | RespId::CACHED))
     }
@@ -1332,11 +1333,11 @@ impl<'a> Responses<'a> {
         }
         tmp.try_push(crate::error::row(goals.len())?, alloc).map_err(|e| SolveError::Allocation(e.why))?;
         for g in goals {
-            tmp.try_reserve(3, alloc).map_err(SolveError::Allocation)?;
-            tmp.push(source_word(g.source), alloc);
-            tmp.push(g.bound, alloc);
+            tmp.try_reserve(3).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+            tmp.push(source_word(g.source));
+            tmp.push(g.bound);
             let at = tmp.len();
-            tmp.push(0, alloc);
+            tmp.push(0);
             c.pred_into(tys, tmp, g.pred, alloc)?;
             finish_binding(tmp, at)?;
         }
@@ -1554,7 +1555,7 @@ mod tests {
         assert!(d.run(&mut tys, &[T_CANON, MAX_VARS, 0]).is_err());
         assert!(d.stacks.slots.is_empty());
         assert!(d.run(&mut tys, &[T_RE_PLACEHOLDER, u32::MAX, 0]).is_err());
-        d.stacks.slots.extend_from_slice(&[a, b], alloc);
+        d.stacks.slots.extend_from_slice(&[a, b]);
         assert!(d.run(&mut tys, &[T_CANON, 1, var_kind_word(VarKind::Region)]).is_err());
         Ok(())
     }

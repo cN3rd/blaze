@@ -143,7 +143,8 @@ fn point_reads_preserve_nulls_empty_strings_and_dictionary_order() {
 }
 
 mod offsets {
-    use blaze_own::{DropWith, LinearGuard, cap};
+    use blaze_own::cap::VecCompat;
+use blaze_own::{DropWith, LinearGuard, cap};
 
     use crate::elias_fano::{decode, encode_u32_to, encode_u64_to};
     use crate::{EliasFanoError, EliasFanoView};
@@ -186,7 +187,7 @@ mod offsets {
         let alloc = blaze_own::testing::heap().alloc();
         let mut out = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
         // An unaligned section in a larger record, including the empty case.
-        out.push(0xa5, alloc);
+        out.push(0xa5);
         let written = { encode_u64_to(values, &mut out, alloc) }.unwrap();
         assert_eq!(out[0], 0xa5);
         assert_eq!(out.len(), written + 1);
@@ -263,8 +264,8 @@ mod offsets {
         widened.clear();
         let mut pos = 0u32;
         for i in 0..100_000 {
-            values.push(pos, alloc);
-            widened.push(u64::from(pos), alloc);
+            values.push(pos);
+            widened.push(u64::from(pos));
             pos += lengths[i % lengths.len()];
         }
         out.clear();

@@ -12,6 +12,7 @@
 //! one `Linear` block each with a width of 0: 24 bytes a 1,024 rows, so a dictionary never
 //! loses more than 0.1% to plain rows of 32 bytes and the chooser has nothing to choose.
 
+use blaze_own::cap::VecCompat;
 use blaze_int::Int;
 use blaze_kit::Dict;
 use blaze_own::{Alloc, cap::Vec};
@@ -39,14 +40,14 @@ pub fn encode_ids<const W: usize>(rows: &[[u8; W]], #[blaze::consumes] out: &mut
     let bytes = W.checked_mul(dict.distinct()).ok_or(EncError::TooLong {
         what: "an id column's table bytes", len: usize::MAX,
     })?;
-    out.try_reserve(bytes, alloc)?;
+    out.try_reserve(bytes).map_err(blaze_own::AllocFailure::from)?;
     for id in dict.values() {
         out.try_extend_from_slice(id, alloc)?;
     }
     let mut codes = super::scratch(rows.len(), alloc)?;
     for (row, &code) in dict.codes().iter().enumerate() {
         let code = u64::from(code);
-        codes.push(if plant::on(Plant::DictCodePlusOne) && row > 0 { code + 1 } else { code }, alloc);
+        codes.push(if plant::on(Plant::DictCodePlusOne) && row > 0 { code + 1 } else { code });
     }
     let _ = encode_ints(&codes, IntPolicy::CONSTANT, out, alloc)?;
     Ok(out.len() - start)

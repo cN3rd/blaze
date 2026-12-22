@@ -15,6 +15,7 @@
 //! evaluates (normalizing the self type) constrain the frame, and those still pending are
 //! copied into every candidate's probe, as the reference's probes inherit `nested_goals`.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, Vec};
 
@@ -204,7 +205,7 @@ impl<'a> SmallTys<'a> {
             Err(SolveError::Limit(crate::error::Limit::Walk))
         } else {
             {
-                let items = CapVec::try_from_elem(Ty::NONE, len, alloc).map_err(SolveError::Allocation)?;
+                let items = Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(Ty::NONE, len))).map_err(SolveError::Allocation)?;
                 Ok(SmallTys::Heap(guard(items, alloc)))
             }
         }
@@ -763,12 +764,12 @@ pub fn filter_specialized_impls(
     let mut maximal = guard(CapVec::<(usize, Def)>::new(), storage);
     let mut keep = guard(CapVec::<bool>::new(), storage);
     { let alloc = storage;
-        keep.0.try_reserve(cands.len(), alloc).map_err(SolveError::Allocation)?;
-        maximal.0.try_reserve(cands.len(), alloc).map_err(SolveError::Allocation)?;
+        keep.0.try_reserve(cands.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
+        maximal.0.try_reserve(cands.len()).map_err(blaze_own::AllocFailure::from).map_err(SolveError::Allocation)?;
     }
     for (i, row) in cands.iter().enumerate() {
         let Source::Impl(a) = row.cand.source else {
-            { let alloc = storage; keep.0.push(true, alloc); }
+            { let alloc = storage; keep.0.push(true); }
             continue;
         };
         let mut retain = true;
@@ -797,9 +798,9 @@ pub fn filter_specialized_impls(
             }
             j += 1;
         }
-        { let alloc = storage; keep.0.push(retain, alloc); }
+        { let alloc = storage; keep.0.push(retain); }
         if retain {
-            { let alloc = storage; maximal.0.push((i, a), alloc); }
+            { let alloc = storage; maximal.0.push((i, a)); }
         }
     }
     let mut flags = keep.0.iter();
@@ -955,7 +956,7 @@ mod tests {
         let mut rows = guard(CapVec::new(), alloc);
         let row = |id| Done { cand: Cand::new(Source::Impl(Def(id)), Rule::Certain(Certainty::Yes)), resp };
         for id in 0..64 {
-            rows.0.push(row(id), alloc);
+            rows.0.push(row(id));
         }
         let mut queries = 0;
         filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::NotAllowed, &mut rows.0, &mut |a, b| {
@@ -966,7 +967,7 @@ mod tests {
         assert_eq!(rows.0.len(), 1);
         assert_eq!(rows.0[0].cand.source, Source::Impl(Def(63)));
 
-        rows.0.push(row(64), alloc);
+        rows.0.push(row(64));
         filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::Allowed, &mut rows.0, &mut |_, _| {
             Ok(true)
         })?;

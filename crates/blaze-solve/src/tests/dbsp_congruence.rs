@@ -666,7 +666,7 @@ fn congruence_rollback_restores_existing_parent_classes() -> Result<(), Broke> {
     let mut broken = term_words(&tys, new_parent)?;
     let mut table = guard(CongruenceTable::new(), alloc);
     {
-        broken.0.push(u32::MAX, alloc);
+        broken.0.push(u32::MAX);
         let (left, _) = table.0.intern_canon_term(&left_words.0, alloc).map_err(harness)?;
         let (right, _) = table.0.intern_canon_term(&right_words.0, alloc).map_err(harness)?;
         let (alias, _) = table.0.intern_canon_term(&term_words(&tys, alias)?.0, alloc).map_err(harness)?;

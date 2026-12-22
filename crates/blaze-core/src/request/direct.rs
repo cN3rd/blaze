@@ -12,6 +12,7 @@
 //!    handle tables, zero `Effect`/`Done` translation, and small non-closure-generic execution
 //!    frames.
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::ops::{BitAnd, BitOr};
 
@@ -593,19 +594,18 @@ impl<'a> InMemoryDirectFs<'a> {
         }
         let teardown = self.alloc;
         { let alloc = self.alloc;
-            self.live.reserve(self.durable.len(), alloc);
+            self.live.reserve(self.durable.len());
             for entry in self.durable.as_slice() {
                 // Protect the first copy if allocating the second one unwinds.
-                let live = LinearGuard::new(Vec::from_slice(entry.bytes.as_slice(), alloc), |v| v.drop_with(teardown));
+                let live = LinearGuard::new(<[_]>::to_vec(entry.bytes.as_slice()), |v| v.drop_with(teardown));
                 self.live.push(MemFile {
                     path: entry.path.share(),
                     ino: entry.ino,
-                    flushed_bytes: Vec::from_slice(entry.bytes.as_slice(), alloc),
+                    flushed_bytes: <[_]>::to_vec(entry.bytes.as_slice()),
                     live_bytes: LinearGuard::dismiss(live),
                     modified_ns: entry.modified_ns,
                     changed_ns: entry.changed_ns,
-                },
-                alloc);
+                });
             }
         }
     }
@@ -670,8 +670,7 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
                 flushed_bytes: Vec::new(),
                 modified_ns: tick,
                 changed_ns: tick,
-            },
-            alloc);
+            });
         }
         Ok(())
     }
@@ -757,13 +756,13 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
         let ino = entry.ino;
         let modified_ns = entry.modified_ns;
         { let alloc = self.alloc;
-            let snapshot = Vec::from_slice(entry.live_bytes.as_slice(), alloc);
+            let snapshot = <[_]>::to_vec(entry.live_bytes.as_slice());
             replace_linear(&mut entry.flushed_bytes, snapshot).drop_with(self.alloc);
         }
         // If this inode's directory entry is already durable, flushing updates its on-disk bytes.
         for dur in self.durable.as_mut_slice() {
             if dur.ino == ino {
-                let bytes = { let alloc = self.alloc; Vec::from_slice(entry.flushed_bytes.as_slice(), alloc) };
+                let bytes = { let alloc = self.alloc; <[_]>::to_vec(entry.flushed_bytes.as_slice()) };
                 replace_linear(&mut dur.bytes, bytes).drop_with(self.alloc);
                 dur.modified_ns = modified_ns;
             }
@@ -815,16 +814,15 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
                 { let alloc = self.alloc;
                     // Take the slot before transferring an owned byte buffer.
                     let no_space = |_| FsError::NoSpace { path: entry.path.share() };
-                    staged.try_reserve(1, alloc).map_err(no_space)?;
-                    let bytes = Vec::try_from_slice(entry.flushed_bytes.as_slice(), alloc).map_err(no_space)?;
+                    staged.try_reserve(1).map_err(no_space)?;
+                    let bytes = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(entry.flushed_bytes.as_slice())).map_err(no_space)?;
                     staged.push(DurableFile {
                         path: entry.path.share(),
                         ino: entry.ino,
                         bytes,
                         modified_ns: entry.modified_ns,
                         changed_ns: entry.changed_ns,
-                    },
-                    alloc);
+                    });
                 }
             }
         }

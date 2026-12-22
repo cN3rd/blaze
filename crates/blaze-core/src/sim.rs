@@ -79,6 +79,7 @@
 //! on some seeds: a watch that is ending is still told some of the changes made meanwhile, as a
 //! system that queued them before it saw the unwatch.
 
+use blaze_own::cap::VecCompat;
 pub mod block;
 mod every_cut;
 mod host;
@@ -1501,7 +1502,7 @@ impl Sim {
     /// A failed allocation leaves the current filter in place.
     pub fn record(&mut self, dirs: &[FileName]) -> Result<(), AllocFailure> {
         { let alloc = SIM_ALLOC.handle();
-            let next = cap::Vec::try_from_slice(dirs, alloc)?;
+            let next = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(dirs))?;
             replace_linear(&mut self.recording, next).free(alloc);
         }
         Ok(())

@@ -13,6 +13,7 @@
 #![deny(blaze::sans_io_core)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, cell::Cell, fmt};
 
 use blaze_hash::{FixedState, Map, MapOpts};
@@ -219,7 +220,7 @@ pub fn analyze_in<A: Allocator + Clone>(
     let output = alloc;
     let scratch = Erased::new(&output);
     { let alloc = scratch.handle();
-        let mut path = cap::Vec::<&(Cell<Visit<'_>>, &WaitRow)>::try_with_capacity(n, alloc)
+        let mut path = Ok::<_, blaze_own::AllocFailure>(cap::Vec::<&(Cell<Visit<'_>>, &WaitRow)>::with_capacity(n)).map_err(blaze_own::AllocFailure::from)
             .map_err(refused)?;
         for row in waits {
             let Some(Some(seed)) = by_thread.get(&row.thread) else {
@@ -399,9 +400,9 @@ mod tests {
         { let alloc = blaze_own::testing::heap().alloc();
             let mut rows = cap::Vec::<WaitRow>::new();
             for thread in 1..4096 {
-                rows.push(row(thread, 0, Some(thread + 1)), alloc);
+                rows.push(row(thread, 0, Some(thread + 1)));
             }
-            rows.push(row(4096, 0, Some(4095)), alloc);
+            rows.push(row(4096, 0, Some(4095)));
             let stalls = analyze_in(rows.as_slice(), 1, 1, TestHeap)?;
             let [Stall::Deadlock { cycle }] = stalls.as_slice() else {
                 panic!("expected one cycle");

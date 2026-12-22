@@ -2,6 +2,7 @@
 //! the arena with some subterms replaced, and importing a term of a portable answer into the
 //! arena with its generic parameters instantiated.
 
+use blaze_own::cap::VecCompat;
 use blaze_hash::{FixedState, Map, MapOpts};
 use blaze_own::{Alloc, AllocFailure, DropWith, Vec, cap, replace_linear};
 
@@ -133,7 +134,7 @@ impl<'a> TermMemo<'a> {
     fn grow(&mut self) -> Result<(), SolveError> {
         let cap = self.slots.len().checked_mul(2).ok_or(SolveError::Limit(Limit::Table))?.max(64);
         let alloc = self.alloc;
-        let slots = { cap::Vec::try_from_elem(MemoSlot::EMPTY, cap, alloc).map_err(SolveError::Allocation)? };
+        let slots = { Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(MemoSlot::EMPTY, cap))).map_err(SolveError::Allocation)? };
         let old = core::mem::replace(self, Self { alloc, slots, gen_now: 1, len: 0 });
         let mask = cap - 1;
         for s in old.slots.iter() {
@@ -774,7 +775,7 @@ pub fn import_list_at<T: Tys>(
         tys.mk_list(out)
     } else {
         // Walk fuel bounds each root independently, not the number of roots.
-        let values = { let alloc = s.memo.alloc; cap::Vec::from_elem(Ty::NONE, roots.len(), alloc) };
+        let values = { let alloc = s.memo.alloc; cap::Vec::from_iter(core::iter::repeat_n(Ty::NONE, roots.len())) };
         let mut out = guard(values, s.memo.alloc);
         import_slice(tys, s, p, roots, inst, &mut out.0, at)?;
         tys.mk_list(&out.0)
@@ -980,11 +981,11 @@ pub(crate) trait WorkBuffer<T: Copy>: core::ops::Deref<Target = [T]> {
 
 impl<T: Copy> WorkBuffer<T> for cap::Vec<T> {
     fn try_reserve(&mut self, additional: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
-        cap::Vec::try_reserve(self, additional, alloc)
+        cap::Vec::try_reserve(self, additional).map_err(blaze_own::AllocFailure::from)
     }
 
     fn push(&mut self, item: T, alloc: Alloc<'_>) {
-        cap::Vec::push(self, item, alloc);
+        cap::Vec::push(self, item);
     }
 
     fn pop(&mut self) -> Option<T> { cap::Vec::pop(self) }
@@ -1126,7 +1127,7 @@ fn visit_charges_pending_siblings_and_preserves_occurrences() -> Result<(), Solv
     let root = tys.mk(TyKind::Tuple(roots))?;
     let alloc = blaze_own::testing::heap().alloc();
     let mut work = guard(cap::Vec::new(), alloc);
-    work.0.push((leaf, 17), alloc);
+    work.0.push((leaf, 17));
     let mut visits = 0;
     let failed = {
         visit_with_fuel(&tys, &mut work.0, root, &mut WalkFuel(4), |_, _, _| {
@@ -1140,7 +1141,7 @@ fn visit_charges_pending_siblings_and_preserves_occurrences() -> Result<(), Solv
     assert_eq!(work.0.as_slice(), &[(leaf, 17)]);
     let mut order = guard(cap::Vec::new(), alloc);
     visit_with_fuel(&tys, &mut work.0, root, &mut WalkFuel(5), |t, _, _| {
-        order.0.push(t, alloc);
+        order.0.push(t);
         Ok(true)
     },
     alloc)?;

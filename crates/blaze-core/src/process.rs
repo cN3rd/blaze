@@ -12,6 +12,7 @@
 //! driver's loop stuck in a turn, as the daemon's was inside a maintain pass on 72e9a0dd; or its
 //! `Finish` dropped unreaped) is named, with what waits for its exit, by whoever asks.
 
+use blaze_own::cap::VecCompat;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[expect(unsafe_code, reason = "adopt descriptors and pass live argument buffers to vfork or posix_spawn")]
 mod spawn;
@@ -212,7 +213,7 @@ pub fn unreaped(alloc: Alloc<'_>) -> Result<cap::Vec<Unreaped>, AllocFailure> {
         }) // clone: the program's path, out of the lock, once per report
         .collect(); // alloc: a stall report's list, once per report
     // Query the kernel and call the report allocator only after releasing the list lock.
-    let mut report = cap::Vec::try_with_capacity(listed.len(), alloc)?;
+    let mut report = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(listed.len()))?;
     for (pid, program, waiter, age) in listed {
         let state = match crate::raw::has_exited(pid) {
             Ok(true) => State::Exited,

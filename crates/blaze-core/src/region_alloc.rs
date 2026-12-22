@@ -1,6 +1,7 @@
 //! One fixed address per I/O column. Only the committed prefix grows, even while
 //! the kernel holds pointers into earlier entries.
 
+use blaze_own::cap::VecCompat;
 use core::{
     alloc::{AllocError, Allocator, Layout},
     ptr::NonNull,
@@ -56,9 +57,9 @@ impl RegionAlloc {
         { let alloc = erased.handle();
             // The allocator checks the logical byte limit on both requests. Doubling
             // may exceed it even when the exact number of elements still fits.
-            match column.try_reserve(additional, alloc) {
+            match column.try_reserve(additional) {
                 Ok(()) => Ok(()),
-                Err(_) => column.try_reserve_exact(additional, alloc),
+                Err(_) => column.try_reserve_exact(additional).map_err(blaze_own::AllocFailure::from),
             }
         }
     }
@@ -75,10 +76,10 @@ impl RegionAlloc {
     pub(crate) fn push_or_fail<T>(&self, column: &mut cap::Vec<T>, value: T) {
         let erased = Erased::new(self);
         { let alloc = erased.handle();
-            if column.try_reserve(1, alloc).is_err() {
-                column.reserve_exact(1, alloc);
+            if column.try_reserve(1).is_err() {
+                column.reserve_exact(1);
             }
-            column.push(value, alloc);
+            column.push(value);
         }
     }
 

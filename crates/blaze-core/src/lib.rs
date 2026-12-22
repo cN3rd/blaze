@@ -42,6 +42,7 @@
 // The system's random source (`std::random`): [`Effect::Random`] on every target.
 #![feature(random)]
 
+use blaze_own::cap::VecCompat;
 pub mod atomic;
 pub mod boot;
 pub mod busy;
