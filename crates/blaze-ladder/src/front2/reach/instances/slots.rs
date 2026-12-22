@@ -184,7 +184,7 @@ fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey, alloc: Alloc<'static>) 
             // `member`): its origin holds the name each impl's fn is filed under.
             let Some(Origin::Member { name, .. }) = r.keys.origin(f) else { continue };
             {
-                let name = Covariant::new(String::from(name), alloc);
+                let name = Covariant::new(str::to_owned(name), alloc);
                 out.push(Slot { trait_: t, f, name });
             }
         }

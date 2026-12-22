@@ -907,7 +907,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                     let about = super::check::diag_about(&r, &spell, done.types.view(), &written, d, &done.why);
                     verdict.diagnostics.push(BodyDiagnostic {
                         code: d.code.code(),
-                        text: Covariant::new(String::from(&about), alloc),
+                        text: Covariant::new(str::to_owned(&about), alloc),
                         start: d.at.start,
                         end: d.at.end,
                         notes: Covariant::new(Vec::new(), alloc),
@@ -1101,7 +1101,7 @@ fn check_diagnostics<'a, 'n, S: NamesSource<'n>>(
     });
     for (i, (code, at, about)) in diags.iter().enumerate() {
         let (start, end, mut text) = match &declaration {
-            None => (at.start, at.end, Covariant::new(String::from(about), alloc)),
+            None => (at.start, at.end, Covariant::new(str::to_owned(about), alloc)),
             Some(name) => {
                 let text = match file_start {
                     Some((path, base)) => format_covariant(alloc, format_args!(

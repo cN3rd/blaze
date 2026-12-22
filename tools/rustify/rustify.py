@@ -1755,8 +1755,8 @@ OWN_ASSOC = {
     "try_from_elem": (True, "{ty}::from_iter(core::iter::repeat_n({0}, {1}))"),
     "from_slice": (False, "<[_]>::to_vec({0})"),
     "try_from_slice": (True, "<[_]>::to_vec({0})"),
-    "from_str": (False, "{ty}::from({0})"),
-    "try_from_str": (True, "{ty}::from({0})"),
+    "from_str": (False, "str::to_owned({0})"),
+    "try_from_str": (True, "str::to_owned({0})"),
 }
 
 
@@ -1865,7 +1865,7 @@ def own_edits(diagnostics):
                 if len(parts) == 2:
                     head = source[fn.start_byte:fn.end_byte - len(b"from_str")].decode()
                     first = source[parts[0][0]:parts[0][1]].decode()
-                    add(path, (call.start_byte, call.end_byte, f"{head}from({first})"))
+                    add(path, (call.start_byte, call.end_byte, f"str::to_owned({first})"))
         elif code == "E0061":
             for child in msg.get("children", []):
                 if child.get("message") != "remove the extra argument":

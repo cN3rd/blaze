@@ -486,7 +486,7 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
         let mut diagnostics = { Covariant::new(CapVec::with_capacity(found.len()), alloc) };
         for d in found.iter() {
             let about = super::check::diag_about_held(r, scope.spell, tys, &written, d, why, &held);
-            let mut text = { Covariant::new(CapString::from(&about), alloc) };
+            let mut text = { Covariant::new(str::to_owned(&about), alloc) };
             let mut notes = Covariant::new(CapVec::new(), alloc);
             // The places the chain's held values name, as data (rule 19: which value, where).
             let steps = d.why.and_then(|w| why.get(u32_idx(w.start)..u32_idx(w.start).saturating_add(u32_idx(w.len)))).unwrap_or(&[]);

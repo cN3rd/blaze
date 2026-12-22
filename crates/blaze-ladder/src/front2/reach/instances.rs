@@ -497,7 +497,7 @@ impl Instances {
             };
             if let Some(Origin::Member { container, kind: MemberKind::Fn, name }) = r.keys.origin(*k) {
                 {
-                    let name = Covariant::new(String::from(name), alloc);
+                    let name = Covariant::new(str::to_owned(name), alloc);
                     fns.push(Met { trait_: *container, f: *k, name, how });
                 }
             }
@@ -507,7 +507,7 @@ impl Instances {
         for (k, &how) in self.decided.iter() {
             if let Some(Origin::Member { container, kind: MemberKind::Fn, name }) = r.keys.origin(*k) {
                 {
-                    let name = Covariant::new(String::from(name), alloc);
+                    let name = Covariant::new(str::to_owned(name), alloc);
                     fns.push(Met { trait_: *container, f: *k, name, how });
                 }
             }
@@ -529,7 +529,7 @@ impl Instances {
             let Some(lib) = r.index.lang(lang) else { continue };
             match r.keys.item(lib).and_then(|tr| r.keys.member(tr, MemberKind::Fn, name).map(|f| (tr, f))) {
                 Ok((tr, f)) => {
-                    let name = Covariant::new(String::from(name), alloc);
+                    let name = Covariant::new(str::to_owned(name), alloc);
                     fns.push(Met { trait_: tr, f, name, how: BY_BUILDER });
                 },
                 // Two origins under the fn's key: refused by name, as the walk's own entries are.
