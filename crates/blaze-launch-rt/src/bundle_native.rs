@@ -1032,7 +1032,7 @@ use super::*;
             (Region::ThreadZero, ZERO_AT, 0, 0),
             (Region::Zero, ZERO_AT, 16, 3),
         ].map(|(region, at, len, align_log2)| Placed { region, at, len, align_log2 });
-        let mut bytes = { cap::Vec::from_elem(0u8, usize::from_ne_bytes((ZERO_AT - START).to_ne_bytes())) };
+        let mut bytes = { cap::Vec::from_iter(core::iter::repeat_n(0u8, usize::from_ne_bytes((ZERO_AT - START).to_ne_bytes()))) };
         let put32 = |buf: &mut [u8], at: u64, v: u32| {
             let i = usize::from_ne_bytes((at - START).to_ne_bytes());
             buf[i..i + 4].copy_from_slice(&v.to_le_bytes());
@@ -1101,14 +1101,14 @@ use super::*;
                 bytes,
                 file_start: START,
                 end: ZERO_AT + 16,
-                fixups: cap::Vec::from_slice(&fixups),
+                fixups: <[_]>::to_vec(&fixups),
                 tls: cap::Vec::new(),
-                imports: cap::Vec::from_slice(&[Import { name: puts, weak: false }]),
-                exports: cap::Vec::from_slice(&exports),
-                words: cap::Vec::from_slice(&[word]),
+                imports: <[_]>::to_vec(&[Import { name: puts, weak: false }]),
+                exports: <[_]>::to_vec(&exports),
+                words: <[_]>::to_vec(&[word]),
                 inits: 1,
                 descriptor_at: DATA_AT,
-                libraries: cap::Vec::from_slice(&[libc]),
+                libraries: <[_]>::to_vec(&[libc]),
                 unwind: cap::Vec::new(),
                 frames: cap::Vec::new(),
                 eh_pointers: cap::Vec::new(),

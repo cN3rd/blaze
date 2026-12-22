@@ -36,6 +36,7 @@
 //! (an mtime it stats under a root is the host file's), the CPU's model (`sysctl`), the kernel's
 //! version (`uname` reads `kern.*` sysctls), the pid, and randomness (`getentropy`).
 
+use blaze_own::cap::VecCompat;
 use core::time::Duration;
 
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec, planted::NoPlant};

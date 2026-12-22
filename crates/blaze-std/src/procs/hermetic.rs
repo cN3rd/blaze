@@ -1826,7 +1826,7 @@ pub fn confinement<'a, 's>(spec: &'s HermeticSpec<'s>, files: &'s dyn RootFiles,
         let plan = LinearGuard::new(plan, move |p| p.drop_with(alloc));
         let text = seatbelt::profile(&plan, alloc)?;
         // The NUL that ends the C string (always the last byte); the text is what is before it.
-        ({ Vec::try_from_slice(&text[..text.len() - 1]) }).map_err(|_| Fault::OutOfMemory)
+        ({ blaze_own::cap::try_to_vec(&text[..text.len() - 1]) }).map_err(|_| Fault::OutOfMemory)
     }
     #[cfg(target_os = "linux")]
     {

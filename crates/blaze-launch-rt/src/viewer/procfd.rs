@@ -95,7 +95,7 @@ mod macos_procfd {
         // opened between the two calls past the spare is not listed, as with any snapshot.
         let room = proc_fd_list_capacity(raw).map_err(|errno| refused(listed, pid, errno))?;
         {
-            let mut fds = guard(Vec::from_elem(proc_fdinfo::default(), room), alloc);
+            let mut fds = guard(Vec::from_iter(core::iter::repeat_n(proc_fdinfo::default(), room)), alloc);
             let got = proc_list_fds(raw, fds.as_mut_slice()).map_err(|errno| refused(listed, pid, errno))?;
             fds.get_mut().0.truncate(got);
             for fd in fds.as_slice().iter() {

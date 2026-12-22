@@ -1994,9 +1994,12 @@ def own_edits(diagnostics):
             args = call.child_by_field_name("arguments")
             parts = [source[a:b].decode() for a, b in split_top(source, [t for t in leaves(source) if args.start_byte < t.start_byte and t.end_byte < args.end_byte])]
             fallible, template = OWN_ASSOC[m[1]]
-            if len(parts) < 2:
+            if parts and surplus_allocator({}, parts[-1]):
+                parts = parts[:-1]
+            try:
+                text = template.format(*parts, ty=ty)
+            except IndexError:
                 continue
-            text = template.format(*parts[:-1], ty=ty)
             if fallible:
                 text = f"Ok::<_, {own_failure(path)}>({text})"
             add(path, (call.start_byte, call.end_byte, text))
