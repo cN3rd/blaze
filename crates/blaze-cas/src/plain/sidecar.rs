@@ -493,7 +493,7 @@ struct MappedRecords {
     map: Mapping,
     states: CapVec<AtomicU8>,
     // Verifiers publish once per bad slot. The first failure allocates the first block.
-    corrupt_slots: SegQueue<(usize, ContentId), Kept>,
+    corrupt_slots: SegQueue<(usize, ContentId)>,
 }
 
 impl Drop for MappedRecords {
@@ -1023,7 +1023,7 @@ impl SidecarIndex {
             self.torn_tail = at != map.bytes().len();
             states
         };
-        let records = MappedRecords { map, states, corrupt_slots: SegQueue::new_in(SIDECAR_ALLOC) };
+        let records = MappedRecords { map, states, corrupt_slots: SegQueue::new() };
         self.shared = Some(SidecarMapped(Arc::new_in(records, SIDECAR_ALLOC)));
         self.live_bytes = self.entries.values().map(Self::record_len).sum();
     }

@@ -174,8 +174,8 @@ struct Hand<T> {
 // --- The channel --------------------------------------------------------------------------------
 
 enum Flavor<T> {
-    Array(ArrayQueue<T, std::alloc::Global>),
-    List(SegQueue<T, std::alloc::Global>),
+    Array(ArrayQueue<T>),
+    List(SegQueue<T>),
     Zero(Rendezvous<T>),
 }
 

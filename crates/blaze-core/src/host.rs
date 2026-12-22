@@ -214,7 +214,7 @@ mod unix {
         /// Fired as it is unbound.
         stop: Stop,
         /// The receives asked of it, in order, for its one receiving thread.
-        receives: SegQueue<Receive, std::alloc::Global>,
+        receives: SegQueue<Receive>,
         /// What its receiving thread parks on while `receives` is empty.
         parker: Parker,
         /// Whether a worker owns the receive queue, including while it starts.

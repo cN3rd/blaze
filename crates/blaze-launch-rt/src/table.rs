@@ -134,7 +134,7 @@ pub struct Shared {
     /// row of `waiters`, which allocates nothing.
     /// Its segments are made in the allocator [`Shared::new`] was handed: one that crosses
     /// threads and lives for the process, as the `Shared` does.
-    queue: SegQueue<Event, SharedAlloc<'static>>,
+    queue: SegQueue<Event>,
     report_alloc: SharedAlloc<'static>,
     /// The control thread's bell: a counter each [`Shared::ring`] adds one to and wakes
     /// (`blaze_core::wait::wake_shared`), which the control thread sleeps on in
@@ -249,7 +249,7 @@ impl Shared {
             #[cfg(unix)]
             bundle_cold: None,
             thunks,
-            queue: SegQueue::new_in(alloc),
+            queue: SegQueue::new(),
             report_alloc: alloc,
             bell: AtomicU64::new(0),
             waiters,

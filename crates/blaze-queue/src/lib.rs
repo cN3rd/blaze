@@ -20,11 +20,8 @@
 //! (`blaze_core::chan` in blaze-core, which wraps these). A crate of its own, below blaze-core, so that every crate that hands a
 //! value between threads (the allocator's, the launcher's runtime) has the same two.
 //!
-//! Memory: each queue is generic over its allocator `A` with no default (D170 C1), named at
-//! construction (`ArrayQueue::try_new_in(cap, alloc)`, `SegQueue::new_in(alloc)`); a queue shared
-//! between threads takes an allocator that is `Send + Sync` (a `SharedAlloc`). The forms that
-//! take the global heap (`ArrayQueue::new`, `SegQueue::new`) remain for blaze-core's
-//! chan.rs, cgroup.rs and host.rs. New callers should pass explicit allocators.
+//! Memory: each queue owns its heap storage. [`ArrayQueue::try_new`] reports invalid
+//! input-derived capacities; [`SegQueue::new`] allocates blocks as values arrive.
 //!
 //! Under `--cfg blaze_check` the atomics are the model checker's and every slot's value is a
 //! tracked place, so a race on it, or a read of it after its block is freed, is a finding;
@@ -35,13 +32,10 @@
 // `#![blaze::trust]` below names blaze's tool; inert under rustc.
 #![feature(register_tool, custom_inner_attributes)]
 #![register_tool(blaze)]
-// No IO, no clock, no environment: atomics and the allocator it is handed (the spins are
+// No IO, no clock, no environment: atomics and the global heap (the spins are
 // blaze-spin's one bounded spin).
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
-// Not yet `blaze::std_use`: `extern crate alloc` stays for the deprecated `Global` constructors
-// (`ArrayQueue::new`, `SegQueue::new`) while their callers across the
-// workspace (listed above) port to explicit allocators.
 #![blaze::trust(
     unsafe,
     reason = "a slot's value is written by the one push its stamp or state gives the slot to and read by the one pop it then gives it to, and a block is freed by the one reader the slots' bits name last"
@@ -51,7 +45,6 @@
     reason = "a slot's value is reached through its stamp or state: each `unsafe` says what orders it"
 )]
 
-// The deprecated `Global` forms alone (the module doc); nothing else names `alloc`.
 extern crate alloc;
 #[cfg(all(test, not(blaze_check)))]
 extern crate std;
@@ -63,7 +56,7 @@ mod sync;
 #[cfg(test)]
 mod tests;
 
-pub use self::{array::ArrayQueue, seg::SegQueue};
+pub use self::{array::{ArrayQueue, RingError}, seg::SegQueue};
 
 use sync::atomic::{AtomicUsize, Ordering};
 use blaze_spin::SpinWait;
@@ -140,7 +133,7 @@ impl Drop for Snapshot<'_> {
 }
 
 /// Both queues advance their cleanup cursor before calling user code. If a destructor
-/// panics, resume once at the next value while the queue and its allocator are still live.
+/// panics, resume once at the next value while the queue is still live.
 fn drain_on_unwind(mut drain: impl FnMut()) {
     struct Resume<'a, F: FnMut()>(&'a mut F);
     impl<F: FnMut()> Drop for Resume<'_, F> {
