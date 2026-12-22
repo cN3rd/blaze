@@ -18,6 +18,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 mod resolution;
 
 use core::fmt;
@@ -555,7 +556,7 @@ pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'
                     return r.refuse("unknown target flags");
                 }
                 let nr = r.count(4)?;
-                req_scratch.values_mut().try_reserve(nr, alloc).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
+                req_scratch.values_mut().try_reserve(nr).map_err(|error| r.allocation(error.into(), "cannot allocate feature scan"))?;
                 for _ in 0..nr {
                     let required = r.str_ref()?;
                     // Resolution::required_off already checked dep/feature before
@@ -587,7 +588,7 @@ pub fn scan_units<'b, 'a>(bytes: &'b [u8], alloc: Alloc<'a>) -> Result<Scratch<'
             true
         } else {
             feat_scratch.clear();
-            feat_scratch.values_mut().try_reserve(nf, alloc).map_err(|error| r.allocation(error, "cannot allocate feature scan"))?;
+            feat_scratch.values_mut().try_reserve(nf).map_err(|error| r.allocation(error.into(), "cannot allocate feature scan"))?;
             for _ in 0..nf {
                 feat_scratch.push(r.str_ref()?);
             }

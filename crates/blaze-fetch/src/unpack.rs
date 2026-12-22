@@ -18,6 +18,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_deflate::{GzipDecoder, Limits as Inflate};
 use blaze_git_fetch::{
     CacheStats, Found, Index, Kind as GitKind, Mode as GitMode, Oid, PackError, PackLimits, PackWhy, PktWhy, TreeError,
@@ -358,12 +360,12 @@ pub(crate) fn verified_record_in<'a, S: Sink>(
         return Err(UnpackError::Outside { path: Cut::of(name.as_bytes()) });
     }
     let mut top = LinearGuard::new(
-        { CapString::try_with_capacity(capacity, alloc) }.map_err(UnpackError::Alloc)?,
+        { Ok::<_, blaze_own::AllocFailure>(CapString::with_capacity(capacity)) }.map_err(blaze_own::AllocFailure::from).map_err(UnpackError::Alloc)?,
         move |s: CapString| s.drop_with(alloc),
     );
-    top.try_push_str(name, alloc).map_err(UnpackError::Alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(top.push_str(name)).map_err(UnpackError::Alloc)?;
     top.try_push('-', alloc).map_err(UnpackError::Alloc)?;
-    top.try_push_str(version, alloc).map_err(UnpackError::Alloc)?;
+    Ok::<_, blaze_own::AllocFailure>(top.push_str(version)).map_err(UnpackError::Alloc)?;
     let mut into = TarInto::new(reader, builder, Some(top.as_str()));
     gzip_member(archive, inflate, alloc, |piece| into.take(piece), |why| why)?;
     into.finish()

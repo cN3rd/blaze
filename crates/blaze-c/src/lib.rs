@@ -40,6 +40,7 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(test)]
 extern crate alloc;
 
@@ -178,7 +179,7 @@ impl<'a> WriterIn for RecordIn<'a> {
 
     fn buffer(self, capacity: usize) -> Self::Buffer {
         { let alloc = self.0;
-            RecordBytes { bytes: Vec::with_capacity(capacity, alloc), alloc: self.0 }
+            RecordBytes { bytes: Vec::with_capacity(capacity), alloc: self.0 }
         }
     }
 }
@@ -195,15 +196,15 @@ impl<'a> WriteBuffer for RecordBytes<'a> {
     }
 
     fn reserve(&mut self, additional: usize) {
-        self.bytes.reserve(additional, self.alloc)
+        self.bytes.reserve(additional)
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        self.bytes.extend_from_slice(bytes, self.alloc)
+        self.bytes.extend_from_slice(bytes)
     }
 
     fn resize(&mut self, len: usize, fill: u8) {
-        self.bytes.resize(len, fill, self.alloc)
+        self.bytes.resize(len, fill)
     }
 
     fn as_mut_slice(&mut self) -> &mut [u8] {

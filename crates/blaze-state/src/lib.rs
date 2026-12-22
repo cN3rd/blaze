@@ -16,6 +16,7 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 pub mod diff;
 pub mod layout;
 #[cfg(not(blaze_stage0_rustc))]

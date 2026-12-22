@@ -29,6 +29,7 @@
 //! Many crates may share one pack. Crates are in the order the tool gives them; a target's units
 //! are in blaze-unit-graph's order. Two writers of one input write equal bytes (rule 25).
 
+use blaze_own::cap::VecCompat;
 use blaze_pack::Blake3;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
@@ -211,7 +212,7 @@ impl Strings {
 /// emitted in key order, independent of the order in which the cut requested them.
 pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>) -> Result<Vec<u8>, RecordRefused> {
     let mut sorted = {
-        LinearGuard::new(Vec::try_from_slice(targets, alloc).map_err(RecordRefused::Alloc)?, move |v: Vec<TargetIn<'_>>| v.drop_with(alloc))
+        LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(targets)).map_err(RecordRefused::Alloc)?, move |v: Vec<TargetIn<'_>>| v.drop_with(alloc))
     };
     sorted.sort_unstable_by(|a, b| a.triple.cmp(b.triple));
     let targets = sorted.as_slice();
@@ -231,73 +232,73 @@ pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>)
         let mut strings = LinearGuard::new(Strings(Vec::new()), move |s: Strings| s.0.drop_with(alloc));
         let mut text = |s: &str| strings.text(s, alloc);
         let mut body = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
-        body.try_reserve(fixed, alloc).map_err(RecordRefused::Alloc)?;
-        body.extend_from_slice(MAGIC, alloc);
+        body.try_reserve(fixed).map_err(blaze_own::AllocFailure::from).map_err(RecordRefused::Alloc)?;
+        body.extend_from_slice(MAGIC);
         for count in counts {
-            body.extend_from_slice(&u32_of(count)?.to_le_bytes(), alloc);
+            body.extend_from_slice(&u32_of(count)?.to_le_bytes());
         }
         // The strings' length is written once they are all known.
-        body.extend_from_slice(&[0; 4], alloc);
+        body.extend_from_slice(&[0; 4]);
         for c in crates {
             for s in [c.name, c.version, c.edition, c.lib, c.root, c.dir] {
-                body.extend_from_slice(&text(s)?, alloc);
+                body.extend_from_slice(&text(s)?);
             }
-            body.extend_from_slice(&[c.role.byte(), c.pack_kind, 0, 0, 0, 0, 0, 0], alloc);
-            body.extend_from_slice(&c.pack_len.to_le_bytes(), alloc);
-            body.extend_from_slice(&c.pack, alloc);
+            body.extend_from_slice(&[c.role.byte(), c.pack_kind, 0, 0, 0, 0, 0, 0]);
+            body.extend_from_slice(&c.pack_len.to_le_bytes());
+            body.extend_from_slice(&c.pack);
         }
         let (mut first_unit, mut first_cfg) = (0usize, 0usize);
         for t in targets {
-            body.extend_from_slice(&text(t.triple)?, alloc);
+            body.extend_from_slice(&text(t.triple)?);
             for n in [first_unit, t.units.len(), first_cfg, t.cfg.len()] {
-                body.extend_from_slice(&u32_of(n)?.to_le_bytes(), alloc);
+                body.extend_from_slice(&u32_of(n)?.to_le_bytes());
             }
             first_unit += t.units.len();
             first_cfg += t.cfg.len();
         }
         let (mut first_dep, mut first_feature) = (0usize, 0usize);
         for u in all_units() {
-            body.extend_from_slice(&u.krate.to_le_bytes(), alloc);
-            body.extend_from_slice(&[u.kind.byte(), u8::from(u.for_host), u.sysroot.byte(), 0], alloc);
-            body.extend_from_slice(&text(u.root)?, alloc);
+            body.extend_from_slice(&u.krate.to_le_bytes());
+            body.extend_from_slice(&[u.kind.byte(), u8::from(u.for_host), u.sysroot.byte(), 0]);
+            body.extend_from_slice(&text(u.root)?);
             for n in [first_feature, u.features.len(), first_dep, u.deps.len()] {
-                body.extend_from_slice(&u32_of(n)?.to_le_bytes(), alloc);
+                body.extend_from_slice(&u32_of(n)?.to_le_bytes());
             }
             first_dep += u.deps.len();
             first_feature += u.features.len();
         }
         for t in targets {
             for (name, unit) in t.units.iter().flat_map(|u| u.deps.iter()) {
-                body.extend_from_slice(&text(name)?, alloc);
-                body.extend_from_slice(&unit.to_le_bytes(), alloc);
+                body.extend_from_slice(&text(name)?);
+                body.extend_from_slice(&unit.to_le_bytes());
             }
         }
         for feature in all_units().flat_map(|u| u.features.iter()) {
-            body.extend_from_slice(&text(feature)?, alloc);
+            body.extend_from_slice(&text(feature)?);
         }
         for (name, value) in targets.iter().flat_map(|t| t.cfg.iter()) {
-            body.extend_from_slice(&text(name)?, alloc);
+            body.extend_from_slice(&text(name)?);
             match value {
                 Some(value) => {
                     let encoded = text(value)?;
                     if encoded.starts_with(&NO_VALUE.to_le_bytes()) {
                         return Err(RecordRefused::TooLarge);
                     }
-                    body.extend_from_slice(&encoded, alloc);
+                    body.extend_from_slice(&encoded);
                 }
                 None => {
-                    body.extend_from_slice(&NO_VALUE.to_le_bytes(), alloc);
-                    body.extend_from_slice(&[0; 4], alloc);
+                    body.extend_from_slice(&NO_VALUE.to_le_bytes());
+                    body.extend_from_slice(&[0; 4]);
                 }
             }
         }
         let strings = strings.0.as_slice();
         body.get_mut(32..HEADER).ok_or(RecordRefused::Form { why: "no header" })?.copy_from_slice(&u32_of(strings.len())?.to_le_bytes());
-        body.try_reserve(strings.len().checked_add(FOOTER).ok_or(RecordRefused::TooLarge)?, alloc).map_err(RecordRefused::Alloc)?;
-        body.extend_from_slice(strings, alloc);
+        body.try_reserve(strings.len().checked_add(FOOTER).ok_or(RecordRefused::TooLarge)?).map_err(blaze_own::AllocFailure::from).map_err(RecordRefused::Alloc)?;
+        body.extend_from_slice(strings);
         ToolchainView::validate_body(&body)?;
         let digest = Blake3::of(&body).0;
-        body.extend_from_slice(&digest, alloc);
+        body.extend_from_slice(&digest);
         Ok(LinearGuard::dismiss(body))
     }
 }

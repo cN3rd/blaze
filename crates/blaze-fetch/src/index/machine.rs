@@ -32,6 +32,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure, BTreeMap, BTreeSet, Box, DropWith, FixedString, Int as _, LinearGuard, String};
 use blaze_own::cap::{Vec as CapVec, VecDeque};
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
@@ -406,8 +407,8 @@ impl<'a> Index<'a> {
             rebuilt: 0,
             alloc,
         };
-        index.asks.try_reserve_exact(asks.len(), alloc).map_err(Refused::Alloc)?;
-        index.ask_files.try_reserve_exact(asks.len(), alloc).map_err(Refused::Alloc)?;
+        index.asks.try_reserve_exact(asks.len()).map_err(blaze_own::AllocFailure::from).map_err(Refused::Alloc)?;
+        index.ask_files.try_reserve_exact(asks.len()).map_err(blaze_own::AllocFailure::from).map_err(Refused::Alloc)?;
         // The lower-case spelling is the final path component and determines the prefix.
         let mut by_spelling: BTreeMap<String<Alloc<'a>>, u32, Alloc<'a>> = BTreeMap::new_in(alloc);
         let mut spelling = String::new_in(alloc);
@@ -456,7 +457,7 @@ impl<'a> Index<'a> {
                 // Different combos differ at a separator, so a single ask never repeats a file.
                 ({ index.ask_files.try_push(file, alloc) }).map_err(|error| Refused::Alloc(error.why))?;
             }
-            { index.asks.push((first, spellings), alloc); }
+            { index.asks.push((first, spellings)); }
         }
         Ok(index)
     }

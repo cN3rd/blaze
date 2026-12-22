@@ -7,6 +7,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::CloneIn;
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 use core::mem::{align_of, needs_drop, size_of};
@@ -706,7 +708,7 @@ impl<A: Allocator + Copy> RawStructLayout<A> {
             { let alloc = storage; self.fields.try_clone_in(alloc) }?,
             move |fields| fields.drop_with(storage),
         );
-        let name = { let alloc = storage; cap::String::try_from_str(self.name(), alloc) }?;
+        let name = { let alloc = storage; Ok::<_, blaze_own::AllocFailure>(cap::String::from(self.name())) }?;
         Ok(Self {
             alloc,
             name,
@@ -734,7 +736,7 @@ impl<A: Allocator + Copy> RawStructLayout<A> {
         ({ let alloc = erased.handle(); fields.try_extend_from_iter(source, alloc) })?;
         validate_struct_layout(name, size, align, fields.as_slice())?;
         let layout_id = compute_raw_layout_id(name, size, align, flags, fields.as_slice());
-        let owned = { let alloc = erased.handle(); cap::String::try_from_str(name, alloc) }?;
+        let owned = { let alloc = erased.handle(); Ok::<_, blaze_own::AllocFailure>(cap::String::from(name)) }?;
         Ok(Self {
             alloc,
             name: owned,
@@ -1296,7 +1298,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
         );
         return Ok(RawMigrationPlan {
             alloc,
-            type_name: { let alloc = storage; cap::String::try_from_str(type_name, alloc) }?,
+            type_name: { let alloc = storage; Ok::<_, blaze_own::AllocFailure>(cap::String::from(type_name)) }?,
             old_layout_id: old.layout_id,
             new_layout_id: new.layout_id,
             old_size: old.size,
@@ -1446,7 +1448,7 @@ pub fn diff_raw_layout_planted<A: Allocator + Copy>(
     );
     Ok(RawMigrationPlan {
         alloc,
-        type_name: { let alloc = storage; cap::String::try_from_str(type_name, alloc) }?,
+        type_name: { let alloc = storage; Ok::<_, blaze_own::AllocFailure>(cap::String::from(type_name)) }?,
         old_layout_id: old.layout_id,
         new_layout_id: new.layout_id,
         old_size: old.size,

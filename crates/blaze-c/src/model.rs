@@ -19,6 +19,7 @@
 //! a record's [`Relocation`], reference types ([`CType::Reference`]) and a function's
 //! [`FnAttrs::MAY_THROW`].
 
+use blaze_own::cap::VecCompat;
 use blaze_format_core::declared::Reflected;
 use blaze_format_core::{Part, Record, SchemaHash, schema_of};
 use blaze_ids::{ContentId, Hasher};
@@ -3094,8 +3095,8 @@ impl<'a> DeclsBuilder<'a> {
         if !is_c_identifier(text) {
             return Err(ModelError::BadName { name: Name(k) });
         }
-        { self.name_bytes.extend_from_slice(text.as_bytes(), self.alloc); }
-        { self.name_ends.push(end, self.alloc); }
+        { self.name_bytes.extend_from_slice(text.as_bytes()); }
+        { self.name_ends.push(end); }
         Ok(Name(k))
     }
 
@@ -3103,7 +3104,7 @@ impl<'a> DeclsBuilder<'a> {
     pub fn header(&mut self, root: Root, path: &str) -> Result<HeaderId, ModelError> {
         let k = count(self.headers.len(), "headers")?;
         let rel = RelPath::new(path).map_err(|error| ModelError::BadHeader { header: k, error })?;
-        self.headers.push(HeaderRow { path: crate::place::path_digest(root, rel), root: root.byte(), pad: [0; 3] }, self.alloc);
+        self.headers.push(HeaderRow { path: crate::place::path_digest(root, rel), root: root.byte(), pad: [0; 3] });
         Ok(HeaderId(k))
     }
 
@@ -3112,7 +3113,7 @@ impl<'a> DeclsBuilder<'a> {
         self.name_ok(name)?;
         self.ns_ok(parent)?;
         let k = count(self.namespaces.len(), "namespaces")?;
-        self.namespaces.push(NamespaceRow { name: name.0, parent: parent.0 }, self.alloc);
+        self.namespaces.push(NamespaceRow { name: name.0, parent: parent.0 });
         Ok(NsId(k))
     }
 
@@ -3161,7 +3162,7 @@ impl<'a> DeclsBuilder<'a> {
                 let len = count(params.len(), "parameters")?;
                 check_growth(self.type_lists.len(), params.len(), "parameter lists")?;
                 for param in params {
-                    self.type_lists.push(param.0, self.alloc);
+                    self.type_lists.push(param.0);
                 }
                 let flags = if variadic { tag::VARIADIC } else { 0 } | if prototyped { tag::PROTOTYPED } else { 0 };
                 row(tag::FUNCTION, Quals::NONE, result.0, start, len, flags, conv.byte())
@@ -3190,7 +3191,7 @@ impl<'a> DeclsBuilder<'a> {
                 row(tag::UNEXPRESSIBLE, Quals::NONE, size, align, 0, 0, cause.byte())
             }
         };
-        self.types.push(row, self.alloc);
+        self.types.push(row);
         Ok(TypeId(k))
     }
 
@@ -3227,8 +3228,7 @@ impl<'a> DeclsBuilder<'a> {
             complete: 0,
             relocation: Relocation::TriviallyCopyable.byte(),
             pad: 0,
-        },
-        self.alloc);
+        });
         Ok(RecordId(k))
     }
 
@@ -3291,15 +3291,14 @@ impl<'a> DeclsBuilder<'a> {
                     len: field.len,
                     bitfield,
                     pad: [0; 7],
-                },
-                alloc);
+                });
             }
         }
         for &(offset, size) in body.units {
-            self.units.push(UnitRow { offset, size }, self.alloc);
+            self.units.push(UnitRow { offset, size });
         }
         for &(base, offset, virt) in body.bases {
-            self.bases.push(BaseRow { offset, record: base.0, flags: u8::from(virt), pad: [0; 3] }, self.alloc);
+            self.bases.push(BaseRow { offset, record: base.0, flags: u8::from(virt), pad: [0; 3] });
         }
         let row = self.records.get_mut_at(at(record.0)).ok_or(missing)?;
         row.size = body.size;
@@ -3336,8 +3335,7 @@ impl<'a> DeclsBuilder<'a> {
             complete: 0,
             scoped: 0,
             pad: [0; 2],
-        },
-        self.alloc);
+        });
         Ok(EnumId(k))
     }
 
@@ -3369,7 +3367,7 @@ impl<'a> DeclsBuilder<'a> {
         let start = count(self.consts.len(), "enum constants")?;
         check_growth(self.consts.len(), consts.len(), "enum constants")?;
         for c in consts {
-            self.consts.push(ConstRow { value: c.value, name: c.name.0, at: c.at, len: c.len, pad: [0; 4] }, self.alloc);
+            self.consts.push(ConstRow { value: c.value, name: c.name.0, at: c.at, len: c.len, pad: [0; 4] });
         }
         let row = self.enums.get_mut_at(at(decl.0)).ok_or(missing)?;
         row.underlying = underlying.0;
@@ -3387,7 +3385,7 @@ impl<'a> DeclsBuilder<'a> {
         self.header_ok(origin.header)?;
         let k = count(self.typedefs.len(), "typedefs")?;
         let (header, at, len) = origin_parts(origin);
-        self.typedefs.push(TypedefRow { name: name.0, ns: ns.0, ty: ty.0, header, at, len }, self.alloc);
+        self.typedefs.push(TypedefRow { name: name.0, ns: ns.0, ty: ty.0, header, at, len });
         Ok(TypedefId(k))
     }
 
@@ -3416,7 +3414,7 @@ impl<'a> DeclsBuilder<'a> {
         let start = count(self.name_lists.len(), "parameter names")?;
         check_growth(self.name_lists.len(), f.param_names.len(), "parameter names")?;
         for name in f.param_names {
-            { let alloc = self.alloc; self.name_lists.push(name.map_or(NONE, |n| n.0), alloc); }
+            { let alloc = self.alloc; self.name_lists.push(name.map_or(NONE, |n| n.0)); }
         }
         let (header, at, len) = origin_parts(f.origin);
         self.fns.push(FnRow {
@@ -3435,8 +3433,7 @@ impl<'a> DeclsBuilder<'a> {
             linkage: f.linkage.byte(),
             body: u8::from(f.body),
             pad: 0,
-        },
-        self.alloc);
+        });
         count(self.fns.len(), "functions")?;
         Ok(())
     }
@@ -3476,8 +3473,7 @@ impl<'a> DeclsBuilder<'a> {
             linkage: v.linkage.byte(),
             init,
             pad: [0; 6],
-        },
-        self.alloc);
+        });
         Ok(VarId(k))
     }
 
@@ -3499,7 +3495,7 @@ impl<'a> DeclsBuilder<'a> {
             MacroValue::Str { bytes, ty } => {
                 let start = count(self.strings.len(), "string bytes")?;
                 check_growth(self.strings.len(), bytes.len(), "string bytes")?;
-                self.strings.extend_from_slice(bytes, self.alloc);
+                self.strings.extend_from_slice(bytes);
                 (value::STR, ty, 0, NONE, 0, start, count(bytes.len(), "string bytes")?)
             }
             MacroValue::Slot { table, index, ty, deref } => {
@@ -3532,8 +3528,7 @@ impl<'a> DeclsBuilder<'a> {
             kind,
             deref,
             pad: [0; 6],
-        },
-        self.alloc);
+        });
         count(self.macros.len(), "macros")?;
         Ok(())
     }
@@ -3558,8 +3553,7 @@ impl<'a> DeclsBuilder<'a> {
             kind: kind.byte(),
             cause: cause.byte(),
             pad: [0; 2],
-        },
-        self.alloc);
+        });
         count(self.unexpressed.len(), "unexpressed declarations")?;
         Ok(())
     }

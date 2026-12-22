@@ -19,6 +19,7 @@
 //! occupying a whole predicate argument. An explicit stack distinguishes predicates from
 //! the attributes after the first comma of `cfg_attr`.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 use core::ops::Range;

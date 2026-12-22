@@ -15,6 +15,8 @@
 //!
 //! [`ReadsView::first_change`]: crate::key::ReadsView::first_change
 
+use blaze_own::cap::VecCompat;
+use core::str::FromStr;
 use blaze_own::planted::NoPlant;
 use blaze_own::{Alloc, DropWith, replace_linear, take_option};
 use blaze_own::cap::{String, Vec};
@@ -218,8 +220,8 @@ impl<'a, #[blaze::linear] F: CFrontEnd<'a>> Import<'a, F> {
                 let start = narrow(self.opened.len()).ok_or(ImportError::Reads(ReadsError::TooMany))?;
                 let end = self.opened.len().checked_add(path.as_str().len()).and_then(narrow)
                     .ok_or(ImportError::Reads(ReadsError::TooMany))?;
-                self.opened.push_str(path.as_str(), self.alloc);
-                self.opened_at.push((place.root, start, end), self.alloc);
+                self.opened.push_str(path.as_str());
+                self.opened_at.push((place.root, start, end));
                 // The field, not `front_mut`: `place` borrows the probe's text beside it.
                 let stepped = self.front.as_mut().ok_or(ImportError::OutOfState { state: self.state })?
                     .step(now, FrontInput::File { file, place, text });
@@ -284,7 +286,7 @@ impl<'a, #[blaze::linear] F: CFrontEnd<'a>> Import<'a, F> {
         self.state = ImportState::Failed;
         let place = e.file.and_then(|f| self.opened_at.get(at(f.0))).and_then(|&(root, start, end)| {
             let path = self.opened.as_str().get(at(start)..at(end))?;
-            let text = { String::from_str(path, self.alloc) };
+            let text = { String::from(path) };
             Some((root, text))
         });
         ImportError::Front { alloc: self.alloc, place, at: e.at, fault: e.fault }

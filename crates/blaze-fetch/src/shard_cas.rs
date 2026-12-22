@@ -11,6 +11,7 @@
 #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use alloc::alloc::Global;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -350,7 +351,7 @@ fn batch_scratch<T>(
         values.drop_with(HEAP.handle());
     }
     { let alloc = HEAP.handle();
-        let values = CapVec::try_with_capacity(items.len(), alloc)
+        let values = Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(items.len()))
             .map_err(|why| Local(alloc::format!("shard batch: {why}")))?;
         let mut scratch: BatchScratch<T> = LinearGuard::new(values, release);
         for item in items {

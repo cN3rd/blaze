@@ -14,6 +14,7 @@
 //! another file or a symlink. [`parse`] refuses all of it as [`listing`] does. A change to any
 //! of this is `blaze tree 4`.
 
+use blaze_own::cap::VecCompat;
 use alloc::{alloc::Global, collections::TryReserveError, string::String, vec::Vec};
 use core::fmt;
 
@@ -210,7 +211,7 @@ pub fn listing(entries: &mut [Entry]) -> Result<Vec<u8>, TreeRefused> {
     let erased = Erased::new(Global);
     let alloc = erased.handle();
     let mut borrowed = LinearGuard::new(
-        { CapVec::try_with_capacity(entries.len(), alloc) }.map_err(TreeRefused::Alloc)?,
+        { Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(entries.len())) }.map_err(blaze_own::AllocFailure::from).map_err(TreeRefused::Alloc)?,
         move |v: CapVec<TreeEntry<'_>>| v.drop_with(alloc),
     );
     for entry in entries.iter() {
@@ -245,7 +246,7 @@ pub fn parse<'p, 'a>(
     let paths = text.split_terminator('\n').map(|row| row.splitn(4, ' ').nth(3).unwrap_or(""));
     check_paths(paths, |at, _, why| TreeRefused::Line { line: at + 2, why })?;
     let parsed = tree::parse_in(bytes, alloc)?;
-    let entries = { CapVec::try_from_slice(parsed.as_slice(), alloc) }
+    let entries = { Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(parsed.as_slice())) }
         .map_err(TreeRefused::Alloc)?;
     Ok(LinearGuard::new(entries, move |values| values.drop_with(alloc)))
 }

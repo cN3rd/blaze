@@ -122,6 +122,7 @@
 #![register_tool(blaze)]
 #![deny(blaze::std_use)]
 
+use blaze_own::cap::VecCompat;
 pub mod cfg_matrix;
 mod extra;
 pub mod implicit;
@@ -225,11 +226,11 @@ const MAX_INITIAL_CAPACITY: usize = 4096;
 fn scratch_capacity<'a, T>(capacity: usize, alloc: Alloc<'a>) -> Scratch<'a, T> {
     // Manifest and lock lengths are hints. Grow beyond the initial reservation
     // only as entries are inserted.
-    Scratch { values: CapVec::with_capacity(capacity.min(MAX_INITIAL_CAPACITY), alloc), alloc }
+    Scratch { values: CapVec::with_capacity(capacity.min(MAX_INITIAL_CAPACITY)), alloc }
 }
 
 fn try_scratch_capacity<'a, T>(capacity: usize, alloc: Alloc<'a>) -> Result<Scratch<'a, T>, blaze_own::AllocFailure> {
-    Ok(Scratch { values: CapVec::try_with_capacity(capacity, alloc)?, alloc })
+    Ok(Scratch { values: Ok::<_, blaze_own::AllocFailure>(CapVec::with_capacity(capacity))?, alloc })
 }
 
 impl<'a, T> Scratch<'a, T> {
@@ -299,7 +300,7 @@ impl<'a, T> Scratch<'a, T> {
 
     /// Append a value with the column's own grant.
     pub fn push(&mut self, value: T) {
-        { let alloc = self.alloc; self.values_mut().push(value, alloc); }
+        { let alloc = self.alloc; self.values_mut().push(value); }
     }
 
     /// Drop all values while retaining the column's capacity.
@@ -320,7 +321,7 @@ impl<'a, T> Scratch<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.alloc; self.values_mut().resize(len, value, alloc); }
+        { let alloc = self.alloc; self.values_mut().resize(len, value); }
     }
 
     fn extend_from_iter(&mut self, values: impl IntoIterator<Item = T>) {
@@ -331,7 +332,7 @@ impl<'a, T> Scratch<'a, T> {
     where
         T: Clone,
     {
-        { let alloc = self.alloc; self.values_mut().extend_from_slice(values, alloc); }
+        { let alloc = self.alloc; self.values_mut().extend_from_slice(values); }
     }
 
     /// Keep the first value of each consecutive run of equal values.

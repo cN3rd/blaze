@@ -39,6 +39,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::net::{IpAddr, SocketAddr};
 
 use blaze_git_fetch::PktWhy;
@@ -627,12 +628,12 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             in_flight: 0,
             in_flight_peak: 0,
         };
-        machine.buffers.states.reserve(initial, alloc);
-        machine.buffers.outcomes.reserve(initial, alloc);
-        machine.buffers.crate_origins.reserve(initial, alloc);
-        machine.buffers.unauthorized.reserve(initial, alloc);
-        machine.buffers.tried.reserve(initial, alloc);
-        machine.buffers.wan_deferred.reserve(initial, alloc);
+        machine.buffers.states.reserve(initial);
+        machine.buffers.outcomes.reserve(initial);
+        machine.buffers.crate_origins.reserve(initial);
+        machine.buffers.unauthorized.reserve(initial);
+        machine.buffers.tried.reserve(initial);
+        machine.buffers.wan_deferred.reserve(initial);
         for _ in units {
             machine.buffers.states.push(State {
                 phase: Phase::Idle,
@@ -644,13 +645,12 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
                 pending_peer: None,
                 token_sent: false,
                 peer: None,
-            },
-            alloc);
-            machine.buffers.outcomes.push(Outcome::Pending, alloc);
-            machine.buffers.crate_origins.push(None, alloc);
-            machine.buffers.unauthorized.push(None, alloc);
-            machine.buffers.tried.push(None, alloc);
-            machine.buffers.wan_deferred.push(None, alloc);
+            });
+            machine.buffers.outcomes.push(Outcome::Pending);
+            machine.buffers.crate_origins.push(None);
+            machine.buffers.unauthorized.push(None);
+            machine.buffers.tried.push(None);
+            machine.buffers.wan_deferred.push(None);
         }
         machine
     }
@@ -802,14 +802,14 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             }
             if let Some(&Unit::Crate { sha256, .. }) = self.units.get(idx) {
                 if hashes.try_push(sha256).is_err() { break; }
-                { let alloc = self.buffers.alloc; self.buffers.probe_units.push(unit, alloc); }
+                { let alloc = self.buffers.alloc; self.buffers.probe_units.push(unit); }
             }
         }
         if hashes.is_empty() {
             return None;
         }
         // Batches are append-only and each consumes at least one distinct u32 unit.
-        { let alloc = self.buffers.alloc; self.buffers.probes.push(first..self.buffers.probe_units.len(), alloc); }
+        { let alloc = self.buffers.alloc; self.buffers.probes.push(first..self.buffers.probe_units.len()); }
         let nonce = self.buffers.probes.len().widen_to::<u64>();
         Some(Effect::PeerProbe { nonce, hashes })
     }
@@ -856,7 +856,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             let seq = st.seq;
             st.peer = Some(PeerFlight { seq, peer: pending.peer, most, deadline });
             self.hold(most);
-            { let alloc = self.buffers.alloc; self.buffers.peer_asked.push(unit, alloc); }
+            { let alloc = self.buffers.alloc; self.buffers.peer_asked.push(unit); }
             return Some(Effect::Http {
                 ask: Ask { unit, seq },
                 method: Method::Get,
@@ -945,7 +945,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
 
     fn ban_peer(&mut self, ip: IpAddr) {
         if !self.is_peer_banned(ip) {
-            { let alloc = self.buffers.alloc; self.buffers.banned_peers.push(ip, alloc); }
+            { let alloc = self.buffers.alloc; self.buffers.banned_peers.push(ip); }
         }
         // A resized peer request can be the only remaining work for a unit.
         // Settle its deferred failure even if no further HTTP slot opens.
@@ -1583,7 +1583,7 @@ impl<'p, 'l, 'a> Machine<'p, 'l, 'a> {
             state.phase = Phase::Asked { step, seq: state.seq, deadline };
             ask = Ask { unit, seq: state.seq };
         }
-        { let alloc = self.buffers.alloc; self.buffers.asked.push(unit, alloc); }
+        { let alloc = self.buffers.alloc; self.buffers.asked.push(unit); }
         Ok(Effect::Http {
             ask,
             method,

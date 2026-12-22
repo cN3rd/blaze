@@ -3,6 +3,8 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::StringCompat;
+use blaze_own::cap::VecCompat;
 use blaze_ids::Hasher;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
 use blaze_own::{Alloc, Arena, Bump, DropWith, TextHead};
@@ -210,15 +212,15 @@ impl RawEnumLayout {
         variant_fields: &mut CapVec<ReflectedFieldInfo>,
         alloc: Alloc<'_>,
     ) -> Result<(), HotReloadRefused> {
-        own_name.try_push_str(name, alloc)?;
-        variants.try_reserve(specs.len(), alloc)?;
+        Ok::<_, blaze_own::AllocFailure>(own_name.push_str(name))?;
+        variants.try_reserve(specs.len()).map_err(blaze_own::AllocFailure::from)?;
         for v in specs {
             h.part(b"variant")
                 .part(v.name.as_bytes())
                 .part(&v.discriminant.to_le_bytes())
                 .part(&usize_to_u64(v.payload_offset).to_le_bytes());
             let name_start = variant_names.len();
-            variant_names.try_push_str(v.name, alloc)?;
+            Ok::<_, blaze_own::AllocFailure>(variant_names.push_str(v.name))?;
             let name_end = variant_names.len();
             let fields_start = variant_fields.len();
             for f in v.fields {

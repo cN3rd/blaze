@@ -13,6 +13,7 @@
 #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
 use core::num::TryFromIntError;
@@ -149,10 +150,10 @@ pub struct OwnedCfgAtom {
 impl OwnedCfgAtom {
     fn try_from_spec(spec: CfgAtomSpec<'_>, alloc: Alloc<'_>) -> Result<Self, CfgMatrixError>
     {
-        let name = CapString::try_from_str(spec.name, alloc)?;
+        let name = Ok::<_, blaze_own::AllocFailure>(CapString::from(spec.name))?;
         let mut atom = Scoped::new(Self { name, value: None }, alloc);
         if let Some(value) = spec.value {
-            let value = CapString::try_from_str(value, alloc)?;
+            let value = Ok::<_, blaze_own::AllocFailure>(CapString::from(value))?;
             blaze_own::replace_linear(&mut atom.value, Some(value)).drop_with(alloc);
         }
         Ok(atom.into_inner())
@@ -516,7 +517,7 @@ struct Cnf {
 impl Cnf {
     fn try_new(num_vars: u32, alloc: Alloc<'_>) -> Result<Self, CfgMatrixError>
     {
-        let offs = CapVec::try_from_slice(&[0u32], alloc)?;
+        let offs = Ok::<_, blaze_own::AllocFailure>(<[_]>::to_vec(&[0u32]))?;
         Ok(Self { num_vars, lits: CapVec::new(), offs, trivially_unsat: false })
     }
 
@@ -944,8 +945,8 @@ fn push_owned<'a, T: DropWith<Alloc<'a>>>(
 ) -> Result<(), CfgMatrixError>
 {
     let value = Scoped::new(value, alloc);
-    out.try_reserve(1, alloc)?;
-    out.push(value.into_inner(), alloc);
+    out.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+    out.push(value.into_inner());
     Ok(())
 }
 
@@ -1389,8 +1390,8 @@ fn fill_plan(
         SatOutcome::Sat(model) => model,
         SatOutcome::Unsat => return Err(CfgMatrixError::UnsatisfiableConstraints),
     };
-    raw_models.try_reserve(1, alloc)?;
-    raw_models.push(base_model.into_inner(), alloc);
+    raw_models.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
+    raw_models.push(base_model.into_inner());
 
     // 3. Tseitin-encode every `#[cfg(...)]` branch and classify reachable vs unreachable.
 
@@ -1414,7 +1415,7 @@ fn fill_plan(
         let proven = if reachable { tval } else { TseitinVal::Const(false) };
         branch_vals.try_push(proven, alloc)?;
         if !reachable {
-            let owned_expr = CapString::try_from_str(expr, alloc)?;
+            let owned_expr = Ok::<_, blaze_own::AllocFailure>(CapString::from(expr))?;
             let dead = UnreachableCfg { branch_index: branch_u32, expr: owned_expr };
             push_owned(&mut plan.unreachable_cfgs, dead, alloc)?;
         } else if let TseitinVal::Lit(lit) = tval {
@@ -1460,9 +1461,9 @@ fn fill_plan(
             let SatOutcome::Sat(initial_model) = solve_cnf(cnf, cube.as_slice(), &mut fuel, alloc)? else {
                 return Err(CfgMatrixError::SolverInvariant);
             };
-            raw_models.try_reserve(1, alloc)?;
+            raw_models.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             let model_index = raw_models.len();
-            raw_models.push(initial_model.into_inner(), alloc);
+            raw_models.push(initial_model.into_inner());
             let best_model = raw_models.get_mut_at(model_index).ok_or(CfgMatrixError::SolverInvariant)?;
 
             // Greedily pack every compatible uncovered obligation into `cube`.

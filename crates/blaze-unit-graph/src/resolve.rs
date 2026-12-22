@@ -2,6 +2,7 @@
 //! roots. Both are explicit worklists (no recursion); every set grows only, so the fixpoint is
 //! reached whatever order the work is taken in (the property tests take it in drawn orders).
 
+use blaze_own::cap::VecCompat;
 use blaze_manifest::layout::{DepKind, ExtraKind};
 use blaze_manifest::lock::{GitReference, Lock, LockId, LockSource, git_url, is_git_oid};
 use blaze_own::cap::{BTreeMap, CompactVec, Vec as CapVec};
@@ -79,9 +80,9 @@ impl<T> Drop for Rows<'_, T> {
 }
 
 fn rows<'a, T>(len: usize, alloc: Alloc<'a>) -> Rows<'a, T> {
-    let mut rows = Rows(CapVec::with_capacity(len.min(crate::MAX_INITIAL_CAPACITY), alloc), alloc);
+    let mut rows = Rows(CapVec::with_capacity(len.min(crate::MAX_INITIAL_CAPACITY)), alloc);
     for _ in 0..len {
-        rows.0.push(CompactVec::new(), alloc);
+        rows.0.push(CompactVec::new());
     }
     rows
 }
@@ -593,7 +594,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         let capacity = package.deps.len().min(crate::MAX_INITIAL_CAPACITY);
         let mut staged = PackageRows {
             alloc,
-            holds: CompactVec::try_with_capacity(capacity, alloc).map_err(UnitError::Allocation)?,
+            holds: Ok::<_, blaze_own::AllocFailure>(CompactVec::with_capacity(capacity)).map_err(blaze_own::AllocFailure::from).map_err(UnitError::Allocation)?,
             cached: CompactVec::new(),
             sorted: CapVec::new(),
             paths: CompactVec::new(),
@@ -623,7 +624,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
             };
             holds.try_push(pair, alloc).map_err(|refused| UnitError::Allocation(refused.why))?;
         }
-        cached.try_reserve_exact(capacity, alloc).map_err(UnitError::Allocation)?;
+        cached.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from).map_err(UnitError::Allocation)?;
         // A single parent-local order supports name, source kind, normalized git
         // URL and semver interval queries. Keep the original lock row untouched.
         let lock = self.lock;
@@ -1493,7 +1494,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         };
         order.as_mut_slice().sort_unstable_by_key(|&i| keys.get(i).map(&sort_key));
         let new_id = &mut numbering.new_id;
-        new_id.try_reserve_exact(keys.len(), alloc).map_err(UnitError::Allocation)?;
+        new_id.try_reserve_exact(keys.len()).map_err(blaze_own::AllocFailure::from).map_err(UnitError::Allocation)?;
         new_id.try_resize(keys.len(), 0, alloc).map_err(UnitError::Allocation)?;
         for (pos, &old) in (0..count).zip(order.iter()) {
             *new_id.as_mut_slice().get_mut(old).ok_or(UnitError::RootUnanswered { root: LockId(u32::MAX) })? = pos;

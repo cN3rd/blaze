@@ -55,6 +55,7 @@
 //! with each token's byte range in the call's text: an error names its argument and that range,
 //! which is item-relative (rule 71).
 
+use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 use blaze_own::cap::{BTreeSet, Vec};
 
@@ -473,11 +474,11 @@ pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request
                 }
                 module = Some(text);
             }
-            Arg::Header => result.headers.push(c.path(arg)?, alloc),
+            Arg::Header => result.headers.push(c.path(arg)?),
             Arg::Include => {
                 let dir = c.path(arg)?;
                 if seen.insert((arg, dir.as_str()), alloc) {
-                    result.include.push(dir, alloc);
+                    result.include.push(dir);
                 }
             }
             Arg::Define => {
@@ -509,10 +510,10 @@ pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request
                 if !seen.insert((arg, name), alloc) {
                     return Err(c.error(Some(arg), Some(tok), GrammarFault::DefinedTwice));
                 }
-                result.defines.push(Define { name, value }, alloc);
+                result.defines.push(Define { name, value });
             }
-            Arg::Allow => result.allow.push(c.pattern(arg)?, alloc),
-            Arg::Block => result.block.push(c.pattern(arg)?, alloc),
+            Arg::Allow => result.allow.push(c.pattern(arg)?),
+            Arg::Block => result.block.push(c.pattern(arg)?),
             Arg::Link => {
                 let (text, tok) = c.string(arg)?;
                 if link.is_some() {
@@ -550,7 +551,7 @@ pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request
                     let (param, _) = c.c_name(arg)?;
                     c.punct(arg, ':')?;
                     let ty = c.macro_type(arg)?;
-                    written_params.push(MacroParam { name: param, ty }, alloc);
+                    written_params.push(MacroParam { name: param, ty });
                     if !c.at_punct(')') {
                         c.punct(arg, ',')?;
                     }
@@ -570,7 +571,7 @@ pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request
                 if !seen.insert((arg, name), alloc) {
                     return Err(c.error(Some(arg), Some(tok), GrammarFault::DefinedTwice));
                 }
-                macro_fns.push((MacroFn { name, params_start, params_len, result }, tok), alloc);
+                macro_fns.push((MacroFn { name, params_start, params_len, result }, tok));
             }
         }
         c.semi(arg)?;
@@ -588,16 +589,16 @@ pub fn parse<'r>(toks: &[Tok<'r>], end: u32, alloc: Alloc<'r>) -> Result<Request
     }
     // `macro_fn`s by name (names are unique), each one's parameters laid out in that order.
     macro_fns.sort_unstable_by(|x, y| x.0.name.cmp(y.0.name));
-    result.macro_fns.reserve(macro_fns.len(), alloc);
-    result.macro_params.reserve(written_params.len(), alloc);
+    result.macro_fns.reserve(macro_fns.len());
+    result.macro_params.reserve(written_params.len());
     for (f, tok) in macro_fns.iter() {
         let start = narrow_count(result.macro_params.len(), &c, Arg::MacroFn, Some(*tok))?;
         let first = crate::at(f.params_start);
         let params = first.checked_add(crate::at(f.params_len))
             .and_then(|end| written_params.as_slice().get(first..end))
             .ok_or_else(|| c.error(Some(Arg::MacroFn), Some(*tok), GrammarFault::TooMany))?;
-        result.macro_params.extend_from_slice(params, alloc);
-        result.macro_fns.push(MacroFn { params_start: start, ..*f }, alloc);
+        result.macro_params.extend_from_slice(params);
+        result.macro_fns.push(MacroFn { params_start: start, ..*f });
     }
     result.module = module;
     result.link = link;

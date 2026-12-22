@@ -29,7 +29,7 @@ const EXEMPT: [&str; 2] = ["lock_ban_tests.rs", "module_lock_tests.rs"];
 fn uses(file: &str, text: &str, banned: &str, out: &mut Vec<(String, usize)>, alloc: Alloc<'_>) {
     for (n, line) in text.lines().enumerate() {
         if line.contains(banned) {
-            out.push((file.to_string(), n + 1), alloc);
+            out.push((file.to_string(), n + 1));
         }
     }
 }
@@ -43,14 +43,14 @@ fn sources(crates: &std::path::Path, banned: &str, out: &mut Vec<(String, usize)
     for entry in std::fs::read_dir(crates)? {
         let src = entry?.path().join("src");
         if src.is_dir() {
-            work.push(src, alloc);
+            work.push(src);
         }
     }
     while let Some(d) = work.pop() {
         for entry in std::fs::read_dir(&d)? {
             let p = entry?.path();
             if p.is_dir() {
-                work.push(p, alloc);
+                work.push(p);
             } else if p.extension().is_some_and(|e| e == "rs") && !p.file_name().is_some_and(|f| EXEMPT.iter().any(|x| f == *x)) {
                 match std::fs::read_to_string(&p) {
                     Ok(text) => {

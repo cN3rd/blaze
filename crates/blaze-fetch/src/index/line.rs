@@ -22,6 +22,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_json::{Event, Expected, Reader, Str, What};
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, DropWith, Int as _, LinearGuard, String};
@@ -314,8 +315,8 @@ pub fn parse_in<'a>(
             .map_err(|error| refused(no, Field::File, Bad::Alloc(error.why)))?;
     }
     let mut order = LinearGuard::new(
-        { CapVec::<u32>::try_with_capacity(parsed.len(), alloc) }
-            .map_err(|why| refused(0, Field::File, Bad::Alloc(why)))?,
+        { Ok::<_, blaze_own::AllocFailure>(CapVec::<u32>::with_capacity(parsed.len())) }
+            .map_err(|why| refused(0, Field::File, Bad::Alloc(why.into())))?,
         |indices| indices.drop_with(alloc),
     );
     {
@@ -340,7 +341,7 @@ pub fn parse_in<'a>(
                 }
             }
             previous = Some((version, *line));
-            order.push(*row, alloc);
+            order.push(*row);
         }
     }
     drop(parsed);

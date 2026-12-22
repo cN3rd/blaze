@@ -33,6 +33,7 @@
 //! [`RustflagsError::NotMerged`]); an `include` inside an included file
 //! ([`RustflagsError::NestedInclude`]).
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_cond::{Atom, ParseError, cfg};
@@ -163,7 +164,7 @@ impl<'a> RustflagsConfig<'a> {
                         }
                         Err(at) => {
                             let key = String::from_str_in(key, alloc);
-                            self.tables.reserve(1, alloc);
+                            self.tables.reserve(1);
                             self.tables.insert_shift(at, (key, LinearGuard::dismiss(value)), alloc);
                         }
                     }
@@ -269,7 +270,7 @@ fn value_of<'a>(
     );
     if let Some(text) = item.as_str() {
         words(text, alloc, |word| {
-            value.list.push(word, alloc);
+            value.list.push(word);
         }).map_err(|offset| RustflagsError::InvalidWord {
             file: String::from_str_in(file, alloc),
             key: String::from_str_in(key, alloc),
@@ -283,7 +284,7 @@ fn value_of<'a>(
     }
     for entry in item.children() {
         let flag = entry.as_str().filter(|s| !s.contains('\0')).ok_or_else(not)?;
-        value.list.push(String::from_str_in(flag, alloc), alloc);
+        value.list.push(String::from_str_in(flag, alloc));
     }
     Ok(value)
 }
@@ -299,9 +300,9 @@ fn merge_into<'a>(was: &mut Value<'a>, new: &mut Value<'a>, key: &str, alloc: Al
             // Move arguments in file order. The caller's guard releases the empty source.
             new.list.as_mut_slice().reverse();
             {
-                was.list.reserve(new.list.len(), alloc);
+                was.list.reserve(new.list.len());
                 while let Some(flag) = new.list.pop() {
-                    was.list.push(flag, alloc);
+                    was.list.push(flag);
                 }
             }
         }

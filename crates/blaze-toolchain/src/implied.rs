@@ -39,6 +39,7 @@
 //! Only attributes that can change the answer have their predicates evaluated: a
 //! `#![cfg_attr(debug_assertions, allow(dead_code))]` is not refused.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeSet, ThinStr, Vec};
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
 
@@ -1262,7 +1263,7 @@ pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>
     #[derive(Clone, Copy)]
     enum State { New, Visiting, Done }
     {
-        let mut states = LinearGuard::new(Vec::try_from_elem(State::New, deps.len(), alloc)?, move |v: Vec<State>| v.drop_with(alloc));
+        let mut states = LinearGuard::new(Ok::<_, blaze_own::AllocFailure>(Vec::from_iter(core::iter::repeat_n(State::New, deps.len())))?, move |v: Vec<State>| v.drop_with(alloc));
         let mut stack = LinearGuard::new(Vec::new(), move |v: Vec<(usize, usize)>| v.drop_with(alloc));
         for root in 0..deps.len() {
             let Some(state) = states.get_mut(root) else { return Ok(Some(root)) };
@@ -1298,7 +1299,8 @@ pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use core::str::FromStr;
+use super::*;
     use blaze_own::cap::String;
     use crate::record::{self, CrateIn, RecordRefused, Role, TargetIn, UnitIn, UnitKind};
     use crate::ToolchainView;
@@ -1392,15 +1394,15 @@ mod tests {
     fn nested_single_child_cfg_attr_is_bounded() {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut source = String::from_str("#![", alloc);
+            let mut source = String::from("#![");
             for _ in 0..=MAX_DEPTH {
-                source.push_str("cfg_attr(unix,", alloc);
+                source.push_str("cfg_attr(unix,");
             }
-            source.push_str("no_std", alloc);
+            source.push_str("no_std");
             for _ in 0..=MAX_DEPTH {
-                source.push_str(")", alloc);
+                source.push_str(")");
             }
-            source.push_str("]", alloc);
+            source.push_str("]");
             assert_eq!(root_facts(source.as_str(), MAC), Err(ImpliedRefused::TooDeep { line: 1 }));
             source.drop_with(alloc);
         }

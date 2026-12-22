@@ -16,6 +16,7 @@
 //! compare ([`crate::differ`]). [`ModelFrontEnd`] is the third, for tests: its declarations are
 //! given as data, and it asks for the files a test names.
 
+use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, replace_linear};
 use blaze_own::cap::{String, Vec};
 
@@ -119,8 +120,8 @@ impl<'a> SearchList<'a> {
             let start = narrow(self.text.len()).ok_or(PlaceError::TooLong)?;
             let path = dir.path.map_or("", RelPath::as_str);
             let end = self.text.len().checked_add(path.len()).and_then(narrow).ok_or(PlaceError::TooLong)?;
-            self.text.push_str(path, self.alloc);
-            self.dirs.push(SearchDir { root: dir.root, start, end }, self.alloc);
+            self.text.push_str(path);
+            self.dirs.push(SearchDir { root: dir.root, start, end });
             Ok(())
         }
     }

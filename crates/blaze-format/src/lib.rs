@@ -24,6 +24,7 @@
 #![blaze::sans_io]
 #![deny(blaze::sans_io_core)]
 
+use blaze_own::cap::VecCompat;
 #[cfg(all(feature = "std", not(test)))]
 extern crate std;
 
@@ -172,7 +173,7 @@ impl SpansRef<'_> {
     /// An owned copy in `alloc`, asked for by name.
     pub fn to_spans_in<A: Allocator>(&self, alloc: A) -> Spans<A> {
         let erased = Erased::new(&alloc);
-        let spans = { let alloc = erased.handle(); cap::Vec::from_slice(self.spans, alloc) };
+        let spans = { let alloc = erased.handle(); <[_]>::to_vec(self.spans) };
         Spans { anchor: self.anchor, spans, alloc }
     }
 }

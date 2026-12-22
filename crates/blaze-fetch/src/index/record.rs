@@ -23,6 +23,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use blaze_json::Str;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, DropWith, Int as _, LinearGuard, String};
@@ -267,12 +268,12 @@ impl<'a> Table<'a> {
             most: usize::MAX.widen_to::<u64>(),
         })?;
         let mut out = LinearGuard::new(
-            { CapVec::<u8>::try_with_capacity(capacity, alloc) }.map_err(Bad::Alloc)?,
+            { Ok::<_, blaze_own::AllocFailure>(CapVec::<u8>::with_capacity(capacity)) }.map_err(blaze_own::AllocFailure::from).map_err(Bad::Alloc)?,
             move |bytes| bytes.drop_with(alloc),
         );
         // The size calculation above covers every append, including the two extra strings.
-        out.extend_from_slice(&MAGIC, alloc);
-        out.push(FORMAT, alloc);
+        out.extend_from_slice(&MAGIC);
+        out.push(FORMAT);
         for count in [order.len(), self.deps.len(), self.features.len(), self.values.len(), self.strings.len()] {
             let count = u32::try_from(count).map_err(|_overflow| Bad::TooLarge {
                 len: count.widen_to::<u64>(),
@@ -280,11 +281,11 @@ impl<'a> Table<'a> {
             })?;
             put32(&mut out, count, alloc);
         }
-        out.extend_from_slice(&[kind, 0, 0, 0], alloc);
+        out.extend_from_slice(&[kind, 0, 0, 0]);
         put_span(&mut out, validator, alloc);
         put_span(&mut out, name, alloc);
-        out.extend_from_slice(&total.to_le_bytes(), alloc);
-        out.extend_from_slice(&[0; 8], alloc);
+        out.extend_from_slice(&total.to_le_bytes());
+        out.extend_from_slice(&[0; 8]);
         for at in order {
             let row = self.versions.get((*at).widen_to::<usize>()).ok_or(Bad::TooLarge {
                 len: u64::from(*at) + 1,
@@ -292,7 +293,7 @@ impl<'a> Table<'a> {
             })?;
             put_span(&mut out, row.name, alloc);
             put_span(&mut out, row.vers, alloc);
-            out.extend_from_slice(&row.cksum, alloc);
+            out.extend_from_slice(&row.cksum);
             put_span(&mut out, row.links, alloc);
             put_span(&mut out, row.rust_version, alloc);
             put_span(&mut out, row.pubtime, alloc);
@@ -306,14 +307,14 @@ impl<'a> Table<'a> {
                 Status::Unsupported(_) => (STATUS_UNSUPPORTED, 0),
                 Status::Invalid(field) => (STATUS_INVALID, field.code()),
             };
-            out.extend_from_slice(&[status, field, 0, 0, 0, 0, 0, 0], alloc);
+            out.extend_from_slice(&[status, field, 0, 0, 0, 0, 0, 0]);
         }
         for dep in self.deps.as_slice() {
             for span in [dep.name, dep.package, dep.req, dep.target, dep.registry] {
                 put_span(&mut out, span, alloc);
             }
             put_run(&mut out, dep.features, alloc);
-            out.extend_from_slice(&[dep.kind.code(), dep.flags, 0, 0, 0, 0, 0, 0], alloc);
+            out.extend_from_slice(&[dep.kind.code(), dep.flags, 0, 0, 0, 0, 0, 0]);
         }
         for feature in self.features.as_slice() {
             put_span(&mut out, feature.name, alloc);
@@ -322,7 +323,7 @@ impl<'a> Table<'a> {
         for value in self.values.as_slice() {
             put_span(&mut out, *value, alloc);
         }
-        out.extend_from_slice(self.strings.as_bytes(), alloc);
+        out.extend_from_slice(self.strings.as_bytes());
         if out.len() != capacity {
             return Err(Bad::TooLarge { len: out.len().widen_to::<u64>(), most: total });
         }
@@ -331,7 +332,7 @@ impl<'a> Table<'a> {
 }
 
 fn put32(out: &mut CapVec<u8>, n: u32, alloc: Alloc<'_>) {
-    out.extend_from_slice(&n.to_le_bytes(), alloc);
+    out.extend_from_slice(&n.to_le_bytes());
 }
 
 fn put_span(out: &mut CapVec<u8>, span: Span, alloc: Alloc<'_>) {

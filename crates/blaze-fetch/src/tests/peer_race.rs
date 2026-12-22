@@ -12,6 +12,7 @@
 //! 5. Full UDP multicast `HAVE` -> `HAS` discovery over `blaze_core::sim::Sim` drives the fetch
 //!    machine end-to-end deterministically.
 
+use blaze_own::cap::VecCompat;
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
 use core::time::Duration;
 
@@ -74,7 +75,7 @@ fn run_race<'p, 'l>(
     let mut store = BTreeMap::new_in(alloc);
     let mut events = test_vec::<SimEvent>();
     let schedule = |events: &mut TestVec<SimEvent>, event| {
-        events.push(event, alloc);
+        events.push(event);
     };
     let mut cancelled = test_vec();
     let mut now = 0u64;
@@ -94,7 +95,7 @@ fn run_race<'p, 'l>(
                 }
                 Effect::Reserve { .. } => unreachable!("reserve_from is u64::MAX in this test"),
                 Effect::Cancel { ask } => {
-                    cancelled.push(ask, alloc);
+                    cancelled.push(ask);
                     events.retain_mut(|ev| !matches!(ev.kind, SimEventKind::HttpReply { ask: a, .. } if a == ask));
                 }
                 Effect::PeerProbe { nonce, hashes } => {
@@ -354,7 +355,7 @@ fn sim_udp_multicast_have_has_drives_fetch_machine() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut answers = test_vec();
     blaze_core::run_until_idle(&mut sim, &mut effects, |done, _| {
-        answers.push(done, alloc);
+        answers.push(done);
     }).expect("bind");
     answers.sort_by_key(|c| c.tag);
     let Done::Bound { sock: peer_sock, .. } = answers[0].done else { panic!("peer bind") };

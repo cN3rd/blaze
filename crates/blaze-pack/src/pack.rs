@@ -34,6 +34,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 use core::ops::Deref;
@@ -683,8 +684,8 @@ impl<'a, S: Sink> Builder<'a, S> {
             self.out.room(room, false)?;
         }
         { let alloc = self.index.alloc;
-            self.index.paths.try_reserve(path.len(), alloc).map_err(PackRefused::Alloc)?;
-            self.index.rows.try_reserve(1, alloc).map_err(PackRefused::Alloc)?;
+            self.index.paths.try_reserve(path.len()).map_err(blaze_own::AllocFailure::from).map_err(PackRefused::Alloc)?;
+            self.index.rows.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(PackRefused::Alloc)?;
         }
         let row = Row {
             path_at,
@@ -789,7 +790,7 @@ impl<'a, S: Sink> Builder<'a, S> {
         self.index.rows.sort_unstable_by_key(|row| path_bytes_at(paths, row.path_at, row.path_len));
         let alloc = self.index.alloc;
         let tree_digest = {
-            let mut entries = cap::Vec::try_with_capacity(self.index.rows.len(), alloc)
+            let mut entries = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(self.index.rows.len())).map_err(blaze_own::AllocFailure::from)
                 .map_err(PackRefused::Alloc)?;
             for row in self.index.rows.iter() {
                 let path = path_at_len(&self.index.paths, row.path_at, row.path_len)?;

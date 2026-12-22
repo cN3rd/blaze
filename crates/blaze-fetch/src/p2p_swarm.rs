@@ -36,6 +36,7 @@
 #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 
@@ -674,7 +675,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         let chunk_count = machine_guard.header().chunks().len();
         let in_flight = { let alloc = grant;
             LinearGuard::new(
-                CapVec::try_from_elem(InFlightChunk::EMPTY, chunk_count, alloc)
+                Ok::<_, blaze_own::AllocFailure>(CapVec::from_iter(core::iter::repeat_n(InFlightChunk::EMPTY, chunk_count)))
                     .map_err(StreamExecError::allocation)?,
                 move |v: CapVec<InFlightChunk>| v.drop_with(grant),
             )
@@ -757,7 +758,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
             self.bitset_words
-                .try_reserve(words.len(), alloc)
+                .try_reserve(words.len()).map_err(blaze_own::AllocFailure::from)
                 .map_err(StreamExecError::allocation)?;
             self.register_peer_span(
                 id,
@@ -767,7 +768,7 @@ impl<'id> SwarmPeerScheduler<'id> {
                 AvailabilitySpan::Bitset { word_offset, word_len, chunk_count },
                 alloc,
             )?;
-            self.bitset_words.extend_from_slice(words, alloc);
+            self.bitset_words.extend_from_slice(words);
             Ok(())
         }
     }
@@ -793,7 +794,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
             self.bloom_blocks
-                .try_reserve(blocks.len(), alloc)
+                .try_reserve(blocks.len()).map_err(blaze_own::AllocFailure::from)
                 .map_err(StreamExecError::allocation)?;
             self.register_peer_span(
                 id,
@@ -803,7 +804,7 @@ impl<'id> SwarmPeerScheduler<'id> {
                 AvailabilitySpan::Bloom { block_offset, block_count },
                 alloc,
             )?;
-            self.bloom_blocks.extend_from_slice(blocks, alloc);
+            self.bloom_blocks.extend_from_slice(blocks);
             Ok(())
         }
     }
@@ -2269,7 +2270,7 @@ impl SpeculativeRaceCoordinator {
         {
             return Err(RaceError::AllocFailure);
         }
-        self.actions.try_reserve(additional, alloc).map_err(RaceError::allocation)
+        self.actions.try_reserve(additional).map_err(blaze_own::AllocFailure::from).map_err(RaceError::allocation)
     }
 
     fn commit_winner(
@@ -2463,7 +2464,7 @@ impl SpeculativeRaceCoordinator {
         }
         // Reserve both legs before publishing either. A failed start can then remove its target
         // without leaving a dispatched leg pointing into the removed slot.
-        self.in_flight.try_reserve(usize::from(legs), alloc).map_err(RaceError::allocation)?;
+        self.in_flight.try_reserve(usize::from(legs)).map_err(blaze_own::AllocFailure::from).map_err(RaceError::allocation)?;
         self.reserve_actions(usize::from(legs), alloc)?;
         if let Some(lan_id) = best_lan {
             self.emit_leg(target_idx, lan_id, RaceTransport::LanIxtp01UdpFec, now_us, alloc)?;
@@ -2635,7 +2636,8 @@ impl<'a> DropWith<Alloc<'a>> for SpeculativeRaceCoordinator {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::{Counting, TestHeap};
+    use blaze_own::cap::VecCompat;
+use blaze_own::testing::{Counting, TestHeap};
     use blaze_own::{BrandedAlloc, FixedVec, LinearGuard};
     use blaze_sim::{Broke, Config, Tape};
 

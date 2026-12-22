@@ -113,13 +113,13 @@ impl CredentialProcess for ScriptedProcess {
         { let alloc = a;
             self.last_args.clear();
             for &s in args {
-                self.last_args.push(OwnString::from_str_in(s, a), alloc);
+                self.last_args.push(OwnString::from_str_in(s, a));
             }
             self.last_stdin.clear();
-            self.last_stdin.extend_from_slice(stdin, alloc);
+            self.last_stdin.extend_from_slice(stdin);
             self.last_env.clear();
             for &(k, v) in extra_env {
-                self.last_env.push((OwnString::from_str_in(k, a), OwnString::from_str_in(v, a)), alloc);
+                self.last_env.push((OwnString::from_str_in(k, a), OwnString::from_str_in(v, a)));
             }
         }
         self.last_timeout_ms = timeout_ms;
@@ -128,7 +128,7 @@ impl CredentialProcess for ScriptedProcess {
                 if out_bytes.len() > max_output_bytes {
                     return Err(ProcessFailure::OutputTooLarge { most_bytes: max_output_bytes });
                 }
-                let stdout = CapVec::from_slice(out_bytes.as_slice(), alloc);
+                let stdout = <[_]>::to_vec(out_bytes.as_slice());
                 let mut stderr = FixedString::<MAX_STDERR_SNIPPET_BYTES>::new();
                 match stderr.try_push_str(err_str.as_str()) {
                     Ok(()) | Err(Full { value: _, cap: _ }) => {}
@@ -596,7 +596,7 @@ fn index_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
                 }
                 let IndexEffect::Http { ask, authorization, .. } = effect else { unreachable!() };
                 let sent = authorization.map(|t| OwnString::from_str_in(t.as_header_value(), a));
-                { let alloc = a; pending.push((ask, sent), alloc); }
+                { let alloc = a; pending.push((ask, sent)); }
             }
             Some(IndexEffect::Write { file, .. }) => index.written(file, Ok(())),
             None if !pending.is_empty() => {

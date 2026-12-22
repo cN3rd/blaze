@@ -7,6 +7,7 @@
 
 #![blaze::sans_io]
 
+use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::{Alloc, AllocFailure, BTreeMap, FixedString, String, Vec, btree::Entry, cap};
@@ -248,7 +249,7 @@ fn verify_names_in<'e, 'p>(
     // diagnostic, including which descendant established a directory before a file.
     // Fold once per path and borrow keys from that storage, even for deep paths.
     {
-        let mut folded = cap::Vec::try_with_capacity(entries.len().min(4096), alloc)
+        let mut folded = Ok::<_, blaze_own::AllocFailure>(cap::Vec::with_capacity(entries.len().min(4096))).map_err(blaze_own::AllocFailure::from)
             .map_err(TreeProblem::Alloc)?;
         for entry in entries {
             folded.try_push(fold_in(entry.path, alloc).map_err(TreeProblem::Alloc)?, alloc)
