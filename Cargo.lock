@@ -650,9 +650,6 @@ dependencies = [
 [[package]]
 name = "blaze-cli-daemon-wire"
 version = "0.0.0"
-dependencies = [
- "blaze-own",
-]
 
 [[package]]
 name = "blaze-cli-fault"
