@@ -130,14 +130,13 @@ pub enum Front2Refusal {
     /// The root's `fn main` is the input of an attribute call that wrote no `main` (Class P: a
     /// written `#[bstd::main]` whose path does not resolve, a refused call, or one that expanded
     /// and declares no `main`; [`blaze_scope::main_call::MainCall`]) (rule 19).
-    MainTakenBy { call: LibKey, path: Box<str>, implicit: bool, why: blaze_scope::main_call::MainCallWhy },
+    MainTakenBy { call: LibKey, path: Box<str>, why: blaze_scope::main_call::MainCallWhy },
     /// The root's `main` is missing because the macro call that would have written it failed:
-    /// under D104 the implicit `#[::std::main]` whose input is the written `fn main` (or a
-    /// written attribute macro on it). The parts of blaze-scope's
+    /// a written attribute macro on it. The parts of blaze-scope's
     /// [`blaze_scope::failed_call::FailedCall`]: the call and its module by key, the macro's
-    /// path, whether it is the implicit call, and the matcher's typed reason (`diagnostic`, its
+    /// path and the matcher's typed reason (`diagnostic`, its
     /// texts ranges of `notes`; [`blaze_expand::Failed::from_parts`]) (rule 19).
-    MainNotWritten { call: LibKey, module: LibKey, path: Box<str>, implicit: bool, diagnostic: blaze_expand::Diagnostic, notes: Box<[u8]> },
+    MainNotWritten { call: LibKey, module: LibKey, path: Box<str>, diagnostic: blaze_expand::Diagnostic, notes: Box<[u8]> },
     /// `main`'s body did not lower.
     Lower(BodyError),
     /// `main`'s names could not be spelled back from its lowering.
@@ -251,17 +250,16 @@ impl core::fmt::Display for Front2Refusal {
             Front2Refusal::NoRowPath(e) => write!(f, "{e}"),
             Front2Refusal::ItemMacro { name, error, .. } => write!(f, "front2: item macro `{name}`: {error}"),
             Front2Refusal::NoMain => write!(f, "front2: the crate root has no `main`"),
-            Front2Refusal::MainTakenBy { call, path, implicit, why } => {
-                let taken = blaze_scope::main_call::MainCall { call: *call, path: &**path, implicit: *implicit, at: None, why: *why };
+            Front2Refusal::MainTakenBy { call, path, why } => {
+                let taken = blaze_scope::main_call::MainCall { call: *call, path: &**path, at: None, why: *why };
                 write!(f, "front2: the crate root's {taken}")
             }
-            Front2Refusal::MainNotWritten { call, module, path, implicit, diagnostic, notes } => {
+            Front2Refusal::MainNotWritten { call, module, path, diagnostic, notes } => {
                 let failed = blaze_scope::failed_call::FailedCall {
                     name: "main",
                     call: *call,
                     module: *module,
                     path: &**path,
-                    implicit: *implicit,
                     at: None,
                     failed: blaze_expand::Failed::from_parts(*diagnostic, &**notes),
                 };
@@ -894,8 +892,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         self.tests = match starts {
             Starts::Main => {
                 let written = Written { kind: PathKind::Plain, segments: &["main"] };
-                // A miss behind a failed call (D104's implicit `::std::main` that took no arm)
-                // names that call and why (blaze-scope failed_call.rs), never "no `main`"; one
+                // A miss behind a failed call names that call and why (blaze-scope failed_call.rs), never "no `main`"; one
                 // behind an attribute call that wrote no `main` names that call (main_call.rs).
                 let root = names.try_root(0).ok_or(Front2Refusal::StartFact { krate: 0, what: "its root module" })?;
                 let found = names::path(names, root, Namespace::Values, written, alloc).map_err(|error| {
@@ -904,12 +901,11 @@ impl<'a, 'n> MakeState<'a, 'n> {
                             call: failed.call,
                             module: failed.module,
                             path: failed.path.into(),
-                            implicit: failed.implicit,
                             diagnostic: failed.failed.diagnostic,
                             notes: failed.failed.notes().into(),
                         },
                         None => match blaze_scope::main_call::MainCall::of(names, 0) {
-                            Some(taken) => Front2Refusal::MainTakenBy { call: taken.call, path: taken.path.into(), implicit: taken.implicit, why: taken.why },
+                            Some(taken) => Front2Refusal::MainTakenBy { call: taken.call, path: taken.path.into(), why: taken.why },
                             None => Front2Refusal::NoMain,
                         },
                     }

@@ -666,23 +666,19 @@ impl<'n> Anchor<'n> {
         /// against `target.0` (`CallView::macro_name`: `::` kept, spaces skipped). A
         /// function-like call's site is its `span` (`InvocationKind::Bang`: the call from its
         /// path, the attributes and doc comments on the call not in it): the first token after
-        /// them. An implicit attribute's, which no text writes (D104), is the entry's start. An
-        /// attribute or derive not found: refused (`NoItem`), never the entry's start in its
+        /// them. An attribute or derive not found: refused (`NoItem`), never the entry's start in its
         /// place (rule 3).
         fn invoked_at<'n, S: PositionSource<'n>>(
             names: S,
             krate: usize,
             origin: &crate::front2::expansion_origin::CallOrigin<'_>,
-            target: (&str, blaze_expand::origin_column::InputShape, bool),
+            target: (&str, blaze_expand::origin_column::InputShape),
             alloc: Alloc<'_>,
         ) -> Result<u32, PositionGap> {
             use blaze_expand::origin_column::{InputShape, input_places};
             use blaze_expand::{Delim, TokenKind};
-            let (macro_name, shape, implicit) = target;
+            let (macro_name, shape) = target;
             let (start, end) = origin.entry;
-            if implicit {
-                return Ok(start);
-            }
             let fn_like = shape == InputShape::Inside;
             let entry =
                 text_span(origin.text, start, end).ok_or(PositionGap::PastText)?;
@@ -930,20 +926,18 @@ impl<'n> Anchor<'n> {
                     let mut found = None;
                     // A keep call (`resolve.rs keep_item`, `macro_name == "derive"`) stages a
                     // derived item verbatim across helper-attribute checks and is not itself a
-                    // macro invocation: carry the inner call's `(macro_name, shape, implicit)`
+                    // macro invocation: carry the inner call's `(macro_name, shape)`
                     // across any chain of keep calls so `invoked_at` locates the real derive or
                     // attribute macro, not `"derive"`.
                     let mut carried: Option<(
                         &'n str,
                         blaze_expand::origin_column::InputShape,
-                        bool,
                         &'n str,
                     )> = None;
                     for _ in 0..crate::front2::expansion_origin::MOST_LEVELS {
-                        let is_keep = !origin.view.implicit
-                            && origin.view.shape == blaze_expand::origin_column::InputShape::Whole
+                        let is_keep = origin.view.shape == blaze_expand::origin_column::InputShape::Whole
                             && origin.view.macro_name == "derive"
-                            && carried.is_some_and(|(_, _, _, inner_text)| {
+                            && carried.is_some_and(|(_, _, inner_text)| {
                                 let entry = usize::try_from(origin.entry.0)
                                     .ok()
                                     .zip(usize::try_from(origin.entry.1).ok())
@@ -951,11 +945,11 @@ impl<'n> Anchor<'n> {
                                 entry == Some(inner_text)
                             });
                         let target = match (is_keep, carried) {
-                            (true, Some((macro_name, shape, implicit, _))) => {
-                                (macro_name, shape, implicit)
+                            (true, Some((macro_name, shape, _))) => {
+                                (macro_name, shape)
                             }
                             (true, None) | (false, _) =>
-                                (origin.view.macro_name, origin.view.shape, origin.view.implicit),
+                                (origin.view.macro_name, origin.view.shape),
                         };
                         match origin.view.text {
                             TextAt::File(file) => {
@@ -965,7 +959,7 @@ impl<'n> Anchor<'n> {
                             }
                             TextAt::Expansion(parent) => match names.call_origin(krate, parent) {
                                 Ok(next) => {
-                                    carried = Some((target.0, target.1, target.2, origin.text));
+                                    carried = Some((target.0, target.1, origin.text));
                                     origin = next;
                                 }
                                 Err(_) => {

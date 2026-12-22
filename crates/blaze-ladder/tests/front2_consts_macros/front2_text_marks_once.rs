@@ -101,7 +101,7 @@ fn origins_of(call: ItemKey, bump: blaze_own::Bump<'static>) -> &'static [u8] {
         column.push(start, start + 1, TextOrigin::Def(u32::try_from(i).must("mark index")), Some(mark)).must("rows in order");
     }
     let place = CallInText { text: Some(At::File(0)), item: ItemIndex(0), input_start: 0, input_len: 0 };
-    write(call, Some(place), InputShape::Inside, "m", false, &column, bump).must("the origins' bytes")
+    write(call, Some(place), InputShape::Inside, "m", &column, bump).must("the origins' bytes")
 }
 
 /// `ROOT` solved: its names and items records, its root file, and its one macro call with the

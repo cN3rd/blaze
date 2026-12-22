@@ -1,6 +1,6 @@
 //! The root's `main` is missing because an attribute macro took `fn main` as its input, and the
-//! call did not write a `main` (Class P: a hand-written `#[bstd::main]`; also D104's implicit
-//! `#[::std::main]`). The Reference, "Procedural Macros", "Attribute macros": "The item to which
+//! call did not write a `main` (Class P: a hand-written `#[bstd::main]`).
+//! The Reference, "Procedural Macros", "Attribute macros": "The item to which
 //! the attribute is applied is replaced by the zero or more items in the returned TokenStream":
 //! so the written `fn main` is no item of the crate, and what stands in its place is whatever
 //! the call wrote. A lookup of `main` that misses there must name that call and why it wrote no
@@ -41,12 +41,9 @@ pub enum MainCallWhy {
 /// The attribute call that took the root's `fn main`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct MainCall<'n> {
-    /// The call's key and the attribute's path as written (`bstd::main`), or task/lower.rs
-    /// `IMPLICIT_MAIN` for the implicit call.
+    /// The call's key and the attribute's path as written (`bstd::main`).
     pub call: ItemKey,
     pub path: &'n str,
-    /// The call no attribute in the text names (D104).
-    pub implicit: bool,
     /// Where the call stands, for a printer only.
     pub at: Option<Loc>,
     pub why: MainCallWhy,
@@ -86,7 +83,7 @@ impl<'n> MainCall<'n> {
                 | ScopeError::RecursionLimit { .. } => None,
             })
             .unwrap_or(MainCallWhy::WroteNoMain);
-        Some(MainCall { call, path: src.name, implicit: src.implicit, at: Some(src.loc), why })
+        Some(MainCall { call, path: src.name, at: Some(src.loc), why })
     }
 }
 
@@ -109,9 +106,8 @@ fn takes_root_main(c: &crate::resolve::CrateNames<'_>, src: &CallSrc<'_>) -> boo
 
 impl fmt::Display for MainCall<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let MainCall { call, path, implicit, why, .. } = *self;
-        let attr = if implicit { " (implicit, D104)" } else { "" };
-        write!(f, "`main` is not written: `fn main` is the input of the attribute `#[{path}]`{attr}, and the item is replaced by what that call writes (the Reference, \"Attribute macros\"): ")?;
+        let MainCall { call, path, why, .. } = *self;
+        write!(f, "`main` is not written: `fn main` is the input of the attribute `#[{path}]`, and the item is replaced by what that call writes (the Reference, \"Attribute macros\"): ")?;
         match why {
             MainCallWhy::Unresolved { segment, why } => {
                 let name = path.split("::").filter(|s| !s.is_empty()).nth(idx(segment)).unwrap_or("");

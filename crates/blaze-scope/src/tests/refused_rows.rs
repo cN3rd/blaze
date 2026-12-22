@@ -183,7 +183,7 @@ fn every_refused_call_leaves_a_row_that_reads_back() {
     let by = |path: &str| *rows.iter().find(|r| r.path == path).unwrap_or_else(|| panic!("`{path}` has a row; rows: {shown:#?}"));
 
     let make = by("make");
-    assert_eq!((make.shape, make.implicit, make.file), (CallShape::FnLike, false, "/user/lib.rs"));
+    assert_eq!((make.shape, make.file), (CallShape::FnLike, "/user/lib.rs"));
     assert!(matches!(make.why, CallRefusal::Failed(_)), "{:?}", make.why);
     assert!(make.why.to_string().contains("no rule of the macro's 1 matched"), "{}", make.why);
 

@@ -191,7 +191,7 @@ pub(crate) enum KeyFor<'a> {
 enum Entry {
     /// An item or a member of the crate: its key.
     Keyed(ItemKey),
-    /// The input of an attribute macro (and the D104 implicit `main`'s): the Reference,
+    /// The input of an attribute macro: the Reference,
     /// "Procedural Macros", "Attribute macros": "The item to which the attribute is applied is
     /// replaced by the zero or more items in the returned TokenStream". It is no item of the
     /// crate (blaze-scope lower.rs files no text of it); the call's expansion is walked as its

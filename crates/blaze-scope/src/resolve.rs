@@ -732,9 +732,9 @@ pub enum ExpandNote<'a> {
     /// `compile_error!`, a proc macro's error). It writes nothing and is stored refused
     /// ([`crate::refused`]), so a name looked up behind it answers `Why::Refused` with this
     /// call's key, which [`crate::failed_call::FailedCall::of`] joins to this note. `path` is the
-    /// macro as written (`::std::main` for the implicit call of D104: `implicit`), `failed` the
+    /// macro as written, `failed` the
     /// expansion's own reason with its words.
-    Failed { path: &'a str, implicit: bool, failed: blaze_expand::Failed<'a> },
+    Failed { path: &'a str, failed: blaze_expand::Failed<'a> },
     /// The expansion does not read as items: the outline's first syntax error.
     NotItems { macro_name: &'a str, message: &'a str },
     /// The expansion writes a single macro definition mixing `$crate` tokens from two different
@@ -6059,7 +6059,7 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
     };
 
     if let Some(failed) = blaze_expand::Failed::of(&expansion, par_bump) {
-        return fail_with(ExpandNote::Failed { path: src.name, implicit: src.implicit, failed }, &mut notes, &mut last, eager_checked_cell.into_inner());
+        return fail_with(ExpandNote::Failed { path: src.name, failed }, &mut notes, &mut last, eager_checked_cell.into_inner());
     }
     for diagnostic in expansion.diagnostics.iter() {
         let diag_note = ExpandNote::Diagnostic { macro_name: mac.name, diagnostic: *diagnostic };
@@ -6182,7 +6182,7 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
         let rendered_text: &'a str = keep(rendered.as_str(), par_bump);
         let items: &'a str = keep(items_str.as_str(), par_bump);
         let raw_origins = origin_column
-            .and_then(|column| crate::expansion_origins::write_bytes(call, src.place, shape, src.name, src.implicit, &column, alloc));
+            .and_then(|column| crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &column, alloc));
         let raw_origins_ref: Result<&[u8], crate::expansion_origins::OriginsError> = raw_origins.as_deref().map_err(|&e| e);
         let raw_col = match crate::crate_roots::column_in(&raw_origins_ref) {
             Ok(col) => Some(col),
@@ -6193,7 +6193,7 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
         };
         let origins: Result<&'a [u8], crate::expansion_origins::OriginsError> = match raw_col {
             Some(column) => match crate::crate_roots::remap(column, &copies, alloc) {
-                Ok(moved) => crate::expansion_origins::write_bytes(call, src.place, shape, src.name, src.implicit, &moved, alloc)
+                Ok(moved) => crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &moved, alloc)
                     .map(|bytes| &*par_bump.alloc_slice_copy(&bytes)),
                 Err(error) if roots_written > 0 => {
                     return fail_with(ExpandNote::RootsLost { macro_name: mac.name, lost: crate::crate_roots::RootsLost::Column { error } }, &mut notes, &mut last, eager_checked_cell.into_inner());
@@ -6219,7 +6219,7 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
     } else {
         let rendered_text: &'a str = keep(rendered.as_str(), par_bump);
         let origins: Result<&'a [u8], crate::expansion_origins::OriginsError> = origin_column
-            .and_then(|column| crate::expansion_origins::write_bytes(call, src.place, shape, src.name, src.implicit, &column, alloc))
+            .and_then(|column| crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &column, alloc))
             .map(|bytes| &*par_bump.alloc_slice_copy(&bytes));
         let rendered_outline = projected.copy_surface_outline(par_alloc);
         let made: &'a ExpansionText<'a> = par_bump.alloc_val(ExpansionText::new(rendered_text, rendered_outline, origins));
@@ -7947,7 +7947,7 @@ fn expand_call<'a, 'p: 'a, S: SourceTexts<'a>>(
     // is unknown because of it, never absent (rules 19 and 54). Returning `None` stores it
     // refused (`FillCx::expand_call`, `crate::refused`); the note keeps the matcher's own reason.
     if let Some(failed) = blaze_expand::Failed::of(&expansion, home_bump) {
-        note(ExpandNote::Failed { path: src.name, implicit: src.implicit, failed });
+        note(ExpandNote::Failed { path: src.name, failed });
         return None;
     }
     for diagnostic in expansion.diagnostics.iter() {
@@ -8173,7 +8173,7 @@ fn expand_call<'a, 'p: 'a, S: SourceTexts<'a>>(
         if let Some((items_str, copies, synthetic_blocks)) = pre_block_items {
             let items: &'a str = keep(items_str.as_str(), home_bump);
             let raw_origins = origin_column
-                .and_then(|column| crate::expansion_origins::write_bytes(call, src.place, shape, src.name, src.implicit, &column, alloc));
+                .and_then(|column| crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &column, alloc));
             let raw_origins_ref: Result<&[u8], crate::expansion_origins::OriginsError> = raw_origins.as_deref().map_err(|&e| e);
             let raw_col = match crate::crate_roots::column_in(&raw_origins_ref) {
                 Ok(col) => Some(col),
@@ -8185,7 +8185,7 @@ fn expand_call<'a, 'p: 'a, S: SourceTexts<'a>>(
             };
             let origins: Result<&'a [u8], crate::expansion_origins::OriginsError> = match raw_col {
                 Some(column) => match crate::crate_roots::remap(column, &copies, alloc) {
-                    Ok(moved) => crate::expansion_origins::write_bytes(call, src.place, shape, src.name, src.implicit, &moved, alloc)
+                    Ok(moved) => crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &moved, alloc)
                         .map(|bytes| &*home_bump.alloc_slice_copy(&bytes)),
                     Err(error) if needs_column => {
                         note(ExpandNote::RootsLost { macro_name: mac.name, lost: crate::crate_roots::RootsLost::Column { error } });
@@ -8213,7 +8213,7 @@ fn expand_call<'a, 'p: 'a, S: SourceTexts<'a>>(
             (items, again, column, Some(copies), synthetic_blocks)
         } else {
             let origins: Result<&'a [u8], crate::expansion_origins::OriginsError> = origin_column
-                .and_then(|column| crate::expansion_origins::write_bytes(call, src.place, shape, src.name, src.implicit, &column, alloc))
+                .and_then(|column| crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &column, alloc))
                 .map(|bytes| &*home_bump.alloc_slice_copy(&bytes));
             let rendered_outline = included.map_or_else(|| projected.copy_surface_outline(home), |(_, source)| source.outline.copy_in(home));
             let made: &'a ExpansionText<'a> = home_bump.alloc_val(ExpansionText::new(rendered_text, rendered_outline, origins));
@@ -8803,7 +8803,7 @@ impl<'a, 'w> EagerDriver<'_, 'a, 'w> {
                         // reason, as a failed call's (rustc reports the nested call's error).
                         // The note outlives the call: kept in the crate's allocator.
                         if let Some(failed) = blaze_expand::Failed::of(&expansion, self.keep) {
-                            return Err(ExpandNote::Failed { path: keep(name, self.keep), implicit: false, failed });
+                            return Err(ExpandNote::Failed { path: keep(name, self.keep), failed });
                         }
                         let mut tokens = expansion.tokens;
                         tokens.seal(key);

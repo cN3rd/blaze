@@ -2726,8 +2726,6 @@ pub struct CallSrc<'t> {
     /// `include!` call reads from (core `macros/mod.rs`: "relative to the current file").
     pub written: &'t str,
     pub depth: u32,
-    /// Whether an attribute call stands outermost without a written attribute.
-    pub implicit: bool,
     /// Where the call stands in its text: what a finding in its expansion maps back through
     /// (crate::expansion_origins). `None` for a check call, which is never expanded.
     pub place: Option<crate::expansion_origins::CallInText>,
@@ -3577,7 +3575,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
             { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }, alloc); }
             // No input: a check is never `Called`, so never expanded; only its place is read
             // (an error's location, blaze-cli names.rs).
-            let src = CallSrc { module: self.module, owner: None, name: path, input: "", kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, implicit: false, place: None, tokens: crate::nested_input::CallTokens::Text, answered: 0, on: None };
+            let src = CallSrc { module: self.module, owner: None, name: path, input: "", kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, place: None, tokens: crate::nested_input::CallTokens::Text, answered: 0, on: None };
             self.out.calls.push((call, src));
             self.checks_sent += 1;
         }
@@ -3743,7 +3741,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
             { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }, alloc); }
             let place = self.call_in_text(idx, item, whole);
             let tokens = self.call_tokens(whole, crate::nested_input::InputCut::Whole);
-        let src = CallSrc { module: self.module, owner: None, name: path, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, implicit: false, place, tokens, answered: 0, on: None };
+        let src = CallSrc { module: self.module, owner: None, name: path, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, place, tokens, answered: 0, on: None };
             self.out.calls.push((call, src));
             // `#[global_allocator]` writes the static back first in its expansion, whose fragment
             // is owned by the call (resolve.rs `expand_decls`'s `Fragment::owner`), so the static's
@@ -4157,7 +4155,6 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
             loc: self.loc(item.in_file(path).start),
             written: self.written,
             depth: self.depth,
-            implicit: false,
             answered: 0,
             on: None,
         };
@@ -4209,7 +4206,7 @@ impl<'o, 's, 't, 'a: 't, W: Walked + ?Sized> Lower<'_, 'o, 's, 't, 'a, W> {
                 { let alloc = self.alloc; self.out.decls.0.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }, alloc); }
                 let place = self.call_in_text(idx, item, whole);
                 let tokens = self.call_tokens(whole, crate::nested_input::InputCut::Whole);
-                let src = CallSrc { module: self.module, owner: Some(parent_key), name: path, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, implicit: false, place, tokens, answered: 0, on: None };
+                let src = CallSrc { module: self.module, owner: Some(parent_key), name: path, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, place, tokens, answered: 0, on: None };
                 self.out.calls.push((call, src));
                 continue;
             }

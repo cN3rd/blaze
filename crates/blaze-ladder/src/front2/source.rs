@@ -607,8 +607,8 @@ pub trait NamesSource<'n>: Copy {
     fn module_path(self, module: ItemKey) -> Option<&'n str>;
 
     /// Question 20b: the macro call `call` whose expansion failed (a [`Why::Refused`]'s `call`
-    /// with `RefusedWhy::Expansion`): the macro's path as written, whether it is D104's implicit
-    /// `::std::main`, and the matcher's reason, decoded into `bump`. `None`: no crate's notes
+    /// with `RefusedWhy::Expansion`): the macro's path as written and the matcher's reason,
+    /// decoded into `bump`. `None`: no crate's notes
     /// hold a failure of that call (over records, a row that did not decode is filed in the
     /// log). Read only on an error's path, for its words (path_miss_shown.rs).
     fn failed_call<'b>(self, call: ItemKey, bump: Bump<'b>) -> Option<blaze_scope::names_record::FailedRow<'b>>

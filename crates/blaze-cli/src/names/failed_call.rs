@@ -1,17 +1,14 @@
 //! A macro call of the project's own code whose expansion FAILED (no `macro_rules!` rule took
-//! its input, `compile_error!`, a proc macro's error; D104's implicit `#[::std::main]` over a
-//! root `fn main` no arm of `std::main` takes): an ERROR finding of the crate's names record at
-//! the call, with the matcher's own reason (implicit-main-reason; rules 19 and 81). Before it,
+//! its input, `compile_error!`, or a proc macro's error): an ERROR finding of the crate's names
+//! record at the call, with the matcher's own reason (rules 19 and 81). Before it,
 //! `blaze check` said nothing: the call was noted and counted, never shown, and a `main` it
 //! did not write was silence on `check` (only `run` failed, later, with "no `main`").
 //!
 //! The finding is placed item-relative (rule 71) like an unresolved path (names.rs
 //! [`super::UNRESOLVED`]'s message form: file, item chain, edition, then the words), so a body
 //! edit elsewhere moves no byte of it and the printer turns it into `file:line` only when it
-//! prints. The range is the word the call is about inside its item: `main` for the implicit
-//! call (its input is the whole item), else the macro's last path segment from the call's
-//! place. The words are two pieces: the call (`the implicit `#[::std::main]` over `fn main``,
-//! or `the call of `make``) and the reason, [`blaze_expand::Failed`]'s own words through
+//! prints. The range is the macro's last path segment from the call's place.
+//! The words are two pieces: the call (`the call of `make``) and the reason, [`blaze_expand::Failed`]'s own words through
 //! blaze-scope's note ("no rule of the macro's 1 matched; the closest, rule 1 of 1, expected ..
 //! and found .. (token N of the call's input)").
 //!
@@ -51,7 +48,7 @@ where
     calls.sort_unstable();
     for call in calls.iter() {
         let Some(row) = blaze_scope::names_record::refused_row(c, *call, bump) else { continue };
-        let (path, implicit, failed) = (row.path, row.implicit, row.why);
+        let (path, failed) = (row.path, row.why);
         let at = c.tables.calls.get(call).map(|src| src.loc);
         let mut message = std::vec::Vec::new();
         let mut range = (0u32, 0u32);
@@ -61,10 +58,7 @@ where
                 let text = file.text;
                 let entry = item.range.of(text);
                 let from = loc.offset.saturating_sub(item.range.start);
-                let (word, search_from) = match implicit {
-                    true => ("main", 0),
-                    false => (path.rsplit("::").next().unwrap_or(path), from),
-                };
+                let (word, search_from) = (path.rsplit("::").next().unwrap_or(path), from);
                 range = find_word(entry, word, bstd::int::idx(search_from)).unwrap_or((from, from));
                 message.extend_from_slice(file.path.trim_start_matches("/0/").as_bytes());
                 message.push(0x1F);
@@ -76,10 +70,9 @@ where
         message.push(0x1F);
         message.push(b'0' + c.edition.byte());
         message.push(0x1F);
-        let what = match (implicit, row.shape) {
-            (true, _) => std::format!("the implicit `#[{path}]` over `fn main` (D104: a blaze-edition binary's root `fn main` is its input, the whole item)"),
-            (false, blaze_surface::CallShape::FnLike) => std::format!("the call of `{path}`"),
-            (false, shape) => std::format!("the {} call of `{path}`", shape.name()),
+        let what = match row.shape {
+            blaze_surface::CallShape::FnLike => std::format!("the call of `{path}`"),
+            shape => std::format!("the {} call of `{path}`", shape.name()),
         };
         message.extend_from_slice(what.as_bytes());
         message.push(0x1F);

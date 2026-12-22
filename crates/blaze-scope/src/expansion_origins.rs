@@ -5,8 +5,8 @@
 //! Two parts. The CALL: the text it is written in ([`At`]: a file, or the expansion of another
 //! call, so a nested expansion maps level by level), its outline entry there (the fn-like call's,
 //! or the item an attribute or derive takes), where its input starts in that entry (item-relative,
-//! rule 71), how its input is cut ([`InputShape`]), and the macro's path as written
-//! as written. The COLUMN: each
+//! rule 71), how its input is cut ([`InputShape`]), and the macro's path as written.
+//! The COLUMN: each
 //! rendered token's bytes in the text and its origin, input tokens by index in the call's text as
 //! written (blaze-expand origin_column.rs).
 //!
@@ -112,7 +112,6 @@ pub fn write_bytes<'a>(
     place: Option<CallInText>,
     shape: InputShape,
     macro_name: &str,
-    implicit: bool,
     column: &OriginColumn<'_>,
     alloc: Alloc<'a>,
 ) -> Result<GuardedVec<'a, u8>, OriginsError> {
@@ -139,7 +138,8 @@ pub fn write_bytes<'a>(
         out.0.extend_from_slice(&tag.to_le_bytes(), alloc);
         out.0.extend_from_slice(&file.to_le_bytes(), alloc);
         out.0.extend_from_slice(&parent, alloc);
-        for word in [place.item.0, place.input_start, place.input_len, shape.word(), u32::from(implicit), name_len] {
+        // The retired implicit-call slot remains zero to preserve Rust-edition record bytes.
+        for word in [place.item.0, place.input_start, place.input_len, shape.word(), 0, name_len] {
             out.0.extend_from_slice(&word.to_le_bytes(), alloc);
         }
         out.0.extend_from_slice(macro_name.as_bytes(), alloc);
@@ -155,11 +155,10 @@ pub fn write<'a>(
     place: Option<CallInText>,
     shape: InputShape,
     macro_name: &str,
-    implicit: bool,
     column: &OriginColumn<'_>,
     alloc: Bump<'a>,
 ) -> Result<&'a [u8], OriginsError> {
-    let out = write_bytes(call, place, shape, macro_name, implicit, column, alloc.alloc())?;
+    let out = write_bytes(call, place, shape, macro_name, column, alloc.alloc())?;
     Ok(alloc.alloc_slice_copy(&out))
 }
 
@@ -198,7 +197,7 @@ pub fn kept<'a>(
         a,
     )
     .map_err(|error| OriginsError::Column { call: Some(call), error })?;
-    write(call, place, InputShape::Whole, macro_name, false, &column, alloc)
+    write(call, place, InputShape::Whole, macro_name, &column, alloc)
 }
 
 /// The column of `call`'s expansion from the renderer's places (`(start, end, token)` in token
@@ -275,8 +274,7 @@ pub struct OriginsView<'s> {
     pub input_start: u32,
     pub input_len: u32,
     pub shape: InputShape,
-    pub implicit: bool,
-    /// The macro's path as written (`::std::main` for D104's implicit call).
+    /// The macro's path as written.
     pub macro_name: &'s str,
     pub column: OriginsRef<'s>,
 }
@@ -340,12 +338,12 @@ impl<'s> OriginsView<'s> {
     /// lies (an expansion record's column, its crate directory's call part): equal to
     /// [`OriginsView::open`] of the two joined.
     pub fn open_parts(call: &'s [u8], column: &'s [u8]) -> Result<OriginsView<'s>, OriginsError> {
-        let CallView { text, item, input_start, input_len, shape, implicit, macro_name } = CallView::open(call)?;
+        let CallView { text, item, input_start, input_len, shape, macro_name } = CallView::open(call)?;
         let (column, rest) = OriginsRef::open(column).map_err(|error| OriginsError::Column { call: None, error })?;
         if !rest.is_empty() {
             return Err(OriginsError::Head { what: "trailing bytes after origin column", word: u32::try_from(rest.len()).unwrap_or(u32::MAX) });
         }
-        Ok(OriginsView { text, item, input_start, input_len, shape, implicit, macro_name, column })
+        Ok(OriginsView { text, item, input_start, input_len, shape, macro_name, column })
     }
 }
 
@@ -361,7 +359,6 @@ pub struct CallView<'s> {
     pub input_start: u32,
     pub input_len: u32,
     pub shape: InputShape,
-    pub implicit: bool,
     /// The macro's path as written.
     pub macro_name: &'s str,
 }
@@ -388,14 +385,12 @@ impl<'s> CallView<'s> {
             return Err(OriginsError::Head { what: "input length overflowing its item", word: word(2) });
         }
         let shape = InputShape::of_word(word(3)).ok_or(OriginsError::Head { what: "input shape", word: word(3) })?;
-        let implicit = match word(4) {
-            0 => false,
-            1 => true,
-            w => return Err(OriginsError::Head { what: "implicit flag", word: w }),
-        };
+        if word(4) != 0 {
+            return Err(OriginsError::Head { what: "reserved call flag", word: word(4) });
+        }
         let name_end = FIXED + idx(word(5));
         let macro_name = core::str::from_utf8(&bytes[FIXED..name_end]).map_err(OriginsError::MacroPath)?;
-        Ok(CallView { text, item: ItemIndex(word(0)), input_start: word(1), input_len: word(2), shape, implicit, macro_name })
+        Ok(CallView { text, item: ItemIndex(word(0)), input_start: word(1), input_len: word(2), shape, macro_name })
     }
 }
 
@@ -405,6 +400,9 @@ fn origins_reject_inconsistent_places_and_trailing_column_bytes() {
     let mut call = [0u8; FIXED];
     assert!(OriginsView::open_parts(&call, &[0; 8]).is_ok());
     assert!(OriginsView::open_parts(&call, &[0; 9]).is_err());
+    call[56..60].copy_from_slice(&1u32.to_le_bytes());
+    assert!(matches!(CallView::open(&call), Err(OriginsError::Head { what: "reserved call flag", .. })));
+    call[56..60].fill(0);
     call[8] = 1;
     assert!(CallView::open(&call).is_err());
     call[8] = 0;

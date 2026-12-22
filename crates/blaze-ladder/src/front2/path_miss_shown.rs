@@ -31,11 +31,7 @@ fn refused_call<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, call: blaze_id::
             let row = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).ok().and_then(|frame| {
                 let erased = blaze_own::Erased::new(&frame);
                 r.names.failed_call(call, erased.bump()).map(|row| {
-                    if row.implicit {
-                        format!("the implicit `#[{}]` over `fn main` in {} failed: {}", row.path, row.file, row.why)
-                    } else {
-                        format!("the call of `{}` ({}) in {} failed: {}", row.path, row.shape.name(), row.file, row.why)
-                    }
+                    format!("the call of `{}` ({}) in {} failed: {}", row.path, row.shape.name(), row.file, row.why)
                 })
             });
             row.unwrap_or_else(|| format!("macro call {call:x} failed, and the records hold no row of it (blaze-scope names_record.rs `refused_row`)"))

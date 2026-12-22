@@ -185,7 +185,7 @@ fn the_directory_and_its_records_answer_as_the_texts_did() {
             Ok(bytes) => {
                 let was = OriginsView::open(bytes).unwrap_or_else(|e| panic!("call {call:?}: the solve's origins open: {e}"));
                 let now = entry.origins(&held).unwrap_or_else(|e| panic!("call {call:?}: {e}")).unwrap_or_else(|| panic!("call {call:?} keeps origins"));
-                assert_eq!((now.text, now.item.0, now.input_start, now.input_len, now.shape, now.implicit, now.macro_name), (was.text, was.item.0, was.input_start, was.input_len, was.shape, was.implicit, was.macro_name), "call {call:?}: its call part");
+                assert_eq!((now.text, now.item.0, now.input_start, now.input_len, now.shape, now.macro_name), (was.text, was.item.0, was.input_start, was.input_len, was.shape, was.macro_name), "call {call:?}: its call part");
                 assert_eq!(now.column.len(), was.column.len(), "call {call:?}: its column's rows");
                 for i in 0..was.column.len() {
                     let (a, b) = (now.column.row(i), was.column.row(i));

@@ -14,8 +14,8 @@
 //! 48 bytes (key, name at u32 and length u32 into the strings, record u8, pad); the strings; the
 //! crate's `CrateRoot` record; the blob, each module's blaze-surface `ModuleScope` record; the
 //! refused calls (version 5; failed ones only from version 2): per call of the crate the solve
-//! stored refused, sorted by call key, its macro path as written, its shape, whether it is
-//! D104's implicit `::std::main`, its file in its package, a derive's item name (version 6),
+//! stored refused, sorted by call key, its macro path as written, its shape, its file in its
+//! package, a derive's item name (version 6),
 //! and its reason's kind
 //! ([`crate::call_refusal::RefusalKind`]) with the reason: blaze-expand's record of
 //! [`blaze_expand::Failed`] for a failed expansion, else the words naming what refused it
@@ -55,7 +55,7 @@ use crate::resolve::{CrateNames, ExpandNote};
 use crate::task::Variant;
 
 const MAGIC: [u8; 4] = *b"BZNM";
-/// 2: the failed-calls section (implicit-main-reason, 2026-11-16). A version-1 record is
+/// 2: the failed-calls section (2026-11-16). A version-1 record is
 /// [`NamesRecordError::NotThisRecord`]: an old home's names are made again (rule 26).
 /// 3: row flag bit 1, a block's module (super-in-block-1, 2026-11-16); an older record has it
 /// clear everywhere and would read `super` in a block wrong.
@@ -74,8 +74,8 @@ const MAGIC: [u8; 4] = *b"BZNM";
 /// `#![recursion_limit = "N"]`); a version-7 record is not read, and its names are made again.
 /// 9: anonymous flags come from rendered module origins. Textual marks include body boundaries.
 pub const VERSION: u32 = 9;
-/// A refused call's row: call key, path at and length, record at and length, flags (bit 0
-/// implicit, byte 1 shape, byte 2 kind), file at and length, then the length of the name of the
+/// A refused call's row: call key, path at and length, record at and length, flags (byte 0
+/// reserved and zero, byte 1 shape, byte 2 kind), file at and length, then the length of the name of the
 /// item a derive is on (0: none; its text follows the file's in the texts).
 const FAILED_ROW: usize = 64;
 const ALIGN: usize = blaze_format::ALIGN;
@@ -126,15 +126,13 @@ pub enum NamesRecordError {
 }
 
 /// A REFUSED macro call of the crate, read from its names record ([`crate::call_refusal`]):
-/// the call, the macro's path as written (`::std::main` for D104's implicit call over the root
-/// `fn main`), the call's shape, the file it is written in (its path in its package, as
+/// the call, the macro's path as written, the call's shape, the file it is written in (its path in its package, as
 /// `file!()` shows it), and why it was refused, typed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FailedRow<'a> {
     pub call: ItemKey,
     pub path: &'a str,
     pub shape: CallShape,
-    pub implicit: bool,
     /// The file the call is written in, past its package's directory (`src/lib.rs`); empty for
     /// a call the lowering does not know.
     pub file: &'a str,
@@ -156,7 +154,7 @@ where
     let expansion = names.expansions.get(&call)?;
     expansion.refused()?;
     let src = names.tables.calls.get(&call);
-    let (path, shape, implicit) = src.map_or(("", CallShape::FnLike, false), |s| (s.name, s.kind, s.implicit));
+    let (path, shape) = src.map_or(("", CallShape::FnLike), |s| (s.name, s.kind));
     let file = src.and_then(|s| usize::try_from(s.loc.file).ok()).and_then(|idx| names.files.get(idx)).map_or("", |f| f.shown);
     let on = src.and_then(|s| s.on).unwrap_or("");
     let why = match expansion.refused_by() {
@@ -167,7 +165,7 @@ where
         }
         None => CallRefusal::Refused { kind: RefusalKind::Unnoted, words: "" },
     };
-    Some(FailedRow { call, path, shape, implicit, file, on, why })
+    Some(FailedRow { call, path, shape, file, on, why })
 }
 
 /// The refused-calls section of `names` (the module doc says its form): a row per call the
@@ -184,7 +182,7 @@ fn failed_section<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>
             continue;
         }
         let src = names.tables.calls.get(call);
-        let (path, shape, implicit) = src.map_or(("", CallShape::FnLike, false), |s| (s.name, s.kind, s.implicit));
+        let (path, shape) = src.map_or(("", CallShape::FnLike), |s| (s.name, s.kind));
         let file = src.and_then(|s| usize::try_from(s.loc.file).ok()).and_then(|idx| names.files.get(idx)).map_or("", |f| f.shown);
         let on = src.and_then(|s| s.on).unwrap_or("");
         let (kind, reason) = match expansion.refused_by() {
@@ -197,7 +195,7 @@ fn failed_section<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>
             }
             None => (RefusalKind::Unnoted, RecordBytes::new_in(arena.alloc())),
         };
-        calls.0.push((*call, path, shape, implicit, file, on, kind, reason), alloc);
+        calls.0.push((*call, path, shape, file, on, kind, reason), alloc);
     }
     let calls = calls.0.as_slice();
     // The section's bytes stay a `RecordBytes` (blaze-surface's record buffer, on the arena's
@@ -205,7 +203,7 @@ fn failed_section<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>
     let too_big = || NamesRecordError::TooBig { what: "failed calls" };
     let texts_at = record_end(ALIGN, calls.len(), FAILED_ROW).ok_or_else(too_big)?;
     let mut texts = RecordBytes::new_in(arena.alloc());
-    for &(_, path, _, _, file, on, _, _) in calls.iter() {
+    for &(_, path, _, file, on, _, _) in calls.iter() {
         for text in [path, file, on] {
             record_end(texts.len(), text.len(), 1).ok_or_else(too_big)?;
             texts.extend_from_slice(text.as_bytes());
@@ -217,8 +215,9 @@ fn failed_section<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>
     out.extend_from_slice(&u32_of(calls.len(), "failed calls")?.to_le_bytes());
     out.resize(ALIGN, 0);
     let (mut text_at, mut record_at) = (0usize, records_at);
-    for (call, path, shape, implicit, file, on, kind, record) in calls.iter() {
-        let flags = u32::from_le_bytes([u8::from(*implicit), shape.byte(), kind.byte(), 0]);
+    for (call, path, shape, file, on, kind, record) in calls.iter() {
+        // The retired implicit-call byte remains zero for Rust-edition record identity.
+        let flags = u32::from_le_bytes([0, shape.byte(), kind.byte(), 0]);
         out.extend_from_slice(&call.0.0);
         out.extend_from_slice(&u32_of(text_at, "failed call paths")?.to_le_bytes());
         out.extend_from_slice(&u32_of(path.len(), "a failed call's path")?.to_le_bytes());
@@ -232,17 +231,20 @@ fn failed_section<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>
         record_at = aligned_end(record_at, record.len(), 1)?;
     }
     out.extend_from_slice(&texts);
-    for (_, _, _, _, _, _, _, record) in calls.iter() {
+    for (_, _, _, _, _, _, record) in calls.iter() {
         out.extend_from_slice(record);
         pad(&mut out)?;
     }
     Ok(out)
 }
 
-/// A failed-call row's flags: bit 0 D104's implicit call, byte 1 the shape, byte 2 the kind.
-fn row_flags(flags: u32) -> (bool, Option<CallShape>, Option<RefusalKind>) {
+/// A failed-call row's flags: reserved byte 0, shape byte 1, kind byte 2.
+fn row_flags(flags: u32) -> Option<(CallShape, RefusalKind)> {
     let [low, shape, kind, _] = flags.to_le_bytes();
-    (low & 1 == 1, CallShape::from_byte(shape), RefusalKind::from_byte(kind))
+    if low != 0 {
+        return None;
+    }
+    Some((CallShape::from_byte(shape)?, RefusalKind::from_byte(kind)?))
 }
 
 fn u32_of(n: usize, what: &'static str) -> Result<u32, NamesRecordError> {
@@ -931,11 +933,11 @@ impl<'m> Verified<'m> {
                 return Err(NamesRecordError::Short { what: "a failed call's record", at: head.failed_at + row });
             };
             match row_flags(le32(s, row + 48)) {
-                (_, Some(_), Some(RefusalKind::Failed)) => {}
-                (_, Some(_), Some(_)) => {
+                Some((_, RefusalKind::Failed)) => {}
+                Some((_, _)) => {
                     core::str::from_utf8(record).map_err(|error| NamesRecordError::FailedWords { call, error })?;
                 }
-                (_, None, _) | (_, Some(_), None) => return Err(NamesRecordError::FailedFlags { call }),
+                None => return Err(NamesRecordError::FailedFlags { call }),
             }
         }
         Ok(Verified { bytes, head, mode: CheckMode::Full })
@@ -1110,7 +1112,7 @@ impl<'m> NamesRecord<'m> {
     }
 
     /// The refused call of this crate under `call` (a [`crate::names::Why::Refused`]'s `call`):
-    /// its path, shape, file, whether it is D104's implicit `::std::main`, and why it was
+    /// its path, shape, file, and why it was
     /// refused, read back equal to the solve's ([`refused_row`]). `None`: no call of this crate
     /// was refused under that key. Found by binary search in place; the path, file and words
     /// are slices of the bytes, and a failure's reason, the one part with a working form, is
@@ -1153,8 +1155,7 @@ impl<'m> NamesRecord<'m> {
             .checked_add(record_len)
             .and_then(|end| s.get(record_at..end))
             .ok_or(NamesRecordError::Short { what: "a failed call's record", at: self.head.failed_at + row })?;
-        let (implicit, shape, kind) = row_flags(le32(s, row + 48));
-        let (Some(shape), Some(kind)) = (shape, kind) else { return Err(NamesRecordError::FailedFlags { call }) };
+        let (shape, kind) = row_flags(le32(s, row + 48)).ok_or(NamesRecordError::FailedFlags { call })?;
         let why = match kind {
             RefusalKind::Failed => CallRefusal::Failed(blaze_expand::Failed::read_record(record, alloc).map_err(|error| NamesRecordError::FailedRecord { call, error })?),
             RefusalKind::UnknownCall
@@ -1176,7 +1177,7 @@ impl<'m> NamesRecord<'m> {
                 CallRefusal::Refused { kind, words }
             }
         };
-        Ok(Some(FailedRow { call, path, shape, implicit, file, on, why }))
+        Ok(Some(FailedRow { call, path, shape, file, on, why }))
     }
 
     /// The crate root, viewed in place.

@@ -891,10 +891,9 @@ fn note_text(c: &CrateNames<'static>, note: &NamesNote<'static>) -> (String, Str
                 ExpandNote::ProcModule { macro_name, why } => ("a proc macro whose crate's module cannot run it".to_string(), format!("{at}: {macro_name}: {why:?}")),
                 ExpandNote::NestedInput { macro_name, error } => ("a nested call's input is no range of its expansion's tokens".to_string(), format!("{at}: {macro_name}!: {error}")),
                 ExpandNote::NotItems { macro_name, message } => ("an expansion that does not read as items (syntax errors)".to_string(), format!("{at}: {macro_name}!: {message}")),
-                ExpandNote::Failed { path, implicit, failed } => {
+                ExpandNote::Failed { path, failed } => {
                     let what = diagnostic_kind(&failed.diagnostic, "another error");
-                    let implicit = if *implicit { " (implicit, D104)" } else { "" };
-                    (format!("failed call: {what}"), format!("{at}: {path}{implicit}: {failed}"))
+                    (format!("failed call: {what}"), format!("{at}: {path}: {failed}"))
                 }
             }
         }
