@@ -715,8 +715,8 @@ pub mod cap {
     pub use blaze_own::cap::{
         Appender, Arc, BTreeMap, BTreeSet, BitCol, Box, BucketWriter, Buckets, ByteCursor,
         CompactString, CompactVec, FlatMap, FlatSet, Heap4, Lists, OpenRow, Packed, Rc, SharedSegs,
-        SmallString, SmallTagCol, SmallVec, Soa, String, StringIdx, ThinArc, ThinArcSlice, ThinStr,
-        Vec, VecDeque, VecIdx,
+        SmallString, SmallTagCol, SmallVec, Soa, String, StringCompat, StringIdx, ThinArc, ThinArcSlice,
+        ThinStr, Vec, VecCompat, VecDeque, VecIdx,
     };
     pub use blaze_own::{
         Alloc, AllocFailure, BucketBuilder, BucketCounts, BucketsIter, Bump, BumpAlloc, DropWith,

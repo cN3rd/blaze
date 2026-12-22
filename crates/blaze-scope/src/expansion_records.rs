@@ -186,7 +186,7 @@ fn decode_col_delta<'s>(src: &[u8], want_col_len: usize, scratch: ScratchBump<'s
     }
     let arena = Arena::of(scratch.0);
     let dst = arena.try_put_iter((0..want_col_len).map(|_| 0u8))
-        .map_err(|err| ExpansionRecordsError::Zstd(err.into()))?;
+        .map_err(|err| ExpansionRecordsError::Zstd(blaze_own::AllocFailure::from(err).into()))?;
     if let (Some(head_src), Some(head_dst)) = (src.get(..marks_end), dst.get_mut(..marks_end)) {
         head_dst.copy_from_slice(head_src);
     } else {
@@ -406,7 +406,7 @@ impl<'s> ScratchBump<'s> {
             return Err(ExpansionRecordsError::Short { what: "an expansion record", len: decoded.len(), want });
         }
         let copied = Arena::of(self.0).try_put_iter(decoded.iter().copied())
-            .map_err(|err| ExpansionRecordsError::Zstd(err.into()))?;
+            .map_err(|err| ExpansionRecordsError::Zstd(blaze_own::AllocFailure::from(err).into()))?;
         let mut record = ExpansionRecord::from_payload(copied, text_len)?;
         if delta {
             // Borrow the text directly from the decoded stream. Only the column needs rebuilding.
@@ -477,7 +477,7 @@ impl<'s> ExpansionRecord<'s> {
         let padded = pad4(text.len());
         let additional = RECORD_HEAD.checked_add(padded).and_then(|n| n.checked_add(column.len()))
             .ok_or(ExpansionRecordsError::TooBig { what: "an expansion record", bytes: usize::MAX })?;
-        out.try_reserve(additional).map_err(|err| ExpansionRecordsError::Zstd(err.into()))?;
+        out.try_reserve(additional).map_err(|err| ExpansionRecordsError::Zstd(blaze_own::AllocFailure::from(err).into()))?;
         out.extend_from_slice(&head);
         out.extend_from_slice(text.as_bytes());
         out.extend_from_slice(padding(text.len()));
@@ -503,11 +503,11 @@ impl<'s> ExpansionRecord<'s> {
             .ok_or(ExpansionRecordsError::TooBig { what: "an expansion payload", bytes: usize::MAX })?;
         if raw_len >= COMPRESS_MIN {
             raw_buf.clear();
-            raw_buf.try_reserve(raw_len).map_err(|err| ExpansionRecordsError::Zstd(err.into()))?;
+            raw_buf.try_reserve(raw_len).map_err(|err| ExpansionRecordsError::Zstd(blaze_own::AllocFailure::from(err).into()))?;
             raw_buf.extend_from_slice(text.as_bytes());
             raw_buf.extend_from_slice(padding(text.len()));
             let col_transformed = try_encode_col_delta(column, raw_buf, alloc)
-                .map_err(|err| ExpansionRecordsError::Zstd(err.into()))?;
+                .map_err(|err| ExpansionRecordsError::Zstd(blaze_own::AllocFailure::from(err).into()))?;
             if !col_transformed {
                 raw_buf.extend_from_slice(column);
             }
@@ -521,7 +521,7 @@ impl<'s> ExpansionRecord<'s> {
                 let flag = if col_transformed { FLAG_ZSTD_COL } else { FLAG_ZSTD };
                 let head = head_with_flags(text, column, flag)?;
                 out.try_reserve(RECORD_HEAD + comp_buf.len())
-                    .map_err(|err| ExpansionRecordsError::Zstd(err.into()))?;
+                    .map_err(|err| ExpansionRecordsError::Zstd(blaze_own::AllocFailure::from(err).into()))?;
                 out.extend_from_slice(&head);
                 out.extend_from_slice(comp_buf.as_slice());
                 return Ok(());
@@ -744,14 +744,14 @@ pub fn compress_chunk<A: core::alloc::Allocator + Copy>(
     let mut comp_buf = guard(Vec::new(), scratch);
     let mut tmp_out = guard(Vec::new(), scratch);
     let mut out = blaze_own::Vec::try_with_capacity_in(chunk.len(), out_alloc)
-        .map_err(|err| ExpansionRecordsError::Zstd(err.into()))?;
+        .map_err(|err| ExpansionRecordsError::Zstd(blaze_own::AllocFailure::from(err).into()))?;
     for &(text, column) in chunk {
         tmp_out.0.clear();
         let key = {
             compress_one(text, column, &mut encoder, &mut raw_buf.0, &mut comp_buf.0, &mut tmp_out.0, scratch)
         }?;
         let mut owned = blaze_own::Vec::try_with_capacity_in(tmp_out.0.len(), out_alloc)
-            .map_err(|err| ExpansionRecordsError::Zstd(err.into()))?;
+            .map_err(|err| ExpansionRecordsError::Zstd(blaze_own::AllocFailure::from(err).into()))?;
         owned.extend_from_slice(&tmp_out.0);
         out.push((key, owned));
     }

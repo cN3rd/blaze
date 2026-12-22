@@ -19,7 +19,7 @@ pub mod blaze_2026_11 {
     };
 
     pub use blaze_hash::cap::{Map, OrderMap, OrderSet, Set};
-    pub use blaze_own::cap::{BitCol, Buckets, Lists, Soa, String, Vec};
+    pub use blaze_own::cap::{BitCol, Buckets, Lists, Soa, String, StringCompat, Vec, VecCompat};
     pub use blaze_own::{AllocFailure, DropWith, Provide};
 
     // Keep these legacy exports only for the Box<dyn Trait, &Frame> and Heap fixtures

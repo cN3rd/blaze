@@ -4668,7 +4668,7 @@ fn a_startup_image_round_trips_and_reads_in_place_order() {
             Err(ImageError::Manifest { found, wanted }) => assert_eq!((found, wanted), (manifest, other), "the refusal names both manifests"),
             got => panic!("another program's image was not refused by its manifest: {got:?}"),
         }
-        let mut old = must_ok(bytes.try_clone_in(alloc), "copy image to change format");
+        let mut old = bytes.clone();
         old[4..8].copy_from_slice(&2u32.to_le_bytes());
         match StartupImage::decode_in(&old, &manifest, alloc) {
             Err(ImageError::Format { found, wanted }) => assert_eq!((found, wanted), (2, 1), "the refusal names both formats"),

@@ -1911,10 +1911,11 @@ def own_edits(diagnostics):
                 name = source[span["byte_start"]:span["byte_end"]].decode()
                 node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
                 shorthand = node is not None and "shorthand_field_initializer" in (node.type, node.parent.type if node.parent else "")
+                failure = own_failure(path)
                 if shorthand:
-                    add(path, (span["byte_start"], span["byte_end"], f"{name}: {name}.into()"))
+                    add(path, (span["byte_start"], span["byte_end"], f"{name}: {failure}::from({name})"))
                 else:
-                    add(path, (span["byte_end"], span["byte_end"], ".into()"))
+                    add(path, (span["byte_start"], span["byte_end"], f"{failure}::from({name})"))
             elif re.match(r"expected `(?:[\w:]+::)?AllocFailure`, found `(?:[\w:]+::)?TryReserveError`", label):
                 call = innermost_call(source, span["byte_start"], span["byte_end"], args=True)
                 fn = call and call.child_by_field_name("function")
@@ -1961,6 +1962,7 @@ def own_edits(diagnostics):
                     continue
                 if str(path).startswith("crates/blaze-own/"):
                     text = re.sub(r"\bblaze_own::cap::compat::", "crate::cap::", text)
+                text = re.sub(r"\bcap::compat::", "cap::", text)
                 name = re.search(r"(\w+);\s*$", text)
                 key = (path, span["byte_start"], name[1] if name else text)
                 held = path.read_bytes()[span["byte_start"]:span["byte_start"] + len(text.encode())]
@@ -1970,7 +1972,7 @@ def own_edits(diagnostics):
                 done = True
             if done:
                 continue
-            m = re.match(r"no associated function or constant named `(\w+)` found for struct `(?:\w+::)*?(?:alloc|std)::(vec::Vec|string::String)", msg.get("message", ""))
+            m = re.match(r"no associated function or constant named `(\w+)` found for struct `(?:\w+::)*?\w*(?:alloc|std)::(vec::Vec|string::String)", msg.get("message", ""))
             if not m or m[1] not in OWN_ASSOC:
                 continue
             span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)

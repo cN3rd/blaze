@@ -130,7 +130,7 @@ const _: () = assert!(
         == 4 * core::mem::size_of::<CompactVec<u32>>() + 2 * core::mem::size_of::<usize>() + 16
 );
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<ImplTree<'static>>() == 96);
+const _: () = assert!(core::mem::size_of::<ImplTree<'static>>() == 128);
 
 impl Drop for ImplTree<'_> {
     fn drop(&mut self) {

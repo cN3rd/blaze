@@ -2,7 +2,7 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::compat::VecCompat;
+use bstd::cap::VecCompat;
 use bstd::arena::Arena;
 use bstd::brand::LinearGuard;
 use bstd::cap::{Alloc, DropWith, String, Vec};

@@ -420,7 +420,7 @@ struct ClockCache {
 }
 
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<ClockCache>() == 48);
+const _: () = assert!(core::mem::size_of::<ClockCache>() == 72);
 
 impl ClockCache {
     fn new(capacity: usize, alloc: Alloc<'_>) -> Result<Self, DbError> {

@@ -635,7 +635,7 @@ pub(crate) fn check_blaze_record_layout<'a>(
 
     let mut verified_fields = crate::scratch_vec::<VerifiedFieldLayout>(alloc);
     verified_fields.try_reserve(input.fields.len().min(super::MAX_INITIAL_CAPACITY))
-        .map_err(|cause| RecordLayoutError::Allocation(cause.into()))?;
+        .map_err(|cause| RecordLayoutError::Allocation(blaze_own::AllocFailure::from(cause).into()))?;
     let mut pending_slices = crate::scratch_vec::<(u32, u64, u32, u32, SliceVerificationKind)>(alloc);
 
     let mut schema_hasher = Hasher::new(SCHEMA_DOMAIN);
@@ -729,7 +729,7 @@ pub(crate) fn check_blaze_record_layout<'a>(
     let header_stride = cursor;
     let mut slice_bounds = crate::scratch_vec::<VerifiedSliceBounds>(alloc);
     slice_bounds.try_reserve(pending_slices.len().min(super::MAX_INITIAL_CAPACITY))
-        .map_err(|cause| RecordLayoutError::Allocation(cause.into()))?;
+        .map_err(|cause| RecordLayoutError::Allocation(blaze_own::AllocFailure::from(cause).into()))?;
 
     for &(field_index, descriptor_offset, elem_stride, elem_align, verification) in
         pending_slices.as_slice()
@@ -905,7 +905,7 @@ fn check_adt_layout_core<'a, 'w, W: World>(
     let mut verified_fields = crate::scratch_vec::<VerifiedFieldLayout>(alloc);
     let reserve = verified_fields.try_reserve(fields.len().min(super::MAX_INITIAL_CAPACITY));
     if let Err(cause) = reserve {
-        return Ok(Err(RecordLayoutError::Allocation(cause.into())));
+        return Ok(Err(RecordLayoutError::Allocation(blaze_own::AllocFailure::from(cause).into())));
     }
 
     let mut schema_hasher = Hasher::new(SCHEMA_DOMAIN);

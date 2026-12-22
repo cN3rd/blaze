@@ -775,7 +775,7 @@ fn reject_excessive_variant_name_expansion_before_emitting() {
     {
         let mut src = LinearGuard::new(blaze_own::cap::String::new(), move |src| src.drop_with(alloc));
         for _ in 0..2048 {
-            assert!(src.try_push_str("enum E { A, B, C } const N: usize = 3;\n", alloc).is_ok());
+            src.push_str("enum E { A, B, C } const N: usize = 3;\n");
         }
         assert!(matches!(Variants::gather(src.as_str(), alloc), Err(LintError::Capped { cap: MAX_MATCH_BYTES, .. })));
     }

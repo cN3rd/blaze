@@ -25,7 +25,7 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::compat::VecCompat;
+use bstd::cap::VecCompat;
 use core::fmt;
 
 use bstd::brand::LinearGuard;

@@ -343,7 +343,7 @@ fn parse_flag_spec_chunk(
     } else {
         for (idx, &l) in longs.iter().enumerate() {
             let short = if idx == 0 {
-                shorts.first().map(|s| String::from(s))
+                shorts.first().map(|s| String::from(*s))
             } else {
                 None
             };
