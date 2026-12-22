@@ -477,8 +477,6 @@ pub(crate) struct MachineSnapshot<S> {
     const_try_discharges: usize,
     pending_union_try: Option<(ExprId, PendingTry)>,
     try_adjusts: usize,
-    call_sites: usize,
-    indirect_calls: usize,
     unresolved_operators: usize,
     bindings: usize,
     defs: usize,
@@ -796,16 +794,12 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     pub try_adjusts: Vec<(ExprId, AdjustKind, Ty), Alloc<'a>>,
     pub callees: Vec<(ExprId, ItemKey, TyList), Alloc<'a>>,
     /// Explicit call arguments and instantiated formals retained through selection.
-    pub call_sites: Vec<crate::named_args::CallSite, Alloc<'a>>,
-    pub indirect_calls: Vec<crate::effect_row::IndirectCall, Alloc<'a>>,
     /// Provisional overloads awaiting numeric fallback before effect checking.
     pub unresolved_operators: Vec<(ExprId, TyList), Alloc<'a>>,
     pub(super) bindings: crate::zir::Guarded<'a, crate::CallBindings>,
     pub target_ptr_bits: Option<blaze_air::checked_arith::TargetPtrBits>,
     pub arg_specs: &'b [crate::CallArgSpec],
     pub named_fixes: crate::zir::Guarded<'a, blaze_own::cap::Vec<crate::NamedArgFix>>,
-    pub arith_policy: crate::CheckedArithPolicy,
-    pub arith_report: crate::zir::Guarded<'a, crate::CheckedArithReport>,
     /// Last row per expression, or `usize::MAX` for no row. Allocated on first call.
     callee_head: Vec<usize, Alloc<'a>>,
     callee_links: Vec<CalleeLink, Alloc<'a>>,
@@ -1116,15 +1110,11 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             pending_args: None,
             try_adjusts: Vec::new_in(alloc),
             callees: Vec::new_in(alloc),
-            call_sites: Vec::new_in(alloc),
-            indirect_calls: Vec::new_in(alloc),
             unresolved_operators: Vec::new_in(alloc),
             bindings: crate::zir::Guarded::new(crate::CallBindings::new(), alloc),
             target_ptr_bits: None,
             arg_specs: &[],
             named_fixes: crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc),
-            arith_policy: crate::CheckedArithPolicy::RecordAndWitness,
-            arith_report: crate::zir::Guarded::new(crate::CheckedArithReport::new(), alloc),
             callee_head: Vec::new_in(alloc),
             callee_links: Vec::new_in(alloc),
             defs: Vec::new_in(alloc),
@@ -3183,8 +3173,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             const_try_discharges: self.const_try_discharges.len(),
             pending_union_try: self.pending_union_try,
             try_adjusts: self.try_adjusts.len(),
-            call_sites: self.call_sites.len(),
-            indirect_calls: self.indirect_calls.len(),
             unresolved_operators: self.unresolved_operators.len(),
             bindings: self.bindings.0.len(),
             defs: self.defs.len(),
@@ -3232,8 +3220,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         self.const_try_discharges.truncate(s.const_try_discharges);
         self.pending_union_try = s.pending_union_try;
         self.try_adjusts.truncate(s.try_adjusts);
-        self.call_sites.truncate(s.call_sites);
-        self.indirect_calls.truncate(s.indirect_calls);
         self.unresolved_operators.truncate(s.unresolved_operators);
         self.bindings.value_mut().rollback(s.bindings, self.alloc);
         if self.matrix_scratch.as_ref().is_some_and(|cache| cache.indexed_past([s.defs, s.const_args, s.union_pats])) {

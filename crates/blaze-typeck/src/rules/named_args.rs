@@ -296,18 +296,6 @@ fn positional_edits<'s>(
     }))
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct CallSite {
-    pub(crate) call: ExprId,
-    pub(crate) callee: ItemKey,
-    pub(crate) args: List,
-    pub(crate) has_self: bool,
-    pub(crate) inputs: TyList,
-    pub(crate) enclosing_closure: Option<ExprId>,
-    invalid: bool,
-    omitted_defaults: bool,
-}
-
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     pub(crate) fn arg_spec(&self, expr: ExprId) -> CallArgSpec {
         if let Ok(i) = self.arg_specs.binary_search_by_key(&expr, |arg| arg.expr)

@@ -272,10 +272,6 @@ impl<'a> PTys<'a> {
         Self { is_patterns: patterns, ..self }
     }
 
-    pub(crate) fn callable(&self, expr: ExprId) -> Option<crate::effect_row::Callable> {
-        crate::effect_row::contract(self.callables, expr)
-    }
-
     pub(crate) fn collect_children(
         &self, node: PNode, out: &mut blaze_own::cap::Vec<PTy>,
         alloc: Alloc<'_>,

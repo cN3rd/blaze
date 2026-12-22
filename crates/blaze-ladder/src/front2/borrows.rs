@@ -4726,7 +4726,7 @@ pub(super) fn call_arguments<'a>(
     use blaze_own::{DropWith, LinearGuard};
     let mut calls = CallArguments {
         report: Covariant::new(tc::CheckExtrasReport {
-            named_fixes: Vec::new(), arith_report: tc::CheckedArithReport::new(), bindings: Vec::new(),
+            named_fixes: Vec::new(), bindings: Vec::new(),
         }, alloc),
         specs: OwnedVec::new_in(alloc),
     };

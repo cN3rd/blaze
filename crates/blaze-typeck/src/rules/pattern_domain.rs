@@ -9,21 +9,16 @@
 //! zero external crates, bounded work (Rule 18).
 #![blaze::sans_io]
 #![forbid(unsafe_code)]
-
 use core::fmt;
 use core::net::Ipv4Addr;
 
 use blaze_air::checked_arith::TargetPtrBits;
 use blaze_own::{Alloc, DropWith, LinearGuard, TextHead, cap::Vec};
 use blaze_ty::{PtrBytes, TargetLayout, pat_ty::{IdxIntTy, IntInterval}};
-use crate::machine::Machine;
-use crate::ty::{Ty, TyView, TypeCtx};
-use crate::world::World;
 use blaze_zir::{
     FnMode, ItemIdx, ItemKind, SyntaxKind, ZirProofKind, ZirView, extract_impl_proofs, extract_trait_laws,
 };
 use edition::Extensions;
-
 /// Maximum disjoint intervals / prefixes per compiled domain pattern literal (Rule 18).
 const MAX_BRANCHES: usize = 16;
 const SEMVER_MAX_KEY: u128 = 0xFFFF_FFFF_FFFF_FFFF_FFFF_FFFFu128;
@@ -249,33 +244,9 @@ pub(crate) fn target_layouts(bits: Option<TargetPtrBits>) -> &'static [TargetLay
     }
 }
 
-fn fits(layout: TargetLayout, domain: IntInterval, dst: IdxIntTy) -> bool {
-    match dst {
-        IdxIntTy::Int(i) => layout.domain_fits_int(domain.lo, domain.hi, i),
-        IdxIntTy::Uint(u) => layout.domain_fits_uint(domain.lo, domain.hi, u),
-    }
-}
 
-fn can_widen_int_domain(
-    layout: TargetLayout, src: IdxIntTy, domain: Option<IntInterval>, dst: IdxIntTy,
-) -> bool {
-    if let Some(interval) = domain {
-        return fits(layout, interval, src) && fits(layout, interval, dst);
-    }
-    match src {
-        IdxIntTy::Int(i) => {
-            let (lo, hi) = layout.int_ty_bounds(i);
-            fits(layout, IntInterval { lo, hi }, dst)
-        }
-        IdxIntTy::Uint(u) => {
-            let max = layout.uint_ty_max(u);
-            match dst {
-                IdxIntTy::Int(i) => i128::try_from(max).is_ok_and(|hi| layout.domain_fits_int(0, hi, i)),
-                IdxIntTy::Uint(v) => layout.domain_fits_uint_u128(0, max, v),
-            }
-        }
-    }
-}
+
+
 
 /// The ordered union of all integer domains. Negative values precede every
 /// unsigned value, and even u128::MAX has an exact representation.
@@ -293,14 +264,6 @@ impl Endpoint {
     fn signed(n: i128) -> Self {
         if n < 0 { Self::Negative(n) } else { Self::Nonnegative(n.unsigned_abs()) }
     }
-
-    fn negated(magnitude: u128) -> Option<Self> {
-        if magnitude == i128::MIN.unsigned_abs() {
-            return Some(Self::Negative(i128::MIN));
-        }
-        Some(Self::signed(i128::try_from(magnitude).ok()?.checked_neg()?))
-    }
-
     fn bits(self) -> u128 {
         match self {
             Self::Negative(n) => u128::from_ne_bytes(n.to_ne_bytes()),
@@ -328,102 +291,14 @@ impl Endpoint {
         }
     }
 
-    fn decode(layout: TargetLayout, kind: IdxIntTy, bits: u128) -> Option<Self> {
-        match kind {
-            IdxIntTy::Int(i) => {
-                let shift = u128::BITS - layout.int_ty_bits(i);
-                let raw = i128::from_ne_bytes(bits.to_ne_bytes());
-                let value = (raw << shift) >> shift;
-                // Accept canonical target bits or a sign-extended portable endpoint.
-                (bits <= u128::MAX >> shift || raw == value).then_some(Self::signed(value))
-            }
-            IdxIntTy::Uint(u) => (bits <= layout.uint_ty_max(u)).then_some(Self::Nonnegative(bits)),
-        }
-    }
 }
 
 impl Interval<Endpoint> {
     fn contains(self, n: Endpoint) -> bool { self.lo <= n && n <= self.hi }
 
-    /// Canonical bit runs can cross the signed or unsigned numeric boundary.
-    /// Split at that boundary before comparing runs from different bases.
-    fn covered_by(self, bounds: Self, mut covers: impl FnMut(Self) -> bool) -> bool {
-        if self.lo <= self.hi {
-            covers(self)
-        } else {
-            covers(Self { lo: self.lo, hi: bounds.hi }) && covers(Self { lo: bounds.lo, hi: self.hi })
-        }
-    }
 }
 
-impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
-    fn refinement_run(
-        &self, layout: TargetLayout, kind: IdxIntTy, list: crate::TyList, i: u32,
-    ) -> Option<Interval<Endpoint>> {
-        let end = |index| {
-            let TyView::ConstValue { bits, .. } = self.ty.view(self.ty.list_get(list, index)) else { return None };
-            Endpoint::decode(layout, kind, bits)
-        };
-        Some(Interval { lo: end(i)?, hi: end(i.checked_add(1)?)? })
-    }
 
-    fn valid_run_count(&self, list: crate::TyList) -> bool {
-        let n = self.ty.list_len(list);
-        n > 0 && n % 2 == 0 && usize::try_from(n / 2).is_ok_and(|v| v <= crate::MAX_PATTERN_RANGES)
-    }
-
-    /// Keep the termination measure unsigned. Only refinement membership
-    /// interprets unary minus, including the asymmetric signed minimum.
-    fn refinement_literal(&self, expr: crate::ExprId) -> Result<Option<Endpoint>, crate::Stop> {
-        let expr = self.unparen(expr)?;
-        if let crate::Expr::Unary { op: crate::UnOp::Neg, operand } = self.body.expr(expr)? {
-            return Ok(self.measure_literal(operand)?.and_then(Endpoint::negated));
-        }
-        Ok(self.measure_literal(expr)?.map(Endpoint::Nonnegative))
-    }
-
-    pub(super) fn refinement_accepts(
-        &mut self, a: Ty, base: Ty, ranges: crate::TyList, cause: crate::Cause,
-    ) -> Result<bool, crate::Stop> {
-        let Some(kind) = self.idx_int_ty_of(base) else { return Ok(false) };
-        if !self.valid_run_count(ranges) { return Ok(false) }
-        let source = if let TyView::Pat(_, list) = self.view(a) {
-            let Some(src) = self.idx_int_ty_of(a) else { return Ok(false) };
-            Some((src, list))
-        } else { None };
-        let layouts = target_layouts(self.target_ptr_bits);
-        let covered = |layout, part: Interval<Endpoint>| {
-            let dst = Endpoint::bounds(layout, kind);
-            if !dst.contains(part.lo) || !dst.contains(part.hi) { return false }
-            let mut found = false;
-            for i in (0..self.ty.list_len(ranges)).step_by(2) {
-                let Some(run) = self.refinement_run(layout, kind, ranges, i) else { return false };
-                found |= if run.lo <= run.hi {
-                    run.lo <= part.lo && part.hi <= run.hi
-                } else {
-                    // The full signed bit run 0..=MAX decodes to 0..=-1.
-                    run.lo <= part.lo || part.hi <= run.hi
-                        || (run.lo == Endpoint::Nonnegative(0) && run.hi == Endpoint::Negative(-1))
-                };
-            }
-            found
-        };
-        if let Some((src, list)) = source {
-            return Ok(self.valid_run_count(list) && layouts.iter().all(|&layout| {
-                let bounds = Endpoint::bounds(layout, src);
-                (0..self.ty.list_len(list)).step_by(2).all(|i| {
-                    self.refinement_run(layout, src, list, i)
-                        .is_some_and(|run| run.covered_by(bounds, |part| covered(layout, part)))
-                })
-            }));
-        }
-        let crate::Cause::Expr(e) = cause else { return Ok(false) };
-        let Some(n) = self.refinement_literal(e)? else { return Ok(false) };
-        let accepted = layouts.iter().all(|&layout| covered(layout, Interval { lo: n, hi: n }));
-        Ok(accepted && self.unify(a, base)?)
-    }
-
-}
 
 /// A lowered integer `where` predicate intersected with its declared base.
 pub struct RefinementAlias {
