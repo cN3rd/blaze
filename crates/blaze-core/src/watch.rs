@@ -631,7 +631,7 @@ pub(crate) struct Span {
 /// squeezes them out: [`Strings::keep`] each span still kept, [`Strings::squeeze`], then
 /// [`Strings::moved`] each span to where its name is now.
 pub(crate) struct Strings {
-    bytes: cap::Vec<u8>,
+    bytes: cap::VecIdx<u8, usize>,
     storage: RegionAlloc,
     holes: usize,
     /// Each name kept through a squeeze: where it started, its length, where it starts now.
@@ -648,7 +648,7 @@ impl Strings {
     pub(crate) fn new() -> io::Result<Strings> {
         let storage = RegionAlloc::for_array::<u8>(NAMES, MemTag::Io).map_err(io::Error::other)?;
         // alloc: none, an empty vector, grown by the first squeeze and reused.
-        Ok(Strings { bytes: cap::Vec::new(), storage, holes: 0, moves: Vec::new() })
+        Ok(Strings { bytes: cap::VecIdx::new(), storage, holes: 0, moves: Vec::new() })
     }
 
     /// Reserve a whole record before appending either part. Inotify has no key.

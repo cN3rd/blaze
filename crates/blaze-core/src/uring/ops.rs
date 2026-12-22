@@ -264,9 +264,9 @@ pub(super) type Id = Handle<Hot>;
 /// they are until the request ends.
 pub(super) struct Ops {
     hot: Slab<Hot>,
-    bufs: cap::Vec<Vec<u8>>,
+    bufs: cap::VecIdx<Vec<u8>, usize>,
     buf_alloc: RegionAlloc,
-    cold: cap::Vec<Cold>,
+    cold: cap::VecIdx<Cold, usize>,
     cold_alloc: RegionAlloc,
 }
 
@@ -283,8 +283,8 @@ impl Ops {
             hot: Slab::new(max, MemTag::Io)?,
             buf_alloc: RegionAlloc::for_array::<Vec<u8>>(max.to_usize(), MemTag::Io)?,
             cold_alloc: RegionAlloc::for_array::<Cold>(max.to_usize(), MemTag::Io)?,
-            bufs: cap::Vec::new(),
-            cold: cap::Vec::new(),
+            bufs: cap::VecIdx::new(),
+            cold: cap::VecIdx::new(),
         })
     }
 
@@ -374,7 +374,7 @@ impl Ops {
 /// emptied as it is next used, so a driver whose writes come and go reuses its first pages.
 /// An arena never moves as it grows, so a name stays where the kernel was told it is.
 pub(super) struct Paths {
-    arenas: [cap::Vec<u8>; 2],
+    arenas: [cap::VecIdx<u8, usize>; 2],
     allocs: [RegionAlloc; 2],
     /// Requests holding names of each.
     live: [u32; 2],
@@ -398,7 +398,7 @@ impl Drop for Paths {
 /// A request may append bytes and roll back its own tail. Existing bytes can
 /// contain a statx result still being written by the kernel.
 pub(super) struct PathsArena<'a> {
-    bytes: &'a mut cap::Vec<u8>,
+    bytes: &'a mut cap::VecIdx<u8, usize>,
     alloc: &'a RegionAlloc,
     start: usize,
 }
@@ -424,7 +424,7 @@ impl Paths {
                 RegionAlloc::for_array::<u8>(NAMES, MemTag::Io)?,
                 RegionAlloc::for_array::<u8>(NAMES, MemTag::Io)?,
             ],
-            arenas: [cap::Vec::new(), cap::Vec::new()],
+            arenas: [cap::VecIdx::new(), cap::VecIdx::new()],
             live: [0; 2],
             current: 0,
         })

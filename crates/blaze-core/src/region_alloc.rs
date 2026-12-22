@@ -1,7 +1,7 @@
 //! One fixed address per I/O column. Only the committed prefix grows, even while
-//! the kernel holds pointers into earlier entries.
+//! the kernel holds pointers into earlier entries. The columns are arena vectors
+//! (`cap::VecIdx`): a std `Vec` would grow on the global heap and move them.
 
-use blaze_own::cap::VecCompat;
 use core::{
     alloc::{AllocError, Allocator, Layout},
     ptr::NonNull,
@@ -49,7 +49,7 @@ impl RegionAlloc {
         Ok(NonNull::slice_from_raw_parts(self.region.base(), layout.size()))
     }
 
-    pub(crate) fn reserve<T>(&self, column: &mut cap::Vec<T>, additional: usize) -> Result<(), AllocFailure> {
+    pub(crate) fn reserve<T>(&self, column: &mut cap::VecIdx<T, usize>, additional: usize) -> Result<(), AllocFailure> {
         if additional <= column.capacity() - column.len() {
             return Ok(());
         }
@@ -57,14 +57,14 @@ impl RegionAlloc {
         { let alloc = erased.handle();
             // The allocator checks the logical byte limit on both requests. Doubling
             // may exceed it even when the exact number of elements still fits.
-            match column.try_reserve(additional) {
+            match column.try_reserve(additional, alloc) {
                 Ok(()) => Ok(()),
-                Err(_) => column.try_reserve_exact(additional).map_err(blaze_own::AllocFailure::from),
+                Err(_) => column.try_reserve_exact(additional, alloc),
             }
         }
     }
 
-    pub(crate) fn push<T>(&self, column: &mut cap::Vec<T>, value: T) -> Result<(), AllocFailure> {
+    pub(crate) fn push<T>(&self, column: &mut cap::VecIdx<T, usize>, value: T) -> Result<(), AllocFailure> {
         self.reserve(column, 1)?;
         let erased = Erased::new(self);
         { let alloc = erased.handle();
@@ -73,17 +73,17 @@ impl RegionAlloc {
     }
 
     /// Infallible like the slab insertion that already assigned this slot.
-    pub(crate) fn push_or_fail<T>(&self, column: &mut cap::Vec<T>, value: T) {
+    pub(crate) fn push_or_fail<T>(&self, column: &mut cap::VecIdx<T, usize>, value: T) {
         let erased = Erased::new(self);
         { let alloc = erased.handle();
-            if column.try_reserve(1).is_err() {
-                column.reserve_exact(1);
+            if column.try_reserve(1, alloc).is_err() {
+                column.reserve_exact(1, alloc);
             }
-            column.push(value);
+            column.push(value, alloc);
         }
     }
 
-    pub(crate) fn extend(&self, column: &mut cap::Vec<u8>, bytes: &[u8]) -> Result<(), AllocFailure> {
+    pub(crate) fn extend(&self, column: &mut cap::VecIdx<u8, usize>, bytes: &[u8]) -> Result<(), AllocFailure> {
         self.reserve(column, bytes.len())?;
         let erased = Erased::new(self);
         { let alloc = erased.handle();
@@ -91,9 +91,9 @@ impl RegionAlloc {
         }
     }
 
-    pub(crate) fn release<T>(&self, column: &mut cap::Vec<T>) {
+    pub(crate) fn release<T>(&self, column: &mut cap::VecIdx<T, usize>) {
         let erased = Erased::new(self);
-        replace_linear(column, cap::Vec::new()).drop_with(erased.handle());
+        replace_linear(column, cap::VecIdx::new()).drop_with(erased.handle());
     }
 }
 

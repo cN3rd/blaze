@@ -200,7 +200,7 @@ const SEEN: usize = 1 << 16;
 struct Dirs<V> {
     /// The first entry of each hash.
     heads: Map<u64, u32, FixedState, Global>,
-    entries: cap::Vec<Entry<V>>,
+    entries: cap::VecIdx<Entry<V>, usize>,
     storage: RegionAlloc,
     /// The first entry let go, the rest through their `next`.
     free: u32,
@@ -239,7 +239,7 @@ impl<V: Copy> Dirs<V> {
         Ok(Dirs {
             // alloc: setup, once per room, reused by every watch after.
             heads: Map::new(MapOpts { hasher: FixedState, alloc: Global, capacity: Some(heads) }),
-            entries: cap::Vec::new(),
+            entries: cap::VecIdx::new(),
             storage,
             free: NONE,
             len: 0,
