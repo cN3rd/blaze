@@ -1,6 +1,7 @@
 //! Shaped front-page [`PageModel`] parsed zero-dependency via `blaze_json::Reader` and mounted
 //! directly into a `blaze_ecs::World` (`ChildOf`, `OrderedChildren`, `DontFragment` tags).
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_ecs::{ChildOf, Entity, World};
@@ -395,7 +396,7 @@ fn copy_words_in<A: Allocator + Copy>(
 ) -> Result<EcsWords<A>, SiteError> {
     let erased = Erased::new(storage);
     { let alloc = erased.handle();
-        let mut out = EcsWords(Vec::try_with_capacity(words.len(), alloc)?, storage);
+        let mut out = EcsWords(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(words.len()).map_err(blaze_own::AllocFailure::from)?, storage);
         for w in words {
             let mut copy = guard_in(Word {
                 text: OwnString::try_from_str_in(w.text.as_str(), storage)?,
@@ -688,8 +689,8 @@ impl<A: Allocator + Copy + 'static> PageModel<A> {
         let erased = Erased::new(storage);
         let mut link_entities = guard_in(Vec::new(), erased.handle());
         ({ let alloc = erased.handle();
-            link_entities.0.try_reserve(self.links.len().min(crate::MAX_INITIAL_CAPACITY), alloc)
-        })?;
+            link_entities.0.try_reserve(self.links.len().min(crate::MAX_INITIAL_CAPACITY))
+        }).map_err(blaze_own::AllocFailure::from)?;
         for i in 0..self.links.len() {
             let e = world.spawn(alloc)?;
             world.set_copy(e, SiteNodeKind::Link(u32::try_from(i).unwrap_or(0)), alloc)?;

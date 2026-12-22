@@ -3,6 +3,7 @@
 //!
 //! Pure `#![no_std]`, `#![forbid(unsafe_code)]`, `#![blaze::sans_io]`, zero recursion, zero stops.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 

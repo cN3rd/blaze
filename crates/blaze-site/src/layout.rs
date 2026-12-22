@@ -1,6 +1,7 @@
 //! Pure `#![no_std]`, zero-recursion, zero-unsafe port of the Blaze front page's typography &
 //! block layout engine (`site/client/lib/page/layout.ts`) + text selection & Cmd+F search helpers.
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::cap::{BrandedVec, Vec};
@@ -259,7 +260,7 @@ fn measure_boxes<A: Allocator + Copy>(
     let erased = Erased::new(alloc);
     let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with_fn(alloc, core::mem::drop));
     { let alloc = erased.handle();
-        out.try_reserve_exact(words.len().min(crate::MAX_INITIAL_CAPACITY), alloc)?;
+        out.try_reserve_exact(words.len().min(crate::MAX_INITIAL_CAPACITY)).map_err(blaze_own::AllocFailure::from)?;
         for (i, w) in words.iter().enumerate() {
             let size = ctx.size(w.role);
             let prev = if i > 0 { words.get(i - 1) } else { None };
@@ -398,7 +399,7 @@ impl<'a, A: Allocator + Copy> LayoutOut<'a, A> {
         let mut page = PageLayout::empty_in(alloc);
         let storage = Erased::new(alloc);
         { let alloc = storage.handle();
-            page.links.try_reserve_exact(link_count.min(crate::MAX_INITIAL_CAPACITY), alloc)?;
+            page.links.try_reserve_exact(link_count.min(crate::MAX_INITIAL_CAPACITY)).map_err(blaze_own::AllocFailure::from)?;
             for _ in 0..link_count {
                 if let Err(refused) = page.links.try_push(Vec::new(), alloc) {
                     refused.value.drop_with(storage.handle());

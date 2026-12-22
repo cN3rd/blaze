@@ -9,6 +9,7 @@
 //! - Floating hover cards (`layout_tip`), footnote jump flash, 60ms scrambled `ucki` glyphs
 //! - Native WebGPU `Cmd+F` Find Bar + Zoom HUD Pill rendered in the exact same single draw call!
 
+use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::f32::consts::PI;
 use core::fmt::Write as _;

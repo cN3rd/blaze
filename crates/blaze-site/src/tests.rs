@@ -5,6 +5,7 @@
 //! - Cursor-anchored trackpad pinch-to-zoom mathematical invariance (`0.25x..=16.0x`)
 //! - `BlazeSite` single-pass `den` Slug + SDF instance emission & native WebGPU Cmd+F Find Bar
 
+use blaze_own::cap::VecCompat;
 use blaze_ecs::guarded::guard_in;
 use blaze_own::cap::Vec;
 use blaze_own::String as OwnString;
