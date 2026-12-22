@@ -99,7 +99,7 @@ pub trait MaterializeOwned<Owned> {
 impl MaterializeOwned<CapString> for str {
     #[inline]
     fn materialize_owned(&self, alloc: Alloc<'_>) -> Result<CapString, AllocFailure> {
-        Ok::<_, blaze_own::AllocFailure>(CapString::from(*self))
+        Ok::<_, blaze_own::AllocFailure>(CapString::from(self))
     }
 }
 

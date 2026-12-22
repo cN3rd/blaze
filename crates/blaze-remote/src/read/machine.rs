@@ -575,13 +575,13 @@ impl<'a> Reader<'a> {
             self.next_id = self.next_id.wrapping_add(1);
             { let alloc = self.alloc;
                 if let Err(error) = self.slots.try_reserve(1) {
-                    self.fail_all(error.into());
+                    self.fail_all(blaze_own::AllocFailure::from(error).into());
                     return Poll::Done;
                 }
                 let buf = match Ok::<_, blaze_own::AllocFailure>(cap::Vec::from_iter(core::iter::repeat_n(0, crate::index(len)))) {
                     Ok(buf) => buf,
                     Err(error) => {
-                        self.fail_all(error.into());
+                        self.fail_all(blaze_own::AllocFailure::from(error).into());
                         return Poll::Done;
                     }
                 };
@@ -605,7 +605,7 @@ impl<'a> Reader<'a> {
                 }
             }
             if let Err(error) = emit(ask) {
-                self.fail_all(error.into());
+                self.fail_all(blaze_own::AllocFailure::from(error).into());
                 return Poll::Done;
             }
         }

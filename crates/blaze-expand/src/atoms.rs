@@ -640,7 +640,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut builder = AtomsBuilder::planted(alloc, seed, plant);
         let mut interned = {
-            guard(CapVec::from_elem(0, tokens.len(), alloc), alloc)
+            guard(CapVec::from_iter(core::iter::repeat_n(0, tokens.len())), alloc)
         };
         for step in 0..tokens.len() {
             let at = if backward { tokens.len() - 1 - step } else { step };
@@ -742,7 +742,7 @@ mod tests {
         assert_eq!(Atoms::of(&built.atoms[..built.atoms.len() - 1], &built.text).err(), Some(AtomsError::CutAtom { len: 23 }));
         let cut = &built.text[..built.text.len() - 1];
         assert!(matches!(Atoms::of(&built.atoms, cut), Err(AtomsError::TextNotUtf8(error)) if error.error_len().is_none()));
-        let copy = |bytes: &[u8]| { guard(CapVec::from_slice(bytes, alloc), alloc) };
+        let copy = |bytes: &[u8]| { guard(<[_]>::to_vec(bytes), alloc) };
         let mut longer = copy(&built.text);
         longer.0.push(b'x', alloc);
         assert_eq!(Atoms::of(&built.atoms, &longer.0).err(), Some(AtomsError::TextLeft { end: 5, len: 6 }));

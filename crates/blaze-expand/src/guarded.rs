@@ -153,7 +153,7 @@ fn guard_can_shorten_both_lifetimes_and_release_storage() {
     let counting = Counting::new(heap().alloc());
     let storage = Erased::new(&counting);
     let column = { let alloc = storage.handle();
-        guard(Column { name: "name", bytes: Vec::<u8>::from_slice(b"name", alloc) }, storage.handle())
+        guard(Column { name: "name", bytes: <[_]>::to_vec(b"name") }, storage.handle())
     };
     let bytes = *b"name";
     let name = crate::ok(core::str::from_utf8(&bytes));

@@ -1970,7 +1970,7 @@ def own_edits(diagnostics):
                 done = True
             if done:
                 continue
-            m = re.match(r"no associated function or constant named `(\w+)` found for struct `(?:alloc|std)::(vec::Vec|string::String)", msg.get("message", ""))
+            m = re.match(r"no associated function or constant named `(\w+)` found for struct `(?:\w+::)*?(?:alloc|std)::(vec::Vec|string::String)", msg.get("message", ""))
             if not m or m[1] not in OWN_ASSOC:
                 continue
             span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)

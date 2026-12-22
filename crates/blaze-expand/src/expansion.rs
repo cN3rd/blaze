@@ -272,7 +272,7 @@ impl<'a> Reads<'a> {
         let range = text_range(self.text.0.len(), subject.len(), Table::Reads)?;
         { let alloc = self.list.1;
             let too_large = |_| StreamError::TooLarge { table: Table::Reads };
-            self.list.0.try_reserve(1).map_err(too_large)?;
+            self.list.0.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(too_large)?;
             self.text.0.try_extend_from_slice(subject.as_bytes(), alloc).map_err(too_large)?;
             self.list.0.push(Read { kind, subject: range, answer });
         }

@@ -82,11 +82,11 @@ pub fn fetch<O: Origin + ?Sized>(reader: &mut Reader<'_>, origin: &mut O, clock:
             ids.clear();
             outcomes.clear();
             if let Err(error) = ids.try_reserve(asks.len()) {
-                reader.fail_all(error.into());
+                reader.fail_all(blaze_own::AllocFailure::from(error).into());
                 return Ok(());
             }
             if let Err(error) = outcomes.try_reserve(asks.len()) {
-                reader.fail_all(error.into());
+                reader.fail_all(blaze_own::AllocFailure::from(error).into());
                 return Ok(());
             }
             ids.extend_from_iter(asks.iter().map(|ask| ask.id), alloc);
@@ -104,7 +104,7 @@ pub fn fetch<O: Origin + ?Sized>(reader: &mut Reader<'_>, origin: &mut O, clock:
         }) {
             Ok(count) => count,
             Err(error) => {
-                reader.fail_all(error.into());
+                reader.fail_all(blaze_own::AllocFailure::from(error).into());
                 return Ok(());
             }
         };
